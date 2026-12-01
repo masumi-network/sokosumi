@@ -70,7 +70,9 @@ import {
   loadWorkspaceCalendarPage,
 } from "./load-calendar-page";
 
-const PEOPLE = [{ id: "user-1", name: "Patrick", image: null }];
+const PEOPLE = [
+  { id: "user-1", name: "Patrick", image: null, email: "p@example.com" },
+];
 
 function run(id: string, at: string, scheduleId = "s1", count?: number) {
   return {
@@ -100,6 +102,10 @@ describe("calendarRangeDays", () => {
     expect(calendarRangeDays("team", "2026-12-02", "2026-11-30")).toEqual({
       fromDay: "2026-11-30",
       toDay: "2026-12-14",
+    });
+    expect(calendarRangeDays("day", "2026-12-02", "2026-11-30")).toEqual({
+      fromDay: "2026-12-02",
+      toDay: "2026-12-03",
     });
     expect(calendarRangeDays("agenda", "2026-12-02", "2026-11-30")).toEqual({
       fromDay: "2026-11-30",

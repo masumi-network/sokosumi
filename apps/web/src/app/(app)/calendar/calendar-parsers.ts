@@ -8,7 +8,12 @@ import {
   parseAsStringEnum,
   parseAsStringLiteral,
 } from "nuqs";
-import { CALENDAR_TYPES, CALENDAR_VIEWS } from "@/app/calendar/calendar-types";
+import {
+  CALENDAR_PRESETS,
+  CALENDAR_TYPES,
+  CALENDAR_VIEWS,
+  FOLDABLE_TYPES,
+} from "@/app/calendar/calendar-types";
 
 export const SOCIAL_POST_STATUSES = Object.values(SocialPostStatus).filter(
   (status) => status !== SocialPostStatus.DRAFT,
@@ -29,4 +34,8 @@ export const calendarParsers = {
     ),
   timezone: parseAsString,
   view: parseAsStringLiteral(CALENDAR_VIEWS),
+  /** Mine, Team or Everything; absent means Mine. */
+  preset: parseAsStringLiteral(CALENDAR_PRESETS),
+  /** The foldable layers folded; absent means the preset's own. */
+  fold: parseAsArrayOf(parseAsStringLiteral(FOLDABLE_TYPES)),
 };

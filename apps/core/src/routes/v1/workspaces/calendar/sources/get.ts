@@ -1,3 +1,4 @@
+import type { z } from "@hono/zod-openapi";
 import { createRoute } from "@hono/zod-openapi";
 import { CalendarSourceType, MemberRole } from "@sokosumi/database";
 import { getCalendarSourceId } from "@/helpers/calendar-source";
@@ -16,6 +17,7 @@ import {
   requireUserAuthContext,
 } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
+import type { calendarTeamPersonSchema } from "@/schemas/workspace-calendar.schema";
 import {
   CALENDAR_TYPES,
   type CalendarType,
@@ -24,7 +26,9 @@ import {
   workspaceCalendarSourcesResponseSchema,
 } from "@/schemas/workspace-calendar.schema";
 import { canCreateTaskSchedules } from "@/services/task-schedule.service";
-import type { CalendarPerson } from "../read-shared.js";
+
+type CalendarTeamPerson = z.infer<typeof calendarTeamPersonSchema>;
+
 import {
   scheduledNewsletterIssueWhere,
   scheduledSocialPostWhere,
@@ -84,12 +88,12 @@ async function calendarPeople(
   workspaceId: string,
   organizationId: string | null,
   userId: string,
-): Promise<{ people: CalendarPerson[]; canViewAs: boolean }> {
+): Promise<{ people: CalendarTeamPerson[]; canViewAs: boolean }> {
   if (authContext.actor !== "user") return { people: [], canViewAs: false };
   if (!organizationId) {
     const me = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, image: true },
+      select: { id: true, name: true, image: true, email: true },
     });
     return { people: me ? [me] : [], canViewAs: false };
   }
@@ -98,7 +102,7 @@ async function calendarPeople(
       where: { organizationId },
       select: {
         role: true,
-        user: { select: { id: true, name: true, image: true } },
+        user: { select: { id: true, name: true, image: true, email: true } },
       },
     }),
     prisma.companyPerson.findMany({
@@ -114,6 +118,7 @@ async function calendarPeople(
         id: `person:${row.id}`,
         name: row.name,
         image: null,
+        email: null,
       })),
     ].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
     canViewAs: me?.role === MemberRole.OWNER || me?.role === MemberRole.ADMIN,

@@ -128,6 +128,40 @@ describe("meetingAsSeen", () => {
     ).toMatchObject({ allDay: true, title: "Board call" });
   });
 
+  it("passes a working location to the owner only and out of office to everyone", () => {
+    const location = {
+      ...event,
+      allDay: true,
+      eventType: "workingLocation" as const,
+      workingLocation: "home",
+    };
+    expect(
+      meetingAsSeen(connection("SHARED"), OWNER, location, OWNER.id, WORKSPACE),
+    ).toMatchObject({
+      eventType: "workingLocation",
+      workingLocation: "home",
+    });
+    expect(
+      meetingAsSeen(connection("SHARED"), OWNER, location, TEAMMATE, WORKSPACE),
+    ).toBeNull();
+    const away = { ...event, allDay: true, eventType: "outOfOffice" as const };
+    expect(
+      meetingAsSeen(connection("BUSY"), OWNER, away, TEAMMATE, WORKSPACE),
+    ).toMatchObject({
+      eventType: "outOfOffice",
+      busy: true,
+    });
+    expect(
+      meetingAsSeen(
+        connection("SHARED"),
+        OWNER,
+        { ...event, eventType: "focusTime" },
+        OWNER.id,
+        WORKSPACE,
+      ),
+    ).toBeNull();
+  });
+
   it("gives a teammate the title of a shared calendar and still no guests", () => {
     expect(
       meetingAsSeen(connection("SHARED"), OWNER, event, TEAMMATE, WORKSPACE),

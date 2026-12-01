@@ -38,8 +38,15 @@ const eventCache = new Map<
   { at: number; events: Promise<SokoBotCalendarEvent[]> }
 >();
 
-export function clearMeetingsCache() {
-  eventCache.clear();
+/** Forget what was read, for one connection after a write or for all. */
+export function clearMeetingsCache(connectionId?: string) {
+  if (!connectionId) {
+    eventCache.clear();
+    return;
+  }
+  for (const key of eventCache.keys()) {
+    if (key.startsWith(`${connectionId}:`)) eventCache.delete(key);
+  }
 }
 
 interface CalendarConnectionRow {
@@ -111,10 +118,19 @@ export function meetingAsSeen(
   if (!own && row.calendarVisibility === CalendarVisibility.PRIVATE)
     return null;
   if (!own && row.hiddenCalendarEventIds.includes(event.id)) return null;
+  // Focus time and birthdays are the owner's business; a working location
+  // is the owner's day chip, not something a teammate plans around.
+  if (event.eventType === "focusTime" || event.eventType === "birthday")
+    return null;
+  if (event.eventType === "workingLocation" && !own) return null;
   const busy = !own && row.calendarVisibility === CalendarVisibility.BUSY;
-  // A working location or a birthday blocks no time; busy-only shows timed events.
-  if (busy && event.allDay) return null;
+  // A teammate's plain all-day event blocks no time; busy-only shows timed ones.
+  if (busy && event.allDay && event.eventType !== "outOfOffice") return null;
   if (!isCalendarProvider(row.provider)) return null;
+  const eventType =
+    event.eventType === "workingLocation" || event.eventType === "outOfOffice"
+      ? event.eventType
+      : "meeting";
   return meetingCalendarItemSchema.parse({
     kind: "meeting",
     id: `meeting:${row.id}:${event.id}`,
@@ -125,6 +141,8 @@ export function meetingAsSeen(
     provider: row.provider,
     eventId: event.id,
     busy,
+    eventType,
+    workingLocation: event.workingLocation ?? null,
     title: busy ? null : event.title,
     own,
     visibility: own ? row.calendarVisibility : null,
@@ -132,6 +150,7 @@ export function meetingAsSeen(
     guests: own ? event.attendees : [],
     description: own ? event.description : null,
     link: own ? event.link : null,
+    joinUrl: own ? (event.joinUrl ?? null) : null,
     person: calendarPerson(owner),
     ...calendarEntrySource({ workspaceId, projectId: null }),
   });

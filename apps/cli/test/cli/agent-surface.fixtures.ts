@@ -665,6 +665,35 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"eventId":"evt_1"}',
     ],
   },
+  "POST /workspaces/calendar/events": {
+    argv: [
+      ...API,
+      "workspaces",
+      "create-calendar-event",
+      "--input-json",
+      '{"connectionId":"11111111-1111-7111-8111-111111111111","title":"Standup","startsAt":"2026-12-01T09:00:00.000Z","endsAt":"2026-12-01T09:30:00.000Z","timeZone":"Europe/Zurich"}',
+    ],
+  },
+  "PATCH /workspaces/calendar/events/{id}": {
+    argv: [
+      ...API,
+      "workspaces",
+      "update-calendar-event",
+      "evt_1",
+      "--input-json",
+      '{"connectionId":"11111111-1111-7111-8111-111111111111","title":"Standup","startsAt":"2026-12-01T09:00:00.000Z","endsAt":"2026-12-01T09:30:00.000Z","timeZone":"Europe/Zurich"}',
+    ],
+  },
+  "DELETE /workspaces/calendar/events/{id}": {
+    argv: [
+      ...API,
+      "workspaces",
+      "delete-calendar-event",
+      "evt_1",
+      "--query",
+      "connectionId=11111111-1111-7111-8111-111111111111",
+    ],
+  },
   "GET /workspaces/social-posts": {
     argv: [...API, "workspaces", "social-posts"],
   },

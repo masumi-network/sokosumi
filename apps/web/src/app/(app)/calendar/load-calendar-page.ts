@@ -2,7 +2,7 @@ import "server-only";
 
 import type {
   CalendarConnection,
-  CalendarPerson,
+  CalendarTeamPerson,
   Project,
   WorkspaceCalendarEntry,
   WorkspaceCalendarSource,
@@ -56,6 +56,8 @@ export interface CalendarPageSearchParams {
   postStatus?: string;
   view?: string;
   timezone?: string;
+  preset?: string;
+  fold?: string;
 }
 
 export interface LoadedWorkspaceCalendarPage {
@@ -80,7 +82,7 @@ export interface LoadedWorkspaceCalendarPage {
   range: { fromDay: string; toDay: string };
   renderedTimezone: string;
   sources: WorkspaceCalendarSource[];
-  people: CalendarPerson[];
+  people: CalendarTeamPerson[];
   canViewAs: boolean;
   /** The viewer's own connected calendars; empty for an embed. */
   connections: CalendarConnection[];
@@ -114,6 +116,8 @@ export function calendarRangeDays(
     }
     case "agenda":
       return { fromDay: today, toDay: addDays(today, AGENDA_DAYS) };
+    case "day":
+      return { fromDay: date, toDay: addDays(date, 1) };
     default: {
       const fromDay = weekStartOf(date);
       return { fromDay, toDay: addDays(fromDay, 7) };
@@ -215,8 +219,11 @@ export async function readWorkspaceCalendarPage(
   // Core allows at most 90 days from now; the grid's trailing days past that are cut.
   const horizon = new Date(Date.now() + HORIZON_DAYS * DAY_MS);
   const typesQuery = calendarTypesQuery(selectedTypes);
+  // Day and Week draw every run; the others fold a schedule's day to one entry.
   const collapse =
-    view === null || view === "week" ? undefined : ("day" as const);
+    view === null || view === "week" || view === "day"
+      ? undefined
+      : ("day" as const);
   const calendarQuery = {
     from,
     to: to > horizon ? horizon : to,

@@ -7,22 +7,26 @@ import type {
 import { useFormatter, useTranslations } from "next-intl";
 import type { CSSProperties, KeyboardEvent } from "react";
 import {
+  blockStyle,
   entryDetail,
+  entryEnd,
   entryStatus,
   entryTitle,
   firstName,
   isBusy,
   isLoop,
+  isOthers,
   isRun,
-  layerStyle,
   personOf,
   runCount,
 } from "@/app/calendar/calendar-model";
-import { calendarTypeOf } from "@/app/calendar/calendar-types";
 import { socialPostStatusTone } from "@/app/projects/components/social-posts/social-post-status-badge";
 import { SocialPostProviderIcon } from "@/components/social-post-provider-icon";
 import { getToneStyle } from "@/components/ui/status-marker";
 import { cn } from "@/lib/utils";
+
+/** A block under this height says everything on one line. */
+export const SHORT_BLOCK_PX = 34;
 
 /**
  * A post's status as a small mark in its hue. A post that waits on the
@@ -76,7 +80,7 @@ export function StatusDot({ status }: { status: string | null }) {
   );
 }
 
-/** The mark before a title: a social post's network, else nothing. */
+/** The mark before a title: a social post's network, a meeting's provider, else its status. */
 function EntryMark({ entry }: { entry: WorkspaceCalendarEntry }) {
   if (entry.kind === "socialPost") {
     return (
@@ -94,6 +98,17 @@ function EntryMark({ entry }: { entry: WorkspaceCalendarEntry }) {
       </>
     );
   }
+  if (entry.kind === "meeting") {
+    if (entry.busy) return null;
+    return (
+      <span
+        aria-hidden
+        className="rounded-sm border border-current px-0.5 text-2xs leading-3 font-semibold opacity-80"
+      >
+        {entry.provider === "googlecalendar" ? "G" : "O"}
+      </span>
+    );
+  }
   return <StatusDot status={entryStatus(entry)} />;
 }
 
@@ -109,16 +124,20 @@ interface EntryBlockProps {
   selected: boolean;
   onSelect: (entry: WorkspaceCalendarEntry) => void;
   timeZone: string;
+  viewerId: string | null;
   style?: CSSProperties;
   className?: string;
   /** Hides the title and keeps a 5px bar: the phone's Month and Team. */
   compact?: boolean;
+  /** The block's height on the grid, to go single-line when short. */
+  height?: number;
 }
 
 /**
- * One entry as the prototype draws it: the layer colour as text on a tint
- * of it, a 2px bar on the left, no border. A teammate's busy block is
- * hatched; a done run is faded; a loop is a thin row.
+ * One entry as the prototype draws it: the colour as text on a tint of it,
+ * a 2px bar on the left, an inset edge. A teammate's block is lighter and
+ * in their own hue; a busy block is hatched; a done run is faded; a short
+ * block says title and time on one line.
  */
 export function EntryBlock({
   entry,
@@ -126,15 +145,17 @@ export function EntryBlock({
   selected,
   onSelect,
   timeZone,
+  viewerId,
   style,
   className,
   compact = false,
+  height,
 }: EntryBlockProps) {
   const t = useTranslations("App.Calendar");
   const time = useEntryTime(timeZone);
-  const type = calendarTypeOf(entry);
   const title = isBusy(entry) ? t("meeting.busy") : entryTitle(entry);
   const person = personOf(entry);
+  const own = !person || person.id === viewerId;
   const status = entryStatus(entry);
   const done =
     status === "done" ||
@@ -159,6 +180,7 @@ export function EntryBlock({
 
   const base = cn(
     "calendar-block cursor-pointer overflow-hidden rounded text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
+    isOthers(entry, viewerId) && !isBusy(entry) && "calendar-block-other",
     isBusy(entry) && "calendar-block-busy",
     entry.kind === "companyLeave" && "calendar-block-busy",
     done && "opacity-60",
@@ -176,8 +198,9 @@ export function EntryBlock({
       event.stopPropagation();
       onSelect(entry);
     },
+    onPointerDown: (event: React.PointerEvent) => event.stopPropagation(),
     onKeyDown,
-    style: { ...layerStyle(type), ...style },
+    style: { ...blockStyle(entry, viewerId), ...style },
   };
 
   if (compact) {
@@ -193,7 +216,6 @@ export function EntryBlock({
     const lead =
       variant === "chip" &&
       !loop &&
-      !isRun(entry) &&
       entry.kind !== "contactFollowUp" &&
       entry.kind !== "companyLeave" &&
       !(entry.kind === "meeting" && entry.allDay)
@@ -214,7 +236,12 @@ export function EntryBlock({
           <span className="shrink-0 tabular-nums opacity-70">{lead}</span>
         ) : null}
         <span className="min-w-0 truncate">{title}</span>
-        {variant === "strip" && person && entry.kind === "companyLeave" ? (
+        {!own && person ? (
+          <span className="min-w-0 truncate opacity-70">
+            · {firstName(person.name)}
+          </span>
+        ) : null}
+        {variant === "strip" && entry.kind === "companyLeave" ? (
           <span className="min-w-0 truncate opacity-70">
             · {t(`leaveKind.${entry.leaveKind}`)}
           </span>
@@ -223,40 +250,47 @@ export function EntryBlock({
     );
   }
 
-  const meta = isBusy(entry)
-    ? time(entry.scheduledAt)
-    : [time(entry.scheduledAt), person ? firstName(person.name) : null]
-        .filter(Boolean)
-        .join(" · ");
+  const span =
+    entry.kind === "meeting" && entry.endsAt
+      ? `${time(entry.scheduledAt)}–${time(entryEnd(entry))}`
+      : time(entry.scheduledAt);
+  const meta = [span, !own && person ? firstName(person.name) : null]
+    .filter(Boolean)
+    .join(" · ");
+  const short = (height ?? Number.POSITIVE_INFINITY) < SHORT_BLOCK_PX;
+  const detail = !isBusy(entry) && !isRun(entry) ? entryDetail(entry) : null;
+
+  if (short) {
+    return (
+      <div
+        {...common}
+        className={cn(
+          base,
+          "absolute flex items-center gap-1 px-1.5 ps-2 text-2xs leading-4 whitespace-nowrap",
+        )}
+      >
+        <EntryMark entry={entry} />
+        <span className="min-w-0 truncate font-medium">{title}</span>
+        <span className="shrink-0 opacity-75">· {meta}</span>
+      </div>
+    );
+  }
   return (
     <div
       {...common}
       className={cn(
         base,
-        "absolute flex flex-col px-1.5 ps-2 text-2xs leading-4",
-        isRun(entry) ? "justify-center py-0" : "py-0.5",
+        "absolute flex flex-col px-1.5 ps-2 py-0.5 text-2xs leading-4",
       )}
     >
-      <span className="flex min-w-0 items-center gap-1 truncate font-medium">
+      <span className="truncate font-medium">{title}</span>
+      <span className="flex min-w-0 items-center gap-1 truncate opacity-75">
         <EntryMark entry={entry} />
         <span className="truncate">
-          {title}
-          {isRun(entry) ? ` · ${t("entry.run")}` : ""}
+          {meta}
+          {detail ? ` · ${detail}` : ""}
         </span>
       </span>
-      {!isRun(entry) ? (
-        <span className="truncate opacity-75">
-          {entry.kind === "meeting" ? (
-            <span className="me-1 rounded-sm border border-current px-0.5 text-2xs font-semibold opacity-80">
-              {entry.provider === "googlecalendar" ? "G" : "O"}
-            </span>
-          ) : null}
-          {meta}
-          {entryDetail(entry) && !isBusy(entry)
-            ? ` · ${entryDetail(entry)}`
-            : ""}
-        </span>
-      ) : null}
     </div>
   );
 }

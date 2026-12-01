@@ -43217,6 +43217,22 @@ export const MeetingCalendarItemSchema = {
             type: 'boolean',
             description: 'A busy block: the owner shares the time, not the title'
         },
+        eventType: {
+            type: 'string',
+            enum: [
+                'meeting',
+                'workingLocation',
+                'outOfOffice'
+            ],
+            description: 'A plain meeting, Google\'s working-location marker (a chip beside the day), or out of office (an away strip)'
+        },
+        workingLocation: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: '`home`, `office` or a custom label when `eventType` is `workingLocation`'
+        },
         title: {
             type: [
                 'string',
@@ -43265,6 +43281,13 @@ export const MeetingCalendarItemSchema = {
                 'null'
             ]
         },
+        joinUrl: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The Meet or Teams link, for the owner only'
+        },
         person: {
             anyOf: [
                 {
@@ -43303,6 +43326,8 @@ export const MeetingCalendarItemSchema = {
         'provider',
         'eventId',
         'busy',
+        'eventType',
+        'workingLocation',
         'title',
         'own',
         'visibility',
@@ -43310,6 +43335,7 @@ export const MeetingCalendarItemSchema = {
         'guests',
         'description',
         'link',
+        'joinUrl',
         'person',
         'sourceId',
         'sourceProjectId',
@@ -82881,7 +82907,7 @@ export const WorkspaceCalendarSourcesResponseSchema = {
         people: {
             type: 'array',
             items: {
-                $ref: '#/components/schemas/CalendarPerson'
+                $ref: '#/components/schemas/CalendarTeamPerson'
             },
             description: 'The team: the organization\'s members and the Company team rows without an account. Present for an interactive session in an organization workspace.'
         },
@@ -82968,6 +82994,29 @@ export const WorkspaceCalendarSourceSchema = {
     ]
 } as const;
 
+export const CalendarTeamPersonSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/CalendarPerson'
+        },
+        {
+            type: 'object',
+            properties: {
+                email: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    description: 'The member\'s e-mail, for inviting them to an event; null for a team row without an account'
+                }
+            },
+            required: [
+                'email'
+            ]
+        }
+    ]
+} as const;
+
 export const CalendarConnectionSchema = {
     type: 'object',
     properties: {
@@ -83043,6 +83092,163 @@ export const HideCalendarEventRequestSchema = {
     },
     required: [
         'eventId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const CalendarEventWriteResultSchema = {
+    type: 'object',
+    properties: {
+        eventId: {
+            type: 'string'
+        },
+        link: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Where the provider shows the event'
+        }
+    },
+    required: [
+        'eventId',
+        'link'
+    ]
+} as const;
+
+export const CreateCalendarEventRequestSchema = {
+    type: 'object',
+    properties: {
+        connectionId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One of the caller\'s own connected calendars'
+        },
+        title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        startsAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Instant the event starts'
+        },
+        endsAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Instant the event ends; after startsAt'
+        },
+        timeZone: {
+            type: 'string',
+            description: 'The zone the times are read in by the provider'
+        },
+        guests: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'email'
+            },
+            maxItems: 50,
+            default: []
+        },
+        location: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500,
+            default: null
+        },
+        description: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 5000,
+            default: null
+        },
+        conference: {
+            type: 'boolean',
+            default: true
+        }
+    },
+    required: [
+        'connectionId',
+        'title',
+        'startsAt',
+        'endsAt',
+        'timeZone'
+    ],
+    additionalProperties: false
+} as const;
+
+export const UpdateCalendarEventRequestSchema = {
+    type: 'object',
+    properties: {
+        connectionId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        startsAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Instant the event starts'
+        },
+        endsAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Instant the event ends; after startsAt'
+        },
+        timeZone: {
+            type: 'string',
+            description: 'The zone the times are read in by the provider'
+        },
+        guests: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'email'
+            },
+            maxItems: 50,
+            default: []
+        },
+        location: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500,
+            default: null
+        },
+        description: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 5000,
+            default: null
+        },
+        conference: {
+            type: 'boolean',
+            default: true
+        }
+    },
+    required: [
+        'connectionId',
+        'title',
+        'startsAt',
+        'endsAt',
+        'timeZone'
     ],
     additionalProperties: false
 } as const;

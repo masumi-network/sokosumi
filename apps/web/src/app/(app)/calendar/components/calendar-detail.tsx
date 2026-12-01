@@ -20,12 +20,12 @@ import {
   isBusy,
   isLoop,
   isRun,
+  joinLink,
   layerStyle,
   runCount,
 } from "@/app/calendar/calendar-model";
 import { calendarTypeOf } from "@/app/calendar/calendar-types";
 import { Button } from "@/components/ui/button";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
 import { StatusDot } from "./calendar-entry-block";
@@ -49,6 +49,9 @@ export interface DetailActions {
     visibility: CalendarConnection["calendarVisibility"],
   ) => void;
   onHideMeeting: (item: MeetingCalendarItem) => void;
+  onEditMeeting: (item: MeetingCalendarItem) => void;
+  onDuplicateMeeting: (item: MeetingCalendarItem) => void;
+  onDeleteMeeting: (item: MeetingCalendarItem) => void;
 }
 
 const PROVIDER_NAME = {
@@ -65,7 +68,17 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The panel beside the grid: when, status, person, source, and the actions the source allows. */
+/** A guest as a chip: the first letter and the name or address. */
+function GuestChip({ guest }: { guest: string }) {
+  return (
+    <span className="bg-muted inline-flex h-6 max-w-full items-center gap-1 rounded-full ps-0.5 pe-2 text-2xs">
+      <UserProfileAvatar className="size-4" name={guest} />
+      <span className="truncate">{guest}</span>
+    </span>
+  );
+}
+
+/** The panel beside the grid: when, where, who, and the actions the source allows. */
 export function CalendarDetail({
   entry,
   timeZone,
@@ -115,6 +128,8 @@ export function CalendarDetail({
         ? t("detail.openIn", { provider: PROVIDER_NAME[entry.provider] })
         : "",
   }[entry.kind];
+  const ownMeeting = entry.kind === "meeting" && entry.own ? entry : null;
+  const link = joinLink(entry);
 
   return (
     <aside
@@ -150,7 +165,7 @@ export function CalendarDetail({
           <X aria-hidden className="size-4" />
         </Button>
       </div>
-      <dl className="grid grid-cols-[84px_1fr] gap-x-2.5 gap-y-2 px-3.5 py-3 text-xs">
+      <dl className="grid grid-cols-[72px_1fr] gap-x-2.5 gap-y-2 px-3.5 py-3 text-xs">
         <Row label={t("detail.when")}>{when}</Row>
         {status && entry.kind !== "meeting" ? (
           <Row label={t("detail.status")}>
@@ -160,7 +175,32 @@ export function CalendarDetail({
             </span>
           </Row>
         ) : null}
-        {person ? (
+        {ownMeeting ? (
+          <>
+            {ownMeeting.location ? (
+              <Row label={t("detail.where")}>{ownMeeting.location}</Row>
+            ) : null}
+            {ownMeeting.guests.length > 0 ? (
+              <Row label={t("detail.guests")}>
+                <span className="flex flex-wrap gap-1">
+                  {ownMeeting.guests.map((guest) => (
+                    <GuestChip guest={guest} key={guest} />
+                  ))}
+                </span>
+              </Row>
+            ) : null}
+            {ownMeeting.description ? (
+              <Row label={t("detail.notes")}>
+                <span className="line-clamp-6 whitespace-pre-line">
+                  {ownMeeting.description}
+                </span>
+              </Row>
+            ) : null}
+            <Row label={t("detail.calendar")}>
+              {PROVIDER_NAME[ownMeeting.provider]}
+            </Row>
+          </>
+        ) : person ? (
           <Row label={t("detail.person")}>
             <span className="inline-flex items-center gap-1.5">
               <UserProfileAvatar
@@ -170,19 +210,6 @@ export function CalendarDetail({
               {person.name}
             </span>
           </Row>
-        ) : null}
-        {entry.kind === "meeting" && entry.own ? (
-          <>
-            {entry.guests.length > 0 ? (
-              <Row label={t("detail.guests")}>{entry.guests.join(", ")}</Row>
-            ) : null}
-            {entry.location ? (
-              <Row label={t("detail.location")}>{entry.location}</Row>
-            ) : null}
-            {entry.description ? (
-              <Row label={t("detail.notes")}>{entry.description}</Row>
-            ) : null}
-          </>
         ) : null}
         {entry.kind === "meeting" && !entry.own && person ? (
           <Row label={t("detail.visibleAs")}>
@@ -209,41 +236,71 @@ export function CalendarDetail({
         ) : null}
       </dl>
 
-      {entry.kind === "meeting" && entry.own && entry.visibility ? (
+      {ownMeeting ? (
+        <div className="flex flex-wrap gap-1.5 px-3.5 pb-3">
+          {link ? (
+            <Button asChild size="sm" variant="default">
+              <a href={link} rel="noreferrer" target="_blank">
+                {t("detail.join")}
+              </a>
+            </Button>
+          ) : null}
+          <Button
+            onClick={() => actions.onEditMeeting(ownMeeting)}
+            size="sm"
+            variant={link ? "secondary" : "default"}
+          >
+            {t("detail.edit")}
+          </Button>
+          <Button
+            onClick={() => actions.onDuplicateMeeting(ownMeeting)}
+            size="sm"
+            variant="secondary"
+          >
+            {t("detail.duplicate")}
+          </Button>
+          <Button
+            onClick={() => actions.onDeleteMeeting(ownMeeting)}
+            size="sm"
+            variant="secondary"
+          >
+            {t("detail.delete")}
+          </Button>
+        </div>
+      ) : null}
+
+      {ownMeeting?.visibility ? (
         <div className="px-3.5 pb-3">
           <p className="text-muted-foreground mb-1.5 text-2xs font-medium tracking-wide uppercase">
             {t("visibility.title")}
           </p>
-          <RadioGroup
-            className="gap-1"
-            onValueChange={(value) =>
-              actions.onConnectionVisibility(
-                entry.connectionId,
-                value as CalendarConnection["calendarVisibility"],
-              )
-            }
-            value={entry.visibility}
+          <div
+            className="flex gap-1"
+            data-testid="calendar-visibility"
+            role="radiogroup"
+            aria-label={t("visibility.title")}
           >
             {(["PRIVATE", "BUSY", "SHARED"] as const).map((value) => (
-              <label
+              <button
+                aria-checked={ownMeeting.visibility === value}
                 className={cn(
-                  "border-border grid cursor-pointer grid-cols-[16px_1fr] gap-2 rounded-lg border px-2.5 py-2 text-xs",
-                  entry.visibility === value && "border-foreground",
+                  "border-border h-7 flex-1 rounded-md border text-2xs",
+                  ownMeeting.visibility === value
+                    ? "border-foreground text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
                 key={value}
+                onClick={() =>
+                  actions.onConnectionVisibility(ownMeeting.connectionId, value)
+                }
+                role="radio"
+                title={t(`visibility.${value}_hint`)}
+                type="button"
               >
-                <RadioGroupItem className="mt-0.5" value={value} />
-                <span>
-                  <b className="block font-medium">
-                    {t(`visibility.${value}`)}
-                  </b>
-                  <span className="text-muted-foreground">
-                    {t(`visibility.${value}_hint`)}
-                  </span>
-                </span>
-              </label>
+                {t(`visibility.${value}`)}
+              </button>
             ))}
-          </RadioGroup>
+          </div>
         </div>
       ) : null}
 
@@ -260,7 +317,7 @@ export function CalendarDetail({
             <Button
               onClick={() => actions.onSkipRun(entry)}
               size="sm"
-              variant="default"
+              variant="secondary"
             >
               {t("event.skipRun")}
             </Button>
@@ -268,7 +325,7 @@ export function CalendarDetail({
               <Button
                 onClick={() => actions.onRestoreRun(entry)}
                 size="sm"
-                variant="default"
+                variant="secondary"
               >
                 {t("event.restoreRun")}
               </Button>
@@ -287,7 +344,7 @@ export function CalendarDetail({
             <Button
               onClick={() => actions.onSkipBotRun(entry)}
               size="sm"
-              variant="default"
+              variant="secondary"
             >
               {t("event.skipRun")}
             </Button>
@@ -295,7 +352,7 @@ export function CalendarDetail({
               <Button
                 onClick={() => actions.onRestoreBotRun(entry)}
                 size="sm"
-                variant="default"
+                variant="secondary"
               >
                 {t("event.restoreRun")}
               </Button>
@@ -311,17 +368,21 @@ export function CalendarDetail({
             {t("detail.reschedule")}
           </Button>
         ) : null}
-        {entry.kind === "meeting" && entry.own ? (
+        {ownMeeting ? (
           <Button
-            onClick={() => actions.onHideMeeting(entry)}
+            onClick={() => actions.onHideMeeting(ownMeeting)}
             size="sm"
-            variant="default"
+            variant="secondary"
           >
             {t("detail.hideOne")}
           </Button>
         ) : null}
         {href ? (
-          <Button asChild size="sm" variant="default">
+          <Button
+            asChild
+            size="sm"
+            variant={ownMeeting ? "secondary" : "default"}
+          >
             {href.startsWith("http") ? (
               <a href={href} rel="noreferrer" target="_blank">
                 {openLabel}
@@ -336,7 +397,9 @@ export function CalendarDetail({
       {entry.kind === "meeting" ? (
         <p className="bg-muted text-muted-foreground mx-3.5 mb-3.5 rounded-lg p-2.5 text-2xs leading-4">
           {entry.own
-            ? t("detail.ownMeetingNote")
+            ? t("detail.ownMeetingNote", {
+                provider: entry.provider === "outlook" ? "Outlook" : "Google",
+              })
             : entry.busy
               ? t("detail.busyNote", { name: person?.name ?? "" })
               : t("detail.sharedNote", { name: person?.name ?? "" })}

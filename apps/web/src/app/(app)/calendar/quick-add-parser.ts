@@ -84,7 +84,9 @@ const DATE_RANGE_DAY_FIRST = new RegExp(
 
 /**
  * One sentence into a thing the Calendar can make. Deterministic and small:
- * the kind from a few words, the person from a first name, the day from a
+ * an event in the person's own calendar unless a few words say otherwise
+ * (a task from "every …" or report/audit/survey/research, a post, a
+ * follow-up, days away), the person from a first name, the day from a
  * weekday, "today", "tomorrow" or a month and day, the time from "9:00",
  * "9am" or "14:30", the repeat from "every …". What is left is the title.
  */
@@ -96,11 +98,15 @@ export function parseQuickAdd(
   if (!raw) return null;
   const low = raw.toLowerCase();
   let title = raw;
-  let kind: QuickAddParse["kind"] = "tasks";
+  let kind: QuickAddParse["kind"] = "meetings";
+  if (
+    /\bevery\s+\w+/.test(low) ||
+    (/\b(report|audit|survey|research|task)\b/.test(low) &&
+      !/\b(call|meeting)\b/.test(low))
+  )
+    kind = "tasks";
   if (/^post\b|\blinkedin\b|\btweet\b|\binstagram\b|\bx:/.test(low))
     kind = "social";
-  if (/\b(call|meeting|lunch|coffee|dentist|interview|demo|sync)\b/.test(low))
-    kind = "meetings";
   if (/follow[- ]?up/.test(low)) kind = "contacts";
   if (/\b(off|holiday|vacation|sick|away|leave)\b/.test(low)) kind = "leave";
 

@@ -1,6 +1,7 @@
 import type {
   CalendarPerson,
   CompanyLeaveCalendarItem,
+  MeetingCalendarItem,
   SokoBotRunCalendarItem,
   WorkspaceCalendarEntry,
   WorkspaceCalendarItem,
@@ -8,7 +9,12 @@ import type {
 import { newsletterHref } from "@/app/newsletter/newsletter-tabs";
 import { taskSchedulePath } from "@/app/tasks/utils/task-schedule-view";
 import { sokoBotConsoleRoute } from "@/lib/soko-bot/constants";
-import { type CalendarType, calendarTypeOf } from "./calendar-types";
+import {
+  type CalendarType,
+  calendarTypeOf,
+  type FoldableType,
+  isFoldable,
+} from "./calendar-types";
 
 /** The layer colour, a `globals.css` token, read as `--k` by `.calendar-block`. */
 export const LAYER_COLOR: Record<CalendarType, string> = {
@@ -24,6 +30,46 @@ export const LAYER_COLOR: Record<CalendarType, string> = {
 
 export function layerStyle(type: CalendarType) {
   return { "--k": LAYER_COLOR[type] } as React.CSSProperties;
+}
+
+const PERSON_COLORS = 6;
+
+/** One of six `globals.css` hues, the same for a person every time. */
+export function personColor(personId: string): string {
+  let hash = 0;
+  for (const char of personId) hash = (hash * 31 + char.charCodeAt(0)) % 9973;
+  return `var(--calendar-person-${hash % PERSON_COLORS})`;
+}
+
+/**
+ * The colour a block is drawn in: the layer's, or a teammate's own hue for
+ * their shared meetings so a week of other people's time reads by person.
+ */
+export function blockStyle(
+  entry: WorkspaceCalendarEntry,
+  viewerId: string | null,
+) {
+  const other =
+    entry.kind === "meeting" &&
+    !entry.own &&
+    !entry.busy &&
+    entry.person &&
+    entry.person.id !== viewerId;
+  return {
+    "--k": other
+      ? personColor(entry.person!.id)
+      : LAYER_COLOR[calendarTypeOf(entry)],
+  } as React.CSSProperties;
+}
+
+/** A teammate's event: drawn lighter than the viewer's own. */
+export function isOthers(
+  entry: WorkspaceCalendarEntry,
+  viewerId: string | null,
+): boolean {
+  return (
+    entry.kind === "meeting" && !entry.own && entry.person?.id !== viewerId
+  );
 }
 
 export const HOUR_PX = 48;
@@ -108,12 +154,158 @@ export function isLoop(entry: WorkspaceCalendarEntry): boolean {
   return runCount(entry) > 1;
 }
 
+/** What a foldable entry repeats under: its schedule, or its project's feed. */
+function loopGroup(entry: WorkspaceCalendarEntry): string | null {
+  switch (entry.kind) {
+    case "RUN":
+      return entry.scheduleId ? `RUN:${entry.scheduleId}` : null;
+    case "sokoBotRun":
+      return `bot:${entry.scheduleId}`;
+    case "socialPost":
+      return `post:${entry.sourceProjectId}`;
+    default:
+      return null;
+  }
+}
+
+/**
+ * The ids of entries that are loops: a schedule or a post feed that fires
+ * more than once a day. Core's `count` says so for a folded read; a raw
+ * read (Day, Week) counts the day's entries per group here.
+ */
+export function loopIds(
+  entries: readonly WorkspaceCalendarEntry[],
+  timeZone: string,
+): Set<string> {
+  const groups = new Map<string, string[]>();
+  const loops = new Set<string>();
+  for (const entry of entries) {
+    const group = loopGroup(entry);
+    if (!group) continue;
+    if (isLoop(entry)) {
+      loops.add(entry.id);
+      continue;
+    }
+    const key = `${group}:${dayKeyOf(entry.scheduledAt, timeZone)}`;
+    groups.set(key, [...(groups.get(key) ?? []), entry.id]);
+  }
+  for (const ids of groups.values())
+    if (ids.length > 1) for (const id of ids) loops.add(id);
+  return loops;
+}
+
+/** Loops per foldable layer on one day, for the pills and the Month fold-line. */
+export function foldCounts(
+  entries: readonly WorkspaceCalendarEntry[],
+  loops: ReadonlySet<string>,
+  folded: readonly FoldableType[],
+  day: string,
+  timeZone: string,
+): { type: FoldableType; count: number }[] {
+  const counts = new Map<FoldableType, number>();
+  for (const entry of entries) {
+    const type = calendarTypeOf(entry);
+    if (!isFoldable(type) || !folded.includes(type) || !loops.has(entry.id))
+      continue;
+    if (dayKeyOf(entry.scheduledAt, timeZone) !== day) continue;
+    counts.set(type, (counts.get(type) ?? 0) + runCount(entry));
+  }
+  return [...counts].map(([type, count]) => ({ type, count }));
+}
+
+/** A folded loop: off the grid, in its day's pill. */
+export function isFolded(
+  entry: WorkspaceCalendarEntry,
+  loops: ReadonlySet<string>,
+  folded: readonly FoldableType[],
+): boolean {
+  const type = calendarTypeOf(entry);
+  return isFoldable(type) && folded.includes(type) && loops.has(entry.id);
+}
+
+/** Google's working location: a chip beside the day number, never an entry. */
+export function isMarker(entry: WorkspaceCalendarEntry): boolean {
+  return entry.kind === "meeting" && entry.eventType === "workingLocation";
+}
+
+/** Out of office from a connected calendar: an away strip, like days away. */
+export function isOutOfOffice(
+  entry: WorkspaceCalendarEntry,
+): entry is WorkspaceCalendarEntry & MeetingCalendarItem {
+  return entry.kind === "meeting" && entry.eventType === "outOfOffice";
+}
+
+/** The owner's working location on a day, if Google says one. */
+export function workingLocationOn(
+  entries: readonly WorkspaceCalendarEntry[],
+  day: string,
+  timeZone: string,
+): string | null {
+  for (const entry of entries) {
+    if (
+      entry.kind === "meeting" &&
+      entry.eventType === "workingLocation" &&
+      dayKeyOf(entry.scheduledAt, timeZone) === day
+    )
+      return entry.workingLocation ?? "office";
+  }
+  return null;
+}
+
+export interface Away {
+  entry: WorkspaceCalendarEntry;
+  person: CalendarPerson | null;
+  name: string;
+  /** A leave kind, or `outOfOffice`. */
+  kind: CompanyLeaveCalendarItem["leaveKind"] | "outOfOffice";
+}
+
+/** Who is away on a day: days away from Company and out of office from a calendar. */
+export function awayOn(
+  entries: readonly WorkspaceCalendarEntry[],
+  day: string,
+  timeZone: string,
+): Away[] {
+  const out: Away[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "companyLeave" && entry.date === day) {
+      out.push({
+        entry,
+        person: entry.person ?? null,
+        name: entry.personName,
+        kind: entry.leaveKind,
+      });
+    } else if (isOutOfOffice(entry)) {
+      const from = dayKeyOf(entry.scheduledAt, timeZone);
+      const to = entry.endsAt
+        ? dayKeyOf(new Date(entry.endsAt.getTime() - 1), timeZone)
+        : from;
+      if (day >= from && day <= to)
+        out.push({
+          entry,
+          person: entry.person ?? null,
+          name: entry.person?.name ?? "",
+          kind: "outOfOffice",
+        });
+    }
+  }
+  return out;
+}
+
 export function isAllDay(entry: WorkspaceCalendarEntry): boolean {
   return (
     entry.kind === "contactFollowUp" ||
     entry.kind === "companyLeave" ||
     (entry.kind === "meeting" && entry.allDay)
   );
+}
+
+/** A link the owner can join from: Meet, Teams or a link typed as the place. */
+export function joinLink(entry: WorkspaceCalendarEntry): string | null {
+  if (entry.kind !== "meeting" || !entry.own) return null;
+  if (entry.joinUrl) return entry.joinUrl;
+  const place = entry.location ?? "";
+  return /^https?:\/\//.test(place) ? place : null;
 }
 
 export function entryEnd(entry: WorkspaceCalendarEntry): Date {

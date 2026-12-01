@@ -180,6 +180,16 @@ export const calendarPersonSchema = z
   })
   .openapi("CalendarPerson");
 
+/** A team row with the address the Calendar invites them at, for guest chips on a new event. */
+export const calendarTeamPersonSchema = calendarPersonSchema
+  .extend({
+    email: z.string().nullable().openapi({
+      description:
+        "The member's e-mail, for inviting them to an event; null for a team row without an account",
+    }),
+  })
+  .openapi("CalendarTeamPerson");
+
 // A union, not `.nullable()`, which would mark the registered component itself nullable.
 const personField = z.union([calendarPersonSchema, z.null()]).openapi({
   description: "The person behind the entry; null when nobody is",
@@ -310,7 +320,7 @@ export const workspaceCalendarSourcesResponseSchema = z
       description:
         "Calendar features this viewer may show. Web offers only these in the Show filter.",
     }),
-    people: z.array(calendarPersonSchema).openapi({
+    people: z.array(calendarTeamPersonSchema).openapi({
       description:
         "The team: the organization's members and the Company team rows without an account. Present for an interactive session in an organization workspace.",
     }),
@@ -537,6 +547,14 @@ export const meetingCalendarItemSchema = z
     busy: z.boolean().openapi({
       description: "A busy block: the owner shares the time, not the title",
     }),
+    eventType: z.enum(["meeting", "workingLocation", "outOfOffice"]).openapi({
+      description:
+        "A plain meeting, Google's working-location marker (a chip beside the day), or out of office (an away strip)",
+    }),
+    workingLocation: z.string().nullable().openapi({
+      description:
+        "`home`, `office` or a custom label when `eventType` is `workingLocation`",
+    }),
     title: z.string().nullable(),
     own: z.boolean().openapi({
       description: "The caller's own calendar; the fields below are filled",
@@ -548,6 +566,9 @@ export const meetingCalendarItemSchema = z
     guests: z.array(z.string()),
     description: z.string().nullable(),
     link: z.string().nullable(),
+    joinUrl: z.string().nullable().openapi({
+      description: "The Meet or Teams link, for the owner only",
+    }),
     person: personField,
     sourceId: z.string(),
     sourceProjectId: z.null(),
@@ -582,6 +603,52 @@ export const hideCalendarEventRequestSchema = z
   })
   .strict()
   .openapi("HideCalendarEventRequest");
+
+const eventFields = {
+  title: z.string().trim().min(1).max(300),
+  startsAt: dateTimeSchema.openapi({ description: "Instant the event starts" }),
+  endsAt: dateTimeSchema.openapi({
+    description: "Instant the event ends; after startsAt",
+  }),
+  timeZone: z
+    .string()
+    .refine((value) => isValidTimezone(value), "timeZone must be an IANA name")
+    .openapi({ description: "The zone the times are read in by the provider" }),
+  guests: z.array(z.string().email()).max(50).default([]),
+  location: z.string().max(500).nullable().default(null),
+  description: z.string().max(5000).nullable().default(null),
+  /** Adds a Meet or Teams link when the provider can. */
+  conference: z.boolean().default(true),
+};
+
+export const createCalendarEventRequestSchema = z
+  .object({
+    connectionId: z
+      .uuid()
+      .openapi({ description: "One of the caller's own connected calendars" }),
+    ...eventFields,
+  })
+  .strict()
+  .openapi("CreateCalendarEventRequest");
+
+export const updateCalendarEventRequestSchema = z
+  .object({
+    connectionId: z.uuid(),
+    ...eventFields,
+    conference: eventFields.conference.optional(),
+  })
+  .strict()
+  .openapi("UpdateCalendarEventRequest");
+
+export const calendarEventWriteResultSchema = z
+  .object({
+    eventId: z.string(),
+    link: z
+      .string()
+      .nullable()
+      .openapi({ description: "Where the provider shows the event" }),
+  })
+  .openapi("CalendarEventWriteResult");
 
 // Keep dates outside the union so the generated client transforms every entry type.
 export const workspaceCalendarEntrySchema = z

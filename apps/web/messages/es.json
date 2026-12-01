@@ -12121,7 +12121,8 @@
         "month": "Mes",
         "week": "Semana",
         "agenda": "Agenda",
-        "team": "Equipo"
+        "team": "Equipo",
+        "day": "Día"
       },
       "event": {
         "moveRun": "Mover ejecución",
@@ -12148,7 +12149,7 @@
         "noLeave": "No days away yet."
       },
       "agenda": {
-        "folded": "{count, plural, one {# run} other {# runs}} of schedules that fire more than once a day are folded away. Agenda lists what someone might act on; loops stay in Week, Month and Team."
+        "leftOut": "{count, plural, one {# ejecución o publicación automática de estas dos semanas no aparece aquí. Mírala en Semana o Mes.} other {# ejecuciones y publicaciones automáticas de estas dos semanas no aparecen aquí. Míralas en Semana o Mes.}}"
       },
       "socialPost": {
         "statusFilter": "Mostrar publicaciones por estado",
@@ -12171,27 +12172,27 @@
       },
       "toolbar": {
         "search": "Search",
-        "new": "New",
-        "nextTwoWeeks": "Next two weeks"
+        "nextTwoWeeks": "Next two weeks",
+        "newEvent": "Nuevo evento"
       },
       "rail": {
         "label": "Calendar rail",
-        "workspace": "Workspace",
-        "onlyMine": "Only mine",
-        "all": "All",
         "myCalendars": "My calendars",
         "noCalendar": "No calendar connected. Your meetings would show here, and teammates would see only what you allow.",
         "manageCalendars": "Connected calendars",
         "people": "People",
-        "everyone": "Everyone",
-        "justMe": "Just me",
         "you": "you",
         "away": "away",
         "viewAs": "View as",
         "toggle": "Toggle rail",
         "previousMonth": "Previous month",
         "nextMonth": "Next month",
-        "whereThingsLive": "Where things live: holidays in Company, follow-ups in Contacts, posts in Social, runs in Schedules, meetings in your Google or Outlook calendar. The calendar shows them; each is edited where it lives."
+        "whereThingsLive": "Dónde viven las cosas: reuniones en tu calendario de Google u Outlook (creadas y editadas desde aquí), ejecuciones en Programaciones, publicaciones en Social, seguimientos en Contactos, días libres en Company. Todo lo demás se lee aquí y se edita donde vive.",
+        "layers": "Capas",
+        "folded": "plegado",
+        "spread": "desplegado",
+        "foldLayer": "Plegar {layer} en una píldora por día",
+        "spreadLayer": "Desplegar {layer} en la cuadrícula"
       },
       "layer": {
         "tasks": "Task runs",
@@ -12234,12 +12235,12 @@
         "more": "+{count} more"
       },
       "team": {
-        "person": "Person",
-        "inEntries": "In · entries",
-        "entries": "{count, plural, one {# entry} other {# entries}}",
-        "daysAway": "{count, plural, one {# day away} other {# days away}}",
-        "inAll": "in all {count} days",
-        "more": "+{count}"
+        "person": "Persona",
+        "meetings": "{count, plural, one {# reunión} other {# reuniones}}",
+        "plans": "{count, plural, one {# plan} other {# planes}}",
+        "free": "libre",
+        "inOffice": "En la oficina o en línea",
+        "ofN": "{count} de {total}"
       },
       "detail": {
         "label": "Entry details",
@@ -12250,7 +12251,6 @@
         "source": "Source",
         "dates": "Dates",
         "guests": "Guests",
-        "location": "Location",
         "notes": "Notes",
         "visibleAs": "Visible as",
         "setBy": "{visibility} · set by {name}",
@@ -12268,14 +12268,20 @@
         "reschedule": "Reschedule",
         "hideOne": "Hide this one",
         "hidden": "Hidden from teammates.",
-        "ownMeetingNote": "Read-only, from your connection. Sokosumi reads your calendar through the connection you made for your Soko Bot. Nothing is written back; edit the event where it lives. The setting above is per calendar; “Hide this one” overrides it for a single event.",
+        "ownMeetingNote": "Bidireccional con {provider}. Los cambios y los eventos nuevos se escriben en tu calendario conectado a través de la misma conexión que usa tu Soko Bot; nada más en Sokosumi puede escribir ahí. El ajuste de arriba es por calendario; «Ocultar solo este» lo anula para un único evento.",
         "busyNote": "{name} shares busy time only. You see the time so you can plan around it; the title and guests stay private.",
         "sharedNote": "{name} shares this calendar. You see the title and time; guests and notes stay with them.",
-        "loopNote": "A schedule that fires more than once a day is folded to one entry here. Week shows every run; the actions apply to the schedule."
+        "loopNote": "A schedule that fires more than once a day is folded to one entry here. Week shows every run; the actions apply to the schedule.",
+        "where": "Dónde",
+        "calendar": "Calendario",
+        "join": "Unirse",
+        "edit": "Editar",
+        "duplicate": "Duplicar",
+        "delete": "Eliminar"
       },
       "quickAdd": {
         "label": "New entry",
-        "placeholder": "What should happen, and when?  e.g. “Competitor report every Monday 9:00”",
+        "placeholder": "¿Qué debe pasar y cuándo?  p. ej. «Almuerzo con Jana mañana 12:30»",
         "hint": "Type a sentence. The calendar works out what it is and where it goes.",
         "creates": "Creates",
         "title": "Title",
@@ -12300,7 +12306,8 @@
           "social": "Social › draft post",
           "contacts": "Contacts › next step",
           "leave": "Company › Holidays",
-          "noCalendar": "a calendar you connect first"
+          "noCalendar": "a calendar you connect first",
+          "meetings": "Tu calendario"
         },
         "added": "Added. It now lives in {destination}.",
         "failed": "Couldn't create that. Try again.",
@@ -12320,8 +12327,8 @@
         "title": "Keyboard",
         "today": "Today",
         "prevNext": "Previous / next",
-        "views": "Week · Month · Team · Agenda",
-        "new": "New entry",
+        "views": "Día · Semana · Mes · Equipo · Agenda",
+        "new": "Nuevo evento",
         "search": "Search",
         "rail": "Toggle rail",
         "close": "Close panel",
@@ -12334,6 +12341,61 @@
         "connect": "Open your Soko Bot",
         "hiddenCount": "{count, plural, =0 {No hidden events} one {# hidden event} other {# hidden events}}",
         "note": "Hide a single event from its detail panel on the Calendar. Roles never override these settings: what teammates see is your choice."
+      },
+      "preset": {
+        "label": "Quién y cuánto",
+        "mine": "Mío",
+        "team": "Equipo",
+        "all": "Todo",
+        "mineNote": "Tus reuniones, tus planes, tus días libres. Las ejecuciones y las publicaciones se pliegan en una píldora por día.",
+        "teamNote": "Todos, en filas. Haz clic en un día para ver el Día de esa persona.",
+        "allNote": "Cada capa, todos. Las publicaciones siguen plegadas; despliega una capa para verla en la cuadrícula."
+      },
+      "fold": {
+        "label": "Ejecuciones plegadas",
+        "runs": "{count, plural, one {# ejecución} other {# ejecuciones}}",
+        "posts": "{count, plural, one {# publicación} other {# publicaciones}}",
+        "onDay": "{count} el {day}",
+        "spread": "Desplegar en la cuadrícula",
+        "openSchedules": "Abrir Programaciones",
+        "openSocial": "Abrir Social"
+      },
+      "header": {
+        "workingLocation": "Lugar de trabajo, de Google",
+        "home": "Casa",
+        "office": "Oficina",
+        "outOfOffice": "Fuera de la oficina"
+      },
+      "form": {
+        "newEvent": "Nuevo evento",
+        "editEvent": "Editar evento",
+        "title": "Título",
+        "titlePlaceholder": "Título o una frase: «Almuerzo con Jana mañana 12:30»",
+        "destEvent": "Evento en {provider}",
+        "date": "Fecha",
+        "start": "Inicio",
+        "end": "Fin",
+        "calendar": "Calendario",
+        "noCalendar": "Aún no hay un calendario conectado. Conecta Google u Outlook para crear eventos aquí.",
+        "guests": "Invitados",
+        "addEmail": "Añadir una dirección de correo",
+        "add": "Añadir",
+        "removeGuest": "Quitar a {guest}",
+        "where": "Dónde o enlace",
+        "wherePlaceholderGoogle": "Google Meet se añade en los calendarios de Google",
+        "wherePlaceholderOutlook": "Se añade un enlace de Teams en los calendarios de Outlook",
+        "notes": "Notas",
+        "create": "Crear",
+        "save": "Guardar",
+        "cancel": "Cancelar",
+        "writtenTo": "Escrito en {provider}. Los invitados reciben la invitación de {provider}, no de Sokosumi. Una frase en el título rellena los campos; «cada …» crea una programación en su lugar.",
+        "reconnect": "Vuelve a conectar {provider} para crear eventos aquí. La conexión puede leer tu calendario, pero no escribir en él.",
+        "created": "Creado en {provider}.",
+        "createdInvited": "Creado en {provider} · invitaciones enviadas por {provider}.",
+        "saved": "Guardado en {provider}.",
+        "deleted": "Eliminado de tu calendario. {provider} avisa a los invitados.",
+        "deleteTitle": "¿Eliminar «{title}»?",
+        "deleteBody": "El evento se quita de tu calendario de {provider} y se avisa a los invitados. Esto no se puede deshacer."
       }
     },
     "You": {

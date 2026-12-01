@@ -6,7 +6,7 @@ import { Kbd } from "@/components/ui/kbd";
 const KEYS: [string, string[]][] = [
   ["today", ["."]],
   ["prevNext", ["J", "K"]],
-  ["views", ["W", "M", "T", "A"]],
+  ["views", ["D", "W", "M", "T", "A"]],
   ["new", ["C"]],
   ["search", ["/"]],
   ["rail", ["["]],

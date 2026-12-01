@@ -2,10 +2,13 @@
 
 import {
   type CalendarConnection,
-  type CalendarPerson,
+  type CalendarTeamPerson,
+  deleteWorkspacesCalendarEventsById,
   type MeetingCalendarItem,
   patchWorkspacesCalendarConnectionsById,
+  patchWorkspacesCalendarEventsById,
   postWorkspacesCalendarConnectionsByIdHide,
+  postWorkspacesCalendarEvents,
   type SocialPostCalendarItem,
   type WorkspaceCalendarEntry,
   type WorkspaceCalendarSource,
@@ -30,10 +33,13 @@ import { toast } from "sonner";
 import {
   AGENDA_DAYS,
   addDays,
+  dayKeyOf,
   dayKeys,
   entryDetail,
   entryTitle,
   firstName,
+  isMarker,
+  loopIds,
   monthGridDays,
   weekStartOf,
 } from "@/app/calendar/calendar-model";
@@ -43,13 +49,18 @@ import {
 } from "@/app/calendar/calendar-parsers";
 import {
   availableCalendarTypes,
+  CALENDAR_VIEWS,
+  type CalendarPreset,
   type CalendarType,
   type CalendarView,
   calendarTypeOf,
+  defaultFold,
+  type FoldableType,
   selectedCalendarTypes,
 } from "@/app/calendar/calendar-types";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
+import { ConfirmRemove } from "@/app/company/components/confirm-remove";
 import { useCreateTaskModal } from "@/app/tasks/components/create-task-modal";
 import { Button } from "@/components/ui/button";
 import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
@@ -65,15 +76,19 @@ import { createProjectSocialPost } from "@/lib/actions/project/action";
 import { createTaskSchedule } from "@/lib/actions/task-schedule/action";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 import { getDefaultTimezone } from "@/lib/schedules/timezones";
-import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
+import {
+  utcToDateTimeLocalInTimezone,
+  zonedDateTimeLocalToUtc,
+} from "@/lib/schedules/zoned-datetime";
 import { companyService } from "@/lib/services/company.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
 import { CalendarAgenda } from "./calendar-agenda";
 import { CalendarDetail, type DetailActions } from "./calendar-detail";
+import { CalendarEventForm, type EventFormValues } from "./calendar-event-form";
+import { CalendarFoldPanel } from "./calendar-fold-panel";
 import { CalendarKeysHelp } from "./calendar-keys-help";
 import { CalendarMonth } from "./calendar-month";
-import { CalendarQuickAdd } from "./calendar-quick-add";
 import { CalendarRail } from "./calendar-rail";
 import { CalendarTeam } from "./calendar-team";
 import { CalendarWeek } from "./calendar-week";
@@ -89,7 +104,7 @@ import { SocialStatusSummary } from "./social-status-summary";
 import { useBotRunChanges } from "./use-bot-run-changes";
 import { useRunChanges } from "./use-run-changes";
 
-export type CalendarPreset = "social" | "leave";
+export type CalendarEmbed = "social" | "leave";
 
 export interface WorkspaceCalendarProps {
   activeOrganizationId: string | null;
@@ -105,25 +120,35 @@ export interface WorkspaceCalendarProps {
   newsletterEnabled?: boolean;
   renderedTimezone: string;
   sources: WorkspaceCalendarSource[];
-  people: CalendarPerson[];
+  people: CalendarTeamPerson[];
   canViewAs: boolean;
   connections?: CalendarConnection[];
   lockedProjectId?: string;
   /** Social's tab and the Holidays embed: one layer, no rail. */
-  preset?: CalendarPreset;
-  /** The view a preset opens on. */
+  preset?: CalendarEmbed;
+  /** The view an embed opens on. */
   defaultView?: CalendarView;
   calendarKey?: string;
 }
 
-const PRESET_TYPES: Record<CalendarPreset, readonly CalendarType[]> = {
+const EMBED_TYPES: Record<CalendarEmbed, readonly CalendarType[]> = {
   social: ["social"],
   leave: ["leave"],
 };
-const PROVIDER_NAME = {
-  googlecalendar: "Google Calendar",
-  outlook: "Outlook",
-} as const;
+
+/** What the panel beside the grid shows. */
+type Panel =
+  | { type: "entry"; id: string }
+  | { type: "fold"; day: string; layer: FoldableType }
+  | {
+      type: "form";
+      editing: MeetingCalendarItem | null;
+      initial: EventFormValues;
+    };
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const clock = (hour: number) =>
+  `${pad(Math.min(23, Math.floor(hour)))}:${pad(Math.round((hour % 1) * 60) % 60)}`;
 
 export function WorkspaceCalendar({
   calendarKey,
@@ -138,6 +163,18 @@ function isTypingTarget(target: EventTarget | null): boolean {
     (target.matches("input, textarea, select, [contenteditable=true]") ||
       target.closest("[role=dialog]") !== null)
   );
+}
+
+function errorKind(error: unknown): string | null {
+  return error && typeof error === "object" && "kind" in error
+    ? (String((error as { kind?: unknown }).kind) ?? null)
+    : null;
+}
+function errorMessage(error: unknown): string | null {
+  if (error instanceof Error) return error.message || null;
+  return error && typeof error === "object" && "message" in error
+    ? String((error as { message?: unknown }).message)
+    : null;
 }
 
 function WorkspaceCalendarView({
@@ -156,7 +193,7 @@ function WorkspaceCalendarView({
   canViewAs,
   connections = [],
   lockedProjectId,
-  preset,
+  preset: embed,
   defaultView,
 }: WorkspaceCalendarProps) {
   const t = useTranslations("App.Calendar");
@@ -168,28 +205,35 @@ function WorkspaceCalendarView({
     ? state.timezone
     : getDefaultTimezone();
   useUrlTimezone(state.timezone, timeZone, renderedTimezone, setState);
-  useCalendarMobileAgendaDefault(isMobile, preset !== undefined);
+  useCalendarMobileAgendaDefault(isMobile, embed !== undefined);
   const { handleOpenWithDefaults } = useCreateTaskModal();
   const reportSocialRescheduleFailure = useReportSocialRescheduleFailure();
 
   const view: CalendarView =
     state.view ?? defaultView ?? (isMobile ? "agenda" : "week");
   const cursor = state.date ?? initialDate;
+  const preset: CalendarPreset = embed ? "all" : (state.preset ?? "mine");
   const availableTypes = availableCalendarTypes(newsletterEnabled, {
     projectId: lockedProjectId ?? state.projectId,
   });
-  const shownTypes: readonly CalendarType[] = preset
-    ? PRESET_TYPES[preset]
+  const shownTypes: readonly CalendarType[] = embed
+    ? EMBED_TYPES[embed]
     : selectedCalendarTypes(state.types, availableTypes);
-  const shownPeople = state.people;
+  // Mine shows the viewer alone; Team and Everything show everyone; the
+  // URL's `people` wins over either.
+  const everyone = people.map((person) => person.id);
+  const shownPeople: readonly string[] =
+    state.people ??
+    (preset === "mine" && currentUserId && !embed ? [currentUserId] : everyone);
+  const folded: readonly FoldableType[] = state.fold ?? defaultFold(preset);
   const [query, setQuery] = useState("");
   const [railOpen, setRailOpen] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [quickAdd, setQuickAdd] = useState<{ open: boolean; prefill: string }>({
-    open: false,
-    prefill: "",
-  });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [formBusy, setFormBusy] = useState(false);
+  const [scopeError, setScopeError] = useState(false);
+  const [deleting, setDeleting] = useState<MeetingCalendarItem | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [movingRun, setMovingRun] = useState<ChangeableRun | null>(null);
   const [movingBotRun, setMovingBotRun] = useState<ChangeableBotRun | null>(
     null,
@@ -204,8 +248,7 @@ function WorkspaceCalendarView({
   const needle = query.trim().toLowerCase();
   const visible = shownItems.filter((entry) => {
     if (!shownTypes.includes(calendarTypeOf(entry))) return false;
-    if (shownPeople && entry.person && !shownPeople.includes(entry.person.id))
-      return false;
+    if (entry.person && !shownPeople.includes(entry.person.id)) return false;
     if (entry.kind === "socialPost") {
       // A canceled post is history; it shows only when asked for by status.
       if (
@@ -224,17 +267,24 @@ function WorkspaceCalendarView({
       return false;
     return true;
   });
+  const loops = loopIds(visible, timeZone);
+  const selectedId = panel?.type === "entry" ? panel.id : null;
   const selected = visible.find((entry) => entry.id === selectedId) ?? null;
 
   const weekStart = weekStartOf(cursor);
   const days =
-    view === "month"
-      ? monthGridDays(cursor)
-      : view === "team"
-        ? dayKeys(weekStart, AGENDA_DAYS)
-        : isMobile
-          ? dayKeys(cursor, 3)
-          : dayKeys(weekStart, 7);
+    view === "day"
+      ? [cursor]
+      : view === "month"
+        ? monthGridDays(cursor)
+        : view === "team"
+          ? dayKeys(weekStart, AGENDA_DAYS)
+          : isMobile
+            ? dayKeys(cursor, 3)
+            : dayKeys(weekStart, 7);
+  const inView = visible.filter((entry) =>
+    days.includes(dayKeyOf(entry.scheduledAt, timeZone)),
+  );
   const day = (key: string, options: DateTimeFormatOptions) =>
     format.dateTime(new Date(`${key}T12:00:00Z`), {
       ...options,
@@ -245,11 +295,20 @@ function WorkspaceCalendarView({
       ? day(cursor, { month: "long", year: "numeric" })
       : view === "agenda"
         ? t("toolbar.nextTwoWeeks")
-        : `${day(days[0]!, { month: "short", day: "numeric" })} – ${day(days[days.length - 1]!, { month: "short", day: "numeric", year: "numeric" })}`;
+        : view === "day"
+          ? day(cursor, {
+              weekday: "long",
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })
+          : `${day(days[0]!, { month: "short", day: "numeric" })} – ${day(days[days.length - 1]!, { month: "short", day: "numeric", year: "numeric" })}`;
 
   function go(next: Partial<typeof state>) {
     void setState(next, { shallow: false });
   }
+  const span =
+    view === "day" ? 1 : view === "team" ? AGENDA_DAYS : isMobile ? 3 : 7;
   function step(direction: -1 | 1) {
     if (view === "agenda") return;
     let next: string;
@@ -258,7 +317,6 @@ function WorkspaceCalendarView({
       date.setUTCMonth(date.getUTCMonth() + direction);
       next = date.toISOString().slice(0, 10);
     } else {
-      const span = view === "team" ? AGENDA_DAYS : isMobile ? 3 : 7;
       next = addDays(cursor, direction * span);
     }
     if (direction === 1 && next > latestDate) return;
@@ -268,14 +326,75 @@ function WorkspaceCalendarView({
     view !== "agenda" &&
     (view === "month"
       ? `${cursor.slice(0, 7)}-01` < `${latestDate.slice(0, 7)}-01`
-      : addDays(cursor, view === "team" ? AGENDA_DAYS : isMobile ? 3 : 7) <=
-        latestDate);
+      : addDays(cursor, span) <= latestDate);
   function setView(next: CalendarView) {
     if (next !== view) go({ view: next });
   }
+  function setPreset(next: CalendarPreset) {
+    go({
+      preset: next === "mine" ? null : next,
+      people: null,
+      fold: null,
+      types: null,
+      ...(next === "team" && (view === "week" || view === "day")
+        ? { view: "team" as const }
+        : {}),
+    });
+  }
 
-  function openQuickAdd(prefill = "") {
-    setQuickAdd({ open: true, prefill });
+  const ownCalendar = connections[0] ?? null;
+  const projectId = lockedProjectId ?? state.projectId ?? null;
+
+  /** The form for a new event at a time, or for an existing one. */
+  function openForm(
+    at: { day: string; start: number; end: number } | null = null,
+    editing: MeetingCalendarItem | null = null,
+    copy = false,
+  ) {
+    if (embed === "social") return;
+    setScopeError(false);
+    if (editing) {
+      const start = utcToDateTimeLocalInTimezone(editing.scheduledAt, timeZone);
+      const end = editing.endsAt
+        ? utcToDateTimeLocalInTimezone(editing.endsAt, timeZone)
+        : null;
+      setPanel({
+        type: "form",
+        editing: copy ? null : editing,
+        initial: {
+          title: editing.title ?? "",
+          date: start.slice(0, 10),
+          start: start.slice(11, 16),
+          end: end ? end.slice(11, 16) : clock(Number(start.slice(11, 13)) + 1),
+          connectionId: editing.connectionId,
+          guests: editing.guests,
+          location: editing.location ?? "",
+          description: editing.description ?? "",
+        },
+      });
+      return;
+    }
+    const now = new Date();
+    const nowDay = dayKeyOf(now, timeZone);
+    const nextHour = Math.min(
+      23,
+      Number(utcToDateTimeLocalInTimezone(now, timeZone).slice(11, 13)) + 1,
+    );
+    const start = at?.start ?? nextHour;
+    setPanel({
+      type: "form",
+      editing: null,
+      initial: {
+        title: "",
+        date: at?.day ?? (view === "agenda" ? nowDay : cursor),
+        start: clock(start),
+        end: clock(Math.min(24, at?.end ?? start + 1)),
+        connectionId: ownCalendar?.id ?? null,
+        guests: [],
+        location: "",
+        description: "",
+      },
+    });
   }
 
   useEventListener("document", "keydown", (event) => {
@@ -291,12 +410,12 @@ function WorkspaceCalendarView({
         return;
       case "Escape":
         setHelpOpen(false);
-        setSelectedId(null);
+        setPanel(null);
         return;
       case "c":
       case "C":
         event.preventDefault();
-        openQuickAdd();
+        openForm();
         return;
       case "/":
         event.preventDefault();
@@ -317,7 +436,7 @@ function WorkspaceCalendarView({
         step(1);
         return;
     }
-    const next = { w: "week", m: "month", t: "team", a: "agenda" }[
+    const next = { d: "day", w: "week", m: "month", t: "team", a: "agenda" }[
       event.key.toLowerCase()
     ] as CalendarView | undefined;
     if (next) setView(next);
@@ -357,32 +476,55 @@ function WorkspaceCalendarView({
       toast.error(t("visibility.failed"));
     }
   }
+  async function deleteMeeting(item: MeetingCalendarItem) {
+    setDeleteBusy(true);
+    try {
+      await deleteWorkspacesCalendarEventsById({
+        client: getBrowserCoreClient(),
+        throwOnError: true,
+        path: { id: item.eventId },
+        query: { connectionId: item.connectionId },
+      });
+      toast.success(
+        t("form.deleted", {
+          provider: item.provider === "outlook" ? "Outlook" : "Google",
+        }),
+      );
+      setDeleting(null);
+      setPanel(null);
+      router.refresh();
+    } catch (error) {
+      toast.error(errorMessage(error) ?? t("quickAdd.failed"));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   const detailActions: DetailActions = {
     onMoveRun: setMovingRun,
     onSkipRun: (item) => {
       changeShownRun(item, { action: "skip" });
-      setSelectedId(null);
+      setPanel(null);
     },
     onRestoreRun: (item) => changeShownRun(item, { action: "restore" }),
     onMoveBotRun: setMovingBotRun,
     onSkipBotRun: (item) => {
       void skipBotRun(item);
-      setSelectedId(null);
+      setPanel(null);
     },
     onRestoreBotRun: restoreBotRun,
     onReschedulePost: setMovingPost,
     onConnectionVisibility: (id, visibility) =>
       void setConnectionVisibility(id, visibility),
     onHideMeeting: (item) => void hideMeeting(item),
+    onEditMeeting: (item) => openForm(null, item),
+    onDuplicateMeeting: (item) => openForm(null, item, true),
+    onDeleteMeeting: setDeleting,
   };
 
-  const ownCalendar = connections[0] ?? null;
-  const projectId = lockedProjectId ?? state.projectId ?? null;
-
   /** Writes a parsed sentence through the API that owns it; true when something was made or opened. */
-  async function commitQuickAdd(parse: QuickAddParse): Promise<boolean> {
-    const startLocal = `${parse.date}T${String(parse.time?.hour ?? 9).padStart(2, "0")}:${String(parse.time?.minute ?? 0).padStart(2, "0")}`;
+  async function commitElsewhere(parse: QuickAddParse): Promise<boolean> {
+    const startLocal = `${parse.date}T${pad(parse.time?.hour ?? 9)}:${pad(parse.time?.minute ?? 0)}`;
     const start = zonedDateTimeLocalToUtc(startLocal, timeZone);
     try {
       switch (parse.kind) {
@@ -474,37 +616,100 @@ function WorkspaceCalendarView({
           router.refresh();
           return true;
         }
-        case "meetings": {
-          if (!start) return false;
-          const end = new Date(start.getTime() + 60 * 60 * 1000);
-          const stamp = (date: Date) =>
-            date.toISOString().replace(/[-:]|\.\d{3}/g, "");
-          const url =
-            ownCalendar?.provider === "outlook"
-              ? `https://outlook.office.com/calendar/0/deeplink/compose?subject=${encodeURIComponent(parse.title)}&startdt=${start.toISOString()}&enddt=${end.toISOString()}`
-              : `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(parse.title)}&dates=${stamp(start)}/${stamp(end)}`;
-          window.open(url, "_blank", "noopener");
-          return true;
-        }
+        case "meetings":
+          return false;
       }
     } catch (error) {
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t("quickAdd.failed"),
-      );
+      toast.error(errorMessage(error) ?? t("quickAdd.failed"));
       return false;
     }
   }
 
+  /** Saves the form: an event through the person's own calendar, or a sentence where it belongs. */
+  async function submitForm(
+    values: EventFormValues,
+    parse: QuickAddParse | null,
+  ) {
+    if (panel?.type !== "form") return;
+    setFormBusy(true);
+    try {
+      if (parse && parse.kind !== "meetings" && !panel.editing) {
+        if (await commitElsewhere(parse)) setPanel(null);
+        return;
+      }
+      const startsAt = zonedDateTimeLocalToUtc(
+        `${values.date}T${values.start}`,
+        timeZone,
+      );
+      const endsAt = zonedDateTimeLocalToUtc(
+        `${values.date}T${values.end}`,
+        timeZone,
+      );
+      const connection =
+        connections.find((row) => row.id === values.connectionId) ??
+        ownCalendar;
+      if (!startsAt || !endsAt || !connection) return;
+      const providerName =
+        connection.provider === "outlook" ? "Outlook" : "Google";
+      const title = parse?.title ?? values.title.trim();
+      const body = {
+        connectionId: connection.id,
+        title,
+        startsAt,
+        endsAt,
+        timeZone,
+        guests: values.guests,
+        location: values.location.trim() || null,
+        description: values.description.trim() || null,
+      };
+      try {
+        if (panel.editing) {
+          await patchWorkspacesCalendarEventsById({
+            client: getBrowserCoreClient(),
+            throwOnError: true,
+            path: { id: panel.editing.eventId },
+            body,
+          });
+          toast.success(t("form.saved", { provider: providerName }));
+        } else {
+          await postWorkspacesCalendarEvents({
+            client: getBrowserCoreClient(),
+            throwOnError: true,
+            body: { ...body, conference: true },
+          });
+          toast.success(
+            t(
+              values.guests.length > 0 ? "form.createdInvited" : "form.created",
+              {
+                provider: providerName,
+              },
+            ),
+          );
+        }
+      } catch (error) {
+        if (errorKind(error) === "calendar_write_scope") {
+          setScopeError(true);
+          return;
+        }
+        toast.error(errorMessage(error) ?? t("quickAdd.failed"));
+        return;
+      }
+      setPanel(null);
+      go({ date: values.date, ...(view === "agenda" ? {} : {}) });
+      router.refresh();
+    } finally {
+      setFormBusy(false);
+    }
+  }
+
   // The chips under the toolbar: what is hidden, who is chosen.
-  const hiddenTypes = preset
+  const hiddenTypes = embed
     ? []
     : availableTypes.filter((type) => !shownTypes.includes(type));
   // A chip whenever the URL names people, even ids the team no longer has.
   const chosenPeople =
-    shownPeople && shownPeople.length < people.length
-      ? people.filter((person) => shownPeople.includes(person.id))
+    state.people && state.people.length < people.length
+      ? people.filter((person) => state.people?.includes(person.id))
       : null;
   const viewingAs = state.viewAs
     ? people.find((person) => person.id === state.viewAs)
@@ -549,16 +754,16 @@ function WorkspaceCalendarView({
   ];
 
   const emptyState: ReactNode =
-    preset === "leave"
+    embed === "leave"
       ? t("empty.noLeave")
-      : preset === "social"
+      : embed === "social"
         ? t("empty.socialOnly")
         : chips.length > 0
           ? t("empty.filtered")
           : t("empty.nothingComing");
 
   const socialCounts = new Map<(typeof SOCIAL_POST_STATUSES)[number], number>();
-  if (preset === "social") {
+  if (embed === "social") {
     for (const entry of shownItems) {
       if (entry.kind === "socialPost" && entry.status !== "DRAFT")
         socialCounts.set(
@@ -568,35 +773,35 @@ function WorkspaceCalendarView({
     }
   }
 
-  function onCreateAt(dayKey: string, hour: number | null) {
-    if (preset === "social") return;
-    const when = `${day(dayKey, { weekday: "short", month: "short", day: "numeric" })}${hour === null ? "" : ` ${String(hour).padStart(2, "0")}:00`}`;
-    openQuickAdd(`… ${when}`);
-  }
-
+  const select = (entry: WorkspaceCalendarEntry) =>
+    setPanel({ type: "entry", id: entry.id });
+  const gridProps = {
+    entries: visible,
+    days,
+    todayKey,
+    timeZone,
+    viewerId: currentUserId,
+    selectedId,
+    onSelect: select,
+    loops,
+    folded,
+    onOpenFold: (foldDay: string, layer: FoldableType) =>
+      setPanel({ type: "fold", day: foldDay, layer }),
+  };
   const viewNode =
-    view === "week" ? (
+    view === "week" || view === "day" ? (
       <CalendarWeek
-        days={days}
-        entries={visible}
-        onCreateAt={onCreateAt}
-        onSelect={(entry) => setSelectedId(entry.id)}
-        selectedId={selectedId}
-        timeZone={timeZone}
-        todayKey={todayKey}
+        {...gridProps}
+        onCreateRange={(createDay, start, end) =>
+          openForm({ day: createDay, start, end })
+        }
       />
     ) : view === "month" ? (
       <CalendarMonth
+        {...gridProps}
         compact={isMobile}
-        days={days}
-        entries={visible}
         month={cursor.slice(0, 7)}
-        onCreateAt={onCreateAt}
-        onMore={(dayKey) => go({ view: "week", date: dayKey })}
-        onSelect={(entry) => setSelectedId(entry.id)}
-        selectedId={selectedId}
-        timeZone={timeZone}
-        todayKey={todayKey}
+        onOpenDay={(dayKey) => go({ view: "day", date: dayKey })}
       />
     ) : view === "team" ? (
       <CalendarTeam
@@ -604,14 +809,11 @@ function WorkspaceCalendarView({
         currentUserId={currentUserId}
         days={days}
         entries={visible}
-        onCreateAt={onCreateAt}
-        onSelect={(entry) => setSelectedId(entry.id)}
-        onSelectLeave={(entry) => setSelectedId(entry.id)}
-        people={
-          shownPeople
-            ? people.filter((person) => shownPeople.includes(person.id))
-            : people
+        onOpenDay={(dayKey, personId) =>
+          go({ view: "day", date: dayKey, people: [personId] })
         }
+        onSelect={select}
+        people={people.filter((person) => shownPeople.includes(person.id))}
         selectedId={selectedId}
         timeZone={timeZone}
         todayKey={todayKey}
@@ -620,20 +822,72 @@ function WorkspaceCalendarView({
       <CalendarAgenda
         empty={emptyState}
         entries={visible}
-        onSelect={(entry) => setSelectedId(entry.id)}
+        loops={loops}
+        onSelect={select}
         selectedId={selectedId}
         timeZone={timeZone}
         todayKey={todayKey}
+        viewerId={currentUserId}
       />
     );
 
-  const gridEmpty = view !== "agenda" && visible.length === 0;
+  const gridEmpty =
+    view !== "agenda" &&
+    visible.filter((entry) => !isMarker(entry)).length === 0;
+
+  const panelNode =
+    panel?.type === "form" ? (
+      <CalendarEventForm
+        busy={formBusy}
+        connections={connections}
+        editingId={panel.editing?.eventId ?? null}
+        initial={panel.initial}
+        input={{ today: todayKey, people, viewerId: currentUserId }}
+        key={`${panel.editing?.eventId ?? "new"}:${panel.initial.date}:${panel.initial.start}`}
+        onClose={() => setPanel(null)}
+        onSubmit={submitForm}
+        people={people}
+        scopeError={scopeError}
+      />
+    ) : panel?.type === "fold" ? (
+      <CalendarFoldPanel
+        day={panel.day}
+        entries={visible.filter(
+          (entry) =>
+            loops.has(entry.id) &&
+            calendarTypeOf(entry) === panel.layer &&
+            dayKeyOf(entry.scheduledAt, timeZone) === panel.day,
+        )}
+        onClose={() => setPanel(null)}
+        onSelect={select}
+        onSpread={() => {
+          void setState({
+            fold: folded.filter((type) => type !== panel.layer),
+          });
+          setPanel(null);
+        }}
+        timeZone={timeZone}
+        type={panel.layer}
+      />
+    ) : selected ? (
+      <CalendarDetail
+        actions={detailActions}
+        entry={selected}
+        onClose={() => setPanel(null)}
+        timeZone={timeZone}
+      />
+    ) : null;
+  const panelOpen = panelNode !== null;
 
   return (
     <div
       className={cn(
-        "bg-background border-border relative flex min-h-[560px] w-full overflow-hidden rounded-xl border",
-        preset ? "h-[70dvh]" : "h-[calc(100dvh-7.5rem)]",
+        "bg-background relative flex min-h-[560px] overflow-hidden",
+        // An embed is a card on its page; the tab fills the content area edge
+        // to edge, out of the app's single gutter, under the header.
+        embed
+          ? "border-border h-[70dvh] w-full rounded-xl border"
+          : "-mx-4 -mb-4 h-[calc(100dvh-7.5rem)] md:-mt-4 md:h-[calc(100dvh-4rem)]",
       )}
       data-testid="workspace-calendar"
       data-view={view}
@@ -647,23 +901,29 @@ function WorkspaceCalendarView({
           workspaceId={workspaceId}
         />
       ) : null}
-      {!preset && railOpen && !isMobile ? (
+      {!embed && railOpen && !isMobile ? (
         <CalendarRail
           availableTypes={availableTypes}
           canViewAs={canViewAs}
           connections={connections}
           currentUserId={currentUserId}
           cursorDay={cursor}
-          entries={shownItems}
+          entries={inView}
+          folded={folded}
+          loops={loops}
           miniMonth={cursor.slice(0, 7)}
           onConnectionVisibility={(connection, visibility) =>
             void setConnectionVisibility(connection.id, visibility)
           }
+          onFoldChange={(next) => void setState({ fold: next })}
           onMiniMonth={(month) => go({ date: `${month}-01` })}
-          onPeopleChange={(ids) => void setState({ people: ids })}
-          onPickDay={(dayKey) =>
-            go({ date: dayKey, view: view === "agenda" ? "week" : view })
+          onPeopleChange={(ids) =>
+            void setState({ people: ids.length > 0 ? ids : null })
           }
+          onPickDay={(dayKey) =>
+            go({ date: dayKey, view: view === "agenda" ? "day" : view })
+          }
+          onPreset={setPreset}
           onTypesChange={(types) =>
             void setState({
               types: types.length === availableTypes.length ? null : types,
@@ -671,6 +931,7 @@ function WorkspaceCalendarView({
           }
           onViewAs={(userId) => go({ viewAs: userId })}
           people={people}
+          preset={preset}
           shownPeople={shownPeople}
           shownTypes={shownTypes}
           timeZone={timeZone}
@@ -680,8 +941,8 @@ function WorkspaceCalendarView({
       ) : null}
 
       <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center gap-1.5 px-3 py-2.5 md:px-4">
-          {!preset ? (
+        <div className="flex items-center gap-1 px-2 py-2 md:px-3">
+          {!embed ? (
             <Button
               aria-label={t("rail.toggle")}
               aria-pressed={railOpen}
@@ -715,18 +976,26 @@ function WorkspaceCalendarView({
             disabled={view === "agenda" || cursor === todayKey}
             onClick={() => go({ date: todayKey })}
             size="sm"
-            variant="default"
+            variant="secondary"
           >
             {t("today")}
           </Button>
-          <h1 className="ms-1.5 me-auto min-w-0 truncate text-base font-semibold tracking-tight md:text-lg">
+          <h1 className="ms-1.5 me-auto min-w-0 truncate text-base font-semibold tracking-tight">
             {title}
           </h1>
-          <label className="bg-muted text-muted-foreground flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2.5 max-md:hidden">
+          <label
+            className={cn(
+              "bg-muted text-muted-foreground flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 max-md:hidden",
+              panelOpen && "w-8 justify-center px-0",
+            )}
+          >
             <Search aria-hidden className="size-3.5 shrink-0" />
             <input
               aria-label={t("toolbar.search")}
-              className="text-foreground w-32 min-w-0 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+              className={cn(
+                "text-foreground w-32 min-w-0 bg-transparent text-xs outline-none placeholder:text-muted-foreground",
+                panelOpen && "w-0 opacity-0 focus:w-32 focus:opacity-100",
+              )}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={`${t("toolbar.search")}  /`}
               ref={searchRef}
@@ -735,10 +1004,10 @@ function WorkspaceCalendarView({
           </label>
           <ToggleGroup
             aria-label={t("view.label")}
-            className="max-md:order-last max-md:w-full"
+            className="max-md:hidden"
             data-testid="calendar-views"
             onValueChange={(value) => {
-              const next = (["week", "month", "team", "agenda"] as const).find(
+              const next = CALENDAR_VIEWS.find(
                 (candidate) => candidate === value,
               );
               if (next) setView(next);
@@ -746,27 +1015,52 @@ function WorkspaceCalendarView({
             type="single"
             value={view}
           >
-            {(["week", "month", "team", "agenda"] as const)
-              .filter(
-                (candidate) => preset !== "social" || candidate !== "team",
-              )
-              .map((candidate) => (
-                <ToggleGroupItem key={candidate} value={candidate}>
-                  {t(`view.${candidate}`)}
-                </ToggleGroupItem>
-              ))}
+            {CALENDAR_VIEWS.filter(
+              (candidate) => embed !== "social" || candidate !== "team",
+            ).map((candidate) => (
+              <ToggleGroupItem key={candidate} value={candidate}>
+                {t(`view.${candidate}`)}
+              </ToggleGroupItem>
+            ))}
           </ToggleGroup>
-          {preset !== "social" ? (
+          {embed !== "social" ? (
             <Button
-              onClick={() => openQuickAdd()}
+              data-testid="calendar-new-event"
+              onClick={() => openForm()}
               size="sm"
-              variant="secondary"
+              variant="default"
             >
-              <Plus aria-hidden className="size-4" />
-              {t("toolbar.new")}
+              <Plus aria-hidden className="size-4 md:hidden" />
+              <span className="max-md:hidden">{t("toolbar.newEvent")}</span>
               <Kbd className="text-background opacity-70 max-md:hidden">C</Kbd>
             </Button>
           ) : null}
+        </div>
+        <div className="px-2 pb-2 md:hidden">
+          <ToggleGroup
+            aria-label={t("view.label")}
+            className="w-full"
+            onValueChange={(value) => {
+              const next = CALENDAR_VIEWS.find(
+                (candidate) => candidate === value,
+              );
+              if (next) setView(next);
+            }}
+            type="single"
+            value={view}
+          >
+            {CALENDAR_VIEWS.filter(
+              (candidate) => embed !== "social" || candidate !== "team",
+            ).map((candidate) => (
+              <ToggleGroupItem
+                className="flex-1"
+                key={candidate}
+                value={candidate}
+              >
+                {t(`view.${candidate}`)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
         </div>
         {chips.length > 0 ? (
           <div
@@ -788,7 +1082,7 @@ function WorkspaceCalendarView({
             ))}
           </div>
         ) : null}
-        {preset === "social" ? (
+        {embed === "social" ? (
           <div className="px-3 pb-2 md:px-4">
             <SocialStatusSummary
               counts={socialCounts}
@@ -813,51 +1107,38 @@ function WorkspaceCalendarView({
         </div>
       </section>
 
-      {selected && !isMobile ? (
-        <CalendarDetail
-          actions={detailActions}
-          className="border-border w-80 shrink-0 border-s"
-          entry={selected}
-          onClose={() => setSelectedId(null)}
-          timeZone={timeZone}
-        />
+      {panelNode && !isMobile ? (
+        <div className="border-border flex w-[332px] shrink-0 flex-col border-s">
+          {panelNode}
+        </div>
       ) : null}
       {isMobile ? (
         <Sheet
-          onOpenChange={(open) => (open ? undefined : setSelectedId(null))}
-          open={selected !== null}
+          onOpenChange={(open) => (open ? undefined : setPanel(null))}
+          open={panelNode !== null}
         >
           <SheetContent
-            className="max-h-[70dvh] overflow-y-auto rounded-t-xl p-0"
+            className="max-h-[72dvh] overflow-y-auto rounded-t-xl p-0"
             side="bottom"
           >
             <SheetTitle className="sr-only">{t("detail.label")}</SheetTitle>
-            {selected ? (
-              <CalendarDetail
-                actions={detailActions}
-                entry={selected}
-                onClose={() => setSelectedId(null)}
-                timeZone={timeZone}
-              />
-            ) : null}
+            {panelNode}
           </SheetContent>
         </Sheet>
       ) : null}
 
-      {quickAdd.open ? (
-        <CalendarQuickAdd
-          calendarName={
-            ownCalendar ? PROVIDER_NAME[ownCalendar.provider] : null
-          }
-          input={{ today: todayKey, people, viewerId: currentUserId }}
-          key={quickAdd.prefill}
-          onClose={() => setQuickAdd({ open: false, prefill: "" })}
-          onCommit={commitQuickAdd}
-          open
-          people={people}
-          prefill={quickAdd.prefill}
-        />
-      ) : null}
+      <ConfirmRemove
+        body={t("form.deleteBody", {
+          provider: deleting?.provider === "outlook" ? "Outlook" : "Google",
+        })}
+        busy={deleteBusy}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) void deleteMeeting(deleting);
+        }}
+        open={deleting !== null}
+        title={t("form.deleteTitle", { title: deleting?.title ?? "" })}
+      />
       {movingRun ? (
         <RunMoveDialog
           key={movingRun.id}

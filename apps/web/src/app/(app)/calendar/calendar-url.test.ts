@@ -14,6 +14,8 @@ describe("calendarUrl", () => {
       postStatus: "FAILED",
       view: "week",
       timezone: "UTC",
+      preset: "mine",
+      fold: "tasks",
     };
 
     const query = new URL(calendarUrl(all), "http://x").searchParams;

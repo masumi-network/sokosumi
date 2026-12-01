@@ -375,7 +375,9 @@
   /* Calendar layers (docs/adr/0089-one-calendar-with-layers.md): each
      colour is text on a block tinted by `--calendar-tint` of it over the
      card. Dark steps of the Masumi palette so they read on white. */
-  --calendar-tint: 14%;
+  --calendar-tint: 16%;
+  /* The inset 1px edge of a block, so it reads on white and on near-black. */
+  --calendar-edge: 38%;
   --calendar-task: #171717; /* Neutral 900 */
   --calendar-bot: #b826b8; /* Iris, deepened to read as text */
   --calendar-social: #c94f00; /* Persimmon, deepened */
@@ -385,6 +387,14 @@
   --calendar-leave: #a3a3a3; /* Neutral 400 */
   --calendar-meeting: #3f5f8f; /* Slate */
   --calendar-today: #fff6ff; /* Iris at 3% over white */
+  /* A teammate's events in that person's own colour, muted: six hues the
+     person's id picks from, deep enough to read as text on white. */
+  --calendar-person-0: #2f5fa8; /* Slate blue */
+  --calendar-person-1: #9a3f8f; /* Plum */
+  --calendar-person-2: #a3561f; /* Copper */
+  --calendar-person-3: #2f7a5c; /* Pine */
+  --calendar-person-4: #7a5a2a; /* Sand, deepened */
+  --calendar-person-5: #5a5a8f; /* Lavender grey */
   --sidebar-foreground: #171717; /* Neutral 900 */
   --sidebar-primary: #ff51ff; /* Iris Flower */
   --sidebar-primary-foreground: #0c0c0c; /* Neutral 950 */
@@ -487,7 +497,8 @@
   --chart-4-quinary: #1e1c18;
   --chart-5-quinary: #1a1a1a;
   --sidebar: #171717; /* Neutral 900 */
-  --calendar-tint: 22%;
+  --calendar-tint: 30%;
+  --calendar-edge: 55%;
   --calendar-task: #ededed; /* Neutral 200 */
   --calendar-bot: #ff8dff; /* Iris, lightened */
   --calendar-social: #ff9b63; /* Persimmon, lightened */
@@ -497,6 +508,12 @@
   --calendar-leave: #9a9a9a; /* Neutral 400 */
   --calendar-meeting: #9ab7e6; /* Slate, lightened */
   --calendar-today: #17101a; /* Iris at 5% over Neutral 950 */
+  --calendar-person-0: #8fb3ef;
+  --calendar-person-1: #e39bd8;
+  --calendar-person-2: #e9a877;
+  --calendar-person-3: #8fd1b2;
+  --calendar-person-4: #d9c094;
+  --calendar-person-5: #b3b3e6;
   --sidebar-foreground: #fafafa; /* Neutral 50 */
   --sidebar-primary: #d141d1; /* Dark Iris */
   --sidebar-primary-foreground: #0c0c0c; /* Neutral 950 */
@@ -1256,12 +1273,39 @@ time {
 }
 
 /* Calendar (docs/adr/0089-one-calendar-with-layers.md). An entry is a block:
-   the layer colour `--k` as text on a tint of it, a 2px bar on the left, no
-   border or shadow. Busy blocks and days away are hatched. */
+   the layer colour `--k` as text on a tint of it, a 2px bar on the left, an
+   inset 1px edge so it reads on near-black, no shadow. A teammate's block is
+   lighter; busy blocks and days away are hatched. */
 .calendar-block {
   position: relative;
   color: var(--k);
   background: color-mix(in srgb, var(--k) var(--calendar-tint), var(--card));
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--k) var(--calendar-edge), transparent);
+}
+.calendar-block-other {
+  background: color-mix(
+    in srgb,
+    var(--k) calc(var(--calendar-tint) * 0.6),
+    var(--card)
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 30%, transparent);
+}
+/* The ghost of an event being dragged out on the grid. */
+.calendar-ghost {
+  background: color-mix(in srgb, var(--primary) 18%, var(--card));
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+/* A folded layer's day: "12 runs" with the layer's colour as a dot. */
+.calendar-pill-dot {
+  background: var(--k);
+}
+/* Team view: one slot an hour from 08:00 to 18:00; a meeting fills it, busy half. */
+.calendar-slot-meeting {
+  background: var(--calendar-meeting);
+}
+.calendar-slot-busy {
+  background: color-mix(in srgb, var(--calendar-meeting) 55%, var(--card));
 }
 .calendar-block::before {
   content: "";

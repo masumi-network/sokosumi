@@ -640,6 +640,24 @@ export const CLI_COMMAND_CATALOG = [
     operation: "POST /workspaces/calendar/connections/{id}/hide",
   },
   {
+    command: "workspaces create-calendar-event",
+    usage:
+      '--input-json \'{"connectionId":"CONNECTION_ID","title":"Standup","startsAt":"ISO","endsAt":"ISO","timeZone":"Europe/Zurich"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "POST /workspaces/calendar/events",
+  },
+  {
+    command: "workspaces update-calendar-event",
+    usage:
+      'EVENT_ID --input-json \'{"connectionId":"CONNECTION_ID","title":"Standup","startsAt":"ISO","endsAt":"ISO","timeZone":"Europe/Zurich"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "PATCH /workspaces/calendar/events/{id}",
+  },
+  {
+    command: "workspaces delete-calendar-event",
+    usage:
+      "EVENT_ID --query connectionId=CONNECTION_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "DELETE /workspaces/calendar/events/{id}",
+  },
+  {
     command: "workspaces social-posts",
     usage: "[--organization-slug WORKSPACE_SLUG]",
     operation: "GET /workspaces/social-posts",

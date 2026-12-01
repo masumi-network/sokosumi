@@ -6,22 +6,29 @@ import type {
 } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
 import {
+  awayOn,
   dayKeyOf,
+  entryEnd,
+  hourOf,
   isLoop,
+  isMarker,
+  isOutOfOffice,
   isWeekend,
-  leaveOn,
+  runCount,
 } from "@/app/calendar/calendar-model";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
-import { EntryBlock } from "./calendar-entry-block";
-import type { GridViewProps } from "./calendar-week";
 
-const CHIPS_PER_CELL = 2;
+/** Ten slots, 08:00 to 18:00, one an hour. */
+const SLOT_FROM = 8;
+const SLOT_COUNT = 10;
 
 /**
- * People in rows across two weeks: days away hatched, each person's entries
- * on their days (a schedule's runs folded), busy blocks from their calendar,
- * a capacity bar, and an "in · entries" line underneath.
+ * People in rows across two weeks. A cell is the person's working day: a
+ * ten-slot bar for 08:00 to 18:00 (a meeting fills a slot, busy time half
+ * fills it) and a count line; a day away is hatched with its kind; a
+ * weekend is muted. The last row counts who is in. A click opens that
+ * person's Day.
  */
 export function CalendarTeam({
   entries,
@@ -30,71 +37,79 @@ export function CalendarTeam({
   currentUserId,
   todayKey,
   timeZone,
-  selectedId,
+  selectedId: _selectedId,
   onSelect,
-  onCreateAt,
-  onSelectLeave,
+  onOpenDay,
   compact,
-}: GridViewProps & {
+}: {
+  entries: readonly WorkspaceCalendarEntry[];
+  days: readonly string[];
   people: readonly CalendarPerson[];
   currentUserId: string | null;
-  onSelectLeave: (entry: WorkspaceCalendarEntry) => void;
+  todayKey: string;
+  timeZone: string;
+  selectedId: string | null;
+  onSelect: (entry: WorkspaceCalendarEntry) => void;
+  onOpenDay: (day: string, personId: string) => void;
   compact: boolean;
 }) {
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
-  const workDays = days.filter((day) => !isWeekend(day));
-  const perDay = new Map<string, number>();
+  const members = people.length;
   const rows = people.map((person) => {
     const mine = entries.filter(
       (entry) =>
-        entry.person?.id === person.id && entry.kind !== "companyLeave",
+        entry.person?.id === person.id &&
+        entry.kind !== "companyLeave" &&
+        !isMarker(entry) &&
+        !isOutOfOffice(entry),
     );
-    const awayDays = days.filter(
-      (day) =>
-        !isWeekend(day) &&
-        leaveOn(entries, day).some((leave) => leave.person?.id === person.id),
-    );
-    const working = Math.max(1, workDays.length - awayDays.length);
-    const plans = mine.filter((entry) => !isLoop(entry)).length;
-    return { person, mine, awayDays, working, plans };
+    const meetings = mine.filter((entry) => entry.kind === "meeting");
+    const visibility =
+      person.id === currentUserId
+        ? null
+        : meetings.some((entry) => entry.kind === "meeting" && entry.busy)
+          ? t("visibility.BUSY")
+          : meetings.length > 0
+            ? t("visibility.SHARED")
+            : null;
+    return { person, mine, visibility };
   });
+  const inOn = new Map<string, number>();
   for (const day of days) {
-    let count = 0;
-    for (const row of rows) {
-      if (row.awayDays.includes(day)) continue;
-      count += row.mine.filter(
-        (entry) => dayKeyOf(entry.scheduledAt, timeZone) === day,
-      ).length;
-    }
-    perDay.set(day, count);
+    if (isWeekend(day)) continue;
+    const away = awayOn(entries, day, timeZone);
+    inOn.set(
+      day,
+      rows.filter(
+        (row) => !away.some((item) => item.person?.id === row.person.id),
+      ).length,
+    );
   }
-  const inOn = (day: string) =>
-    rows.filter((row) => !row.awayDays.includes(day)).length;
 
   return (
     <div
       className="app-scrollbar flex-1 overflow-auto"
       data-testid="calendar-team"
     >
-      <table className="w-max min-w-full table-fixed border-separate border-spacing-0">
+      <table className="w-full table-fixed border-separate border-spacing-0">
+        <colgroup>
+          <col className={compact ? "w-28" : "w-52"} />
+          {days.map((day) => (
+            <col key={day} />
+          ))}
+        </colgroup>
         <thead>
           <tr>
             <th
-              className={cn(
-                "bg-background border-border text-muted-foreground sticky start-0 top-0 z-20 border-b px-3 py-2 text-start text-2xs font-medium tracking-wide uppercase",
-                compact ? "w-28" : "w-48",
-              )}
+              className="bg-background border-border text-muted-foreground sticky start-0 top-0 z-20 border-b px-3 py-2 text-start text-2xs font-medium tracking-wide uppercase"
               scope="col"
             >
               {t("team.person")}
             </th>
             {days.map((day) => (
               <th
-                className={cn(
-                  "bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-1 py-2 text-center text-2xs font-medium tracking-wide uppercase",
-                  compact ? "w-12" : "w-24",
-                )}
+                className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-1 py-2 text-center text-2xs font-medium tracking-wide uppercase"
                 key={day}
                 scope="col"
               >
@@ -116,7 +131,7 @@ export function CalendarTeam({
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ person, mine, awayDays, working, plans }) => (
+          {rows.map(({ person, mine, visibility }) => (
             <tr key={person.id}>
               <td
                 className={cn(
@@ -129,92 +144,121 @@ export function CalendarTeam({
                     image={person.image ?? undefined}
                     name={person.name}
                   />
-                  <span className="min-w-0 truncate">
-                    {person.name}
-                    {person.id === currentUserId ? (
-                      <span className="text-muted-foreground ms-1 text-2xs">
-                        {t("rail.you")}
+                  <span className="min-w-0">
+                    <span className="block truncate">
+                      {person.name}
+                      {person.id === currentUserId ? (
+                        <span className="text-muted-foreground ms-1 text-2xs">
+                          {t("rail.you")}
+                        </span>
+                      ) : null}
+                    </span>
+                    {!compact && visibility ? (
+                      <span className="text-muted-foreground block truncate text-2xs">
+                        {visibility}
                       </span>
                     ) : null}
                   </span>
                 </div>
-                {!compact ? (
-                  <>
-                    <div className="bg-quinary mt-1.5 h-1 overflow-hidden rounded-sm">
-                      <div
-                        className="bg-foreground h-full rounded-sm"
-                        style={{
-                          width: `${Math.min(100, Math.round((plans / working) * 50))}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="text-muted-foreground mt-1 text-2xs tabular-nums">
-                      {t("team.entries", { count: plans })} ·{" "}
-                      {awayDays.length > 0
-                        ? t("team.daysAway", { count: awayDays.length })
-                        : t("team.inAll", { count: working })}
-                    </div>
-                  </>
-                ) : null}
               </td>
               {days.map((day) => {
-                const leave = leaveOn(entries, day).find(
+                const away = awayOn(entries, day, timeZone).find(
                   (item) => item.person?.id === person.id,
                 );
-                const cell = mine
-                  .filter(
-                    (entry) => dayKeyOf(entry.scheduledAt, timeZone) === day,
-                  )
-                  .sort(
-                    (a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime(),
+                const weekend = isWeekend(day);
+                const cell = mine.filter(
+                  (entry) => dayKeyOf(entry.scheduledAt, timeZone) === day,
+                );
+                const meetings = cell.filter(
+                  (entry) => entry.kind === "meeting" && !entry.allDay,
+                );
+                const plans = cell.filter(
+                  (entry) => entry.kind !== "meeting" && !isLoop(entry),
+                ).length;
+                const runs = cell
+                  .filter(isLoop)
+                  .reduce((sum, entry) => sum + runCount(entry), 0);
+                const slots = Array.from({ length: SLOT_COUNT }, (_, index) => {
+                  const hour = SLOT_FROM + index;
+                  const hit = meetings.find(
+                    (entry) =>
+                      hourOf(entry.scheduledAt, timeZone) < hour + 1 &&
+                      hourOf(entryEnd(entry), timeZone) > hour,
                   );
-                const shown = compact ? cell : cell.slice(0, CHIPS_PER_CELL);
+                  const fill = hit
+                    ? hit.kind === "meeting" && hit.busy
+                      ? "busy"
+                      : "meeting"
+                    : "free";
+                  return { hour, fill };
+                });
+                const counts = [
+                  meetings.length > 0
+                    ? t("team.meetings", { count: meetings.length })
+                    : null,
+                  plans > 0 ? t("team.plans", { count: plans }) : null,
+                  runs > 0 ? t("fold.runs", { count: runs }) : null,
+                ].filter(Boolean);
                 return (
                   <td
                     className={cn(
-                      "border-border overflow-hidden border-s border-b p-0.5 align-top",
+                      "border-border overflow-hidden border-s border-b p-1 align-top",
                       compact ? "h-11" : "h-16",
-                      isWeekend(day) && "bg-muted",
+                      weekend && "bg-muted",
                       day === todayKey && "bg-calendar-today",
-                      leave && "calendar-hatched",
+                      away && "calendar-hatched",
+                      !weekend && "hover:bg-quinary cursor-pointer",
                     )}
                     data-day={day}
                     data-person={person.id}
                     key={day}
-                    onClick={() => onCreateAt(day, null)}
+                    onClick={() => {
+                      if (!weekend) onOpenDay(day, person.id);
+                    }}
                   >
-                    {leave ? (
+                    {away ? (
                       <button
                         className="text-muted-foreground px-1 text-2xs font-medium"
                         onClick={(event) => {
                           event.stopPropagation();
-                          onSelectLeave(leave);
+                          onSelect(away.entry);
                         }}
                         type="button"
                       >
-                        {t(`leaveKind.${leave.leaveKind}`)}
+                        {away.kind === "outOfOffice"
+                          ? t("header.outOfOffice")
+                          : t(`leaveKind.${away.kind}`)}
                       </button>
-                    ) : null}
-                    <div className="flex flex-col gap-0.5">
-                      {shown.map((entry) => (
-                        <EntryBlock
-                          compact={compact}
-                          entry={entry}
-                          key={entry.id}
-                          onSelect={onSelect}
-                          selected={entry.id === selectedId}
-                          timeZone={timeZone}
-                          variant="chip"
-                        />
-                      ))}
-                      {!compact && cell.length > CHIPS_PER_CELL ? (
-                        <span className="text-muted-foreground ps-1 text-2xs">
-                          {t("team.more", {
-                            count: cell.length - CHIPS_PER_CELL,
-                          })}
-                        </span>
-                      ) : null}
-                    </div>
+                    ) : weekend ? null : (
+                      <>
+                        <div
+                          aria-hidden
+                          className="mt-0.5 mb-1 flex h-1.5 gap-0.5"
+                          data-testid="calendar-team-bar"
+                        >
+                          {slots.map((slot) => (
+                            <i
+                              className={cn(
+                                "flex-1 rounded-xs",
+                                slot.fill === "meeting"
+                                  ? "calendar-slot-meeting"
+                                  : slot.fill === "busy"
+                                    ? "calendar-slot-busy"
+                                    : "bg-quinary",
+                              )}
+                              key={slot.hour}
+                            />
+                          ))}
+                        </div>
+                        {!compact ? (
+                          <span className="text-muted-foreground block truncate px-0.5 text-2xs">
+                            {counts.length > 0
+                              ? counts.join(" · ")
+                              : t("team.free")}
+                          </span>
+                        ) : null}
+                      </>
+                    )}
                   </td>
                 );
               })}
@@ -222,7 +266,7 @@ export function CalendarTeam({
           ))}
           <tr>
             <td className="bg-background text-muted-foreground sticky start-0 px-3 py-1.5 text-2xs font-medium">
-              {t("team.inEntries")}
+              {t("team.inOffice")}
             </td>
             {days.map((day) => (
               <td
@@ -232,7 +276,12 @@ export function CalendarTeam({
                 )}
                 key={day}
               >
-                {isWeekend(day) ? "" : `${inOn(day)} · ${perDay.get(day) ?? 0}`}
+                {isWeekend(day)
+                  ? ""
+                  : t("team.ofN", {
+                      count: inOn.get(day) ?? 0,
+                      total: members,
+                    })}
               </td>
             ))}
           </tr>

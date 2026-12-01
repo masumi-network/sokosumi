@@ -86,6 +86,7 @@ describe("parseQuickAdd", () => {
 
   it("reads today, tomorrow and a bare number as not a time", () => {
     expect(parseQuickAdd("SEO audit today", input)).toMatchObject({
+      kind: "tasks",
       date: "2026-11-30",
       time: null,
     });
@@ -93,6 +94,22 @@ describe("parseQuickAdd", () => {
       date: "2026-12-01",
       time: { hour: 15, minute: 30 },
       title: "Send 3 decks",
+    });
+  });
+
+  it("is an event in the viewer's calendar unless a word says otherwise", () => {
+    expect(parseQuickAdd("Board prep Wed 11:00", input)).toMatchObject({
+      kind: "meetings",
+      personId: "pt",
+      date: "2026-12-02",
+      time: { hour: 11, minute: 0 },
+      title: "Board prep",
+    });
+    expect(
+      parseQuickAdd("Competitor report every day 8:00", input),
+    ).toMatchObject({
+      kind: "tasks",
+      repeat: "daily",
     });
   });
 

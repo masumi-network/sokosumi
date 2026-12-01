@@ -15,6 +15,8 @@ const PROVIDER_NAMES = {
 
 export const CONNECTION_SELECT = {
   id: true,
+  sokoBotId: true,
+  composioAccountId: true,
   provider: true,
   calendarVisibility: true,
   hiddenCalendarEventIds: true,

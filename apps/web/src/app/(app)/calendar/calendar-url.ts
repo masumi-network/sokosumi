@@ -11,6 +11,8 @@ const CALENDAR_PARAMS = [
   "postStatus",
   "view",
   "timezone",
+  "preset",
+  "fold",
   // Legacy: became `types=social`.
   "socialOnly",
 ] as const satisfies ReadonlyArray<

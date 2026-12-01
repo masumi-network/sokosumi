@@ -43,6 +43,18 @@
       "mcp": false,
       "reason": "Hiding one of a person's own events is that person's own choice."
     },
+    "POST /workspaces/calendar/events": {
+      "cli": "workspaces create-calendar-event",
+      "mcp": "workspaces_create_calendar_event"
+    },
+    "PATCH /workspaces/calendar/events/{id}": {
+      "cli": "workspaces update-calendar-event",
+      "mcp": "workspaces_update_calendar_event"
+    },
+    "DELETE /workspaces/calendar/events/{id}": {
+      "cli": "workspaces delete-calendar-event",
+      "mcp": "workspaces_delete_calendar_event"
+    },
     "POST /workspaces/{id}/calendar/identity-labels": {
       "cli": "workspaces calendar-labels",
       "mcp": "workspaces_calendar_labels"

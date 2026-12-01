@@ -284,6 +284,29 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   },
   workspaces_calendar_sources: {},
   workspaces_calendar_connections: {},
+  workspaces_create_calendar_event: {
+    body: {
+      connectionId: "11111111-1111-7111-8111-111111111111",
+      title: "Standup",
+      startsAt: "2026-12-01T09:00:00.000Z",
+      endsAt: "2026-12-01T09:30:00.000Z",
+      timeZone: "Europe/Zurich",
+    },
+  },
+  workspaces_update_calendar_event: {
+    id: "evt_1",
+    body: {
+      connectionId: "11111111-1111-7111-8111-111111111111",
+      title: "Standup",
+      startsAt: "2026-12-01T09:00:00.000Z",
+      endsAt: "2026-12-01T09:30:00.000Z",
+      timeZone: "Europe/Zurich",
+    },
+  },
+  workspaces_delete_calendar_event: {
+    id: "evt_1",
+    connectionId: "11111111-1111-7111-8111-111111111111",
+  },
   workspaces_social_posts: {},
   workspaces_social_statistics: { id: "ws-1" },
   // SOKD-370: jobs, agents and account reads.

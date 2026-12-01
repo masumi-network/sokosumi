@@ -11082,6 +11082,14 @@ export type MeetingCalendarItem = {
      * A busy block: the owner shares the time, not the title
      */
     busy: boolean;
+    /**
+     * A plain meeting, Google's working-location marker (a chip beside the day), or out of office (an away strip)
+     */
+    eventType: 'meeting' | 'workingLocation' | 'outOfOffice';
+    /**
+     * `home`, `office` or a custom label when `eventType` is `workingLocation`
+     */
+    workingLocation: string | null;
     title: string | null;
     /**
      * The caller's own calendar; the fields below are filled
@@ -11095,6 +11103,10 @@ export type MeetingCalendarItem = {
     guests: Array<string>;
     description: string | null;
     link: string | null;
+    /**
+     * The Meet or Teams link, for the owner only
+     */
+    joinUrl: string | null;
     /**
      * The person behind the entry; null when nobody is
      */
@@ -20302,7 +20314,7 @@ export type WorkspaceCalendarSourcesResponse = {
     /**
      * The team: the organization's members and the Company team rows without an account. Present for an interactive session in an organization workspace.
      */
-    people: Array<CalendarPerson>;
+    people: Array<CalendarTeamPerson>;
     /**
      * The caller owns or administers the organization and may read the Calendar as another member sees it
      */
@@ -20332,6 +20344,13 @@ export type WorkspaceCalendarSource = {
     latestScheduledNewsletterIssueAt?: Date | null;
 };
 
+export type CalendarTeamPerson = CalendarPerson & {
+    /**
+     * The member's e-mail, for inviting them to an event; null for a team row without an account
+     */
+    email: string | null;
+};
+
 export type CalendarConnection = {
     id: string;
     provider: 'googlecalendar' | 'outlook';
@@ -20353,6 +20372,59 @@ export type UpdateCalendarConnectionRequest = {
 
 export type HideCalendarEventRequest = {
     eventId: string;
+};
+
+export type CalendarEventWriteResult = {
+    eventId: string;
+    /**
+     * Where the provider shows the event
+     */
+    link: string | null;
+};
+
+export type CreateCalendarEventRequest = {
+    /**
+     * One of the caller's own connected calendars
+     */
+    connectionId: string;
+    title: string;
+    /**
+     * Instant the event starts
+     */
+    startsAt: Date;
+    /**
+     * Instant the event ends; after startsAt
+     */
+    endsAt: Date;
+    /**
+     * The zone the times are read in by the provider
+     */
+    timeZone: string;
+    guests?: Array<string>;
+    location?: string | null;
+    description?: string | null;
+    conference?: boolean;
+};
+
+export type UpdateCalendarEventRequest = {
+    connectionId: string;
+    title: string;
+    /**
+     * Instant the event starts
+     */
+    startsAt: Date;
+    /**
+     * Instant the event ends; after startsAt
+     */
+    endsAt: Date;
+    /**
+     * The zone the times are read in by the provider
+     */
+    timeZone: string;
+    guests?: Array<string>;
+    location?: string | null;
+    description?: string | null;
+    conference?: boolean;
 };
 
 export type WorkspaceSocialPost = {
@@ -123826,6 +123898,317 @@ export type PostWorkspacesCalendarConnectionsByIdHideResponses = {
 };
 
 export type PostWorkspacesCalendarConnectionsByIdHideResponse = PostWorkspacesCalendarConnectionsByIdHideResponses[keyof PostWorkspacesCalendarConnectionsByIdHideResponses];
+
+export type PostWorkspacesCalendarEventsData = {
+    body: CreateCalendarEventRequest;
+    path?: never;
+    query?: never;
+    url: '/workspaces/calendar/events';
+};
+
+export type PostWorkspacesCalendarEventsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarEventsError = PostWorkspacesCalendarEventsErrors[keyof PostWorkspacesCalendarEventsErrors];
+
+export type PostWorkspacesCalendarEventsResponses = {
+    /**
+     * The new event
+     */
+    200: {
+        data: CalendarEventWriteResult;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarEventsResponse = PostWorkspacesCalendarEventsResponses[keyof PostWorkspacesCalendarEventsResponses];
+
+export type DeleteWorkspacesCalendarEventsByIdData = {
+    body?: never;
+    path: {
+        /**
+         * The provider's event id, as `eventId` on the Calendar entry
+         */
+        id: string;
+    };
+    query: {
+        /**
+         * The caller's connection the event lives in
+         */
+        connectionId: string;
+    };
+    url: '/workspaces/calendar/events/{id}';
+};
+
+export type DeleteWorkspacesCalendarEventsByIdErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteWorkspacesCalendarEventsByIdError = DeleteWorkspacesCalendarEventsByIdErrors[keyof DeleteWorkspacesCalendarEventsByIdErrors];
+
+export type DeleteWorkspacesCalendarEventsByIdResponses = {
+    /**
+     * Deleted
+     */
+    200: {
+        data: {
+            ok: true;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DeleteWorkspacesCalendarEventsByIdResponse = DeleteWorkspacesCalendarEventsByIdResponses[keyof DeleteWorkspacesCalendarEventsByIdResponses];
+
+export type PatchWorkspacesCalendarEventsByIdData = {
+    body: UpdateCalendarEventRequest;
+    path: {
+        /**
+         * The provider's event id, as `eventId` on the Calendar entry
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/calendar/events/{id}';
+};
+
+export type PatchWorkspacesCalendarEventsByIdErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchWorkspacesCalendarEventsByIdError = PatchWorkspacesCalendarEventsByIdErrors[keyof PatchWorkspacesCalendarEventsByIdErrors];
+
+export type PatchWorkspacesCalendarEventsByIdResponses = {
+    /**
+     * The event
+     */
+    200: {
+        data: CalendarEventWriteResult;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchWorkspacesCalendarEventsByIdResponse = PatchWorkspacesCalendarEventsByIdResponses[keyof PatchWorkspacesCalendarEventsByIdResponses];
 
 export type GetWorkspacesSocialPostsData = {
     body?: never;

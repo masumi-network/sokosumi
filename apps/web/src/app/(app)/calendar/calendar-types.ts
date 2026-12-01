@@ -1,8 +1,35 @@
 import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 
-/** The four densities of the one calendar. */
-export const CALENDAR_VIEWS = ["week", "month", "team", "agenda"] as const;
+/** The five densities of the one calendar. */
+export const CALENDAR_VIEWS = [
+  "day",
+  "week",
+  "month",
+  "team",
+  "agenda",
+] as const;
 export type CalendarView = (typeof CALENDAR_VIEWS)[number];
+
+/**
+ * Who and how much: Mine is the viewer's own time with loops folded, Team is
+ * everyone in the Team view, Everything is everyone with every layer spread
+ * but posts (ADR 0089).
+ */
+export const CALENDAR_PRESETS = ["mine", "team", "all"] as const;
+export type CalendarPreset = (typeof CALENDAR_PRESETS)[number];
+
+/** The layers that fire more than once a day and fold into one pill per day. */
+export const FOLDABLE_TYPES = ["tasks", "sokoBot", "social"] as const;
+export type FoldableType = (typeof FOLDABLE_TYPES)[number];
+
+export function isFoldable(type: CalendarType): type is FoldableType {
+  return (FOLDABLE_TYPES as readonly CalendarType[]).includes(type);
+}
+
+/** The layers a preset folds when the URL says nothing. */
+export function defaultFold(preset: CalendarPreset): FoldableType[] {
+  return preset === "all" ? ["social"] : [...FOLDABLE_TYPES];
+}
 
 /** The layers the Calendar shows. Each one is a switch in the rail. */
 export const CALENDAR_TYPES = [

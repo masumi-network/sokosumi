@@ -4,9 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   dayKeyOf,
+  foldCounts,
   hourOf,
   isLoop,
   lanes,
+  loopIds,
+  personColor,
   runCount,
   stitchCollapsed,
   weekStartOf,
@@ -79,6 +82,31 @@ function run(id: string, at: string, count?: number): WorkspaceCalendarEntry {
     ...(count === undefined ? {} : { count }),
   };
 }
+
+describe("loopIds", () => {
+  it("marks a schedule's day with more than one run, raw or folded", () => {
+    const entries = [
+      run("a", "2026-12-01T07:00:00.000Z"),
+      run("b", "2026-12-01T12:00:00.000Z"),
+      run("c", "2026-12-02T07:00:00.000Z"),
+      run("d", "2026-12-03T07:00:00.000Z", 4),
+    ];
+    const loops = loopIds(entries, "UTC");
+    expect([...loops].sort()).toEqual(["a", "b", "d"]);
+    expect(foldCounts(entries, loops, ["tasks"], "2026-12-01", "UTC")).toEqual([
+      { type: "tasks", count: 2 },
+    ]);
+    expect(foldCounts(entries, loops, ["tasks"], "2026-12-03", "UTC")).toEqual([
+      { type: "tasks", count: 4 },
+    ]);
+    expect(foldCounts(entries, loops, [], "2026-12-01", "UTC")).toEqual([]);
+  });
+
+  it("gives a person the same hue every time", () => {
+    expect(personColor("user-1")).toBe(personColor("user-1"));
+    expect(personColor("user-1")).toMatch(/^var\(--calendar-person-[0-5]\)$/);
+  });
+});
 
 describe("stitchCollapsed", () => {
   it("sums a schedule's day that Core split across two pages", () => {

@@ -10,13 +10,21 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceCalendar } from "./workspace-calendar";
 
-const { isMobileMock, urlUpdates, refreshMock, patchConnectionMock } =
-  vi.hoisted(() => ({
-    isMobileMock: vi.fn(() => false),
-    urlUpdates: [] as URLSearchParams[],
-    refreshMock: vi.fn(),
-    patchConnectionMock: vi.fn(),
-  }));
+const {
+  isMobileMock,
+  urlUpdates,
+  refreshMock,
+  patchConnectionMock,
+  postEventMock,
+  deleteEventMock,
+} = vi.hoisted(() => ({
+  isMobileMock: vi.fn(() => false),
+  urlUpdates: [] as URLSearchParams[],
+  refreshMock: vi.fn(),
+  patchConnectionMock: vi.fn(),
+  postEventMock: vi.fn(),
+  deleteEventMock: vi.fn(),
+}));
 
 vi.mock("next-intl", async () => {
   const { createTestFormatter } = await import("@/test/intl-formatter");
@@ -52,6 +60,9 @@ vi.mock("@sokosumi/core-client", async (importOriginal) => ({
   patchWorkspacesCalendarConnectionsById: (args: unknown) =>
     patchConnectionMock(args),
   postWorkspacesCalendarConnectionsByIdHide: vi.fn(),
+  postWorkspacesCalendarEvents: (args: unknown) => postEventMock(args),
+  patchWorkspacesCalendarEventsById: vi.fn(),
+  deleteWorkspacesCalendarEventsById: (args: unknown) => deleteEventMock(args),
 }));
 vi.mock("@/lib/actions/task-schedule/action", () => ({
   createTaskSchedule: vi.fn(),
@@ -73,8 +84,44 @@ const SOURCE = {
   sourceType: "WORKSPACE" as const,
   sourceProjectId: null,
 };
-const PATRICK = { id: "user-1", name: "Patrick Tobler", image: null };
-const ALBINA = { id: "user-2", name: "Albina", image: null };
+const PATRICK = {
+  id: "user-1",
+  name: "Patrick Tobler",
+  image: null,
+  email: "patrick@example.com",
+};
+const ALBINA = {
+  id: "user-2",
+  name: "Albina",
+  image: null,
+  email: "albina@example.com",
+};
+const CONNECTION = "44444444-4444-7444-8444-444444444444";
+
+function run(
+  id: string,
+  at: string,
+  scheduleId: string,
+): WorkspaceCalendarEntry {
+  return {
+    id,
+    kind: "RUN",
+    scheduleId,
+    scheduleRevision: 1,
+    canChangeRun: true,
+    taskId: null,
+    taskName: "Daily loop hygiene",
+    taskStatus: null,
+    taskAssigneeId: null,
+    taskAssigneeUserId: null,
+    taskOwnerId: PATRICK.id,
+    scheduledAt: new Date(at),
+    originalScheduledAt: new Date(at),
+    state: "PLANNED",
+    person: PATRICK,
+    ...SOURCE,
+  };
+}
 
 const ITEMS: WorkspaceCalendarEntry[] = [
   {
@@ -101,10 +148,12 @@ const ITEMS: WorkspaceCalendarEntry[] = [
     scheduledAt: new Date("2026-12-01T09:10:00.000Z"),
     endsAt: new Date("2026-12-01T10:10:00.000Z"),
     allDay: false,
-    connectionId: "44444444-4444-7444-8444-444444444444",
+    connectionId: "55555555-4444-7444-8444-444444444444",
     provider: "googlecalendar",
     eventId: "e1",
     busy: true,
+    eventType: "meeting",
+    workingLocation: null,
     title: null,
     own: false,
     visibility: null,
@@ -112,9 +161,59 @@ const ITEMS: WorkspaceCalendarEntry[] = [
     guests: [],
     description: null,
     link: null,
+    joinUrl: null,
     person: ALBINA,
     ...SOURCE,
   },
+  {
+    id: "meeting:c0:e2",
+    kind: "meeting",
+    scheduledAt: new Date("2026-12-01T14:00:00.000Z"),
+    endsAt: new Date("2026-12-01T15:00:00.000Z"),
+    allDay: false,
+    connectionId: CONNECTION,
+    provider: "googlecalendar",
+    eventId: "e2",
+    busy: false,
+    eventType: "meeting",
+    workingLocation: null,
+    title: "Board call",
+    own: true,
+    visibility: "BUSY",
+    location: "Google Meet",
+    guests: ["sascha@example.com"],
+    description: "Q4 numbers",
+    link: "https://calendar.google.com/e/2",
+    joinUrl: "https://meet.google.com/abc",
+    person: PATRICK,
+    ...SOURCE,
+  },
+  {
+    id: "meeting:c0:wl",
+    kind: "meeting",
+    scheduledAt: new Date("2026-12-01T00:00:00.000Z"),
+    endsAt: new Date("2026-12-02T00:00:00.000Z"),
+    allDay: true,
+    connectionId: CONNECTION,
+    provider: "googlecalendar",
+    eventId: "wl",
+    busy: false,
+    eventType: "workingLocation",
+    workingLocation: "home",
+    title: "Home",
+    own: true,
+    visibility: "BUSY",
+    location: null,
+    guests: [],
+    description: null,
+    link: null,
+    joinUrl: null,
+    person: PATRICK,
+    ...SOURCE,
+  },
+  run("loop-1", "2026-12-01T07:00:00.000Z", "loop"),
+  run("loop-2", "2026-12-01T12:00:00.000Z", "loop"),
+  run("loop-3", "2026-12-01T18:00:00.000Z", "loop"),
   {
     id: "leave:1:2026-12-02",
     kind: "companyLeave",
@@ -147,7 +246,7 @@ function renderCalendar(
         canViewAs
         connections={[
           {
-            id: "44444444-4444-7444-8444-444444444444",
+            id: CONNECTION,
             provider: "googlecalendar",
             name: "Google Calendar",
             calendarVisibility: "BUSY",
@@ -177,21 +276,58 @@ describe("WorkspaceCalendar", () => {
     vi.stubGlobal("Intl", Intl);
   });
 
-  it("draws the week with the run as a thin row and the teammate's meeting as a busy block", () => {
+  it("opens on Mine: the viewer's own time, loops folded into a pill, the working location beside the day", () => {
     renderCalendar("?view=week&timezone=UTC");
     const week = screen.getByTestId("calendar-week");
     const entries = within(week).getAllByTestId("calendar-entry");
+    // Albina's busy block and her days away are not Mine; the single run and the own meeting are.
     expect(entries.map((entry) => entry.getAttribute("data-kind"))).toEqual([
-      "companyLeave",
       "meeting",
       "RUN",
     ]);
-    expect(entries[1]).toHaveTextContent("meeting.busy");
-    expect(entries[1]).toHaveClass("calendar-block-busy");
-    expect(entries[2]).toHaveTextContent("entry.run");
-    // A run and a meeting overlap at 09:00 and 09:10 but lane among their own kind.
-    expect(entries[1].style.width).toBe("calc(100% - 6px)");
-    expect(entries[2].style.width).toBe("calc(100% - 6px)");
+    expect(entries[0]).toHaveTextContent("Board call");
+    expect(within(week).getByTestId("calendar-fold-pill")).toHaveTextContent(
+      'fold.runs {"count":3}',
+    );
+    expect(
+      within(week).getByTestId("calendar-working-location"),
+    ).toHaveTextContent("header.home");
+    expect(screen.queryByTestId("calendar-away")).toBeNull();
+  });
+
+  it("shows everyone on Everything, the teammate's meeting as a hatched busy block", async () => {
+    renderCalendar("?view=week&timezone=UTC&preset=all");
+    const week = screen.getByTestId("calendar-week");
+    const entries = within(week).getAllByTestId("calendar-entry");
+    const busy = entries.find(
+      (entry) =>
+        entry.getAttribute("data-kind") === "meeting" &&
+        entry.textContent?.includes("meeting.busy"),
+    );
+    expect(busy).toHaveClass("calendar-block-busy");
+    expect(within(week).getByTestId("calendar-away")).toHaveTextContent(
+      "Albina",
+    );
+    // Everything spreads the runs: three thin rows, no pill.
+    expect(within(week).queryByTestId("calendar-fold-pill")).toBeNull();
+    expect(
+      entries.filter((entry) => entry.getAttribute("data-kind") === "RUN"),
+    ).toHaveLength(4);
+    // Team from the rail opens the Team view.
+    fireEvent.click(screen.getByRole("radio", { name: "preset.team" }));
+    await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("team"));
+    expect(urlUpdates.at(-1)?.get("preset")).toBe("team");
+  });
+
+  it("opens the fold panel from a pill and spreads the layer from there", async () => {
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.click(screen.getByTestId("calendar-fold-pill"));
+    const panel = screen.getByTestId("calendar-fold-panel");
+    expect(panel).toHaveTextContent("Daily loop hygiene");
+    fireEvent.click(within(panel).getByRole("button", { name: "fold.spread" }));
+    await waitFor(() =>
+      expect(urlUpdates.at(-1)?.get("fold")).toBe("sokoBot,social"),
+    );
   });
 
   it("switches views from the toolbar and the keyboard, through the URL", async () => {
@@ -204,23 +340,32 @@ describe("WorkspaceCalendar", () => {
     await waitFor(() =>
       expect(urlUpdates.at(-1)?.get("date")).toBe("2026-11-30"),
     );
-    fireEvent.click(screen.getByRole("radio", { name: "view.month" }));
+    fireEvent.click(screen.getAllByRole("radio", { name: "view.month" })[0]!);
     await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("month"));
-    fireEvent.keyDown(document, { key: "t" });
-    await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("team"));
+    fireEvent.keyDown(document, { key: "d" });
+    await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("day"));
+  });
+
+  it("draws one column in Day view", () => {
+    const { container } = renderCalendar(
+      "?view=day&timezone=UTC&date=2026-12-01",
+    );
+    expect(container.querySelectorAll("[data-grid]")).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Tuesday",
+    );
   });
 
   it("names a hidden layer and chosen people in chips that clear", async () => {
-    renderCalendar("?view=week&timezone=UTC&types=tasks,leave&people=user-2");
+    renderCalendar(
+      "?view=week&timezone=UTC&preset=all&types=tasks,leave&people=user-2",
+    );
     const chips = screen.getByTestId("calendar-chips");
     expect(chips).toHaveTextContent("chips.hidden");
     expect(chips).toHaveTextContent("chips.people");
-    // Hidden meetings and a people filter leave only Albina's leave.
-    expect(
-      screen
-        .queryAllByTestId("calendar-entry")
-        .map((entry) => entry.dataset.kind),
-    ).toEqual(["companyLeave"]);
+    // Hidden meetings and a people filter leave only Albina's days away.
+    expect(screen.getByTestId("calendar-away")).toHaveTextContent("Albina");
+    expect(screen.queryAllByTestId("calendar-entry")).toHaveLength(0);
     fireEvent.click(
       within(chips).getAllByRole("button", { name: "chips.clear" })[0],
     );
@@ -248,24 +393,138 @@ describe("WorkspaceCalendar", () => {
     expect(screen.getByTestId("calendar-keys")).toBeInTheDocument();
   });
 
-  it("shows the sentence box on C with a live preview", () => {
+  it("shows an own meeting with Join, Edit, Duplicate, Delete and the three visibility buttons", async () => {
+    deleteEventMock.mockResolvedValue({ data: { ok: true } });
     renderCalendar("?view=week&timezone=UTC");
-    fireEvent.keyDown(document, { key: "c" });
-    const input = screen.getByTestId("calendar-quick-add");
-    fireEvent.change(input, { target: { value: "Albina off Dec 21–23" } });
-    const preview = screen.getByTestId("calendar-quick-add-preview");
-    expect(preview).toHaveTextContent("quickAdd.kind.leave");
-    expect(preview).toHaveTextContent("Albina");
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.textContent?.includes("Board call"))!,
+    );
+    const detail = screen.getByTestId("calendar-detail");
+    expect(
+      within(detail).getByRole("link", { name: "detail.join" }),
+    ).toHaveAttribute("href", "https://meet.google.com/abc");
+    expect(detail).toHaveTextContent("sascha@example.com");
+    expect(
+      within(detail).getByRole("radio", { name: "visibility.BUSY" }),
+    ).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(
+      within(detail).getByRole("button", { name: "detail.edit" }),
+    );
+    expect(screen.getByTestId("calendar-event-title")).toHaveValue(
+      "Board call",
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.textContent?.includes("Board call"))!,
+    );
+    fireEvent.click(
+      within(screen.getByTestId("calendar-detail")).getByRole("button", {
+        name: "detail.delete",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "remove" }));
+    await waitFor(() => expect(deleteEventMock).toHaveBeenCalled());
+    expect(deleteEventMock.mock.calls[0]![0]).toMatchObject({
+      path: { id: "e2" },
+      query: { connectionId: CONNECTION },
+    });
   });
 
-  it("puts the Team view's people in rows with days away hatched", () => {
-    renderCalendar("?view=team&timezone=UTC&date=2026-12-01");
+  it("opens the event form on C, fills it from a sentence and writes the event", async () => {
+    postEventMock.mockResolvedValue({ data: { eventId: "e9", link: null } });
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.keyDown(document, { key: "c" });
+    const title = screen.getByTestId("calendar-event-title");
+    fireEvent.change(title, {
+      target: { value: "Call with Albina Tue 10:00" },
+    });
+    expect(screen.getByTestId("calendar-event-destination")).toHaveTextContent(
+      'form.destEvent {"provider":"Google"}',
+    );
+    expect(screen.getByLabelText("form.date")).toHaveValue("2026-12-01");
+    expect(screen.getByLabelText("form.start")).toHaveValue("10:00");
+    expect(screen.getByLabelText("form.end")).toHaveValue("11:00");
+    expect(screen.getByTestId("calendar-event-guests")).toHaveTextContent(
+      "Albina",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+    await waitFor(() => expect(postEventMock).toHaveBeenCalled());
+    expect(postEventMock.mock.calls[0]![0]).toMatchObject({
+      body: {
+        connectionId: CONNECTION,
+        title: "Call with Albina",
+        guests: ["albina@example.com"],
+        timeZone: "UTC",
+        conference: true,
+      },
+    });
+    expect(postEventMock.mock.calls[0]![0].body.startsAt.toISOString()).toBe(
+      "2026-12-01T10:00:00.000Z",
+    );
+    await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+  });
+
+  it("says to reconnect the calendar when the write is refused for scope", async () => {
+    postEventMock.mockRejectedValue({
+      kind: "calendar_write_scope",
+      message: "read only",
+    });
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.click(screen.getByTestId("calendar-new-event"));
+    fireEvent.change(screen.getByTestId("calendar-event-title"), {
+      target: { value: "Board prep" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+    const alert = await screen.findByTestId("calendar-event-scope");
+    expect(alert).toHaveTextContent('form.reconnect {"provider":"Google"}');
+    expect(within(alert).getByRole("link")).toHaveAttribute(
+      "href",
+      "/calendar/connections",
+    );
+  });
+
+  it("puts the Team view's people in rows with hour bars and days away hatched", async () => {
+    renderCalendar("?view=team&timezone=UTC&date=2026-12-01&preset=team");
     const team = screen.getByTestId("calendar-team");
     expect(within(team).getAllByRole("row")).toHaveLength(4); // header, two people, summary
     const away = within(team).getByRole("button", {
       name: "leaveKind.HOLIDAY",
     });
     expect(away.closest("td")).toHaveClass("calendar-hatched");
+    expect(
+      within(team).getAllByTestId("calendar-team-bar").length,
+    ).toBeGreaterThan(0);
+    expect(team).toHaveTextContent("team.inOffice");
+    fireEvent.click(
+      team.querySelector('[data-day="2026-12-03"][data-person="user-2"]')!,
+    );
+    await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("day"));
+    expect(urlUpdates.at(-1)?.get("people")).toBe("user-2");
+  });
+
+  it("lists plans and meetings in Agenda, never loops or busy rows, with a Join button", () => {
+    renderCalendar("?view=agenda&timezone=UTC&preset=all");
+    const agenda = screen.getByTestId("calendar-agenda");
+    const rows = within(agenda).getAllByTestId("calendar-agenda-row");
+    expect(rows.map((row) => row.textContent)).not.toContain(
+      expect.stringContaining("meeting.busy"),
+    );
+    expect(rows.some((row) => row.textContent?.includes("Board call"))).toBe(
+      true,
+    );
+    expect(rows.some((row) => row.textContent?.includes("Daily loop"))).toBe(
+      false,
+    );
+    expect(
+      within(agenda).getByRole("link", { name: "detail.join" }),
+    ).toBeInTheDocument();
+    expect(
+      within(agenda).getByTestId("calendar-agenda-left-out"),
+    ).toHaveTextContent('agenda.leftOut {"count":3}');
   });
 
   it("lays the phone out with three days, bars in Month and a sheet for details", () => {
@@ -274,8 +533,8 @@ describe("WorkspaceCalendar", () => {
       "?view=week&timezone=UTC&date=2026-12-01",
     );
     expect(screen.queryByTestId("calendar-rail")).toBeNull();
-    expect(container.querySelectorAll("[data-day]")).toHaveLength(3);
-    fireEvent.click(screen.getAllByTestId("calendar-entry")[0]);
+    expect(container.querySelectorAll("[data-grid]")).toHaveLength(3);
+    fireEvent.click(screen.getAllByTestId("calendar-entry")[0]!);
     expect(screen.getByRole("dialog")).toHaveTextContent("detail.label");
   });
 
@@ -287,5 +546,6 @@ describe("WorkspaceCalendar", () => {
     expect(
       within(rail).getByRole("combobox", { name: "visibility.title" }),
     ).toHaveTextContent("visibility.BUSY");
+    expect(within(rail).getAllByTestId("calendar-fold-toggle")).toHaveLength(3);
   });
 });

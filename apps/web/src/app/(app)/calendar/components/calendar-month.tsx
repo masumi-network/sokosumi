@@ -2,30 +2,42 @@
 
 import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
-import { dayKeyOf, leaveOn } from "@/app/calendar/calendar-model";
+import {
+  awayOn,
+  dayKeyOf,
+  foldCounts,
+  isFolded,
+  isMarker,
+  isOutOfOffice,
+} from "@/app/calendar/calendar-model";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
 import { EntryBlock } from "./calendar-entry-block";
 import type { GridViewProps } from "./calendar-week";
 
-const CHIPS_PER_DAY = 4;
+const CHIPS_PER_DAY = 3;
 
-/** Seven columns, a chip per plan, a schedule's runs folded to one with `×n`, "+n more" past four. */
+/**
+ * Seven columns, three chips a day and "+n more", a muted fold-line under
+ * them for the loops folded that day. A click on a day opens it.
+ */
 export function CalendarMonth({
   entries,
   days,
   month,
   todayKey,
   timeZone,
+  viewerId,
   selectedId,
   onSelect,
-  onCreateAt,
-  onMore,
+  onOpenDay,
+  loops,
+  folded,
   compact,
 }: GridViewProps & {
   /** `yyyy-MM` the grid is of; other months' days are faded. */
   month: string;
-  onMore: (dayKey: string) => void;
+  onOpenDay: (dayKey: string) => void;
   /** The phone: a 5px bar per entry, no words. */
   compact: boolean;
 }) {
@@ -34,6 +46,8 @@ export function CalendarMonth({
   const byDay = new Map<string, WorkspaceCalendarEntry[]>();
   for (const entry of entries) {
     if (entry.kind === "companyLeave") continue;
+    if (isMarker(entry) || isOutOfOffice(entry)) continue;
+    if (isFolded(entry, loops, folded)) continue;
     const key = dayKeyOf(entry.scheduledAt, timeZone);
     byDay.set(key, [...(byDay.get(key) ?? []), entry]);
   }
@@ -66,10 +80,17 @@ export function CalendarMonth({
           const dayEntries = (byDay.get(day) ?? []).sort(
             (a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime(),
           );
-          const away = leaveOn(entries, day);
+          const away = awayOn(entries, day, timeZone);
           const visible = compact
             ? dayEntries
             : dayEntries.slice(0, CHIPS_PER_DAY);
+          const foldLine = foldCounts(entries, loops, folded, day, timeZone)
+            .map((pill) =>
+              t(pill.type === "social" ? "fold.posts" : "fold.runs", {
+                count: pill.count,
+              }),
+            )
+            .join(" · ");
           return (
             <div
               className={cn(
@@ -79,7 +100,7 @@ export function CalendarMonth({
               )}
               data-day={day}
               key={day}
-              onClick={() => onCreateAt(day, null)}
+              onClick={() => onOpenDay(day)}
             >
               <div className="mb-0.5 flex items-center justify-between ps-0.5 text-xs font-medium tabular-nums">
                 <span
@@ -92,12 +113,12 @@ export function CalendarMonth({
                 </span>
                 {!compact && away.length > 0 ? (
                   <span className="flex gap-0.5">
-                    {away.map((leave) => (
+                    {away.map((item) => (
                       <UserProfileAvatar
                         className="size-3.5"
-                        image={leave.person?.image ?? undefined}
-                        key={leave.id}
-                        name={leave.personName}
+                        image={item.person?.image ?? undefined}
+                        key={item.entry.id}
+                        name={item.name}
                       />
                     ))}
                   </span>
@@ -112,21 +133,23 @@ export function CalendarMonth({
                   selected={entry.id === selectedId}
                   timeZone={timeZone}
                   variant="chip"
+                  viewerId={viewerId}
                 />
               ))}
               {!compact && dayEntries.length > CHIPS_PER_DAY ? (
-                <button
-                  className="text-muted-foreground hover:text-foreground ps-1.5 text-start text-2xs"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onMore(day);
-                  }}
-                  type="button"
-                >
+                <span className="text-muted-foreground ps-1.5 text-2xs">
                   {t("month.more", {
                     count: dayEntries.length - CHIPS_PER_DAY,
                   })}
-                </button>
+                </span>
+              ) : null}
+              {!compact && foldLine ? (
+                <span
+                  className="text-muted-foreground mt-auto truncate ps-1.5 pt-0.5 text-2xs"
+                  data-testid="calendar-fold-line"
+                >
+                  {foldLine}
+                </span>
               ) : null}
             </div>
           );
