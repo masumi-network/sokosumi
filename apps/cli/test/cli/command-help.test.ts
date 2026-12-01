@@ -175,11 +175,11 @@ test("a bespoke command's --help prints its usage without calling Core", async (
   assert.deepEqual(f.urls, []);
   assert.equal(
     f.output.join(""),
-    "Usage: sokosumi tasks get TASK_ID [--organization-slug WORKSPACE_SLUG]\nRun sokosumi --help for the options it takes.\n",
+    "Usage: sokosumi tasks get TASK_ID [--organization-slug WORKSPACE_SLUG]\nRun sokosumi help tasks for the options it takes.\n",
   );
 });
 
-test("an unknown subcommand says so and lists the group's commands (SOKD-474)", async () => {
+test("an unknown subcommand says so and suggests the closest (SOKD-474, SOKD-574)", async () => {
   const f = fixture(() => Response.json({}));
   await assert.rejects(
     runCli(
@@ -189,7 +189,7 @@ test("an unknown subcommand says so and lists the group's commands (SOKD-474)", 
     (error: Error) => {
       assert.match(
         error.message,
-        /^Unknown command: sokosumi organizations approve-coworker-access\. organizations commands: .*deny-coworker-access/,
+        /^Unknown command: sokosumi organizations approve-coworker-access\.\nDid you mean:\n {2}sokosumi organizations [a-z-]*coworker-access\n/,
       );
       return true;
     },

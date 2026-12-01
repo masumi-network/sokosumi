@@ -26,7 +26,9 @@ export async function printCommandHelp({
 }): Promise<void> {
   const usage = `Usage: sokosumi ${row.command}${row.usage ? ` ${row.usage}` : ""}`;
   if (!row.operation) {
-    stdout.write(`${usage}\nRun sokosumi --help for the options it takes.\n`);
+    stdout.write(
+      `${usage}\nRun sokosumi help ${row.command.split(" ")[0]} for the options it takes.\n`,
+    );
     return;
   }
   const lines = [usage, `Core operation: ${row.operation}`, ""];

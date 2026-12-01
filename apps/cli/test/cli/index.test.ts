@@ -11,15 +11,6 @@ import {
   type OAuthCredentials,
 } from "../../src/auth/auth-manager.js";
 import type { BrowserLoginOptions } from "../../src/auth/oauth.js";
-import {
-  CLI_COMMANDS,
-  formatCliCommandHelpLines,
-  formatUnknownCommandUsage,
-} from "../../src/cli/commands/catalog.js";
-import {
-  GLOBAL_BOOLEAN_FLAG_BY_TOKEN,
-  GLOBAL_VALUE_OPTIONS,
-} from "../../src/cli/help.js";
 import { parseArgv, runCli } from "../../src/cli/index.js";
 
 function createTestAuthManager(): AuthManager {
@@ -88,6 +79,7 @@ test("configured API URL wins over target-coded API-key inference", async () => 
       SOKOSUMI_API_KEY: "soko_preprod_secret",
     },
     authManager: createTestAuthManager(),
+    interactive: true,
     tuiFn: async ({ config }) => {
       selectedApiUrl = config?.apiUrl;
       selectedTarget = config?.target;
@@ -307,52 +299,7 @@ test("strips a lone -- so pnpm extra-args work", async () => {
   assert.match(output.join(""), /sokosumi auth login/);
 });
 
-test("help lists CLI_COMMANDS and every parseArgv global flag", async () => {
-  const output: string[] = [];
-  const result = await runCli(["-h"], {
-    stdout: { write: (value) => output.push(value) },
-    tuiFn: async () => {
-      throw new Error("TUI should not launch");
-    },
-  });
-  assert.equal(result.help, true);
-  const help = output.join("");
-  const escape = (value: string) =>
-    value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-  assert.ok(help.includes(formatCliCommandHelpLines()));
-  for (const command of CLI_COMMANDS) {
-    assert.match(help, new RegExp(`^  sokosumi ${escape(command)}`, "m"));
-  }
-  for (const token of Object.keys(GLOBAL_BOOLEAN_FLAG_BY_TOKEN)) {
-    assert.match(help, new RegExp(escape(token)));
-  }
-  for (const name of GLOBAL_VALUE_OPTIONS) {
-    assert.match(help, new RegExp(`--${escape(name)}\\b`));
-  }
-  assert.match(
-    help,
-    /Create a private Coworker: sokosumi --preprod coworkers provision --vendor-id VENDOR_ID/,
-  );
-  assert.match(
-    help,
-    /coworkers connect COWORKER_ID --vendor-id VENDOR_ID --workspace-id ORGANIZATION_ID/,
-  );
-
-  const globalIndex = help.indexOf("Global options:");
-  assert.notEqual(globalIndex, -1);
-  const commandUsage = help.slice(0, globalIndex);
-  assert.match(
-    commandUsage,
-    /^  sokosumi vendors create --name NAME --slug SLUG$/m,
-  );
-  assert.doesNotMatch(
-    commandUsage,
-    / --(?:api-url|auth-url|client-id|oauth-port|oauth-timeout-ms|preprod|json|api-key-stdin)\b/,
-  );
-  assert.match(commandUsage, /admin add-member WORKSPACE_SLUG --email EMAIL/);
-  assert.match(commandUsage, /workspaces check ORGANIZATION_ID/);
-
+test("parseArgv reads every global flag", () => {
   const parsed = parseArgv([
     "--preprod",
     "--api-key-stdin",
@@ -380,8 +327,10 @@ test("help lists CLI_COMMANDS and every parseArgv global flag", async () => {
   assert.equal(parsed.options["create-api-key"], true);
 });
 
-test("unknown command usage comes from the command catalog", async () => {
+test("an unknown command suggests and never lists every command", async () => {
   const output: string[] = [];
+  const message =
+    "Unknown command: sokosumi not-a-command.\nRun sokosumi help for the command groups.";
   await assert.rejects(
     () =>
       runCli(["not-a-command", "--json"], {
@@ -390,16 +339,15 @@ test("unknown command usage comes from the command catalog", async () => {
           throw new Error("TUI should not launch");
         },
       }),
-    { message: formatUnknownCommandUsage() },
+    { message },
   );
   assert.deepEqual(JSON.parse(output.join("")), {
-    error: formatUnknownCommandUsage(),
+    error: message,
     code: "UNKNOWN",
   });
 });
 
-test("unknown subcommands say so and list the group's commands", async () => {
-  const unknownUsage = formatUnknownCommandUsage();
+test("unknown subcommands say so and point to the group's help", async () => {
   const unusedClient = {
     get: async <T>(): Promise<T> => {
       throw new Error("Core should not be called");
@@ -427,7 +375,7 @@ test("unknown subcommands say so and list the group's commands", async () => {
   ].map((group) => ({
     argv: [group, "bogus"],
     message: new RegExp(
-      `Unknown command: sokosumi ${group} bogus\\. ${group} commands: [a-z]`,
+      `Unknown command: sokosumi ${group} bogus\\.\\nRun sokosumi help ${group} for the ${group} commands\\.`,
     ),
   }));
 
@@ -447,7 +395,6 @@ test("unknown subcommands say so and list the group's commands", async () => {
     );
     const parsed = JSON.parse(output.join("")) as { error: string };
     assert.match(parsed.error, testCase.message);
-    assert.notEqual(parsed.error, unknownUsage);
   }
 });
 
@@ -600,6 +547,7 @@ test("parses job input event ID", () => {
 test("empty argv launches the auth-first status TUI", async () => {
   let launched = false;
   await runCli([], {
+    interactive: true,
     authManager: createTestAuthManager(),
     tuiFn: async () => {
       launched = true;
@@ -1120,10 +1068,16 @@ test("new read commands reject unauthenticated calls before Core", async () => {
 });
 
 test("new commands require their exact subcommand and no trailing args", async () => {
-  const unknownUsage = formatUnknownCommandUsage();
   const invalidArgs = [
-    { args: ["vendors"], message: /Usage: sokosumi vendors me/ },
-    { args: ["workspaces"], message: /Usage: sokosumi workspaces list/ },
+    {
+      args: ["vendors"],
+      message: /sokosumi vendors needs a command\. Run sokosumi help vendors/,
+    },
+    {
+      args: ["workspaces"],
+      message:
+        /sokosumi workspaces needs a command\. Run sokosumi help workspaces/,
+    },
     { args: ["vendors", "me", "extra"], message: /Usage: sokosumi vendors me/ },
     {
       args: ["workspaces", "list", "extra"],
@@ -1157,7 +1111,6 @@ test("new commands require their exact subcommand and no trailing args", async (
     assert.equal(output.length, 1);
     const parsed = JSON.parse(output[0]!) as { error: string };
     assert.match(parsed.error, testCase.message);
-    assert.notEqual(parsed.error, unknownUsage);
   }
 });
 

@@ -165,6 +165,7 @@ function navigationHint({
   if (showNetworkToggle) parts.push("Tab switch network");
   if (back) parts.push("Esc back");
   parts.push("q quit");
+  parts.push("sokosumi help lists commands");
   return React.createElement(Text, { dimColor: true }, parts.join(" · "));
 }
 

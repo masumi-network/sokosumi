@@ -329,7 +329,7 @@ test("jobs commands send the selected Workspace", async () => {
 for (const [argv, message] of [
   [
     ["tasks", "list", "--query", "status=READY"],
-    /--query is only supported by the commands that call one Core operation \(see sokosumi --help\)/,
+    /--query is only supported by the commands that call one Core operation \(see sokosumi help --all\)/,
   ],
   [
     ["skills", "--query", "a=b"],
