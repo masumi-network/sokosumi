@@ -39,12 +39,30 @@ export interface SokoBotVersion {
   /**
    * Run owner-request follow-up wakes (`event:*` Coworker/Job updates,
    * `watch:*` chat follow-ups) and owner-authored non-system schedules
-   * (`schedule.systemKey === null`) on `strongModel` instead of dropping back
-   * to `model`. Built-in system rhythms, mail syncs, dreaming, stand-ups, and
-   * CMO production runs stay on `model`. Requires `strongModel`. Omitted on
-   * all shipped versions until opted in.
+   * (`schedule.systemKey === null`) on `strongModel` (or `wakeModel` when set)
+   * instead of dropping back to `model`. Built-in system rhythms, mail syncs,
+   * dreaming, stand-ups, and CMO production runs stay on `model`. Requires
+   * `strongModel` or `wakeModel`. Omitted on all shipped versions until opted in.
    */
   strongOwnerFollowUps?: true;
+  /**
+   * Optional model for upgraded non-CHAT owner wakes (`event:*` and
+   * `schedule:*`) when `strongOwnerFollowUps` is enabled (for example
+   * `openai/gpt-6.1-terra` at half the list price of `gpt-6.2-sol`). Falls
+   * back to `strongModel` (or `model`) when omitted. Chat turns stay on
+   * `strongModel` / `model`. Omitted on all shipped versions until opted in.
+   */
+  wakeModel?: string;
+  /**
+   * Narrow `strongOwnerFollowUps` so routine non-CHAT wakes stay on `model`:
+   * `event:*` wakes upgrade only when an owner-originated delegation completed
+   * (`COMPLETED`) with a non-empty pending `followUp` plan (declines,
+   * failed/cancelled notices, and status pings stay on `model`), and owner
+   * schedules upgrade only when Jev classifies the schedule prompt as
+   * `COMPLEX`. Requires `strongOwnerFollowUps: true`. Omitted on all shipped
+   * versions until opted in.
+   */
+  selectiveOwnerWakes?: true;
   /**
    * CMO only: run month post copywriting (`write_month_pieces`) and
    * month-review rewrite runs on `strongModel` (e.g. `openai/gpt-6.2-sol`)
@@ -122,6 +140,15 @@ export interface SokoBotVersion {
    * shipped versions until opted in.
    */
   buildOnResult?: true;
+  /**
+   * Appends `OWNER_CLOSEOUT_HYGIENE_RULE` to the static system prompt:
+   * attributes human-written Task descriptions/notes instead of stating them
+   * as verified progress, includes `nextRunAt` on schedule confirmations,
+   * keeps direct links on multi-item bullets, puts the full brief in delegated
+   * Task descriptions, and ends replies with explicit status and next steps.
+   * Omitted on all shipped versions until opted in.
+   */
+  ownerCloseoutHygiene?: true;
   /**
    * CMO only: appends concise chat guidance covering post-level statistics
    * checks + confirmation on review asks, and plain disclosure + clarification
