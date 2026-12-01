@@ -18,6 +18,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +30,8 @@ export interface CalendarRailProps {
   entries: readonly WorkspaceCalendarEntry[];
   people: readonly CalendarTeamPerson[];
   shownPeople: readonly string[];
+  /** What each person shares, as a short phrase. */
+  hints: Readonly<Record<string, string>>;
   onPeopleChange: (ids: string[]) => void;
   connections: readonly CalendarConnection[];
   hiddenCalendars: readonly string[];
@@ -64,6 +67,7 @@ export function CalendarRail({
   entries,
   people,
   shownPeople,
+  hints,
   onPeopleChange,
   connections,
   hiddenCalendars,
@@ -80,6 +84,7 @@ export function CalendarRail({
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
   const [allPeople, setAllPeople] = useState(false);
+  const [filter, setFilter] = useState("");
   const first = `${miniMonth}-01`;
   const miniDays = Array.from({ length: 42 }, (_, index) =>
     addDays(weekStartOf(first), index),
@@ -89,12 +94,24 @@ export function CalendarRail({
     date.setUTCMonth(date.getUTCMonth() + delta);
     return date.toISOString().slice(0, 7);
   };
-  // The viewer first, so they are never behind "Show all".
+  // The viewer first, then the people on screen, then the rest.
   const ordered = [
     ...people.filter((person) => person.id === currentUserId),
-    ...people.filter((person) => person.id !== currentUserId),
+    ...people.filter(
+      (person) =>
+        person.id !== currentUserId && shownPeople.includes(person.id),
+    ),
+    ...people.filter(
+      (person) =>
+        person.id !== currentUserId && !shownPeople.includes(person.id),
+    ),
   ];
-  const listed = allPeople ? ordered : ordered.slice(0, PEOPLE_SHOWN);
+  const needle = filter.trim().toLowerCase();
+  const matching = needle
+    ? ordered.filter((person) => person.name.toLowerCase().includes(needle))
+    : ordered;
+  const listed =
+    allPeople || needle ? matching : matching.slice(0, PEOPLE_SHOWN);
 
   return (
     <div
@@ -129,7 +146,7 @@ export function CalendarRail({
             </button>
           </span>
         </div>
-        <div className="grid grid-cols-7 text-center text-2xs tabular-nums">
+        <div className="grid grid-cols-7 text-center text-xs tabular-nums">
           {miniDays.slice(0, 7).map((day) => (
             <span className="text-muted-foreground py-0.5" key={day}>
               {format
@@ -149,9 +166,9 @@ export function CalendarRail({
                 aria-current={today ? "date" : undefined}
                 aria-pressed={selected}
                 className={cn(
-                  "hover:bg-quinary relative h-5.5 w-full rounded-md text-2xs",
+                  "hover:bg-quinary relative h-5.5 w-full rounded-md text-xs",
                   out && "text-muted-foreground",
-                  today && !selected && "font-semibold",
+                  today && !selected && "font-medium",
                   selected &&
                     "bg-primary text-primary-foreground hover:bg-primary",
                 )}
@@ -226,6 +243,17 @@ export function CalendarRail({
       {people.length > 0 ? (
         <div>
           <Heading>{t("rail.people")}</Heading>
+          {people.length > 8 ? (
+            <div className="px-2 pb-1">
+              <Input
+                aria-label={t("rail.searchPeople")}
+                className="h-8 text-sm"
+                onChange={(event) => setFilter(event.target.value)}
+                placeholder={t("rail.searchPeople")}
+                value={filter}
+              />
+            </div>
+          ) : null}
           {listed.map((person) => (
             <label
               className="hover:bg-quinary flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm"
@@ -241,7 +269,7 @@ export function CalendarRail({
                 image={person.image ?? undefined}
                 name={person.name}
               />
-              <span className="min-w-0 truncate">
+              <span className="min-w-0 flex-1 truncate">
                 {person.name}
                 {person.id === currentUserId ? (
                   <span className="text-muted-foreground ms-1 text-xs">
@@ -249,9 +277,14 @@ export function CalendarRail({
                   </span>
                 ) : null}
               </span>
+              {person.id !== currentUserId && hints[person.id] ? (
+                <span className="text-muted-foreground shrink-0 text-xs">
+                  {hints[person.id]}
+                </span>
+              ) : null}
             </label>
           ))}
-          {people.length > PEOPLE_SHOWN ? (
+          {!needle && people.length > PEOPLE_SHOWN ? (
             <button
               className="text-muted-foreground hover:text-foreground px-2 py-1 text-xs"
               onClick={() => setAllPeople((open) => !open)}

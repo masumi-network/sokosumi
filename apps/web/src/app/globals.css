@@ -1264,7 +1264,7 @@ time {
    bar on the left, no edge, no shadow. Busy blocks and days away are hatched. */
 .calendar-block {
   color: var(--k);
-  font-weight: 600;
+  font-weight: 500;
   background: color-mix(in srgb, var(--k) var(--calendar-tint), var(--card));
 }
 /* Motion: 150ms ease-out, a 4px slide with a fade; none when asked not to. */
@@ -1305,7 +1305,7 @@ time {
 .calendar-block-plain {
   color: var(--foreground);
   background: none;
-  font-weight: 500;
+  font-weight: 400;
 }
 .calendar-block-plain:hover {
   background: var(--quinary);

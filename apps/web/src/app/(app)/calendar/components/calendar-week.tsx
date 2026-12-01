@@ -38,9 +38,10 @@ function useHydrated() {
   );
 }
 
-/** The grid shows 07:00 to 20:00; the rest folds behind a strip unless an entry lives there. */
-const WORK_FROM = 7;
-const WORK_TO = 20;
+/** Where an unfocused week opens: this hour sits a third of the way down. */
+const MORNING = 7;
+/** Header and all-day lane above the hours, for the edge dots. */
+const HEAD_PX = 72;
 
 /** A drag snaps to the quarter hour. */
 const SNAP_PX = HOUR_PX / 4;
@@ -134,8 +135,8 @@ export function CalendarWeek({
   const [moving, setMoving] = useState<Moving | null>(null);
   // A drag ends in a click on the block; it must not open the panel.
   const dragged = useRef(false);
-  const [showEarly, setShowEarly] = useState(false);
-  const [showLate, setShowLate] = useState(false);
+  // Whether entries wait above or below the part of the day on screen.
+  const [edge, setEdge] = useState({ above: false, below: false });
   const columns = `48px repeat(${days.length}, minmax(0, 1fr))`;
   const byDay = new Map<string, WorkspaceCalendarEntry[]>();
   for (const entry of entries) {
@@ -149,17 +150,43 @@ export function CalendarWeek({
   const timedAll = [...byDay.values()]
     .flat()
     .filter((entry) => !isAllDay(entry));
-  // The grid opens at 07:00 and closes at 20:00 even when an entry sits
-  // outside; the strips say how many wait there and open the rest.
-  const from = showEarly ? 0 : WORK_FROM;
-  const to = showLate ? 24 : WORK_TO;
-  const earlyCount = timedAll.filter(
-    (entry) => hourOf(entry.scheduledAt, timeZone) < from,
-  ).length;
-  const lateCount = timedAll.filter(
-    (entry) => hourOf(entry.scheduledAt, timeZone) >= to,
-  ).length;
+  // A normal 24-hour scroller: nothing is cut off, everything is a scroll away.
+  const from = 0;
+  const to = 24;
   const gridHeight = (to - from) * HOUR_PX;
+  const focusHour =
+    days.includes(todayKey) && now ? hourOf(now, timeZone) : MORNING;
+  /** The strip of entries off screen above and below, from the scroller's state. */
+  function measureEdges(node: HTMLElement) {
+    const head = Math.min(HEAD_PX, node.clientHeight / 3);
+    const top = node.scrollTop;
+    const bottom = top + node.clientHeight;
+    let above = false;
+    let below = false;
+    for (const entry of timedAll) {
+      const y = hourOf(entry.scheduledAt, timeZone) * HOUR_PX + head;
+      if (y + HOUR_PX / 2 < top + head) above = true;
+      else if (y > bottom) below = true;
+    }
+    setEdge((current) =>
+      current.above === above && current.below === below
+        ? current
+        : { above, below },
+    );
+  }
+  /** Opens a range with the focus hour a third of the way down; later renders keep the reader's place. */
+  function openAtFocus(node: HTMLDivElement | null) {
+    if (!node) return;
+    const key = `${days.length}:${days[0]}`;
+    if (node.dataset.focused !== key) {
+      node.dataset.focused = key;
+      node.scrollTop = Math.max(
+        0,
+        focusHour * HOUR_PX + HEAD_PX - node.clientHeight / 3,
+      );
+    }
+    measureEdges(node);
+  }
   const hasLane = days.some(
     (day) =>
       awayOn(entries, day, timeZone).length > 0 ||
@@ -271,333 +298,350 @@ export function CalendarWeek({
   });
 
   return (
-    <div
-      className="app-scrollbar relative flex-1 overflow-auto"
-      data-testid="calendar-week"
-    >
-      <div className="grid min-w-0" style={{ gridTemplateColumns: columns }}>
-        <div className="bg-background sticky top-0 z-10" />
-        {days.map((day) => {
-          const today = day === todayKey;
-          const location = workingLocationOn(entries, day, timeZone);
-          return (
-            <div
-              className="bg-background border-border sticky top-0 z-10 h-16 border-s px-2 pt-2"
-              key={day}
-            >
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        className="app-scrollbar relative flex-1 overflow-auto outline-none"
+        data-testid="calendar-week"
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "Home") {
+            event.preventDefault();
+            event.currentTarget.scrollTo({ top: 0 });
+          } else if (event.key === "End") {
+            event.preventDefault();
+            event.currentTarget.scrollTo({ top: gridHeight });
+          }
+        }}
+        onScroll={(event) => measureEdges(event.currentTarget)}
+        ref={openAtFocus}
+        tabIndex={0}
+      >
+        <div className="grid min-w-0" style={{ gridTemplateColumns: columns }}>
+          <div className="bg-background sticky top-0 z-10" />
+          {days.map((day) => {
+            const today = day === todayKey;
+            const location = workingLocationOn(entries, day, timeZone);
+            return (
               <div
-                className={cn(
-                  "text-2xs font-medium tracking-wide uppercase",
-                  today ? "text-foreground" : "text-muted-foreground",
-                )}
+                className="bg-background border-border sticky top-0 z-10 h-16 border-s px-2 pt-2"
+                key={day}
               >
-                {weekday(day)}
-              </div>
-              <div className="mt-0.5 flex items-center gap-2">
-                <span
+                <div
                   className={cn(
-                    "inline-grid h-7 min-w-7 place-items-center text-lg leading-7 tabular-nums",
-                    today
-                      ? "bg-primary text-primary-foreground rounded-full px-1 font-semibold"
-                      : "font-medium",
+                    "text-xs font-medium",
+                    today ? "text-foreground" : "text-muted-foreground",
                   )}
                 >
-                  {Number(day.slice(8, 10))}
-                </span>
-                {location ? (
+                  {weekday(day)}
+                </div>
+                <div className="mt-0.5 flex items-center gap-2">
                   <span
-                    className="text-muted-foreground inline-flex min-w-0 items-center gap-1 truncate text-2xs"
-                    data-testid="calendar-working-location"
-                    title={t("header.workingLocation")}
+                    className={cn(
+                      "inline-grid h-7 min-w-7 place-items-center text-lg leading-7 tabular-nums",
+                      today
+                        ? "bg-primary text-primary-foreground rounded-full px-1 font-medium"
+                        : "font-medium",
+                    )}
                   >
-                    {location === "home" ? (
-                      <House aria-hidden className="size-3 shrink-0" />
-                    ) : (
-                      <Building2 aria-hidden className="size-3 shrink-0" />
-                    )}
-                    {location === "home"
-                      ? t("header.home")
-                      : location === "office"
-                        ? t("header.office")
-                        : location}
+                    {Number(day.slice(8, 10))}
                   </span>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
-        {hasLane ? (
-          <div className="bg-background border-border text-muted-foreground sticky top-16 z-10 border-b pe-2 pt-1 text-end text-2xs">
-            {t("week.allDay")}
-          </div>
-        ) : null}
-        {(hasLane ? days : []).map((day) => {
-          const pills = foldCounts(entries, loops, folded, day, timeZone);
-          return (
-            <div
-              className="bg-background border-border sticky top-16 z-10 flex min-h-6 flex-col gap-0.5 border-s border-b px-0.5 py-0.5"
-              key={day}
-            >
-              {awayOn(entries, day, timeZone).map((item) => (
-                <div
-                  className="calendar-block calendar-block-busy flex h-5 min-w-0 items-center gap-1 rounded ps-2 pe-1 text-2xs leading-none font-medium whitespace-nowrap"
-                  data-testid="calendar-away"
-                  key={item.entry.id}
-                  onClick={() => onSelect(item.entry)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") onSelect(item.entry);
-                  }}
-                  role="button"
-                  style={layerStyle("leave")}
-                  tabIndex={0}
-                >
-                  <span className="truncate">
-                    {item.name.trim().split(/\s+/)[0]} ·{" "}
-                    {item.kind === "outOfOffice"
-                      ? t("header.outOfOffice")
-                      : t(`leaveKind.${item.kind}`)}
-                  </span>
-                </div>
-              ))}
-              {(byDay.get(day) ?? []).filter(isAllDay).map((entry) => (
-                <EntryBlock
-                  entry={entry}
-                  key={entry.id}
-                  onSelect={onSelect}
-                  selected={entry.id === selectedId}
-                  timeZone={timeZone}
-                  variant="strip"
-                  viewerId={viewerId}
-                />
-              ))}
-              {pills.length > 0 ? (
-                <div className="flex flex-wrap gap-1 py-0.5">
-                  {pills.map((pill) => (
-                    <button
-                      className="bg-muted text-muted-foreground hover:text-foreground inline-flex h-5 items-center rounded-full px-2 text-2xs whitespace-nowrap"
-                      data-testid="calendar-fold-pill"
-                      key={pill.type}
-                      onClick={(event) =>
-                        onOpenFold(day, pill.type, event.currentTarget)
-                      }
-                      type="button"
+                  {location ? (
+                    <span
+                      className="text-muted-foreground inline-flex min-w-0 items-center gap-1 truncate text-xs"
+                      data-testid="calendar-working-location"
+                      title={t("header.workingLocation")}
                     >
-                      {t(pill.type === "social" ? "fold.posts" : "fold.runs", {
-                        count: pill.count,
-                      })}
-                    </button>
-                  ))}
+                      {location === "home" ? (
+                        <House aria-hidden className="size-3 shrink-0" />
+                      ) : (
+                        <Building2 aria-hidden className="size-3 shrink-0" />
+                      )}
+                      {location === "home"
+                        ? t("header.home")
+                        : location === "office"
+                          ? t("header.office")
+                          : location}
+                    </span>
+                  ) : null}
                 </div>
-              ) : null}
-            </div>
-          );
-        })}
-        {from > 0 ? (
-          <button
-            className="text-muted-foreground hover:text-foreground hover:bg-quinary col-span-full h-5 text-2xs"
-            data-testid="calendar-earlier"
-            onClick={() => setShowEarly(true)}
-            type="button"
-          >
-            {t("week.earlier", { count: earlyCount })}
-          </button>
-        ) : null}
-        <div
-          className="text-muted-foreground relative text-2xs tabular-nums"
-          style={{ height: gridHeight }}
-        >
-          {Array.from({ length: to - from }, (_, index) => from + index).map(
-            (hour) => (
-              <div
-                className="absolute end-2 -translate-y-1/2 whitespace-nowrap"
-                key={hour}
-                style={{ top: (hour - from) * HOUR_PX }}
-              >
-                {hour === from
-                  ? ""
-                  : format.dateTime(
-                      new Date(Date.UTC(2000, 0, 1, hour)),
-                      "hour",
-                      {
-                        timeZone: "UTC",
-                      },
-                    )}
               </div>
-            ),
-          )}
-        </div>
-        {days.map((day) => {
-          const timed = (byDay.get(day) ?? []).filter((entry) => {
-            const start = hourOf(entry.scheduledAt, timeZone);
-            return (
-              !isAllDay(entry) &&
-              start >= from &&
-              start < to &&
-              // The meeting being dragged is drawn by its own preview.
-              !(moving?.moved && entry.id === moving.entry.id)
             );
-          });
-          // Plans lane among plans. A run is a thin row that lanes only
-          // with a run at the same minute: a chain of runs a quarter hour
-          // apart must not fan the column into slivers.
-          const timedOf = (items: WorkspaceCalendarEntry[], thin: boolean) =>
-            items.map((entry) => ({
-              entry,
-              start: entry.scheduledAt.getTime(),
-              end: thin
-                ? entry.scheduledAt.getTime() + 1
-                : entryEnd(entry).getTime(),
-            }));
-          const placed = [
-            ...lanes(
-              timedOf(
-                timed.filter((entry) => !isRun(entry)),
-                false,
-              ),
-            ),
-            ...lanes(timedOf(timed.filter(isRun), true)),
-          ];
-          const ghost = drag?.day === day ? drag : null;
-          return (
-            <div
-              className={cn(
-                "calendar-hours border-border relative cursor-crosshair border-s",
-              )}
-              data-day={day}
-              data-grid=""
-              key={day}
-              onPointerDown={(event) => {
-                if (event.button !== 0) return;
-                const y0 = columnY(event);
-                setDrag({ day, y0, y1: y0 + SNAP_PX, moved: false });
-              }}
-              style={{ height: gridHeight }}
-            >
-              {now && nowDay === day ? (
-                <div
-                  aria-hidden
-                  className="bg-primary pointer-events-none absolute inset-x-0 z-[2] h-0.5 before:absolute before:-start-1 before:-top-0.75 before:size-2 before:rounded-full before:bg-primary"
-                  data-testid="calendar-now"
-                  style={{ top: (hourOf(now, timeZone) - from) * HOUR_PX }}
-                />
-              ) : null}
-              {placed.map(({ entry, lane, lanes: count }) => {
-                const top =
-                  (hourOf(entry.scheduledAt, timeZone) - from) * HOUR_PX;
-                const height = Math.min(
-                  gridHeight - top,
-                  Math.max(
-                    18,
-                    ((entryEnd(entry).getTime() - entry.scheduledAt.getTime()) /
-                      3_600_000) *
-                      HOUR_PX -
-                      2,
-                  ),
-                );
-                const own =
-                  entry.kind === "meeting" &&
-                  !entry.busy &&
-                  (entry.own || entry.person?.id === viewerId)
-                    ? entry
-                    : null;
-                return (
+          })}
+          {hasLane ? (
+            <div className="bg-background border-border text-muted-foreground sticky top-16 z-10 border-b pe-2 pt-1 text-end text-xs">
+              {t("week.allDay")}
+            </div>
+          ) : null}
+          {(hasLane ? days : []).map((day) => {
+            const pills = foldCounts(entries, loops, folded, day, timeZone);
+            return (
+              <div
+                className="bg-background border-border sticky top-16 z-10 flex min-h-6 flex-col gap-0.5 border-s border-b px-0.5 py-0.5"
+                key={day}
+              >
+                {awayOn(entries, day, timeZone).map((item) => (
+                  <div
+                    className="calendar-block calendar-block-busy flex h-5 min-w-0 items-center gap-1 rounded ps-2 pe-1 text-xs leading-none font-medium whitespace-nowrap"
+                    data-testid="calendar-away"
+                    key={item.entry.id}
+                    onClick={() => onSelect(item.entry)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") onSelect(item.entry);
+                    }}
+                    role="button"
+                    style={layerStyle("leave")}
+                    tabIndex={0}
+                  >
+                    <span className="truncate">
+                      {item.name.trim().split(/\s+/)[0]} ·{" "}
+                      {item.kind === "outOfOffice"
+                        ? t("header.outOfOffice")
+                        : t(`leaveKind.${item.kind}`)}
+                    </span>
+                  </div>
+                ))}
+                {(byDay.get(day) ?? []).filter(isAllDay).map((entry) => (
                   <EntryBlock
                     entry={entry}
-                    height={height}
                     key={entry.id}
-                    onDragStart={
-                      own
-                        ? (event, mode) =>
-                            setMoving({
-                              entry: own,
-                              mode,
-                              day,
-                              x0: event.clientX,
-                              y0: event.clientY,
-                              top0: top,
-                              height0: height,
-                              top,
-                              height,
-                              moved: false,
-                            })
-                        : undefined
-                    }
-                    onSelect={select}
+                    onSelect={onSelect}
                     selected={entry.id === selectedId}
+                    timeZone={timeZone}
+                    variant="strip"
+                    viewerId={viewerId}
+                  />
+                ))}
+                {pills.length > 0 ? (
+                  <div className="flex flex-wrap gap-1 py-0.5">
+                    {pills.map((pill) => (
+                      <button
+                        className="bg-muted text-muted-foreground hover:text-foreground inline-flex h-5 items-center rounded-full px-2 text-xs whitespace-nowrap"
+                        data-testid="calendar-fold-pill"
+                        key={pill.type}
+                        onClick={(event) =>
+                          onOpenFold(day, pill.type, event.currentTarget)
+                        }
+                        type="button"
+                      >
+                        {t(
+                          pill.type === "social" ? "fold.posts" : "fold.runs",
+                          {
+                            count: pill.count,
+                          },
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          <div
+            className="text-muted-foreground relative text-xs tabular-nums"
+            style={{ height: gridHeight }}
+          >
+            {Array.from({ length: to - from }, (_, index) => from + index).map(
+              (hour) => (
+                <div
+                  className="absolute end-2 -translate-y-1/2 whitespace-nowrap"
+                  key={hour}
+                  style={{ top: (hour - from) * HOUR_PX }}
+                >
+                  {hour === from
+                    ? ""
+                    : format.dateTime(
+                        new Date(Date.UTC(2000, 0, 1, hour)),
+                        "hour",
+                        {
+                          timeZone: "UTC",
+                        },
+                      )}
+                </div>
+              ),
+            )}
+          </div>
+          {days.map((day) => {
+            const timed = (byDay.get(day) ?? []).filter((entry) => {
+              const start = hourOf(entry.scheduledAt, timeZone);
+              return (
+                !isAllDay(entry) &&
+                start >= from &&
+                start < to &&
+                // The meeting being dragged is drawn by its own preview.
+                !(moving?.moved && entry.id === moving.entry.id)
+              );
+            });
+            // Plans lane among plans. A run is a thin row that lanes only
+            // with a run at the same minute: a chain of runs a quarter hour
+            // apart must not fan the column into slivers.
+            const timedOf = (items: WorkspaceCalendarEntry[], thin: boolean) =>
+              items.map((entry) => ({
+                entry,
+                start: entry.scheduledAt.getTime(),
+                end: thin
+                  ? entry.scheduledAt.getTime() + 1
+                  : entryEnd(entry).getTime(),
+              }));
+            const placed = [
+              ...lanes(
+                timedOf(
+                  timed.filter((entry) => !isRun(entry)),
+                  false,
+                ),
+              ),
+              ...lanes(timedOf(timed.filter(isRun), true)),
+            ];
+            const ghost = drag?.day === day ? drag : null;
+            return (
+              <div
+                className={cn(
+                  "calendar-hours border-border relative cursor-crosshair border-s",
+                )}
+                data-day={day}
+                data-grid=""
+                key={day}
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  const y0 = columnY(event);
+                  setDrag({ day, y0, y1: y0 + SNAP_PX, moved: false });
+                }}
+                style={{ height: gridHeight }}
+              >
+                {now && nowDay === day ? (
+                  <div
+                    aria-hidden
+                    className="bg-primary pointer-events-none absolute inset-x-0 z-[2] h-0.5 before:absolute before:-start-1 before:-top-0.75 before:size-2 before:rounded-full before:bg-primary"
+                    data-testid="calendar-now"
+                    style={{ top: (hourOf(now, timeZone) - from) * HOUR_PX }}
+                  />
+                ) : null}
+                {placed.map(({ entry, lane, lanes: count }) => {
+                  const top =
+                    (hourOf(entry.scheduledAt, timeZone) - from) * HOUR_PX;
+                  const height = Math.min(
+                    gridHeight - top,
+                    Math.max(
+                      18,
+                      ((entryEnd(entry).getTime() -
+                        entry.scheduledAt.getTime()) /
+                        3_600_000) *
+                        HOUR_PX -
+                        2,
+                    ),
+                  );
+                  const own =
+                    entry.kind === "meeting" &&
+                    !entry.busy &&
+                    (entry.own || entry.person?.id === viewerId)
+                      ? entry
+                      : null;
+                  return (
+                    <EntryBlock
+                      entry={entry}
+                      height={height}
+                      key={entry.id}
+                      onDragStart={
+                        own
+                          ? (event, mode) =>
+                              setMoving({
+                                entry: own,
+                                mode,
+                                day,
+                                x0: event.clientX,
+                                y0: event.clientY,
+                                top0: top,
+                                height0: height,
+                                top,
+                                height,
+                                moved: false,
+                              })
+                          : undefined
+                      }
+                      onSelect={select}
+                      selected={entry.id === selectedId}
+                      style={{
+                        top,
+                        height,
+                        insetInlineStart: `calc(${(lane / count) * 100}% + 2px)`,
+                        width: `calc(${100 / count}% - ${count > 1 ? 4 : 6}px)`,
+                      }}
+                      timeZone={timeZone}
+                      variant="timed"
+                      viewerId={viewerId}
+                    />
+                  );
+                })}
+                {moving?.moved && moving.day === day ? (
+                  <EntryBlock
+                    className="z-[5] opacity-90"
+                    entry={moving.entry}
+                    height={moving.height}
+                    onSelect={select}
+                    selected
                     style={{
-                      top,
-                      height,
-                      insetInlineStart: `calc(${(lane / count) * 100}% + 2px)`,
-                      width: `calc(${100 / count}% - ${count > 1 ? 4 : 6}px)`,
+                      top: moving.top,
+                      height: moving.height,
+                      insetInlineStart: "2px",
+                      width: "calc(100% - 6px)",
+                      pointerEvents: "none",
                     }}
                     timeZone={timeZone}
                     variant="timed"
                     viewerId={viewerId}
                   />
-                );
-              })}
-              {moving?.moved && moving.day === day ? (
-                <EntryBlock
-                  className="z-[5] opacity-90"
-                  entry={moving.entry}
-                  height={moving.height}
-                  onSelect={select}
-                  selected
-                  style={{
-                    top: moving.top,
-                    height: moving.height,
-                    insetInlineStart: "2px",
-                    width: "calc(100% - 6px)",
-                    pointerEvents: "none",
-                  }}
-                  timeZone={timeZone}
-                  variant="timed"
-                  viewerId={viewerId}
-                />
-              ) : null}
-              {draft && draft.day === day ? (
-                <div
-                  aria-hidden
-                  className="calendar-ghost calendar-grow text-foreground pointer-events-none absolute inset-x-0.5 z-[4] rounded-md px-2 py-1 text-2xs leading-4"
-                  data-testid="calendar-draft"
-                  style={{
-                    top: (draft.start - from) * HOUR_PX,
-                    height: Math.max(
-                      18,
-                      (draft.end - draft.start) * HOUR_PX - 2,
-                    ),
-                  }}
-                >
-                  <span className="font-medium">{t("form.newEvent")}</span>
-                </div>
-              ) : null}
-              {ghost?.moved ? (
-                <div
-                  aria-hidden
-                  className="calendar-ghost text-foreground pointer-events-none absolute inset-x-0.5 z-[4] rounded px-2 py-0.5 text-2xs leading-4"
-                  data-testid="calendar-ghost"
-                  style={{ top: ghost.y0, height: ghost.y1 - ghost.y0 }}
-                >
-                  <span className="font-medium">{t("form.newEvent")}</span>
-                  <span className="ms-1 opacity-75">
-                    {hourLabel(ghost.y0, from)} – {hourLabel(ghost.y1, from)}
-                  </span>
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
-        {to < 24 ? (
-          <button
-            className="text-muted-foreground hover:text-foreground hover:bg-quinary col-span-full h-5 text-2xs"
-            data-testid="calendar-later"
-            onClick={() => setShowLate(true)}
-            type="button"
-          >
-            {t("week.later", { count: lateCount })}
-          </button>
-        ) : null}
+                ) : null}
+                {draft && draft.day === day ? (
+                  <div
+                    aria-hidden
+                    className="calendar-ghost calendar-grow text-foreground pointer-events-none absolute inset-x-0.5 z-[4] rounded-md px-2 py-1 text-xs leading-4"
+                    data-testid="calendar-draft"
+                    style={{
+                      top: (draft.start - from) * HOUR_PX,
+                      height: Math.max(
+                        18,
+                        (draft.end - draft.start) * HOUR_PX - 2,
+                      ),
+                    }}
+                  >
+                    <span className="font-medium">{t("form.newEvent")}</span>
+                  </div>
+                ) : null}
+                {ghost?.moved ? (
+                  <div
+                    aria-hidden
+                    className="calendar-ghost text-foreground pointer-events-none absolute inset-x-0.5 z-[4] rounded px-2 py-0.5 text-xs leading-4"
+                    data-testid="calendar-ghost"
+                    style={{ top: ghost.y0, height: ghost.y1 - ghost.y0 }}
+                  >
+                    <span className="font-medium">{t("form.newEvent")}</span>
+                    <span className="ms-1 opacity-75">
+                      {hourLabel(ghost.y0, from)} – {hourLabel(ghost.y1, from)}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
       </div>
+      {edge.above ? (
+        <div
+          aria-hidden
+          className="from-background pointer-events-none absolute inset-x-0 top-[72px] z-20 flex h-6 justify-center bg-gradient-to-b to-transparent pt-1"
+          data-testid="calendar-edge-above"
+        >
+          <i className="bg-muted-foreground/60 size-1 rounded-full" />
+        </div>
+      ) : null}
+      {edge.below ? (
+        <div
+          aria-hidden
+          className="from-background pointer-events-none absolute inset-x-0 bottom-0 z-20 flex h-6 items-end justify-center bg-gradient-to-t to-transparent pb-1"
+          data-testid="calendar-edge-below"
+        >
+          <i className="bg-muted-foreground/60 size-1 rounded-full" />
+        </div>
+      ) : null}
     </div>
   );
 }

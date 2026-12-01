@@ -103,6 +103,7 @@ const prefs = (layers: string[] = [], people: string[] = []) => ({
   layers: layers as never[],
   people,
   hidden: [],
+  hideMe: false,
 });
 const CONNECTION = "44444444-4444-7444-8444-444444444444";
 
@@ -409,6 +410,30 @@ describe("WorkspaceCalendar", () => {
       expect(screen.queryByTestId("calendar-away")).toBeNull(),
     );
     expect(decodeURIComponent(document.cookie)).toContain('"people":[]');
+  });
+
+  it("lists every member in the sidebar with what they share; only the viewer is ticked", () => {
+    renderCalendar("?view=week&timezone=UTC");
+    const rail = screen.getByTestId("calendar-rail");
+    expect(
+      within(rail).getByRole("checkbox", { name: /Patrick/ }),
+    ).toBeChecked();
+    const albina = within(rail).getByRole("checkbox", { name: /Albina/ });
+    expect(albina).not.toBeChecked();
+    expect(rail).toHaveTextContent("rail.hint.BUSY");
+    fireEvent.click(albina);
+    expect(decodeURIComponent(document.cookie)).toContain(
+      '"people":["user-2"]',
+    );
+  });
+
+  it("scrolls the 24-hour grid with no Earlier or Later buttons", () => {
+    renderCalendar("?view=week&timezone=UTC");
+    expect(screen.queryByTestId("calendar-earlier")).toBeNull();
+    expect(screen.queryByTestId("calendar-later")).toBeNull();
+    expect(
+      screen.getByTestId("calendar-week").querySelectorAll("[data-grid]")[0],
+    ).toHaveStyle({ height: "1056px" });
   });
 
   it("opens the details in a popover on a click, closes it on Escape, and walks the keys", () => {

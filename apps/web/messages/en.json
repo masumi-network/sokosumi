@@ -12184,7 +12184,13 @@
         "connect": "Connect a calendar",
         "manage": "Manage",
         "showAll": "Show all {count}",
-        "showFewer": "Show fewer"
+        "showFewer": "Show fewer",
+        "searchPeople": "Search people",
+        "hint": {
+          "none": "Not connected",
+          "BUSY": "Busy only",
+          "SHARED": "Shared"
+        }
       },
       "layer": {
         "tasks": "Tasks",
@@ -12218,9 +12224,7 @@
         "viewingAs": "Viewing as {name}"
       },
       "week": {
-        "allDay": "all day",
-        "earlier": "Earlier{count, plural, =0 {} other { · #}}",
-        "later": "Later{count, plural, =0 {} other { · #}}"
+        "allDay": "all day"
       },
       "month": {
         "moreAria": "{count, plural, one {# more entry} other {# more entries}}"
@@ -12396,10 +12400,7 @@
       },
       "show": {
         "title": "Show",
-        "people": "People",
-        "addPerson": "Add a person",
-        "sokosumi": "Sokosumi",
-        "removePerson": "Remove {name}"
+        "sokosumi": "Sokosumi"
       },
       "layerHint": {
         "contacts": "Next steps and follow-up dates from Contacts",

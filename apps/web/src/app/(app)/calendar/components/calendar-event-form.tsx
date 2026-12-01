@@ -235,7 +235,7 @@ export function CalendarEventForm({
             aria-label={t("form.title")}
             autoComplete="off"
             autoFocus
-            className="h-10 border-0 bg-transparent px-0 text-lg font-semibold shadow-none focus-visible:ring-0"
+            className="h-10 border-0 bg-transparent px-0 text-base font-semibold shadow-none focus-visible:ring-0"
             data-testid="calendar-event-title"
             onChange={(event) => onTitle(event.target.value)}
             placeholder={t("form.titlePlaceholder")}
@@ -243,7 +243,7 @@ export function CalendarEventForm({
           />
           {destination ? (
             <p
-              className="text-muted-foreground flex items-center gap-1.5 text-2xs"
+              className="text-muted-foreground flex items-center gap-1.5 text-xs"
               data-testid="calendar-event-destination"
               style={layerStyle(parse?.kind ?? "meetings")}
             >
@@ -352,7 +352,7 @@ export function CalendarEventForm({
                 >
                   {values.guests.map((guest) => (
                     <span
-                      className="bg-muted inline-flex h-7 items-center gap-0.5 rounded-full ps-2.5 pe-0 text-2xs"
+                      className="bg-muted inline-flex h-7 items-center gap-0.5 rounded-full ps-2.5 pe-0 text-xs"
                       key={guest}
                     >
                       {members.find((person) => person.email === guest)?.name ??
@@ -396,7 +396,7 @@ export function CalendarEventForm({
                         type="button"
                       >
                         <span className="truncate">{person.name}</span>
-                        <span className="text-muted-foreground truncate text-2xs">
+                        <span className="text-muted-foreground truncate text-xs">
                           {person.email}
                         </span>
                       </button>
@@ -441,7 +441,7 @@ export function CalendarEventForm({
         ) : null}
         {scopeError && providerName ? (
           <p
-            className="bg-muted rounded-lg p-2.5 text-2xs leading-4"
+            className="bg-muted rounded-lg p-2.5 text-xs leading-4"
             data-testid="calendar-event-scope"
             role="alert"
           >

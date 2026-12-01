@@ -100,7 +100,7 @@ export function CalendarTeam({
             </th>
             {days.map((day) => (
               <th
-                className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-1 py-2 text-center text-2xs font-medium"
+                className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-1 py-2 text-center text-xs font-medium"
                 key={day}
                 scope="col"
               >

@@ -93,11 +93,11 @@ export function CalendarAgenda({
               key={day}
             >
               <h3 className="text-sm font-medium tabular-nums">
-                <span className={cn(day === todayKey && "font-semibold")}>
+                <span className={cn(day === todayKey && "font-medium")}>
                   {format.dateTime(date, { weekday: "short", timeZone: "UTC" })}{" "}
                   {Number(day.slice(8, 10))}
                 </span>
-                <small className="text-muted-foreground mt-0.5 block text-2xs font-normal">
+                <small className="text-muted-foreground mt-0.5 block text-xs font-normal">
                   {format.dateTime(date, { month: "short", timeZone: "UTC" })}
                   {away.length > 0
                     ? ` · ${away.map((item) => firstName(item.name)).join(", ")} ${t("rail.away")}`
@@ -132,7 +132,7 @@ export function CalendarAgenda({
                         onClick={() => onSelect(entry)}
                         type="button"
                       >
-                        <span className="text-muted-foreground text-2xs tabular-nums">
+                        <span className="text-muted-foreground text-xs tabular-nums">
                           {isAllDay(entry)
                             ? t("week.allDay")
                             : time(entry.scheduledAt)}
@@ -148,13 +148,13 @@ export function CalendarAgenda({
                             </span>
                           </span>
                           {detail ? (
-                            <span className="text-muted-foreground block truncate ps-4 text-2xs">
+                            <span className="text-muted-foreground block truncate ps-4 text-xs">
                               {detail}
                             </span>
                           ) : null}
                         </span>
                       </button>
-                      <span className="text-muted-foreground hidden items-center gap-1.5 text-2xs md:flex">
+                      <span className="text-muted-foreground hidden items-center gap-1.5 text-xs md:flex">
                         {link ? (
                           <Button asChild size="sm" variant="secondary">
                             <a href={link} rel="noreferrer" target="_blank">
@@ -187,7 +187,7 @@ export function CalendarAgenda({
         })}
         {leftOut > 0 ? (
           <p
-            className="text-muted-foreground px-2 py-3 text-2xs"
+            className="text-muted-foreground px-2 py-3 text-xs"
             data-testid="calendar-agenda-left-out"
           >
             {t("agenda.leftOut", { count: leftOut })}

@@ -133,9 +133,7 @@ export function CalendarConnections({
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 py-6">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {t("connections.title")}
-        </h1>
+        <h1 className="text-lg font-semibold">{t("connections.title")}</h1>
         <p className="text-muted-foreground mt-1 text-sm">
           {t("connections.description")}
         </p>

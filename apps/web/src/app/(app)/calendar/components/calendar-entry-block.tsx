@@ -243,7 +243,7 @@ export function EntryBlock({
       <div
         {...common}
         className={cn(
-          "calendar-block-plain flex h-5 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1 text-2xs leading-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
+          "calendar-block-plain flex h-5 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1 text-xs leading-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
           done && "opacity-60",
         )}
         title={`${time(entry.scheduledAt)} ${title}`}
@@ -265,7 +265,7 @@ export function EntryBlock({
         {...common}
         className={cn(
           base,
-          "flex h-5 min-w-0 items-center gap-1 ps-2 pe-1 text-2xs leading-none font-medium whitespace-nowrap",
+          "flex h-5 min-w-0 items-center gap-1 ps-2 pe-1 text-xs leading-none font-medium whitespace-nowrap",
         )}
         title={`${time(entry.scheduledAt)} ${title}`}
       >
@@ -310,7 +310,7 @@ export function EntryBlock({
         {...common}
         className={cn(
           base,
-          "absolute flex items-center gap-1 px-1.5 text-2xs leading-4 whitespace-nowrap",
+          "absolute flex items-center gap-1 px-1.5 text-xs leading-4 whitespace-nowrap",
         )}
       >
         <EntryMark entry={entry} />
@@ -327,7 +327,7 @@ export function EntryBlock({
       {...common}
       className={cn(
         base,
-        "absolute flex flex-col px-1.5 py-1 text-2xs leading-4",
+        "absolute flex flex-col px-1.5 py-1 text-xs leading-4",
       )}
     >
       <span className="flex min-w-0 items-center gap-1">

@@ -23,7 +23,7 @@ export function CalendarKeysHelp() {
       role="dialog"
       aria-label={t("title")}
     >
-      <h4 className="mb-2 text-xs font-semibold">{t("title")}</h4>
+      <h4 className="mb-2 text-xs font-medium">{t("title")}</h4>
       <dl className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
         {KEYS.map(([key, keys]) => (
           <div className="contents" key={key}>
@@ -31,7 +31,7 @@ export function CalendarKeysHelp() {
             <dd className="flex gap-1">
               {keys.map((label) => (
                 <Kbd
-                  className="border-border bg-muted rounded border px-1 py-0.5 text-muted-foreground tracking-normal"
+                  className="border-border bg-muted rounded border px-1 py-0.5 text-muted-foreground"
                   key={label}
                 >
                   {label}

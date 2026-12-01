@@ -13,11 +13,18 @@ export interface CalendarPrefs {
   people: string[];
   /** Connected calendars switched off in the Calendar (ids). */
   hidden: string[];
+  /** The viewer unticked their own row. */
+  hideMe: boolean;
 }
 
 export const CALENDAR_PREFS_COOKIE = "sokosumi.calendar";
 
-export const NO_PREFS: CalendarPrefs = { layers: [], people: [], hidden: [] };
+export const NO_PREFS: CalendarPrefs = {
+  layers: [],
+  people: [],
+  hidden: [],
+  hideMe: false,
+};
 
 export function parseCalendarPrefs(raw: string | undefined): CalendarPrefs {
   try {
@@ -34,6 +41,7 @@ export function parseCalendarPrefs(raw: string | undefined): CalendarPrefs {
       hidden: (value.hidden ?? []).filter(
         (id): id is string => typeof id === "string",
       ),
+      hideMe: value.hideMe === true,
     };
   } catch {
     return NO_PREFS;

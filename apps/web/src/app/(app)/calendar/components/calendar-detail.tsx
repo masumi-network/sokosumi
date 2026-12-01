@@ -79,7 +79,7 @@ function GuestChip({ guest: raw }: { guest: string }) {
   // "Name <a@b.c>": the name when there is one, else the address.
   const guest = raw.replace(/\s*<[^>]+>\s*$/, "") || raw;
   return (
-    <span className="bg-muted inline-flex h-6 max-w-full items-center gap-1 rounded-full ps-0.5 pe-2 text-2xs">
+    <span className="bg-muted inline-flex h-6 max-w-full items-center gap-1 rounded-full ps-0.5 pe-2 text-xs">
       <UserProfileAvatar className="size-4" name={guest} />
       <span className="truncate">{guest}</span>
     </span>
@@ -160,7 +160,7 @@ export function CalendarDetail({
               ? ` · ${t("entry.runs", { count: runCount(entry) })}`
               : ""}
           </div>
-          <h2 className="mt-1 text-lg leading-6 font-semibold tracking-tight">
+          <h2 className="mt-1 text-base leading-6 font-semibold">
             {isBusy(entry) ? t("meeting.busy") : entryTitle(entry)}
           </h2>
         </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import type { CalendarTeamPerson } from "@sokosumi/core-client";
-import { ListFilter, X } from "lucide-react";
+import { ListFilter } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   type CalendarType,
@@ -21,45 +21,33 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 
 export interface CalendarShowProps {
   availableTypes: readonly CalendarType[];
   /** The Sokosumi layers switched on. */
   layers: readonly CalendarType[];
   onLayersChange: (layers: CalendarType[]) => void;
-  people: readonly CalendarTeamPerson[];
-  /** Teammates added next to the viewer. */
-  added: readonly string[];
-  currentUserId: string | null;
-  onPeopleChange: (ids: string[]) => void;
   agenda: boolean;
   onAgenda: (on: boolean) => void;
   /** Owner or admin: read the Calendar as a member sees it. */
   viewAs?: {
+    people: readonly CalendarTeamPerson[];
+    currentUserId: string | null;
     value: string | null;
     onChange: (userId: string | null) => void;
   };
 }
 
-/** What the calendar shows beyond Me: people, then Sokosumi's own layers, all opt-in. */
+/** What the calendar shows beyond Me: Sokosumi's own layers, each switched on one by one. */
 export function CalendarShow({
   availableTypes,
   layers,
   onLayersChange,
-  people,
-  added,
-  currentUserId,
-  onPeopleChange,
   agenda,
   onAgenda,
   viewAs,
 }: CalendarShowProps) {
   const t = useTranslations("App.Calendar");
-  const addable = people.filter(
-    (person) => person.id !== currentUserId && !added.includes(person.id),
-  );
-  const addedPeople = people.filter((person) => added.includes(person.id));
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -74,50 +62,6 @@ export function CalendarShow({
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="calendar-popover w-80 p-4">
-        <h3 className="text-muted-foreground pb-2 text-xs font-medium">
-          {t("show.people")}
-        </h3>
-        <div className="flex flex-col gap-1 pb-3">
-          {addedPeople.map((person) => (
-            <div
-              className="flex min-h-8 items-center gap-2 text-sm"
-              key={person.id}
-            >
-              <UserProfileAvatar
-                image={person.image ?? undefined}
-                name={person.name}
-              />
-              <span className="min-w-0 flex-1 truncate">{person.name}</span>
-              <button
-                aria-label={t("show.removePerson", { name: person.name })}
-                className="text-muted-foreground hover:text-foreground rounded-full p-1"
-                onClick={() =>
-                  onPeopleChange(added.filter((id) => id !== person.id))
-                }
-                type="button"
-              >
-                <X aria-hidden className="size-3.5" />
-              </button>
-            </div>
-          ))}
-          {addable.length > 0 ? (
-            <Select
-              onValueChange={(id) => onPeopleChange([...added, id])}
-              value=""
-            >
-              <SelectTrigger className="h-8 w-full text-sm" size="sm">
-                <SelectValue placeholder={t("show.addPerson")} />
-              </SelectTrigger>
-              <SelectContent>
-                {addable.map((person) => (
-                  <SelectItem key={person.id} value={person.id}>
-                    {person.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-        </div>
         <h3 className="text-muted-foreground pb-2 text-xs font-medium">
           {t("show.sokosumi")}
         </h3>
@@ -158,15 +102,15 @@ export function CalendarShow({
               <span>{t("rail.viewAs")}</span>
               <Select
                 onValueChange={(value) =>
-                  viewAs.onChange(value === currentUserId ? null : value)
+                  viewAs.onChange(value === viewAs.currentUserId ? null : value)
                 }
-                value={viewAs.value ?? currentUserId ?? undefined}
+                value={viewAs.value ?? viewAs.currentUserId ?? undefined}
               >
                 <SelectTrigger className="h-7 w-36 text-xs" size="sm">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {people
+                  {viewAs.people
                     .filter((person) => !person.id.startsWith("person:"))
                     .map((person) => (
                       <SelectItem key={person.id} value={person.id}>

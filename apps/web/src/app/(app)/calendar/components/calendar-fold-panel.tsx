@@ -52,7 +52,7 @@ export function CalendarFoldPanel({
     >
       <div className="border-border flex items-start gap-2 border-b px-3.5 pt-3.5 pb-3">
         <div className="min-w-0 flex-1">
-          <div className="text-muted-foreground flex items-center gap-1.5 text-2xs font-medium tracking-wide uppercase">
+          <div className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
             <i
               aria-hidden
               className="calendar-swatch inline-block size-2 rounded-xs"
@@ -91,7 +91,7 @@ export function CalendarFoldPanel({
                 onClick={() => onSelect(entry)}
                 type="button"
               >
-                <span className="text-muted-foreground text-2xs tabular-nums">
+                <span className="text-muted-foreground text-xs tabular-nums">
                   {time(entry.scheduledAt)}
                 </span>
                 <span className="min-w-0">
@@ -100,13 +100,13 @@ export function CalendarFoldPanel({
                     {count > 1 ? ` ×${count}` : ""}
                   </span>
                   {entryDetail(entry) ? (
-                    <span className="text-muted-foreground block truncate text-2xs">
+                    <span className="text-muted-foreground block truncate text-xs">
                       {entryDetail(entry)}
                     </span>
                   ) : null}
                 </span>
                 {status ? (
-                  <span className="text-muted-foreground flex items-center gap-1 text-2xs">
+                  <span className="text-muted-foreground flex items-center gap-1 text-xs">
                     <StatusDot status={status} />
                     {status.toLowerCase()}
                   </span>

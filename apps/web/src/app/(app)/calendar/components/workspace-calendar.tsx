@@ -236,6 +236,7 @@ function WorkspaceCalendarView({
     () => state.types?.filter((type) => !isBaseType(type)) ?? prefs.layers,
   );
   const [added, setAdded] = useState<string[]>(prefs.people);
+  const [hideMe, setHideMe] = useState(prefs.hideMe);
   const chosenLayers = layers;
   const shownTypes: readonly CalendarType[] = embed
     ? EMBED_TYPES[embed]
@@ -245,7 +246,7 @@ function WorkspaceCalendarView({
   const shownPeople: readonly string[] = embed
     ? everyone
     : [
-        ...(currentUserId ? [currentUserId] : []),
+        ...(currentUserId && !hideMe ? [currentUserId] : []),
         ...addedPeople.filter(
           (id) => id !== currentUserId && everyone.includes(id),
         ),
@@ -254,14 +255,26 @@ function WorkspaceCalendarView({
     state.fold ?? (embed ? [] : DEFAULT_FOLD);
   const [hiddenLocal, setHiddenLocal] = useState<string[]>(prefs.hidden);
   const hiddenCalendars = state.hideCal ?? hiddenLocal;
+  // What the person picked lasts: a cookie the server reads on the next visit.
+  const persist = (next: Partial<CalendarPrefs>) =>
+    saveCalendarPrefs({
+      layers,
+      people: added,
+      hidden: hiddenLocal,
+      hideMe,
+      ...next,
+    });
   function chooseLayers(next: CalendarType[]) {
     setLayers(next);
-    saveCalendarPrefs({ layers: next, people: added, hidden: hiddenLocal });
+    persist({ layers: next });
   }
+  /** `next` is everyone ticked in the sidebar, the viewer included. */
   function choosePeople(next: string[]) {
     const others = next.filter((id) => id !== currentUserId);
+    const off = currentUserId ? !next.includes(currentUserId) : false;
     setAdded(others);
-    saveCalendarPrefs({ layers, people: others, hidden: hiddenLocal });
+    setHideMe(off);
+    persist({ people: others, hideMe: off });
     // A link's own list gives way once the person edits theirs.
     if (state.people) void setState({ people: null });
   }
@@ -316,6 +329,19 @@ function WorkspaceCalendarView({
   const [movedMeetings, setMovedMeetings] = useState<
     Record<string, { startsAt: Date; endsAt: Date }>
   >({});
+  // What each teammate lets the viewer see, from the meetings they share.
+  const hints: Record<string, string> = {};
+  for (const person of people) {
+    const theirs = shownItems.filter(
+      (entry) => entry.kind === "meeting" && entry.person?.id === person.id,
+    );
+    hints[person.id] =
+      theirs.length === 0
+        ? t("rail.hint.none")
+        : theirs.some((entry) => entry.kind === "meeting" && entry.busy)
+          ? t("rail.hint.BUSY")
+          : t("rail.hint.SHARED");
+  }
   const { moveBotRun, restoreBotRun, skipBotRun } = useBotRunChanges();
 
   const needle = query.trim().toLowerCase();
@@ -1098,7 +1124,7 @@ function WorkspaceCalendarView({
               }
               onHiddenCalendarsChange={(ids) => {
                 setHiddenLocal(ids);
-                saveCalendarPrefs({ layers, people: added, hidden: ids });
+                persist({ hidden: ids });
                 if (state.hideCal) void setState({ hideCal: null });
               }}
               onMiniMonth={(month) => go({ date: `${month}-01` })}
@@ -1106,10 +1132,9 @@ function WorkspaceCalendarView({
               onPickDay={(dayKey) =>
                 go({ date: dayKey, view: view === "agenda" ? "day" : view })
               }
-              people={people.filter((person) =>
-                addedPeople.includes(person.id),
-              )}
-              shownPeople={addedPeople}
+              hints={hints}
+              people={people}
+              shownPeople={shownPeople}
               timeZone={timeZone}
               todayKey={todayKey}
             />,
@@ -1119,7 +1144,7 @@ function WorkspaceCalendarView({
 
       <section className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-13 shrink-0 items-center gap-2 px-3 md:px-4">
-          <h1 className="min-w-0 text-xl font-semibold tracking-tight whitespace-nowrap max-md:truncate">
+          <h1 className="min-w-0 text-lg font-semibold whitespace-nowrap max-md:truncate">
             {title}
             {titleYear ? (
               <span className="text-muted-foreground ms-1.5 font-normal">
@@ -1232,18 +1257,16 @@ function WorkspaceCalendarView({
           )}
           {!embed ? (
             <CalendarShow
-              added={addedPeople}
               agenda={view === "agenda"}
               availableTypes={availableTypes}
-              currentUserId={currentUserId}
               layers={layers}
               onAgenda={(on) => setView(on ? "agenda" : "week")}
               onLayersChange={chooseLayers}
-              onPeopleChange={choosePeople}
-              people={people}
               viewAs={
                 canViewAs && people.length > 1
                   ? {
+                      people,
+                      currentUserId,
                       value: state.viewAs,
                       onChange: (userId) => go({ viewAs: userId }),
                     }

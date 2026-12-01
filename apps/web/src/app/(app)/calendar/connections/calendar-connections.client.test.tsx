@@ -43,7 +43,7 @@ const GOOGLE = {
   status: "CONNECTED" as const,
   connectedAt: new Date("2026-09-27T10:00:00Z"),
 };
-const PREFS = { layers: [], people: [], hidden: [] };
+const PREFS = { layers: [], people: [], hidden: [], hideMe: false };
 
 describe("CalendarConnections", () => {
   beforeEach(() => {

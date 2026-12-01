@@ -76,7 +76,7 @@ export function CalendarMonth({
       <div className="grid min-h-full grid-cols-7 grid-rows-[auto] auto-rows-fr">
         {weekdays.map((day) => (
           <div
-            className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-2 pt-2 pb-1 text-2xs font-medium"
+            className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-2 pt-2 pb-1 text-xs font-medium"
             key={day}
           >
             {format.dateTime(new Date(`${day}T12:00:00Z`), {
@@ -111,7 +111,7 @@ export function CalendarMonth({
                   className={cn(
                     "inline-grid size-5 place-items-center",
                     today &&
-                      "bg-primary text-primary-foreground rounded-full font-semibold",
+                      "bg-primary text-primary-foreground rounded-full font-medium",
                   )}
                 >
                   {Number(day.slice(8, 10))}
@@ -148,7 +148,7 @@ export function CalendarMonth({
                       aria-label={t("month.moreAria", {
                         count: dayEntries.length - CHIPS_PER_DAY,
                       })}
-                      className="text-muted-foreground hover:text-foreground hover:bg-quinary w-fit rounded-md px-1.5 text-2xs"
+                      className="text-muted-foreground hover:text-foreground hover:bg-quinary w-fit rounded-md px-1.5 text-xs"
                       onClick={(event) => event.stopPropagation()}
                       type="button"
                     >
