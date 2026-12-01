@@ -3,6 +3,7 @@ import {
   CHAT_ROOM_MESSAGE_CONTENT_MAX_LENGTH,
   CHAT_ROOM_MESSAGE_CONTENT_TOO_LONG_MESSAGE,
   MAX_LISTED_CHAT_REACTION_REACTORS,
+  strictBody,
 } from "@sokosumi/utils";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { CHAT_SIGNAL_TAGS } from "@/lib/chat-signals/tags";
@@ -35,19 +36,6 @@ export const CHAT_ROOM_UNREAD_THREAD_CAP = 3;
  * end inside a token and put a raw id on the row.
  */
 export const CHAT_ROOM_UNREAD_THREAD_CONTENT_CHARS = 1000;
-
-/**
- * Non-null channel discoverability. Never chain `.nullable()` onto this named
- * schema — that poisons the OpenAPI component with `null` and loosens every
- * consumer type (including discoverable list rows).
- */
-export const chatRoomDiscoverabilitySchema = z
-  .enum(["public", "private", "external", "matched"])
-  .openapi("ChatRoomDiscoverability", {
-    description:
-      'Channel discoverability: `"public"` (org-discoverable and self-joinable by any member), `"private"` (roster-only for plain members; organization owners/admins can still browse and self-join), `"external"` (org-discoverable / self-joinable for host members; outsiders join only via room invitation as guests), or `"matched"` (org-less, roster-only; never in org discoverable lists).',
-    example: "public",
-  });
 
 /**
  * Org-scoped channel create/update discoverability. Excludes `"matched"` —
@@ -228,8 +216,8 @@ export const chatRoomSchema = z
       example: "Launch crew",
     }),
     topic: z.string().nullable().openapi({ example: "Weekly launch planning" }),
-    // Inline nullable enum — do not use chatRoomDiscoverabilitySchema.nullable()
-    // or the shared ChatRoomDiscoverability component gains null.
+    // Inline nullable enum: direct rooms have no discoverability, so null is
+    // part of this field and not of a shared component.
     discoverability: z
       .enum(["public", "private", "external", "matched"])
       .nullable()
@@ -411,7 +399,9 @@ export const chatRoomListStatusSchema = z
 
 export const createChatRoomRequestSchema = z
   .discriminatedUnion("kind", [
-    z.object({
+    // Strict: a guessed `visibility` or `external` key made a public channel
+    // (SOKD-489). The 422 names it and the keys a channel takes.
+    strictBody({
       kind: z.literal("channel").openapi({
         description:
           "Creates a named org channel. memberUserIds/coworkerIds seed the initial roster; they do not limit discoverability. Public and external channels are org-discoverable and self-joinable by any member (GET /chats/rooms/discoverable, POST /chats/rooms/{id}/members/me). Private channels stay roster-only for plain members; organization owners and admins can still browse and self-join them. External channels also allow guest invites (owner/admin create only).",
@@ -441,51 +431,60 @@ export const createChatRoomRequestSchema = z
       coworkerIds: roomCoworkerIdsSchema,
       sokoBotIds: roomSokoBotIdsSchema,
     }),
-    z
-      .object({
-        kind: z.literal("direct").openapi({
-          description:
-            "Creates or returns a direct room: one or more humans (1:1 or multi-human group), exactly one marketplace coworker, or exactly one personal assistant (Soko Bot). Human, coworker, and Soko Bot targets cannot be mixed. Human 1:1s and groups are Personal Directs in any workspace when every target shares an Organization or an External channel with the caller. Coworker/Soko Bot DMs with an active org are org-scoped. Coworker and Soko Bot DMs may be personal with no active org. Coworker API keys may create-or-get an org-scoped coworker 1:1 with memberUserIds: [target] and no coworkerIds (the actor is the coworker). Discoverability is not allowed on directs.",
-        }),
-        memberUserIds: roomMemberUserIdsSchema,
-        coworkerIds: roomCoworkerIdsSchema,
-        sokoBotIds: roomSokoBotIdsSchema,
-      })
-      .strict(),
+    strictBody({
+      kind: z.literal("direct").openapi({
+        description:
+          "Creates or returns a direct room: one or more humans (1:1 or multi-human group), exactly one marketplace coworker, or exactly one personal assistant (Soko Bot). Human, coworker, and Soko Bot targets cannot be mixed. Human 1:1s and groups are Personal Directs in any workspace when every target shares an Organization or an External channel with the caller. Coworker/Soko Bot DMs with an active org are org-scoped. Coworker and Soko Bot DMs may be personal with no active org. Coworker API keys may create-or-get an org-scoped coworker 1:1 with memberUserIds: [target] and no coworkerIds (the actor is the coworker). Discoverability is not allowed on directs.",
+      }),
+      memberUserIds: roomMemberUserIdsSchema,
+      coworkerIds: roomCoworkerIdsSchema,
+      sokoBotIds: roomSokoBotIdsSchema,
+    }),
   ])
   .openapi("CreateChatRoomRequest");
 
-export const updateChatRoomRequestSchema = z
-  .object({
-    name: z.string().trim().min(1).max(80).optional().openapi({
-      example: "Launch Room",
-    }),
-    slug: z.string().optional().openapi({
-      description: "Rejected. Channel slug is immutable after create.",
-      example: "launch-room",
-    }),
-    topic: z.string().trim().max(200).nullable().optional().openapi({
-      example: "Launch planning with design and AI research partners",
-    }),
-    discoverability: orgChannelDiscoverabilitySchema.optional().openapi({
-      description:
-        'Update channel discoverability. `"public"` makes the channel org-discoverable and self-joinable by any member; `"private"` hides it from the discoverable listing for plain members (organization owners/admins still see and can join it); `"external"` is org-discoverable for host members with guest invites. Converting away from `"external"` is blocked while guest members or pending invites exist.',
-      example: "private",
-    }),
-    groupName: z.string().trim().max(80).nullable().optional().openapi({
-      description:
-        "Group name of a group Direct, and the only field a Direct accepts. Any member may set it; an empty string or null clears it. Rejected for Channels and for other Directs.",
-      example: "Launch crew",
-    }),
-  })
-  .openapi("UpdateChatRoomRequest");
+export const updateChatRoomRequestSchema = strictBody({
+  name: z.string().trim().min(1).max(80).optional().openapi({
+    example: "Launch Room",
+  }),
+  slug: z.string().optional().openapi({
+    description: "Rejected. Channel slug is immutable after create.",
+    example: "launch-room",
+  }),
+  topic: z.string().trim().max(200).nullable().optional().openapi({
+    example: "Launch planning with design and AI research partners",
+  }),
+  discoverability: orgChannelDiscoverabilitySchema.optional().openapi({
+    description:
+      'Update channel discoverability. `"public"` makes the channel org-discoverable and self-joinable by any member; `"private"` hides it from the discoverable listing for plain members (organization owners/admins still see and can join it); `"external"` is org-discoverable for host members with guest invites. Converting away from `"external"` is blocked while guest members or pending invites exist.',
+    example: "private",
+  }),
+  groupName: z.string().trim().max(80).nullable().optional().openapi({
+    description:
+      "Group name of a group Direct, and the only field a Direct accepts. Any member may set it; an empty string or null clears it. Rejected for Channels and for other Directs.",
+    example: "Launch crew",
+  }),
+  // Older clients still send the roster here. It is ignored; members change
+  // through POST /chats/rooms/{id}/members.
+  memberUserIds: roomMemberUserIdsSchema.openapi({
+    deprecated: true,
+    description: "Ignored. Add members with POST /chats/rooms/{id}/members.",
+  }),
+  coworkerIds: roomCoworkerIdsSchema.openapi({
+    deprecated: true,
+    description: "Ignored. Add members with POST /chats/rooms/{id}/members.",
+  }),
+  sokoBotIds: roomSokoBotIdsSchema.openapi({
+    deprecated: true,
+    description: "Ignored. Add members with POST /chats/rooms/{id}/members.",
+  }),
+}).openapi("UpdateChatRoomRequest");
 
-export const addChatRoomMembersRequestSchema = z
-  .object({
-    userIds: roomMemberUserIdsSchema,
-    coworkerIds: roomCoworkerIdsSchema,
-    sokoBotIds: roomSokoBotIdsSchema,
-  })
+export const addChatRoomMembersRequestSchema = strictBody({
+  userIds: roomMemberUserIdsSchema,
+  coworkerIds: roomCoworkerIdsSchema,
+  sokoBotIds: roomSokoBotIdsSchema,
+})
   .refine(
     (body) =>
       (body.userIds?.length ?? 0) +
@@ -543,6 +542,11 @@ const chatRoomMessageSenderSchema = z
     z.object({
       type: z.literal("unknown"),
     }),
+    z.object({
+      /** Core's own voice, such as the team stand-up's thread. */
+      type: z.literal("system"),
+      name: z.string().openapi({ example: "Stand-up" }),
+    }),
   ])
   .openapi("ChatRoomMessageSender");
 
@@ -587,7 +591,21 @@ const chatRoomMessageQuoteSchema = z
     snippet: z.string().openapi({
       example: "Can you summarize this launch risk?",
     }),
-    attachment: chatRoomMessageQuoteAttachmentSchema.nullable().optional(),
+    attachment: chatRoomMessageQuoteAttachmentSchema
+      .nullable()
+      .optional()
+      .openapi({
+        deprecated: true,
+        description:
+          "One attachment for shipped Mac builds: the first image, else the first file. Use `attachments`.",
+      }),
+    attachments: z
+      .array(chatRoomMessageQuoteAttachmentSchema)
+      .optional()
+      .openapi({
+        description:
+          "Every file and image linked in the quoted message, in body order. Absent on an older quote that had none.",
+      }),
     roomId: z.string().uuid().optional().openapi({
       description:
         "Source room of a message quoted from another room. Absent when the quoted message is in the same room.",
@@ -702,7 +720,7 @@ export const chatSignalTagSchema = z
   .enum(CHAT_SIGNAL_TAGS)
   .openapi("ChatSignalTag", {
     description:
-      "What Jev read in a message: `question` (asks a named person), `needsDecision`, `commitment`, `blocker`, `decisionMade`, `announcement` (news for the whole room), `fyi`, `urgent`, `chitChat`, `workRequest`, `escalation` (an unhappy outside party; external channels only).",
+      "What Jev read in a message: `question` (asks a named person), `needsDecision`, `commitment`, `blocker`, `decisionMade`, `announcement` (news for the whole room), `fyi`, `urgent`, `chitChat`, `workRequest`, `escalation` (an unhappy outside party; external channels only), `bug` (reports something broken), `review` (asks for feedback on something specific).",
   });
 
 /**
@@ -805,6 +823,23 @@ export const chatRoomPinnedMessageListItemSchema = z
     message: z.object(chatRoomMessageSchema.shape).nullable(),
   })
   .openapi("ChatRoomPinnedMessageListItem");
+
+export const chatSavedMessageMutationSchema = z
+  .object({
+    messageId: z.string().uuid(),
+    saved: z.boolean().openapi({
+      description: "Whether the message is now on the reader's Saved list.",
+    }),
+  })
+  .openapi("ChatSavedMessageMutation");
+
+export const chatSavedMessageListItemSchema = z
+  .object({
+    messageId: z.string().uuid(),
+    savedAt: dateTimeSchema,
+    message: z.object(chatRoomMessageSchema.shape),
+  })
+  .openapi("ChatSavedMessageListItem");
 
 export const createChatRoomMessageRequestSchema = z
   .object({

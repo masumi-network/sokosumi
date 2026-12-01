@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   isMobile: false,
   push: vi.fn(),
   fetch: vi.fn(),
+  loadActivity: vi.fn(),
   modal: { current: null as CreateModalProps | null },
 }));
 
@@ -25,7 +26,13 @@ vi.mock("next/navigation", () => ({
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mocks.isMobile }));
+vi.mock("@/hooks/effects/use-mobile", () => ({
+  MOBILE_BREAKPOINT: 768,
+  useIsMobile: () => mocks.isMobile,
+}));
+vi.mock("@/lib/utils/notification-time", () => ({
+  useNotificationTimeFormatter: () => () => "2 minutes ago",
+}));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
     data: {
@@ -37,10 +44,12 @@ vi.mock("@/lib/auth/auth.client", () => ({
   }),
 }));
 vi.mock("@/lib/project-scope-list.client", () => ({
-  fetchScopeList: (path: string) =>
-    path.startsWith("/api/project-scope/pinned")
+  fetchScopeList: (path: string) => {
+    if (path === "/api/project-scope/activity") return mocks.loadActivity();
+    return path.startsWith("/api/project-scope/pinned")
       ? Promise.resolve([])
-      : Promise.resolve({ projects: [], nextCursor: null }),
+      : Promise.resolve({ projects: [], nextCursor: null });
+  },
 }));
 // The wizard pulls in the whole Create flow. The stub keeps the props, so a
 // test can finish or cancel Create the way the real dialog does.
@@ -58,11 +67,25 @@ vi.mock("@/app/projects/components/project-avatar", () => ({
 
 import { HeaderProjectScope } from "./header-project-scope";
 import { closedScopeProjectResponse } from "./project-scope-fixtures";
+import { ProjectScopeRequired } from "./project-scope-required";
 import { SidebarProjectScope as SidebarTop } from "./sidebar-project-scope";
 import { SidebarScopeMobileChip } from "./sidebar-project-scope-mobile";
-import { openScopeCreate, openScopeSheet } from "./sidebar-project-scope-state";
+import {
+  openProjectScope,
+  openScopeCreate,
+  openScopeSheet,
+  resetScopeDialogs,
+} from "./sidebar-project-scope-state";
 
-function Harness({ chip = true }: { chip?: boolean }) {
+function Harness({
+  chip = true,
+  prompt = false,
+  onSelect,
+}: {
+  chip?: boolean;
+  prompt?: boolean;
+  onSelect?: (projectId: string) => void;
+}) {
   return (
     <SidebarProvider>
       <header>
@@ -71,17 +94,29 @@ function Harness({ chip = true }: { chip?: boolean }) {
       <HeaderProjectScope />
       <SidebarTop />
       {chip ? <SidebarScopeMobileChip /> : null}
+      {prompt ? (
+        <ProjectScopeRequired body="Ads need a project" onSelect={onSelect} />
+      ) : null}
     </SidebarProvider>
   );
 }
 
-function renderHarness() {
+function renderHarness({
+  prompt = false,
+  onSelect,
+}: {
+  prompt?: boolean;
+  onSelect?: (projectId: string) => void;
+} = {}) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   const view = render(
     <QueryClientProvider client={client}>
-      <Harness />
+      <Harness prompt={prompt} onSelect={onSelect} />
     </QueryClientProvider>,
   );
   return {
@@ -89,7 +124,14 @@ function renderHarness() {
     setChip(chip: boolean) {
       view.rerender(
         <QueryClientProvider client={client}>
-          <Harness chip={chip} />
+          <Harness chip={chip} prompt={prompt} onSelect={onSelect} />
+        </QueryClientProvider>,
+      );
+    },
+    setPrompt(nextPrompt: boolean) {
+      view.rerender(
+        <QueryClientProvider client={client}>
+          <Harness prompt={nextPrompt} onSelect={onSelect} />
         </QueryClientProvider>,
       );
     },
@@ -136,6 +178,7 @@ async function openCreateFrom(trigger: HTMLElement) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.loadActivity.mockResolvedValue([]);
   mocks.pathname = "/tasks";
   mocks.search = "";
   mocks.isMobile = false;
@@ -173,8 +216,8 @@ describe("sidebar project scope store", () => {
     mocks.isMobile = true;
     const view = renderHarness();
     act(() => {
-      openScopeSheet();
       openScopeCreate();
+      openScopeSheet();
     });
     expect(
       await screen.findByRole("dialog", { name: "switchLabel" }),
@@ -233,6 +276,18 @@ describe("sidebar project scope scope name", () => {
 });
 
 describe("sidebar project scope chip", () => {
+  it("keeps the Projects page reachable on phones without loading the second column", async () => {
+    mocks.isMobile = true;
+    const user = userEvent.setup();
+    renderHarness();
+    await user.click(chip());
+
+    expect(
+      await screen.findByRole("link", { name: "openProjectsPage" }),
+    ).toHaveAttribute("href", "/projects");
+    expect(mocks.loadActivity).not.toHaveBeenCalled();
+  });
+
   it("clears the picked project back to All projects with the chip's ×", async () => {
     const user = userEvent.setup();
     mocks.search = "projectId=p-1";
@@ -244,6 +299,47 @@ describe("sidebar project scope chip", () => {
 
     expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/tasks");
     expect(chip()).toHaveFocus();
+  });
+
+  it("gives the chip the row on a project's own page, × inside its pill", () => {
+    mocks.pathname = "/projects/p-1";
+    renderHarness();
+
+    const pill = chip().parentElement;
+    expect(pill?.className).toContain("flex-1");
+    expect(chip().className).toContain("flex-1");
+    expect(chip().className).not.toContain("max-w-[40vw]");
+    // The name gets about 120px at 375: tight insets, the pill eats the
+    // row's gaps, and × keeps its 40px.
+    expect(pill?.className).toContain("-mx-1");
+    expect(chip().className).toContain("has-[>svg]:ps-2");
+    expect(chip().className).toContain("h-10");
+    expect(screen.getByTestId("project-scope-chip-clear").className).toContain(
+      "size-10",
+    );
+    expect(pill).toContainElement(
+      screen.getByTestId("project-scope-chip-clear"),
+    );
+  });
+
+  it("shows only the mark on phones in the workspace view", () => {
+    renderHarness();
+    expect(chip().querySelector(".truncate")).toHaveClass("max-sm:hidden");
+  });
+
+  it("keeps the name on a project's own page", () => {
+    mocks.pathname = "/projects/p-1";
+    renderHarness();
+    expect(chip().querySelector(".truncate")).not.toHaveClass("max-sm:hidden");
+  });
+
+  // The visible name is part of the accessible name (WCAG 2.5.3).
+  it("names the chip by its text, not an aria-label", async () => {
+    mocks.search = "projectId=p-1";
+    renderHarness();
+
+    await waitFor(() => expect(chip()).toHaveAccessibleName("label: Acme"));
+    expect(chip()).not.toHaveAttribute("aria-label");
   });
 
   it("shows no × on the chip in the workspace view", () => {
@@ -356,5 +452,97 @@ describe("sidebar project scope Create project", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "header-home" }),
     );
+  });
+});
+
+describe("sidebar project scope when a page asks for a project", () => {
+  afterEach(() => {
+    act(() => resetScopeDialogs());
+  });
+
+  it.each([375, 1280])(
+    "opens Create directly from an empty workspace at width %i without leaving the selector open",
+    async (width) => {
+      vi.stubGlobal("innerWidth", width);
+      mocks.isMobile = width < 768;
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      renderHarness({ prompt: true, onSelect });
+
+      const button = await screen.findByTestId("project-scope-select-button");
+      await waitFor(() => expect(button).toHaveAccessibleName("create"));
+      await user.click(button);
+
+      expect(modal().open).toBe(true);
+      await waitFor(() =>
+        expect(
+          document.querySelector(
+            '[data-slot="sheet-content"], [data-slot="popover-content"]',
+          ),
+        ).toBeNull(),
+      );
+
+      act(() => {
+        modal().onCreated({ projectId: "p-new", name: "New" });
+        modal().onOpenChange(false);
+      });
+
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith("p-new");
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(modal().open).toBe(false);
+    },
+  );
+
+  it("closes the prompt's Create dialog on cancel or when the prompt unmounts", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const view = renderHarness({ prompt: true, onSelect });
+    const button = await screen.findByTestId("project-scope-select-button");
+    await waitFor(() => expect(button).toHaveAccessibleName("create"));
+    await user.click(button);
+
+    cancelCreate();
+
+    expect(modal().open).toBe(false);
+    expect(button).toHaveFocus();
+    expect(onSelect).not.toHaveBeenCalled();
+
+    await user.click(button);
+    expect(modal().open).toBe(true);
+
+    view.setPrompt(false);
+
+    expect(modal().open).toBe(false);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("opens the sheet below md, required, with its own scrim", async () => {
+    vi.stubGlobal("innerWidth", 375);
+    renderHarness();
+
+    act(() => {
+      openProjectScope({ required: true, reason: "Ads need a project" });
+    });
+
+    const sheet = await screen.findByRole("dialog", { name: "switchLabel" });
+    expect(sheet).toHaveAttribute("data-required", "true");
+    expect(sheet).toHaveAccessibleDescription("Ads need a project");
+    expect(
+      document.querySelector('[data-slot="sheet-overlay"]'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("project-scope-backdrop")).toBeNull();
+  });
+
+  it("opens the header's menu from md, not the sheet", async () => {
+    vi.stubGlobal("innerWidth", 1280);
+    renderHarness();
+
+    act(() => {
+      openProjectScope({ required: true });
+    });
+
+    await screen.findByRole("dialog", { name: "switchLabel" });
+    expect(document.querySelector('[data-slot="sheet-content"]')).toBeNull();
+    expect(screen.getByTestId("project-scope-backdrop")).toBeInTheDocument();
   });
 });

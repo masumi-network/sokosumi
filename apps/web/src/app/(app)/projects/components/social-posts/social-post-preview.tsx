@@ -26,6 +26,7 @@ import {
   accountHandle,
   accountName,
   PreviewAvatar,
+  PreviewMediaCarousel,
   PreviewMediaGrid,
   PreviewMediaItem,
   PreviewRichText,
@@ -64,6 +65,22 @@ export function SocialPostPreview({
 }: SocialPostPreviewProps) {
   const t = useTranslations("App.Projects.SocialPosts.preview");
   const thread = useTranslations("App.Projects.SocialPosts.thread");
+  const mediaNotices = [
+    ...new Set(
+      [...content.media, ...threadParts.flatMap((part) => part.media)].flatMap(
+        (media) =>
+          "transformation" in media && media.transformation
+            ? [
+                t(`mediaNotice.${media.transformation.code}`, {
+                  provider: socialPostProviderLabel(
+                    media.transformation.provider,
+                  ),
+                }),
+              ]
+            : [],
+      ),
+    ),
+  ];
   return (
     <PreviewFrame
       aria-label={t("label", { provider: socialPostProviderLabel(provider) })}
@@ -90,6 +107,7 @@ export function SocialPostPreview({
             <XPreview
               key={part.id}
               {...content}
+              edit={undefined}
               text={part.text}
               media={part.media}
               timestamp={part.publishedAt ?? content.timestamp}
@@ -116,7 +134,37 @@ export function SocialPostPreview({
       ) : (
         <GenericPreview provider={provider} {...content} />
       )}
+      {mediaNotices.map((notice) => (
+        <p
+          className="text-muted-foreground border-t px-3 py-2 text-xs"
+          data-testid="social-post-media-notice"
+          key={notice}
+        >
+          {notice}
+        </p>
+      ))}
     </PreviewFrame>
+  );
+}
+
+/** The feed's "..." menu: decoration, or the way into the editor. */
+function PreviewMore({
+  className,
+  edit,
+}: {
+  className: string;
+  edit: SocialPostPreviewContentProps["edit"];
+}) {
+  if (!edit) return <MoreHorizontal className={className} aria-hidden />;
+  return (
+    <button
+      type="button"
+      aria-label={edit.label}
+      className="hover:text-foreground hit-area -m-1 shrink-0 rounded-sm p-1"
+      onClick={edit.onSelect}
+    >
+      <MoreHorizontal className={className} aria-hidden />
+    </button>
   );
 }
 
@@ -182,6 +230,7 @@ function XPreview({
   timestampLabel,
   compact,
   onSeeMore,
+  edit,
   threadContinues,
   publishedUrl,
   publishedLabel,
@@ -240,9 +289,9 @@ function XPreview({
             </span>
           </div>
           {!embedded ? (
-            <MoreHorizontal
+            <PreviewMore
               className="text-muted-foreground mt-0.5 size-4 shrink-0"
-              aria-hidden
+              edit={edit}
             />
           ) : null}
         </div>
@@ -272,11 +321,19 @@ function XPreview({
             ) : null}
           </p>
         ) : null}
-        <PreviewMediaGrid
-          compact={compact}
-          media={media}
-          className={cn("mt-3 rounded-2xl border", embedded && "col-span-2")}
-        />
+        {media.length > 1 ? (
+          <PreviewMediaCarousel
+            compact={compact}
+            media={media}
+            className={cn("mt-3", embedded ? "col-span-2 -me-3" : "-me-4")}
+          />
+        ) : (
+          <PreviewMediaGrid
+            compact={compact}
+            media={media}
+            className={cn("mt-3 rounded-2xl border", embedded && "col-span-2")}
+          />
+        )}
         {quotedPost ? (
           <div
             className="mt-3"
@@ -341,6 +398,7 @@ function LinkedInPreview({
   timestampLabel,
   compact,
   onSeeMore,
+  edit,
 }: SocialPostPreviewContentProps) {
   const t = useTranslations("App.Projects.SocialPosts.preview");
   const name = accountName(account, t("accountFallback"));
@@ -364,9 +422,9 @@ function LinkedInPreview({
             <Globe className="size-3" aria-label={t("linkedin.public")} />
           </p>
         </div>
-        <MoreHorizontal
+        <PreviewMore
           className="text-muted-foreground size-5 shrink-0"
-          aria-hidden
+          edit={edit}
         />
       </div>
       {text ? (
@@ -420,6 +478,7 @@ function FacebookPreview({
   timestampLabel,
   compact,
   onSeeMore,
+  edit,
 }: SocialPostPreviewContentProps) {
   const t = useTranslations("App.Projects.SocialPosts.preview");
   const name = accountName(account, t("accountFallback"));
@@ -446,9 +505,9 @@ function FacebookPreview({
             <Globe className="size-3" aria-label={t("facebook.public")} />
           </p>
         </div>
-        <MoreHorizontal
+        <PreviewMore
           className="text-muted-foreground size-5 shrink-0"
-          aria-hidden
+          edit={edit}
         />
       </div>
       {text ? (
@@ -507,6 +566,7 @@ function InstagramPreview({
   timestampLabel,
   mediaUnavailable,
   onSeeMore,
+  edit,
 }: SocialPostPreviewContentProps) {
   const t = useTranslations("App.Projects.SocialPosts.preview");
   const formatter = useFormatter();
@@ -521,7 +581,7 @@ function InstagramPreview({
       <div className="flex items-center gap-3 px-3 py-2.5">
         <PreviewAvatar account={account} name={name} className="size-8" />
         <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
-        <MoreHorizontal className="size-5 shrink-0" aria-hidden />
+        <PreviewMore className="size-5 shrink-0" edit={edit} />
       </div>
       <div
         className="relative aspect-[4/5] overflow-hidden bg-media-ground"

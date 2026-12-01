@@ -1,846 +1,602 @@
-import type {
-  SokoBotAvatarDraft,
-  SokoBotAvatarStudio,
-} from "@sokosumi/core-client";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AVATAR_ANIMALS,
+  AVATAR_BACKGROUNDS,
+  type AvatarLook,
+  featureOptions,
+  formatAvatarCode,
+  isReadable,
+  originalAvatarLook,
+  parseAvatarCode,
+} from "@sokosumi/soko-bot";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { NextIntlClientProvider } from "next-intl";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { SETUP_ASSISTANT_MESSAGE_PATHS } from "@/i18n/message-namespaces";
+import { pickMessages } from "@/i18n/pick-messages";
+import en from "@/messages/en.json";
 
-const {
-  createMock,
-  keepMock,
-  discardMock,
-  regenerateMock,
-  refreshMock,
-  toastErrorMock,
-} = vi.hoisted(() => ({
-  createMock: vi.fn(),
-  keepMock: vi.fn(),
-  discardMock: vi.fn(),
-  regenerateMock: vi.fn(),
-  refreshMock: vi.fn(),
-  toastErrorMock: vi.fn(),
-}));
+import { AvatarStudio, AvatarStudioDialog } from "./avatar-studio.client";
 
-const reduceMotion = vi.hoisted(() => ({ current: false }));
-vi.mock("motion/react", () => ({
-  useReducedMotion: () => reduceMotion.current,
-}));
+const saveMock = vi.fn();
+const refreshed = vi.fn();
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: refreshMock }),
-}));
-// Only `creatures.owl` has a translation here; the rest fall back to the id.
-vi.mock("next-intl", () => ({
-  useTranslations: () =>
-    Object.assign(
-      (key: string, values?: Record<string, string>) =>
-        values ? `${key}(${Object.values(values).join(",")})` : key,
-      { has: (key: string) => key === "creatures.owl" },
-    ),
-}));
-vi.mock("sonner", () => ({ toast: { error: toastErrorMock } }));
 vi.mock("@/lib/actions/soko-bot/action", () => ({
-  createSokoBotAvatarDraftAction: createMock,
-  keepSokoBotAvatarDraftAction: keepMock,
-  discardSokoBotAvatarDraftsAction: discardMock,
-  regenerateSokoBotAvatarStateAction: regenerateMock,
+  setSokoBotAvatarCodeAction: (...args: unknown[]) => saveMock(...args),
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+// The live preview needs WebGL; the studio's job is the look it builds.
+vi.mock("@/components/soko-bot/live-bot-avatar.client", () => ({
+  default: ({ code }: { code: string }) => (
+    <div data-testid="preview" data-code={code} />
+  ),
 }));
 
-import { AvatarStudio } from "./avatar-studio.client";
+const colours = en.App.SokoBot.AvatarStudio.colours;
+const fox = originalAvatarLook("fox");
 
-const BOT_ID = "8a7f2c1e-4b3d-4e5f-9a8b-1c2d3e4f5a6b";
-const DRAFT_ID = "5f1c2d3e-4b3d-4e5f-9a8b-8a7f2c1e4b3d";
-
-const NO_STATES = {
-  idle: null,
-  thinking: null,
-  working: null,
-  done: null,
-  needs_you: null,
-  offline: null,
-};
-
-function assets(name: string) {
-  return {
-    stillUrl: `https://blob/${name}.png`,
-    loopUrl: `https://blob/${name}-480.mp4`,
-    loopLargeUrl: `https://blob/${name}-960.mp4`,
-  };
-}
-
-const studio: SokoBotAvatarStudio = {
-  avatar: {
-    styleId: "crafted-desk",
-    styleVersion: 1,
-    stillUrl: "https://blob/idle.png",
-    states: { ...NO_STATES, idle: assets("idle"), working: assets("working") },
-  },
-  look: { creature: "owl", accessories: ["glasses"], typed: [] },
-  draft: null,
-  progress: { ready: 6, failed: 0, total: 6 },
-  options: {
-    creatures: [{ id: "owl" }, { id: "frog" }],
-    accessories: [{ id: "glasses" }, { id: "scarf" }],
-  },
-};
-
-function draft(creature: string): SokoBotAvatarDraft {
-  return {
-    id: DRAFT_ID,
-    imageUrl: `https://blob/draft-${creature}.png`,
-    look: { creature, accessories: ["glasses"], typed: [] },
-    expiresAt: new Date("2026-10-30T00:00:00Z"),
-  };
-}
-
-function renderStudio(
-  initial: SokoBotAvatarStudio = studio,
-  botId: string | null = null,
-) {
-  return render(
-    <AvatarStudio
-      botId={botId}
-      botName="Ops"
-      consoleHref="/personal-assistant"
-      initial={initial}
-    />,
+function withIntl(node: React.ReactNode) {
+  return (
+    <NextIntlClientProvider locale="en" messages={en}>
+      {node}
+    </NextIntlClientProvider>
   );
 }
 
-/** The large look: the one image named after the bot. */
-function look() {
-  return screen.getAllByRole("img")[0];
+/** Tab stops in a radio group: Radix's roving root takes Tab and hands it to the checked item. */
+function tabStops(group: HTMLElement): HTMLElement[] {
+  return [group, ...within(group).getAllByRole("radio")].filter(
+    (element) => element.tabIndex >= 0,
+  );
 }
 
-async function click(element: HTMLElement) {
-  await act(async () => {
-    fireEvent.click(element);
-  });
+function lastCode(onChange: ReturnType<typeof vi.fn>): string {
+  return onChange.mock.calls.at(-1)?.[0] as string;
+}
+
+function ControlledStudio({
+  initialCode,
+  onChange,
+  compact,
+}: {
+  initialCode: string;
+  onChange?: (code: string) => void;
+  compact?: boolean;
+}) {
+  const [code, setCode] = useState(initialCode);
+  return (
+    <AvatarStudio
+      code={code}
+      compact={compact}
+      onChange={(next) => {
+        setCode(next);
+        onChange?.(next);
+      }}
+    />
+  );
+}
+
+/**
+ * Presses and releases ArrowRight at once, then lets Radix move focus a tick
+ * later. A release before that tick (scripted input, some assistive tech)
+ * must still choose the radio that takes focus.
+ */
+async function pressArrowRight(user: ReturnType<typeof userEvent.setup>) {
+  await user.keyboard("{ArrowRight}");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
 describe("AvatarStudio", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.useFakeTimers();
-    reduceMotion.current = false;
-    // No media playback in the test DOM: a loop is a video that never plays.
-    Object.defineProperty(HTMLMediaElement.prototype, "play", {
-      configurable: true,
-      value: vi.fn(() => Promise.resolve()),
-    });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
-  it("opens on the current look with the creature and accessories it has", () => {
-    renderStudio();
-    expect(look()).toHaveAttribute("src", "https://blob/idle.png");
-    expect(
-      screen.getByRole("button", { name: "creatures.owl" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Frog" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
+  it("names every control with setup's messages, not raw keys", () => {
+    // `/setup/assistant` hands the client only its own bag; a key outside it
+    // shows as `App.SokoBot.AvatarStudio.states.idle` and widens the phone page.
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        messages={pickMessages(en, SETUP_ASSISTANT_MESSAGE_PATHS)}
+        onError={() => {}}
+      >
+        <AvatarStudio code={formatAvatarCode(fox)} onChange={vi.fn()} />
+      </NextIntlClientProvider>,
     );
-    expect(screen.getByRole("button", { name: "Glasses" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    expect(screen.getByRole("radio", { name: "Idle" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("App.SokoBot");
+  });
+
+  it("opens on the code it is given without firing onChange until edited", () => {
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <AvatarStudio code={formatAvatarCode(fox)} onChange={onChange} />,
+      ),
     );
-    expect(screen.getByRole("button", { name: "keep" })).toBeDisabled();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId("preview")).toHaveAttribute(
+      "data-code",
+      formatAvatarCode(fox),
+    );
   });
 
-  it("sends a creature change and shows the draft", async () => {
-    createMock.mockResolvedValue({
-      ok: true,
-      value: { draft: draft("frog"), note: "" },
-    });
-    renderStudio();
-
-    await click(screen.getByRole("button", { name: "Frog" }));
-
-    expect(createMock).toHaveBeenCalledWith({
-      botId: undefined,
-      input: {
-        change: { kind: "creature", creature: "frog" },
-        draftId: undefined,
-      },
-    });
-    expect(look()).toHaveAttribute("src", "https://blob/draft-frog.png");
-    expect(screen.getByRole("button", { name: "keep" })).toBeEnabled();
+  it("disables the backgrounds the animal cannot be read on", () => {
+    render(
+      withIntl(
+        <AvatarStudio code={formatAvatarCode(fox)} onChange={vi.fn()} />,
+      ),
+    );
+    const row = within(screen.getByRole("radiogroup", { name: "Background" }));
+    let disabled = 0;
+    for (const bg of AVATAR_BACKGROUNDS) {
+      const readable = isReadable(bg, fox.body, fox.mark);
+      const swatch = row.getByRole("radio", { name: colours[bg] });
+      expect((swatch as HTMLButtonElement).disabled).toBe(!readable);
+      if (!readable) disabled++;
+    }
+    expect(disabled).toBeGreaterThan(0);
   });
 
-  it("toggles accessories on and off, editing the draft once there is one", async () => {
-    createMock.mockResolvedValue({
-      ok: true,
-      value: { draft: draft("owl"), note: "" },
-    });
-    renderStudio();
-
-    await click(screen.getByRole("button", { name: "Scarf" }));
-    expect(createMock).toHaveBeenLastCalledWith({
-      botId: undefined,
-      input: {
-        change: { kind: "accessory", accessory: "scarf", enabled: true },
-        draftId: undefined,
-      },
-    });
-
-    await click(screen.getByRole("button", { name: "Glasses" }));
-    expect(createMock).toHaveBeenLastCalledWith({
-      botId: undefined,
-      input: {
-        change: { kind: "accessory", accessory: "glasses", enabled: false },
-        draftId: DRAFT_ID,
-      },
-    });
+  it("disables the mouths and cheeks an animal's drawing cannot take", async () => {
+    const user = userEvent.setup();
+    const plain = AVATAR_ANIMALS.find(
+      (a) => featureOptions(a).mouth.length === 1,
+    );
+    expect(plain).toBeTruthy();
+    render(withIntl(<ControlledStudio initialCode={formatAvatarCode(fox)} />));
+    await user.click(
+      screen.getByRole("radio", {
+        name: en.App.SokoBot.AvatarStudio.animals[
+          plain as keyof typeof en.App.SokoBot.AvatarStudio.animals
+        ],
+      }),
+    );
+    const mouth = within(screen.getByRole("group", { name: "Mouth" }));
+    expect(mouth.getByRole("radio", { name: "Smile" })).toBeDisabled();
+    expect(mouth.getByRole("radio", { name: "Original" })).toBeEnabled();
   });
 
-  it("sends typed text and ideas as typed changes", async () => {
-    createMock.mockResolvedValue({
-      ok: true,
-      value: { draft: draft("owl"), note: "Added a hat." },
-    });
-    renderStudio();
+  it("takes one Tab stop for the animals and moves the choice with the arrow keys", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const group = screen.getByRole("radiogroup", { name: "Animal" });
+    const animals = within(group);
+    const radios = animals.getAllByRole("radio");
+    expect(radios).toHaveLength(AVATAR_ANIMALS.length);
+    const at = AVATAR_ANIMALS.indexOf("fox");
+    expect(radios[at]).toBeChecked();
+    expect(tabStops(group)).toHaveLength(1);
 
-    fireEvent.change(screen.getByLabelText("describe"), {
-      target: { value: "  a red scarf  " },
+    act(() => radios[at].focus());
+    await pressArrowRight(user);
+    const next = AVATAR_ANIMALS[(at + 1) % AVATAR_ANIMALS.length];
+    const moved = animals.getByRole("radio", {
+      name: en.App.SokoBot.AvatarStudio.animals[
+        next as keyof typeof en.App.SokoBot.AvatarStudio.animals
+      ],
     });
-    await act(async () => {
-      fireEvent.submit(screen.getByLabelText("describe").closest("form")!);
-    });
-    expect(createMock).toHaveBeenLastCalledWith({
-      botId: undefined,
-      input: {
-        change: { kind: "typed", text: "a red scarf" },
-        draftId: undefined,
-      },
-    });
-    expect(screen.getByText("Added a hat.")).toBeInTheDocument();
-
-    await click(screen.getByRole("button", { name: "ideas.coffee" }));
-    expect(createMock).toHaveBeenLastCalledWith({
-      botId: undefined,
-      input: {
-        change: { kind: "typed", text: "ideas.coffee" },
-        draftId: DRAFT_ID,
-      },
-    });
+    expect(moved).toHaveFocus();
+    expect(moved).toBeChecked();
+    expect(parseAvatarCode(lastCode(onChange))?.animal).toBe(next);
   });
 
-  it("offers only original ideas", () => {
-    renderStudio();
-    const ideas = screen
-      .getAllByRole("button", { name: /^ideas\./ })
-      .map((button) => button.textContent);
-    expect(ideas).toEqual([
-      "ideas.wizard",
-      "ideas.coffee",
-      "ideas.snow",
-      "ideas.sleepy",
-      "ideas.beach",
-    ]);
-  });
-
-  it("shuffles without a draft id", async () => {
-    createMock.mockResolvedValue({
-      ok: true,
-      value: { draft: draft("frog"), note: "" },
-    });
-    renderStudio(studio, BOT_ID);
-
-    await click(screen.getByRole("button", { name: "shuffle" }));
-    await click(screen.getByRole("button", { name: "shuffle" }));
-
-    expect(createMock).toHaveBeenLastCalledWith({
-      botId: BOT_ID,
-      input: { change: { kind: "shuffle" }, draftId: undefined },
-    });
-  });
-
-  it("shows the note and leaves the look alone when the rewriter refuses", async () => {
-    createMock.mockResolvedValue({
-      ok: true,
-      value: { draft: null, note: "That is a copyrighted character." },
-    });
-    renderStudio();
-
-    await click(screen.getByRole("button", { name: "ideas.wizard" }));
-
+  it("moves a colour row's choice with the arrow keys past the unreadable ones", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const group = screen.getByRole("radiogroup", { name: "Background" });
+    const row = within(group);
+    const current = row.getByRole("radio", { checked: true });
+    expect(tabStops(group)).toHaveLength(1);
+    act(() => current.focus());
+    await pressArrowRight(user);
+    const bg = parseAvatarCode(lastCode(onChange))?.bg;
+    expect(bg).toBeDefined();
+    expect(bg).not.toBe(fox.bg);
+    expect(isReadable(bg as typeof fox.bg, fox.body, fox.mark)).toBe(true);
     expect(
-      screen.getByText("That is a copyrighted character."),
-    ).toBeInTheDocument();
-    expect(look()).toHaveAttribute("src", "https://blob/idle.png");
-    expect(screen.getByRole("button", { name: "keep" })).toBeDisabled();
+      row.getByRole("radio", { name: colours[bg as keyof typeof colours] }),
+    ).toHaveFocus();
   });
 
-  it("says so plainly when the cap is reached", async () => {
-    createMock.mockResolvedValue({
-      ok: false,
-      error: { code: "SOKO_BOT_AVATAR_RATE_LIMITED", message: "slow down" },
-    });
-    renderStudio();
+  it("keeps the look when a press on an animal or a colour is cancelled", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const animals = within(screen.getByRole("radiogroup", { name: "Animal" }));
+    const owl = animals.getByRole("radio", { name: "Owl" });
+    const background = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    );
+    const swatch = background
+      .getAllByRole("radio")
+      .find(
+        (radio) =>
+          !(radio as HTMLButtonElement).disabled &&
+          radio.getAttribute("aria-checked") === "false",
+      );
+    if (!swatch) throw new Error("no other readable background");
+    const away = screen.getByRole("button", { name: "Shuffle" });
+    // Press, slide off and release elsewhere: no click (WCAG 2.5.2).
+    for (const target of [owl, swatch]) {
+      await user.pointer([
+        { keys: "[MouseLeft>]", target },
+        { target: away },
+        { keys: "[/MouseLeft]" },
+      ]);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+    expect(owl).not.toBeChecked();
+    expect(swatch).not.toBeChecked();
 
-    await click(screen.getByRole("button", { name: "shuffle" }));
-
-    expect(toastErrorMock).toHaveBeenCalledWith("rateLimited");
-    expect(look()).toHaveAttribute("src", "https://blob/idle.png");
+    await user.click(owl);
+    expect(parseAvatarCode(lastCode(onChange))?.animal).toBe("owl");
   });
 
-  it("says plainly when drawing is switched off", async () => {
-    createMock.mockResolvedValue({
-      ok: false,
-      error: { code: "SOKO_BOT_AVATAR_UNAVAILABLE", message: "off" },
-    });
-    renderStudio();
-
-    await click(screen.getByRole("button", { name: "shuffle" }));
-
-    expect(toastErrorMock).toHaveBeenCalledWith("unavailable");
-    expect(look()).toHaveAttribute("src", "https://blob/idle.png");
+  it("keeps the look when focus alone lands on an animal or a colour", () => {
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const owl = screen.getByRole("radio", { name: "Owl" });
+    const swatch = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    )
+      .getAllByRole("radio")
+      .find(
+        (radio) =>
+          !(radio as HTMLButtonElement).disabled &&
+          radio.getAttribute("aria-checked") === "false",
+      );
+    if (!swatch) throw new Error("no other readable background");
+    act(() => owl.focus());
+    act(() => swatch.focus());
+    expect(swatch).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("reports another failure without changing the look", async () => {
-    createMock.mockResolvedValue({
-      ok: false,
-      error: { code: "INTERNAL", message: "boom" },
-    });
-    renderStudio();
-
-    await click(screen.getByRole("button", { name: "shuffle" }));
-
-    expect(toastErrorMock).toHaveBeenCalledWith("error");
+  it("leaves no choice behind after a modified arrow on the animals or colours", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const animals = within(screen.getByRole("radiogroup", { name: "Animal" }));
+    const background = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    );
+    for (const row of [animals, background]) {
+      const current = row.getByRole("radio", { checked: true });
+      const other = row
+        .getAllByRole("radio")
+        .find(
+          (radio) =>
+            radio !== current && !(radio as HTMLButtonElement).disabled,
+        );
+      if (!other) throw new Error("no other choice");
+      act(() => current.focus());
+      // Radix moves focus only for a plain arrow; a chord does nothing.
+      await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(current).toHaveFocus();
+      act(() => other.focus());
+    }
+    expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("holds the states back until a draft is kept", async () => {
-    createMock.mockResolvedValue({
-      ok: true,
-      value: { draft: draft("frog"), note: "" },
-    });
-    renderStudio();
-    expect(screen.getByText("statesPlay")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "label.working" })).toBeEnabled();
+  it("keeps the look when a cancelled press comes while an arrow is held elsewhere", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const shuffle = screen.getByRole("button", { name: "Shuffle" });
+    const owl = screen.getByRole("radio", { name: "Owl" });
+    const swatch = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    )
+      .getAllByRole("radio")
+      .find(
+        (radio) =>
+          !(radio as HTMLButtonElement).disabled &&
+          radio.getAttribute("aria-checked") === "false",
+      );
+    if (!swatch) throw new Error("no other readable background");
+    for (const target of [owl, swatch]) {
+      act(() => shuffle.focus());
+      await user.keyboard("{ArrowRight>}");
+      await user.pointer([
+        { keys: "[MouseLeft>]", target },
+        { target: shuffle },
+        { keys: "[/MouseLeft]" },
+      ]);
+      await user.keyboard("{/ArrowRight}");
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  });
 
-    await click(screen.getByRole("button", { name: "Frog" }));
+  it("shuffles to another valid look", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const seen = new Set<string>();
+    for (let i = 0; i < 5; i++) {
+      await user.click(screen.getByRole("button", { name: "Shuffle" }));
+      const code = lastCode(onChange);
+      expect(parseAvatarCode(code)).not.toBeNull();
+      seen.add(code);
+    }
+    expect(seen.size).toBeGreaterThan(1);
+  });
 
-    expect(screen.getByText("statesDraft")).toBeInTheDocument();
+  it("in setup shows the preview, Shuffle and animals first, the rest under More details", async () => {
+    const user = userEvent.setup();
+    render(
+      withIntl(
+        <AvatarStudio
+          compact
+          code={formatAvatarCode(fox)}
+          onChange={vi.fn()}
+        />,
+      ),
+    );
+    expect(screen.getByTestId("preview")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Shuffle" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Owl" })).toBeTruthy();
+    // Preview states belong to the Change-look dialog, not setup.
     expect(
-      screen.getByRole("button", { name: "label.working" }),
-    ).toBeDisabled();
-  });
+      screen.queryByRole("radiogroup", { name: "Preview state" }),
+    ).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Background" })).toBeNull();
 
-  it("disables a state that has no render yet", () => {
-    renderStudio();
-    expect(screen.getByRole("button", { name: "label.done" })).toBeDisabled();
-  });
-
-  it("shows which states are being drawn and which animated while a look renders", () => {
-    renderStudio({
-      ...studio,
-      avatar: {
-        ...(studio.avatar as NonNullable<SokoBotAvatarStudio["avatar"]>),
-        states: {
-          ...NO_STATES,
-          idle: assets("idle"),
-          working: {
-            stillUrl: "https://blob/working.png",
-            loopUrl: null,
-            loopLargeUrl: null,
-          },
-        },
-      },
-      progress: { ready: 1, failed: 0, total: 6 },
-    });
-
-    const tile = (state: string) =>
-      screen.getByRole("button", { name: new RegExp(`label\\.${state}`) });
-    // Its still is in: it can be picked while its loop is made.
-    expect(tile("working")).toBeEnabled();
-    expect(tile("working")).toHaveTextContent("animating");
-    // No still yet: nothing to pick.
-    expect(tile("done")).toBeDisabled();
-    expect(tile("done")).toHaveTextContent("drawing");
-    expect(tile("idle")).not.toHaveTextContent(/drawing|animating/);
-  });
-
-  it("offers no redo for a state making its first loop", () => {
-    renderStudio({
-      ...studio,
-      avatar: {
-        ...(studio.avatar as NonNullable<SokoBotAvatarStudio["avatar"]>),
-        states: {
-          ...NO_STATES,
-          idle: {
-            stillUrl: "https://blob/idle.png",
-            loopUrl: null,
-            loopLargeUrl: null,
-          },
-        },
-      },
-      progress: { ready: 0, failed: 0, total: 6 },
-    });
+    await user.click(screen.getByRole("button", { name: /More details/ }));
     expect(
-      screen.queryByRole("button", { name: /redo|retry|redoing/ }),
+      screen.getByRole("radiogroup", { name: "Background" }),
+    ).toBeVisible();
+    expect(screen.getByRole("group", { name: "Headwear" })).toBeTruthy();
+    expect(
+      screen.queryByRole("radiogroup", { name: "Preview state" }),
     ).toBeNull();
   });
 
-  it("says nothing is being made once every state is in", () => {
-    renderStudio();
-    expect(screen.queryByText(/drawing|animating/)).toBeNull();
+  // More details sits at the foot of setup, beside the pinned Create, so the
+  // fold would open below the screen with nothing to show it did.
+  it("in setup brings More details to the top once its fold has opened", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {});
+    render(
+      withIntl(
+        <AvatarStudio
+          compact
+          code={formatAvatarCode(fox)}
+          onChange={vi.fn()}
+        />,
+      ),
+    );
+    const trigger = screen.getByRole("button", { name: /More details/ });
+
+    await user.click(trigger);
+    // The fold is still growing; there is nothing below to scroll to yet.
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    fireEvent.animationEnd(
+      screen
+        .getByRole("radiogroup", { name: "Background" })
+        .closest("[data-state]") as Element,
+    );
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(trigger);
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: "start",
+      behavior: "smooth",
+    });
+    vi.restoreAllMocks();
   });
 
-  describe("a picked state", () => {
-    const video = () => document.querySelector("video");
+  // Setup shows a small live preview in its pinned bar while the big one is scrolled away.
+  it("in setup tells the caller when More details opens and closes", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const onMoreDetailsChange = vi.fn();
+    render(
+      withIntl(
+        <AvatarStudio
+          compact
+          code={formatAvatarCode(fox)}
+          onChange={vi.fn()}
+          onMoreDetailsChange={onMoreDetailsChange}
+        />,
+      ),
+    );
+    const trigger = screen.getByRole("button", { name: /More details/ });
 
-    it("plays once, then rests on its still", async () => {
-      renderStudio();
-      expect(video()).toBeNull();
-
-      await click(screen.getByRole("button", { name: "label.working" }));
-      expect(video()).toHaveAttribute("src", "https://blob/working-960.mp4");
-      expect(video()).toHaveAttribute("poster", "https://blob/working.png");
-      expect(video()).not.toHaveAttribute("loop");
-
-      fireEvent.ended(video() as HTMLVideoElement);
-      expect(video()).toBeNull();
-      expect(look()).toHaveAttribute("src", "https://blob/working.png");
-    });
-
-    it("plays again when the same state is picked again", async () => {
-      renderStudio();
-      await click(screen.getByRole("button", { name: "label.working" }));
-      fireEvent.ended(video() as HTMLVideoElement);
-      expect(video()).toBeNull();
-
-      await click(screen.getByRole("button", { name: "label.working" }));
-
-      expect(video()).toHaveAttribute("src", "https://blob/working-960.mp4");
-    });
-
-    it("stays a still under reduced motion", async () => {
-      reduceMotion.current = true;
-      renderStudio();
-
-      await click(screen.getByRole("button", { name: "label.working" }));
-
-      expect(video()).toBeNull();
-      expect(look()).toHaveAttribute("src", "https://blob/working.png");
-    });
+    await user.click(trigger);
+    expect(onMoreDetailsChange).toHaveBeenLastCalledWith(true);
+    await user.click(trigger);
+    expect(onMoreDetailsChange).toHaveBeenLastCalledWith(false);
+    vi.restoreAllMocks();
   });
 
-  describe("Redo animation", () => {
-    const video = () => document.querySelector("video");
-    const rendering = { ready: 5, failed: 0, total: 6 };
+  it("in setup jumps to More details when motion is reduced", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {});
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: query === "(prefers-reduced-motion: reduce)",
+        }) as MediaQueryList,
+    );
+    render(
+      withIntl(
+        <AvatarStudio
+          compact
+          code={formatAvatarCode(fox)}
+          onChange={vi.fn()}
+        />,
+      ),
+    );
+    const trigger = screen.getByRole("button", { name: /More details/ });
 
-    /** The kept look with `done` having a still but no loop: its render failed. */
-    const withFailedDone: SokoBotAvatarStudio = {
-      ...studio,
-      avatar: {
-        ...(studio.avatar as NonNullable<SokoBotAvatarStudio["avatar"]>),
-        states: {
-          ...(studio.avatar as NonNullable<SokoBotAvatarStudio["avatar"]>)
-            .states,
-          done: {
-            stillUrl: "https://blob/done.png",
-            loopUrl: null,
-            loopLargeUrl: null,
-          },
-        },
-      },
-      progress: { ready: 5, failed: 1, total: 6 },
-    };
-
-    it("is offered for the picked state of the kept look", () => {
-      renderStudio();
-      expect(screen.getByRole("button", { name: "redo" })).toBeEnabled();
-    });
-
-    it("says Try again for a state whose animation failed", async () => {
-      renderStudio(withFailedDone);
-      await click(screen.getByRole("button", { name: "label.done" }));
-
-      expect(screen.getByRole("button", { name: "retry" })).toBeEnabled();
-      expect(screen.queryByRole("button", { name: "redo" })).toBeNull();
-    });
-
-    it("lets the owner pick and retry a state whose still never landed", async () => {
-      regenerateMock.mockResolvedValue({
-        ok: true,
-        value: {
-          ...studio,
-          avatar: {
-            ...(studio.avatar as NonNullable<SokoBotAvatarStudio["avatar"]>),
-            states: { ...NO_STATES, idle: assets("idle") },
-          },
-          progress: { ready: 5, failed: 0, total: 6 },
-        },
-      });
-      renderStudio({
-        ...studio,
-        avatar: {
-          ...(studio.avatar as NonNullable<SokoBotAvatarStudio["avatar"]>),
-          states: { ...NO_STATES, idle: assets("idle") },
-        },
-        progress: { ready: 5, failed: 1, total: 6 },
-      });
-
-      const offline = screen.getByRole("button", { name: "label.offline" });
-      expect(offline).toBeEnabled();
-      await click(offline);
-
-      expect(screen.getByRole("button", { name: "retry" })).toBeEnabled();
-      await click(screen.getByRole("button", { name: "retry" }));
-
-      expect(regenerateMock).toHaveBeenCalledWith({
-        botId: undefined,
-        state: "offline",
-      });
-    });
-
-    it("is hidden while a draft is open", async () => {
-      createMock.mockResolvedValue({
-        ok: true,
-        value: { draft: draft("frog"), note: "" },
-      });
-      renderStudio();
-      await click(screen.getByRole("button", { name: "Frog" }));
-
-      expect(screen.queryByRole("button", { name: "redo" })).toBeNull();
-    });
-
-    it("is hidden for a legacy mascot and for a look with no renders", () => {
-      const { unmount } = renderStudio({
-        ...studio,
-        avatar: {
-          styleId: "mascot",
-          styleVersion: 1,
-          stillUrl: "https://blob/mascot.png",
-          states: NO_STATES,
-        },
-        look: null,
-        progress: { ready: 0, failed: 0, total: 0 },
-      });
-      expect(screen.queryByRole("button", { name: /redo|retry/ })).toBeNull();
-      unmount();
-
-      renderStudio({ ...studio, progress: { ready: 0, failed: 0, total: 0 } });
-      expect(screen.queryByRole("button", { name: /redo|retry/ })).toBeNull();
-    });
-
-    it("is hidden when the picked state has no render at all", () => {
-      renderStudio({
-        ...studio,
-        avatar: {
-          ...(studio.avatar as NonNullable<SokoBotAvatarStudio["avatar"]>),
-          states: { ...NO_STATES },
-        },
-      });
-      expect(screen.queryByRole("button", { name: /redo|retry/ })).toBeNull();
-    });
-
-    it("redoes the picked state of this bot and shows it is being made", async () => {
-      regenerateMock.mockResolvedValue({
-        ok: true,
-        value: { ...studio, progress: rendering },
-      });
-      renderStudio(studio, BOT_ID);
-      await click(screen.getByRole("button", { name: "label.working" }));
-      fireEvent.ended(video() as HTMLVideoElement);
-
-      await click(screen.getByRole("button", { name: "redo" }));
-
-      expect(regenerateMock).toHaveBeenCalledWith({
-        botId: BOT_ID,
-        state: "working",
-      });
-      // The tile and the button both say so; the old loop is not touched.
-      expect(
-        screen.getByRole("button", { name: /label\.working/ }),
-      ).toHaveTextContent("animating");
-      expect(screen.getByRole("button", { name: "redoing" })).toBeDisabled();
-    });
-
-    it("polls, then plays the new loop once when it lands", async () => {
-      regenerateMock.mockResolvedValue({
-        ok: true,
-        value: { ...studio, progress: rendering },
-      });
-      const landedAvatar = {
-        ...(studio.avatar as NonNullable<SokoBotAvatarStudio["avatar"]>),
-        states: {
-          ...(studio.avatar as NonNullable<SokoBotAvatarStudio["avatar"]>)
-            .states,
-          working: {
-            stillUrl: "https://blob/working.png",
-            loopUrl: "https://blob/working-new-480.mp4",
-            loopLargeUrl: "https://blob/working-new-960.mp4",
-          },
-        },
-      };
-      const fetchMock = vi.fn(async () => ({
-        ok: true,
-        json: async () => ({
-          studio: {
-            avatar: landedAvatar,
-            progress: { ready: 6, failed: 0, total: 6 },
-          },
-        }),
-      }));
-      vi.stubGlobal("fetch", fetchMock);
-      renderStudio(studio, BOT_ID);
-      await click(screen.getByRole("button", { name: "label.working" }));
-      fireEvent.ended(video() as HTMLVideoElement);
-      await click(screen.getByRole("button", { name: "redo" }));
-      expect(video()).toBeNull();
-
-      await act(async () => {
-        vi.advanceTimersByTime(5_000);
-      });
-
-      expect(fetchMock).toHaveBeenCalledOnce();
-      expect(screen.queryByText(/redoing|animating/)).toBeNull();
-      expect(video()).toHaveAttribute(
-        "src",
-        "https://blob/working-new-960.mp4",
-      );
-      fireEvent.ended(video() as HTMLVideoElement);
-      expect(video()).toBeNull();
-    });
-
-    it("says plainly when that animation is still being made", async () => {
-      regenerateMock.mockResolvedValue({
-        ok: false,
-        error: { code: "SOKO_BOT_AVATAR_STATE_RENDERING", message: "busy" },
-      });
-      renderStudio();
-
-      await click(screen.getByRole("button", { name: "redo" }));
-
-      expect(toastErrorMock).toHaveBeenCalledWith("redoBusy");
-      expect(screen.getByRole("button", { name: "redo" })).toBeEnabled();
-    });
-
-    it("says plainly when the day's redos are spent", async () => {
-      regenerateMock.mockResolvedValue({
-        ok: false,
-        error: { code: "SOKO_BOT_AVATAR_REDO_LIMIT", message: "limit" },
-      });
-      renderStudio();
-
-      await click(screen.getByRole("button", { name: "redo" }));
-
-      expect(toastErrorMock).toHaveBeenCalledWith("redoLimit");
-    });
-
-    it("reports any other failure", async () => {
-      regenerateMock.mockResolvedValue({
-        ok: false,
-        error: { code: "INTERNAL", message: "boom" },
-      });
-      renderStudio();
-
-      await click(screen.getByRole("button", { name: "redo" }));
-
-      expect(toastErrorMock).toHaveBeenCalledWith("redoError");
-    });
-  });
-
-  describe("Cancel", () => {
-    beforeEach(() => {
-      createMock.mockResolvedValue({
-        ok: true,
-        value: { draft: draft("frog"), note: "" },
-      });
-    });
-
-    it("is not offered while there is no draft", () => {
-      renderStudio();
-      expect(screen.queryByRole("button", { name: "cancel" })).toBeNull();
-    });
-
-    it("is offered next to Keep once a draft exists", async () => {
-      renderStudio();
-      await click(screen.getByRole("button", { name: "Frog" }));
-      expect(screen.getByRole("button", { name: "cancel" })).toBeEnabled();
-    });
-
-    it("drops the drafts and brings the kept look back", async () => {
-      discardMock.mockResolvedValue({ ok: true, value: studio });
-      renderStudio(studio, BOT_ID);
-      await click(screen.getByRole("button", { name: "Frog" }));
-      expect(look()).toHaveAttribute("src", "https://blob/draft-frog.png");
-
-      await click(screen.getByRole("button", { name: "cancel" }));
-
-      expect(discardMock).toHaveBeenCalledWith({ botId: BOT_ID });
-      expect(look()).toHaveAttribute("src", "https://blob/idle.png");
-      expect(screen.getByRole("button", { name: "keep" })).toBeDisabled();
-      expect(screen.queryByRole("button", { name: "cancel" })).toBeNull();
-      expect(refreshMock).toHaveBeenCalled();
-    });
-
-    it("asks for the caller's own bot without a bot id", async () => {
-      discardMock.mockResolvedValue({ ok: true, value: studio });
-      renderStudio();
-      await click(screen.getByRole("button", { name: "Frog" }));
-
-      await click(screen.getByRole("button", { name: "cancel" }));
-
-      expect(discardMock).toHaveBeenCalledWith({ botId: undefined });
-    });
-
-    it("clears the rewriter note", async () => {
-      createMock.mockResolvedValue({
-        ok: true,
-        value: { draft: draft("frog"), note: "Left out the logo." },
-      });
-      discardMock.mockResolvedValue({ ok: true, value: studio });
-      renderStudio();
-      await click(screen.getByRole("button", { name: "Frog" }));
-      expect(screen.getByText("Left out the logo.")).toBeInTheDocument();
-
-      await click(screen.getByRole("button", { name: "cancel" }));
-
-      expect(screen.queryByText("Left out the logo.")).toBeNull();
-    });
-
-    it("tells the person when it fails and keeps the draft", async () => {
-      discardMock.mockResolvedValue({
-        ok: false,
-        error: { code: "INTERNAL", message: "boom" },
-      });
-      renderStudio();
-      await click(screen.getByRole("button", { name: "Frog" }));
-
-      await click(screen.getByRole("button", { name: "cancel" }));
-
-      expect(toastErrorMock).toHaveBeenCalledWith("cancelError");
-      expect(look()).toHaveAttribute("src", "https://blob/draft-frog.png");
-      expect(screen.getByRole("button", { name: "keep" })).toBeEnabled();
-    });
-  });
-
-  it("keeps a draft, says so, and refreshes the app", async () => {
-    createMock.mockResolvedValue({
-      ok: true,
-      value: { draft: draft("frog"), note: "" },
-    });
-    keepMock.mockResolvedValue({
-      ok: true,
-      value: {
-        ...studio,
-        // A fresh keep: the look is the idle still and no state is rendered.
-        avatar: {
-          styleId: "crafted-desk",
-          styleVersion: 1,
-          stillUrl: "https://blob/draft-frog.png",
-          states: NO_STATES,
-        },
-        progress: { ready: 0, failed: 0, total: 6 },
-      },
-    });
-    renderStudio(studio, BOT_ID);
-    await click(screen.getByRole("button", { name: "Frog" }));
-
-    await click(screen.getByRole("button", { name: "keep" }));
-
-    expect(keepMock).toHaveBeenCalledWith({ botId: BOT_ID, draftId: DRAFT_ID });
-    expect(screen.getByText("saved")).toBeInTheDocument();
-    expect(look()).toHaveAttribute("src", "https://blob/draft-frog.png");
-    expect(screen.getByText("statesProgress(0,6)")).toBeInTheDocument();
-    expect(refreshMock).toHaveBeenCalled();
-  });
-
-  it("polls a kept look until its states are ready, then stops", async () => {
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({
-        studio: {
-          avatar: studio.avatar,
-          progress: { ready: 6, failed: 0, total: 6 },
-        },
+    // No animation runs, so the fold has its height on the next frame.
+    await user.click(trigger);
+    await waitFor(() =>
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: "start",
+        behavior: "auto",
       }),
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    renderStudio(
-      { ...studio, progress: { ready: 2, failed: 0, total: 6 } },
-      BOT_ID,
     );
-    expect(screen.getByText("statesProgress(2,6)")).toBeInTheDocument();
-
-    await act(async () => {
-      vi.advanceTimersByTime(5_000);
-    });
-    expect(fetchMock).toHaveBeenCalledWith(
-      `/api/personal-assistant/avatar?botId=${BOT_ID}`,
-      expect.objectContaining({ cache: "no-store" }),
-    );
-    expect(screen.getByText("statesPlay")).toBeInTheDocument();
-    expect(refreshMock).toHaveBeenCalledOnce();
-
-    await act(async () => {
-      vi.advanceTimersByTime(20_000);
-    });
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(scrollIntoView.mock.contexts[0]).toBe(trigger);
+    vi.restoreAllMocks();
   });
 
-  it("ignores a poll answer that is not the studio shape", async () => {
-    const fetchMock = vi.fn(async () => ({
+  it("changes the preview state without touching the look", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <AvatarStudio code={formatAvatarCode(fox)} onChange={onChange} />,
+      ),
+    );
+    const calls = onChange.mock.calls.length;
+    await user.click(screen.getByRole("radio", { name: "Sleeping" }));
+    expect(onChange.mock.calls.length).toBe(calls);
+  });
+});
+
+describe("AvatarStudioDialog", () => {
+  function open(initial: AvatarLook = fox) {
+    const user = userEvent.setup();
+    render(
+      withIntl(
+        <AvatarStudioDialog
+          open
+          onOpenChange={vi.fn()}
+          initialCode={formatAvatarCode(initial)}
+          botId="bot-9"
+          onSaved={refreshed}
+        />,
+      ),
+    );
+    return user;
+  }
+
+  it("holds Save until the look changes, then sends the formatted code for that bot", async () => {
+    saveMock.mockResolvedValue({
       ok: true,
-      json: async () => ({ studio: { progress: { ready: "six" } } }),
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    renderStudio({ ...studio, progress: { ready: 2, failed: 0, total: 6 } });
-
-    await act(async () => {
-      vi.advanceTimersByTime(5_000);
+      value: { avatarCode: "x", avatarImageUrl: "y" },
     });
-
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(screen.getByText("statesProgress(2,6)")).toBeInTheDocument();
-    expect(refreshMock).not.toHaveBeenCalled();
+    const user = open();
+    const save = screen.getByRole("button", { name: "Save look" });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Shuffle" }));
+    expect(save).toBeEnabled();
+    const sent = screen
+      .getByTestId("preview")
+      .getAttribute("data-code") as string;
+    await user.click(save);
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith({ code: sent, botId: "bot-9" }),
+    );
+    expect(parseAvatarCode(sent)).not.toBeNull();
+    await waitFor(() => expect(refreshed).toHaveBeenCalled());
   });
 
-  it("stops polling when the page goes away", () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    const { unmount } = renderStudio({
-      ...studio,
-      progress: { ready: 2, failed: 0, total: 6 },
+  it("closes at once on save, without waiting on the console's own refresh", async () => {
+    saveMock.mockResolvedValue({
+      ok: true,
+      value: { avatarCode: "x", avatarImageUrl: "y" },
     });
-
-    unmount();
-    act(() => {
-      vi.advanceTimersByTime(20_000);
-    });
-
-    expect(fetchMock).not.toHaveBeenCalled();
+    // The console's own refresh can be slow on a cold preview; closing must not wait on it.
+    let finish = () => {};
+    const slowRefresh = vi.fn(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const onOpenChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      withIntl(
+        <AvatarStudioDialog
+          open
+          onOpenChange={onOpenChange}
+          initialCode={formatAvatarCode(fox)}
+          onSaved={slowRefresh}
+        />,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Shuffle" }));
+    await user.click(screen.getByRole("button", { name: "Save look" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(slowRefresh).toHaveBeenCalled();
+    await act(async () => finish());
   });
 
-  it("says a legacy avatar animates once a new look is kept", () => {
-    renderStudio({
-      ...studio,
-      avatar: {
-        styleId: "mascot",
-        styleVersion: 1,
-        stillUrl: "https://blob/mascot.png",
-        states: NO_STATES,
-      },
-      look: null,
-      progress: { ready: 0, failed: 0, total: 0 },
+  it("says the look is taken, inline, and clears it on the next change", async () => {
+    saveMock.mockResolvedValue({
+      ok: false,
+      error: { code: "CONFLICT", kind: "avatar_code_taken" },
     });
-    expect(screen.getByText("statesDraft")).toBeInTheDocument();
-    expect(look()).toHaveAttribute("src", "https://blob/mascot.png");
-  });
-
-  it("invites a first look when the bot has none", () => {
-    renderStudio({
-      ...studio,
-      avatar: null,
-      look: null,
-      progress: { ready: 0, failed: 0, total: 0 },
-    });
-    expect(screen.getByText("empty")).toBeInTheDocument();
+    const user = open();
+    await user.click(screen.getByRole("button", { name: "Shuffle" }));
+    await user.click(screen.getByRole("button", { name: "Save look" }));
+    expect(
+      await screen.findByText(
+        "That look is taken. Change one thing or shuffle.",
+      ),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Shuffle" }));
+    expect(screen.queryByText(/That look is taken/)).toBeNull();
   });
 });

@@ -1,72 +1,37 @@
-import type { SocialPostProvider } from "@sokosumi/utils";
+import { writingSkillsForChannels } from "@sokosumi/soko-bot";
+import {
+  SOCIAL_POST_TEXT_LIMITS,
+  type SocialPostProvider,
+} from "@sokosumi/utils";
 
 const SOUNDS_HUMAN =
   "Sound like a person, not a press release: no em dashes, no 'game-changer', 'unlock', 'elevate', 'seamless' or 'in today's fast-paced world', no row of emoji.";
-const PLAIN_TEXT =
-  "Plain text only: Markdown does not render, so **bold**, # headings, [label](url) links and `code` show up as raw symbols.";
+
+function writingGuide(provider: SocialPostProvider): readonly string[] {
+  // The brand voice lives in CMO's Brand Brain, which other bots do not have.
+  const skills = writingSkillsForChannels([provider]).filter(
+    (skill) => skill.id !== "brand-voice",
+  );
+  return [
+    ...skills.flatMap((skill) => skill.checklist.map((rule) => rule.rule)),
+    SOUNDS_HUMAN,
+  ];
+}
 
 /**
  * How a good post reads on each network, for the bot to read before it
- * drafts. Kept to what platform guides agree on; numbers that sources
- * dispute are left out.
+ * drafts: the checklists of the writing skills, which CMO's evaluator also
+ * holds each made piece to.
  */
-export const SOCIAL_POST_WRITING_GUIDES = {
-  x: [
-    "The first line is the post: lead with the point, a claim or a question, not a preamble.",
-    "Short and concrete. One idea per post; use a thread (threadParts) only when each part adds something.",
-    "Put links in firstComment (a reply), not the post: posts with links get less reach.",
-    "At most 2 hashtags, only when they name a topic people follow; often none.",
-    "Write to start replies: ask, take a position, or invite a take. Native images or video beat a link preview.",
-    SOUNDS_HUMAN,
-    PLAIN_TEXT,
-  ],
-  linkedin: [
-    "The first one or two lines show before 'see more' (about 140 characters on mobile): make them the hook.",
-    "Short paragraphs of one or two sentences with a blank line between them; a list of plain '-' lines is fine.",
-    "Speak from experience: a lesson, a result, a decision and why. End with a question or a clear takeaway.",
-    "Put links in firstComment, not the post: posts with links get less reach.",
-    "3 to 5 specific hashtags at the end, never mid-sentence.",
-    SOUNDS_HUMAN,
-    PLAIN_TEXT,
-  ],
-  facebook: [
-    "Short wins: the point in the first line or two, before 'See more'.",
-    "Conversational, like talking to a neighbour; ask something people can answer in a comment.",
-    "Put links in firstComment, not the post: link posts reach the fewest people.",
-    "Hashtags add little here: at most 3, often none.",
-    SOUNDS_HUMAN,
-    PLAIN_TEXT,
-  ],
-  instagram: [
-    "The caption supports the image or video; the first line (before 'more') must make people stop.",
-    "Write the words people search for (topic, place, product) naturally into the first sentence: captions are searchable.",
-    "Links are not clickable in captions: point to the link in bio instead of pasting a URL.",
-    "3 to 5 specific hashtags at the end, never a wall of tags.",
-    "Line breaks between short paragraphs; end with a question or a call to action.",
-    SOUNDS_HUMAN,
-    PLAIN_TEXT,
-  ],
-  tiktok: [
-    "The video carries the post: the caption is one or two short lines with the keywords people search for.",
-    "Add a hook or question that makes people watch to the end or comment.",
-    "3 to 5 hashtags: a mix of the niche topic and one broader one.",
-    "Links are not clickable in captions.",
-    SOUNDS_HUMAN,
-    PLAIN_TEXT,
-  ],
-  youtube: [
-    "The first one or two lines of the description show before 'Show more': say what the video is about, with its main keyword.",
-    "Then a short summary, and links the viewer needs, each on its own line.",
-    "For a long video, add chapters: one timestamp per line, the first at 0:00, at least three.",
-    "3 to 5 relevant hashtags at the end; the first three show above the title.",
-    SOUNDS_HUMAN,
-    PLAIN_TEXT,
-  ],
-} as const satisfies Record<SocialPostProvider, readonly string[]>;
+export const SOCIAL_POST_WRITING_GUIDES = Object.fromEntries(
+  (Object.keys(SOCIAL_POST_TEXT_LIMITS) as SocialPostProvider[]).map(
+    (provider) => [provider, writingGuide(provider)],
+  ),
+) as Record<SocialPostProvider, readonly string[]>;
 
 const MAX_HASHTAGS = {
   x: 2,
-  linkedin: 5,
+  linkedin: 3,
   facebook: 3,
   instagram: 5,
   tiktok: 5,
@@ -83,12 +48,224 @@ const MARKDOWN: readonly { pattern: RegExp; label: string }[] = [
   { pattern: /`[^`\n]+`/, label: "`code`" },
 ];
 
+/** Lines that make a post read like AI or an ad, with what to tell the bot. */
+const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
+  {
+    pattern: /\bit'?s not [^.,;]{1,40}, it'?s\b/i,
+    problem: "uses \"it's not X, it's Y\"",
+  },
+  {
+    pattern: /\bnot just\b[^.!?\n]{1,40}\bbut\b/i,
+    problem: 'uses "not just X, but Y"',
+  },
+  {
+    pattern:
+      /\b(game[- ]changer|unlock|elevate|seamless|say goodbye to|reimagined|in today's fast-paced world|delve|leverag(e|es|ing))\b/i,
+    problem:
+      "uses a stock phrase (game-changer, unlock, elevate, seamless, say goodbye to, reimagined, delve, leverage)",
+  },
+  {
+    pattern: /\b(agree|thoughts)\?\s*$/im,
+    problem: 'ends on engagement bait ("Agree?", "Thoughts?")',
+  },
+  {
+    pattern: /\btag (a friend|someone|a mate)\b/i,
+    problem: "asks people to tag someone, which networks treat as bait",
+  },
+  {
+    pattern:
+      /(^|[.!?:;]\s+)(like|share|comment|repost)( (this|it|below|the post|this post))? if\b/im,
+    problem:
+      'asks for a like, share or comment in exchange ("Like if you agree"), which networks treat as bait',
+  },
+  {
+    pattern:
+      /\b(the (result|answer|secret|catch|twist)\?|here'?s the thing|let that sink in)/i,
+    problem:
+      'asks a question it answers itself or pauses for effect ("The result?", "Here\'s the thing", "Let that sink in")',
+  },
+  {
+    pattern: /🧵|^\s*(a )?thread:/im,
+    problem: 'labels itself ("Thread:", 🧵) instead of opening with the point',
+  },
+  {
+    pattern: /^\s*1\/\s/m,
+    problem:
+      'opens with a thread number ("1/") instead of leading with the point',
+  },
+  {
+    pattern:
+      /^\s*(?:here'?s why\b|in a world where\b|stop doing\b|nobody talks about this\b|you won'?t believe\b|stop scrolling\b)/im,
+    problem:
+      'opens with a stock hook ("Here\'s why", "In a world where", "Stop doing", "Stop scrolling") instead of a concrete detail from the business',
+  },
+  {
+    pattern: /\bwait for the last (?:cut|step|second|part)\b/i,
+    problem:
+      'uses clickbait ("Wait for the last cut") instead of naming what the viewer gets',
+  },
+  {
+    pattern: /^\s*(?:hook|cta|caption|slide\s*\d+)\s*:/im,
+    problem:
+      'leaks a prompt label ("Hook:", "CTA:", "Caption:", "Slide 1:") into the post text',
+  },
+  { pattern: /—/, problem: "has an em dash" },
+  {
+    pattern:
+      /\b(check|read|compare|see)\b[^.!?\n]{0,50}\b(product page|details|product details|product information)\b/i,
+    problem:
+      "tells people to check the details instead of giving one: name the product, its price or a real detail of the business",
+  },
+  {
+    pattern: /\b(vary|varies) by (style|product|item|region|size)\b/i,
+    problem:
+      'hedges ("varies by style"): say what is true for the product in the post, or leave it out',
+  },
+];
+
+/** Lines that start with an emoji before an emoji-bulleted post is flagged. */
+const MAX_EMOJI_LINES = 2;
+const EMOJI_START = /^\s*\p{Extended_Pictographic}/u;
+/** Consecutive one-sentence paragraphs before a post reads as broetry. */
+const MIN_BROETRY_PARAGRAPHS = 4;
+const BROETRY_LINE_CHARS = 90;
+const HASHTAG_ONLY_LINE = /^(?:#[\p{L}\p{N}_]+\s*)+$/u;
+
+function isSingleShortSentence(paragraph: string): boolean {
+  return (
+    !paragraph.includes("\n") &&
+    !/[.!?]\s+\S/.test(paragraph) &&
+    paragraph.length <= BROETRY_LINE_CHARS
+  );
+}
+
+/** Four or more consecutive short one-sentence paragraphs read as broetry. */
+function isBroetry(text: string): boolean {
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph && !HASHTAG_ONLY_LINE.test(paragraph));
+  let run = 0;
+  for (const paragraph of paragraphs) {
+    run = isSingleShortSentence(paragraph) ? run + 1 : 0;
+    if (run >= MIN_BROETRY_PARAGRAPHS) return true;
+  }
+  return false;
+}
+
+/** Phrases that qualify a fact instead of stating it. */
+const CAVEATS = [
+  /\bdepends? on\b/i,
+  /\b(can|may|might) (differ|vary|change)\b/i,
+  /\bnot every\b/i,
+  /\b(confirm|check|verify) (the |its |their |your )?(current|latest)\b/i,
+  /\bdoes not (make|mean)\b/i,
+  /\bsubject to\b/i,
+];
+/** Caveats one post may hold; a month once hedged every LinkedIn post three times. */
+const MAX_CAVEATS = 1;
+
+/** A post that stacks caveats, as a problem; null when it states its facts. */
+export function stackedCaveatsProblem(text: string): string | null {
+  const found = CAVEATS.map((pattern) => text.match(pattern)?.[0]).filter(
+    (match): match is string => Boolean(match),
+  );
+  return found.length > MAX_CAVEATS
+    ? `stacks caveats (${found.map((match) => `"${match}"`).join(", ")}): state each fact once, plainly, with at most one condition`
+    : null;
+}
+
+/** What a text breaks of the copy rules every bot's writing guide states. */
+export function bannedCopyProblems(text: string): string[] {
+  const problems = BANNED_COPY.filter(({ pattern }) => pattern.test(text)).map(
+    ({ problem }) => problem,
+  );
+  if (
+    text.split("\n").filter((line) => EMOJI_START.test(line)).length >
+    MAX_EMOJI_LINES
+  )
+    problems.push("uses emoji as bullets; start lines with words or '-'");
+  if (isBroetry(text))
+    problems.push(
+      "puts every sentence on its own line; join related sentences into short paragraphs",
+    );
+  return problems;
+}
+
+/** Bold or italic look-alike letters: screen readers spell them, search misses them. */
+const FAKE_STYLED_LETTERS = /[\u{1D400}-\u{1D7FF}]/u;
+/** A paragraph longer than this is a wall of text on a phone. */
+const MAX_PARAGRAPH_CHARS = 400;
+/** Networks read as paragraphs, where a wall of text loses people. */
+const PARAGRAPH_NETWORKS = new Set<SocialPostProvider>([
+  "linkedin",
+  "facebook",
+  "instagram",
+]);
+
+/** The opening words of the first paragraph too long to read on a phone. */
+function wallOfText(text: string): string | null {
+  const wall = text
+    .split(/\n\s*\n/)
+    .find((paragraph) => paragraph.trim().length > MAX_PARAGRAPH_CHARS);
+  return wall ? wall.trim().split(/\s+/).slice(0, 6).join(" ") : null;
+}
+
 const HASHTAG = /(?:^|\s)#[\p{L}\p{N}_]+/gu;
 const URL = /https?:\/\/\S+/i;
 /** Networks whose captions do not make a URL clickable. */
 const UNCLICKABLE_LINKS = new Set<SocialPostProvider>(["instagram", "tiktok"]);
 /** Networks that show posts with a link to fewer people. */
 const LINK_PENALTY = new Set<SocialPostProvider>(["x", "linkedin", "facebook"]);
+/** Explicit comment/reply link pointer ("Link in the first comment.", "Link in replies."). */
+const POINTS_TO_EXPLICIT_COMMENT_LINK =
+  /\blink (?:is )?in (?:the )?(?:first )?(?:comments?|repl(?:y|ies))\b/i;
+/** "Link below." / "The link is below." — refers to firstComment unless linkInPost places a URL in the body. */
+const POINTS_TO_LINK_BELOW = /\b(?:the )?link (?:is )?below\b/i;
+
+const YOUTUBE_TITLE_MIN = 40;
+const YOUTUBE_TITLE_MAX = 70;
+const YOUTUBE_SHORT_TAG_RE = /#shorts?\b/i;
+
+/**
+ * Whether a YouTube post is a YouTube Short (by planned format or explicit
+ * `#Shorts` tag), where the 40 to 70 character searchable title gate applies.
+ * Ordinary landscape YouTube videos are never forced into Short title bounds.
+ */
+export function isYoutubeShortFormat(
+  format: string | null | undefined,
+  body?: string,
+): boolean {
+  if (format != null) {
+    return format === "short" || format === "talking_video";
+  }
+  return Boolean(body && YOUTUBE_SHORT_TAG_RE.test(body));
+}
+
+/**
+ * YouTube Shorts take the first non-empty line as the searchable video title:
+ * enforce the 40 to 70 character range, no URL in the title, and no ALL CAPS.
+ */
+export function youtubeTitleProblem(body: string): string | null {
+  const title =
+    body
+      .split(/\r?\n/)
+      .find((line) => line.trim().length > 0)
+      ?.trim() ?? "";
+  if (!title) {
+    return "its YouTube title (the first line) is missing; write a searchable 40 to 70 character title";
+  }
+  if (URL.test(title)) {
+    return "its YouTube title (the first line) contains a URL; move links to the description lines below";
+  }
+  if (title.length < YOUTUBE_TITLE_MIN || title.length > YOUTUBE_TITLE_MAX) {
+    return `its YouTube title (the first line) is ${title.length} characters; make it a searchable ${YOUTUBE_TITLE_MIN} to ${YOUTUBE_TITLE_MAX} character title`;
+  }
+  if (/^\P{Ll}+$/u.test(title) && /\p{Lu}{4}/u.test(title)) {
+    return "its YouTube title (the first line) is in ALL CAPS; use normal sentence case";
+  }
+  return null;
+}
 
 /**
  * Mistakes that make a bot-written post look broken or reach fewer people,
@@ -103,6 +280,8 @@ export function socialPostFormattingError(
     firstComment: string | null;
     /** The owner asked for the link in the post itself. */
     linkInPost?: boolean;
+    /** Planned post format when known (e.g. `short`, `talking_video`, `video`). */
+    format?: string | null;
   },
 ): string | null {
   const problems: string[] = [];
@@ -112,6 +291,23 @@ export function socialPostFormattingError(
   if (markdown.length > 0)
     problems.push(
       `it uses Markdown (${markdown.join(", ")}), which ${provider} shows as raw symbols; write plain text`,
+    );
+  const copy = [
+    ...new Set(post.texts.flatMap((text) => bannedCopyProblems(text ?? ""))),
+  ];
+  if (copy.length > 0) problems.push(`it ${copy.join("; it ")}`);
+  if (post.texts.some((text) => text && FAKE_STYLED_LETTERS.test(text)))
+    problems.push(
+      "it uses fake bold or italic letters, which screen readers spell out and search cannot find; write plain letters",
+    );
+  if (provider === "youtube" && isYoutubeShortFormat(post.format, post.body)) {
+    const titleProblem = youtubeTitleProblem(post.body);
+    if (titleProblem) problems.push(titleProblem);
+  }
+  const wall = PARAGRAPH_NETWORKS.has(provider) ? wallOfText(post.body) : null;
+  if (wall)
+    problems.push(
+      `the paragraph starting "${wall}" is a wall of text on a phone; split it into paragraphs of one or two sentences with a blank line between them`,
     );
   const hashtags = Math.max(
     0,
@@ -135,10 +331,75 @@ export function socialPostFormattingError(
         `the link in the post body makes ${provider} show it to fewer people; move it to firstComment`,
       );
   }
+  const pointsToComment =
+    POINTS_TO_EXPLICIT_COMMENT_LINK.test(post.body) ||
+    (POINTS_TO_LINK_BELOW.test(post.body) &&
+      !(post.linkInPost && URL.test(post.body)));
+  if (
+    LINK_PENALTY.has(provider) &&
+    pointsToComment &&
+    !URL.test(post.firstComment ?? "")
+  )
+    problems.push(
+      "it says the link is in the first comment, but firstComment holds no link; put the link in firstComment",
+    );
   if (problems.length === 0) return null;
   return `Rewrite the post: ${problems.join("; ")}.${
     linkProblem
       ? " A link the owner gave you still goes in firstComment; pass linkInPost true only when they said in words to put it in the post itself."
       : ""
   }`;
+}
+
+const LINK = /https?:\/\/[^\s<>"]+/g;
+const TRAILING_PUNCTUATION = /[.,!?;:'"]$/;
+
+/** How much of a matched link is prose punctuation after it: a stop, a quote, or a ")" it never opened. */
+function trailingLength(raw: string): number {
+  let end = raw.length;
+  for (;;) {
+    const last = raw[end - 1] ?? "";
+    const link = raw.slice(0, end);
+    const unopened =
+      last === ")" &&
+      (link.match(/\)/g) ?? []).length > (link.match(/\(/g) ?? []).length;
+    if (!TRAILING_PUNCTUATION.test(last) && !unopened) break;
+    end -= 1;
+  }
+  return raw.length - end;
+}
+
+/**
+ * Adds UTM tags to the links in a text that point at the business's own
+ * site, so its analytics shows those visits by network instead of as
+ * direct. A link that already carries UTM tags, or goes elsewhere, stays.
+ */
+export function tagOwnLinks(
+  text: string,
+  input: { siteUrl: string; source: string; campaign: string },
+): string {
+  let site: string;
+  try {
+    site = new globalThis.URL(input.siteUrl).hostname.replace(/^www\./, "");
+  } catch {
+    return text;
+  }
+  return text.replace(LINK, (raw) => {
+    const link = raw.slice(0, raw.length - trailingLength(raw));
+    const trailing = raw.slice(link.length);
+    let url: URL;
+    try {
+      url = new globalThis.URL(link);
+    } catch {
+      return raw;
+    }
+    const host = url.hostname.replace(/^www\./, "");
+    if (host !== site && !host.endsWith(`.${site}`)) return raw;
+    if ([...url.searchParams.keys()].some((key) => key.startsWith("utm_")))
+      return raw;
+    url.searchParams.set("utm_source", input.source);
+    url.searchParams.set("utm_medium", "social");
+    url.searchParams.set("utm_campaign", input.campaign);
+    return `${url.toString()}${trailing}`;
+  });
 }

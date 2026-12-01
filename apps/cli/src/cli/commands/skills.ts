@@ -18,7 +18,7 @@ async function dirExists(path: string): Promise<boolean> {
 }
 
 // skills/ sits at package root; candidates cover dist and source layouts.
-async function resolveSkillsDir(): Promise<string> {
+export async function resolveSkillsDir(): Promise<string> {
   const candidates = [
     new URL("../../../skills/", import.meta.url),
     new URL("../../../../skills/", import.meta.url),
@@ -54,7 +54,7 @@ async function readSkill(
   return { name, description, path: skillPath };
 }
 
-export async function listSkills(): Promise<{
+async function listSkills(): Promise<{
   skillsDir: string;
   skills: SkillInfo[];
 }> {

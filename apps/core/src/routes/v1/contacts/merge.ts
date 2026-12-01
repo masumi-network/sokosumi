@@ -1,7 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { mergeContactsSchema } from "@sokosumi/utils";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { ok } from "@/helpers/response";
+import { empty, ok } from "@/helpers/response";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
@@ -13,6 +13,7 @@ import {
 import {
   findDuplicateContacts,
   inContactTransaction,
+  markNotDuplicates,
   mergeContacts,
 } from "@/services/contacts.service";
 import { contactActor } from "./context";
@@ -46,9 +47,12 @@ const duplicatesRoute = withCoworkerContextHeaderParameters(
     path: "/duplicates",
     tags: ["Contacts"],
     description:
-      "Groups of live contacts that share a name (case and spacing ignored): likely the same person, worth a merge.",
+      "Groups of live contacts that are likely the same person, worth a merge. Each group says why in `reason`: `same_name` (the same name, case and spacing ignored) or `same_company` (the same surname and first initial, with emails at the same company domain). At most `limit` groups (default 50, up to 200).",
     request: {
-      query: z.object({ contactId: z.uuid().optional() }),
+      query: z.object({
+        contactId: z.uuid().optional(),
+        limit: z.coerce.number().int().min(1).max(200).optional(),
+      }),
     },
     responses: {
       200: jsonSuccessResponse(
@@ -62,7 +66,43 @@ const duplicatesRoute = withCoworkerContextHeaderParameters(
   }),
 );
 
+const notDuplicatesRoute = withCoworkerContextHeaderParameters(
+  createRoute({
+    method: "post",
+    path: "/duplicates/dismiss",
+    tags: ["Contacts"],
+    description:
+      "Mark contacts as different people: `GET /contacts/duplicates` no longer groups any two of them. They can still be merged on purpose.",
+    request: {
+      body: {
+        content: {
+          "application/json": {
+            schema: z.object({
+              contactIds: z.array(z.uuid()).min(2).max(50),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      204: { description: "Marked as different people" },
+      401: jsonErrorResponse("Unauthorized"),
+      403: jsonErrorResponse("Forbidden"),
+      404: jsonErrorResponse("Contact not found"),
+      422: jsonErrorResponse("Invalid request"),
+    },
+  }),
+);
+
 export default function mount(app: OpenAPIHonoWithAuth) {
+  app.openapi(notDuplicatesRoute, async (c) => {
+    const actor = await contactActor(c);
+    const { contactIds } = c.req.valid("json");
+    await inContactTransaction((tx) =>
+      markNotDuplicates(tx, actor, contactIds),
+    );
+    return empty(c);
+  });
   app.openapi(mergeRoute, async (c) => {
     const actor = await contactActor(c);
     const { winnerId, loserIds } = c.req.valid("json");

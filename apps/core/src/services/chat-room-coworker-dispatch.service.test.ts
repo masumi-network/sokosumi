@@ -1,8 +1,7 @@
-import type { DrainContext } from "evlog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildCoworkerUsableInWorkspaceWhere } from "@/helpers/access-control";
-import { initCoreLogger } from "@/lib/evlog";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
 const {
   findUniqueMock,
@@ -25,8 +24,10 @@ const {
   workspaceFindUniqueMock,
   coworkerFindFirstMock,
   turnFindFirstMock,
+  getCoworkerAuthorizationHeaderMock,
 } = vi.hoisted(() => ({
   turnFindFirstMock: vi.fn(),
+  getCoworkerAuthorizationHeaderMock: vi.fn(),
   findUniqueMock: vi.fn(),
   findManyMentionMock: vi.fn(),
   updateManyMock: vi.fn(),
@@ -109,6 +110,11 @@ vi.mock("@/lib/sokosumi-ai-provider", () => ({
   getSokosumiProvider: getSokosumiProviderMock,
 }));
 
+vi.mock("@/lib/coworker-request-auth", () => ({
+  getCoworkerAuthorizationHeader: (...args: unknown[]) =>
+    getCoworkerAuthorizationHeaderMock(...args),
+}));
+
 vi.mock("@/routes/v1/chats/stream/coworker-conversation", () => ({
   createCoworkerConversation: createCoworkerConversationMock,
 }));
@@ -134,24 +140,33 @@ vi.mock("@/lib/ably/publish", () => ({
   publishChatRoomsChanged: vi.fn().mockResolvedValue(undefined),
 }));
 
-const { persistChatHumanMentionsMock, emitChatHumanMentionNotificationsMock } =
+// A Soko Bot mention leaves this service for its own dispatcher, which
+// `chat-room-soko-bot-dispatch.service.test.ts` covers.
+vi.mock("./chat-room-soko-bot-dispatch.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("./chat-room-soko-bot-dispatch.service")
+  >()),
+  runSokoBotMentionDispatch: vi.fn().mockResolvedValue(undefined),
+}));
+
+const { persistChatHumanMentionsMock, emitChatMessageNotificationsMock } =
   vi.hoisted(() => ({
     persistChatHumanMentionsMock: vi.fn().mockResolvedValue([]),
-    emitChatHumanMentionNotificationsMock: vi.fn().mockResolvedValue(undefined),
+    emitChatMessageNotificationsMock: vi.fn().mockResolvedValue(undefined),
   }));
 vi.mock("@/helpers/chat-human-mentions", () => ({
   persistChatHumanMentions: persistChatHumanMentionsMock,
-  emitChatHumanMentionNotifications: emitChatHumanMentionNotificationsMock,
+  emitChatMessageNotifications: emitChatMessageNotificationsMock,
 }));
 
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
 import { publishChatRoomsChanged } from "@/lib/ably/publish";
-
 import { dispatchChatRoomMention } from "./chat-room-coworker-dispatch.service";
 import {
   ROOM_COWORKER_STREAM_TIMEOUT,
   ROOM_SENT_STALE_MS,
 } from "./chat-room-mention-state";
+import { runSokoBotMentionDispatch } from "./chat-room-soko-bot-dispatch.service";
 
 const publishRealtimeMock = vi.mocked(publishChatRoomMessageRealtimeById);
 
@@ -169,7 +184,10 @@ function asyncStreamParts(
 
 const MENTION_ID = "mention_1";
 const ORG_WORKSPACE_ID = "ws_org_1";
-const capturedChatEvents: DrainContext[] = [];
+/** The mention's own chat event, apart from any error event the test drains. */
+function capturedChatEvents() {
+  return coreLogEvents().filter((event) => event.chat !== undefined);
+}
 
 function pendingMention(
   overrides: {
@@ -216,13 +234,6 @@ function pendingMention(
 
 beforeEach(() => {
   vi.clearAllMocks();
-  capturedChatEvents.length = 0;
-  initCoreLogger({
-    silent: true,
-    drain: (ctx) => {
-      capturedChatEvents.push(ctx);
-    },
-  });
   getSokosumiProviderMock.mockReturnValue(() => "mock-model");
   createCoworkerConversationMock.mockResolvedValue({ id: "provider_conv_1" });
   findManyMock.mockResolvedValue([]);
@@ -292,7 +303,7 @@ describe("dispatchChatRoomMention claim", () => {
 
     expect(updateManyMock).toHaveBeenCalledWith({
       where: { id: MENTION_ID, status: "pending" },
-      data: { status: "sent", error: null },
+      data: { status: "sent", error: null, updatedAt: expect.any(Date) },
     });
     expect(updateManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -323,6 +334,26 @@ describe("dispatchChatRoomMention claim", () => {
       }),
     );
     expect(streamTextMock.mock.calls[0]?.[0]).not.toHaveProperty("abortSignal");
+    const sokosumiOpts = (
+      streamTextMock.mock.calls[0]?.[0] as {
+        providerOptions?: {
+          sokosumi?: { getAuthorization?: () => Promise<string> };
+        };
+      }
+    )?.providerOptions?.sokosumi;
+    expect(sokosumiOpts?.getAuthorization).toEqual(expect.any(Function));
+    getCoworkerAuthorizationHeaderMock.mockResolvedValueOnce(
+      "Bearer signed-mention-token",
+    );
+    await expect(sokosumiOpts!.getAuthorization!()).resolves.toBe(
+      "Bearer signed-mention-token",
+    );
+    expect(getCoworkerAuthorizationHeaderMock).toHaveBeenCalledWith({
+      coworkerBaseUrl: "https://coworker.example",
+      userId: "user_1",
+      organizationId: "org_1",
+      coworkerSlug: "hannah",
+    });
     expect(createCoworkerConversationMock).toHaveBeenCalled();
     expect(createMock).toHaveBeenCalled();
     expect(createMock.mock.invocationCallOrder[0]).toBeLessThan(
@@ -452,7 +483,7 @@ describe("dispatchChatRoomMention claim", () => {
 
     expect(updateManyMock).toHaveBeenNthCalledWith(1, {
       where: { id: MENTION_ID, status: "pending" },
-      data: { status: "sent", error: null },
+      data: { status: "sent", error: null, updatedAt: expect.any(Date) },
     });
     expect(updateManyMock).toHaveBeenNthCalledWith(
       2,
@@ -461,13 +492,18 @@ describe("dispatchChatRoomMention claim", () => {
           id: MENTION_ID,
           status: "sent",
         }),
-        data: { status: "sent", error: null },
+        data: { status: "sent", error: null, updatedAt: expect.any(Date) },
       }),
     );
     expect(streamTextMock).toHaveBeenCalled();
   });
 
   it("ends the assistant bubble when dispatch throws after opening one", async () => {
+    expectCoreLog("error", "Could not mark a failed chat mention as failed");
+    const dispatchErrors = expectCoreLog(
+      "error",
+      "Could not answer a chat mention",
+    );
     // Marking the row failed unpins the poller but leaves the person watching
     // a spinner that never stops — the shape of the messages that never ended.
     findUniqueMock.mockResolvedValueOnce(pendingMention()).mockResolvedValue({
@@ -485,6 +521,18 @@ describe("dispatchChatRoomMention claim", () => {
           metadata: expect.objectContaining({ mention_failed: true }),
         }),
       }),
+    );
+    // A provider's text can quote the message: only its shape is logged.
+    expect(dispatchErrors[0]?.why).toBe(
+      "The dispatch threw before the mention was answered",
+    );
+    expect(dispatchErrors[0]?.event).toMatchObject({
+      operation: "chat_room_mention_dispatch",
+      mention: { id: MENTION_ID },
+      failure: { errorName: "Error" },
+    });
+    expect(JSON.stringify(dispatchErrors[0]?.event)).not.toContain(
+      "database went away",
     );
   });
 
@@ -977,11 +1025,21 @@ describe("dispatchChatRoomMention claim", () => {
       expect.anything(),
       { messageId: "reply_1", roomId: "room_1", content: "Hello back" },
     );
-    expect(emitChatHumanMentionNotificationsMock).toHaveBeenCalledWith({
+    expect(emitChatMessageNotificationsMock).toHaveBeenCalledWith({
       messageId: "reply_1",
       mentionedUserIds: ["user_alice"],
     });
     expect(publishRealtimeMock).toHaveBeenCalledWith("msg_1", "mention_status");
+  });
+
+  it("notifies the room when a dispatched reply names nobody", async () => {
+    findUniqueMock.mockResolvedValue(pendingMention());
+    updateManyMock.mockResolvedValue({ count: 1 });
+    await dispatchChatRoomMention(MENTION_ID);
+    expect(emitChatMessageNotificationsMock).toHaveBeenCalledWith({
+      messageId: "reply_1",
+      mentionedUserIds: [],
+    });
   });
 
   it("notifies nobody of a mention when the reply names no member", async () => {
@@ -991,7 +1049,9 @@ describe("dispatchChatRoomMention claim", () => {
     await dispatchChatRoomMention(MENTION_ID);
 
     expect(persistChatHumanMentionsMock).toHaveBeenCalledOnce();
-    expect(emitChatHumanMentionNotificationsMock).not.toHaveBeenCalled();
+    expect(emitChatMessageNotificationsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ mentionedUserIds: [] }),
+    );
   });
 
   it("keeps a failed Thought shell when mention dispatch fails after stream", async () => {
@@ -1044,6 +1104,7 @@ describe("dispatchChatRoomMention claim", () => {
   });
 
   it("keeps a failed Thought shell when the provider stream throws", async () => {
+    expectCoreLog("error", "Could not answer a chat mention");
     findUniqueMock.mockResolvedValue(pendingMention());
     updateManyMock.mockResolvedValue({ count: 1 });
     streamTextMock.mockReturnValue({
@@ -1085,13 +1146,14 @@ describe("dispatchChatRoomMention claim", () => {
         status: "failed",
       }),
     });
-    expect(capturedChatEvents[0]?.event.chat).toMatchObject({
+    expect(capturedChatEvents()[0]?.chat).toMatchObject({
       kind: "coworker_channel_mention",
       mention: { id: MENTION_ID, claim: "claimed" },
     });
   });
 
   it("fails closed when fullStream emits an error part after Thought", async () => {
+    expectCoreLog("error", "Could not answer a chat mention");
     findUniqueMock.mockResolvedValue(pendingMention());
     updateManyMock.mockResolvedValue({ count: 1 });
     streamTextMock.mockReturnValue({
@@ -1209,15 +1271,15 @@ describe("coworker mention chat log fields", () => {
 
     await dispatchChatRoomMention(MENTION_ID);
 
-    expect(capturedChatEvents).toHaveLength(1);
-    expect(capturedChatEvents[0]?.event.chat).toEqual({
+    expect(capturedChatEvents()).toHaveLength(1);
+    expect(capturedChatEvents()[0]?.chat).toEqual({
       kind: "coworker_channel_mention",
       room: { id: "room_1" },
       coworker: { id: "cow_1", slug: "hannah" },
       mention: { id: MENTION_ID, claim: "already_in_flight" },
     });
-    expect(capturedChatEvents[0]?.event.coworker).toBeUndefined();
-    expect(JSON.stringify(capturedChatEvents[0]?.event.chat)).not.toContain(
+    expect(capturedChatEvents()[0]?.coworker).toBeUndefined();
+    expect(JSON.stringify(capturedChatEvents()[0]?.chat)).not.toContain(
       "@hannah hi",
     );
   });
@@ -1228,7 +1290,7 @@ describe("coworker mention chat log fields", () => {
 
     await dispatchChatRoomMention(MENTION_ID);
 
-    expect(capturedChatEvents[0]?.event.chat).toMatchObject({
+    expect(capturedChatEvents()[0]?.chat).toMatchObject({
       kind: "coworker_channel_mention",
       mention: { id: MENTION_ID, claim: "claimed" },
     });
@@ -1246,7 +1308,7 @@ describe("coworker mention chat log fields", () => {
 
     await dispatchChatRoomMention(MENTION_ID);
 
-    expect(capturedChatEvents[0]?.event.chat).toMatchObject({
+    expect(capturedChatEvents()[0]?.chat).toMatchObject({
       thread: { parentMessageId: "parent_1" },
       mention: { claim: "already_in_flight" },
     });
@@ -1260,7 +1322,7 @@ describe("coworker mention chat log fields", () => {
 
     await dispatchChatRoomMention(MENTION_ID);
 
-    expect(capturedChatEvents[0]?.event.chat).toEqual({
+    expect(capturedChatEvents()[0]?.chat).toEqual({
       kind: "coworker_channel_mention",
       room: { id: "room_1" },
       coworker: { id: "cow_1" },
@@ -1283,6 +1345,9 @@ describe("coworker mention chat log fields", () => {
 
     await dispatchChatRoomMention(MENTION_ID);
 
-    expect(capturedChatEvents).toHaveLength(0);
+    expect(runSokoBotMentionDispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ mentionId: MENTION_ID }),
+    );
+    expect(capturedChatEvents()).toHaveLength(0);
   });
 });

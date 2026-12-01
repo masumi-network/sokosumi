@@ -1,4 +1,5 @@
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/cache", () => ({
@@ -18,10 +19,13 @@ const projectServiceMock = {
   cancelProjectCloseOwedWork: vi.fn(),
   closeProject: vi.fn(),
   approveSocialPost: vi.fn(),
+  rejectSocialPost: vi.fn(),
   resumeSocialPostThread: vi.fn(),
   cancelSocialPost: vi.fn(),
   createProject: vi.fn(),
   createSocialPost: vi.fn(),
+  queueSocialPost: vi.fn(),
+  replaceSocialQueueSlots: vi.fn(),
   duplicateSocialPost: vi.fn(),
   recycleSocialAccountPost: vi.fn(),
   disconnectSocialConnection: vi.fn(),
@@ -114,7 +118,6 @@ function buildCloseStatus() {
 describe("project actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(console, "error").mockImplementation(() => {});
     toCoreApiActionErrorMock.mockImplementation((error: unknown) => ({
       message:
         error instanceof Error
@@ -207,6 +210,7 @@ describe("project actions", () => {
   });
 
   it("does not treat a bare 409 as identifier_taken", async () => {
+    expectConsole("error", "Failed to create project");
     const { CoreApiRequestError } = await import("@/lib/clients/core.client");
     toCoreApiActionErrorMock.mockReturnValue({
       message: "Something else conflicted",
@@ -235,6 +239,91 @@ describe("project actions", () => {
     expect(projectServiceMock.patchProject).toHaveBeenCalledWith("project-1", {
       name: "Launch plan",
       logo: "https://blob.example/logo.png",
+    });
+  });
+
+  it("leaves the name alone on a website-only save", async () => {
+    // Another member may have renamed the project since this page rendered;
+    // a website save must not write the old name back.
+    projectServiceMock.patchProject.mockResolvedValue(buildProject());
+
+    const { updateProject } = await import("./action");
+    await updateProject({
+      projectId: "project-1",
+      websiteUrl: "https://example.com/",
+    });
+
+    expect(projectServiceMock.patchProject).toHaveBeenCalledWith("project-1", {
+      websiteUrl: "https://example.com/",
+    });
+  });
+
+  it("still rejects a blank name when one is passed", async () => {
+    const { updateProject } = await import("./action");
+
+    await expect(
+      updateProject({ projectId: "project-1", name: "   " }),
+    ).rejects.toThrow("Name required");
+    expect(projectServiceMock.patchProject).not.toHaveBeenCalled();
+  });
+
+  it("saves posting instructions and clears blank ones", async () => {
+    const { updateProjectPostingInstructions } = await import("./action");
+    projectServiceMock.patchProject.mockResolvedValueOnce({
+      ...buildProject(),
+      postingInstructionsMd: "Tone: warm",
+    });
+
+    const saved = await updateProjectPostingInstructions({
+      projectId: "project-1",
+      postingInstructionsMd: "  Tone: warm\n",
+    });
+
+    expect(saved).toEqual({
+      ok: true,
+      value: { postingInstructionsMd: "Tone: warm" },
+    });
+    expect(projectServiceMock.patchProject).toHaveBeenLastCalledWith(
+      "project-1",
+      { postingInstructionsMd: "Tone: warm" },
+    );
+
+    projectServiceMock.patchProject.mockResolvedValueOnce({
+      ...buildProject(),
+      postingInstructionsMd: null,
+    });
+    await updateProjectPostingInstructions({
+      projectId: "project-1",
+      postingInstructionsMd: "   ",
+    });
+    expect(projectServiceMock.patchProject).toHaveBeenLastCalledWith(
+      "project-1",
+      { postingInstructionsMd: null },
+    );
+  });
+
+  it("returns a Core error when saving posting instructions fails", async () => {
+    const errorCalls = expectConsole(
+      "error",
+      "Failed to update project posting instructions",
+    );
+    const { updateProjectPostingInstructions } = await import("./action");
+    const error = new CoreApiRequestError("forbidden", { status: 403 });
+    // Exercise Node's alternate error display without changing the error type.
+    Object.defineProperty(error, "constructor", { value: Error });
+    projectServiceMock.patchProject.mockRejectedValueOnce(error);
+
+    const result = await updateProjectPostingInstructions({
+      projectId: "project-1",
+      postingInstructionsMd: "Tone: warm",
+    });
+
+    expect(result.ok).toBe(false);
+    expect(errorCalls[0]?.[1]).toBeInstanceOf(CoreApiRequestError);
+    expect(errorCalls[0]?.[1]).toMatchObject({
+      name: "CoreApiRequestError",
+      message: "forbidden",
+      status: 403,
     });
   });
 
@@ -461,6 +550,7 @@ describe("project actions", () => {
   });
 
   it("maps Core errors from mutations", async () => {
+    expectConsole("error", "Failed to update project");
     projectServiceMock.patchProject.mockRejectedValue(new Error("Core failed"));
     toCoreApiActionErrorMock.mockReturnValue({
       message: "Project name is already in use",
@@ -546,7 +636,7 @@ describe("project actions", () => {
 
     expect(projectServiceMock.finalizeSocialConnection).toHaveBeenCalledWith(
       "project-1",
-      "ca_123",
+      { connectionId: "ca_123" },
     );
     expect(result).toEqual({ ok: true, value: connection });
     expect(revalidatePath).toHaveBeenCalledWith("/projects");
@@ -1050,6 +1140,47 @@ describe("project actions", () => {
       ).toMatchObject({ ok: false });
     });
 
+    it("rejects a pending post through Core and revalidates Social", async () => {
+      const { rejectProjectSocialPost } = await import("./action");
+      const { revalidatePath } = await import("next/cache");
+      const rejected = { ...post, status: "CANCELED" };
+      projectServiceMock.rejectSocialPost.mockResolvedValue(rejected);
+      expect(
+        await rejectProjectSocialPost({
+          projectId: " project-1 ",
+          postId: " post-1 ",
+          revision: 2,
+        }),
+      ).toEqual({ ok: true, value: rejected });
+      expect(projectServiceMock.rejectSocialPost).toHaveBeenCalledWith(
+        "project-1",
+        "post-1",
+        { revision: 2 },
+      );
+      expect(revalidatePath).toHaveBeenCalledWith("/social");
+      expect(revalidatePath).toHaveBeenCalledWith("/calendar");
+      expect(revalidatePath).toHaveBeenCalledWith("/projects/project-1");
+      projectServiceMock.rejectSocialPost.mockRejectedValue(
+        new Error("Denied"),
+      );
+      expect(
+        await rejectProjectSocialPost({
+          projectId: "project-1",
+          postId: "post-1",
+          revision: 2,
+        }),
+      ).toMatchObject({ ok: false });
+      projectServiceMock.rejectSocialPost.mockClear();
+      expect(
+        await rejectProjectSocialPost({
+          projectId: "",
+          postId: "post-1",
+          revision: -1,
+        }),
+      ).toMatchObject({ ok: false });
+      expect(projectServiceMock.rejectSocialPost).not.toHaveBeenCalled();
+    });
+
     it("duplicates a post into a draft and revalidates", async () => {
       projectServiceMock.duplicateSocialPost.mockResolvedValue({
         ...post,
@@ -1215,6 +1346,67 @@ describe("project actions", () => {
         },
       });
       expect(revalidatePath).not.toHaveBeenCalled();
+    });
+
+    it("queues an existing draft", async () => {
+      projectServiceMock.createSocialPost.mockResolvedValue({
+        ...post,
+        status: "SCHEDULED",
+      });
+      projectServiceMock.queueSocialPost.mockResolvedValue({
+        ...post,
+        status: "SCHEDULED",
+        revision: 1,
+      });
+
+      const { queueProjectSocialPost } = await import("./action");
+
+      const queued = await queueProjectSocialPost({
+        projectId: "project-1",
+        postId: "post-1",
+        revision: 0,
+      });
+      expect(projectServiceMock.queueSocialPost).toHaveBeenCalledWith(
+        "project-1",
+        "post-1",
+        { revision: 0 },
+      );
+      expect(queued).toMatchObject({ ok: true, value: { revision: 1 } });
+    });
+
+    it("replaces posting-queue slots", async () => {
+      projectServiceMock.replaceSocialQueueSlots.mockResolvedValue({
+        timezone: "UTC",
+        slots: [
+          {
+            id: "slot-1",
+            name: "Tuesday morning",
+            weekday: 2,
+            minutesFromMidnight: 660,
+            timezone: "UTC",
+          },
+        ],
+      });
+
+      const { replaceProjectSocialQueueSlots } = await import("./action");
+      const result = await replaceProjectSocialQueueSlots({
+        projectId: "project-1",
+        timezone: "UTC",
+        slots: [
+          { name: "Tuesday morning", weekday: 2, minutesFromMidnight: 660 },
+        ],
+      });
+
+      expect(projectServiceMock.replaceSocialQueueSlots).toHaveBeenCalledWith(
+        "project-1",
+        {
+          timezone: "UTC",
+          slots: [
+            { name: "Tuesday morning", weekday: 2, minutesFromMidnight: 660 },
+          ],
+        },
+      );
+      expect(result).toMatchObject({ ok: true });
     });
 
     it("publishes a post now through the service and revalidates", async () => {

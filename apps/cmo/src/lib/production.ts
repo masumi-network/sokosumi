@@ -1,0 +1,237 @@
+import type { CmoOverview } from "@sokosumi/core-client";
+import { cmoMonthFloor } from "@sokosumi/utils";
+import { calendarIsExamples, strategyApproved } from "./strategy";
+
+type Production = CmoOverview["production"];
+
+/**
+ * How far the month is, in percent. Each piece counts its words, its picture
+ * when it needs one, and being finished, so the bar moves while Cuso writes
+ * every piece's words before any of them is finished.
+ */
+export function productionShare(production: Production): number {
+  if (production.state === "ready") return 100;
+  const steps = production.total * 2 + production.needPictures;
+  if (steps === 0) return 0;
+  const done = production.written + production.pictured + production.ready;
+  return Math.round((done / steps) * 100);
+}
+
+/**
+ * The two passes of a run, as the owner reads them, out of the month's
+ * posts: what Core no longer makes (already out) counts as written.
+ */
+export function productionSteps(
+  production: Production,
+  monthTotal: number = production.total,
+): string {
+  const done = Math.max(0, monthTotal - production.total);
+  const words = `Words ${production.written + done} of ${Math.max(monthTotal, production.total)}`;
+  return production.needPictures > 0
+    ? `${words} · Pictures ${production.pictured} of ${production.needPictures}`
+    : words;
+}
+
+/**
+ * Whether Core gave up writing the month: its writer used every try, so it is
+ * stuck on our side with no next run, and nothing tries again on its own.
+ */
+export function monthGivenUp(production: Production): boolean {
+  return (
+    production.state === "stuck" &&
+    production.writerFailed &&
+    production.retryAt === null
+  );
+}
+
+/** The note under a stopped month: why it stopped and what happens next. */
+export function stoppedNote(
+  production: Production,
+  monthTotal: number,
+  timeZone: string,
+): string {
+  if (monthGivenUp(production))
+    return "He couldn't finish this month's posts. Our team has been told, and he won't try again on his own.";
+  const steps = productionSteps(production, monthTotal);
+  const when = retryWhen(production.retryAt, timeZone);
+  return production.writerFailed
+    ? `${steps}. Something on our side stopped him. We're fixing it, and he tries again ${when}.`
+    : `${steps}. His last try made nothing new, so he tries the rest again ${when}.`;
+}
+
+/** "at 14:30", or "tomorrow at 09:10": when a stopped month's next run starts. */
+export function retryWhen(
+  retryAt: string | null,
+  timeZone: string,
+  now: Date = new Date(),
+): string {
+  if (!retryAt) return "soon";
+  const at = new Date(retryAt);
+  try {
+    const time = at.toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone,
+    });
+    const day = (date: Date) => date.toLocaleDateString("en-CA", { timeZone });
+    return day(at) === day(now) ? `at ${time}` : `tomorrow at ${time}`;
+  } catch {
+    return `at ${at.toISOString().slice(11, 16)} UTC`;
+  }
+}
+
+/** "1 post has no picture…": posts whose picture never passed the brand check. */
+export function withoutPictureLine(production: Production): string | null {
+  const count = production.withoutPicture.length;
+  if (count === 0) return null;
+  return count === 1
+    ? "1 post has no picture: none he made fit your brand, so it stays a draft."
+    : `${count} posts have no picture: none he made fit your brand, so they stay drafts.`;
+}
+
+/**
+ * While Core plans a paid cmo-v22 month, the calendar holds only the
+ * strategy's example posts: what Today and the Calendar say instead of
+ * counting them as the month. Null once the month is written.
+ */
+export function planningLine(production: Production): string | null {
+  if (production.state !== "planning") return null;
+  return production.floor
+    ? `At least ${production.floor.promised.toLocaleString("en-US")} posts are being planned.`
+    : "Your month is being planned.";
+}
+
+export type LiveMonthStage = "planning" | "writing" | "media" | "scheduling";
+
+export interface LiveMonthGeneration {
+  stage: LiveMonthStage;
+  title: string;
+  pill: string;
+  detail: string;
+  /** Determinate percent (0..100), or null while planning (indeterminate bar). */
+  percent: number | null;
+  countLabel: string | null;
+  /** Whether the month includes visual/video work (controls the Visuals stage indicator). */
+  hasVisuals: boolean;
+}
+
+/**
+ * Live ongoing month-generation status shared by the Launch success page and
+ * the in-app progress widget. Null once the month is ready, paused, or stopped.
+ * Uses the active approved strategy even when a newer unapproved draft exists,
+ * and derives counts from Core's active production cohort so unscheduled drafts
+ * on connected accounts never read as ready.
+ */
+export function liveMonthGeneration(
+  overview: CmoOverview,
+): LiveMonthGeneration | null {
+  const hasApproved =
+    Boolean(overview.approvedStrategy) || strategyApproved(overview);
+  if (!hasApproved || !overview.subscriptionActive) return null;
+  if (overview.billing.availableCredits <= 0) return null;
+
+  const { production } = overview;
+  if (
+    production.state === "ready" ||
+    production.state === "stuck" ||
+    production.state === "blocked"
+  ) {
+    return null;
+  }
+
+  const plan = overview.approvedStrategy ?? overview.strategy;
+  const planning =
+    production.state === "planning" ||
+    Boolean(plan && calendarIsExamples(plan));
+  if (planning) {
+    const floorTotal =
+      (plan ? cmoMonthFloor(plan.channels, production.level).total : 0) ||
+      production.floor?.promised ||
+      0;
+    return {
+      stage: "planning",
+      title: "Planning your month, topic by topic",
+      pill: "Planning your month",
+      detail:
+        floorTotal > 0
+          ? `Mapping out at least ${floorTotal.toLocaleString("en-US")} posts for your calendar. Posts appear automatically as they are ready.`
+          : "Mapping out your month for your calendar. Posts appear automatically as they are ready.",
+      percent: null,
+      countLabel:
+        floorTotal > 0
+          ? `At least ${floorTotal.toLocaleString("en-US")} posts`
+          : null,
+      hasVisuals: true,
+    };
+  }
+
+  if (production.state !== "running" && production.state !== "starting") {
+    return null;
+  }
+
+  const total = production.total;
+  if (total === 0) return null;
+  const share = productionShare(production);
+  const readyCount = Math.min(total, production.ready);
+  const writtenCount = Math.min(total, production.written);
+  const countLabel = `${readyCount} of ${total} ready`;
+  // Terminal withoutPicture pieces gave up on media: keep them out of readyCount
+  // and out of remaining visual work so pill, stages, and detail always agree.
+  const abandonedPictures = production.withoutPicture.length;
+  const activePictures = Math.max(
+    0,
+    production.needPictures - abandonedPictures,
+  );
+  const pictureTotal = Math.max(production.pictured, activePictures);
+  const remainingPictures = Math.max(0, activePictures - production.pictured);
+  const hasVisuals = pictureTotal > 0;
+  const abandonedNote =
+    abandonedPictures === 1
+      ? " · 1 without picture"
+      : abandonedPictures > 1
+        ? ` · ${abandonedPictures} without pictures`
+        : "";
+  const liveSteps =
+    pictureTotal > 0
+      ? `Words ${writtenCount} of ${total} · Pictures ${production.pictured} of ${pictureTotal}${abandonedNote}`
+      : `Words ${writtenCount} of ${total}${abandonedNote}`;
+
+  if (production.written < total) {
+    return {
+      stage: "writing",
+      title: "Writing your posts",
+      pill: `Writing posts (${writtenCount} of ${total})`,
+      detail:
+        production.state === "starting" && production.written === 0
+          ? hasVisuals
+            ? "Starting now: writing every post first, then making visuals and scheduling. Posts appear on Calendar as they are ready."
+            : "Starting now: writing every post first, then scheduling them. Posts appear on Calendar as they are ready."
+          : `${liveSteps}. Posts appear on Calendar as they are ready.`,
+      percent: share,
+      countLabel,
+      hasVisuals,
+    };
+  }
+
+  if (remainingPictures > 0) {
+    return {
+      stage: "media",
+      title: "Making visuals and videos",
+      pill: `Making visuals (${production.pictured} of ${pictureTotal})`,
+      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes.`,
+      percent: share,
+      countLabel,
+      hasVisuals: true,
+    };
+  }
+
+  return {
+    stage: "scheduling",
+    title: "Scheduling your posts",
+    pill: `Scheduling posts (${readyCount} of ${total})`,
+    detail: `${readyCount} of ${total} ready${abandonedNote}. Posts are being scheduled on your connected accounts.`,
+    percent: share,
+    countLabel,
+    hasVisuals,
+  };
+}

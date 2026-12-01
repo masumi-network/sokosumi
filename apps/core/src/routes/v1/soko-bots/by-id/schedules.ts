@@ -46,6 +46,7 @@ const createScheduleRoute = createRoute({
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
+    409: jsonErrorResponse("CMO project is read-only"),
     422: jsonErrorResponse("Unprocessable Entity"),
   },
 });
@@ -68,6 +69,7 @@ const updateScheduleRoute = createRoute({
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
+    409: jsonErrorResponse("CMO project is read-only, or the next run changed"),
     422: jsonErrorResponse("Unprocessable Entity"),
   },
 });
@@ -86,6 +88,7 @@ const deleteScheduleRoute = createRoute({
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
+    409: jsonErrorResponse("CMO project is read-only"),
   },
 });
 
@@ -116,6 +119,7 @@ export function mountSokoBotScheduleByIdRoutes(app: OpenAPIHonoWithAuth) {
         c.req.valid("param").sokoBotId,
       );
       const schedule = await sokoBotControlPlane.createSchedule({
+        network: "mainnet",
         userId: auth.userId,
         workspaceId: workspace.workspaceId,
         sokoBotId: bot.id,

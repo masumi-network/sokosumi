@@ -10,6 +10,7 @@ import { APP_MESSAGE_PATHS } from "@/i18n/message-namespaces";
 import { AppShellLoadingFrame } from "./components/app-shell-loading-frame";
 import { AuthSessionGuard } from "./components/auth-session-guard";
 import AuthenticatedAppFrame from "./components/authenticated-app-frame";
+import { SidebarPanelProvider } from "./components/sidebar/components/sidebar-context-panel";
 import { SidebarBootScript } from "./components/sidebar-boot-script";
 
 interface AppLayoutProps {
@@ -32,27 +33,32 @@ export default function AppLayout({ children }: AppLayoutProps) {
   return (
     <ClientMessageBoundary paths={APP_MESSAGE_PATHS}>
       <QueryProvider>
-        <AuthSessionGuard />
-        <OtherWorkspaceRoomsLive />
-        {/* Applies the hidden-sidebar preference to the streamed shell before
+        <AuthSessionGuard>
+          <OtherWorkspaceRoomsLive />
+          {/* Applies the hidden-sidebar preference to the streamed shell before
             paint; SidebarProvider takes over at hydration. */}
-        <SidebarBootScript />
-        <SidebarProvider
-          // Cookie preference restored client-side (boot script before paint,
-          // SidebarProvider at hydration) so this layout stays sync for
-          // Instant Nav.
-          defaultOpen
-          data-app-shell
-          className="flex max-w-svw overflow-clip"
-        >
-          {/* AuthenticatedAppFrame owns the session + workspace gate; the
-              shell skeleton is the only fallback, so no blank frame. */}
-          <Suspense
-            fallback={<AppShellLoadingFrame>{children}</AppShellLoadingFrame>}
+          <SidebarBootScript />
+          <SidebarProvider
+            // Cookie preference restored client-side (boot script before paint,
+            // SidebarProvider at hydration) so this layout stays sync for
+            // Instant Nav.
+            defaultOpen
+            data-app-shell
+            className="flex max-w-svw overflow-clip [--app-rail-width:calc(var(--spacing)*18)]"
           >
-            <AuthenticatedAppFrame>{children}</AuthenticatedAppFrame>
-          </Suspense>
-        </SidebarProvider>
+            {/* AuthenticatedAppFrame owns the session + workspace gate; the
+              shell skeleton is the only fallback, so no blank frame. */}
+            <SidebarPanelProvider>
+              <Suspense
+                fallback={
+                  <AppShellLoadingFrame>{children}</AppShellLoadingFrame>
+                }
+              >
+                <AuthenticatedAppFrame>{children}</AuthenticatedAppFrame>
+              </Suspense>
+            </SidebarPanelProvider>
+          </SidebarProvider>
+        </AuthSessionGuard>
       </QueryProvider>
     </ClientMessageBoundary>
   );

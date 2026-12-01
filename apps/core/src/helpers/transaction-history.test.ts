@@ -1,10 +1,8 @@
 import type { TaskX402PaymentRefundKind } from "@sokosumi/database";
 import { describe, expect, it } from "vitest";
 
-import {
-  mapTransactionHistoryRow,
-  type TransactionHistoryRow,
-} from "./transaction-history";
+import { mapTransactionHistoryRow } from "@/helpers/transaction-history";
+import { type TransactionHistoryRow } from "@/lib/credits/history";
 
 function sokoBotRow(
   overrides: Partial<TransactionHistoryRow> = {},
@@ -34,6 +32,10 @@ function sokoBotRow(
     sokoBotTurnSource: "CHAT",
     sokoBotScheduleName: null,
     sokoBotScheduleKey: null,
+    contactListId: null,
+    contactListName: null,
+    contactFound: null,
+    contactName: null,
     bucketSource: null,
     topUpSource: null,
     topUpNote: null,
@@ -131,6 +133,42 @@ function taskRefundRow(
     ...overrides,
   });
 }
+
+describe("mapTransactionHistoryRow Find people rows", () => {
+  it("names the list and how many people were found", () => {
+    const row = sokoBotRow({
+      kind: "contacts",
+      sokoBotId: null,
+      sokoBotName: null,
+      contactListId: "01960001-0001-7001-8001-000000000077",
+      contactListName: "Investors",
+      contactFound: 12,
+    });
+    expect(map(row)).toMatchObject({
+      kind: "contacts",
+      title: "Find people · Investors",
+      description: "12 people found",
+      contactListId: "01960001-0001-7001-8001-000000000077",
+    });
+    expect(
+      map({ ...row, contactListId: null, contactListName: null }).title,
+    ).toBe("Find people · Deleted list");
+  });
+
+  it("names the contact an Enrich looked up", () => {
+    const row = sokoBotRow({
+      kind: "contacts",
+      sokoBotId: null,
+      sokoBotName: null,
+      contactFound: 1,
+      contactName: "Anna Weber",
+    });
+    expect(map(row)).toMatchObject({
+      title: "Enrich · Anna Weber",
+      description: null,
+    });
+  });
+});
 
 describe("mapTransactionHistoryRow refund rows", () => {
   it("says why a job was refunded and links to it", () => {
@@ -242,6 +280,25 @@ describe("mapTransactionHistoryRow refund rows", () => {
     expect(map(refundRow({ topUpSource: "STRIPE_TOPUP" }))).toMatchObject({
       title: "Credit top up",
       description: null,
+    });
+  });
+
+  it("names a CMO subscription's monthly grant and a Project top-up", () => {
+    expect(
+      map(
+        refundRow({
+          topUpSource: "POLAR_SUBSCRIPTION_MONTH",
+          topUpNote: "Growth",
+          projectId: "01960001-0001-7001-8001-000000000042",
+        }),
+      ),
+    ).toMatchObject({
+      title: "CMO plan credits",
+      description: "Growth",
+      projectId: "01960001-0001-7001-8001-000000000042",
+    });
+    expect(map(refundRow({ topUpSource: "PROJECT_TOP_UP" }))).toMatchObject({
+      title: "Project top-up",
     });
   });
 });

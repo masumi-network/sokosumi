@@ -14,6 +14,7 @@ import {
   updateContactList,
   updateContactListMembers,
 } from "./contact-lists.service";
+import { contactMap, type Geocode } from "./contact-map.service";
 import {
   addContactChannel,
   type ContactActor,
@@ -21,13 +22,18 @@ import {
   findDuplicateContacts,
   getContactDetail,
   inContactTransaction,
+  linkMemberByChannel,
   listContactActivity,
   listContacts,
   logContactInteraction,
+  markNotDuplicates,
   mergeContacts,
   removeContactChannel,
   removeContactInteraction,
   setContactArchived,
+  setContactsStage,
+  setContactUser,
+  undoContactsStage,
   updateContact,
   upsertContact,
 } from "./contacts.service";
@@ -241,7 +247,12 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
   });
 
   it("keeps first contact, last contact and the count in step, once per sourceRef", async () => {
+    const before = Date.now();
     const { contact } = await create(asAlice, { name: "Derived Fields" });
+    // No interaction yet: first contact is the moment it was added.
+    expect(
+      new Date(contact.firstContactAt as Date).getTime(),
+    ).toBeGreaterThanOrEqual(before - 1_000);
     const one = await log(asAlice, contact.id, "2026-03-01T10:00:00Z", "msg-1");
     const replay = await log(
       asBob,
@@ -282,6 +293,29 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
       interactionCount: 2,
     });
     expect(middle.created).toBe(true);
+  });
+
+  // SOKD-492: deleting the only interaction left the deleted interaction's time.
+  it("puts first contact back to when the contact was added after its last interaction goes", async () => {
+    const { contact } = await create(asAlice, { name: "Only Interaction" });
+    const added = await prisma.contact.findUniqueOrThrow({
+      where: { id: contact.id },
+      select: { createdAt: true },
+    });
+    const only = await log(asAlice, contact.id, "2099-01-01T10:00:00Z");
+    expect(
+      (await getContactDetail(asAlice, contact.id)).firstContactAt,
+    ).toEqual(new Date("2099-01-01T10:00:00.000Z"));
+
+    await inContactTransaction((tx) =>
+      removeContactInteraction(tx, asAlice, contact.id, only.interaction.id),
+    );
+
+    expect(await getContactDetail(asAlice, contact.id)).toMatchObject({
+      firstContactAt: added.createdAt,
+      lastContactAt: null,
+      interactionCount: 0,
+    });
   });
 
   it("refuses a stale version and records who changed what", async () => {
@@ -325,6 +359,143 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
     });
     expect(activity.items[1]?.sokoBot).toBeNull();
     expect(activity.items[1]?.user).toMatchObject({ name: "Alice" });
+  });
+
+  it("sets one stage on many contacts, all or none", async () => {
+    const { contact: lead } = await create(asAlice, {
+      name: "Stage Lead",
+      stage: "LEAD",
+    });
+    const { contact: plain } = await create(asAlice, { name: "Stage Plain" });
+    const { contact: foreign } = await create(asOutsider, {
+      name: "Stage Foreign",
+    });
+    const { contact: loser } = await create(asAlice, { name: "Stage Loser" });
+    await inContactTransaction((tx) =>
+      mergeContacts(tx, asAlice, plain.id, [loser.id]),
+    );
+    const plainVersion = (
+      await prisma.contact.findUniqueOrThrow({ where: { id: plain.id } })
+    ).version;
+
+    for (const ids of [
+      [lead.id, foreign.id],
+      [lead.id, loser.id],
+      [lead.id, randomUUID()],
+    ])
+      await expect(
+        inContactTransaction((tx) =>
+          setContactsStage(tx, asAlice, ids, "CUSTOMER"),
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+    const untouched = await prisma.contact.findMany({
+      where: { id: { in: [lead.id, plain.id, foreign.id] } },
+      select: { stage: true },
+    });
+    expect(untouched.map((row) => row.stage).sort()).toEqual([
+      "CONTACT",
+      "CONTACT",
+      "LEAD",
+    ]);
+
+    await expect(
+      inContactTransaction((tx) =>
+        setContactsStage(tx, asBob, [lead.id, plain.id, lead.id], "LEAD"),
+      ),
+    ).resolves.toEqual({
+      updated: 1,
+      undo: [{ id: plain.id, stage: "CONTACT", version: plainVersion + 1 }],
+    });
+    const rows = await prisma.contact.findMany({
+      where: { id: { in: [lead.id, plain.id] } },
+      select: { id: true, stage: true, version: true, name: true },
+    });
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        {
+          id: lead.id,
+          stage: "LEAD",
+          version: lead.version,
+          name: "Stage Lead",
+        },
+        {
+          id: plain.id,
+          stage: "LEAD",
+          version: plainVersion + 1,
+          name: "Stage Plain",
+        },
+      ]),
+    );
+    const activity = await listContactActivity(asAlice, plain.id, {
+      limit: 1,
+    });
+    expect(activity.items[0]).toMatchObject({
+      kind: "UPDATED",
+      changes: { stage: { before: "CONTACT", after: "LEAD" } },
+      user: { name: "Bob" },
+    });
+  });
+
+  it("undoes a bulk stage change per contact, never over a later edit", async () => {
+    const { contact: lead } = await create(asAlice, {
+      name: "Undo Lead",
+      stage: "LEAD",
+    });
+    const { contact: partner } = await create(asAlice, {
+      name: "Undo Partner",
+      stage: "PARTNER",
+    });
+    const { contact: edited } = await create(asAlice, { name: "Undo Edited" });
+    const ids = [lead.id, partner.id, edited.id];
+    const { undo } = await inContactTransaction((tx) =>
+      setContactsStage(tx, asAlice, ids, "CUSTOMER"),
+    );
+    const stageOf = async () =>
+      Object.fromEntries(
+        (
+          await prisma.contact.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, stage: true },
+          })
+        ).map((row) => [row.id, row.stage]),
+      );
+
+    // Another workspace cannot use the undo payload.
+    await expect(
+      inContactTransaction((tx) => undoContactsStage(tx, asOutsider, undo)),
+    ).resolves.toEqual({ restored: 0, skipped: 3 });
+    // Bob renames one contact after the bulk change; undo leaves it alone.
+    const editedNow = await prisma.contact.findUniqueOrThrow({
+      where: { id: edited.id },
+    });
+    await inContactTransaction((tx) =>
+      updateContact(tx, asBob, edited.id, {
+        version: editedNow.version,
+        name: "Undo Edited Again",
+      }),
+    );
+
+    await expect(
+      inContactTransaction((tx) => undoContactsStage(tx, asAlice, undo)),
+    ).resolves.toEqual({ restored: 2, skipped: 1 });
+    expect(await stageOf()).toEqual({
+      [lead.id]: "LEAD",
+      [partner.id]: "PARTNER",
+      [edited.id]: "CUSTOMER",
+    });
+    const activity = await listContactActivity(asAlice, partner.id, {
+      limit: 2,
+    });
+    expect(activity.items.map((item) => item.changes)).toEqual([
+      { stage: { before: "CUSTOMER", after: "PARTNER" } },
+      { stage: { before: "PARTNER", after: "CUSTOMER" } },
+    ]);
+
+    // A second undo finds new versions and restores nothing.
+    await expect(
+      inContactTransaction((tx) => undoContactsStage(tx, asAlice, undo)),
+    ).resolves.toEqual({ restored: 0, skipped: 3 });
+    expect((await stageOf())[lead.id]).toBe("LEAD");
   });
 
   it("merges channels, interactions, lists and history into the winner", async () => {
@@ -532,6 +703,7 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
       name: "Filter Fresh",
       stage: "PROSPECT",
       organization: "Filterworks",
+      location: "Zürich, Switzerland",
     });
     await log(asBob, fresh.contact.id, days(2));
     const query = (filter: Parameters<typeof listContacts>[1]["filter"]) =>
@@ -543,6 +715,7 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
     expect(await query({ stages: ["INVESTOR"] })).toEqual(["Filter Stale"]);
     expect(await query({ knownByMe: true })).toEqual(["Filter Stale"]);
     expect(await query({ followUpDue: true })).toEqual(["Filter Stale"]);
+    expect(await query({ hasFollowUp: false })).toEqual(["Filter Fresh"]);
     expect(await query({ lastContactOlderThanDays: 90 })).toEqual([
       "Filter Stale",
     ]);
@@ -550,10 +723,33 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
     expect(await query({ hasChannel: "GITHUB" })).toEqual(["Filter Stale"]);
     expect(await query({ search: "filterstale" })).toEqual(["Filter Stale"]);
     expect(await query({ search: "filterworks" })).toEqual(["Filter Fresh"]);
+    expect(await query({ search: "zurich" })).toEqual(["Filter Fresh"]);
+    expect(await query({ search: "ZÜRICH, SWITZ" })).toEqual(["Filter Fresh"]);
     expect(await query({ createdWithinDays: 1 })).toEqual([
       "Filter Fresh",
       "Filter Stale",
     ]);
+    // unaccent expands and replaces letters NFD cannot split: Æ, ø.
+    await create(asAlice, { name: "Filter Island", location: "Ærøskøbing" });
+    expect(await query({ search: "aeroskobing" })).toEqual(["Filter Island"]);
+    expect(await query({ search: "ærø" })).toEqual(["Filter Island"]);
+    // A search and a smart list's search compose in one query.
+    const island = await inContactTransaction((tx) =>
+      createContactList(tx, asAlice, {
+        name: "Islands",
+        color: "blue",
+        smartFilter: { search: "skobing" },
+      }),
+    );
+    const inList = (search: string) =>
+      listContacts(asAlice, {
+        filter: { search },
+        listId: island.id,
+        sort: "name",
+        limit: 50,
+      }).then((page) => page.items.map((contact) => contact.name));
+    expect(await inList("aero")).toEqual(["Filter Island"]);
+    expect(await inList("zurich")).toEqual([]);
   });
 
   it("derives the reply state from directions and filters by it", async () => {
@@ -660,6 +856,52 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
     expect(items.map((contact) => contact.name)).not.toContain("Anna Kind");
   });
 
+  it("sorts by first contact, which every contact has", async () => {
+    const page = await listContacts(asAlice, {
+      filter: {},
+      sort: "firstContactAt",
+      direction: "desc",
+      limit: 50,
+    });
+    const dates = page.items.map((contact) =>
+      new Date(contact.firstContactAt as Date).getTime(),
+    );
+    expect(dates.length).toBeGreaterThan(0);
+    expect(dates).toEqual([...dates].sort((a, b) => b - a));
+  });
+
+  it("pages name hits before sorted role and summary hits, including literal search characters", async () => {
+    const marker = "Q_17%";
+    const rows = await Promise.all([
+      create(asAlice, { name: "Lane Q_17%" }),
+      create(asAlice, { name: "Smith Q_17%" }),
+      create(asAlice, { name: "Adams", role: marker }),
+      create(asAlice, { name: "Doyle", summary: marker }),
+      create(asAlice, { name: "Queen17 decoy", role: "QA17-random" }),
+    ]);
+    try {
+      const pages = [];
+      let cursor: string | undefined;
+      for (let index = 0; index < 4; index++) {
+        const result = await listContacts(asAlice, {
+          filter: { search: marker },
+          sort: "name",
+          limit: 1,
+          cursor,
+        });
+        expect(result.total).toBe(4);
+        pages.push(result.items[0]?.name);
+        cursor = result.nextCursor ?? undefined;
+      }
+      expect(pages).toEqual(["Lane Q_17%", "Smith Q_17%", "Adams", "Doyle"]);
+      expect(cursor).toBeUndefined();
+    } finally {
+      await prisma.contact.deleteMany({
+        where: { id: { in: rows.map((row) => row.contact.id) } },
+      });
+    }
+  });
+
   it("pages through contacts sorted by last contact with never-contacted last", async () => {
     const seen: string[] = [];
     let cursor: string | undefined;
@@ -696,10 +938,23 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
   it("finds same-name duplicates and captures an interaction idempotently", async () => {
     await create(asAlice, { name: "Jon Duplicate" });
     await create(asBob, { name: " jon duplicate" });
+    // A first name alone is a duplicate only at the same organization.
+    await create(asAlice, { name: "Steven", organization: "Auda" });
+    await create(asAlice, { name: "Steven", organization: "Toto" });
+    await create(asAlice, { name: "Steven" });
+    await create(asAlice, { name: "Gus", organization: "Nearweek" });
+    await create(asAlice, { name: "gus", organization: "NEARWEEK" });
     const groups = await findDuplicateContacts(asAlice);
     expect(
       groups.find((group) => group.name === "Jon Duplicate")?.contacts,
     ).toHaveLength(2);
+    expect(groups.find((group) => group.name === "Jon Duplicate")?.reason).toBe(
+      "same_name",
+    );
+    expect(groups.some((group) => group.name === "Steven")).toBe(false);
+    expect(groups.find((group) => group.name === "Gus")?.contacts).toHaveLength(
+      2,
+    );
 
     const capture = () =>
       inContactTransaction((tx) =>
@@ -725,6 +980,44 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
       knownBy: [{ id: bob }],
       channels: [{ source: "CALENDAR" }],
     });
+  });
+
+  // SOKD-493: these groups were labelled "same name" though the names differ.
+  it("says a group matched by surname, initial and email domain is same_company", async () => {
+    await create(asAlice, {
+      name: "Ada Domainmatch",
+      channels: [{ type: "EMAIL", value: "ada@domainmatch.test" }],
+    });
+    await create(asAlice, {
+      name: "A. Domainmatch",
+      channels: [{ type: "EMAIL", value: "a.d@domainmatch.test" }],
+    });
+    const group = (await findDuplicateContacts(asAlice)).find((found) =>
+      found.contacts.some((contact) => contact.name === "Ada Domainmatch"),
+    );
+    expect(group?.reason).toBe("same_company");
+  });
+
+  it("leaves contacts marked as different people out of duplicates", async () => {
+    const ids = [
+      (await create(asAlice, { name: "Mia Twin" })).contact.id,
+      (await create(asAlice, { name: "mia twin" })).contact.id,
+      (await create(asAlice, { name: "Mia Twin " })).contact.id,
+    ];
+    const group = async () =>
+      (await findDuplicateContacts(asAlice)).find(
+        (found) => found.name.trim().toLowerCase() === "mia twin",
+      );
+    expect((await group())?.contacts).toHaveLength(3);
+    // Two of them are different people; the third may still be either.
+    await inContactTransaction((tx) =>
+      markNotDuplicates(tx, asAlice, [ids[0] ?? "", ids[1] ?? ""]),
+    );
+    expect((await group())?.contacts).toHaveLength(3);
+    await inContactTransaction((tx) => markNotDuplicates(tx, asAlice, ids));
+    expect(await group()).toBeUndefined();
+    // Marking again is a no-op.
+    await inContactTransaction((tx) => markNotDuplicates(tx, asAlice, ids));
   });
 
   it("removes a primary channel and promotes the next one", async () => {
@@ -910,12 +1203,16 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
           linkNewsletterContacts(tx, newsletter.id, asAlice, people, "MANUAL"),
         );
         await prisma.newsletterSubscriber.createMany({
-          data: people.map((person, index) => ({
-            newsletterId: newsletter.id,
-            contactId: original.get(person.email)?.id,
-            email: person.email,
-            status: index === 0 ? "ACTIVE" : "BOUNCED",
-          })),
+          data: people.map((person, index) => {
+            const contact = original.get(person.email);
+            if (!contact) throw new Error("Missing reader contact fixture");
+            return {
+              newsletterId: newsletter.id,
+              contactId: contact.id,
+              email: person.email,
+              status: index === 0 ? "ACTIVE" : "BOUNCED",
+            };
+          }),
         });
         const survivor = await create(asAlice, { name: "Surviving reader" });
         await inContactTransaction((tx) =>
@@ -969,4 +1266,252 @@ describe.runIf(enabled)("contacts on PostgreSQL", () => {
       }
     },
   );
+
+  it("groups contacts by place and looks each place up once", async () => {
+    const places = [`Lisbon ${workspaceId}`, `Lisboa ${workspaceId}`];
+    const asked: string[][] = [];
+    const geocode: Geocode = async (queries) => {
+      asked.push([...queries]);
+      return queries.map((query) =>
+        query.startsWith("lisb")
+          ? { label: "Lisbon, Portugal", latitude: 38.72, longitude: -9.14 }
+          : null,
+      );
+    };
+    try {
+      await create(asAlice, { name: "Map Ana", location: places[0] });
+      await create(asAlice, { name: "Map Bea", location: places[1] });
+      await create(asAlice, {
+        name: "Map Cid",
+        location: `Mars ${workspaceId}`,
+      });
+      await create(asAlice, { name: "Map Dan" });
+      const options = { filter: { search: "Map " }, archived: false };
+      const scheduled: Promise<unknown>[] = [];
+      const deps = (lookup: Geocode) => ({
+        geocode: lookup,
+        schedule: (work: Promise<unknown>) => void scheduled.push(work),
+      });
+      const first = await contactMap(
+        asAlice,
+        options,
+        deps(async () => null),
+      );
+      expect(first).toMatchObject({ places: [], unplaced: 0, pending: 3 });
+      await Promise.all(scheduled);
+      expect(await contactMap(asAlice, options, deps(geocode))).toMatchObject({
+        places: [],
+        pending: 3,
+      });
+      await Promise.all(scheduled);
+      const map = await contactMap(asAlice, options, deps(geocode));
+      expect(map.places).toEqual([
+        expect.objectContaining({
+          label: "Lisbon, Portugal",
+          contacts: [
+            expect.objectContaining({ name: "Map Ana" }),
+            expect.objectContaining({ name: "Map Bea" }),
+          ],
+        }),
+      ]);
+      expect(map).toMatchObject({
+        unplaced: 1,
+        pending: 0,
+        withoutLocation: 1,
+      });
+      expect(asked.flat()).toHaveLength(3);
+      await contactMap(asAlice, options, deps(geocode));
+      expect(asked).toHaveLength(1);
+    } finally {
+      await prisma.geocodedPlace.deleteMany({
+        where: { query: { endsWith: workspaceId } },
+      });
+    }
+  });
+
+  it("links contacts to members, and counts X follows as knowing someone", async () => {
+    const me = await create(asAlice, {
+      name: "Alice Self",
+      channels: [{ type: "EMAIL", value: `CONTACTS-${alice}@sokosumi.test` }],
+    });
+    const fan = await create(asAlice, { name: "Fan Follower" });
+    const twin = await create(asAlice, { name: "Fan Follower Two" });
+
+    // A member's address finds their contact, once.
+    const address = `contacts-${alice}@sokosumi.test`;
+    expect(
+      await linkMemberByChannel(workspaceId, alice, "EMAIL", address),
+    ).toBe(true);
+    expect(
+      await linkMemberByChannel(workspaceId, alice, "EMAIL", address),
+    ).toBe(false);
+    const self = await getContactDetail(asAlice, me.contact.id);
+    expect(self.user).toMatchObject({ id: alice, name: "Alice" });
+
+    // By hand: Bob is the fan; a member is one contact at most.
+    await inContactTransaction((tx) =>
+      setContactUser(tx, asAlice, fan.contact.id, bob),
+    );
+    const moved = await inContactTransaction((tx) =>
+      setContactUser(tx, asAlice, twin.contact.id, bob),
+    );
+    expect(moved.user?.id).toBe(bob);
+    const released = await prisma.contact.findUniqueOrThrow({
+      where: { id: fan.contact.id },
+    });
+    expect(released.userId).toBeNull();
+    await expect(
+      inContactTransaction((tx) =>
+        setContactUser(tx, asAlice, fan.contact.id, outsider),
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+
+    // Fan follows Alice on X; Alice and Twin follow each other.
+    await prisma.contactXFollow.createMany({
+      data: [
+        { contactId: fan.contact.id, userId: alice, followsUser: true },
+        {
+          contactId: twin.contact.id,
+          userId: alice,
+          followsUser: true,
+          followedByUser: true,
+        },
+      ],
+    });
+    const fanDetail = await getContactDetail(asAlice, fan.contact.id);
+    expect(fanDetail.knownBy).toEqual([
+      expect.objectContaining({
+        id: alice,
+        interactionCount: 0,
+        lastInteractionAt: null,
+        followsOnX: true,
+        followedOnX: false,
+      }),
+    ]);
+    const names = async (
+      filter: NonNullable<Parameters<typeof listContacts>[1]["filter"]>,
+    ) =>
+      (await listContacts(asAlice, { filter, sort: "name", limit: 50 })).items
+        .map((contact) => contact.name)
+        .filter((name) => name.startsWith("Fan"))
+        .sort();
+    expect(await names({ knownByMe: true })).toEqual([
+      "Fan Follower",
+      "Fan Follower Two",
+    ]);
+    expect(await names({ xFollow: "FOLLOWS_YOU" })).toEqual(["Fan Follower"]);
+    expect(await names({ xFollow: "MUTUAL" })).toEqual(["Fan Follower Two"]);
+    expect(await names({ xFollow: "YOU_FOLLOW" })).toEqual([]);
+
+    // Merging keeps the member and both sides of every follow.
+    await inContactTransaction((tx) =>
+      mergeContacts(tx, asAlice, fan.contact.id, [twin.contact.id]),
+    );
+    const merged = await prisma.contact.findUniqueOrThrow({
+      where: { id: fan.contact.id },
+      include: { xFollows: true },
+    });
+    expect(merged.userId).toBe(bob);
+    expect(merged.xFollows).toEqual([
+      expect.objectContaining({
+        userId: alice,
+        followsUser: true,
+        followedByUser: true,
+      }),
+    ]);
+  });
+
+  it("lets a member go when a merge winner is an organization or archived", async () => {
+    for (const winnerInput of [
+      { name: "Merge Org Winner", kind: "ORGANIZATION" as const },
+      { name: "Merge Archived Winner" },
+    ]) {
+      const linked = await create(asAlice, { name: "Merge Linked Bob" });
+      await inContactTransaction((tx) =>
+        setContactUser(tx, asAlice, linked.contact.id, bob),
+      );
+      const winner = await create(asAlice, winnerInput);
+      if (!winnerInput.kind)
+        await inContactTransaction((tx) =>
+          setContactArchived(tx, asAlice, winner.contact.id, true),
+        );
+      await inContactTransaction((tx) =>
+        mergeContacts(tx, asAlice, winner.contact.id, [linked.contact.id]),
+      );
+      const rows = await prisma.contact.findMany({
+        where: { id: { in: [winner.contact.id, linked.contact.id] } },
+        select: { userId: true },
+      });
+      expect(rows.map((row) => row.userId)).toEqual([null, null]);
+      expect(
+        await prisma.contact.count({ where: { workspaceId, userId: bob } }),
+      ).toBe(0);
+    }
+  });
+
+  it("links a member only to a live person, and archiving lets the member go", async () => {
+    const address = `member-${bob}@sokosumi.test`;
+    const old = await create(asAlice, {
+      name: "Bob Old",
+      channels: [{ type: "EMAIL", value: address }],
+    });
+    const team = await create(asAlice, {
+      name: "Bob Team Inbox",
+      kind: "ORGANIZATION",
+      channels: [{ type: "X", value: `bobteam${bob.slice(0, 6)}` }],
+    });
+    await inContactTransaction((tx) =>
+      setContactUser(tx, asAlice, old.contact.id, bob),
+    );
+
+    // Neither an organization nor an archived contact can be a member.
+    await expect(
+      inContactTransaction((tx) =>
+        setContactUser(tx, asAlice, team.contact.id, bob),
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+
+    // Archiving the linked contact lets Bob go, so a live one links again.
+    await inContactTransaction((tx) =>
+      setContactArchived(tx, asAlice, old.contact.id, true),
+    );
+    expect(
+      (
+        await prisma.contact.findUniqueOrThrow({
+          where: { id: old.contact.id },
+        })
+      ).userId,
+    ).toBeNull();
+    await expect(
+      inContactTransaction((tx) =>
+        setContactUser(tx, asAlice, old.contact.id, bob),
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+    // Bob is free again, yet his X handle names only an organization.
+    expect(
+      await linkMemberByChannel(
+        workspaceId,
+        bob,
+        "X",
+        `bobteam${bob.slice(0, 6)}`,
+      ),
+    ).toBe(false);
+    await prisma.contactChannel.deleteMany({
+      where: { contactId: old.contact.id },
+    });
+    const fresh = await create(asAlice, {
+      name: "Bob New",
+      channels: [{ type: "EMAIL", value: address }],
+    });
+    expect(await linkMemberByChannel(workspaceId, bob, "EMAIL", address)).toBe(
+      true,
+    );
+    expect(
+      (
+        await prisma.contact.findUniqueOrThrow({
+          where: { id: fresh.contact.id },
+        })
+      ).userId,
+    ).toBe(bob);
+  });
 });

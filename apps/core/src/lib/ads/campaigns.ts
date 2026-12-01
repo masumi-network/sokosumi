@@ -34,11 +34,19 @@ export const AD_CAMPAIGN_STATUSES = [
 export type AdCampaignStatus = (typeof AD_CAMPAIGN_STATUSES)[number];
 
 /** What a campaign update may change; at least one field is set. */
-export interface AdCampaignUpdate {
+export interface AdCampaignUpdate extends AgentCampaignChange {
   status?: (typeof AD_CAMPAIGN_SETTABLE_STATUSES)[number];
   /** Decimal in the account currency. */
   dailyBudget?: number;
 }
+
+/** An agent's change: refused with 409 unless the campaign is paused (ADR 0077). */
+export interface AgentCampaignChange {
+  onlyWhilePaused?: boolean;
+}
+
+export const AGENT_PAUSED_ONLY_MESSAGE =
+  "An agent changes a campaign only while it is paused";
 
 /** Objectives a new Meta campaign may have. Google campaigns have none. */
 export const META_CAMPAIGN_OBJECTIVES = [
@@ -94,6 +102,8 @@ interface GoogleCampaignSpecBase {
   /** Language constant ids; none targets all languages. */
   languageIds: string[];
   finalUrl: string;
+  /** The most one click may cost, in the account's currency; none lets Google decide. */
+  maxCpc?: number;
 }
 
 export interface GoogleSitelink {
@@ -107,6 +117,8 @@ export interface GoogleSitelink {
 export interface GoogleSearchCampaignSpec extends GoogleCampaignSpecBase {
   type: "SEARCH";
   keywords: GoogleKeyword[];
+  /** Searches the campaign never shows for, as phrase-match negatives. */
+  negativeKeywords?: string[];
   headlines: string[];
   descriptions: string[];
   path1?: string;
@@ -171,7 +183,9 @@ export type GoogleCampaignEditSpec =
   | GoogleDisplayEditSpec;
 
 /** The new settings of an editable Google campaign; it replaces every field of the spec. */
-export interface GoogleCampaignEdit extends AdCampaignCreate {
+export interface GoogleCampaignEdit
+  extends AdCampaignCreate,
+    AgentCampaignChange {
   google: GoogleCampaignEditSpec;
 }
 

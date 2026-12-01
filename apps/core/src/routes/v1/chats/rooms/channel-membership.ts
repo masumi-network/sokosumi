@@ -1,4 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import {
   failOpenChatRoomMentions,
@@ -8,6 +9,8 @@ import { publishChatRoomMembershipStatusMessagesBestEffort } from "@/helpers/cha
 import { badRequest, forbidden } from "@/helpers/error";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
 import { publishChatMembershipRevokedToUsers } from "@/lib/ably/publish";
+import { recordCoreError } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 import { type ChatRoomWithMembers, requireChatRoomUserAccess } from "./helpers";
 import type {
@@ -40,8 +43,8 @@ export async function requireChannelRosterAccess(
   const userIds = [...new Set([userId, ...addedUserIds])];
   await tx.$queryRaw`
     SELECT "member"."id"
-    FROM "member"
-    JOIN "chat_room" ON "chat_room"."organizationId" = "member"."organizationId"
+    FROM ${sharedTable("member")}
+    JOIN ${sharedTable("chat_room")} ON "chat_room"."organizationId" = "member"."organizationId"
     WHERE "chat_room"."id" = ${roomId}::uuid
       AND "member"."userId" = ANY(${userIds}::text[])
     ORDER BY "member"."id"
@@ -50,7 +53,7 @@ export async function requireChannelRosterAccess(
   // Share the room lock with leave, archive, and guest invitation flows.
   // Read membership and permissions only after a concurrent writer commits.
   await tx.$queryRaw`
-    SELECT "id" FROM "chat_room"
+    SELECT "id" FROM ${sharedTable("chat_room")}
     WHERE "id" = ${roomId}::uuid
     FOR UPDATE
   `;
@@ -134,12 +137,47 @@ export async function publishChannelMembershipEffects(args: {
     ),
     publishChatRoomMentionStatuses(args.mentionMessageIds ?? []),
   ]);
-  for (const result of results) {
-    if (result.status === "rejected") {
-      console.error(
-        "Failed to publish channel membership change",
-        result.reason,
-      );
-    }
-  }
+  recordMembershipPublishFailures(
+    { operation: "chat_channel_membership_change", roomId: args.roomId },
+    [
+      ["status_messages", results[0]],
+      ["membership_revoked", results[1]],
+      ["mention_statuses", results[2]],
+    ],
+  );
+}
+
+/** A realtime publish that follows a saved membership change. */
+export type MembershipPublishEffect =
+  | "status_messages"
+  | "membership_revoked"
+  | "mention_statuses";
+
+/**
+ * One error for the publishes of a saved membership change that failed, each
+ * named by its effect. Status messages carry chat text a publish error can
+ * quote, so every failure keeps only content-free fields.
+ */
+export function recordMembershipPublishFailures(
+  context: { operation: string; roomId: string },
+  effects: readonly (readonly [
+    MembershipPublishEffect,
+    PromiseSettledResult<unknown>,
+  ])[],
+): void {
+  const failures = effects.flatMap(([effect, result]) =>
+    result.status === "rejected"
+      ? [{ effect, failure: messageSafeErrorFields(result.reason) }]
+      : [],
+  );
+  if (failures.length === 0) return;
+  recordCoreError(
+    context,
+    {
+      message: "Could not publish every effect of a channel membership change",
+      why: "A realtime publish failed after the membership change was saved",
+      fix: "Open clients catch up on their next refresh. If it repeats, check Ably's status; failures names each effect that failed.",
+    },
+    { failures },
+  );
 }

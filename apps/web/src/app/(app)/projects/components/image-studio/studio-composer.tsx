@@ -1,85 +1,68 @@
 "use client";
 
-import { Check, ChevronDown, Undo2, X } from "lucide-react";
+import type {
+  StudioProductIdentity,
+  StudioProductPhoto,
+} from "@sokosumi/core-client";
+import {
+  MAX_STUDIO_BATCH_IMAGES as MAX_BATCH,
+  productBrief,
+  studioAdCopyPrompts,
+  studioAdVariationIndex,
+} from "@sokosumi/utils";
+import { ChevronDown, Undo2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState, useTransition } from "react";
 import {
   ROOM_COMPOSER_TEXTAREA_CLASSNAME,
   RoomMessageComposer,
 } from "@/components/chat/room-message-composer";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { POPOVER_ROW_CLASS } from "@/components/ui/popover-row-classes";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
   clampToModel,
   creditsForBatch,
   creditsForImage,
+  defaultModel,
   priceUnitLabelKey,
 } from "./catalog";
+import type { StudioBatchProduct } from "./studio-batch";
 import {
   STUDIO_COMPOSER_GUTTER_CLASS,
   STUDIO_PILL_CLASS,
 } from "./studio-classes";
+import {
+  STUDIO_CREATIVE_DIRECTIONS,
+  type StudioCreativeDirection,
+} from "./studio-creative-directions";
+import { readStudioHeadlineKit } from "./studio-headline-kit";
+import { AD_PLACEMENTS, type PlacementRatio } from "./studio-placements";
+import { StudioProductPhotoControl } from "./studio-product-photo";
 import { StudioTemplateMenu } from "./studio-template-picker";
 import type { StudioTemplate } from "./studio-templates";
 import {
   assetContentUrl,
+  MAX_STUDIO_REFERENCES,
   type StudioAsset,
   type StudioCatalog,
   type StudioLabels,
-  type StudioModel,
   type StudioSettings,
   type StudioTarget,
 } from "./types";
 import type { GenerationRequest } from "./use-generation-queue";
 
-/**
- * The most a single press of Generate may buy.
- *
- * Twelve, and the number is picked against Core's own limits rather than
- * chosen for feel.
- *
- * It used to be justified as "the whole catalog at the highest copy count:
- * three models times four copies". That reading is gone — the catalog is 152
- * models now and the studio opens on the curated five — so the ceiling is no
- * longer a cross-product of anything. What it still is, is comfortably more
- * than one run of the shortlist, which is the batch this composer exists to
- * make. The visible cost is that five models cap out at two copies each; the
- * copy chips disable themselves and `plan` brings the count down, so the line
- * above the button stays true about it.
- *
- * It is four times Core's in-flight limit of three per project
- * (`IMAGE_STUDIO_CONCURRENT_JOBS_PER_PROJECT`), which is the safe direction.
- * Twelve at once is not twelve in flight: `useGenerationQueue` sends one at a
- * time, is told `image_studio_project_busy` when Core is full, and waits. So
- * the client never exceeds Core's limit, and it does not duplicate the number
- * either — it learns it by being refused.
- *
- * And it is under a third of Core's hourly allowance of forty per user
- * (`IMAGE_STUDIO_GENERATIONS_PER_USER_PER_HOUR`), so three full batches fit in
- * an hour with room over. A fourth would be refused, and that refusal is the
- * one thing the queue reports rather than retries, so it arrives as a sentence
- * instead of as a stall.
- */
-export const MAX_BATCH = 12;
+const NO_PLACEMENTS: NonNullable<StudioTarget["placementRatios"]> = [];
 
-/**
- * Runs per model offered.
- *
- * Four is reachable only with one, two or three models selected; past that the
- * batch ceiling takes it down and the chips grey themselves out against it. So
- * this list is what may be *asked* for, never what may be bought, and it stays
- * correct however many models the catalog grows to.
- */
 const COPY_CHOICES = [1, 2, 3, 4] as const;
 const MAX_PROMPT_LENGTH = 4_000;
+const NO_PRODUCTS: readonly StudioBatchProduct[] = [];
+const NO_HEADLINES: readonly string[] = [];
 
 function chipClass(active: boolean, disabled = false): string {
   return cn(
@@ -91,29 +74,6 @@ function chipClass(active: boolean, disabled = false): string {
       ? "border-foreground bg-primary text-primary-foreground"
       : "border-border text-muted-foreground hover:text-foreground",
     disabled && "cursor-not-allowed opacity-60",
-  );
-}
-
-/**
- * One of the composer's two quiet disclosures.
- *
- * Each says what is currently chosen and opens to let it be changed. They are
- * deliberately the same shape and the same weight, so the eye lands on the
- * one thing that is a different weight — the Generate button.
- */
-function TriggerLabel({
-  children,
-  label,
-}: {
-  children: React.ReactNode;
-  label: string;
-}) {
-  return (
-    <>
-      <span className="sr-only">{label}</span>
-      <span className="min-w-0 truncate">{children}</span>
-      <ChevronDown aria-hidden className="text-muted-foreground size-3.5" />
-    </>
   );
 }
 
@@ -132,16 +92,13 @@ function TriggerLabel({
 const COUNT_VISIBLE_FROM = 0.9;
 
 const TRIGGER_CLASS =
-  "text-muted-foreground hover:text-foreground h-8 max-w-[16rem] min-w-0 gap-1.5 px-2 text-sm font-medium";
+  "text-muted-foreground hover:text-foreground h-8 max-w-[min(16rem,100%)] min-w-0 gap-1.5 px-2 text-sm font-medium";
 
 /**
  * Where a generation is described and bought.
  *
- * The prompt is the surface; everything that qualifies it is one of two
- * summaries that open on demand — which models, and the
- * frame/resolution/format the request will carry. They read as a sentence
- * about the work rather than as a form, and the only emphatic control on the
- * page is the one that spends money.
+ * The composer shows the prompt, the settings the automatic route supports,
+ * and the price of the requested images before Generate is pressed.
  *
  * Every option offered — every ratio, every resolution, every format — is
  * read from the model's entry in Core's verified catalog, so the composer
@@ -158,6 +115,14 @@ export function StudioComposer({
   prompt,
   promptRef,
   referenceAssets,
+  product,
+  productPhoto,
+  generationProjectId,
+  batchProducts = NO_PRODUCTS,
+  onClearProductBatch,
+  uploadingPhoto = false,
+  onProductPhotoChange,
+  onPhotoUploadChange,
   onClearReferences,
   onCopiesChange,
   parentAssetId,
@@ -189,12 +154,11 @@ export function StudioComposer({
    */
   onPromptChange: (value: string) => void;
   /**
-   * The target is shared with the assistant, so the page owns it.
+   * The page owns the target so templates and recovery can restore settings.
    *
    * An updater rather than a value: two options changed in the same tick are
    * batched, and computing the second from the render's stale `target` threw
-   * the first one away. Selecting two models quickly is the normal way to use
-   * this composer, so that was not a rare case.
+   * the first one away. Each update must see the preceding settings change.
    */
   onTargetChange: (update: (current: StudioTarget) => StudioTarget) => void;
   prompt: string;
@@ -208,6 +172,14 @@ export function StudioComposer({
   promptRef?: React.Ref<HTMLTextAreaElement>;
   /** Images the person picked in the gallery to generate *from*. */
   referenceAssets: StudioAsset[];
+  product?: StudioProductIdentity;
+  productPhoto?: StudioProductPhoto | null;
+  generationProjectId?: string | null;
+  batchProducts?: readonly StudioBatchProduct[];
+  onClearProductBatch?: () => void;
+  onProductPhotoChange?: (photo: StudioProductPhoto | null) => void;
+  uploadingPhoto?: boolean;
+  onPhotoUploadChange?: (uploading: boolean) => void;
   onClearReferences: () => void;
   onCopiesChange?: () => void;
   /** Recovery keeps the saved parent independent of reference order. */
@@ -217,11 +189,78 @@ export function StudioComposer({
   // Only for the strings that interpolate a count; see `StudioLabels`.
   const t = useTranslations("App.Studio");
   const [copies, setCopies] = useState(1);
-  const [modelQuery, setModelQuery] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null);
+  const [loadingHeadlines, startLoadingHeadlines] = useTransition();
+  const [headlineStatus, setHeadlineStatus] = useState<{
+    projectId: string;
+    message: string;
+  } | null>(null);
+  const headlineOptions =
+    target.exportHeadlines?.projectId === generationProjectId
+      ? (target.exportHeadlines?.lines ?? NO_HEADLINES)
+      : NO_HEADLINES;
+  const usesApprovedHeadlines = headlineOptions.length > 0;
+  const ideogramModel = catalog.models.find(
+    (model) => model.id === "ideogram-v3",
+  );
+  const automaticModel = defaultModel(catalog);
   const promptHelpId = useId();
-  const promptLength = prompt.trim().length;
+  const hasProductBatch = batchProducts.length > 0;
+  const productCopies = batchProducts.reduce(
+    (sum, entry) => sum + entry.copies,
+    0,
+  );
+  const creativeDirection = target.creativeDirection;
+  const guidance = STUDIO_CREATIVE_DIRECTIONS.find(
+    ({ id }) => id === creativeDirection,
+  )?.guidance;
+  const brief = prompt.trim();
+  const directionSuffix = guidance ? `\n\nCreative direction: ${guidance}` : "";
+  const directedBrief = brief ? brief + directionSuffix : "";
+  const batchPrompts = useMemo(
+    () =>
+      batchProducts.map(
+        ({ product }) =>
+          [brief, productBrief(product)].filter(Boolean).join("\n\n") +
+          directionSuffix,
+      ),
+    [batchProducts, brief, directionSuffix],
+  );
+  const promptLength = Math.max(
+    directedBrief.length,
+    ...batchPrompts.map((value) => value.length),
+  );
   const promptTooLong = promptLength > MAX_PROMPT_LENGTH;
+
+  function toggleApprovedHeadlines() {
+    if (!generationProjectId || loadingHeadlines) return;
+    setHeadlineStatus(null);
+    if (usesApprovedHeadlines) {
+      onTargetChange((current) => ({ ...current, exportHeadlines: undefined }));
+      return;
+    }
+    startLoadingHeadlines(async () => {
+      try {
+        const { approvedLines: lines } =
+          await readStudioHeadlineKit(generationProjectId);
+        if (!lines.length) {
+          setHeadlineStatus({
+            projectId: generationProjectId,
+            message: t("batchHeadlinesEmpty"),
+          });
+          return;
+        }
+        onTargetChange((current) => ({
+          ...current,
+          exportHeadlines: { projectId: generationProjectId, lines },
+        }));
+      } catch {
+        setHeadlineStatus({
+          projectId: generationProjectId,
+          message: t("headlineLoadFailed"),
+        });
+      }
+    });
+  }
 
   /**
    * fal's pricing unit, singular and translated where we have a word for it.
@@ -233,58 +272,48 @@ export function StudioComposer({
     const key = priceUnitLabelKey(unit);
     return key ? t(`PriceUnits.${key}`) : unit;
   }
-  const { modelIds: selectedModelIds, settings } = target;
-
-  // A reference is an edit request. Only offer models that can consume every
-  // selected image; a generation-only model must never drop the base image.
-  const availableModels = useMemo(
-    () =>
-      catalog.models.filter(
-        (model) =>
-          referenceAssets.length === 0 ||
-          (model.editEndpoint !== null &&
-            model.maxReferences >= referenceAssets.length),
-      ),
-    [catalog.models, referenceAssets.length],
-  );
-  const selectedModels = useMemo(
-    () =>
-      availableModels.filter((model) => selectedModelIds.includes(model.id)),
-    [availableModels, selectedModelIds],
-  );
-
-  const needle = modelQuery.trim().toLowerCase();
-  const shownModels = useMemo(
-    () =>
-      needle === ""
-        ? availableModels
-        : availableModels.filter((model) =>
-            `${model.label} ${model.id}`.toLowerCase().includes(needle),
-          ),
-    [availableModels, needle],
-  );
-
-  /** Select the shown models that fit, keeping the existing selection first. */
-  function setShown(on: boolean) {
-    const ids = new Set(shownModels.map((model) => model.id));
-    onTargetChange((current) => {
-      const selectedCount = availableModels.filter((model) =>
-        current.modelIds.includes(model.id),
-      ).length;
-      return {
-        ...current,
-        modelIds: on
-          ? [
-              ...current.modelIds,
-              ...shownModels
-                .map((model) => model.id)
-                .filter((id) => !current.modelIds.includes(id))
-                .slice(0, Math.max(0, MAX_BATCH - selectedCount)),
-            ]
-          : current.modelIds.filter((id) => !ids.has(id)),
-      };
-    });
-  }
+  const { settings, placementRatios = NO_PLACEMENTS } = target;
+  const frameCount = Math.max(1, placementRatios.length);
+  const hasPhotoReference = hasProductBatch
+    ? batchProducts.some(({ photo }) => photo !== null)
+    : productPhoto != null;
+  const wantsCutout = target.useProductCutout === true;
+  const canUseCutout =
+    !referenceAssets.length &&
+    !parentAssetId &&
+    (hasProductBatch
+      ? batchProducts.every(({ photo }) => photo !== null)
+      : Boolean(productPhoto));
+  const useCutout = wantsCutout && canUseCutout;
+  const referenceCount =
+    referenceAssets.length + (hasPhotoReference && !useCutout ? 1 : 0);
+  const tooManyReferences = referenceCount > MAX_STUDIO_REFERENCES;
+  const letterExistingBackdrop =
+    usesApprovedHeadlines &&
+    Boolean(ideogramModel?.editEndpoint) &&
+    !hasPhotoReference &&
+    !wantsCutout &&
+    referenceAssets.length === 1 &&
+    referenceAssets[0].id === target.letteringBackdropId;
+  // Headlined ads always letter with Ideogram when the catalog can; the
+  // exact-font overlay is only a fallback (failed lettering, or no edit path).
+  const twoStepLettering =
+    !letterExistingBackdrop &&
+    usesApprovedHeadlines &&
+    automaticModel?.id === "gemini-pro" &&
+    Boolean(ideogramModel?.editEndpoint);
+  const lettering =
+    twoStepLettering || letterExistingBackdrop ? "ideogram" : "overlay";
+  const generationModel = letterExistingBackdrop
+    ? ideogramModel
+    : automaticModel;
+  const model =
+    generationModel &&
+    (referenceCount === 0 ||
+      (generationModel.editEndpoint &&
+        generationModel.maxReferences >= referenceCount))
+      ? generationModel
+      : null;
 
   const setSettings = (update: (current: StudioSettings) => StudioSettings) =>
     onTargetChange((current) => ({
@@ -292,66 +321,157 @@ export function StudioComposer({
       settings: update(current.settings),
     }));
 
-  /**
-   * The options every chosen model can honour.
-   *
-   * An intersection, not a union: a ratio only one of two selected models
-   * supports would produce a batch where half the images silently came back
-   * framed differently from what was asked.
-   */
-  const shared = useMemo(() => {
-    if (selectedModels.length === 0) {
-      return { aspectRatios: [], resolutions: [], outputFormats: [] };
-    }
-    const intersect = (pick: (model: StudioModel) => string[]) =>
-      selectedModels
-        .map(pick)
-        .reduce((all, next) => all.filter((value) => next.includes(value)));
-    return {
-      aspectRatios: intersect((model) => model.aspectRatios),
-      resolutions: intersect((model) => model.resolutions),
-      outputFormats: intersect((model) => model.outputFormats),
-    };
-  }, [selectedModels]);
+  function setCreativeDirection(direction?: StudioCreativeDirection) {
+    onTargetChange((current) => ({ ...current, creativeDirection: direction }));
+  }
+
+  const shared = {
+    aspectRatios:
+      model?.aspectRatios.filter(
+        (ratio) =>
+          !twoStepLettering || ideogramModel?.aspectRatios.includes(ratio),
+      ) ?? [],
+    resolutions:
+      model?.resolutions.filter(
+        (resolution) =>
+          !twoStepLettering || ideogramModel?.resolutions.includes(resolution),
+      ) ?? [],
+    outputFormats: model?.outputFormats ?? [],
+  };
+
+  const unsupportedPlacements =
+    model !== null &&
+    placementRatios.some((ratio) => !shared.aspectRatios.includes(ratio));
+
+  function togglePlacement(ratio: PlacementRatio) {
+    onTargetChange((current) => {
+      const ratios = current.placementRatios ?? [];
+      return {
+        ...current,
+        placementRatios: ratios.includes(ratio)
+          ? ratios.filter((value) => value !== ratio)
+          : [...ratios, ratio],
+      };
+    });
+  }
 
   const references = referenceAssets;
 
-  /**
-   * Exactly what one press of Generate would buy.
-   *
-   * Computed once and used three times — the sentence above the button, the
-   * estimate inside it, and the requests `submit` enqueues. They have to be the
-   * same batch: an estimate about a different purchase from the one the button
-   * makes is worse than no estimate at all.
-   *
-   * The ceiling is applied to the *factors*, not by clipping the finished list.
-   * Clipping was the old behaviour, and it made the line above the button a
-   * lie the moment the pair ran past the ceiling: selecting a fourth model
-   * after choosing four copies promised sixteen images and bought twelve.
-   * Bringing the copy count down instead keeps the sentence true, and the copy
-   * chips show the clamp, so the loss is visible where the choice is made.
-   */
+  const overBatchLimit = frameCount * productCopies > MAX_BATCH;
+
+  // The summary, price and submitted requests all read this same plan.
   const plan = useMemo(() => {
-    // Selection enforces the ceiling. An over-limit target supplied by a
-    // caller is blocked below rather than silently omitting selected models.
-    const models = selectedModels;
-    const configured = models.map((model) => ({
-      model,
-      settings: clampToModel(model, settings),
-    }));
-    const each = models.length
-      ? Math.max(1, Math.min(copies, Math.floor(MAX_BATCH / models.length)))
+    const frames = placementRatios.length
+      ? placementRatios
+      : [settings.aspectRatio];
+    const configured =
+      !model || unsupportedPlacements || tooManyReferences
+        ? []
+        : frames.map((aspectRatio) => {
+            const scene = clampToModel(model, { ...settings, aspectRatio });
+            const final =
+              twoStepLettering && ideogramModel
+                ? clampToModel(ideogramModel, scene)
+                : scene;
+            return {
+              model,
+              settings: {
+                ...scene,
+                aspectRatio: final.aspectRatio,
+                resolution: final.resolution,
+              },
+            };
+          });
+    const each = configured.length
+      ? Math.min(copies, Math.floor(MAX_BATCH / configured.length))
       : 0;
-    const legs: { model: StudioModel; settings: StudioSettings }[] = [];
-    // Round-robin across models rather than all of model A then all of model
-    // B. The queue drains in this order, so the first pass covers every model
-    // asked for — the batch is comparable while it is still arriving, which is
-    // the entire reason to run one brief on several models.
-    for (let copy = 0; copy < each; copy += 1) {
-      legs.push(...configured);
-    }
-    return { copies: each, legs, models, configured };
-  }, [copies, selectedModels, settings]);
+    const entries = hasProductBatch
+      ? batchProducts.map(
+          ({ copies, photo, product: { id, name } }, index) => ({
+            copies,
+            photo,
+            product: { id, name },
+            prompt: batchPrompts[index],
+          }),
+        )
+      : [
+          {
+            copies: each,
+            photo: productPhoto ?? null,
+            product,
+            prompt: directedBrief,
+          },
+        ];
+    let copyIndex = 0;
+    const legs = overBatchLimit
+      ? []
+      : entries.flatMap((entry) =>
+          studioAdCopyPrompts(
+            entry.prompt,
+            entry.copies,
+            MAX_PROMPT_LENGTH,
+          ).flatMap((copyPrompt) => {
+            const exportHeadline = headlineOptions.length
+              ? headlineOptions[copyIndex++ % headlineOptions.length]
+              : undefined;
+            return configured.map((leg) => ({
+              ...leg,
+              prompt: copyPrompt,
+              photo: entry.photo,
+              product: entry.product,
+              exportHeadline,
+              varied: copyPrompt !== entry.prompt,
+            }));
+          }),
+        );
+    const charges = configured.flatMap((leg) =>
+      twoStepLettering && ideogramModel
+        ? [
+            leg,
+            {
+              model: ideogramModel,
+              settings: clampToModel(ideogramModel, leg.settings),
+            },
+          ]
+        : [leg],
+    );
+    const chargedLegs = legs.flatMap((leg) =>
+      twoStepLettering && ideogramModel
+        ? [
+            leg,
+            {
+              model: ideogramModel,
+              settings: clampToModel(ideogramModel, leg.settings),
+            },
+          ]
+        : [leg],
+    );
+    return {
+      copies: hasProductBatch ? productCopies : each,
+      legs,
+      configured,
+      charges,
+      chargedLegs,
+    };
+  }, [
+    batchProducts,
+    batchPrompts,
+    copies,
+    directedBrief,
+    hasProductBatch,
+    headlineOptions,
+    ideogramModel,
+    overBatchLimit,
+    placementRatios,
+    product,
+    productCopies,
+    productPhoto,
+    model,
+    settings,
+    tooManyReferences,
+    unsupportedPlacements,
+    twoStepLettering,
+  ]);
 
   /**
    * What this batch will be debited, in credits.
@@ -361,64 +481,46 @@ export function StudioComposer({
    * line says how much work is being bought and stays silent about credits
    * rather than printing a total that is missing a leg.
    */
-  const batchCredits = useMemo(() => creditsForBatch(plan.legs), [plan.legs]);
+  const batchCredits = useMemo(
+    () => creditsForBatch(plan.chargedLegs),
+    [plan.chargedLegs],
+  );
+  const sceneCredits = useMemo(() => creditsForBatch(plan.legs), [plan.legs]);
 
   const totalJobs = plan.legs.length;
-  const selectionLimitReached = selectedModels.length >= MAX_BATCH;
-  const overSelectionLimit = selectedModels.length > MAX_BATCH;
-  const selectionLimitReason = t("modelSelectionLimit", { count: MAX_BATCH });
+  const plannedHeadlines = [
+    ...new Set(
+      plan.legs.flatMap(({ exportHeadline }) =>
+        exportHeadline ? [exportHeadline] : [],
+      ),
+    ),
+  ];
   const canGenerate =
     !busy &&
+    !loadingHeadlines &&
+    !uploadingPhoto &&
+    (!wantsCutout || canUseCutout) &&
     promptLength > 0 &&
     !promptTooLong &&
-    selectedModels.length > 0 &&
-    !overSelectionLimit;
-
-  function toggleModel(model: StudioModel) {
-    onTargetChange((current) => {
-      const adding = !current.modelIds.includes(model.id);
-      if (
-        adding &&
-        availableModels.filter((candidate) =>
-          current.modelIds.includes(candidate.id),
-        ).length >= MAX_BATCH
-      ) {
-        return current;
-      }
-      const next = adding
-        ? [...current.modelIds, model.id]
-        : current.modelIds.filter((id) => id !== model.id);
-      // Emptying the selection is allowed. It used to be refused, on the
-      // grounds that the option rows would have no capabilities to read — but
-      // that made the last remaining model unclearable, and with five selected
-      // on open that is a control that visibly stops working. Generate is
-      // disabled and the rows say what to do instead.
-      return {
-        ...current,
-        modelIds: next,
-        // Only when adding, which is the only direction that can need it: a
-        // newly selected model may not offer what is currently chosen, while
-        // removing one can only widen the intersection. Clamping on the way out
-        // is a no-op today — every selected model already supports the current
-        // frame — so this is not a bug fix, it is refusing to run a rule in the
-        // direction where it could only ever be wrong.
-        settings: adding
-          ? clampToModel(model, current.settings)
-          : current.settings,
-      };
-    });
-  }
+    totalJobs > 0;
 
   function submit() {
     if (!canGenerate) return;
     // Straight from the plan, so the batch bought is the batch the line above
-    // the button described — including its model order and its clamped
+    // the button described — including its placements and its clamped
     // settings. Nothing is decided a second time here.
     const requests: GenerationRequest[] = plan.legs.map((leg) => {
       const id = crypto.randomUUID();
       return {
         id,
-        prompt: prompt.trim(),
+        prompt: leg.prompt,
+        templateId: target.templateId,
+        creativeDirection:
+          creativeDirection ??
+          STUDIO_CREATIVE_DIRECTIONS.find(({ guidance }) =>
+            leg.prompt.includes(`\n\nCreative direction: ${guidance}`),
+          )?.id,
+        variationIndex: studioAdVariationIndex(leg.prompt),
         modelId: leg.model.id,
         modelLabel: leg.model.label,
         settings: leg.settings,
@@ -427,6 +529,13 @@ export function StudioComposer({
             ? (references[0]?.id ?? null)
             : parentAssetId,
         referenceAssetIds: references.map((asset) => asset.id),
+        ...(leg.photo ? { referenceFileIds: [leg.photo.id] } : {}),
+        ...(leg.product ? { product: leg.product } : {}),
+        ...(leg.exportHeadline
+          ? { exportHeadline: leg.exportHeadline, lettering }
+          : {}),
+        ...(letterExistingBackdrop ? { letterExistingBackdrop: true } : {}),
+        ...(useCutout ? { useProductCutout: true } : {}),
         // One key per request, never shared across the batch: these are
         // deliberately different images, not retries of one.
         idempotencyKey: `ui:${id}`,
@@ -437,28 +546,29 @@ export function StudioComposer({
     onGenerate(requests);
   }
 
-  const modelSummary =
-    selectedModels.length === 1
-      ? selectedModels[0].label
-      : t("modelCount", { count: selectedModels.length });
-
-  const hasSharedFormat = shared.outputFormats.length > 0;
-
-  const plannedSettings = plan.configured.map(({ settings: actual }) =>
-    [
-      actual.aspectRatio,
-      actual.resolution,
-      actual.outputFormat ?? t("modelChoosesFormat"),
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  );
-  const mixedSettings = new Set(plannedSettings).size > 1;
+  const firstSettings = plan.configured[0]?.settings;
+  const settingsSummary = firstSettings
+    ? [
+        firstSettings.aspectRatio,
+        firstSettings.resolution,
+        firstSettings.outputFormat ?? t("modelChoosesFormat"),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : labels.moreOptions;
   const optionSummary = [
-    mixedSettings
-      ? t("mixedSettings")
-      : (plannedSettings[0] ?? labels.moreOptions),
-    plan.copies > 1 ? t("copyCount", { count: plan.copies }) : null,
+    creativeDirection ? t(`CreativeDirections.${creativeDirection}`) : null,
+    frameCount > 1 || unsupportedPlacements
+      ? t("placementCount", { count: frameCount })
+      : settingsSummary,
+    !hasProductBatch && plan.copies > 1
+      ? t("copyCount", { count: plan.copies })
+      : null,
+    usesApprovedHeadlines ? t("approvedHeadlinesSummary") : null,
+    usesApprovedHeadlines
+      ? t(lettering === "ideogram" ? "letteringIdeogram" : "letteringOverlay")
+      : null,
+    useCutout ? t("productCutoutSummary") : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -495,10 +605,65 @@ export function StudioComposer({
                 {t("promptTooLong", { limit: MAX_PROMPT_LENGTH })}
               </p>
             ) : null}
-            {overSelectionLimit ? (
+            {unsupportedPlacements ? (
               <p className="text-destructive px-4 pb-2 text-xs" role="alert">
-                {selectionLimitReason}
+                {t("unsupportedPlacements")}
               </p>
+            ) : null}
+            {overBatchLimit ? (
+              <p className="text-destructive px-4 pb-2 text-xs" role="alert">
+                {t("productBatchLimit", { count: MAX_BATCH })}
+              </p>
+            ) : null}
+            {tooManyReferences ? (
+              <p className="text-destructive px-4 pb-2 text-xs" role="alert">
+                {t("tooManyReferences", { count: MAX_STUDIO_REFERENCES })}
+              </p>
+            ) : null}
+            {wantsCutout && !canUseCutout ? (
+              <p
+                className="text-muted-foreground px-4 pb-2 text-xs"
+                role="status"
+              >
+                {t("productCutoutNeedsPhoto")}
+              </p>
+            ) : null}
+            {!useCutout && hasPhotoReference && !tooManyReferences && !model ? (
+              <p
+                className="text-muted-foreground px-4 pb-2 text-xs"
+                role="status"
+              >
+                {t("unsupportedReferences")}
+              </p>
+            ) : null}
+            {hasProductBatch ? (
+              <div className="flex items-center gap-2 px-4 pt-1 pb-2">
+                <span className="text-muted-foreground shrink-0 text-xs font-medium">
+                  {t("batchProductCount", { count: batchProducts.length })}
+                </span>
+                <div className="app-scrollbar flex min-w-0 flex-1 gap-2 overflow-x-auto">
+                  {batchProducts.map(({ product, copies }) => (
+                    <span
+                      key={product.id}
+                      className="border-border flex max-w-48 shrink-0 gap-1 rounded-md border px-2 py-0.5 text-xs"
+                      title={product.name}
+                    >
+                      <span className="truncate">{product.name}</span>
+                      <span className="shrink-0">· {copies}×</span>
+                    </span>
+                  ))}
+                </div>
+                {onClearProductBatch ? (
+                  <Button
+                    onClick={onClearProductBatch}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    {t("clearProductBatch")}
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
             {references.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2 px-4 pt-1 pb-2">
@@ -545,188 +710,24 @@ export function StudioComposer({
             : labels.generateOne
         }
         sendDisabled={!canGenerate}
-        toolbarEnd={
-          <>
-            {promptLength >= MAX_PROMPT_LENGTH * COUNT_VISIBLE_FROM ? (
-              <span
-                className={cn(
-                  "text-muted-foreground text-xs tabular-nums",
-                  promptTooLong && "text-destructive",
-                )}
-              >
-                {t("promptCharacterCount", {
-                  count: promptLength,
-                  limit: MAX_PROMPT_LENGTH,
-                })}
-              </span>
-            ) : null}
-            {onUndoTemplate ? (
-              <Button
-                type="button"
-                className="text-muted-foreground hover:text-foreground h-8 px-2 text-sm font-medium"
-                onClick={onUndoTemplate}
-                size="sm"
-                variant="ghost"
-              >
-                <Undo2 aria-hidden />
-                <span className="max-sm:sr-only">{t("undoTemplate")}</span>
-              </Button>
-            ) : null}
-          </>
-        }
         toolbarStart={
-          <>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             {modeSwitch}
+            {!hasProductBatch && onProductPhotoChange && onPhotoUploadChange ? (
+              <StudioProductPhotoControl
+                iconOnly
+                onPhotoChange={onProductPhotoChange}
+                onUploadingChange={onPhotoUploadChange}
+                photo={productPhoto ?? null}
+                uploading={uploadingPhoto}
+              />
+            ) : null}
             {showTemplates ? (
               <StudioTemplateMenu
                 labels={labels}
                 onApplyTemplate={onApplyTemplate}
-                triggerClassName={TRIGGER_CLASS}
               />
             ) : null}
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  type="button"
-                  className={TRIGGER_CLASS}
-                  size="sm"
-                  variant="ghost"
-                >
-                  <TriggerLabel label={labels.model}>
-                    {modelSummary}
-                  </TriggerLabel>
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent
-                align="start"
-                className="app-scrollbar max-h-[min(32rem,var(--radix-popover-content-available-height))] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain p-2"
-                onOpenAutoFocus={(event) => {
-                  event.preventDefault();
-                  searchRef.current?.focus();
-                }}
-              >
-                <div className="flex items-center justify-between gap-2 pb-2">
-                  {/* One brief on every model is the thing this composer is for,
-                  so it is one click rather than one click per model. Both
-                  act on what the search shows, so "select all" after typing
-                  "flux" means every FLUX, not the whole catalog. */}
-                  <span className="text-muted-foreground px-1 text-xs font-medium">
-                    {labels.model}
-                  </span>
-                  <div className="flex gap-1">
-                    <Button
-                      type="button"
-                      className="h-7 px-2 text-xs"
-                      disabled={
-                        selectionLimitReached ||
-                        shownModels.every((model) =>
-                          selectedModelIds.includes(model.id),
-                        )
-                      }
-                      onClick={() => setShown(true)}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      {selectedModels.length +
-                        shownModels.filter(
-                          (model) => !selectedModelIds.includes(model.id),
-                        ).length >
-                      MAX_BATCH
-                        ? t("selectModelsUpToLimit", { count: MAX_BATCH })
-                        : labels.selectAllModels}
-                    </Button>
-                    <Button
-                      type="button"
-                      className="h-7 px-2 text-xs"
-                      disabled={
-                        !shownModels.some((model) =>
-                          selectedModelIds.includes(model.id),
-                        )
-                      }
-                      onClick={() => setShown(false)}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      {labels.unselectAllModels}
-                    </Button>
-                  </div>
-                </div>
-                <Input
-                  aria-label={labels.searchModels}
-                  ref={searchRef}
-                  className="mb-2 h-8 text-sm"
-                  onChange={(event) => setModelQuery(event.currentTarget.value)}
-                  placeholder={labels.searchModels}
-                  value={modelQuery}
-                />
-                <p
-                  className="text-muted-foreground mb-2 px-1 text-xs"
-                  id="studio-model-selection-limit"
-                >
-                  {selectionLimitReason}
-                </p>
-                <div
-                  className="app-scrollbar max-h-80 overflow-y-auto overscroll-contain"
-                  role="group"
-                  aria-label={labels.model}
-                >
-                  {shownModels.length === 0 ? (
-                    <p className="text-muted-foreground px-2 py-3 text-xs">
-                      {labels.noModelsMatch}
-                    </p>
-                  ) : null}
-                  {shownModels.map((model) => {
-                    const credits = creditsForImage(
-                      model,
-                      clampToModel(model, settings),
-                    );
-                    const checked = selectedModelIds.includes(model.id);
-                    const unavailable = !checked && selectionLimitReached;
-                    return (
-                      <button
-                        aria-checked={checked}
-                        aria-describedby={
-                          unavailable
-                            ? "studio-model-selection-limit"
-                            : undefined
-                        }
-                        aria-disabled={unavailable || undefined}
-                        className={cn(
-                          POPOVER_ROW_CLASS,
-                          "flex w-full cursor-pointer items-start gap-2 px-2 py-1.5 text-left",
-                          unavailable && "cursor-not-allowed opacity-60",
-                        )}
-                        key={model.id}
-                        onClick={() => toggleModel(model)}
-                        role="checkbox"
-                        type="button"
-                      >
-                        <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
-                          {checked ? (
-                            <Check aria-hidden className="size-4" />
-                          ) : null}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="flex min-w-0 items-baseline gap-2">
-                            <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                              {model.label}
-                            </span>
-                            <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                              {credits === null
-                                ? labels.creditsNoFigure
-                                : t("creditsCount", { count: credits })}
-                            </span>
-                          </span>
-                          <span className="text-muted-foreground block truncate text-xs">
-                            {model.description}
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </PopoverContent>
-            </Popover>
 
             <Popover>
               <PopoverTrigger asChild>
@@ -736,46 +737,174 @@ export function StudioComposer({
                   size="sm"
                   variant="ghost"
                 >
-                  <TriggerLabel label={labels.moreOptions}>
-                    {optionSummary}
-                  </TriggerLabel>
+                  <span className="sr-only">{labels.moreOptions}</span>
+                  <span className="min-w-0 truncate">{optionSummary}</span>
+                  <ChevronDown
+                    aria-hidden
+                    className="text-muted-foreground size-3.5"
+                  />
                 </Button>
               </PopoverTrigger>
               <PopoverContent
                 align="start"
                 className="app-scrollbar max-h-[min(32rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-2rem)] space-y-3 overflow-y-auto overscroll-contain"
               >
-                {/* Every row below reads its options from the chosen models, so
-                with none chosen they are all empty. Saying so beats three
-                labelled rows with nothing in them. */}
-                {selectedModels.length === 0 ? (
-                  <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
-                    {labels.noModelSelected}
-                  </p>
+                <Row label={t("creativeDirection")}>
+                  <button
+                    aria-pressed={creativeDirection === undefined}
+                    className={chipClass(creativeDirection === undefined)}
+                    onClick={() => setCreativeDirection()}
+                    type="button"
+                  >
+                    {t("CreativeDirections.auto")}
+                  </button>
+                  {STUDIO_CREATIVE_DIRECTIONS.map(({ id }) => (
+                    <button
+                      aria-pressed={creativeDirection === id}
+                      className={chipClass(creativeDirection === id)}
+                      key={id}
+                      onClick={() => setCreativeDirection(id)}
+                      type="button"
+                    >
+                      {t(`CreativeDirections.${id}`)}
+                    </button>
+                  ))}
+                </Row>
+                {generationProjectId ? (
+                  <div className="space-y-1.5">
+                    <button
+                      aria-pressed={usesApprovedHeadlines}
+                      className={chipClass(
+                        usesApprovedHeadlines,
+                        loadingHeadlines,
+                      )}
+                      disabled={loadingHeadlines}
+                      onClick={toggleApprovedHeadlines}
+                      type="button"
+                    >
+                      {t("useApprovedHeadlines")}
+                    </button>
+                    <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                      {t("useApprovedHeadlinesHint")}
+                    </p>
+                    {usesApprovedHeadlines ? (
+                      <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                        {t(
+                          letterExistingBackdrop
+                            ? "letteringEditHint"
+                            : twoStepLettering
+                              ? "letteringIdeogramHint"
+                              : "letteringFallbackHint",
+                        )}
+                      </p>
+                    ) : null}
+                    {plannedHeadlines.length ? (
+                      <ul className="text-muted-foreground list-disc space-y-0.5 ps-5 text-xs break-words">
+                        {plannedHeadlines.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {loadingHeadlines ||
+                    headlineStatus?.projectId === generationProjectId ? (
+                      <p
+                        className="text-muted-foreground text-xs"
+                        role="status"
+                      >
+                        {loadingHeadlines
+                          ? t("headlineLoading")
+                          : headlineStatus?.message}
+                      </p>
+                    ) : null}
+                  </div>
                 ) : null}
-                {mixedSettings ? (
-                  <ul className="space-y-2 text-xs">
-                    {plan.configured.map(({ model }, index) => (
-                      <li className="break-words" key={model.id}>
-                        <span className="font-medium">{model.label}</span>
-                        <p className="text-muted-foreground tabular-nums">
-                          {labels.dimensions}: {plannedSettings[index]}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
+                {canUseCutout || wantsCutout ? (
+                  <div className="space-y-1.5">
+                    <button
+                      aria-pressed={wantsCutout}
+                      className={chipClass(wantsCutout)}
+                      onClick={() =>
+                        onTargetChange((current) => ({
+                          ...current,
+                          useProductCutout: !current.useProductCutout,
+                        }))
+                      }
+                      type="button"
+                    >
+                      {t("useProductCutout")}
+                    </button>
+                    <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                      {t(
+                        canUseCutout
+                          ? "productCutoutHint"
+                          : "productCutoutNeedsPhoto",
+                      )}
+                    </p>
+                  </div>
                 ) : null}
+                <Row label={t("adPlacements")}>
+                  {AD_PLACEMENTS.map(({ ratio, label }) => {
+                    const selected = placementRatios.includes(ratio);
+                    const unsupported = !shared.aspectRatios.includes(ratio);
+                    const exceedsLimit =
+                      (placementRatios.length + 1) *
+                        Math.max(1, productCopies) >
+                      MAX_BATCH;
+                    const disabled = !selected && (unsupported || exceedsLimit);
+                    const reason = unsupported
+                      ? t("unsupportedFrame")
+                      : exceedsLimit
+                        ? t("placementLimit", { count: MAX_BATCH })
+                        : undefined;
+                    return (
+                      <button
+                        aria-describedby={
+                          disabled ? `${promptHelpId}-${label}` : undefined
+                        }
+                        aria-disabled={disabled || undefined}
+                        aria-pressed={selected}
+                        className={chipClass(selected, disabled)}
+                        key={ratio}
+                        onClick={() => {
+                          if (!disabled) togglePlacement(ratio);
+                        }}
+                        title={disabled ? reason : undefined}
+                        type="button"
+                      >
+                        {t(`Placements.${label}`)} · {ratio}
+                        {disabled ? (
+                          <span
+                            className="sr-only"
+                            id={`${promptHelpId}-${label}`}
+                          >
+                            {reason}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </Row>
 
                 <Row label={labels.aspectRatio}>
                   {shared.aspectRatios.map((ratio) => (
                     <button
-                      aria-pressed={settings.aspectRatio === ratio}
-                      className={chipClass(settings.aspectRatio === ratio)}
+                      aria-pressed={
+                        placementRatios.length === 0 &&
+                        settings.aspectRatio === ratio
+                      }
+                      className={chipClass(
+                        placementRatios.length === 0 &&
+                          settings.aspectRatio === ratio,
+                      )}
                       key={ratio}
                       onClick={() =>
-                        setSettings((current) => ({
+                        onTargetChange((current) => ({
                           ...current,
-                          aspectRatio: ratio as StudioSettings["aspectRatio"],
+                          placementRatios: undefined,
+                          settings: {
+                            ...current.settings,
+                            aspectRatio: ratio as StudioSettings["aspectRatio"],
+                          },
                         }))
                       }
                       type="button"
@@ -805,9 +934,9 @@ export function StudioComposer({
                   ))}
                 </Row>
 
-                {/* Without a shared format there are no common choices to offer.
-                Each model's actual format is disclosed with its settings. */}
-                {hasSharedFormat ? (
+                {/* A provider may determine the output format itself. Its
+                price breakdown shows that alongside the actual settings. */}
+                {shared.outputFormats.length > 0 ? (
                   <Row label={labels.outputFormat}>
                     {shared.outputFormats.map((format) => (
                       <button
@@ -829,66 +958,70 @@ export function StudioComposer({
                   </Row>
                 ) : null}
 
-                <Row label={labels.copies}>
-                  {COPY_CHOICES.map((count) => {
-                    // Against the models that will actually run, and against the
-                    // plan rather than the raw choice: this is where the ceiling
-                    // becomes visible, so `plan.copies` is what reads as pressed.
-                    const overCeiling =
-                      selectedModels.length * count > MAX_BATCH && count > 1;
-                    /**
-                     * Why this one is unavailable, in its own arithmetic.
-                     *
-                     * The ceiling is unchanged; only the explaining is new. A
-                     * dimmed "3" beside a footnote about a limit left a sighted
-                     * reader to do the multiplication and a screen-reader user with
-                     * "3, dimmed" and nothing at all.
-                     */
-                    const reason = overCeiling
-                      ? t("copiesOverCeiling", {
-                          models: selectedModels.length,
-                          copies: count,
-                          images: selectedModels.length * count,
-                          limit: MAX_BATCH,
-                        })
-                      : undefined;
-                    return (
-                      <button
-                        // `aria-disabled`, not `disabled`: a natively disabled
-                        // control is not focusable, so the reason could never be
-                        // read out — which is the whole point of having one. The
-                        // press is blocked below instead.
-                        aria-describedby={
-                          reason ? `studio-copies-${count}-reason` : undefined
-                        }
-                        aria-disabled={overCeiling || undefined}
-                        aria-pressed={plan.copies === count}
-                        className={chipClass(
-                          plan.copies === count,
-                          overCeiling,
-                        )}
-                        key={count}
-                        onClick={() => {
-                          if (overCeiling) return;
-                          setCopies(count);
-                          onCopiesChange?.();
-                        }}
-                        title={reason}
-                        type="button"
-                      >
-                        {count}
-                        {reason ? (
-                          <span
-                            className="sr-only"
-                            id={`studio-copies-${count}-reason`}
-                          >
-                            {reason}
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </Row>
+                {hasProductBatch ? (
+                  <p className="text-muted-foreground text-xs">
+                    {t("copiesFromProducts")}
+                  </p>
+                ) : (
+                  <Row label={labels.copies}>
+                    {COPY_CHOICES.map((count) => {
+                      // Each copy needs one image per placement, so a wider
+                      // set of placements can bring the copy count down. The
+                      // pressed chip shows the count the plan can deliver.
+                      const images = frameCount * count;
+                      const overCeiling = images > MAX_BATCH && count > 1;
+                      /**
+                       * Why this one is unavailable, in its own arithmetic.
+                       *
+                       * The ceiling is unchanged; only the explaining is new. A
+                       * dimmed "3" beside a footnote about a limit left a sighted
+                       * reader to do the multiplication and a screen-reader user with
+                       * "3, dimmed" and nothing at all.
+                       */
+                      const reason = overCeiling
+                        ? t("placementCopiesOverCeiling", {
+                            images,
+                            limit: MAX_BATCH,
+                          })
+                        : undefined;
+                      return (
+                        <button
+                          // `aria-disabled`, not `disabled`: a natively disabled
+                          // control is not focusable, so the reason could never be
+                          // read out — which is the whole point of having one. The
+                          // press is blocked below instead.
+                          aria-describedby={
+                            reason ? `studio-copies-${count}-reason` : undefined
+                          }
+                          aria-disabled={overCeiling || undefined}
+                          aria-pressed={plan.copies === count}
+                          className={chipClass(
+                            plan.copies === count,
+                            overCeiling,
+                          )}
+                          key={count}
+                          onClick={() => {
+                            if (overCeiling) return;
+                            setCopies(count);
+                            onCopiesChange?.();
+                          }}
+                          title={reason}
+                          type="button"
+                        >
+                          {count}
+                          {reason ? (
+                            <span
+                              className="sr-only"
+                              id={`studio-copies-${count}-reason`}
+                            >
+                              {reason}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </Row>
+                )}
                 <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
                   {t("batchCeiling", { count: MAX_BATCH })}
                 </p>
@@ -900,21 +1033,25 @@ export function StudioComposer({
                 <PopoverTrigger asChild>
                   <Button
                     type="button"
-                    className="text-muted-foreground hover:text-foreground h-8 min-w-0 px-2 text-sm font-medium"
+                    className="text-muted-foreground hover:text-foreground h-auto min-h-8 max-w-full min-w-0 px-2 py-1 text-sm font-medium whitespace-normal"
                     size="sm"
                     variant="ghost"
                   >
-                    <span className="min-w-0 truncate tabular-nums">
-                      {batchCredits === null
-                        ? t("runPlan", {
-                            copies: plan.copies,
-                            models: plan.models.length,
-                          })
-                        : t("runPlanCredits", {
-                            copies: plan.copies,
-                            models: plan.models.length,
-                            credits: batchCredits,
-                          })}
+                    <span className="min-w-0 text-start tabular-nums">
+                      {twoStepLettering
+                        ? batchCredits === null || sceneCredits === null
+                          ? t("letteringPlan")
+                          : t("letteringPlanCredits", {
+                              sceneCredits,
+                              letteringCredits: batchCredits - sceneCredits,
+                              credits: batchCredits,
+                            })
+                        : batchCredits === null
+                          ? t("placementPlan", { count: totalJobs })
+                          : t("placementPlanCredits", {
+                              count: totalJobs,
+                              credits: batchCredits,
+                            })}
                     </span>
                   </Button>
                 </PopoverTrigger>
@@ -935,29 +1072,52 @@ export function StudioComposer({
                     </p>
                   ) : null}
 
+                  {!usesApprovedHeadlines &&
+                  plan.legs.some(({ varied }) => varied) ? (
+                    <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                      {t("variedAdCopies")}
+                    </p>
+                  ) : null}
+
+                  {plan.legs.some(({ photo }) => photo) ? (
+                    <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                      {t(
+                        useCutout
+                          ? "productCutoutHint"
+                          : "productPhotoGuidance",
+                      )}
+                    </p>
+                  ) : null}
+
                   <ul className="space-y-2">
-                    {plan.configured.map(
-                      ({ model, settings: actual }, index) => {
-                        const credits = creditsForImage(model, actual);
-                        return (
-                          <li key={model.id}>
-                            <div className="flex min-w-0 items-baseline gap-2">
-                              <span className="min-w-0 flex-1 text-xs font-medium text-pretty">
-                                {model.label}
-                              </span>
-                              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                                {credits === null
-                                  ? labels.creditsNoFigure
-                                  : t("creditsEach", {
-                                      credits,
-                                      count: plan.copies,
-                                    })}
-                              </span>
-                            </div>
-                            <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
-                              {labels.dimensions}: {plannedSettings[index]}
-                            </p>
-                            {/* Composed here rather than rendered from Core's
+                    {plan.charges.map(({ model, settings: actual }) => {
+                      const credits = creditsForImage(model, actual);
+                      return (
+                        <li key={`${model.id}:${actual.aspectRatio}`}>
+                          <div className="flex min-w-0 items-baseline gap-2">
+                            <span className="min-w-0 flex-1 text-xs font-medium text-pretty">
+                              {model.label}
+                            </span>
+                            <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                              {credits === null
+                                ? labels.creditsNoFigure
+                                : t("creditsEach", {
+                                    credits,
+                                    count: plan.copies,
+                                  })}
+                            </span>
+                          </div>
+                          <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
+                            {labels.dimensions}:{" "}
+                            {[
+                              actual.aspectRatio,
+                              actual.resolution,
+                              actual.outputFormat ?? t("modelChoosesFormat"),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                          {/* Composed here rather than rendered from Core's
                           `price.basis`. That string is built as "fal lists
                           $0.03 per images for this endpoint" — fal's pricing
                           API answers in plurals because it is describing a
@@ -965,31 +1125,55 @@ export function StudioComposer({
                           images". Web holds the same two figures separately,
                           so it can say it once, correctly, and in the reader's
                           language. */}
-                            <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed text-pretty">
-                              {t("priceBasis", {
-                                price: `$${model.price.unitPriceUsd}`,
-                                unit: priceUnitLabel(model.price.unit),
-                              })}
-                            </p>
-                            <a
-                              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-0.5 inline-block rounded text-xs underline underline-offset-2 outline-none focus-visible:ring-2"
-                              href={model.price.sourceUrl}
-                              rel="noreferrer"
-                              target="_blank"
-                            >
-                              {t("creditsCheckedOn", {
-                                date: model.price.verifiedAt,
-                              })}
-                            </a>
-                          </li>
-                        );
-                      },
-                    )}
+                          <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed text-pretty">
+                            {t("priceBasis", {
+                              price: `$${model.price.unitPriceUsd}`,
+                              unit: priceUnitLabel(model.price.unit),
+                            })}
+                          </p>
+                          <a
+                            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-0.5 inline-block rounded text-xs underline underline-offset-2 outline-none focus-visible:ring-2"
+                            href={model.price.sourceUrl}
+                            rel="noreferrer"
+                            target="_blank"
+                          >
+                            {t("creditsCheckedOn", {
+                              date: model.price.verifiedAt,
+                            })}
+                          </a>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </PopoverContent>
               </Popover>
             ) : null}
-          </>
+            {promptLength >= MAX_PROMPT_LENGTH * COUNT_VISIBLE_FROM ? (
+              <span
+                className={cn(
+                  "text-muted-foreground text-xs tabular-nums",
+                  promptTooLong && "text-destructive",
+                )}
+              >
+                {t("promptCharacterCount", {
+                  count: promptLength,
+                  limit: MAX_PROMPT_LENGTH,
+                })}
+              </span>
+            ) : null}
+            {onUndoTemplate ? (
+              <Button
+                type="button"
+                className="text-muted-foreground hover:text-foreground h-8 px-2 text-sm font-medium"
+                onClick={onUndoTemplate}
+                size="sm"
+                variant="ghost"
+              >
+                <Undo2 aria-hidden />
+                <span className="max-sm:sr-only">{t("undoTemplate")}</span>
+              </Button>
+            ) : null}
+          </div>
         }
         className={STUDIO_COMPOSER_GUTTER_CLASS}
         withOuterPadding={false}
@@ -1036,10 +1220,8 @@ function Row({
   label: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-      <span className="text-muted-foreground w-20 shrink-0 text-xs font-medium">
-        {label}
-      </span>
+    <div className="space-y-1.5">
+      <p className="text-muted-foreground text-xs font-medium">{label}</p>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         {children}
       </div>

@@ -18,6 +18,7 @@ import {
   formatParticipantNameList,
   linkifyChannelLinksInMarkdown,
 } from "@sokosumi/utils";
+import { isPersistedMentionThoughtShell } from "@/app/chat/utils/coworker-thought";
 import { isRoomStatusMessage } from "@/app/chat/utils/room-status-message";
 import type { ComposerChannelOption } from "@/components/chat/composer-suggestions";
 import type {
@@ -26,6 +27,7 @@ import type {
 } from "@/components/ui/mention-textarea-utils";
 import { parseMentions, slugifyMentionValue } from "@/lib/utils/mention-parser";
 import { chatRoomHref } from "../utils/chat-route-base";
+import type { RoomTranscriptRenderRow } from "../utils/room-transcript-ranges";
 
 /**
  * Room markdown density: zero default paragraph margin so single-block
@@ -89,12 +91,8 @@ export type ChatParticipantHoverProfile =
       caption: string | null;
       image: string | null;
       avatarSeed: string | null;
-      /** The style of the bot's claimed avatar; a crafted one is cropped to the face. */
-      avatarStyleId?: string | null;
-      /** The Idle loop, played on the face while its hover card is open. */
-      idleLoopUrl?: string | null;
-      /** The Working loop, played on the face while a reply is in progress. */
-      workingLoopUrl?: string | null;
+      /** The live SVG avatar's code; absent until the bot has one. */
+      avatarCode?: string | null;
       presence: ChatRoomPresence;
     };
 
@@ -181,8 +179,6 @@ export interface RoomMentionParticipant {
   name: string;
   slug: string;
   image: string | null;
-  /** A Soko Bot's avatar style; a crafted one is cropped to the face. */
-  avatarStyleId?: string | null;
 }
 
 /**
@@ -211,16 +207,6 @@ export function buildRoomAllMentionRecord(label: string): {
  * Partition filtered room mention suggestions into People (humans + @all)
  * and Coworkers. Omits empty sections. Preserves within-section filter order.
  */
-export function omitCoworkerMentionRecords<
-  T extends { data?: { kind?: string } },
->(records: Record<string, T>): Record<string, T> {
-  return Object.fromEntries(
-    Object.entries(records).filter(
-      ([, entry]) => entry.data?.kind !== "coworker",
-    ),
-  );
-}
-
 export function partitionRoomMentionSuggestions(
   filtered: NormalizedMention<RoomMentionParticipant>[],
   labels: {
@@ -352,17 +338,6 @@ export function createRoomComposerOverflowMarkdownFile(content: string): File {
   });
 }
 
-interface PendingCoworkerStreamInput {
-  isCoworkerStreamRoom: boolean;
-  hasPendingMessage: boolean;
-}
-
-export function shouldConsumePendingCoworkerStream(
-  input: PendingCoworkerStreamInput,
-): boolean {
-  return input.isCoworkerStreamRoom && input.hasPendingMessage;
-}
-
 export function appendMessage(
   messages: ChatRoomMessage[],
   nextMessage: ChatRoomMessage,
@@ -392,7 +367,7 @@ export interface PendingRoomQuote {
   messageId: string;
   authorName: string;
   snippet: string;
-  attachment: ChatRoomQuoteAttachment | null;
+  attachments: ChatRoomQuoteAttachment[];
   /** Source room when the quoted message is not in the room being composed in. */
   roomId?: string;
 }
@@ -400,12 +375,12 @@ export interface PendingRoomQuote {
 export function pendingQuoteFromMessage(
   message: ChatRoomMessage,
 ): PendingRoomQuote {
-  const { snippet, attachment } = buildRoomQuoteSnippetParts(message.content);
+  const { snippet, attachments } = buildRoomQuoteSnippetParts(message.content);
   return {
     messageId: message.id,
     authorName: messageSender(message).name,
     snippet,
-    attachment,
+    attachments,
   };
 }
 
@@ -449,15 +424,13 @@ export function senderProfile(
       caption: sokoBot.caption,
       image: sokoBot.image,
       avatarSeed: sokoBot.avatarSeed,
-      avatarStyleId: sokoBot.avatarStyleId,
-      idleLoopUrl: sokoBot.idleLoopUrl,
-      workingLoopUrl: sokoBot.workingLoopUrl,
+      avatarCode: sokoBot.avatarCode ?? null,
       presence: sokoBot.presence,
     };
   }
   return {
     kind: "unknown",
-    name: "Unknown",
+    name: sender.type === "system" ? sender.name : "Unknown",
     image: null,
   };
 }
@@ -479,6 +452,55 @@ export function senderKey(sender: ChatRoomMessageSender): string | null {
     return `sokoBot:${sender.sokoBot.id}`;
   }
   return null;
+}
+
+/** How far back the live faces look; older bot messages keep the still picture. */
+const LIVE_FACE_LOOKBACK = 200;
+
+/**
+ * The rows that show a Soko Bot's face live, one per bot: the header of its
+ * newest message group (continuations draw no face), mapped to whether its
+ * newest message is still being written. Older bot rows keep the still picture,
+ * so a long room costs one WebGL draw per bot.
+ */
+export function liveSokoBotFaces(
+  rows: readonly RoomTranscriptRenderRow[],
+  localCalendarReady: boolean,
+): Map<string, boolean> {
+  const faces = new Map<string, boolean>();
+  const found = new Set<string>();
+  const streamingOf = new Map<string, boolean>();
+  for (
+    let i = rows.length - 1;
+    i >= Math.max(0, rows.length - LIVE_FACE_LOOKBACK);
+    i--
+  ) {
+    const row = rows[i];
+    if (row?.kind !== "message") continue;
+    const key = messageSenderKey(row.message);
+    if (!key?.startsWith("sokoBot:") || found.has(key)) continue;
+    if (!streamingOf.has(key)) {
+      streamingOf.set(
+        key,
+        row.message.id.startsWith("stream:") ||
+          isPersistedMentionThoughtShell(row.message.metadata),
+      );
+    }
+    // The same rule the row uses to drop its face (rooms-client).
+    const daySeparator =
+      localCalendarReady &&
+      (!row.dayPreviousMessage ||
+        messageDayKey(row.dayPreviousMessage.createdAt) !==
+          messageDayKey(row.message.createdAt));
+    const continuation =
+      localCalendarReady &&
+      !daySeparator &&
+      isMessageContinuation(row.previousMessage, row.message);
+    if (continuation) continue;
+    faces.set(row.message.id, streamingOf.get(key) ?? false);
+    found.add(key);
+  }
+  return faces;
 }
 
 /** Faces on a thread reply bar. Core caps `threadRepliers` at the same. */
@@ -759,8 +781,7 @@ export function getRoomParticipantPreviews(
         caption: sokoBot.caption,
         image: sokoBot.image,
         avatarSeed: sokoBot.avatarSeed,
-        avatarStyleId: sokoBot.avatarStyleId,
-        idleLoopUrl: sokoBot.idleLoopUrl,
+        avatarCode: sokoBot.avatarCode ?? null,
         presence: sokoBot.presence,
       }),
     )
@@ -824,19 +845,6 @@ export function mentionDirectTargetFromAttributes(
   return { kind, id };
 }
 
-export function parseMentionDirectChip(
-  node: Element,
-): MentionDirectTarget | null {
-  const host = node.closest("[data-direct-kind]");
-  if (!(host instanceof HTMLElement)) {
-    return null;
-  }
-  return mentionDirectTargetFromAttributes({
-    "data-direct-kind": host.dataset.directKind,
-    "data-direct-id": host.dataset.directId,
-  });
-}
-
 function humanPresence(value: unknown): ChatRoomPresence {
   if (value === "online" || value === "afk" || value === "offline") {
     return value;
@@ -879,8 +887,7 @@ export function chatParticipantProfileForDirectTarget(
       caption: sokoBot.caption,
       image: sokoBot.image,
       avatarSeed: sokoBot.avatarSeed,
-      avatarStyleId: sokoBot.avatarStyleId,
-      idleLoopUrl: sokoBot.idleLoopUrl,
+      avatarCode: sokoBot.avatarCode ?? null,
       presence: sokoBot.presence,
     };
   }
@@ -1118,4 +1125,28 @@ export function sokoBotMentionSlug(
   sokoBot: Pick<ChatRoomSokoBotParticipant, "id" | "name">,
 ): string {
   return slugifyMentionValue(sokoBot.name) || sokoBot.id;
+}
+
+/**
+ * The shared bot whose own room this is, when my latest message there names
+ * no one: the bot answers only mentions, so that message gets no reply.
+ */
+export function unansweredSokoBotOfRoom<
+  T extends Pick<ChatRoomSokoBotParticipant, "sharedRoomId">,
+>(
+  room: { id: string; sokoBotMembers: readonly T[] },
+  last: ChatRoomMessage | undefined,
+  currentUserId: string,
+): T | null {
+  if (
+    !last ||
+    last.deletedAt ||
+    last.sender.type !== "user" ||
+    last.sender.user.id !== currentUserId ||
+    last.mentions.length > 0
+  )
+    return null;
+  return (
+    room.sokoBotMembers.find((bot) => bot.sharedRoomId === room.id) ?? null
+  );
 }

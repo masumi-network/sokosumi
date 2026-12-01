@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { betterAuth } from "better-auth/minimal";
 import { emailOTP } from "better-auth/plugins/email-otp";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import {
   afterAll,
@@ -21,7 +22,6 @@ import {
   vi,
 } from "vitest";
 import { useEmailCode } from "@/auth/components/use-email-code";
-import { useMountEffect } from "@/hooks/use-mount-effect";
 import { fireGTMEvent } from "@/lib/gtm-events";
 
 import SignUpForm from "./form";
@@ -43,9 +43,9 @@ function SignUpStep({
     returnUrl: undefined,
     beforeLeaving: () => mockHandleUtmConversion(),
   });
-  useMountEffect(() => {
+  useEffect(() => {
     if (codeSent) void emailCode.sendCode(EMAIL);
-  });
+  }, []);
   return (
     <SignUpForm
       email={EMAIL}
@@ -206,6 +206,15 @@ describe("SignUpForm with a password", () => {
     return submitSignUpForm("Passw0rd!");
   }
 
+  it("gives Add a password a target at least 24px tall", async () => {
+    renderForm();
+
+    // WCAG 2.5.8: a bare text-sm link is 20px tall on a phone.
+    expect(
+      await screen.findByRole("button", { name: "addPassword" }),
+    ).toHaveClass("min-h-6");
+  });
+
   it("asks for the names and the code, with updates as the only checkbox", async () => {
     renderForm();
 
@@ -258,8 +267,8 @@ describe("SignUpForm with a password", () => {
     expect(username).toHaveAttribute("spellcheck", "false");
   });
 
-  it("stacks the name fields on a phone and pairs them from the sm breakpoint", () => {
-    renderForm();
+  it("stacks the name fields on a phone and pairs them from the sm breakpoint", async () => {
+    await act(async () => renderForm());
 
     const lastName = screen.getByLabelText("lastNameLabel");
     let row = screen.getByLabelText("firstNameLabel").parentElement;
@@ -268,26 +277,43 @@ describe("SignUpForm with a password", () => {
     expect(row).not.toHaveClass("grid-cols-2");
   });
 
-  it("names the names and the password inside their fields, keeping the labels", async () => {
+  it("keeps every label visible above its field, the added password too", async () => {
     renderForm();
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "addPassword" }));
 
+    // A placeholder vanishes on the first keystroke; the labels stay.
+    for (const label of [
+      "firstNameLabel",
+      "lastNameLabel",
+      "Fields.Password.label",
+      "codeLabel",
+    ]) {
+      expect(screen.getByText(label, { selector: "label" })).not.toHaveClass(
+        "sr-only",
+      );
+    }
     for (const label of [
       "firstNameLabel",
       "lastNameLabel",
       "Fields.Password.label",
     ]) {
-      expect(screen.getByLabelText(label)).toHaveAttribute(
-        "placeholder",
-        label,
-      );
+      expect(screen.getByLabelText(label)).not.toHaveAttribute("placeholder");
     }
-    // The code's slots show dots, so its name stays above them.
-    expect(
-      screen.getByText("codeLabel", { selector: "label" }),
-    ).not.toHaveClass("sr-only");
+  });
+
+  it("moves focus into the password field it adds", async () => {
+    renderForm();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "addPassword" }));
+
+    // The field appears above the button; focus left on the button would
+    // leave a keyboard or screen-reader user past it.
+    await waitFor(() =>
+      expect(screen.getByLabelText("Fields.Password.label")).toHaveFocus(),
+    );
   });
 
   it("moves focus to the first name when the step opens", async () => {
@@ -857,11 +883,11 @@ describe("SignUpForm email code", () => {
     await user.type(screen.getByLabelText("lastNameLabel"), "Lovelace");
   }
 
-  it("opens on the code that step 1 sent, without repeating the address", async () => {
+  it("opens on the code that step 1 sent, saying where it went", async () => {
     render(<SignUpStep codeSent />);
 
     const code = await screen.findByRole("textbox", { name: "codeLabel" });
-    expect(code).toHaveAccessibleDescription("sentNoAddress");
+    expect(code).toHaveAccessibleDescription("sentToThisAddress");
     expect(
       screen.queryByLabelText("Fields.Password.label"),
     ).not.toBeInTheDocument();
@@ -882,7 +908,7 @@ describe("SignUpForm email code", () => {
     await user.click(screen.getByRole("button", { name: "resend" }));
 
     await waitFor(() =>
-      expect(code).toHaveAccessibleDescription("sentNoAddress"),
+      expect(code).toHaveAccessibleDescription("sentToThisAddress"),
     );
   });
 

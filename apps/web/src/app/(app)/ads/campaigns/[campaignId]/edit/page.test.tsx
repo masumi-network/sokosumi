@@ -7,24 +7,29 @@ const {
   adsServiceMock,
   errorMock,
   modalMock,
-  hasSocialBetaAccessMock,
   notFoundMock,
   projectServiceMock,
+  redirectMock,
   setupMock,
 } = vi.hoisted(() => ({
   adsServiceMock: { listAccounts: vi.fn(), getCampaignDetails: vi.fn() },
   errorMock: vi.fn(),
   modalMock: vi.fn(),
-  hasSocialBetaAccessMock: vi.fn(),
   notFoundMock: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
   projectServiceMock: { getProjectById: vi.fn() },
+  redirectMock: vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
   setupMock: vi.fn(),
 }));
 
 vi.mock("next/server", () => ({ connection: async () => undefined }));
-vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
+vi.mock("next/navigation", () => ({
+  notFound: notFoundMock,
+  redirect: redirectMock,
+}));
 vi.mock("next-intl/server", () => ({
   getTranslations:
     async (namespace: string) => (key: string, values?: object) =>
@@ -33,9 +38,6 @@ vi.mock("next-intl/server", () => ({
 vi.mock("@/lib/services/ads.service", () => ({ adsService: adsServiceMock }));
 vi.mock("@/lib/services/project.service", () => ({
   projectService: projectServiceMock,
-}));
-vi.mock("@/lib/social-beta-access.server", () => ({
-  hasCurrentUserSocialBetaAccess: hasSocialBetaAccessMock,
 }));
 vi.mock("@/lib/ads/google-setup", () => ({
   loadGoogleSetup: setupMock,
@@ -118,18 +120,10 @@ describe.each([
   beforeEach(() => {
     route = path;
     vi.clearAllMocks();
-    hasSocialBetaAccessMock.mockResolvedValue(true);
     projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
     adsServiceMock.listAccounts.mockResolvedValue([GOOGLE, META]);
     adsServiceMock.getCampaignDetails.mockResolvedValue(DETAILS);
     setupMock.mockResolvedValue(SETUP);
-  });
-
-  it("stays hidden outside the beta, reading nothing", async () => {
-    hasSocialBetaAccessMock.mockResolvedValue(false);
-
-    await expect(visit()).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(projectServiceMock.getProjectById).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -138,6 +132,18 @@ describe.each([
     ["a Meta account", { projectId: "project-1", accountId: "a2" }],
   ])("is a 404 for %s, asking Core nothing", async (_name, params) => {
     await expect(visit(params)).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(adsServiceMock.getCampaignDetails).not.toHaveBeenCalled();
+  });
+
+  it("sends a CMO Project's campaign back to its details", async () => {
+    projectServiceMock.getProjectById.mockResolvedValue({
+      ...PROJECT,
+      cmo: true,
+    });
+
+    await expect(visit()).rejects.toThrow(
+      "NEXT_REDIRECT:/ads/campaigns/42?projectId=project-1&accountId=a1&range=7d",
+    );
     expect(adsServiceMock.getCampaignDetails).not.toHaveBeenCalled();
   });
 

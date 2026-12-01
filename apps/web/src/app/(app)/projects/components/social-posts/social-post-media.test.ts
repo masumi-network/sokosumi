@@ -14,6 +14,7 @@ const driveFile: DriveFile = {
   pathname: "drive/users/user_1/launch.png",
   size: 2048,
   uploadedAt: new Date("2026-09-14T10:00:00.000Z"),
+  dataRoom: false,
 };
 
 describe("buildSocialPostMediaRef", () => {
@@ -75,10 +76,13 @@ describe("sameSocialPostMedia", () => {
     kind: "image" as const,
   });
 
-  it("ignores attachment order", () => {
+  it("detects attachment order changes while matching identical order", () => {
+    expect(
+      sameSocialPostMedia([ref("a"), ref("b")], [ref("a"), ref("b")]),
+    ).toBe(true);
     expect(
       sameSocialPostMedia([ref("a"), ref("b")], [ref("b"), ref("a")]),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("detects a different file", () => {

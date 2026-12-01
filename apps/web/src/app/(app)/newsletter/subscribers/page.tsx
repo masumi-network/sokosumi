@@ -17,6 +17,8 @@ import { Subscribers } from "./subscribers";
 
 export const instant = false;
 
+export { generateNewsletterMetadata as generateMetadata } from "@/app/newsletter/newsletter-project";
+
 interface SubscribersPageProps {
   searchParams: Promise<SearchParams>;
 }
@@ -30,9 +32,8 @@ export default async function SubscribersPage({
   const scope = await loadNewsletterProject(searchParams);
   if (!scope.project) {
     return newsletterWorkspacePage({
-      path: "/newsletter/subscribers",
-      searchParams,
       unavailable: scope.unavailable,
+      showSearch: true,
     });
   }
   const { project } = scope;
@@ -55,10 +56,9 @@ export default async function SubscribersPage({
 
   return (
     <NewsletterPageShell
-      description={t("Subscribers.description")}
-      heading={page("projectTitle", { project: project.name })}
+      cmoProjectId={project.cmo ? project.id : undefined}
       navigationLabel={t("navigation")}
-      tabs={getNewsletterTabs(project.id, true, t)}
+      tabs={getNewsletterTabs(project.id, true, t, project.cmo)}
       title={page("title")}
     >
       <Subscribers
@@ -67,6 +67,7 @@ export default async function SubscribersPage({
         contactListId={newsletter.contactListId}
         data={response.data}
         pagination={response.meta.pagination}
+        readOnly={project.cmo}
       />
     </NewsletterPageShell>
   );

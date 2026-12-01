@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-platform
-version: 0.47.0
+version: 0.50.0
 description: List valid Sentry platform identifiers
 requires:
   bins: ["sentry"]
@@ -16,6 +16,7 @@ List valid Sentry platform identifiers
 List all valid Sentry platform identifiers
 
 **Flags:**
+
 - `-q, --search <value> - Filter platforms by substring`
 
 **Examples:**
@@ -26,9 +27,6 @@ sentry platform list
 
 # Filter by substring
 sentry platform list --search python
-
-# Shortcut for `sentry platform list`
-sentry platforms
 
 # Output as JSON
 sentry platform list --json

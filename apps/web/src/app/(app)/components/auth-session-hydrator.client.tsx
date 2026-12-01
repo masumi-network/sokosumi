@@ -1,8 +1,9 @@
 "use client";
 
 import type { Session } from "@sokosumi/utils";
-import { useLayoutEffect } from "react";
-import { authClient } from "@/lib/auth/auth.client";
+import { useContext } from "react";
+import { useAuthSessionHydration } from "@/hooks/effects/use-auth-session-hydration";
+import { AuthSessionIdentityContext } from "./auth-session-guard";
 
 interface AuthSessionHydratorProps {
   session: Session;
@@ -19,8 +20,7 @@ interface AuthSessionHydratorProps {
  * carries.
  */
 export function AuthSessionHydrator({ session }: AuthSessionHydratorProps) {
-  useLayoutEffect(() => {
-    authClient.hydrateSession(session as typeof authClient.$Infer.Session);
-  }, [session]);
+  const registerRenderedUser = useContext(AuthSessionIdentityContext);
+  useAuthSessionHydration(session, registerRenderedUser);
   return null;
 }

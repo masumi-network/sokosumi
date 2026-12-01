@@ -11,12 +11,13 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
-import { requireInteractiveUserAuthContext } from "@/middleware/auth";
+import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import {
   getCalendarAccessWhere,
   parseWorkspaceCalendarQuery,
   readWorkspaceCalendar,
+  requestsFeatures,
 } from "@/routes/v1/workspaces/calendar/read";
 import {
   projectCalendarQuerySchema,
@@ -38,7 +39,7 @@ const route = withCoworkerContextHeaderParameters(
     method: "get",
     path: "/{id}/calendar",
     description:
-      "List the Task Schedule Runs of a Project: planned ones and the ones that created their Task",
+      "List the Calendar of a Project: Task Schedule Runs (planned ones and the ones that created their Task) and Queued Tasks, plus the features asked for with `types`",
     tags: ["Projects"],
     request: {
       params: paramsSchema,
@@ -62,8 +63,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { authContext } = c.var;
     const userContext = await requireAuthorizedUserContext(authContext);
-    if (c.req.valid("query").includeSocialPosts === "true") {
-      requireInteractiveUserAuthContext(c.var.authContext);
+    if (requestsFeatures(c.req.valid("query"))) {
+      requireUserAuthContext(c.var.authContext);
     }
 
     const workspace = requireWorkspaceContext(c.var.workspaceContext);

@@ -1,5 +1,9 @@
 import * as Sentry from "@sentry/node";
 
+import { networkUsesSharedSchema } from "@/lib/network";
+
+import { recordCoreError, recordCoreWarning } from "./evlog.js";
+import { messageSafeErrorFields } from "./safe-error-fields.js";
 import { getEnvSecrets, redactDeep } from "./secret-redaction.js";
 
 export function getErrorMessage(error: unknown): string {
@@ -44,6 +48,18 @@ function getPrismaErrorCode(error: unknown): string | null {
 
   const code = (error as { code: unknown }).code;
   return typeof code === "string" ? code : null;
+}
+
+/** The driver's own SQLSTATE of a failed statement, from the adapter error. */
+function getDriverSqlState(error: unknown): string | null {
+  if (error === null || typeof error !== "object") {
+    return null;
+  }
+  const { meta } = error as {
+    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+  };
+  const originalCode = meta?.driverAdapterError?.cause?.originalCode;
+  return typeof originalCode === "string" ? originalCode : null;
 }
 
 /**
@@ -106,6 +122,16 @@ export function isTransientPrismaError(error: unknown): boolean {
   if (code === "P2034" || code === "P2028" || code === "P1017") {
     return true;
   }
+  // The split layout runs raw SQL: a statement that loses a deadlock or a
+  // serialization race surfaces as P2010 with the driver's SQLSTATE (40P01,
+  // 40001) instead of the P2034 a model call answers. Only that structured
+  // code counts: the message quotes data and identifiers of the statement.
+  if (code === "P2010" && !networkUsesSharedSchema()) {
+    const sqlState = getDriverSqlState(error);
+    if (sqlState === "40P01" || sqlState === "40001") {
+      return true;
+    }
+  }
 
   const message = getErrorMessage(error);
   const name = getErrorName(error);
@@ -146,30 +172,64 @@ export function shouldSuppressSentryForExternalError(error: unknown): boolean {
   );
 }
 
+interface SuppressedErrorOptions {
+  extra?: Record<string, unknown>;
+  /** Fixed text for failures whose provider details may contain personal data. */
+  message?: string;
+  /**
+   * What the log keeps of a suppressed error: `"cause"`, its text, only when
+   * every call behind it carries ids, counts, dates and enum values alone;
+   * otherwise `"safe-fields"` (the default), its name, known code and status.
+   */
+  errorDetail?: "cause" | "safe-fields";
+}
+
 function logSuppressedExternalError(
   label: string,
   error: unknown,
-  extra?: Record<string, unknown>,
-  message?: string,
+  { extra, message, errorDetail = "safe-fields" }: SuppressedErrorOptions,
 ): void {
-  const level = isSchemaDriftPrismaError(error) ? "error" : "warn";
+  // Fail closed: the error's text reaches the log only when the caller says
+  // its operation carries ids, counts, dates and enum values alone. A mail
+  // body, a one-time link or a quoted Prisma argument is nothing redaction
+  // can recognize. A fixed `message` marks private detail and wins.
+  const cause = errorDetail === "cause" && !message ? error : undefined;
   // Same last line of defence Sentry's `beforeSend` applies, for the other
   // sink. Error text assembled from a far side's response body can carry our
   // own credential back to us, and `extra` routinely holds that text.
-  const payload = redactDeep(
-    {
-      error: message ?? getErrorMessage(error),
-      ...extra,
-    },
-    getEnvSecrets(),
-  );
+  const fields = {
+    suppressedFailure: { label },
+    ...(redactDeep(extra ?? {}, getEnvSecrets()) as Record<string, unknown>),
+    ...(cause === undefined ? { failure: messageSafeErrorFields(error) } : {}),
+  };
+  const context = { operation: "external_service_failure" };
 
-  if (level === "error") {
-    console.error(`[${label}] suppressed external failure`, payload);
+  // A call inside a request lands on its event, a cron's or `waitUntil`
+  // work's on its own event.
+  if (isSchemaDriftPrismaError(error)) {
+    recordCoreError(
+      context,
+      {
+        message: "Kept a database schema mismatch out of Sentry",
+        why: "The database schema does not match this Core build, as happens while migrations deploy before the matching release",
+        fix: "If it lasts beyond the deploy, check that the deployed Core release matches the applied migrations.",
+        cause,
+      },
+      fields,
+    );
     return;
   }
 
-  console.warn(`[${label}] suppressed external failure`, payload);
+  recordCoreWarning(
+    context,
+    {
+      message: "Kept a transient external failure out of Sentry",
+      why: "The call failed in a way that usually clears on the next attempt: a timeout, a dropped connection, an upstream gateway error or a busy database",
+      fix: "Nothing, unless it repeats: then check the service named by suppressedFailure.label.",
+      cause,
+    },
+    fields,
+  );
 }
 
 /**
@@ -181,21 +241,13 @@ export function captureExternalServiceError(
   options: {
     label: string;
     sentry?: Parameters<typeof Sentry.captureException>[1];
-    extra?: Record<string, unknown>;
-    /** Fixed text for failures whose provider details may contain personal data. */
-    message?: string;
-  },
+  } & SuppressedErrorOptions,
 ): void {
   // Classify the original failure, but keep its message, stack and cause out
   // of both sinks when the caller needs a privacy-safe report.
   const reportedError = options.message ? new Error(options.message) : error;
   if (shouldSuppressSentryForExternalError(error)) {
-    logSuppressedExternalError(
-      options.label,
-      error,
-      options.extra,
-      options.message,
-    );
+    logSuppressedExternalError(options.label, error, options);
     return;
   }
 

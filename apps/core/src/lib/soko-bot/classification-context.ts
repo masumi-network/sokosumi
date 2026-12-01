@@ -3,7 +3,14 @@ import {
   buildSokoBotReaderTaskWhere,
   type SokoBotTurnReader,
 } from "@/helpers/task-visibility";
+import { namesForClassifier } from "@/lib/agent-catalog/bot";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { globalCoworkersFor } from "@/lib/evals/eval-guard";
+import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 
 /**
  * The candidates the classifier may name, read at the same visibility seam
@@ -11,10 +18,12 @@ import prisma from "@/lib/db/prisma";
  * shared bot never reads a member's coworker assignments or own Jobs.
  */
 export async function loadClassificationContext(
+  scope: NetworkScope,
   reader: SokoBotTurnReader,
   workspaceId: string,
   message: string,
 ) {
+  const globalCoworkers = await globalCoworkersFor(workspaceId);
   const [projects, coworkers, agents, recentTasks, jobs] = await Promise.all([
     prisma.project.findMany({
       where: {
@@ -30,7 +39,7 @@ export async function loadClassificationContext(
       where: {
         archivedAt: null,
         OR: [
-          { isWhitelisted: true },
+          ...globalCoworkers,
           ...(reader.sharedScope === null
             ? [{ assignments: { some: { userId: reader.userId } } }]
             : []),
@@ -40,11 +49,7 @@ export async function loadClassificationContext(
       select: { id: true, name: true },
       take: 50,
     }),
-    prisma.agent.findMany({
-      where: { isShown: true, status: "ONLINE", apiBaseUrl: { not: null } },
-      select: { id: true, name: true },
-      take: 50,
-    }),
+    namesForClassifier(scope),
     prisma.task.findMany({
       where: {
         workspaceId,
@@ -64,12 +69,20 @@ export async function loadClassificationContext(
       orderBy: { updatedAt: "desc" },
       take: 50,
     }),
-    prisma.job.findMany({
-      where: { ...buildSokoBotReaderJobWhere(reader), workspaceId },
-      select: { id: true, name: true },
-      orderBy: { updatedAt: "desc" },
-      take: 50,
-    }),
+    networkUsesSharedSchema()
+      ? scope.networkDb.job.findMany({
+          where: { ...buildSokoBotReaderJobWhere(reader), workspaceId },
+          select: { id: true, name: true },
+          orderBy: { updatedAt: "desc" },
+          take: 50,
+        })
+      : scope.networkDb.$queryRaw<{ id: string; name: string | null }[]>`
+          SELECT j.id, j.name FROM ${scope.networkTable("Job")} j
+          WHERE j."workspaceId" = ${workspaceId}::uuid
+          ${buildSokoBotReaderJobVisibilitySql(reader, scope.network)}
+          ORDER BY j."updatedAt" DESC
+          LIMIT 50
+        `,
   ]);
   const references = [
     ...new Set(message.match(/\b[a-zA-Z0-9][a-zA-Z0-9_-]{15,80}\b/g) ?? []),

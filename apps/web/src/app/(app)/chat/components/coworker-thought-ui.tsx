@@ -6,14 +6,10 @@
  * Tokens remapped to Sokosumi semantic colors.
  */
 
-import {
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useRef, useState } from "react";
 
+import { useCoworkerThoughtLineHeight } from "@/hooks/effects/use-coworker-thought-line-height";
+import { useCoworkerThoughtLiveElapsed } from "@/hooks/effects/use-coworker-thought-live-elapsed";
 import { cn } from "@/lib/utils";
 
 /** Live timer: tenths under 10s, then whole seconds (`10s`, `1m 15s`). */
@@ -29,62 +25,6 @@ export function formatBeautifulElapsed(elapsedMs: number): string {
   const minutes = Math.floor(secs / 60);
   const rem = secs % 60;
   return rem === 0 ? `${minutes}m` : `${minutes}m ${rem}s`;
-}
-
-/**
- * Deterministic first paint (SSR/client match), then live clock after mount.
- * Seeding with `startedAtMs` yields 0.0s until the effect runs.
- */
-function useLiveElapsedMs(startedAtMs: number): number {
-  const [now, setNow] = useState(startedAtMs);
-  useEffect(() => {
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(id);
-  }, [startedAtMs]);
-  return Math.max(0, now - startedAtMs);
-}
-
-function ThoughtSparkle({ working }: { working: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden
-      className="size-3 shrink-0"
-      fill={
-        working
-          ? "var(--muted-foreground)"
-          : "color-mix(in oklab, var(--muted-foreground) 70%, transparent)"
-      }
-    >
-      <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z" />
-    </svg>
-  );
-}
-
-/** Settled Thought header for a failed mention shell. */
-export function CoworkerFailedThoughtSparkle({
-  label,
-  className,
-}: {
-  label: string;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "-mx-1 flex min-h-6 w-fit max-w-full items-center gap-1.5 rounded-md px-1 py-0.5",
-        className,
-      )}
-      data-testid="coworker-thought-sparkle"
-      role="status"
-    >
-      <ThoughtSparkle working={false} />
-      <span className="text-muted-foreground truncate text-xs font-medium whitespace-nowrap">
-        {label}
-      </span>
-    </div>
-  );
 }
 
 /**
@@ -129,15 +69,14 @@ export function CoworkerThoughtTrace({
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const traceRef = useRef<HTMLDivElement>(null);
-  const [lineHeight, setLineHeight] = useState(0);
   const hasBody = Boolean(bodyText?.trim());
   const beatSteps = hasBody ? thoughtBeatSteps(bodyText ?? "") : [];
-
-  useLayoutEffect(() => {
-    if (traceRef.current) {
-      setLineHeight(traceRef.current.offsetHeight);
-    }
-  }, [expanded, bodyText, working]);
+  const lineHeight = useCoworkerThoughtLineHeight(
+    traceRef,
+    expanded,
+    bodyText,
+    working,
+  );
 
   return (
     <div
@@ -163,7 +102,6 @@ export function CoworkerThoughtTrace({
           !hasBody && "cursor-default",
         )}
       >
-        <ThoughtSparkle working={working} />
         {working ? (
           <span className="bui-shimmer-text truncate text-xs font-medium whitespace-nowrap">
             {headerLabel}
@@ -243,8 +181,8 @@ export function CoworkerThoughtTrace({
 }
 
 /**
- * Live Thought: sparkle header from silent think through beats so the icon
- * does not swap when the first step arrives.
+ * Live Thought: one header from silent think through beats, so it does not
+ * change when the first step arrives.
  */
 export function CoworkerLiveThought({
   label,
@@ -277,6 +215,6 @@ export function CoworkerLiveThought({
 }
 
 function LiveElapsed({ startedAtMs }: { startedAtMs: number }) {
-  const elapsedMs = useLiveElapsedMs(startedAtMs);
+  const elapsedMs = useCoworkerThoughtLiveElapsed(startedAtMs);
   return <>{formatBeautifulElapsed(elapsedMs)}</>;
 }

@@ -10,9 +10,16 @@ import {
   type TaskScheduleActionError,
 } from "@/lib/actions/task-schedule/action";
 
-type RunChange =
+export type RunChange =
   | { action: "skip" | "restore" }
   | { action: "move"; scheduledAt: Date };
+
+/** A Run or a Queued Task: the entries with a Task's fields. */
+export function isTaskEntry(
+  item: WorkspaceCalendarEntry,
+): item is WorkspaceCalendarEntry & WorkspaceCalendarItem {
+  return item.kind === "RUN" || item.kind === "RUN_AT";
+}
 
 /** A Task Schedule Run the viewer may skip, move, or restore. */
 export type ChangeableRun = WorkspaceCalendarItem & {
@@ -24,10 +31,18 @@ export function isChangeableRun(
   item: WorkspaceCalendarEntry,
 ): item is ChangeableRun {
   return (
-    item.kind !== "socialPost" &&
+    isTaskEntry(item) &&
     item.canChangeRun &&
     item.scheduleId !== null &&
     item.scheduleRevision !== null
+  );
+}
+
+/** A moved Run is planned at a time other than the rule's. */
+export function isMovedRun(item: WorkspaceCalendarItem): boolean {
+  return (
+    item.originalScheduledAt !== null &&
+    item.originalScheduledAt.getTime() !== item.scheduledAt.getTime()
   );
 }
 

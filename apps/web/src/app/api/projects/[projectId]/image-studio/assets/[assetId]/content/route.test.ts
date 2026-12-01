@@ -48,6 +48,21 @@ describe("GET image studio asset content", () => {
     vi.stubGlobal("fetch", fetchMock);
   });
 
+  it("forwards an explicit download flag without treating the original image as a render", async () => {
+    fetchMock.mockResolvedValue(
+      new Response("image", { headers: { "content-type": "image/png" } }),
+    );
+    const response = await GET(
+      new NextRequest(`${request().url}?download=true`),
+      { params },
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://core.test/v1/projects/project-1/image-studio/assets/asset-1/content?download=true",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(response.headers.get("cache-control")).toBe("private, no-cache");
+  });
+
   it("passes a storage outage through as 503 rather than calling it missing", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ error: "Service Unavailable" }), {
@@ -124,5 +139,27 @@ describe("GET image studio asset content", () => {
     expect(response.status).toBe(206);
     expect(response.headers.get("content-range")).toBe("bytes 0-1/1000");
     expect(response.headers.get("accept-ranges")).toBe("bytes");
+  });
+
+  it("forwards the logo and placement without a byte range and keeps the derivative private", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(new Uint8Array([1]), {
+        headers: { "content-type": "image/png" },
+      }),
+    );
+    const response = await GET(
+      new NextRequest(
+        `${request().url}?logo=top-left&placement=9%3A16&reload=1`,
+        { headers: { range: "bytes=0-1" } },
+      ),
+      { params },
+    );
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe(
+      "https://core.test/v1/projects/project-1/image-studio/assets/asset-1/content?logo=top-left&placement=9%3A16",
+    );
+    expect(options.headers.has("range")).toBe(false);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 });

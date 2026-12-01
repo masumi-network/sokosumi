@@ -1,5 +1,4 @@
 import { createRoute } from "@hono/zod-openapi";
-
 import {
   loadAgentPreviewsByIds,
   loadUserPreviewsByIds,
@@ -13,11 +12,7 @@ import {
   parseCursorPagination,
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
-import {
-  countTransactionHistory,
-  findTransactionHistoryPage,
-  mapTransactionHistoryRow,
-} from "@/helpers/transaction-history";
+import { creditViewForRequest } from "@/lib/credits/view";
 import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
@@ -31,7 +26,10 @@ import {
   transactionHistoryListSchema,
 } from "@/schemas/transaction-history.schema";
 
-import { transactionFilterQuerySchema } from "./query.js";
+import {
+  requireLedgerTaskFilter,
+  transactionFilterQuerySchema,
+} from "./query.js";
 
 const query = transactionFilterQuerySchema.extend(
   cursorPaginationQuerySchema.shape,
@@ -56,6 +54,7 @@ const route = withOrganizationSlugHeaderParameter(
       400: jsonErrorResponse("Bad Request"),
       401: jsonErrorResponse("Unauthorized"),
       403: jsonErrorResponse("Forbidden"),
+      404: jsonErrorResponse("Task not found"),
       500: jsonErrorResponse("Internal Server Error"),
     },
   }),
@@ -63,23 +62,30 @@ const route = withOrganizationSlugHeaderParameter(
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
+    const view = creditViewForRequest(c.var.networkScope);
     const userContext = requireOwnerUserContext(c.var.authContext);
     const workspaceContext = requireWorkspaceContext(c.var.workspaceContext);
     const queryParams = c.req.valid("query");
+    await requireLedgerTaskFilter(
+      workspaceContext,
+      userContext.userId,
+      queryParams.taskId,
+    );
     const { cursor, take } = parseCursorPagination(queryParams);
     const params = {
       kinds: queryParams.types,
       projectId:
         queryParams.projectId === "null" ? null : queryParams.projectId,
       q: queryParams.q,
+      taskId: queryParams.taskId,
       scope: queryParams.scope,
       userContext,
       workspaceContext,
     };
 
     const [{ rows, hasMore }, count] = await Promise.all([
-      findTransactionHistoryPage(params, { cursor, take }, prisma),
-      countTransactionHistory(params, prisma),
+      view.page(params, { cursor, take }),
+      view.count(params),
     ]);
 
     const agentIds = [
@@ -97,11 +103,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ),
     ];
     const [agentPreviewById, userPreviewById] = await Promise.all([
-      loadAgentPreviewsByIds(agentIds, prisma),
+      loadAgentPreviewsByIds(agentIds, view.billingScope.networkDb),
       loadUserPreviewsByIds(userIds, prisma),
     ]);
     const items = rows.map((row) =>
-      mapTransactionHistoryRow(row, { agentPreviewById, userPreviewById }),
+      view.item(row, { agentPreviewById, userPreviewById }),
     );
     const paginationMeta = createPaginationMeta(
       items,

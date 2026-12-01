@@ -1,7 +1,12 @@
+import { listCmoCusos } from "@sokosumi/core-client";
 import { type NextRequest, NextResponse } from "next/server";
 
-import { getAuth, renewSession } from "./lib/auth";
+import { getAuth, hasSessionCookie, renewSession } from "./lib/auth";
+import { asSignedInPersonInPage } from "./lib/core";
+import { LAST_CUSO_COOKIE, lastCusoCookie } from "./lib/last-cuso";
 import { CMO_SIGN_IN_ERROR } from "./lib/sign-in-errors";
+import { SIGNED_OUT_COOKIE } from "./lib/signed-out";
+import { viewFromPath } from "./lib/views";
 
 /**
  * Renews Sokosumi access before a page renders. When renewal changes the
@@ -36,7 +41,35 @@ export async function proxy(request: NextRequest) {
     });
   }
   const cookies = renewal.headers.getSetCookie();
-  if (cookies.length === 0) return NextResponse.next();
+  if (cookies.length === 0) {
+    const signedIn = hasSessionCookie(auth, request);
+    const response = NextResponse.next();
+    if (signedIn && request.cookies.has(SIGNED_OUT_COOKIE)) {
+      response.cookies.delete(SIGNED_OUT_COOKIE);
+    }
+    // An address that names a Cuso's Project (the picker, a shared link, a
+    // provider callback) opens him; this device opens him next time too.
+    // Pages render as Server Components, which cannot set cookies.
+    // Validate a new choice before replacing the last opened Cuso.
+    const { pathname, searchParams } = request.nextUrl;
+    const project = searchParams.get("project");
+    if (
+      signedIn &&
+      project &&
+      viewFromPath(pathname) &&
+      !searchParams.has("hire") &&
+      !searchParams.has("cusos") &&
+      project !== request.cookies.get(LAST_CUSO_COOKIE)?.value
+    ) {
+      const cusos = await asSignedInPersonInPage(request.headers)
+        .then((person) => listCmoCusos(person))
+        .catch(() => undefined);
+      if (cusos?.data?.data.cusos.some((cuso) => cuso.projectId === project)) {
+        response.cookies.set(...lastCusoCookie(project));
+      }
+    }
+    return response;
+  }
 
   const target = request.nextUrl.clone();
   // CMO ended the session (a ban, a revoked token, a failed refresh).

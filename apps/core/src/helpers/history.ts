@@ -6,11 +6,23 @@ import {
   TaskVisibility,
 } from "@sokosumi/database";
 import { computeJobStatus } from "@sokosumi/database/helpers";
+import {
+  netFunction,
+  sharedTable,
+  sharedType,
+} from "@sokosumi/database/sql-tables";
 import { jobForStatusComputeSelect } from "@sokosumi/database/types/job";
-import { convertCentsToCredits, SokosumiJobStatus } from "@sokosumi/utils";
-
+import {
+  convertCentsToCredits,
+  hideSeoAuditRequest,
+  SokosumiJobStatus,
+} from "@sokosumi/utils";
 import { getAgentIcon, getAgentName } from "@/helpers/agent";
+import { historyDescriptionMatch } from "@/helpers/seo-audit-search-hits";
+import { ownsUntaggedSharedRows } from "@/lib/credits/policy";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import type prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
 import { findImageModelForEndpoint } from "@/lib/image-studio/catalog";
 import type { UserContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
@@ -43,9 +55,71 @@ export interface BuildHistoryWhereParams {
   types: HistoryKind[];
   userContext: UserContext;
   workspaceContext: WorkspaceContext;
+  /**
+   * On the split layout, the request's Job scope (`requestJobScope`), null
+   * when it is refused; absent on today's layout, where Jobs are read through
+   * the shared client and no Network predicate applies.
+   */
+  jobScope?: NetworkScope | null;
 }
 
-type HistoryPrismaClient = Pick<typeof prisma, "$queryRaw" | "job" | "task">;
+type HistoryPrismaClient = Pick<
+  typeof prisma,
+  "$queryRaw" | "history" | "job" | "task"
+>;
+
+/**
+ * Whose rows each History kind holds: "of a Network" rows belong to the
+ * Network they are tagged with, an untagged row to Mainnet; "shared" rows
+ * belong to no Network.
+ */
+export const HISTORY_KIND_ROWS: Record<HistoryKind, "shared" | "of a Network"> =
+  {
+    [HistoryKind.TASK]: "shared",
+    [HistoryKind.IMAGE]: "shared",
+    [HistoryKind.JOB]: "of a Network",
+  };
+
+function historyKindsOf(rows: "shared" | "of a Network") {
+  return Object.values(HistoryKind).filter(
+    (kind) => HISTORY_KIND_ROWS[kind] === rows,
+  );
+}
+
+/**
+ * History lists the rows of the request's Network: JOB rows of the request's
+ * Network (an untagged JOB row is Mainnet's) plus all non-JOB rows on either
+ * Network. A refused scope lists no row of a Network.
+ */
+function historyRowsOfRequestNetwork(
+  jobScope: NetworkScope | null,
+): Prisma.HistoryWhereInput {
+  const shared = { kind: { in: historyKindsOf("shared") } };
+  if (!jobScope) return shared;
+  const { network } = jobScope;
+  return {
+    OR: [
+      shared,
+      {
+        kind: { in: historyKindsOf("of a Network") },
+        ...(ownsUntaggedSharedRows(network)
+          ? { OR: [{ network: null }, { network }] }
+          : { network }),
+      },
+    ],
+  };
+}
+
+/**
+ * The client of a History request's Job reads: the shared client on today's
+ * layout, the request's Network on the split layout, none when that is refused.
+ */
+export function historyJobDb<C>(
+  jobScope: NetworkScope | null | undefined,
+  sharedClient: C,
+) {
+  return jobScope === undefined ? sharedClient : (jobScope?.networkDb ?? null);
+}
 
 const ARCHIVED_STATUS = "archived";
 const ACTIVE_STATUS = "active";
@@ -239,6 +313,7 @@ export function buildHistoryStatusFilter(
 
 export async function findJobHistoryEntityIdsMatchingStatuses(
   {
+    jobScope,
     projectId,
     scope,
     statuses,
@@ -247,14 +322,39 @@ export async function findJobHistoryEntityIdsMatchingStatuses(
   }: BuildHistoryWhereParams,
   prismaClient: HistoryPrismaClient,
 ): Promise<string[]> {
+  if (jobScope === null) return [];
   const owned = scope === "owned";
   const hasProjectFilter = projectId !== undefined;
 
+  if (jobScope) {
+    const { network } = jobScope;
+    const includeUntagged = ownsUntaggedSharedRows(network);
+    const rows = await prismaClient.$queryRaw<Array<{ entityId: string }>>`
+      SELECT h."entityId"
+      FROM ${sharedTable("history")} h
+      WHERE h."archivedAt" IS NULL
+        AND h."kind" = 'JOB'::${sharedType("HistoryKind")}
+        AND h."workspaceId" = ${workspaceContext.workspaceId}::uuid
+        AND (${owned} = false OR h."userId" = ${userContext.userId})
+        AND (
+          ${hasProjectFilter} = false
+          OR h."projectId" IS NOT DISTINCT FROM ${projectId ?? null}
+        )
+        AND (
+          h."network" = ${network}
+          OR (${includeUntagged} AND h."network" IS NULL)
+        )
+        AND ${netFunction(network, "compute_history_job_status")}(h."entityId") = ANY(${statuses}::text[])
+    `;
+
+    return rows.map((row) => row.entityId);
+  }
+
   const rows = await prismaClient.$queryRaw<Array<{ entityId: string }>>`
     SELECT h."entityId"
-    FROM "history" h
+    FROM ${sharedTable("history")} h
     WHERE h."archivedAt" IS NULL
-      AND h."kind" = 'JOB'::"HistoryKind"
+      AND h."kind" = 'JOB'::${sharedType("HistoryKind")}
       AND h."workspaceId" = ${workspaceContext.workspaceId}::uuid
       AND (${owned} = false OR h."userId" = ${userContext.userId})
       AND (
@@ -281,8 +381,10 @@ const RESULT_SEARCH_JOB_LIMIT = 200;
  */
 async function findJobIdsWithResultMatching(
   { q, scope, userContext, workspaceContext }: BuildHistoryWhereParams,
-  prismaClient: Pick<HistoryPrismaClient, "job">,
+  prismaClient: Pick<HistoryPrismaClient, "job"> | null,
 ): Promise<string[]> {
+  if (!q || !prismaClient) return [];
+
   const jobs = await prismaClient.job.findMany({
     where: {
       workspaceId: workspaceContext.workspaceId,
@@ -300,7 +402,8 @@ async function findJobIdsWithResultMatching(
 async function buildHumanHistoryVisibilityWhere(
   workspaceId: string,
   userId: string,
-  prismaClient: Pick<HistoryPrismaClient, "task" | "job">,
+  prismaClient: Pick<HistoryPrismaClient, "task">,
+  jobDb: Pick<HistoryPrismaClient, "job"> | null,
 ): Promise<Prisma.HistoryWhereInput> {
   const hiddenTasks = await prismaClient.task.findMany({
     where: {
@@ -316,13 +419,15 @@ async function buildHumanHistoryVisibilityWhere(
     return {};
   }
 
-  const hiddenJobs = await prismaClient.job.findMany({
-    where: {
-      workspaceId,
-      taskId: { in: hiddenTaskIds },
-    },
-    select: { id: true },
-  });
+  const hiddenJobs = jobDb
+    ? await jobDb.job.findMany({
+        where: {
+          workspaceId,
+          taskId: { in: hiddenTaskIds },
+        },
+        select: { id: true },
+      })
+    : [];
   const hiddenJobIds = hiddenJobs.map((job) => job.id);
 
   return {
@@ -390,6 +495,11 @@ export async function buildHistoryWhere(
   if (archivedFilter) {
     andClauses.unshift(archivedFilter);
   }
+  const { jobScope } = params;
+  const jobDb = historyJobDb(jobScope, prismaClient);
+  if (jobScope !== undefined) {
+    andClauses.push(historyRowsOfRequestNetwork(jobScope));
+  }
 
   if (params.statuses?.length) {
     const kindStatuses = params.statuses.filter(
@@ -398,31 +508,17 @@ export async function buildHistoryWhere(
     const jobStatuses = resolveJobStatusesForFilter(kindStatuses);
     const jobEntityIds =
       params.types.includes(HistoryKind.JOB) && jobStatuses.length > 0
-        ? await findJobHistoryEntityIdsMatchingStatuses(
-            { ...params, statuses: jobStatuses },
-            prismaClient,
-          )
+        ? jobDb
+          ? await findJobHistoryEntityIdsMatchingStatuses(
+              { ...params, statuses: jobStatuses },
+              prismaClient,
+            )
+          : []
         : undefined;
 
     andClauses.push(
       buildHistoryStatusFilter(params.statuses, params.types, jobEntityIds),
     );
-  }
-
-  if (params.q) {
-    const resultJobIds = params.types.includes(HistoryKind.JOB)
-      ? await findJobIdsWithResultMatching(params, prismaClient)
-      : [];
-
-    andClauses.push({
-      OR: [
-        { title: { contains: params.q, mode: "insensitive" } },
-        { description: { contains: params.q, mode: "insensitive" } },
-        ...(resultJobIds.length > 0
-          ? [{ kind: HistoryKind.JOB, entityId: { in: resultJobIds } }]
-          : []),
-      ],
-    });
   }
 
   if (params.scope === "workspace") {
@@ -431,8 +527,31 @@ export async function buildHistoryWhere(
         params.workspaceContext.workspaceId,
         params.userContext.userId,
         prismaClient,
+        jobDb,
       ),
     );
+  }
+
+  if (params.q) {
+    const resultJobIds = params.types.includes(HistoryKind.JOB)
+      ? await findJobIdsWithResultMatching(params, jobDb)
+      : [];
+
+    // A hit inside a full audit's hidden `seo_audit` line is no hit.
+    const descriptionMatch = await historyDescriptionMatch(
+      params.q,
+      { AND: [...andClauses] },
+      prismaClient,
+    );
+    andClauses.push({
+      OR: [
+        { title: { contains: params.q, mode: "insensitive" } },
+        descriptionMatch,
+        ...(resultJobIds.length > 0
+          ? [{ kind: HistoryKind.JOB, entityId: { in: resultJobIds } }]
+          : []),
+      ],
+    });
   }
 
   return { AND: andClauses };
@@ -440,7 +559,7 @@ export async function buildHistoryWhere(
 
 export async function loadComputedJobStatusByEntityId(
   entityIds: string[],
-  prismaClient: HistoryPrismaClient,
+  prismaClient: Pick<HistoryPrismaClient, "job">,
 ): Promise<Map<string, SokosumiJobStatus>> {
   if (entityIds.length === 0) {
     return new Map();
@@ -514,10 +633,17 @@ export async function loadAgentPreviewsByIds(
     .catch((error) => {
       // Best-effort enrichment: degrade to null name/icon rather than failing
       // the history request, but log so a real DB failure stays observable.
-      console.warn("Failed to load agent previews for history feed", {
-        agentIdCount: agentIds.length,
-        error,
-      });
+      // A read by agent ids.
+      recordCoreWarning(
+        { operation: "history_previews" },
+        {
+          message: "Failed to load agent previews for history feed",
+          why: "Reading the agents behind the history rows failed",
+          fix: "The rows show without agent names or icons. If it repeats, check the database.",
+          cause: error,
+        },
+        { agentIdCount: agentIds.length },
+      );
       return [];
     });
 
@@ -554,10 +680,17 @@ export async function loadUserPreviewsByIds(
     .catch((error) => {
       // Best-effort enrichment: degrade to null owner rather than failing
       // the history request, but log so a real DB failure stays observable.
-      console.warn("Failed to load user previews for history feed", {
-        userIdCount: userIds.length,
-        error,
-      });
+      // A read by user ids.
+      recordCoreWarning(
+        { operation: "history_previews" },
+        {
+          message: "Failed to load user previews for history feed",
+          why: "Reading the owners behind the history rows failed",
+          fix: "The rows show without owner names or images. If it repeats, check the database.",
+          cause: error,
+        },
+        { userIdCount: userIds.length },
+      );
       return [];
     });
 
@@ -612,7 +745,7 @@ export function mapHistoryRow(
   const baseItem = {
     id: row.entityId,
     title: row.title,
-    description: row.description,
+    description: hideSeoAuditRequest(row.description),
     status,
     createdAt: row.sortAt.toISOString(),
     archivedAt: row.archivedAt?.toISOString() ?? null,

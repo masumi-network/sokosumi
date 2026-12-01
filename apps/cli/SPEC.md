@@ -8,7 +8,7 @@
 
 - live in monorepo `apps/cli`. ⊥ second CLI. ⊥ sibling `sokosumi-cli` edits. [VISION.md constraints](VISION.md#constraints)
 - talk Core HTTP only. ⊥ Prisma, ⊥ `@sokosumi/database`, ⊥ Postgres from CLI. [VISION.md constraints](VISION.md#constraints)
-- package identity ∈ {published npm name: `@masumi_network/sokosumi`, package path: `apps/cli`, bin: `sokosumi`}; published public to npm (live `1.1.0`, repo `1.1.0`) via `files:[dist]` + `publishConfig.access:public`. [PR #5325]
+- package identity ∈ {published npm name: `@masumi_network/sokosumi`, package path: `apps/cli`, bin: `sokosumi`}; published public to npm (version in `package.json`, bumped only by the Release PR; CI attaches the tarball to the `cli-v<version>` GitHub release) via `files:[dist]` + `publishConfig.access:public`. [PR #5325]
 - [REPORTED: user decision, 2026-09-24] Coworker registration → Sokosumi Preprod only; Mainnet registration → “Preprod only”; unrelated CLI commands remain network-configurable.
 - [REPORTED: user direction, 2026-10-05] Coworker create on Preprod → platform admin or admin of selected Vendor. Mainnet create → platform admin only. New Coworker remains private; participant cannot set priority or whitelist.
 - [REPORTED: user decision, 2026-09-24] Registration selects an existing Workspace and uses existing access control; report workspace availability only after `GRANTED`. A private Coworker stays unavailable outside granted workspaces until platform approval.
@@ -41,12 +41,13 @@
 
 - [REPORTED: user choice, 2026-10-05] `coworkers register|connect --personal`, `tasks create --personal`, `runtime start|complete|run --personal` target caller-owned personal Workspace. Personal target excludes organization selectors. `workspaces list --personal` reads availability without creating a Workspace.
 
-- cmd: `sokosumi` (no args) → Ink: auth method → OAuth target or API-key target detection → signed-in Vendors, Workspaces, Sign out; Coworker create remains headless `coworkers register` until T41
+- cmd: `sokosumi` (no args) → Ink: auth method → OAuth target or API-key target detection → signed-in Vendors, Workspaces, Sign out
 - cmd: `auth login` → browser OAuth or env/stdin user API key
 - cmd: `auth status` → text/JSON auth state
 - cmd: `auth logout` → clear target-scoped local credentials; server key revocation separate
 - cmd: `discover` → command catalog + Core resource snapshot; partial resource failure → JSON/text errors
-- `agents list|hire`, `coworkers list|register|update|api-key|me`, `tasks list|create|get|events|jobs|comment`, `jobs list|get|input` → Core HTTP; Coworker create follows existing Core role checks; target setup selects an administered Vendor + existing Workspace and uses the existing grant route; setup reports `GRANTED` as available and `PENDING` as approval requested; CLI grant support remains T41; `--json` → JSON-only stdout
+- `agents list|hire`, `coworkers list|register|provision|update|api-key|me`, `tasks list|create|get|events|jobs|comment|update|links|link|unlink|relink|archive`, `jobs list|get|input` → Core HTTP; Coworker create follows existing Core role checks; target setup selects an administered Vendor + existing Workspace and uses the existing grant route; setup reports `GRANTED` as available and `PENDING` as approval requested; `--json` → JSON-only stdout
+- cmd: `skills`, `skills path`, `auth whoami`, `admin members|add-member|assign-seat`, `evals run|show|list|cases`, `vendors create`, `workspaces check`, `runtime key-import|receipt`
 - `vendors me` → administered Vendor memberships only; `workspaces list` → organization-workspace candidates with `organizationId`; text or one JSON document
 - remote headless auth → owner approval URL; exact auth-service contract OPEN; developer credential ≠ runtime `coworker_*` key
 - [VERIFIED: `apps/cli/skills/sokosumi/references/distribution.md:1-18`] Skill install: `npx skills add https://github.com/masumi-network/sokosumi --skill sokosumi` → Skill files only; CLI binary install path OPEN

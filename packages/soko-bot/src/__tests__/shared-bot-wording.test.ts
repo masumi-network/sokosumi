@@ -4,11 +4,14 @@ import {
   unattendedSecondHireRefusal,
 } from "../policy.js";
 import {
+  SOKO_BOT_GOAL_OWNERS,
+  SOKO_BOT_GOAL_OWNERS_SHARED,
   SOKO_BOT_SYSTEM_SCHEDULES,
   sokoBotSystemSchedulePrompt,
 } from "../proactive.js";
 import {
   composeSystemPrompt,
+  composeTurnPreamble,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotVersion,
   SHARED_SOKO_BOT_GUIDANCE,
@@ -21,7 +24,7 @@ const OFFERED_TO_SHARED = [
   "end-of-day",
   "monday-plan",
   "monthly-review",
-  "memory-cleanup",
+  "dreaming",
 ];
 
 describe("shared Soko Bot rhythms", () => {
@@ -40,29 +43,45 @@ describe("shared Soko Bot rhythms", () => {
 
   it("keep the personal prompt for a personal bot", () => {
     for (const schedule of SOKO_BOT_SYSTEM_SCHEDULES) {
-      expect(sokoBotSystemSchedulePrompt(schedule, false)).toBe(
-        schedule.prompt,
-      );
+      expect(
+        sokoBotSystemSchedulePrompt(schedule, false)?.startsWith(
+          schedule.prompt,
+        ),
+      ).toBe(true);
     }
   });
 });
 
 describe("shared Soko Bot system prompt", () => {
   const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
+  const inlineVersion = getSokoBotVersion("v34");
 
   it("tells a shared bot how to read owner wording, last", () => {
-    const prompt = composeSystemPrompt(version, {
+    const sharedPersona = {
       name: "Atlas",
       ownerName: null,
       shared: true,
-    });
-    expect(prompt.endsWith(SHARED_SOKO_BOT_GUIDANCE)).toBe(true);
+    };
+    const inlinePrompt = composeSystemPrompt(inlineVersion, sharedPersona);
+    expect(inlinePrompt.endsWith(SHARED_SOKO_BOT_GUIDANCE)).toBe(true);
+    expect(composeSystemPrompt(version, sharedPersona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
+    const preamble = composeTurnPreamble(version, sharedPersona);
+    expect(preamble.endsWith(SHARED_SOKO_BOT_GUIDANCE)).toBe(true);
   });
 
   it("leaves a personal bot's prompt unchanged", () => {
     const persona = { name: "Jarvis", ownerName: "Ana Example" };
-    const prompt = composeSystemPrompt(version, persona);
-    expect(prompt).not.toContain(SHARED_SOKO_BOT_GUIDANCE);
+    expect(composeSystemPrompt(version, persona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
+    expect(composeTurnPreamble(version, persona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
+    expect(composeSystemPrompt(inlineVersion, persona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
     expect(composeSystemPrompt(version)).not.toContain(
       SHARED_SOKO_BOT_GUIDANCE,
     );
@@ -86,5 +105,34 @@ describe("unattended hire refusals", () => {
     expect(overCeiling).not.toMatch(/owner/);
     expect(overCeiling).toContain("at most 50 credits");
     expect(overCeiling).toContain("shared room");
+  });
+});
+
+describe("goal owners in memory", () => {
+  const prompt = (key: string, shared = false) => {
+    const schedule = SOKO_BOT_SYSTEM_SCHEDULES.find((s) => s.key === key);
+    if (!schedule) throw new Error(key);
+    return sokoBotSystemSchedulePrompt(schedule, shared) ?? "";
+  };
+
+  it("has every rhythm that writes goals say whose each one is", () => {
+    for (const key of OFFERED_TO_SHARED.filter((k) => k !== "standup")) {
+      expect(prompt(key)).toContain(SOKO_BOT_GOAL_OWNERS);
+      expect(prompt(key, true)).toContain(SOKO_BOT_GOAL_OWNERS_SHARED);
+    }
+  });
+
+  it("lets the stand-up act only on the bot's own goals", () => {
+    expect(prompt("standup")).toContain(
+      'only for goals and follow-ups in memory marked "Me:"',
+    );
+    expect(prompt("standup")).not.toContain(SOKO_BOT_GOAL_OWNERS);
+  });
+
+  it("leaves rhythms that write no goals alone", () => {
+    const prep = SOKO_BOT_SYSTEM_SCHEDULES.find(
+      (s) => s.key === "meeting-prep",
+    );
+    expect(prep && sokoBotSystemSchedulePrompt(prep, false)).toBe(prep?.prompt);
   });
 });

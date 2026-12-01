@@ -1,4 +1,5 @@
 import { TaskPriority, TaskStatus, TaskVisibility } from "@sokosumi/database";
+import { CURATED_FILE_VOCABULARY } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -40,6 +41,10 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     vendorGrant: {
       findUnique: vendorGrantFindUniqueMock,
+    },
+    // No unanswered mentions: these tests are about the Task rows.
+    taskEventMention: {
+      findMany: vi.fn().mockResolvedValue([]),
     },
   },
 }));
@@ -172,11 +177,13 @@ function createTask() {
     description: null,
     status: TaskStatus.READY,
     priority: TaskPriority.NONE,
+    archivedAt: null,
     number: null,
     _count: {
       events: 0,
       jobs: 0,
     },
+    events: [] as Array<{ createdAt: Date }>,
     workspace: {
       id: "11111111-1111-7111-8111-111111111111",
       organizationId: "org_123",
@@ -259,6 +266,7 @@ describe("GET /tasks", () => {
       expect.objectContaining({
         where: {
           archivedAt: null,
+          parentTaskId: null,
           ownerId: "user_123",
           workspaceId: "11111111-1111-7111-8111-111111111111",
           AND: [...HUMAN_TASK_VISIBILITY_AND],
@@ -298,6 +306,7 @@ describe("GET /tasks", () => {
       expect.objectContaining({
         where: {
           archivedAt: null,
+          parentTaskId: null,
           ownerId: "user_123",
           workspaceId: "11111111-1111-7111-8111-111111111111",
           AND: [...HUMAN_TASK_VISIBILITY_AND],
@@ -319,6 +328,7 @@ describe("GET /tasks", () => {
       expect.objectContaining({
         where: {
           archivedAt: null,
+          parentTaskId: null,
           ownerId: "user_123",
           workspaceId: "11111111-1111-7111-8111-111111111111",
           AND: [...HUMAN_TASK_VISIBILITY_AND],
@@ -336,11 +346,33 @@ describe("GET /tasks", () => {
       expect.objectContaining({
         where: {
           archivedAt: null,
+          parentTaskId: null,
           workspaceId: "11111111-1111-7111-8111-111111111111",
           AND: [...HUMAN_TASK_VISIBILITY_AND],
         },
       }),
     );
+  });
+
+  it("keeps tag filters, privacy and workspace scope on both the page and its count", async () => {
+    const labelId = "33333333-3333-4333-8333-333333333333";
+    const response = await createApp().request(
+      `http://localhost/?scope=workspace&topicTagId=qa&workspaceTagId=${labelId}`,
+    );
+
+    expect(response.status).toBe(200);
+    const where = {
+      archivedAt: null,
+      parentTaskId: null,
+      workspaceId: USER_WORKSPACE_CONTEXT.workspaceId,
+      AND: [...HUMAN_TASK_VISIBILITY_AND],
+      visibleTopics: { some: { topicId: "qa" } },
+      workspaceTags: { some: { labelId } },
+    };
+    expect(taskFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where }),
+    );
+    expect(taskCountMock).toHaveBeenCalledWith({ where });
   });
 
   it("filters tasks by projectId", async () => {
@@ -355,6 +387,7 @@ describe("GET /tasks", () => {
       expect.objectContaining({
         where: {
           archivedAt: null,
+          parentTaskId: null,
           ownerId: "user_123",
           workspaceId: "11111111-1111-7111-8111-111111111111",
           AND: [...HUMAN_TASK_VISIBILITY_AND],
@@ -373,6 +406,7 @@ describe("GET /tasks", () => {
       expect.objectContaining({
         where: {
           archivedAt: null,
+          parentTaskId: null,
           ownerId: "user_123",
           workspaceId: "11111111-1111-7111-8111-111111111111",
           AND: [...HUMAN_TASK_VISIBILITY_AND],
@@ -389,7 +423,13 @@ describe("GET /tasks", () => {
 
     expect(response.status).toBe(200);
     const include = taskFindManyMock.mock.calls[0]?.[0]?.include;
-    expect(include).not.toHaveProperty("events");
+    // Only the latest status change, for how long the Task has sat in it.
+    expect(include.events).toEqual({
+      where: { status: { not: null } },
+      orderBy: { createdAt: "desc" },
+      take: 1,
+      select: { createdAt: true },
+    });
     expect(include).not.toHaveProperty("jobs");
     expect(include).not.toHaveProperty("linksFrom");
     expect(include).not.toHaveProperty("linksTo");
@@ -403,6 +443,58 @@ describe("GET /tasks", () => {
     });
   });
 
+  it.each([
+    {
+      actor: "standalone coworker",
+      auth: COWORKER_AUTH_CONTEXT,
+      workspace: null,
+      expected: { labelId: { in: [] } },
+    },
+    {
+      actor: "delegated coworker",
+      auth: DELEGATED_COWORKER_AUTH_CONTEXT,
+      workspace: DELEGATED_WORKSPACE_CONTEXT,
+      expected: {
+        label: {
+          workspaceId: DELEGATED_WORKSPACE_CONTEXT.workspaceId,
+          workspace: {
+            vendorGrants: {
+              some: { vendorId: DELEGATED_VENDOR_ID, status: "GRANTED" },
+            },
+          },
+        },
+      },
+    },
+    {
+      actor: "human API key",
+      auth: { ...USER_AUTH_CONTEXT, authenticationMethod: "api_key" as const },
+      workspace: USER_WORKSPACE_CONTEXT,
+      expected: {
+        state: "JEV_SUGGESTED",
+        label: {
+          workspaceId: USER_WORKSPACE_CONTEXT.workspaceId,
+          workspace: {
+            OR: [
+              { userId: "user_123" },
+              { organization: { members: { some: { userId: "user_123" } } } },
+            ],
+          },
+        },
+      },
+    },
+  ])(
+    "limits workspace-label suggestions on a project list for a $actor",
+    async ({ auth, workspace, expected }) => {
+      const response = await createApp(auth, workspace).request(
+        "http://localhost/?projectId=33333333-3333-4333-8333-333333333333",
+      );
+      expect(response.status).toBe(200);
+      const include = taskFindManyMock.mock.calls[0]?.[0].include;
+      expect(include.workspaceTagDecisions.where).toMatchObject(expected);
+      expect(include.workspaceTags).toBeDefined();
+    },
+  );
+
   it("does not include task links for coworker-scoped task list reads", async () => {
     const app = createApp(COWORKER_AUTH_CONTEXT, null);
 
@@ -412,6 +504,56 @@ describe("GET /tasks", () => {
     const include = taskFindManyMock.mock.calls[0]?.[0]?.include;
     expect(include).not.toHaveProperty("linksFrom");
     expect(include).not.toHaveProperty("linksTo");
+  });
+
+  it("exposes a verified topic on an applied seed without exposing its private rubric or creator", async () => {
+    const design = CURATED_FILE_VOCABULARY.find(
+      (label) => label.kind === "TAG" && label.displayName === "Design",
+    )!;
+    const seed = {
+      id: "00000000-0000-4000-8000-000000000001",
+      kind: "TAG",
+      displayName: design.displayName,
+      description: design.description,
+      color: null,
+      archivedAt: null,
+      createdByUserId: null,
+    };
+    const custom = {
+      ...seed,
+      customColor: "#127DA2",
+      id: "00000000-0000-4000-8000-000000000002",
+      createdByUserId: "user_other",
+    };
+    taskFindManyMock.mockResolvedValue([
+      {
+        ...createTask(),
+        workspaceTags: [
+          { state: "MANUAL", label: seed },
+          { state: "MANUAL", label: custom },
+        ],
+      },
+    ]);
+    const response = await createApp(COWORKER_AUTH_CONTEXT, null).request(
+      "http://localhost/",
+    );
+    expect(response.status).toBe(200);
+    expect((await response.json()).data[0].workspaceTags).toEqual([
+      {
+        id: seed.id,
+        displayName: "Design",
+        color: null,
+        source: "manual",
+        taskTopicId: "design",
+      },
+      {
+        id: custom.id,
+        displayName: "Design",
+        color: null,
+        customColor: "#127DA2",
+        source: "manual",
+      },
+    ]);
   });
 
   it("returns task list items without links", async () => {
@@ -434,6 +576,124 @@ describe("GET /tasks", () => {
       jobsCount: 0,
       participants: [],
     });
+  });
+
+  it("sends each description as null with includeDescription=false (SOKD-496)", async () => {
+    taskFindManyMock.mockResolvedValue([
+      { ...createTask(), description: "A long runbook" },
+    ]);
+    taskCountMock.mockResolvedValue(1);
+
+    const lean = await createApp().request(
+      "http://localhost/?includeDescription=false",
+    );
+    const full = await createApp().request("http://localhost/");
+
+    expect(lean.status).toBe(200);
+    const leanBody = (await lean.json()) as {
+      data: { description: unknown }[];
+    };
+    const fullBody = (await full.json()) as {
+      data: { description: unknown }[];
+    };
+    expect(leanBody.data[0]?.description).toBeNull();
+    expect(fullBody.data[0]?.description).toBe("A long runbook");
+  });
+
+  it("rejects an includeDescription that is not true or false", async () => {
+    const response = await createApp().request(
+      "http://localhost/?includeDescription=no",
+    );
+
+    expect(response.status).toBe(422);
+    expect(taskFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("names open sub-tasks to people only", async () => {
+    taskFindManyMock.mockResolvedValue([
+      {
+        ...createTask(),
+        subtasks: [
+          {
+            id: "tsk_sub",
+            number: 7,
+            name: "Draft plan",
+            status: TaskStatus.DRAFT,
+          },
+        ],
+      },
+    ]);
+    taskCountMock.mockResolvedValue(1);
+    const firstItem = async (auth: AuthenticationContext) => {
+      const response = await createApp(auth).request("http://localhost/");
+      const body = (await response.json()) as {
+        data: Array<Record<string, unknown>>;
+      };
+      return body.data[0];
+    };
+
+    expect(await firstItem(USER_AUTH_CONTEXT)).toMatchObject({
+      openSubtasks: [{ id: "tsk_sub", name: "Draft plan" }],
+    });
+    expect(await firstItem(DELEGATED_COWORKER_AUTH_CONTEXT)).not.toHaveProperty(
+      "openSubtasks",
+    );
+    expect(await firstItem(ORCHESTRATOR_AUTH_CONTEXT)).not.toHaveProperty(
+      "openSubtasks",
+    );
+  });
+
+  it("dates statusSince by the latest status change, else by creation", async () => {
+    taskFindManyMock.mockResolvedValue([
+      {
+        ...createTask(),
+        id: "tsk_changed",
+        events: [{ createdAt: new Date("2026-03-28T08:00:00.000Z") }],
+      },
+      createTask(),
+    ]);
+    taskCountMock.mockResolvedValue(2);
+
+    const response = await createApp().request("http://localhost/");
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: Array<{ statusSince: string }>;
+    };
+    expect(body.data.map((task) => task.statusSince)).toEqual([
+      "2026-03-28T08:00:00.000Z",
+      "2026-03-25T10:00:00.000Z",
+    ]);
+  });
+
+  it("keeps only Tasks whose status has not changed since statusBefore", async () => {
+    const cutoff = new Date("2026-11-11T09:00:00.000Z");
+    const response = await createApp().request(
+      `http://localhost/?statusBefore=${cutoff.toISOString()}&status=READY`,
+    );
+
+    expect(response.status).toBe(200);
+    const statusAge = {
+      createdAt: { lt: cutoff },
+      events: {
+        none: { status: { not: null }, createdAt: { gte: cutoff } },
+      },
+    };
+    expect(taskFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining(statusAge) }),
+    );
+    expect(taskCountMock).toHaveBeenCalledWith({
+      where: expect.objectContaining(statusAge),
+    });
+  });
+
+  it("rejects a statusBefore that is not a date-time", async () => {
+    const response = await createApp().request(
+      "http://localhost/?statusBefore=yesterday",
+    );
+
+    expect(response.status).toBe(422);
+    expect(taskFindManyMock).not.toHaveBeenCalled();
   });
 
   it("rejects coworker requests that include DRAFT", async () => {
@@ -661,6 +921,7 @@ describe("GET /tasks", () => {
       expect.objectContaining({
         where: {
           archivedAt: null,
+          parentTaskId: null,
           workspaceId: "11111111-1111-7111-8111-111111111111",
           visibility: TaskVisibility.PRIVATE,
           AND: [...HUMAN_TASK_VISIBILITY_AND],
@@ -758,6 +1019,7 @@ describe("GET /tasks", () => {
         expect.objectContaining({
           where: {
             archivedAt: null,
+            parentTaskId: null,
             workspaceId: "11111111-1111-7111-8111-111111111111",
             AND: [...HUMAN_TASK_VISIBILITY_AND],
             scheduleId: SCHEDULE_ID,
@@ -818,6 +1080,104 @@ describe("GET /tasks", () => {
         SCHEDULE_ID,
         null,
       ]);
+    });
+  });
+
+  // Home's "My day": open Tasks the reader owns or is assigned, due by today.
+  describe("my due Tasks", () => {
+    it("matches Tasks the caller owns or is assigned with scope=mine", async () => {
+      const response = await createApp().request(
+        "http://localhost/?scope=mine",
+      );
+
+      expect(response.status).toBe(200);
+      expect(taskFindManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            archivedAt: null,
+            parentTaskId: null,
+            workspaceId: "11111111-1111-7111-8111-111111111111",
+            AND: [...HUMAN_TASK_VISIBILITY_AND],
+            OR: [{ ownerId: "user_123" }, { assigneeUserId: "user_123" }],
+          },
+        }),
+      );
+    });
+
+    it("keeps the delegated coworker access filter with scope=mine", async () => {
+      const response = await createApp(
+        DELEGATED_COWORKER_AUTH_CONTEXT,
+        DELEGATED_WORKSPACE_CONTEXT,
+      ).request("http://localhost/?scope=mine");
+
+      expect(response.status).toBe(200);
+      expect(taskFindManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: delegatedCoworkerListWhere({
+            OR: [
+              { ownerId: "user_delegate" },
+              { assigneeUserId: "user_delegate" },
+            ],
+          }),
+        }),
+      );
+    });
+
+    it("filters to Tasks due on or before dueOnTo, earliest first", async () => {
+      const response = await createApp().request(
+        "http://localhost/?scope=mine&dueOnTo=2026-11-10&sort=dueOn&status=READY,FAILED&limit=5",
+      );
+
+      expect(response.status).toBe(200);
+      expect(taskFindManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            archivedAt: null,
+            parentTaskId: null,
+            workspaceId: "11111111-1111-7111-8111-111111111111",
+            AND: [...HUMAN_TASK_VISIBILITY_AND],
+            OR: [{ ownerId: "user_123" }, { assigneeUserId: "user_123" }],
+            dueOn: { lte: new Date("2026-11-10T00:00:00.000Z") },
+            status: { in: [TaskStatus.READY, TaskStatus.FAILED] },
+          },
+          orderBy: [{ dueOn: "asc" }, { id: "asc" }],
+          take: 6,
+        }),
+      );
+      // The count uses the same filter, so a cut-off list knows its total.
+      expect(taskCountMock).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          dueOn: { lte: new Date("2026-11-10T00:00:00.000Z") },
+        }),
+      });
+    });
+
+    it("continues the due list from a cursor with the same filter", async () => {
+      const response = await createApp().request(
+        "http://localhost/?scope=mine&dueOnTo=2026-11-10&sort=dueOn&limit=5&cursor=tsk_e",
+      );
+
+      expect(response.status).toBe(200);
+      expect(taskFindManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: [{ ownerId: "user_123" }, { assigneeUserId: "user_123" }],
+            dueOn: { lte: new Date("2026-11-10T00:00:00.000Z") },
+          }),
+          cursor: { id: "tsk_e" },
+          skip: 1,
+          orderBy: [{ dueOn: "asc" }, { id: "asc" }],
+        }),
+      );
+    });
+
+    it("rejects a dueOnTo that is not a calendar day", async () => {
+      const response = await createApp().request(
+        "http://localhost/?dueOnTo=2026-02-30",
+      );
+
+      expect(response.status).toBe(422);
+      expect(taskFindManyMock).not.toHaveBeenCalled();
     });
   });
 });

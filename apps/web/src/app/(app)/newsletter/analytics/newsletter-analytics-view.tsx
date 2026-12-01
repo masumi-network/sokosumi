@@ -9,7 +9,6 @@ import { useState, useTransition } from "react";
 import { newsletterHref } from "@/app/newsletter/newsletter-tabs";
 import { EmptyState } from "@/components/common/empty-state";
 import { DailyBarChart } from "@/components/performance/daily-bar-chart";
-import { PerformanceDateRange } from "@/components/performance/performance-date-range";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
@@ -32,10 +31,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import {
-  NewsletterAnalyticsNotes,
-  NewsletterMetrics,
-} from "./newsletter-metrics";
+import { NewsletterAnalyticsDateFilter } from "./newsletter-analytics-date-filter";
+import { NewsletterMetrics } from "./newsletter-metrics";
 
 interface NewsletterAnalyticsViewProps {
   projectId: string;
@@ -76,6 +73,10 @@ export function NewsletterAnalyticsView({
   >("uniqueOpens");
   const from = range.from ?? analytics?.from ?? "";
   const to = range.to ?? analytics?.to ?? "";
+  const noSends = analytics?.issuesPagination.total === 0;
+  const showEngagement =
+    !noSends ||
+    analytics.engagement.some((day) => day.uniqueOpens || day.uniqueClicks);
   const issueItems = (analytics?.issues ?? []).map((issue) => ({
     issue,
     href: newsletterHref(
@@ -99,70 +100,28 @@ export function NewsletterAnalyticsView({
             ),
     })),
   }));
-  function handlePreset(days: number) {
-    const end = new Date();
-    const start = new Date(end);
-    start.setUTCDate(start.getUTCDate() - days + 1);
-    void setRange({
-      from: start.toISOString().slice(0, 10),
-      to: end.toISOString().slice(0, 10),
-      cursor: null,
-    });
-  }
   return (
     <div className="min-w-0 space-y-6">
-      <div className={cn(HOLDER_CLASS, "min-w-0 space-y-3 p-3")}>
-        <div className="flex flex-wrap gap-2">
-          {[7, 30, 90].map((days) => (
-            <Button
-              key={days}
-              size="sm"
-              variant="outline"
-              className="h-11 md:h-8"
-              onClick={() => handlePreset(days)}
-            >
-              {t("lastDays", { days })}
-            </Button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <PerformanceDateRange
-            idPrefix="newsletter-analytics"
-            from={from}
-            until={to}
-            minUntil={from || undefined}
-            fromLabel={t("from")}
-            untilLabel={t("to")}
-            invalid={!analytics}
-            onFromChange={(value) =>
-              void setRange({ from: value || null, cursor: null })
-            }
-            onUntilChange={(value) =>
-              void setRange({ to: value || null, cursor: null })
-            }
-          />
-          <Button
-            variant="outline"
-            onClick={() =>
-              void setRange({ from: null, to: null, cursor: null })
-            }
-          >
-            {t("resetRange")}
-          </Button>
-        </div>
-        <p className="text-muted-foreground px-1 text-sm">{t("periodNote")}</p>
-      </div>
+      <NewsletterAnalyticsDateFilter
+        from={from}
+        to={to}
+        invalid={!analytics}
+        onChange={(nextRange) => void setRange({ ...nextRange, cursor: null })}
+      />
       {!analytics ? (
-        <p role="alert" className="text-semantic-destructive text-sm">
+        <p
+          id="newsletter-analytics-invalid-range"
+          role="alert"
+          className="text-semantic-destructive text-sm"
+        >
           {t("invalidRange")}
         </p>
       ) : (
         <>
-          <NewsletterMetrics totals={analytics.totals} />
-          <NewsletterAnalyticsNotes />
-          {analytics.issuesPagination.total === 0 ? (
+          {noSends ? (
             <div className={HOLDER_CLASS}>
               <EmptyState
+                className="py-8"
                 icon={BarChart2}
                 title={t("emptyTitle")}
                 description={t("emptyDescription")}
@@ -178,10 +137,12 @@ export function NewsletterAnalyticsView({
               />
             </div>
           ) : null}
+          <NewsletterMetrics totals={analytics.totals} quiet={noSends} />
           <div
             className={cn(
               HOLDER_CLASS,
-              "grid min-w-0 gap-3 p-3 xl:grid-cols-2",
+              "grid min-w-0 gap-3 p-3",
+              showEngagement && "xl:grid-cols-2",
             )}
           >
             <section
@@ -242,55 +203,57 @@ export function NewsletterAnalyticsView({
                 }))}
               />
             </section>
-            <section
-              aria-labelledby="newsletter-engagement-heading"
-              className="bg-card min-w-0 space-y-4 rounded-xl border p-4 sm:p-6"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <h3
-                  id="newsletter-engagement-heading"
-                  className="text-base font-semibold"
-                >
-                  {t("engagement")}
-                </h3>
-                <div>
-                  <Label
-                    htmlFor="newsletter-engagement-metric"
-                    className="sr-only"
+            {showEngagement ? (
+              <section
+                aria-labelledby="newsletter-engagement-heading"
+                className="bg-card min-w-0 space-y-4 rounded-xl border p-4 sm:p-6"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <h3
+                    id="newsletter-engagement-heading"
+                    className="text-base font-semibold"
                   >
-                    {t("engagementMetric")}
-                  </Label>
-                  <Select
-                    value={engagementMetric}
-                    onValueChange={(value) => {
-                      if (value === "uniqueOpens" || value === "uniqueClicks")
-                        setEngagementMetric(value);
-                    }}
-                  >
-                    <SelectTrigger id="newsletter-engagement-metric">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(["uniqueOpens", "uniqueClicks"] as const).map(
-                        (metric) => (
-                          <SelectItem key={metric} value={metric}>
-                            {t(`metrics.${metric}`)}
-                          </SelectItem>
-                        ),
-                      )}
-                    </SelectContent>
-                  </Select>
+                    {t("engagement")}
+                  </h3>
+                  <div>
+                    <Label
+                      htmlFor="newsletter-engagement-metric"
+                      className="sr-only"
+                    >
+                      {t("engagementMetric")}
+                    </Label>
+                    <Select
+                      value={engagementMetric}
+                      onValueChange={(value) => {
+                        if (value === "uniqueOpens" || value === "uniqueClicks")
+                          setEngagementMetric(value);
+                      }}
+                    >
+                      <SelectTrigger id="newsletter-engagement-metric">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(["uniqueOpens", "uniqueClicks"] as const).map(
+                          (metric) => (
+                            <SelectItem key={metric} value={metric}>
+                              {t(`metrics.${metric}`)}
+                            </SelectItem>
+                          ),
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
-              </div>
-              <DailyBarChart
-                label={t(`metrics.${engagementMetric}`)}
-                unavailable={t("unavailable")}
-                points={analytics.engagement.map((day) => ({
-                  date: day.date,
-                  value: day[engagementMetric],
-                }))}
-              />
-            </section>
+                <DailyBarChart
+                  label={t(`metrics.${engagementMetric}`)}
+                  unavailable={t("unavailable")}
+                  points={analytics.engagement.map((day) => ({
+                    date: day.date,
+                    value: day[engagementMetric],
+                  }))}
+                />
+              </section>
+            ) : null}
           </div>
           {analytics.issues.length || analytics.issuesPagination.cursor ? (
             <section

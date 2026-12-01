@@ -18,8 +18,9 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { POPOVER_ROW_CLASS } from "@/components/ui/popover-row-classes";
-import { useMountEffect } from "@/hooks/use-mount-effect";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { cn } from "@/lib/utils";
+import { chatQueryKeys } from "@/queries/chat";
 
 import { fetchChatSkills } from "./fetch-chat-skills";
 
@@ -56,8 +57,8 @@ export function SkillPicker({
   const [open, setOpen] = useState(false);
   const full = selected.length >= MAX_SKILLS_PER_MESSAGE;
 
-  function handlePick(item: ChatSkillCatalogItem) {
-    onPick(skillChipFromCatalog(item));
+  function handlePick(item: ChatRoomMessageSkill) {
+    onPick(item);
     setOpen(false);
   }
 
@@ -88,12 +89,12 @@ export function SkillPicker({
   );
 }
 
-function SkillPickerPanel({
+export function SkillPickerPanel({
   selectedIds,
   onPick,
 }: {
   selectedIds: ReadonlySet<string>;
-  onPick: (item: ChatSkillCatalogItem) => void;
+  onPick: (skill: ChatRoomMessageSkill) => void;
 }) {
   const t = useTranslations("App.Channels.Skills");
   const format = useFormatter();
@@ -101,13 +102,10 @@ function SkillPickerPanel({
   const [debouncedQuery] = useDebounce(query.trim(), SEARCH_DEBOUNCE_MS);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useMountEffect(() => {
-    const frame = requestAnimationFrame(() => inputRef.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  });
+  useFocusWhen(inputRef, true, { deferToFrame: true });
 
   const { data, isPending, isError, isPlaceholderData } = useQuery({
-    queryKey: ["chat-skills", debouncedQuery],
+    queryKey: chatQueryKeys.skills(debouncedQuery),
     queryFn: async () => {
       const skills = await fetchChatSkills(debouncedQuery);
       if (!skills) throw new Error("Skills unavailable");
@@ -135,7 +133,7 @@ function SkillPickerPanel({
           onKeyDown={(event) => {
             if (event.key === "Enter" && firstPickable) {
               event.preventDefault();
-              onPick(firstPickable);
+              onPick(skillChipFromCatalog(firstPickable));
             }
           }}
           placeholder={t("searchPlaceholder")}
@@ -165,7 +163,7 @@ function SkillPickerPanel({
                   <button
                     type="button"
                     disabled={picked}
-                    onClick={() => onPick(item)}
+                    onClick={() => onPick(skillChipFromCatalog(item))}
                     className={cn(
                       POPOVER_ROW_CLASS,
                       "flex w-full items-start gap-2 px-2 py-2 text-start",

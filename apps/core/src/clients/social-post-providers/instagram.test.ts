@@ -8,7 +8,11 @@ const { getEnvMock, logSetMock } = vi.hoisted(() => ({
   logSetMock: vi.fn(),
 }));
 
-vi.mock("@/lib/evlog", () => ({ tryUseLogger: () => ({ set: logSetMock }) }));
+// The real recorders keep their events at the drain seam.
+vi.mock("@/lib/evlog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/evlog")>()),
+  tryUseLiveLogger: () => ({ set: logSetMock }),
+}));
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
 
 const context = {
@@ -118,7 +122,38 @@ describe("publishInstagramPost", () => {
     ]);
   });
 
-  it("uses the video URL for a Reel container", async () => {
+  it("publishes two or more images as one carousel", async () => {
+    const fetchMock = stubSession((call) =>
+      call.tool_slug === "INSTAGRAM_CREATE_CAROUSEL_CONTAINER"
+        ? toolResponse({ id: "carousel_1" })
+        : toolResponse({ id: "media_79" }),
+    );
+    const second = { ...IMAGE_REF, fileUrl: `${IMAGE_REF.fileUrl}?2` };
+
+    await expect(
+      publishInstagramPost({ ...context, media: [IMAGE_REF, second] }),
+    ).resolves.toMatchObject({ externalId: "media_79" });
+    expect(executeCalls(fetchMock)).toEqual([
+      {
+        tool_slug: "INSTAGRAM_CREATE_CAROUSEL_CONTAINER",
+        arguments: {
+          ig_user_id: "17841400000000000",
+          caption: "Hello Instagram",
+          child_image_urls: [IMAGE_REF.fileUrl, second.fileUrl],
+        },
+      },
+      {
+        tool_slug: "INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH",
+        arguments: {
+          ig_user_id: "17841400000000000",
+          creation_id: "carousel_1",
+          max_wait_seconds: 180,
+        },
+      },
+    ]);
+  });
+
+  it("asks for a Reel that also shows in the feed for a video", async () => {
     const fetchMock = stubSession((call) =>
       call.tool_slug === "INSTAGRAM_POST_IG_USER_MEDIA"
         ? toolResponse({ creation_id: "container_2" })
@@ -132,7 +167,9 @@ describe("publishInstagramPost", () => {
       arguments: {
         ig_user_id: "17841400000000000",
         caption: "Hello Instagram",
+        media_type: "REELS",
         video_url: VIDEO_REF.fileUrl,
+        share_to_feed: true,
       },
     });
   });

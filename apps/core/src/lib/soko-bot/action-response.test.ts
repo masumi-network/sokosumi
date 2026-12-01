@@ -1,20 +1,148 @@
 import type { SokoBotToolCall } from "@sokosumi/database";
+import { ACTION_LABELS } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import prisma from "@/lib/db/prisma";
-import { ACTION_CAPABILITIES } from "./action-receipts";
 import {
-  buildActionResponse,
+  createNetworkScope,
+  createRefusedNetworkScope,
+} from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
+import {
+  ACTION_CAPABILITIES,
+  ACTION_RECEIPT_CAPABILITIES,
+} from "./action-receipts";
+import {
+  buildActionResponse as buildScopedActionResponse,
   HELD_BACK_REPLY,
   parseActionNarrativeText,
+  REPLY_CHECK_NOTES,
+  sameEffect,
 } from "./action-response";
+import { DetachedNetworkRefusal } from "./detached-network-refusal";
 
 const db = vi.hoisted(() => ({
-  sokoBotToolCall: { findMany: vi.fn(), findUnique: vi.fn() },
+  sokoBotToolCall: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
   sokoBotTurn: { findUnique: vi.fn() },
   task: { findFirst: vi.fn(), findMany: vi.fn() },
   job: { findMany: vi.fn() },
 }));
-vi.mock("@/lib/db/prisma", () => ({ default: db }));
+const scope = createNetworkScope("mainnet");
+const buildActionResponse = buildScopedActionResponse.bind(null, scope);
+vi.mock("@/lib/db/prisma", () => ({ default: db, networkPrisma: () => db }));
+const showAccountQuestion = vi.hoisted(() => vi.fn());
+vi.mock("./account-question", () => ({
+  ACCOUNT_QUESTION_HEADING: "Which account should this go on?",
+  showAccountQuestion,
+}));
+
+describe("an account question Core asks", () => {
+  const QUESTION =
+    "Which account should this go on?\n1. @pat (Founder notes)\n2. @acme_hq (Company marketing)";
+  const refused = receipt({
+    capability: "create_social_post",
+    status: "FAILED",
+    disposition: "REJECTED",
+    verification: "NONE",
+    committedAt: null,
+    targetId: null,
+  });
+  const narrative = {
+    kind: "REPORT",
+    message: "When should the posts go out?",
+    question: null,
+    observationToolCallIds: [],
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    showAccountQuestion.mockResolvedValue(QUESTION);
+    db.sokoBotToolCall.findMany.mockResolvedValue([]);
+    db.sokoBotToolCall.findUnique.mockResolvedValue(null);
+    db.sokoBotToolCall.count.mockResolvedValue(0);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      parentTurnId: null,
+      versionId: "v39",
+    });
+    db.task.findFirst.mockResolvedValue(null);
+    db.task.findMany.mockResolvedValue([]);
+    db.job.findMany.mockResolvedValue([]);
+  });
+
+  it("goes under the reply of the turn whose draft was refused, whatever else the reply asks", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([refused]);
+    const response = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      narrative,
+    );
+    expect(showAccountQuestion).toHaveBeenCalledWith(
+      prisma,
+      "turn-current",
+      true,
+    );
+    expect(response.answerText).toContain("When should the posts go out?");
+    expect(response.answerText.endsWith(QUESTION)).toBe(true);
+  });
+
+  it("goes in once when settlement rebuilds an answer that holds it", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([refused]);
+    const response = await buildActionResponse(
+      prisma,
+      "turn-current",
+      `Nothing drafted yet.\n\n${QUESTION}`,
+    );
+    expect(response.answerText.split(QUESTION)).toHaveLength(2);
+  });
+
+  it("leaves the earlier question out of a rebuild that can no longer show it", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([refused]);
+    showAccountQuestion.mockResolvedValueOnce(null);
+    const response = await buildActionResponse(
+      prisma,
+      "turn-current",
+      `Nothing drafted yet.\n\n${QUESTION}`,
+    );
+    expect(showAccountQuestion).toHaveBeenCalledWith(
+      prisma,
+      "turn-current",
+      true,
+    );
+    expect(response.answerText).not.toContain("Which account");
+  });
+
+  it("keeps an ordinary reply whole, even one with the same question in it", async () => {
+    const message =
+      "Two items for the intake form:\n\nWhich account should this go on?\n\nWho should approve the budget?";
+    const response = await buildActionResponse(prisma, "turn-current", message);
+    expect(response.answerText).toBe(message);
+    expect(showAccountQuestion).not.toHaveBeenCalled();
+  });
+
+  it("on a refused draft, replaces only Core's own block at the end and keeps the bot's words", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([refused]);
+    const words =
+      "Nothing drafted yet.\n\nWhich account should this go on?\n\nI can also add a picture.";
+    const response = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      { ...narrative, message: words },
+    );
+    expect(response.answerText).toContain(words);
+    expect(response.answerText.split(QUESTION)).toHaveLength(2);
+  });
+
+  it("is not looked up on a turn without a refused draft", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({ capability: "create_social_post" }),
+    ]);
+    await buildActionResponse(prisma, "turn-current", "", true, narrative);
+    expect(showAccountQuestion).not.toHaveBeenCalled();
+  });
+});
 
 function receipt(overrides: Partial<SokoBotToolCall> = {}): SokoBotToolCall {
   return {
@@ -56,8 +184,108 @@ function replay() {
 }
 
 describe("action lines the owner reads", () => {
+  it("has words for every action, so no line shows a tool's name", () => {
+    expect(
+      ACTION_RECEIPT_CAPABILITIES.filter((action) => !ACTION_LABELS[action]),
+    ).toEqual([]);
+  });
+
   beforeEach(() => {
     vi.resetAllMocks();
+  });
+
+  it("refuses a hire Job read inside a public-layout transaction", async () => {
+    const refusal = new DetachedNetworkRefusal("preprod_paused");
+    const tx = { ...prisma };
+    db.sokoBotToolCall.findMany.mockResolvedValue([
+      receipt({ capability: "hire_agent", targetId: "job-one" }),
+    ]);
+    db.job.findMany.mockResolvedValue([
+      { id: "job-one", agentId: "agent-one" },
+    ]);
+
+    await expect(
+      buildScopedActionResponse(
+        createRefusedNetworkScope(refusal),
+        tx,
+        "turn-current",
+        "",
+      ),
+    ).rejects.toBe(refusal);
+    expect(db.job.findMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["find_investors", "Ran an investor search."],
+    ["investor_warm_paths", "Researched the investor's portfolio."],
+  ])(
+    "describes a verified %s receipt in the owner's reply",
+    async (capability, expected) => {
+      db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+        receipt({ capability }),
+      ]);
+      const response = await buildActionResponse(prisma, "turn-current", "");
+      expect(response.answerText).toBe(expected);
+      expect(response.appliedReceiptIds).toEqual(["receipt-one"]);
+    },
+  );
+
+  it("reports uncertain paid portfolio research and leaves ordinary warm-path reads out of the action report", async () => {
+    const capability = "investor_warm_paths";
+    const contact = { contactId: "investor-one" };
+    const rows = [
+      receipt({
+        id: "read",
+        capability,
+        input: contact,
+        disposition: null,
+        verification: "NONE",
+        committedAt: null,
+        targetId: null,
+      }),
+      receipt({
+        id: "paid",
+        capability,
+        input: { ...contact, research: true },
+        status: "FAILED",
+        disposition: "UNKNOWN",
+        verification: "NONE",
+        committedAt: null,
+        targetId: null,
+      }),
+    ];
+    db.sokoBotToolCall.findMany.mockImplementationOnce(async ({ where }) =>
+      rows.filter((row) => where.capability.in.includes(row.capability)),
+    );
+    const response = await buildActionResponse(prisma, "turn-current", "");
+    expect(response.appliedReceiptIds).toEqual([]);
+    expect(response.unfulfilledActions).toEqual([
+      { action: capability, receiptId: "paid", reason: "UNKNOWN" },
+    ]);
+    expect(response.answerText).toBe(
+      "I couldn't confirm whether this went through: researched the investor's portfolio. Check before trying again.",
+    );
+  });
+
+  it("links a calendar mailbox to its saved card without linking the name from the question", async () => {
+    const email = "studio@cerise.example";
+    const link =
+      "/contacts?contact=019aaa01-0000-7000-8000-000000000001&workspace=019aaa01-0000-7000-8000-000000000002";
+    const event = "[Calendar event](https://calendar.example/events/proof)";
+    const text = `I cannot confirm Micah. The invite lists Cerise Desk, using ${email}. ${event}`;
+    const calendarRead = receipt({
+      capability: "list_calendar_events",
+      disposition: null,
+      result: { events: [{ contactReferences: [{ email, link }] }] },
+    });
+    db.sokoBotToolCall.findMany.mockImplementation(async ({ where }) =>
+      where.capability.in.includes("list_calendar_events")
+        ? [calendarRead]
+        : [],
+    );
+    const result = await buildActionResponse(prisma, "turn-current", text);
+    expect(result.answerText).toBe(text.replace(email, `[${email}](${link})`));
+    expect(result.appliedReceiptIds).toEqual([]);
   });
 
   it("links a verified newsletter draft to the editor for human review", async () => {
@@ -74,6 +302,56 @@ describe("action lines the owner reads", () => {
       `Drafted newsletter issue for review ([Review draft](/newsletter/issues/issue-one?projectId=${projectId}&draftedBySokoBot=true)).`,
     );
     expect(result.appliedReceiptIds).toEqual(["receipt-one"]);
+  });
+
+  it.each([
+    [
+      "create_newsletter_issue",
+      "Created newsletter draft ([Open issue](/newsletter/issues/issue-one?projectId={p})).",
+    ],
+    [
+      "update_newsletter_issue",
+      "Updated newsletter issue ([Open issue](/newsletter/issues/issue-one?projectId={p})).",
+    ],
+    [
+      "delete_newsletter_issue",
+      "Deleted newsletter issue ([Open issues](/newsletter/issues?projectId={p})).",
+    ],
+    [
+      "submit_newsletter_issue",
+      "Submitted newsletter issue for approval ([Open issue](/newsletter/issues/issue-one?projectId={p})).",
+    ],
+    [
+      "update_newsletter_settings",
+      "Updated newsletter settings ([Open settings](/newsletter/settings?projectId={p})).",
+    ],
+    [
+      "add_newsletter_subscriber",
+      "Added newsletter subscriber ([Open subscribers](/newsletter/subscribers?projectId={p})).",
+    ],
+    [
+      "import_newsletter_subscribers",
+      "Imported newsletter subscribers ([Open subscribers](/newsletter/subscribers?projectId={p})).",
+    ],
+    [
+      "add_newsletter_subscribers_from_contacts",
+      "Added contacts to the newsletter ([Open subscribers](/newsletter/subscribers?projectId={p})).",
+    ],
+    [
+      "update_newsletter_subscriber",
+      "Updated newsletter subscriber ([Open subscribers](/newsletter/subscribers?projectId={p})).",
+    ],
+    [
+      "remove_newsletter_subscriber",
+      "Removed newsletter subscriber ([Open subscribers](/newsletter/subscribers?projectId={p})).",
+    ],
+  ])("links a verified %s to the Newsletter", async (capability, line) => {
+    const projectId = "11111111-1111-4111-8111-111111111111";
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({ capability, targetId: "issue-one", result: { projectId } }),
+    ]);
+    const result = await buildActionResponse(prisma, "turn-current", "");
+    expect(result.answerText).toBe(line.replace("{p}", projectId));
   });
 
   it("says a hire once and links the job", async () => {
@@ -207,6 +485,50 @@ describe("action lines the owner reads", () => {
     expect(result.unfulfilledActions).toHaveLength(4);
   });
 
+  it("drops a talking video refused for its price once a shorter one starts", async () => {
+    const video = (presenter: string) => [
+      receipt({
+        id: "receipt-refused",
+        toolCallId: "call-refused",
+        capability: "generate_talking_video",
+        status: "FAILED",
+        disposition: "REJECTED",
+        verification: "NONE",
+        committedAt: null,
+        targetId: null,
+        input: {
+          projectId: "project-1",
+          presenter: "maya",
+          script: "A long script that costs too much.",
+          maxCredits: 250,
+        },
+      }),
+      receipt({
+        id: "receipt-started",
+        toolCallId: "call-started",
+        capability: "generate_talking_video",
+        targetId: "job-1",
+        createdAt: new Date("2026-09-26T12:01:00Z"),
+        input: {
+          projectId: "project-1",
+          presenter,
+          script: "A shorter script.",
+          maxCredits: 250,
+        },
+      }),
+    ];
+    db.sokoBotTurn.findUnique.mockResolvedValue({ source: "CHAT" });
+
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce(video("maya"));
+    const retried = await buildActionResponse(prisma, "turn-current", "");
+    expect(retried.answerText).not.toContain("Not confirmed");
+
+    // Another presenter is another video: the refused one still counts.
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce(video("jonas"));
+    const other = await buildActionResponse(prisma, "turn-current", "");
+    expect(other.answerText).toContain("Not confirmed");
+  });
+
   it("links a scheduled social post to where the owner finds it", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValueOnce([
       receipt({
@@ -220,6 +542,50 @@ describe("action lines the owner reads", () => {
     const result = await buildActionResponse(prisma, "turn-current", "");
     expect(result.answerText).toBe(
       "Scheduled social post ([Open post](/social?projectId=project-one&postId=post-one)).",
+    );
+  });
+
+  it("distinguishes multiple created social posts using persisted provider and copy snippets", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        id: "rcpt-1",
+        capability: "create_social_post",
+        targetId: "post-1",
+        result: {
+          id: "post-1",
+          projectId: "project-one",
+          provider: "x",
+          text: "First launch update for our community.",
+        },
+      }),
+      receipt({
+        id: "rcpt-2",
+        capability: "create_social_post",
+        targetId: "post-2",
+        result: {
+          id: "post-2",
+          projectId: "project-one",
+          provider: "linkedin",
+          text: "Deep dive on how the new workflow removes repetitive setup across every release cycle.",
+        },
+      }),
+      receipt({
+        id: "rcpt-3",
+        capability: "create_social_post",
+        targetId: "post-3",
+        result: {
+          id: "post-3",
+          projectId: "project-one",
+          provider: "instagram",
+          text: "",
+        },
+      }),
+    ]);
+    db.task.findMany.mockResolvedValueOnce([]);
+    db.job.findMany.mockResolvedValueOnce([]);
+    const result = await buildActionResponse(prisma, "turn-current", "");
+    expect(result.answerText).toBe(
+      "Created social post (3×): ([Open X post: First launch update for our community.](/social?projectId=project-one&postId=post-1)), ([Open LinkedIn post: Deep dive on how the new workflow removes…](/social?projectId=project-one&postId=post-2)), ([Open Instagram post](/social?projectId=project-one&postId=post-3)).",
     );
   });
 
@@ -429,7 +795,9 @@ describe("authoritative action responses", () => {
     expect(db.sokoBotToolCall.findMany).toHaveBeenCalledWith({
       where: {
         turnId: "turn-current",
-        capability: { in: [...ACTION_CAPABILITIES] },
+        capability: {
+          in: [...ACTION_RECEIPT_CAPABILITIES, "list_calendar_events"],
+        },
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
@@ -479,6 +847,25 @@ describe("authoritative action responses", () => {
     ])
       expect(parseActionNarrativeText(text)).toEqual(narrative);
     expect(parseActionNarrativeText("No JSON here.")).toBeNull();
+  });
+
+  it("reads a narrative that leaves out its question and cited reads", () => {
+    // The owner got this whole object, quotes and \n included (2026-11-28).
+    expect(
+      parseActionNarrativeText(
+        '{"kind":"REPORT","message":"1. Meet the baker.\\n\\n2. A customer favorite."}',
+      ),
+    ).toEqual({
+      kind: "REPORT",
+      message: "1. Meet the baker.\n\n2. A customer favorite.",
+      question: null,
+      observationToolCallIds: [],
+    });
+    // Still strict: a key the narrative does not have is not a narrative.
+    expect(
+      parseActionNarrativeText('{"kind":"REPORT","message":"Hi.","mood":"ok"}'),
+    ).toBeNull();
+    expect(parseActionNarrativeText('{"message":"Hi."}')).toBeNull();
   });
 
   it("keeps a narrative that cites more reads than it can show", () => {
@@ -867,7 +1254,16 @@ describe("authoritative action responses", () => {
           receipt({
             capability: "list_project_social_accounts",
             result: withAvailability
-              ? { enabledProviders: ["x", "youtube", "linkedin"], accounts }
+              ? {
+                  enabledProviders: [
+                    "x",
+                    "youtube",
+                    "linkedin",
+                    "instagram",
+                    "facebook",
+                  ],
+                  accounts,
+                }
               : accounts,
           }),
         ]);
@@ -896,6 +1292,210 @@ describe("authoritative action responses", () => {
       expect(response.answerText).not.toContain("job");
     },
   );
+
+  it("lets Cuso's report card stand in for the receipts", async () => {
+    const posted = receipt({
+      capability: "create_social_post",
+      targetId: "post-one",
+    });
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "SCHEDULE",
+      versionId: "cmo-v1",
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(1);
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([posted]);
+    const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "Two posts are scheduled; the card has the details.",
+      question: null,
+      observationToolCallIds: [],
+    });
+    // On a schedule the card says it all: a sentence beside it repeats it.
+    expect(cuso.answerText).toBe("Nothing to add.");
+
+    // A personal Soko Bot keeps its receipt lines.
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "SCHEDULE",
+      versionId: "v19",
+    });
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([posted]);
+    const personal = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: "Done.",
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(personal.answerText).toContain("Created social post");
+  });
+
+  it("never shows Cuso's owner the receipt lines beside his own words", async () => {
+    const updated = receipt({
+      capability: "update_social_post",
+      targetId: "post-one",
+    });
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "EVENT",
+      versionId: "cmo-v8",
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(0);
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([updated]);
+    const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "The first week's posts are written.",
+      question: null,
+      observationToolCallIds: [],
+    });
+    expect(cuso.answerText).toBe("The first week's posts are written.");
+  });
+
+  it("shows Cuso's receipt lines when Core cut his words", async () => {
+    const updated = receipt({
+      capability: "update_social_post",
+      targetId: "post-one",
+    });
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "EVENT",
+      versionId: "cmo-v8",
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(0);
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([updated]);
+    // His sentence about the edit was the one cut; the receipt says it.
+    const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "The second week waits for your pictures.",
+      question: null,
+      observationToolCallIds: [],
+      replyCheck: "cut",
+    });
+    expect(cuso.answerText).toContain("Updated social post");
+    expect(cuso.answerText).toContain(
+      "The second week waits for your pictures.",
+    );
+    expect(cuso.answerText).toContain(REPLY_CHECK_NOTES.cut);
+  });
+
+  it("formats multiple CMO social post receipts cleanly as 'Updated social post (3×).' without orphan commas", async () => {
+    const projectId = "01a0f400-0000-7000-8000-000000000001";
+    const updates = ["post-1", "post-2", "post-3"].map((postId, index) =>
+      receipt({
+        id: `receipt-${index + 1}`,
+        toolCallId: `call-${index + 1}`,
+        capability: "update_social_post",
+        targetId: postId,
+        result: { projectId, id: postId },
+      }),
+    );
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(0);
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce(updates)
+      .mockResolvedValueOnce([]);
+
+    const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "Updated the three posts.",
+      question: null,
+      observationToolCallIds: [],
+      replyCheck: "cut",
+    });
+
+    expect(cuso.answerText).toContain("Updated social post (3×).");
+    expect(cuso.answerText).not.toContain(",,");
+    expect(cuso.answerText).not.toContain(":.");
+    expect(cuso.answerText).not.toContain("/social?");
+  });
+
+  it("keeps Cuso's answer after he saved the Brand Brain", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v1",
+    });
+    db.sokoBotToolCall.count.mockImplementation(
+      async (args: { where: { capability: unknown } }) =>
+        JSON.stringify(args.where.capability).includes("save_brand_brain")
+          ? 1
+          : 0,
+    );
+    const response = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Updated: your audience is CTOs now.",
+      true,
+    );
+    expect(response.answerText).toBe("Updated: your audience is CTOs now.");
+  });
+
+  it("keeps Cuso's answer after he saved SEO suggestions", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v12",
+    });
+    db.sokoBotToolCall.count.mockImplementation(
+      async (args: { where: { capability: unknown } }) =>
+        JSON.stringify(args.where.capability).includes("save_seo_suggestions")
+          ? 1
+          : 0,
+    );
+    const response = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Clicks are up 12%. I saved a new homepage title; it is on the SEO page.",
+      true,
+    );
+    expect(response.answerText).toBe(
+      "Clicks are up 12%. I saved a new homepage title; it is on the SEO page.",
+    );
+  });
+
+  it("never posts raw observations to a CMO (Cuso) chat", async () => {
+    const read = receipt({
+      capability: "list_project_social_accounts",
+      result: [
+        {
+          id: "account-one",
+          provider: "linkedin",
+          externalHandle: "acme",
+          status: "active",
+          connectedAt: "2026-09-28T10:00:00Z",
+          disconnectedAt: null,
+        },
+      ],
+    });
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([read]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "SCHEDULE",
+      versionId: "cmo-v1",
+    });
+    const response = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: ["read-social"],
+      },
+    );
+    // The read is still recorded; it just never becomes a chat message.
+    expect(response.observations.length).toBeGreaterThan(0);
+    expect(response.answerText).not.toContain("Observed social account");
+    expect(response.answerText).not.toContain("account-one");
+  });
 
   it("shows the bot's own words instead of restating what it read", async () => {
     const read = receipt({
@@ -1175,10 +1775,262 @@ describe("authoritative action responses", () => {
     expect(response.unfulfilledActions).toEqual([]);
   });
 
+  it("does not report a file refused for its name, then made under another", async () => {
+    const voiceover = { text: "Sonntag im Haus Hiltl", folder: "Video" };
+    refusedThenCreated(
+      {
+        capability: "generate_voiceover",
+        input: { ...voiceover, filename: "stimme.mp3" },
+      },
+      {
+        capability: "generate_voiceover",
+        input: { ...voiceover, filename: "stimme-final.mp3" },
+      },
+    );
+    const response = await buildActionResponse(prisma, "turn-current", "Done.");
+    expect(response.unfulfilledActions).toEqual([]);
+    expect(response.answerText).not.toContain("Not confirmed");
+  });
+
   it("still reports a refused attempt a different call followed", async () => {
     refusedThenCreated({ input: { name: "Launch plan" } });
     const response = await buildActionResponse(prisma, "turn-current", "Done.");
     expect(response.unfulfilledActions).toHaveLength(1);
+  });
+
+  it("suppresses a rejected send_message when a later retry to the same recipient succeeded", async () => {
+    refusedThenCreated(
+      {
+        capability: "send_message",
+        input: {
+          to: "CodePat",
+          projectId: "bad-project",
+          message: "Please check the architecture post.",
+        },
+      },
+      {
+        capability: "send_message",
+        targetId: "msg-1",
+        input: {
+          to: "@codepat",
+          message: "Please check the architecture post.",
+        },
+      },
+    );
+    const response = await buildActionResponse(prisma, "turn-current", "Done.");
+    expect(response.answerText).toBe("Sent a message.");
+    expect(response.answerText).not.toContain("Not confirmed");
+    expect(response.unfulfilledActions).toEqual([]);
+  });
+
+  it("still reports a rejected send_message to a different recipient", async () => {
+    refusedThenCreated(
+      {
+        capability: "send_message",
+        input: { to: "Hannah", message: "Can you review?" },
+      },
+      {
+        capability: "send_message",
+        targetId: "msg-2",
+        input: { to: "CodePat", message: "Can you review?" },
+      },
+    );
+    const response = await buildActionResponse(prisma, "turn-current", "Done.");
+    expect(response.unfulfilledActions).toHaveLength(1);
+    expect(response.answerText).toContain("Not confirmed: sent a message.");
+  });
+
+  it("never suppresses an UNKNOWN send_message even when a later call to the same recipient succeeded", async () => {
+    refusedThenCreated(
+      {
+        capability: "send_message",
+        status: "COMPLETED",
+        disposition: "UNKNOWN",
+        input: { to: "CodePat", message: "Check this." },
+      },
+      {
+        capability: "send_message",
+        targetId: "msg-3",
+        input: { to: "CodePat", message: "Check this." },
+      },
+    );
+    const response = await buildActionResponse(prisma, "turn-current", "Done.");
+    expect(response.unfulfilledActions).toHaveLength(1);
+    expect(response.answerText).toContain(
+      "I couldn't confirm whether this went through: sent a message.",
+    );
+  });
+
+  it("still reports a rejected send_message that happened after an earlier success to the same recipient", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        id: "sent-first",
+        toolCallId: "call-sent",
+        capability: "send_message",
+        targetId: "msg-first",
+        input: { to: "CodePat", message: "Part 1" },
+        createdAt: new Date("2026-09-26T12:00:00Z"),
+      }),
+      receipt({
+        id: "refused-later",
+        toolCallId: "call-refused",
+        capability: "send_message",
+        status: "FAILED",
+        disposition: "REJECTED",
+        verification: "NONE",
+        committedAt: null,
+        targetId: null,
+        input: { to: "CodePat", message: "Part 2" },
+        createdAt: new Date("2026-09-26T12:00:05Z"),
+      }),
+    ]);
+    const response = await buildActionResponse(prisma, "turn-current", "Done.");
+    expect(response.unfulfilledActions).toHaveLength(1);
+    expect(response.answerText).toContain("Not confirmed: sent a message.");
+  });
+
+  it("still reports a rejected send_message when a later send to the same recipient carries a different message", async () => {
+    refusedThenCreated(
+      {
+        capability: "send_message",
+        input: { to: "CodePat", message: "Review the launch plan" },
+      },
+      {
+        capability: "send_message",
+        targetId: "msg-diff",
+        input: { to: "CodePat", message: "Send the invoice" },
+      },
+    );
+    const response = await buildActionResponse(prisma, "turn-current", "Done.");
+    expect(response.unfulfilledActions).toHaveLength(1);
+    expect(response.answerText).toContain("Not confirmed: sent a message.");
+  });
+
+  it("does not conflate a #room address with a person of the same name", async () => {
+    refusedThenCreated(
+      {
+        capability: "send_message",
+        input: { to: "#Jordan", message: "Review the launch plan" },
+      },
+      {
+        capability: "send_message",
+        targetId: "msg-person",
+        input: { to: "Jordan", message: "Review the launch plan" },
+      },
+    );
+    const response = await buildActionResponse(prisma, "turn-current", "Done.");
+    expect(response.unfulfilledActions).toHaveLength(1);
+    expect(response.answerText).toContain("Not confirmed: sent a message.");
+  });
+
+  it("still reports a rejected structured handoff when a later handoff has the same opener but a different request goal", async () => {
+    refusedThenCreated(
+      {
+        capability: "send_message",
+        input: {
+          to: "CodePat",
+          message: "Please take this.",
+          request: {
+            goal: "Architecture review",
+            deliverable: "X draft",
+          },
+        },
+      },
+      {
+        capability: "send_message",
+        targetId: "msg-req-2",
+        input: {
+          to: "CodePat",
+          message: "Please take this.",
+          request: {
+            goal: "Release checklist",
+            deliverable: "PR comment",
+          },
+        },
+      },
+    );
+    const response = await buildActionResponse(prisma, "turn-current", "Done.");
+    expect(response.unfulfilledActions).toHaveLength(1);
+    expect(response.answerText).toContain("Not confirmed: sent a message.");
+  });
+
+  it("suppresses a rejected structured handoff retried with the same request after dropping a bad projectId", async () => {
+    refusedThenCreated(
+      {
+        capability: "send_message",
+        input: {
+          to: "CodePat",
+          projectId: "bad-project",
+          message: "Please take this.",
+          request: {
+            goal: "Architecture review",
+            deliverable: "X draft",
+          },
+        },
+      },
+      {
+        capability: "send_message",
+        targetId: "msg-req-ok",
+        input: {
+          to: "@codepat",
+          message: "Please take this.",
+          request: {
+            goal: "Architecture review",
+            deliverable: "X draft",
+          },
+        },
+      },
+    );
+    const response = await buildActionResponse(prisma, "turn-current", "Done.");
+    expect(response.unfulfilledActions).toEqual([]);
+    expect(response.answerText).toBe("Sent a message.");
+  });
+
+  it("suppresses a rejected post_chat, open_direct_chat, or ask_coworker retry of the same message", async () => {
+    for (const [capability, earlier, later] of [
+      [
+        "post_chat",
+        {
+          roomId: "room-1",
+          content: "Draft 1",
+          resultReferences: [{ id: "bad" }],
+        },
+        { roomId: "room-1", content: "Draft 1" },
+      ],
+      [
+        "open_direct_chat",
+        {
+          person: "Hannah",
+          message: "Please review the brief",
+          resultReferences: [{ id: "bad" }],
+        },
+        { person: "@hannah", message: "Please review the brief" },
+      ],
+      [
+        "ask_coworker",
+        {
+          coworkerIds: ["mira", "codepat"],
+          question: "Can you check the release notes?",
+          projectId: "bad-project",
+        },
+        {
+          coworkerIds: ["codepat", "mira"],
+          question: "Can you check the release notes?",
+        },
+      ],
+    ] as const) {
+      refusedThenCreated(
+        { capability, input: earlier },
+        { capability, targetId: `ok-${capability}`, input: later },
+      );
+      const response = await buildActionResponse(
+        prisma,
+        "turn-current",
+        "Done.",
+      );
+      expect(response.unfulfilledActions).toEqual([]);
+      expect(response.answerText).not.toContain("Not confirmed");
+    }
   });
 
   it("always reports an attempt whose outcome is unknown", async () => {
@@ -1386,6 +2238,45 @@ describe("authoritative action responses", () => {
     },
   );
 
+  it("keeps the nightly dream silent when it only rewrote memory", async () => {
+    const memory = receipt({ capability: "update_memory", targetId: null });
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([memory]);
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({ source: "SCHEDULE" });
+    const result = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Nothing to add.",
+    );
+    expect(result.answerText).toBe("Nothing to add.");
+  });
+
+  it("says it updated memory when the owner asked", async () => {
+    const memory = receipt({ capability: "update_memory", targetId: null });
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([memory]);
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({ source: "CHAT" });
+    const result = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Nothing to add.",
+    );
+    expect(result.answerText).toMatch(/updated memory/i);
+  });
+
+  it("still posts a dream that has something for the owner", async () => {
+    const memory = receipt({ capability: "update_memory", targetId: null });
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([memory]);
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({ source: "SCHEDULE" });
+    const result = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "Your invoice rule never fired this week.",
+      question: null,
+      observationToolCallIds: [],
+    });
+    expect(result.answerText).toContain(
+      "Your invoice rule never fired this week.",
+    );
+  });
+
   it("drops a held-back reply on a turn the bot started itself", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValueOnce([]);
     db.sokoBotTurn.findUnique.mockResolvedValueOnce({ source: "EVENT" });
@@ -1414,5 +2305,678 @@ describe("authoritative action responses", () => {
       },
     );
     expect(result.answerText).toBe(HELD_BACK_REPLY);
+  });
+
+  it("says beside the bot's words, not in them, that Core left a claim out", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({ source: "CHAT" });
+    const message = "x".repeat(8_000);
+    const result = await buildActionResponse(
+      prisma,
+      "turn-current",
+      message,
+      true,
+      {
+        kind: "REPORT",
+        message,
+        question: null,
+        observationToolCallIds: [],
+        replyCheck: "cut",
+      },
+    );
+    expect(result.answerText).toBe(`${message}\n\n${REPLY_CHECK_NOTES.cut}`);
+    // No "list above": Cuso's owner never sees the receipt lines.
+    expect(REPLY_CHECK_NOTES.cut).not.toMatch(/list|above/);
+    expect(REPLY_CHECK_NOTES.unchecked).not.toMatch(/list|above/);
+  });
+
+  it("never takes the model's word that Core checked its reply", () => {
+    expect(
+      parseActionNarrativeText(
+        '{"kind":"REPORT","message":"Done.","question":null,"observationToolCallIds":[],"replyCheck":"unchecked"}',
+      ),
+    ).not.toHaveProperty("replyCheck");
+  });
+
+  it("preserves a structured time question when an independent draft is confirmed", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({ capability: "create_social_post", targetId: "post-one" }),
+    ]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({ source: "CHAT" });
+    const result = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "CLARIFY",
+      message: null,
+      question: "TIME",
+      observationToolCallIds: [],
+    });
+    expect(result.answerText).toContain("Created social post.");
+    expect(result.answerText).toContain("When should this happen?");
+  });
+
+  it("preserves a requested target clarification after a refused action", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        capability: "update_task",
+        status: "FAILED",
+        disposition: "REJECTED",
+        verification: "NONE",
+        committedAt: null,
+        targetId: null,
+      }),
+    ]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({ source: "CHAT" });
+    const result = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "CLARIFY",
+      message: null,
+      question: "TARGET",
+      observationToolCallIds: [],
+    });
+    expect(result.answerText).toContain("Which task or item do you mean?");
+  });
+
+  it("never appends a generic DETAILS question after confirmed work completed cleanly", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({ capability: "create_social_post", targetId: "post-one" }),
+    ]);
+    const result = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "CLARIFY",
+      message: null,
+      question: "DETAILS",
+      observationToolCallIds: [],
+    });
+    expect(result.answerText).toBe("Created social post.");
+    expect(result.answerText).not.toContain("additional details");
+  });
+
+  it("never falls through to raw uncut answerText or appends a canned question when replyCheck cut the message", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({ source: "CHAT" });
+    const rawJson =
+      '{"kind":"CLARIFY","message":"I published every post.","question":"DETAILS","observationToolCallIds":[]}';
+    const result = await buildActionResponse(
+      prisma,
+      "turn-current",
+      rawJson,
+      false,
+      {
+        kind: "CLARIFY",
+        message: null,
+        question: "DETAILS",
+        observationToolCallIds: [],
+        replyCheck: "cut",
+      },
+    );
+    expect(result.answerText).toBe(REPLY_CHECK_NOTES.cut);
+    expect(result.answerText).not.toContain("published every post");
+    expect(result.answerText).not.toContain("additional details");
+  });
+
+  it("never leaks raw uncut answerText when Cuso saved a record and replyCheck cut the message", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v25",
+    });
+    db.sokoBotToolCall.count.mockImplementation(
+      async (args: { where: { capability: unknown } }) =>
+        JSON.stringify(args.where.capability).includes("save_brand_brain")
+          ? 1
+          : 0,
+    );
+    const result = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "I updated every scheduled post for the month.",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+        replyCheck: "cut",
+      },
+    );
+    expect(result.answerText).toBe(REPLY_CHECK_NOTES.cut);
+    expect(result.answerText).not.toContain("updated every scheduled post");
+  });
+
+  it("returns Nothing to add on a background turn when replyCheck cut the entire message", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({ source: "EVENT" });
+    const result = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "I sent the update.",
+      false,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+        replyCheck: "cut",
+      },
+    );
+    expect(result.answerText).toBe("Nothing to add.");
+  });
+
+  it("ignores redirected self-DM send_message calls in both direct owner CHAT and SCHEDULE turns", async () => {
+    const redirected = receipt({
+      capability: "send_message",
+      status: "COMPLETED",
+      disposition: null,
+      verification: "NONE",
+      committedAt: null,
+      targetId: null,
+      result: {
+        deliveredInFinalReply: true,
+        to: "Robin Keller (owner)",
+        waiting: false,
+        note: "This turn already delivers your final reply to your owner's chat.",
+      },
+    });
+
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([redirected]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      parentTurnId: null,
+      versionId: "v37",
+    });
+    const chatResponse = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Here is your summary.",
+      false,
+    );
+    expect(chatResponse.unfulfilledActions).toEqual([]);
+    expect(chatResponse.appliedReceiptIds).toEqual([]);
+    expect(chatResponse.answerText).toBe("Here is your summary.");
+    expect(chatResponse.answerText).not.toContain("Not confirmed");
+
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([redirected]);
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "SCHEDULE",
+      parentTurnId: null,
+      versionId: "v37",
+    });
+    const scheduleResponse = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Weekly report: all clear.",
+      false,
+    );
+    expect(scheduleResponse.unfulfilledActions).toEqual([]);
+    expect(scheduleResponse.appliedReceiptIds).toEqual([]);
+    expect(scheduleResponse.answerText).toBe("Weekly report: all clear.");
+    expect(scheduleResponse.answerText).not.toContain("Not confirmed");
+
+    // Also keeps workCompletedCleanly true on SCHEDULE turns with a confirmed action.
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({ capability: "create_social_post", targetId: "post-one" }),
+      redirected,
+    ]);
+    const scheduleWithAction = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "CLARIFY",
+        message: null,
+        question: "DETAILS",
+        observationToolCallIds: [],
+      },
+    );
+    expect(scheduleWithAction.unfulfilledActions).toEqual([]);
+    expect(scheduleWithAction.answerText).toBe("Created social post.");
+    expect(scheduleWithAction.answerText).not.toContain("additional details");
+  });
+
+  it("renders confirmed plan and standalone post receipts after report_update on self-contained CMO chat turns when message is empty or cut", async () => {
+    const planEdit = {
+      id: "call-strategy",
+      turnId: "turn-current",
+      capability: "write_strategy",
+      status: "COMPLETED",
+      disposition: null,
+      verification: "NONE",
+      committedAt: null,
+      targetId: null,
+      replayedReceiptId: null,
+      inputHash: "h-strat",
+      input: { change: "Move LinkedIn post to Dec 10" },
+      result: {
+        written: true,
+        versionId: "ver-2",
+        approved: true,
+        postsChanged: ["Moved the LinkedIn post to 2026-12-10."],
+      },
+      createdAt: new Date("2026-12-01T10:00:00Z"),
+    };
+    const standaloneEdit = receipt({
+      id: "call-standalone",
+      capability: "update_social_post",
+      targetId: "post-standalone-1",
+    });
+
+    // Empty message after plan edit + standalone edit + report_update renders both receipts.
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+      parentTurnId: null,
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(1);
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([standaloneEdit])
+      .mockResolvedValueOnce([planEdit]);
+    const emptyReply = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(emptyReply.answerText).toContain(
+      "Moved the LinkedIn post to 2026-12-10.",
+    );
+    expect(emptyReply.answerText).toContain("Updated social post");
+
+    // Cut message after plan edit + standalone edit + report_update renders both receipts and cut note.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([standaloneEdit])
+      .mockResolvedValueOnce([planEdit]);
+    const cutReply = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "I also emailed everyone.",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+        replyCheck: "cut",
+      },
+    );
+    expect(cutReply.answerText).toContain(
+      "Moved the LinkedIn post to 2026-12-10.",
+    );
+    expect(cutReply.answerText).toContain("Updated social post");
+    expect(cutReply.answerText).toContain(REPLY_CHECK_NOTES.cut);
+
+    // Clean self-contained prose reply stays concise without duplicating raw receipts.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([standaloneEdit])
+      .mockResolvedValueOnce([planEdit]);
+    const proseReply = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message:
+          "Moved your LinkedIn plan post to Dec 10 and updated your standalone X draft.",
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(proseReply.answerText).toBe(
+      "Moved your LinkedIn plan post to Dec 10 and updated your standalone X draft.",
+    );
+
+    // Legacy CMO versions still suppress receipts behind report_update.
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v25",
+      parentTurnId: null,
+    });
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([standaloneEdit]);
+    const legacy = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: null,
+      question: null,
+      observationToolCallIds: [],
+    });
+    expect(legacy.answerText).toBe("Nothing to add.");
+  });
+
+  it("omits 'no upcoming post changed' from pending write_strategy receipts when direct social post edits also ran in the same turn", async () => {
+    const pendingStrategy = {
+      id: "call-strategy-pending",
+      turnId: "turn-current",
+      capability: "write_strategy",
+      status: "COMPLETED",
+      disposition: null,
+      verification: "NONE",
+      committedAt: null,
+      targetId: null,
+      replayedReceiptId: null,
+      inputHash: "h-strat-pending",
+      input: { change: "Update pricing across plan" },
+      result: {
+        written: true,
+        versionId: "ver-pending",
+        approved: false,
+        upcomingPosts: "No planned post changed yet.",
+      },
+      createdAt: new Date("2026-12-01T10:00:00Z"),
+    };
+    const standaloneEdit = receipt({
+      id: "call-standalone-price",
+      capability: "update_social_post",
+      targetId: "post-standalone-price",
+    });
+
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+      parentTurnId: null,
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(1);
+
+    // With a direct update_social_post in the same turn, omit the contradictory suffix.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([standaloneEdit])
+      .mockResolvedValueOnce([pendingStrategy]);
+    const withPostEdit = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(withPostEdit.answerText).toContain(
+      "Saved a new strategy version waiting for your approval.",
+    );
+    expect(withPostEdit.answerText).not.toContain("no upcoming post changed");
+    expect(withPostEdit.answerText).toContain("Updated social post.");
+
+    // Without any upcoming post changes in the same turn, keep the suffix intact.
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([pendingStrategy]);
+    const pendingOnly = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "",
+      true,
+      {
+        kind: "REPORT",
+        message: null,
+        question: null,
+        observationToolCallIds: [],
+      },
+    );
+    expect(pendingOnly.answerText).toBe(
+      "Saved a new strategy version waiting for your approval; no upcoming post changed.",
+    );
+  });
+});
+
+describe("sameEffect target- and field-aware retry matching", () => {
+  const t1 = new Date("2026-11-30T10:00:00.000Z");
+  const t2 = new Date("2026-11-30T10:01:00.000Z");
+
+  it("matches fixed-argument retries on social post lifecycle tools by postId without masking other posts", () => {
+    for (const capability of [
+      "schedule_social_post",
+      "publish_social_post",
+      "cancel_social_post",
+    ]) {
+      expect(
+        sameEffect(
+          {
+            capability,
+            createdAt: t1,
+            targetId: null,
+            input: {
+              postId: "post-1",
+              revision: 1,
+              scheduledAt: "2025-01-01T00:00:00Z",
+            },
+          },
+          {
+            capability,
+            createdAt: t2,
+            targetId: "post-1",
+            input: {
+              postId: "post-1",
+              revision: 2,
+              scheduledAt: "2026-12-01T09:00:00Z",
+            },
+          },
+        ),
+      ).toBe(true);
+      expect(
+        sameEffect(
+          {
+            capability,
+            createdAt: t1,
+            targetId: "post-1",
+            input: { postId: "post-1", revision: 1 },
+          },
+          {
+            capability,
+            createdAt: t2,
+            targetId: "post-2",
+            input: { postId: "post-2", revision: 1 },
+          },
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("matches update_social_post retries covering every earlier mutated field without masking distinct field edits", () => {
+    // Fixed shortened text + bumped revision on same postId -> matches.
+    expect(
+      sameEffect(
+        {
+          capability: "update_social_post",
+          createdAt: t1,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 1, text: "A".repeat(320) },
+        },
+        {
+          capability: "update_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: {
+            postId: "post-1",
+            revision: 2,
+            text: "Short caption",
+            timezone: "UTC",
+          },
+        },
+      ),
+    ).toBe(true);
+
+    // Distinct mutated field on same postId -> does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "update_social_post",
+          createdAt: t1,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 1, text: "Caption" },
+        },
+        {
+          capability: "update_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 1, threadParts: [] },
+        },
+      ),
+    ).toBe(false);
+
+    // Partial field retry missing earlier media update -> does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "update_social_post",
+          createdAt: t1,
+          targetId: "post-1",
+          input: {
+            postId: "post-1",
+            revision: 1,
+            text: "Caption",
+            media: [{ fileId: "f-1" }],
+          },
+        },
+        {
+          capability: "update_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: { postId: "post-1", revision: 2, text: "Shorter caption" },
+        },
+      ),
+    ).toBe(false);
+  });
+
+  it("matches create_social_post fixed text/account retries without masking distinct accounts or unrelated posts", () => {
+    // Shortened text on same account -> matches.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "We just shipped automated CSV exports for every workspace — download your full invoice ledger in one click and share with finance.",
+          },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-1",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Automated CSV exports are live — download your invoice ledger in one click.",
+          },
+        },
+      ),
+    ).toBe(true);
+
+    // Missing account supplied on retry -> matches.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: { projectId: "proj-1", text: "Launch update" },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-2",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            accountQuestionId: "q-1",
+            text: "Launch update for Monday",
+          },
+        },
+      ),
+    ).toBe(true);
+
+    // Cross-posting to a different account (even with identical text) does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Automated CSV exports are live today.",
+          },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-3",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-li",
+            text: "Automated CSV exports are live today.",
+          },
+        },
+      ),
+    ).toBe(false);
+
+    // Completely unrelated second post on the same account does NOT mask.
+    expect(
+      sameEffect(
+        {
+          capability: "create_social_post",
+          createdAt: t1,
+          targetId: null,
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Announcing our Q4 pricing update for enterprise teams.",
+          },
+        },
+        {
+          capability: "create_social_post",
+          createdAt: t2,
+          targetId: "post-4",
+          input: {
+            projectId: "proj-1",
+            socialConnectionId: "conn-x",
+            text: "Hiring a staff engineer to lead infrastructure reliability.",
+          },
+        },
+      ),
+    ).toBe(false);
+  });
+
+  it("matches write_strategy and write_month_pieces request-scoped recoveries", () => {
+    expect(
+      sameEffect(
+        {
+          capability: "write_strategy",
+          createdAt: t1,
+          targetId: null,
+          input: { change: "Update week 1" },
+        },
+        {
+          capability: "write_strategy",
+          createdAt: t2,
+          targetId: null,
+          input: { change: "Update week 1 LinkedIn posts for new pricing" },
+        },
+      ),
+    ).toBe(true);
+    expect(
+      sameEffect(
+        {
+          capability: "write_month_pieces",
+          createdAt: t1,
+          targetId: null,
+          input: {},
+        },
+        {
+          capability: "write_month_pieces",
+          createdAt: t2,
+          targetId: null,
+          input: {},
+        },
+      ),
+    ).toBe(true);
   });
 });

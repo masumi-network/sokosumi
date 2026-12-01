@@ -5,14 +5,14 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Cursor Cloud specific instructions
 
-These notes cover non-obvious, durable facts about running this repo in the Cursor Cloud VM. The update script runs Corepack-backed `pnpm install` (`scripts/cloud-agent-db/ensure-pnpm.sh`) then provisions an ephemeral Neon agent database when secrets are present. Node, tooling, and non-DB `.env` values may still come from the VM snapshot.
+These notes cover non-obvious, durable facts about running this repo in the Cursor Cloud VM. The update script runs Corepack-backed `pnpm install` (`scripts/agent-db/ensure-pnpm.sh`) then provisions an ephemeral Neon agent database when secrets are present. Node, tooling, and non-DB `.env` values may still come from the VM snapshot.
 
-Neon provision, teardown, `with-db.mjs`, and auth fixtures live in [`cloud-agent-database.md`](./cloud-agent-database.md). This page covers Node 26 on `PATH` and the local Postgres fallback.
+Neon provision, teardown, `with-db.mjs`, and auth fixtures live in [`agent-database.md`](./agent-database.md). This page covers Node 26 on `PATH` and the local Postgres fallback.
 
 ### Runtime versions
 
-- **Node 26 is the required runtime** (root `.nvmrc` = `26`; apps and packages pin `"engines": { "node": "26.x" }` — root `package.json` has no `engines` field). The base image's `/exec-daemon/node` is Node 22 and is early in `PATH`, so Node 26 (installed via nvm) is symlinked into `/usr/local/cargo/bin` (which is first in `PATH`) as `node`/`npm`/`npx`/`corepack`/`pnpm`. This makes `node -v` report Node 26 in **every** shell (login or not). If a future run somehow sees Node 22, recreate those symlinks from `~/.nvm/versions/node/v26*/bin`.
-- **pnpm via Corepack:** Environment `install`/`start` call `scripts/cloud-agent-db/ensure-pnpm.sh`, which `corepack prepare`s the pin in root `package.json` `packageManager` and deletes `~/.local/share/pnpm/.tools/pnpm`. A leftover pnpm 12 standalone placeholder there is not a valid shell script and fails builds with `Syntax error: ")" unexpected`. Read `packageManager` for the version — do not remember a `pnpm -v` number here. Do **not** re-add a `devEngines.packageManager` block: npm reads it on every `npm`/`npx` invocation in the tree and emits `EBADDEVENGINES` warnings (with `onFail: "error"` it refuses to run at all, breaking `npx` at the repo root and from `apps/apple`). `packageManager` alone is what Corepack — locally and on Vercel — actually uses.
+- **Node 26 is the required runtime** (root `.nvmrc` = `26`; root, apps, and packages pin `"engines": { "node": "26.x" }`). The base image's `/exec-daemon/node` is Node 22 and is early in `PATH`, so Node 26 (installed via nvm) is symlinked into `/usr/local/cargo/bin` (which is first in `PATH`) as `node`/`npm`/`npx`/`corepack`/`pnpm`. This makes `node -v` report Node 26 in **every** shell (login or not). If a future run somehow sees Node 22, recreate those symlinks from `~/.nvm/versions/node/v26*/bin`.
+- **pnpm via Corepack:** Environment `install`/`start` call `scripts/agent-db/ensure-pnpm.sh`, which `corepack prepare`s the pin in root `package.json` `packageManager` and deletes `~/.local/share/pnpm/.tools/pnpm`. A leftover pnpm 12 standalone placeholder there is not a valid shell script and fails builds with `Syntax error: ")" unexpected`. Read `packageManager` for the version — do not remember a `pnpm -v` number here. Do **not** re-add a `devEngines.packageManager` block: npm reads it on every `npm`/`npx` invocation in the tree and emits `EBADDEVENGINES` warnings (with `onFail: "error"` it refuses to run at all, breaking `npx` at the repo root and from `apps/apple`). `packageManager` alone is what Corepack — locally and on Vercel — actually uses.
 
 ### Database (local PostgreSQL fallback)
 
@@ -20,6 +20,7 @@ When Neon secrets are absent, provision skips and local Postgres remains the fal
 
 - Local cluster is **PostgreSQL 16** (apt). It is **not started on boot** — start it with `sudo pg_ctlcluster 16 main start` (check with `pg_lsclusters`). DB `core`, role `sokosumi` / password `sokosumi`, on `localhost:5432`.
 - **Gotcha — ambient `DATABASE_URL`:** if the platform still injects a stale Neon URL (`...neon.tech...`, auth fails), `dotenv` does **not** override it. Prefer `with-db.mjs` when a provisioned agent branch exists; otherwise use a login shell (provision injects bashrc) or prefix commands with the local URL. If you see `Authentication failed against the database server` or an unexpected `neon.tech` host without a provisioned agent branch, unset/override `DATABASE_URL`.
+- Provision passes the verified branch URLs explicitly to migrations, and the auth fixture guard refuses a stale URL that points outside the verified branch.
 - Schema is already applied on the snapshot DB. After pulling schema changes without a Neon agent branch, run `pnpm prisma:generate` then `pnpm prisma:migrate:deploy`. To inspect local: `PGPASSWORD=sokosumi psql -h localhost -U sokosumi -d core`.
 
 ### `.env` files (gitignored, snapshot-persisted)
@@ -58,3 +59,7 @@ Lint, typecheck, and tests need no database or secrets. PostgreSQL 16 is install
 - **One branch can carry several PRs.** A cloud session is pinned to its starting branch, so after a PR merges the next one restarts that branch from `main` under the same name. Preview env vars belong to the branch ([delivery rules](./delivery.md)), so `/deploy` on the later PR can fail with "owned by another workflow"; dispatch `Preview deploy` to reconcile, or start a new session when the PR needs a preview.
 - **Previews are a human check.** **Trusted** network access blocks `*.preview.sokosumi.com` and `challenges.cloudflare.com`, and previews serve the live Turnstile key, which an agent must not answer.
 - **Long suites.** Run the changed test files first. Then run a full suite one workspace at a time, on a committed tree with no edits in flight: Vitest reads each file when it reaches it, so an edit made during the run lands in it and reports failures that are not the commit's. The full Core suite (about 9k tests) takes about 5 minutes and fits the foreground with a 600000 ms timeout; use `run_in_background` for anything longer.
+
+### Masumi services
+
+Set all four variables for each Network whose Masumi services you use. Mainnet uses `MAINNET_PAYMENT_API_URL`, `MAINNET_PAYMENT_API_KEY`, `MAINNET_REGISTRY_API_URL`, and `MAINNET_REGISTRY_API_KEY`. Preprod uses `PREPROD_PAYMENT_API_URL`, `PREPROD_PAYMENT_API_KEY`, `PREPROD_REGISTRY_API_URL`, and `PREPROD_REGISTRY_API_KEY`. Local setup leaves these choices to the developer. A missing or incomplete set prevents calls to that Network.

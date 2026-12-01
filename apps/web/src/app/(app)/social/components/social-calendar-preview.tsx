@@ -3,6 +3,7 @@
 import type {
   ProjectSocialConnection,
   SocialPost,
+  SocialQueueSlot,
 } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
 import { createContext, useContext, useRef, useState } from "react";
@@ -69,6 +70,8 @@ export function SocialCalendarPreviewProvider({
   const [target, setTarget] = useState<{
     post: SocialPost;
     connections: ProjectSocialConnection[];
+    queueSlots?: SocialQueueSlot[];
+    readOnly: boolean;
   } | null>(null);
 
   async function show(projectId: string, postId: string, trigger: HTMLElement) {
@@ -166,8 +169,10 @@ export function SocialCalendarPreviewProvider({
         <ProjectSocialPosts
           key={`${target.post.id}-${request.current}`}
           connections={target.connections}
+          queueSlots={target.queueSlots}
           posts={[target.post]}
           projectId={target.post.projectId}
+          readOnly={target.readOnly}
           selectedPostId={target.post.id}
           previewOnly
           returnFocus={() => triggerRef.current?.focus({ preventScroll: true })}

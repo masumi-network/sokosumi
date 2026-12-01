@@ -5,11 +5,13 @@ import type {
   CancelSocialPostRequest,
   CreateSocialPostRequest,
   DisconnectProjectSocialConnectionResponse,
+  FinalizeProjectSocialConnectionRequest,
   GetProjectsByIdCalendarData,
   GetProjectsData,
   InitiateProjectSocialConnectionRequest,
   InitiateProjectSocialConnectionResponse,
   JobSummary,
+  PatchProjectRequest,
   Project,
   ProjectActivityItem,
   ProjectCloseRecoveryRequest,
@@ -23,17 +25,24 @@ import type {
   ProjectStar,
   ProjectStatsEntry,
   PublishSocialPostRequest,
+  QueueSocialPostRequest,
   RecycleSocialAccountPostRequest,
+  RejectSocialPostRequest,
+  ReplaceSocialQueueSlotsRequest,
   ResumeSocialPostThreadRequest,
   ScheduleSocialPostRequest,
+  SocialAccountChoices,
   SocialPost,
   SocialPostStatus,
+  SocialQueueSlots,
   StarredProject,
   TaskListItem,
   UpdateSocialPostRequest,
 } from "@sokosumi/core-client";
 import type { CoreApiPagination } from "@/lib/clients/core.client";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+
+import { listWorkspaceSocialPosts } from "./workspace-social-posts";
 
 interface ListProjectsParams {
   cursor?: string | null;
@@ -67,6 +76,8 @@ interface PatchProjectInput {
   briefing?: string | null;
   websiteUrl?: string | null;
   logo?: string | null;
+  studioLogoPosition?: PatchProjectRequest["studioLogoPosition"];
+  postingInstructionsMd?: string | null;
 }
 
 export const projectService = (() => {
@@ -210,6 +221,21 @@ export const projectService = (() => {
     return result.data;
   }
 
+  /** The Project's client progress link, or null when it has none. */
+  async function getProjectShare(projectId: string) {
+    return (await coreClient.getProjectShare(projectId)).data;
+  }
+
+  /** Creates the client progress link, or returns the one the Project has. */
+  async function shareProject(projectId: string) {
+    return (await coreClient.putProjectShare(projectId)).data;
+  }
+
+  /** Stops the client progress link; the old link answers 404 at once. */
+  async function stopProjectShare(projectId: string) {
+    await coreClient.deleteProjectShare(projectId);
+  }
+
   async function showProject(projectId: string): Promise<ProjectHide> {
     const result = await coreClient.showProject(projectId);
 
@@ -323,11 +349,11 @@ export const projectService = (() => {
 
   async function finalizeSocialConnection(
     projectId: string,
-    connectionId: string,
-  ): Promise<ProjectSocialConnection> {
+    input: FinalizeProjectSocialConnectionRequest,
+  ): Promise<ProjectSocialConnection | SocialAccountChoices> {
     const result = await coreClient.postProjectsByIdSocialConnectionsFinalize(
       projectId,
-      { connectionId },
+      input,
     );
     return result.data;
   }
@@ -475,6 +501,46 @@ export const projectService = (() => {
     return result.data;
   }
 
+  /** Null when the posting queue is not open to this user (Core answers 403). */
+  async function listSocialQueueSlots(
+    projectId: string,
+  ): Promise<SocialQueueSlots | null> {
+    try {
+      const result =
+        await coreClient.getProjectsByIdSocialQueueSlots(projectId);
+      return result.data;
+    } catch (error) {
+      if (error instanceof CoreApiRequestError && error.status === 403) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async function replaceSocialQueueSlots(
+    projectId: string,
+    input: ReplaceSocialQueueSlotsRequest,
+  ): Promise<SocialQueueSlots> {
+    const result = await coreClient.putProjectsByIdSocialQueueSlots(
+      projectId,
+      input,
+    );
+    return result.data;
+  }
+
+  async function queueSocialPost(
+    projectId: string,
+    postId: string,
+    input: QueueSocialPostRequest,
+  ): Promise<SocialPost> {
+    const result = await coreClient.postProjectsByIdSocialPostsByPostIdQueue(
+      projectId,
+      postId,
+      input,
+    );
+    return result.data;
+  }
+
   async function updateSocialPost(
     projectId: string,
     postId: string,
@@ -559,6 +625,19 @@ export const projectService = (() => {
     input: ApproveSocialPostRequest,
   ): Promise<SocialPost> {
     const result = await coreClient.postProjectsByIdSocialPostsByPostIdApprove(
+      projectId,
+      postId,
+      input,
+    );
+    return result.data;
+  }
+
+  async function rejectSocialPost(
+    projectId: string,
+    postId: string,
+    input: RejectSocialPostRequest,
+  ): Promise<SocialPost> {
+    const result = await coreClient.postProjectsByIdSocialPostsByPostIdReject(
       projectId,
       postId,
       input,
@@ -686,6 +765,9 @@ export const projectService = (() => {
     listPinnedProjects,
     isProjectHidden,
     hideProject,
+    getProjectShare,
+    shareProject,
+    stopProjectShare,
     showProject,
     listRecentActivity,
     patchProject,
@@ -698,12 +780,16 @@ export const projectService = (() => {
     retryProjectClose,
     cancelProjectCloseOwedWork,
     listSocialPosts,
+    listWorkspaceSocialPosts,
     listSocialPostStatistics,
     listSocialAccountStatistics,
     refreshSocialAccountStatistics,
     refreshSocialPostStatistics,
     getSocialPost,
     createSocialPost,
+    listSocialQueueSlots,
+    replaceSocialQueueSlots,
+    queueSocialPost,
     updateSocialPost,
     scheduleSocialPost,
     cancelSocialPost,
@@ -711,6 +797,7 @@ export const projectService = (() => {
     recycleSocialAccountPost,
     publishSocialPost,
     approveSocialPost,
+    rejectSocialPost,
     resumeSocialPostThread,
     listProjectJobs,
     listProjectTasks,

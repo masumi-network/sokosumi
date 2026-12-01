@@ -23,7 +23,17 @@ import type {
 import { OUTBOUND_PENDING_SPINNER_DELAY_MS } from "@/app/chat/utils/outbound-room-message";
 import { ChatMessageRow } from "./room-message-row";
 
-const { routerPushMock } = vi.hoisted(() => ({ routerPushMock: vi.fn() }));
+const { routerPushMock, saveActionMock, toastMock } = vi.hoisted(() => ({
+  routerPushMock: vi.fn(),
+  saveActionMock: vi.fn(),
+  toastMock: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("@/app/chat/actions", () => ({
+  saveRoomMessageAction: saveActionMock,
+}));
+
+vi.mock("sonner", () => ({ toast: toastMock }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPushMock }),
@@ -48,6 +58,12 @@ vi.mock("next-intl", () => ({
       }
       if (key === "position" && values) {
         return `${values.current} / ${values.total}`;
+      }
+      if (key === "coworkerSender" && values) {
+        return `${values.name} (Coworker)`;
+      }
+      if (key === "sokoBotSender" && values) {
+        return `${values.name} (Soko Bot)`;
       }
       if (key === "MentionAll.label") {
         return "Everyone";
@@ -103,6 +119,10 @@ vi.mock("@/components/markdown", () => ({
   },
 }));
 
+vi.mock("@/components/chat/result-previews", () => ({
+  ResultPreviews: () => null,
+}));
+
 vi.mock("@/components/ui/file-chip-mini-preview", () => ({
   FileChipMiniPreviewFrame: ({
     fileName,
@@ -136,7 +156,7 @@ vi.mock("@/components/ui/tooltip", () => ({
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
-vi.mock("@/hooks/use-clipboard", () => ({
+vi.mock("@/hooks/effects/use-clipboard", () => ({
   copyTextWithToast: copyMock,
   useClipboard: () => ({
     copied: false,
@@ -237,6 +257,8 @@ function renderRow({
   onRemoveOutbound,
   onJumpToQuotedMessage,
   onSendToSelf,
+  onReplyPrivately,
+  isSelfDirect,
   showOutboundSentTick = false,
   isEditing = false,
   editDraft = "",
@@ -244,6 +266,7 @@ function renderRow({
   onCancelEdit,
   onSaveEdit,
   isSavingEdit = false,
+  isSaving,
   coworkersById = new Map(),
   usersById,
   isPinned,
@@ -266,6 +289,8 @@ function renderRow({
   onRemoveOutbound?: (message: ChatRoomMessage) => void;
   onJumpToQuotedMessage?: (messageId: string) => void;
   onSendToSelf?: (message: ChatRoomMessage) => void;
+  onReplyPrivately?: (message: ChatRoomMessage) => void;
+  isSelfDirect?: boolean;
   showOutboundSentTick?: boolean;
   isEditing?: boolean;
   editDraft?: string;
@@ -273,6 +298,7 @@ function renderRow({
   onCancelEdit?: () => void;
   onSaveEdit?: (content?: string) => void;
   isSavingEdit?: boolean;
+  isSaving?: boolean;
   coworkersById?: Map<string, ChatRoomCoworkerParticipant>;
   usersById?: Map<string, { id: string; name: string }>;
 } = {}) {
@@ -295,6 +321,8 @@ function renderRow({
       onRemoveOutbound={onRemoveOutbound}
       onJumpToQuotedMessage={onJumpToQuotedMessage}
       onSendToSelf={onSendToSelf}
+      onReplyPrivately={onReplyPrivately}
+      isSelfDirect={isSelfDirect}
       showOutboundSentTick={showOutboundSentTick}
       isEditing={isEditing}
       editDraft={editDraft}
@@ -302,6 +330,7 @@ function renderRow({
       onCancelEdit={onCancelEdit}
       onSaveEdit={onSaveEdit}
       isSavingEdit={isSavingEdit}
+      isSaving={isSaving}
       isContinuation={isContinuation}
       isFirstOfDay={isFirstOfDay}
       isPinned={isPinned}
@@ -360,42 +389,89 @@ describe("ChatMessageRow", () => {
     expect(markdownRenders.count).toBe(rendersAfterMount);
   });
 
-  it("shows coworker bot badge on avatar, not beside name", () => {
-    renderRow({ message: coworkerMessage() });
+  it.each([
+    ["Jamal", "Coworker", coworkerMessage],
+    ["Joseph", "Soko Bot", sokoBotMessage],
+  ])("names %s as a %s before the sender name", (name, kind, message) => {
+    renderRow({ message: message() });
 
-    // File mock returns i18n keys (not English copy); label is coworkerBadge
-    const badge = screen.getByRole("img", { name: "coworkerBadge" });
-    expect(badge).toHaveAttribute("data-testid", "coworker-avatar-badge");
-    // Single labeled chip — catches a residual name-row Bot with the same label
-    expect(screen.getAllByRole("img", { name: "coworkerBadge" })).toHaveLength(
-      1,
-    );
-
-    const name = screen.getByText("Jamal");
-    expect(name).toHaveTextContent("Jamal");
-    // Badge is under the avatar trigger, not under the name hover trigger
-    expect(name.parentElement).not.toContainElement(badge);
-
-    // HoverCard merges self-start/shrink-0 onto this trigger; size-8 keeps absolute badge on avatar
-    const avatarWrap = screen.getByTestId("message-sender-avatar");
-    expect(avatarWrap).toHaveClass(
-      "relative",
-      "size-8",
-      "shrink-0",
-      "self-start",
-    );
-    expect(avatarWrap).toContainElement(badge);
-  });
-
-  it("does not show coworker bot badge for human senders", () => {
-    renderRow({ message: userMessage() });
-
+    // The glossary: a Soko Bot and a Coworker are neither of them an Agent.
+    const sender = screen.getByRole("button", { name: `${name} (${kind})` });
+    const icon = sender.querySelector("svg");
+    expect(icon).toBeInTheDocument();
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon?.nextElementSibling).toHaveTextContent(name);
     expect(
       screen.queryByTestId("coworker-avatar-badge"),
     ).not.toBeInTheDocument();
+  });
+
+  it("drops Core's receipt above a Soko Bot reply its result card shows", () => {
+    const card = {
+      id: "550e8400-e29b-41d4-a716-446655440010",
+      capturedAt: new Date("2026-11-29T09:00:00.000Z"),
+    };
+    const content =
+      "Configured schedule.\n\nDone — I'll remind you every Monday at 9:00.";
+    renderRow({
+      message: sokoBotMessage({ content, resultPreviews: [card] }),
+    });
+    expect(screen.queryByText(/Configured schedule\./)).toBeNull();
+    expect(screen.getByText(/Done — I'll remind you/)).toBeInTheDocument();
+    cleanup();
+
+    renderRow({ message: sokoBotMessage({ content }) });
+    expect(screen.getByText(/Configured schedule\./)).toBeInTheDocument();
+  });
+
+  it("keeps a receipt no card shows, beside one a card shows", () => {
+    renderRow({
+      message: sokoBotMessage({
+        content: "Sent email.\nConfigured schedule.\n\nDone.",
+        resultPreviews: [
+          {
+            id: "550e8400-e29b-41d4-a716-446655440010",
+            capturedAt: new Date("2026-11-29T09:00:00.000Z"),
+          },
+        ],
+      }),
+    });
+    expect(screen.getByText(/Sent email\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Configured schedule\./)).toBeNull();
+    expect(screen.getByText(/Done\./)).toBeInTheDocument();
+  });
+
+  it("draws a Soko Bot's live avatar without a ring", () => {
+    const message = sokoBotMessage();
+    if (message.sender.type !== "sokoBot") throw new Error("fixture");
+    message.sender.sokoBot = {
+      ...message.sender.sokoBot,
+      image: "https://blob/avatar.webp",
+      avatarCode: "v1.robot.scarlet.white.ink.r.M",
+    };
+    render(
+      <ChatMessageRow
+        message={message}
+        coworkersById={new Map()}
+        coworkersBySlug={new Map()}
+        onToggleReaction={vi.fn()}
+        liveFace
+      />,
+    );
+
+    const avatar = screen.getByTestId("message-sender-avatar");
+    expect(avatar.querySelector(".ring-1")).toBeNull();
+  });
+
+  it("keeps a human sender's name free of the AI mark", () => {
+    renderRow({ message: userMessage() });
+
     expect(
-      screen.queryByRole("img", { name: "coworkerBadge" }),
+      screen.queryByRole("button", { name: /\((Coworker|Soko Bot)\)/ }),
     ).not.toBeInTheDocument();
+    const sender = screen.getByText("Ada").closest('[role="button"]');
+    expect(sender).toHaveAccessibleName("Ada");
+    expect(sender?.querySelector("svg")).not.toBeInTheDocument();
   });
 
   it("keeps sender attribution on continuation rows", () => {
@@ -463,8 +539,10 @@ describe("ChatMessageRow", () => {
     );
 
     expect(screen.getByRole("tooltip")).toHaveTextContent("Ada, Bob");
+    // Named by what it shows, so a screen reader hears the count, and
+    // pressed because tapping it again takes the reader's reaction back.
     expect(
-      screen.getByRole("button", { name: "Reactions.toggle" }),
+      screen.getByRole("button", { name: "👍 2", pressed: true }),
     ).toBeInTheDocument();
   });
 
@@ -516,6 +594,17 @@ describe("ChatMessageRow", () => {
     expect(article).toHaveClass("mt-0");
     expect(article).not.toHaveClass("mt-2");
     expect(article).not.toHaveClass("mt-3");
+  });
+
+  it("marks the row as saving only while a change waits for Core", () => {
+    renderRow({ isSaving: true });
+    expect(screen.getByRole("article")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("article")).toHaveClass("opacity-60");
+
+    cleanup();
+    renderRow();
+    expect(screen.getByRole("article")).not.toHaveAttribute("aria-busy");
+    expect(screen.getByRole("article")).not.toHaveClass("opacity-60");
   });
 
   it("exposes message id for quote jump targets", () => {
@@ -697,7 +786,7 @@ describe("ChatMessageRow", () => {
 
     // The existing Reaction still says who reacted, but cannot be toggled.
     expect(
-      screen.getByRole("button", { name: "Reactions.toggle" }),
+      screen.getByRole("button", { name: "👍 1", pressed: false }),
     ).toHaveAttribute("aria-disabled", "true");
 
     await user.click(screen.getByRole("button", { name: "Actions.more" }));
@@ -743,6 +832,113 @@ describe("ChatMessageRow", () => {
     expect(onSendToSelf).toHaveBeenCalledExactlyOnceWith(message);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+
+  it("saves a message for later from the sheet and offers the Saved list", async () => {
+    const user = userEvent.setup();
+    saveActionMock.mockResolvedValue({ ok: true, value: null });
+    renderRow({ message: userMessage({ content: "Ship Friday" }) });
+
+    await user.click(screen.getByRole("button", { name: "Actions.more" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "SavedMessages.save",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(saveActionMock).toHaveBeenCalledExactlyOnceWith("message-1");
+    });
+    expect(toastMock.success).toHaveBeenCalledWith(
+      "SavedMessages.saved",
+      expect.objectContaining({
+        action: expect.objectContaining({ label: "SavedMessages.view" }),
+      }),
+    );
+    toastMock.success.mock.calls[0][1].action.onClick();
+    expect(routerPushMock).toHaveBeenCalledWith("/chat/catch-up/saved");
+  });
+
+  it("shows the save error when saving fails", async () => {
+    const user = userEvent.setup();
+    saveActionMock.mockResolvedValue({
+      ok: false,
+      error: { message: "Could not save the message." },
+    });
+    renderRow({ message: userMessage() });
+    await user.hover(screen.getByRole("article"));
+
+    await user.click(
+      within(hoverPill() as HTMLElement).getByRole("button", {
+        name: "Actions.overflow",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "SavedMessages.save" }),
+    );
+
+    await waitFor(() => {
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "Could not save the message.",
+      );
+    });
+    expect(toastMock.success).not.toHaveBeenCalled();
+  });
+
+  it("replies privately to another member's message from the hover overflow", async () => {
+    const user = userEvent.setup();
+    const onReplyPrivately = vi.fn();
+    const message = userMessage({ content: "Can we talk?" });
+    renderRow({ message, currentUserId: "user-2", onReplyPrivately });
+    await user.hover(screen.getByRole("article"));
+
+    await user.click(
+      within(hoverPill() as HTMLElement).getByRole("button", {
+        name: "Actions.overflow",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "ReplyPrivately.action" }),
+    );
+
+    expect(onReplyPrivately).toHaveBeenCalledExactlyOnceWith(message);
+  });
+
+  it("replies privately from the sheet", async () => {
+    const user = userEvent.setup();
+    const onReplyPrivately = vi.fn();
+    const message = userMessage({ content: "Can we talk?" });
+    renderRow({ message, currentUserId: "user-2", onReplyPrivately });
+
+    await user.click(screen.getByRole("button", { name: "Actions.more" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "ReplyPrivately.action",
+      }),
+    );
+
+    expect(onReplyPrivately).toHaveBeenCalledExactlyOnceWith(message);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["your own message", userMessage(), "user-1"],
+    ["a Coworker's message", coworkerMessage(), "user-2"],
+    ["a Soko Bot's message", sokoBotMessage(), "user-2"],
+  ])(
+    "offers no private reply to %s",
+    async (_label, message, currentUserId) => {
+      const user = userEvent.setup();
+      renderRow({ message, currentUserId, onReplyPrivately: vi.fn() });
+
+      await user.click(screen.getByRole("button", { name: "Actions.more" }));
+
+      expect(
+        within(screen.getByRole("dialog")).queryByRole("button", {
+          name: "ReplyPrivately.action",
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("sends a message to yourself from the hover overflow", async () => {
     const user = userEvent.setup();
@@ -1160,6 +1356,26 @@ describe("ChatMessageRow", () => {
     expect(hoverPill()?.className.split(/\s+/)).toContain("-translate-y-3/4");
   });
 
+  it("lifts the hover pill clear of a header that carries tags", async () => {
+    const user = userEvent.setup();
+    renderRow({
+      message: userMessage({
+        signal: {
+          tags: ["decisionMade"],
+          probabilities: {},
+          addressedUserIds: [],
+          commitmentDueAt: null,
+          loopClosedAt: null,
+          loopTaskId: null,
+          correctedTags: [],
+        },
+      }),
+    });
+    await user.hover(screen.getByRole("article"));
+
+    expect(hoverPill()?.className.split(/\s+/)).toContain("-translate-y-full");
+  });
+
   it("keeps the hover pill inert while its More menu is open", async () => {
     const user = userEvent.setup();
     renderRow();
@@ -1241,11 +1457,13 @@ describe("ChatMessageRow", () => {
           messageId: "original-image",
           authorName: "Bob",
           snippet: "check this shot",
-          attachment: {
-            fileName: "launch.png",
-            url: "https://blob.example/launch.png",
-            mediaKind: "image",
-          },
+          attachments: [
+            {
+              fileName: "launch.png",
+              url: "https://blob.example/launch.png",
+              mediaKind: "image",
+            },
+          ],
         },
       }),
     });
@@ -1264,6 +1482,38 @@ describe("ChatMessageRow", () => {
     expect(screen.getByText("check this shot")).toBeInTheDocument();
   });
 
+  it("shows a thumbnail for every image of a quoted message", () => {
+    renderRow({
+      message: userMessage({
+        content: "Reply body",
+        quote: {
+          messageId: "original-images",
+          authorName: "Bob",
+          snippet: "all the ways",
+          attachments: ["a", "b", "c", "d"].map((name) => ({
+            fileName: `${name}.png`,
+            url: `https://blob.example/${name}.png`,
+            mediaKind: "image" as const,
+          })),
+        },
+      }),
+    });
+
+    const jumpButton = screen.getByRole("button", {
+      name: "Jump to message from Bob",
+    });
+    expect(
+      [...jumpButton.querySelectorAll("img")].map((img) =>
+        img.getAttribute("src"),
+      ),
+    ).toEqual([
+      "https://blob.example/a.png",
+      "https://blob.example/b.png",
+      "https://blob.example/c.png",
+      "https://blob.example/d.png",
+    ]);
+  });
+
   it("shows quote file attachment as inert icon thumb, not a link", () => {
     renderRow({
       message: userMessage({
@@ -1272,11 +1522,13 @@ describe("ChatMessageRow", () => {
           messageId: "original-file",
           authorName: "Bob",
           snippet: "see the brief",
-          attachment: {
-            fileName: "brief.pdf",
-            url: "https://blob.example/brief.pdf",
-            mediaKind: "file",
-          },
+          attachments: [
+            {
+              fileName: "brief.pdf",
+              url: "https://blob.example/brief.pdf",
+              mediaKind: "file",
+            },
+          ],
         },
       }),
     });
@@ -1302,11 +1554,13 @@ describe("ChatMessageRow", () => {
           messageId: "original-with-thumb",
           authorName: "Bob",
           snippet: "check this shot",
-          attachment: {
-            fileName: "launch.png",
-            url: "https://blob.example/launch.png",
-            mediaKind: "image",
-          },
+          attachments: [
+            {
+              fileName: "launch.png",
+              url: "https://blob.example/launch.png",
+              mediaKind: "image",
+            },
+          ],
         },
       }),
       onJumpToQuotedMessage,
@@ -2526,6 +2780,35 @@ describe("ChatMessageRow", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
+  it("asks to delete a private note in the Self Direct", async () => {
+    const user = userEvent.setup();
+
+    renderRow({
+      currentUserId: "user-1",
+      onDelete: vi.fn(),
+      onQuote: vi.fn(),
+      isSelfDirect: true,
+    });
+
+    await user.click(screen.getByRole("button", { name: "Actions.more" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Message.delete",
+      }),
+    );
+
+    const confirmDialog = await screen.findByRole("alertdialog");
+    expect(
+      within(confirmDialog).getByText("Message.deleteNoteTitle"),
+    ).toBeInTheDocument();
+    expect(
+      within(confirmDialog).getByText("Message.deleteNoteConfirm"),
+    ).toBeInTheDocument();
+    expect(
+      within(confirmDialog).queryByText("Message.deleteConfirm"),
+    ).not.toBeInTheDocument();
+  });
+
   it("cancels delete without calling onDelete", async () => {
     const user = userEvent.setup();
     const onDelete = vi.fn();
@@ -3120,7 +3403,7 @@ describe("ChatMessageRow coworker Thought", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows failed caption on the coworker shell with no elapsed clock", () => {
+  it("says a coworker couldn't reply, with no elapsed clock", () => {
     renderRow({
       message: coworkerMessage({
         content: "",
@@ -3131,19 +3414,119 @@ describe("ChatMessageRow coworker Thought", () => {
       }),
     });
 
-    expect(screen.getByTestId("coworker-thought-sparkle")).toHaveTextContent(
-      "MentionStatus.failed",
-    );
+    const card = screen.getByTestId("coworker-mention-failed");
+    expect(card).toHaveTextContent("MentionStatus.failed");
+    // No source message on the shell: nothing proves the message was kept.
+    expect(card).toHaveTextContent("MentionStatus.failedBody");
+    expect(card).not.toHaveTextContent("MentionStatus.failedSaved");
     expect(screen.queryByTestId("live-stream-elapsed")).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("coworker-thought-trace"),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId("coworker-mention-failed"),
-    ).not.toBeInTheDocument();
-    expect(
       screen.queryByTestId("coworker-mention-retry"),
     ).not.toBeInTheDocument();
+  });
+
+  it("explains that a Soko Bot hit its usage limit", () => {
+    renderRow({
+      message: sokoBotMessage({
+        content: "",
+        metadata: {
+          mention_id: "mention_1",
+          mention_failed: true,
+          mention_failure: { kind: "ai_budget_exceeded" },
+        },
+      }),
+    });
+
+    expect(screen.getByTestId("coworker-mention-failed")).toHaveTextContent(
+      "aiBudgetExceeded",
+    );
+  });
+
+  it("shows the generic failure copy for an unclassified Soko Bot reply", () => {
+    renderRow({
+      message: sokoBotMessage({
+        content: "",
+        metadata: {
+          mention_id: "mention_1",
+          mention_failed: true,
+          mention_failure: {
+            kind: "GatewayInternalServerError",
+            message: "Raw provider diagnostic",
+          },
+        },
+      }),
+    });
+
+    const card = screen.getByTestId("coworker-mention-failed");
+    expect(card).not.toHaveTextContent("Raw provider diagnostic");
+    expect(card).toHaveTextContent("generic");
+  });
+
+  it("uses the translated failure copy for a background run", () => {
+    renderRow({
+      message: sokoBotMessage({
+        content: "Raw provider diagnostic",
+        metadata: {
+          soko_bot: {
+            turn_id: "turn-1",
+            background_run_title: "Review",
+            background_failure_kind: "unknown",
+          },
+        },
+      }),
+    });
+
+    expect(
+      screen.queryByText("Raw provider diagnostic"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("backgroundFailed generic")).toBeInTheDocument();
+  });
+
+  it("keeps the owner mention on a translated background failure", () => {
+    renderRow({
+      message: sokoBotMessage({
+        content: "@owner Raw provider diagnostic",
+        metadata: {
+          soko_bot: {
+            turn_id: "turn-1",
+            background_run_title: "Review",
+            background_failure_kind: "unknown",
+          },
+        },
+      }),
+      usersById: new Map([["owner", { id: "owner", name: "Ada Owner" }]]),
+    });
+
+    const mention = screen.getByText(
+      /data-direct-kind="human" data-direct-id="owner">@Ada Owner<\/span>/,
+    );
+    const copy = screen.getByText("backgroundFailed generic");
+    expect(mention.compareDocumentPosition(copy)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(
+      screen.queryByText("Raw provider diagnostic"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the stopped-reply copy when a Soko Bot reply is cancelled", () => {
+    renderRow({
+      message: sokoBotMessage({
+        content: "",
+        metadata: {
+          mention_id: "mention_1",
+          mention_failed: true,
+          mention_failure: { kind: "turn_cancelled" },
+        },
+      }),
+    });
+
+    const card = screen.getByTestId("coworker-mention-failed");
+    expect(card).toHaveTextContent("MentionStatus.failedBody");
+    expect(card).not.toHaveTextContent("generic");
   });
 
   it("shows a Soko Bot's live Thinking with its latest step and elapsed clock", () => {
@@ -3165,61 +3548,7 @@ describe("ChatMessageRow coworker Thought", () => {
     expect(screen.getByTestId("live-stream-elapsed")).toBeInTheDocument();
   });
 
-  describe("a crafted Soko Bot's face", () => {
-    const crafted = (overrides: Partial<ChatRoomMessage>) => {
-      const message = sokoBotMessage(overrides);
-      return {
-        ...message,
-        sender: {
-          type: "sokoBot" as const,
-          sokoBot: {
-            ...(
-              message.sender as Extract<
-                ChatRoomMessage["sender"],
-                { type: "sokoBot" }
-              >
-            ).sokoBot,
-            image: "https://blob/idle.png",
-            avatarStyleId: "crafted-desk",
-            workingLoopUrl: "https://blob/working-480.mp4",
-          },
-        },
-      };
-    };
-    const video = () =>
-      screen.getByTestId("message-sender-avatar").querySelector("video");
-
-    it("loops while its reply is in progress", () => {
-      renderRow({
-        message: crafted({
-          content: "",
-          metadata: { streaming: true, mention_id: "mention_1" },
-        }),
-      });
-
-      expect(video()).toHaveAttribute("src", "https://blob/working-480.mp4");
-      expect(video()).toHaveAttribute("loop");
-    });
-
-    it("rests on its still once the reply has landed", () => {
-      renderRow({ message: crafted({ content: "Done." }) });
-
-      expect(video()).toBeNull();
-    });
-
-    it("rests on its still when the reply failed", () => {
-      renderRow({
-        message: crafted({
-          content: "",
-          metadata: { mention_failed: true, mention_id: "mention_1" },
-        }),
-      });
-
-      expect(video()).toBeNull();
-    });
-  });
-
-  it("shows Failed to reply on a failed Soko Bot shell", () => {
+  it("says a Soko Bot couldn't reply and the message is saved", () => {
     renderRow({
       message: sokoBotMessage({
         content: "",
@@ -3232,9 +3561,10 @@ describe("ChatMessageRow coworker Thought", () => {
       }),
     });
 
-    expect(screen.getByTestId("coworker-thought-sparkle")).toHaveTextContent(
-      "MentionStatus.failed",
-    );
+    const card = screen.getByTestId("coworker-mention-failed");
+    expect(card).toHaveAttribute("role", "status");
+    expect(card).toHaveTextContent("MentionStatus.failed");
+    expect(card).toHaveTextContent("messageSaved");
   });
 
   it("shows Retry on a failed mention shell for the mentioner", async () => {
@@ -3251,7 +3581,7 @@ describe("ChatMessageRow coworker Thought", () => {
 
     renderRow({ message, onRetryMention });
 
-    expect(screen.getByTestId("coworker-thought-sparkle")).toHaveTextContent(
+    expect(screen.getByTestId("coworker-mention-failed")).toHaveTextContent(
       "MentionStatus.failed",
     );
     await user.click(screen.getByTestId("coworker-mention-retry"));
@@ -3261,7 +3591,7 @@ describe("ChatMessageRow coworker Thought", () => {
     );
   });
 
-  it("shows the Thought sparkle on empty stream overlay, not the pixel grid", () => {
+  it("shows the Thought header on empty stream overlay, not the pixel grid", () => {
     renderRow({
       message: coworkerMessage({
         id: "stream:asst-1",
@@ -3967,5 +4297,31 @@ describe("ChatMessageRow hover chrome", () => {
     expect(
       screen.queryByRole("button", { name: "Actions.more" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ChatMessageRow signal tags", () => {
+  const signal = {
+    tags: ["decisionMade" as const],
+    probabilities: {},
+    addressedUserIds: [],
+    commitmentDueAt: null,
+    loopClosedAt: null,
+    loopTaskId: null,
+    correctedTags: [],
+  };
+
+  it("puts the tags on the name line, beside the time", () => {
+    renderRow({ message: userMessage({ signal }) });
+
+    const bar = screen.getByTestId("message-signal-bar");
+    expect(bar.parentElement?.querySelector("time")).not.toBeNull();
+  });
+
+  it("gives a continuation, which has no name line, a row of its own", () => {
+    renderContinuation(userMessage({ signal }));
+
+    const bar = screen.getByTestId("message-signal-bar");
+    expect(bar.parentElement?.querySelector(":scope > time")).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 /**
- * Turns raw provider payloads (Composio's Gmail, Outlook, Google Calendar and
- * Slack responses) into capture candidates: a person, their channels, and
+ * Turns raw provider payloads (Composio's Gmail, Outlook, Google Calendar,
+ * Slack and X responses) into capture candidates: a person, their channels, and
  * one interaction with the teammate who had it. Pure, so every extractor is
  * tested on recorded fixtures.
  */
@@ -17,8 +17,29 @@ import {
   MASS_MAIL_RECIPIENTS,
 } from "./capture-filters";
 
+import {
+  cleanPersonName,
+  field,
+  isoDate,
+  list,
+  type MailAddress,
+  type ParsedEvent,
+  parseAddresses,
+  text,
+} from "./capture-provider";
+
+// These parser exports are part of the contact capture interface.
+export {
+  cleanPersonName,
+  type MailAddress,
+  type ParsedAttendee,
+  type ParsedEvent,
+  parseAddresses,
+  parseEvent,
+} from "./capture-provider";
+
 export interface CaptureChannel {
-  type: "EMAIL" | "PHONE" | "LINKEDIN" | "SLACK";
+  type: "EMAIL" | "PHONE" | "LINKEDIN" | "SLACK" | "X";
   value: string;
   verified?: boolean;
 }
@@ -30,7 +51,7 @@ export interface CaptureCandidate {
   channels: CaptureChannel[];
   interaction: {
     occurredAt: string;
-    channel: "EMAIL" | "MEETING" | "SLACK";
+    channel: "EMAIL" | "MEETING" | "SLACK" | "X";
     direction: "IN" | "OUT" | "BOTH";
     summary: string;
     sourceRef: string;
@@ -52,113 +73,6 @@ export interface ExtractContext {
 }
 
 const EMPTY: Extraction = { candidates: [], skipped: [] };
-
-// ---------------------------------------------------------------------------
-// Small readers for loosely typed provider JSON.
-// ---------------------------------------------------------------------------
-
-function field(value: unknown, ...keys: string[]): unknown {
-  if (!value || typeof value !== "object") return undefined;
-  for (const key of keys) {
-    const found = (value as Record<string, unknown>)[key];
-    if (found !== undefined && found !== null) return found;
-  }
-  return undefined;
-}
-
-function text(value: unknown): string {
-  if (typeof value === "string") return value;
-  if (typeof value === "number") return String(value);
-  return "";
-}
-
-function list(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
-function isoDate(value: unknown): string | null {
-  if (typeof value === "number") {
-    const date = new Date(value < 1e12 ? value * 1000 : value);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
-  }
-  const raw = text(value).trim();
-  if (!raw) return null;
-  const date = new Date(/^\d+$/.test(raw) ? Number(raw) : raw);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-// ---------------------------------------------------------------------------
-// Addresses and names.
-// ---------------------------------------------------------------------------
-
-export interface MailAddress {
-  email: string;
-  name: string | null;
-}
-
-/** Splits `a, "Doe, Jane" <j@x.com>` on the commas that separate addresses. */
-function splitAddressList(value: string): string[] {
-  const parts: string[] = [];
-  let current = "";
-  let quoted = false;
-  let angled = false;
-  for (const char of value) {
-    if (char === '"') quoted = !quoted;
-    else if (char === "<") angled = true;
-    else if (char === ">") angled = false;
-    if ((char === "," || char === ";") && !quoted && !angled) {
-      parts.push(current);
-      current = "";
-    } else current += char;
-  }
-  parts.push(current);
-  return parts.map((part) => part.trim()).filter(Boolean);
-}
-
-/** "Doe, Jane" → "Jane Doe"; quotes, `(via X)` and stray addresses removed. */
-export function cleanPersonName(
-  raw: string | null | undefined,
-  email?: string,
-): string | undefined {
-  if (!raw) return undefined;
-  let name = raw
-    .replace(/^["'\s]+|["'\s]+$/g, "")
-    .replace(/\s*\((via|über|par)\s[^)]*\)\s*$/i, "")
-    .replace(/\s*<[^>]*>\s*/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const comma = /^([^,]+),\s*([^,]+)$/.exec(name);
-  if (comma?.[1] && comma[2] && !/\b(inc|ltd|llc|gmbh|ag)\b/i.test(name))
-    name = `${comma[2]} ${comma[1]}`;
-  if (!name || name.includes("@")) return undefined;
-  const local = email?.split("@")[0]?.toLowerCase();
-  if (local && name.toLowerCase() === local) return undefined;
-  return name.slice(0, 200);
-}
-
-function parseAddress(raw: string): MailAddress | null {
-  const angle = /^(.*)<([^<>]+)>\s*$/.exec(raw);
-  const email = (angle?.[2] ?? raw).trim().replace(/^mailto:/i, "");
-  if (!email.includes("@")) return null;
-  const lower = email.toLowerCase();
-  return { email: lower, name: cleanPersonName(angle?.[1], lower) ?? null };
-}
-
-/** Addresses from a header string or a provider's recipient objects. */
-export function parseAddresses(value: unknown): MailAddress[] {
-  if (typeof value === "string")
-    return splitAddressList(value).flatMap((part) => parseAddress(part) ?? []);
-  return list(value).flatMap((entry) => {
-    if (typeof entry === "string") return parseAddresses(entry);
-    const inner = field(entry, "emailAddress") ?? entry;
-    const email = text(field(inner, "address", "email"))
-      .trim()
-      .toLowerCase();
-    if (!email.includes("@")) return [];
-    const name = text(field(inner, "name", "displayName"));
-    return [{ email, name: cleanPersonName(name, email) ?? null }];
-  });
-}
 
 // ---------------------------------------------------------------------------
 // Mail.
@@ -469,102 +383,6 @@ export function parseSignature(
   return signature;
 }
 
-// ---------------------------------------------------------------------------
-// Calendar.
-// ---------------------------------------------------------------------------
-
-export interface ParsedAttendee {
-  email: string;
-  name: string | null;
-  self: boolean;
-  organizer: boolean;
-  resource: boolean;
-  declined: boolean;
-}
-
-export interface ParsedEvent {
-  id: string;
-  title: string;
-  startsAt: string;
-  allDay: boolean;
-  cancelled: boolean;
-  /** Focus time, out of office, working location: not meetings. */
-  personal: boolean;
-  ownerDeclined: boolean;
-  organizerEmail: string | null;
-  attendees: ParsedAttendee[];
-  link: string | null;
-}
-
-const RESOURCE_DOMAIN =
-  /(^|\.)(resource\.calendar\.google\.com|group\.calendar\.google\.com|group\.v\.calendar\.google\.com|import\.calendar\.google\.com)$/;
-
-function eventTime(value: unknown): { iso: string | null; allDay: boolean } {
-  const date = text(field(value, "date"));
-  if (date) return { iso: isoDate(`${date}T00:00:00Z`), allDay: true };
-  let dateTime = text(field(value, "dateTime")) || text(value);
-  const zone = text(field(value, "timeZone"));
-  // Graph answers in the zone it was asked for, without an offset.
-  if (dateTime && !/[zZ]|[+-]\d\d:?\d\d$/.test(dateTime) && /^utc$/i.test(zone))
-    dateTime = `${dateTime}Z`;
-  return { iso: isoDate(dateTime), allDay: false };
-}
-
-/** One Google Calendar or Outlook event. */
-export function parseEvent(raw: unknown): ParsedEvent | null {
-  const id = text(field(raw, "id"));
-  const start = eventTime(field(raw, "start"));
-  if (!id || !start.iso) return null;
-  const organizerEmail =
-    parseAddresses([field(raw, "organizer") ?? ""])[0]?.email ?? null;
-  const attendees = list(field(raw, "attendees")).flatMap(
-    (entry): ParsedAttendee[] => {
-      const [address] = parseAddresses([entry]);
-      if (!address) return [];
-      const response = text(
-        field(entry, "responseStatus") ??
-          field(field(entry, "status"), "response"),
-      ).toLowerCase();
-      return [
-        {
-          email: address.email,
-          name: address.name,
-          self: field(entry, "self") === true,
-          organizer:
-            field(entry, "organizer") === true ||
-            address.email === organizerEmail,
-          resource:
-            field(entry, "resource") === true ||
-            text(field(entry, "type")).toLowerCase() === "resource" ||
-            RESOURCE_DOMAIN.test(address.email.split("@")[1] ?? ""),
-          declined: response === "declined",
-        },
-      ];
-    },
-  );
-  const eventType = text(field(raw, "eventType"));
-  const showAs = text(field(raw, "showAs")).toLowerCase();
-  const ownResponse = text(
-    field(field(raw, "responseStatus"), "response"),
-  ).toLowerCase();
-  return {
-    id,
-    title: text(field(raw, "summary", "subject", "title")).trim() || "Meeting",
-    startsAt: start.iso,
-    allDay: start.allDay || field(raw, "isAllDay") === true,
-    cancelled:
-      text(field(raw, "status")).toLowerCase() === "cancelled" ||
-      field(raw, "isCancelled") === true,
-    personal: (eventType !== "" && eventType !== "default") || showAs === "oof",
-    ownerDeclined:
-      attendees.some((attendee) => attendee.self && attendee.declined) ||
-      ownResponse === "declined",
-    organizerEmail,
-    attendees,
-    link: text(field(raw, "htmlLink", "webLink")) || null,
-  };
-}
-
 /**
  * The people at a real meeting that already started: not cancelled, not an
  * all-day block or focus time, not declined by the owner, and small enough
@@ -769,6 +587,284 @@ export function slackCandidate(input: {
         ? "Slack direct message"
         : `Slack in #${input.conversation.name ?? "channel"}`,
       sourceRef: `slack:${input.teammateUserId}:${input.conversation.id}:${input.day}:${profile.id}`,
+    },
+    borderline: false,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// X: direct messages and followers.
+// ---------------------------------------------------------------------------
+
+export interface XUser {
+  id: string;
+  name: string | null;
+  username: string;
+}
+
+export interface XDmEvent {
+  /** Empty when X left it out. */
+  id: string;
+  conversationId: string;
+  senderId: string;
+  participantIds: string[];
+  createdAt: string;
+  /** Only when the read asked for it. */
+  text: string;
+}
+
+/** A group DM with more people than this is not a conversation. */
+export const X_SMALL_GROUP = 8;
+
+/**
+ * One page of an X API v2 response as Composio returns it: the list in
+ * `data` (sometimes wrapped in another `data`), expanded users in
+ * `includes.users`, and `meta.next_token`.
+ */
+export function parseXPage(raw: unknown): {
+  items: unknown[];
+  users: XUser[];
+  nextToken: string | null;
+} {
+  const inner = field(raw, "data");
+  const body =
+    inner && !Array.isArray(inner) && typeof inner === "object" ? inner : raw;
+  return {
+    items: list(field(body, "data")),
+    users: list(field(field(body, "includes"), "users")).flatMap(
+      (user) => parseXUser(user) ?? [],
+    ),
+    nextToken: text(field(field(body, "meta"), "next_token")) || null,
+  };
+}
+
+export function parseXUser(raw: unknown): XUser | null {
+  const user = field(raw, "data") ?? raw;
+  const id = text(field(user, "id"));
+  const username = text(field(user, "username"));
+  if (!id || !username) return null;
+  return { id, username, name: text(field(user, "name")) || null };
+}
+
+/** A sent message; joins, leaves and other events are not conversation. */
+export function parseXDmEvent(raw: unknown): XDmEvent | null {
+  if (text(field(raw, "event_type")) !== "MessageCreate") return null;
+  const conversationId = text(field(raw, "dm_conversation_id"));
+  const senderId = text(field(raw, "sender_id"));
+  const createdAt = isoDate(field(raw, "created_at"));
+  if (!conversationId || !senderId || !createdAt) return null;
+  return {
+    id: text(field(raw, "id")),
+    conversationId,
+    senderId,
+    participantIds: list(field(raw, "participant_ids")).map(text),
+    createdAt,
+    text: text(field(raw, "text")),
+  };
+}
+
+/**
+ * What a DM walk learned so far, small enough for the capture cursor: who
+ * wrote on which day in each conversation (no message text), and the people
+ * in them. A conversation too large to count stays as a marker only, and past
+ * `X_WALK_CONVERSATIONS` the contacts are written and only the current day's
+ * talk is kept.
+ */
+export interface XDmWalk {
+  /** The next page; null before the first. */
+  token: string | null;
+  /** It read back to `from`; only the contacts are left to write. */
+  reached: boolean;
+  /** The newest event it read, kept as `newestDmId` once it finishes. */
+  newestId: string | null;
+  /** Everything after this was read once the walk finishes. */
+  startedAt: string;
+  talk: Record<
+    string,
+    { members: string[]; days: Record<string, string[]>; large?: true }
+  >;
+  users: Record<string, { name: string | null; username: string }>;
+}
+
+/**
+ * Conversations a walk holds before it writes their contacts and keeps only
+ * the current day's; one day with more keeps all of that day's.
+ */
+export const X_WALK_CONVERSATIONS = 300;
+
+export function newXDmWalk(startedAt: string): XDmWalk {
+  return {
+    token: null,
+    reached: false,
+    newestId: null,
+    startedAt,
+    talk: {},
+    users: {},
+  };
+}
+
+/**
+ * The walk with one more page: its events and the people a kept conversation
+ * names. A copy, so a caller commits it only once the page is fully handled.
+ * Nothing is left out. `overflow`: it now holds more than
+ * `X_WALK_CONVERSATIONS`; the caller writes its contacts and keeps
+ * `keepXDmDay` of it.
+ */
+export function addXDmPage(
+  walk: XDmWalk,
+  page: { events: readonly XDmEvent[]; users: readonly XUser[] },
+): { walk: XDmWalk; overflow: boolean } {
+  const next: XDmWalk = structuredClone(walk);
+  for (const event of page.events) {
+    let conversation = next.talk[event.conversationId];
+    if (!conversation) {
+      conversation = { members: [], days: {} };
+      next.talk[event.conversationId] = conversation;
+    }
+    if (conversation.large) continue;
+    const pair = event.conversationId.split("-");
+    conversation.members = [
+      ...new Set([
+        ...conversation.members,
+        ...event.participantIds,
+        ...(pair.length === 2 ? pair : []),
+        event.senderId,
+      ]),
+    ];
+    // The owner plus more than a small group: never a conversation.
+    if (conversation.members.length > X_SMALL_GROUP + 1) {
+      next.talk[event.conversationId] = { members: [], days: {}, large: true };
+      continue;
+    }
+    const day = event.createdAt.slice(0, 10);
+    conversation.days[day] = [
+      ...new Set([...(conversation.days[day] ?? []), event.senderId]),
+    ];
+  }
+  const named = new Set(
+    Object.values(next.talk).flatMap((conversation) => conversation.members),
+  );
+  for (const user of page.users)
+    if (named.has(user.id))
+      next.users[user.id] = { name: user.name, username: user.username };
+  return {
+    walk: next,
+    overflow: Object.keys(next.talk).length > X_WALK_CONVERSATIONS,
+  };
+}
+
+/**
+ * After its contacts were written, the part of a walk later pages can still
+ * add to: pages go back in time, so only conversations with talk on `day`
+ * (the oldest day read so far), with that day alone, and their people.
+ */
+export function keepXDmDay(walk: XDmWalk, day: string): XDmWalk {
+  const talk: XDmWalk["talk"] = {};
+  for (const [id, conversation] of Object.entries(walk.talk)) {
+    const senders = conversation.days[day];
+    if (senders)
+      talk[id] = { members: conversation.members, days: { [day]: senders } };
+  }
+  const named = new Set(
+    Object.values(talk).flatMap((conversation) => conversation.members),
+  );
+  return {
+    ...walk,
+    talk,
+    users: Object.fromEntries(
+      Object.entries(walk.users).filter(([id]) => named.has(id)),
+    ),
+  };
+}
+
+/** One event per person and day, as `extractXDms` reads them. */
+export function xDmWalkEvents(walk: XDmWalk): XDmEvent[] {
+  return Object.entries(walk.talk).flatMap(([conversationId, conversation]) =>
+    Object.entries(conversation.days).flatMap(([day, senders]) =>
+      senders.map((senderId) => ({
+        id: "",
+        conversationId,
+        senderId,
+        participantIds: conversation.members,
+        createdAt: `${day}T12:00:00.000Z`,
+        text: "",
+      })),
+    ),
+  );
+}
+
+/**
+ * One interaction per person per day the owner wrote in a conversation, like
+ * Slack. A one-to-one conversation id is the two user ids joined by a dash.
+ */
+export function extractXDms(input: {
+  events: readonly XDmEvent[];
+  ownerId: string;
+}): {
+  day: string;
+  conversationId: string;
+  userId: string;
+  group: boolean;
+  direction: "OUT" | "BOTH";
+}[] {
+  const conversations = new Map<
+    string,
+    { members: Set<string>; days: Map<string, Set<string>> }
+  >();
+  for (const event of input.events) {
+    const conversation = conversations.get(event.conversationId) ?? {
+      members: new Set<string>(),
+      days: new Map<string, Set<string>>(),
+    };
+    for (const id of event.participantIds) conversation.members.add(id);
+    const pair = event.conversationId.split("-");
+    if (pair.length === 2) for (const id of pair) conversation.members.add(id);
+    conversation.members.add(event.senderId);
+    const day = event.createdAt.slice(0, 10);
+    const posters = conversation.days.get(day) ?? new Set<string>();
+    posters.add(event.senderId);
+    conversation.days.set(day, posters);
+    conversations.set(event.conversationId, conversation);
+  }
+  const result: ReturnType<typeof extractXDms> = [];
+  for (const [conversationId, conversation] of conversations) {
+    const others = [...conversation.members].filter(
+      (id) => id !== input.ownerId,
+    );
+    if (others.length === 0 || others.length > X_SMALL_GROUP) continue;
+    for (const [day, posters] of conversation.days) {
+      if (!posters.has(input.ownerId)) continue;
+      for (const userId of others)
+        result.push({
+          day,
+          conversationId,
+          userId,
+          group: others.length > 1,
+          direction: posters.has(userId) ? "BOTH" : "OUT",
+        });
+    }
+  }
+  return result;
+}
+
+export function xCandidate(input: {
+  user: XUser;
+  conversationId: string;
+  day: string;
+  group: boolean;
+  direction: "OUT" | "BOTH";
+  teammateUserId: string;
+}): CaptureCandidate {
+  const { user } = input;
+  return {
+    name: user.name ?? undefined,
+    channels: [{ type: "X", value: user.username, verified: true }],
+    interaction: {
+      occurredAt: `${input.day}T12:00:00.000Z`,
+      channel: "X",
+      direction: input.direction,
+      summary: input.group ? "X group message" : "X direct message",
+      sourceRef: `x:${input.teammateUserId}:${input.conversationId}:${input.day}:${user.id}`,
     },
     borderline: false,
   };

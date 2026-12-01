@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { test } from "vitest";
 import { isDirectEntrypoint, main } from "../../bin/sokosumi.js";
 import packageJson from "../../package.json" with { type: "json" };
 import {
@@ -12,7 +12,7 @@ import {
   type OAuthCredentials,
 } from "../../src/auth/auth-manager.js";
 import type { BrowserLoginOptions } from "../../src/auth/oauth.js";
-import { formatUnknownCommandUsage } from "../../src/cli/commands/discover.js";
+import { formatUnknownCommandUsage } from "../../src/cli/commands/catalog.js";
 
 const binPath = fileURLToPath(
   new URL("../../bin/sokosumi.ts", import.meta.url),

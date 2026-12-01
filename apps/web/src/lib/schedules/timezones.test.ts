@@ -5,6 +5,7 @@ import {
   calendarZoneInstant,
   formatTimezoneLabel,
   getDefaultTimezone,
+  getTimezoneOptions,
 } from "./timezones";
 
 const SUMMER = new Date("2026-10-05T12:00:00Z");
@@ -119,7 +120,8 @@ describe("formatTimezoneLabel", () => {
     expect(
       formatTimezoneLabel("Europe/Prague", "en", new Date(Number.NaN)),
     ).toBe("Europe/Prague");
-    vi.spyOn(Intl, "DateTimeFormat").mockImplementation(() => {
+    // A function, not an arrow: the code calls it with `new`.
+    vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function () {
       throw new RangeError("Intl unavailable");
     });
     expect(formatTimezoneLabel("America/New_York", "en", SUMMER)).toBe(
@@ -243,5 +245,24 @@ describe("getDefaultTimezone", () => {
     });
 
     expect(getDefaultTimezone()).toBe("UTC");
+  });
+});
+
+describe("getTimezoneOptions", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("offers UTC when the runtime lists only region zones", () => {
+    vi.spyOn(Intl, "supportedValuesOf").mockReturnValue([
+      "Europe/Berlin",
+      "America/New_York",
+    ]);
+
+    expect(getTimezoneOptions()).toEqual([
+      "America/New_York",
+      "Europe/Berlin",
+      "UTC",
+    ]);
   });
 });

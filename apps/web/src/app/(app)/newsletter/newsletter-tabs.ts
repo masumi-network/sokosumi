@@ -7,21 +7,23 @@ export function newsletterHref(path: string, projectId: string): string {
 }
 
 /**
- * The newsletter section's tabs, in one place so a new section (a Calendar
- * tab, say) is added here. Until the newsletter exists only Settings, where
- * it is created, is there.
+ * The newsletter section's tabs, in one place so a new section is added here.
+ * Until the newsletter exists only Settings, where it is created, is there.
+ * Calendar lists this newsletter's issues by date. A CMO Project
+ * (`cmo`) has read-only Settings and Signup form once it has a newsletter (ADR 0066).
  */
 export function getNewsletterTabs(
   projectId: string,
   hasNewsletter: boolean,
   t: IntlTranslation<"App.Projects.Newsletter">,
+  cmo = false,
 ): ProjectTab[] {
   const settings: ProjectTab = {
     id: "settings",
     href: newsletterHref("/newsletter/settings", projectId),
     label: t("settings"),
   };
-  if (!hasNewsletter) return [settings];
+  if (!hasNewsletter) return cmo ? [] : [settings];
   return [
     {
       id: "issues",
@@ -37,6 +39,11 @@ export function getNewsletterTabs(
       id: "subscribers",
       href: newsletterHref("/newsletter/subscribers", projectId),
       label: t("Subscribers.title"),
+    },
+    {
+      id: "signup-form",
+      href: newsletterHref("/newsletter/signup-form", projectId),
+      label: t("SignupForm.title"),
     },
     {
       id: "analytics",

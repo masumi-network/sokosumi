@@ -1,5 +1,6 @@
 import { MemberRole, type UserWorkspace } from "@sokosumi/core-client";
 import type { SessionUser } from "@sokosumi/utils";
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -7,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceGateErrorCode } from "@/lib/actions/errors/error-codes/workspace-gate";
 import { createPersonalWorkspaceAction } from "@/lib/actions/workspace-gate/action";
 import { authClient } from "@/lib/auth/auth.client";
-
+import { stubLoadedImage } from "@/test/stub-pending-image-load";
 import { WorkspaceSwitcherProvider } from "./workspace-switcher.client";
 import WorkspaceSwitcherMenu from "./workspace-switcher-menu.client";
 
@@ -18,7 +19,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: Record<string, string>) =>
+    values ? `${key}(${Object.values(values).join(",")})` : key,
 }));
 
 vi.mock("@/hooks/use-modal", () => ({
@@ -61,6 +63,7 @@ vi.mock("@/app/components/user-avatar/workspace-switcher", () => ({
   useWorkspaceSwitcher: () => ({
     isPending: mocks.isPending,
     handleSelectWorkspace: mocks.handleSelectWorkspace,
+    whenSettled: () => Promise.resolve(),
   }),
 }));
 
@@ -92,6 +95,7 @@ const personalWorkspace: UserWorkspace = {
   logo: null,
   websiteUrl: null,
   preferred: false,
+  canUsePreprod: false,
   enabledSocialProviders: [],
 };
 
@@ -106,17 +110,20 @@ const orgWorkspace: UserWorkspace = {
   logo: null,
   websiteUrl: null,
   preferred: false,
-  enabledSocialProviders: ["x", "youtube", "linkedin"],
+  canUsePreprod: false,
+  enabledSocialProviders: ["x", "youtube", "linkedin", "instagram", "facebook"],
 };
 
 function renderSwitcher({
   workspaces,
   activeOrganizationId,
   user = sessionUser,
+  placement = "sidebar",
 }: {
   workspaces: UserWorkspace[];
   activeOrganizationId: string | null;
   user?: SessionUser;
+  placement?: "sidebar" | "rail";
 }) {
   return render(
     <WorkspaceSwitcherProvider
@@ -124,7 +131,7 @@ function renderSwitcher({
       workspaces={workspaces}
       activeOrganizationId={activeOrganizationId}
     >
-      <WorkspaceSwitcherMenu placement="sidebar" />
+      <WorkspaceSwitcherMenu placement={placement} />
     </WorkspaceSwitcherProvider>,
   );
 }
@@ -132,7 +139,43 @@ function renderSwitcher({
 describe("WorkspaceSwitcherMenu", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // clearAllMocks keeps implementations; an activation failure stays per test.
+    mocks.handleSelectWorkspace.mockReset();
     mocks.isPending = false;
+  });
+
+  it("shows only the organisation's avatar in the rail and opens the same menu", async () => {
+    renderSwitcher({
+      workspaces: [personalWorkspace, orgWorkspace],
+      activeOrganizationId: "org-a",
+      placement: "rail",
+    });
+
+    // Icon only, so the name says what it does and which workspace is on.
+    const trigger = screen.getByRole("button", {
+      name: "switchWorkspaceCurrent(Org A)",
+    });
+    expect(within(trigger).queryByText("Org A")).toBeNull();
+    expect(trigger.querySelector(".lucide-chevrons-up-down")).toBeNull();
+
+    await userEvent.click(trigger);
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getAllByText("Org A").length).toBeGreaterThan(0);
+    expect(within(menu).getByText("justYou")).toBeInTheDocument();
+  });
+
+  it("names the rail trigger after a Personal workspace, not an organisation", () => {
+    renderSwitcher({
+      workspaces: [personalWorkspace, orgWorkspace],
+      activeOrganizationId: null,
+      placement: "rail",
+    });
+
+    expect(
+      screen.getByRole("button", {
+        name: "switchWorkspaceCurrent(personalTitle)",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("skeletons the chip when the active org is missing from the workspaces", () => {
@@ -151,13 +194,15 @@ describe("WorkspaceSwitcherMenu", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows personal workspace from session when no org is active", () => {
+  // Someone who picked Personal sees "Personal", not their own name twice.
+  it("names the personal workspace Personal, not after the person", () => {
     renderSwitcher({
       workspaces: [personalWorkspace],
       activeOrganizationId: null,
     });
 
-    expect(screen.getByText("Test User")).toBeInTheDocument();
+    expect(screen.getByText("personalTitle")).toBeInTheDocument();
+    expect(screen.queryByText("Test User")).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("workspace-switcher-skeleton"),
     ).not.toBeInTheDocument();
@@ -224,7 +269,9 @@ describe("WorkspaceSwitcherMenu", () => {
     expect(screen.getByText("createWorkspace")).toBeInTheDocument();
     expect(screen.queryByText("createPersonalWorkspace")).toBeNull();
     expect(screen.queryByText("createOrganization")).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: /Test User/ })).toBeNull();
+    expect(
+      screen.queryByRole("menuitem", { name: /personalTitle/ }),
+    ).toBeNull();
   });
 
   it("lets an owner invite people from the active organization's header", async () => {
@@ -236,7 +283,9 @@ describe("WorkspaceSwitcherMenu", () => {
 
     await user.click(screen.getByRole("button", { name: /Org A/i }));
 
-    expect(screen.getByText("roleAndMemberCount")).toBeInTheDocument();
+    expect(
+      screen.getByText("roleAndMemberCount(owner,14)"),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("menuitem", { name: "organizationSettings" }),
     ).toHaveAttribute("href", "/organization");
@@ -247,7 +296,7 @@ describe("WorkspaceSwitcherMenu", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("gives a member the member list and settings, but no invite", async () => {
+  it("gives a member the Team page, but no invite", async () => {
     const user = userEvent.setup();
     renderSwitcher({
       workspaces: [{ ...orgWorkspace, role: MemberRole.MEMBER }],
@@ -258,7 +307,7 @@ describe("WorkspaceSwitcherMenu", () => {
 
     expect(
       screen.getByRole("menuitem", { name: "membersAndSettings" }),
-    ).toHaveAttribute("href", "/organization");
+    ).toHaveAttribute("href", "/company/team");
     expect(
       screen.queryByRole("menuitem", { name: "inviteMembers" }),
     ).toBeNull();
@@ -271,7 +320,7 @@ describe("WorkspaceSwitcherMenu", () => {
       activeOrganizationId: null,
     });
 
-    await user.click(screen.getByRole("button", { name: /Test User/i }));
+    await user.click(screen.getByRole("button", { name: /personalTitle/ }));
 
     expect(
       screen.queryByRole("menuitem", { name: "inviteMembers" }),
@@ -289,7 +338,7 @@ describe("WorkspaceSwitcherMenu", () => {
     });
 
     await user.click(screen.getByRole("button", { name: /Org A/i }));
-    await user.click(screen.getByRole("menuitem", { name: /Test User/ }));
+    await user.click(screen.getByRole("menuitem", { name: /personalTitle/ }));
 
     expect(mocks.handleSelectWorkspace).toHaveBeenCalledWith(null);
     expect(screen.queryByRole("menu")).toBeNull();
@@ -329,9 +378,7 @@ describe("WorkspaceSwitcherMenu", () => {
         code: WorkspaceGateErrorCode.LAST_WORKSPACE,
       },
     } satisfies Awaited<ReturnType<typeof createPersonalWorkspaceAction>>);
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Create personal workspace failed");
 
     renderSwitcher({
       workspaces: [orgWorkspace],
@@ -350,7 +397,6 @@ describe("WorkspaceSwitcherMenu", () => {
     expect(
       screen.getByTestId("workspace-switcher-create-choice"),
     ).toBeInTheDocument();
-    consoleErrorSpy.mockRestore();
   });
 
   it("opens the organization wizard after choosing Organization and Continue", async () => {
@@ -382,9 +428,7 @@ describe("WorkspaceSwitcherMenu", () => {
     vi.mocked(createPersonalWorkspaceAction).mockResolvedValue(
       createdPersonalWorkspace,
     );
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Create personal workspace activation failed");
 
     renderSwitcher({
       workspaces: [orgWorkspace],
@@ -399,7 +443,6 @@ describe("WorkspaceSwitcherMenu", () => {
       expect(toast.error).toHaveBeenCalledWith("personalActivateError");
     });
     expect(createPersonalWorkspaceAction).toHaveBeenCalledOnce();
-    consoleErrorSpy.mockRestore();
   });
 
   it("creates personal without a name dialog when the user has no name", async () => {
@@ -426,6 +469,7 @@ describe("WorkspaceSwitcherMenu", () => {
     });
     expect(authClient.updateUser).not.toHaveBeenCalled();
     expect(mocks.handleSelectWorkspace).toHaveBeenCalledWith(null);
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("toasts when the workspace already exists and activation throws", async () => {
@@ -439,9 +483,7 @@ describe("WorkspaceSwitcherMenu", () => {
         code: WorkspaceGateErrorCode.PERSONAL_WORKSPACE_ALREADY_EXISTS,
       },
     } satisfies Awaited<ReturnType<typeof createPersonalWorkspaceAction>>);
-    const consoleErrorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Create personal workspace activation failed");
 
     renderSwitcher({
       workspaces: [orgWorkspace],
@@ -456,7 +498,6 @@ describe("WorkspaceSwitcherMenu", () => {
       expect(toast.error).toHaveBeenCalledWith("personalActivateError");
     });
     expect(mocks.handleSelectWorkspace).toHaveBeenCalledWith(null);
-    consoleErrorSpy.mockRestore();
   });
 
   it("lists personal and org workspaces when both exist", async () => {
@@ -468,11 +509,39 @@ describe("WorkspaceSwitcherMenu", () => {
 
     await user.click(screen.getByRole("button", { name: /Org A/i }));
 
-    expect(screen.getByText("Test User")).toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "personalTitle justYou" }),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("Org A").length).toBeGreaterThan(0);
     expect(screen.getByText("createWorkspace")).toBeInTheDocument();
     expect(screen.queryByText("createPersonalWorkspace")).toBeNull();
     expect(screen.queryByText("createOrganization")).toBeNull();
+  });
+
+  // A loaded picture carries the person's name as alt text; the row is the workspace, not them.
+  it("keeps the person's name out of the Personal row when their picture loads", async () => {
+    const user = userEvent.setup();
+    const restore = stubLoadedImage();
+    try {
+      renderSwitcher({
+        workspaces: [personalWorkspace, orgWorkspace],
+        activeOrganizationId: "org-a",
+        user: {
+          ...sessionUser,
+          image: "https://cdn.example.com/test-user.png",
+        },
+      });
+
+      await user.click(screen.getByRole("button", { name: /Org A/i }));
+
+      const row = screen.getByRole("menuitem", { name: /personalTitle/ });
+      await waitFor(() =>
+        expect(row.querySelector("img[data-slot=avatar-image]")).not.toBeNull(),
+      );
+      expect(row).toHaveAccessibleName("personalTitle justYou");
+    } finally {
+      restore();
+    }
   });
 
   it("opens the organization wizard directly when a personal workspace already exists", async () => {

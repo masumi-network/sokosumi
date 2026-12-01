@@ -1,0 +1,432 @@
+/* The offer ladder: first step, main offer, then */
+.sc-ladder {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: ladder;
+}
+
+.sc-ladder li {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.sc-ladder li:nth-child(2) {
+  border-color: var(--line);
+}
+
+/*
+ * The funnel: one drawing at its own proportions that narrows toward the
+ * sale, beside the stages (above them on a phone).
+ */
+.sc-funnel-wrap {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 0 40px;
+  align-items: start;
+}
+
+.sc-funnel-shape {
+  position: relative;
+  width: 100%;
+  margin-top: 24px;
+}
+
+.sc-funnel-shape svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sc-segment {
+  fill: var(--primary);
+  stroke: var(--line);
+  stroke-width: var(--line-width);
+  stroke-linejoin: round;
+}
+
+.sc-segment.paper {
+  fill: var(--card);
+}
+
+.sc-segment.yellow {
+  fill: var(--warn);
+}
+
+.sc-segment.green {
+  fill: var(--ok);
+}
+
+.sc-slice-label {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--primary-foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sc-slice-label.paper {
+  color: var(--foreground);
+}
+
+.sc-funnel {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The app holds a list item to reading width; a stage spans the panel. */
+.sc-funnel > .sc-stage {
+  max-width: none;
+}
+
+.sc-stage {
+  display: grid;
+  gap: 16px;
+  padding: 24px 0;
+}
+
+.sc-stage + .sc-stage {
+  border-top: 1px solid var(--border);
+}
+
+.sc-stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.sc-stage-number {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.sc-stage-number.paper {
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.sc-stage-number.yellow {
+  background: var(--warn);
+}
+
+.sc-stage-number.green {
+  background: var(--ok);
+}
+
+.sc-stage-name {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.sc-stage-people {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+@media (max-width: 760px) {
+  .sc-funnel-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sc-funnel-shape {
+    width: min(100%, 240px);
+    margin: 8px auto 8px;
+  }
+}
+
+.sc-goal {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 300;
+  line-height: 1.75rem;
+  letter-spacing: -0.005em;
+  text-wrap: pretty;
+}
+
+/* About how much of the month serves the step. */
+.sc-share {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.sc-share b {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* Before and after, one row a channel */
+.sc-ba {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-ba li {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.6fr) minmax(0, 1fr) 16px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.sc-ba li.sc-ba-head {
+  padding-top: 0;
+}
+
+/* The section's own divider follows; a second line would frame nothing. */
+.sc-ba li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.sc-ba-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.sc-ba-before {
+  color: var(--muted);
+}
+
+.sc-ba-arrow {
+  align-self: center;
+  color: var(--muted);
+}
+
+.sc-ba-after {
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .sc-ba li {
+    grid-template-columns: 1fr;
+  }
+
+  .sc-ba-head,
+  .sc-ba-arrow {
+    display: none;
+  }
+}
+
+.sc-link:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+/* Ad budget */
+.sc-budget {
+  display: grid;
+  gap: 8px;
+}
+
+.sc-budget p {
+  margin: 0;
+}
+
+.sc-budget-question {
+  font-weight: 600;
+}
+
+.sc-budget-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sc-budget-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 12px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--card);
+}
+
+.sc-budget-input input {
+  width: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 1rem;
+}
+
+/* The wrapper draws the focus ring; forced-colors mode still shows this one. */
+.sc-budget-input input:focus-visible {
+  outline: 2px solid transparent;
+}
+
+.sc-budget-input:focus-within {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.sc-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.sc-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Alternatives and improvements */
+.sc-alts,
+.sc-improve {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-alts li,
+.sc-improve li {
+  display: grid;
+  gap: 4px;
+}
+
+.sc-improve {
+  gap: 0;
+}
+
+.sc-improve li {
+  padding: 16px 0;
+}
+
+.sc-improve li:first-child {
+  padding-top: 4px;
+}
+
+.sc-improve li + li {
+  border-top: 1px solid var(--border);
+}
+
+.sc-improve p {
+  margin: 0;
+}
+
+.sc-improve-area {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.sc-improve-area a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.sc-improve-facts {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+}
+
+.sc-improve-facts dt {
+  color: var(--muted);
+}
+
+.sc-improve-facts dd {
+  margin: 0;
+}
+
+.sc-alts p {
+  margin: 0;
+}
+
+/* Measurement sources */
+.sc-sources ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-sources li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.sc-sources li:last-child {
+  border-bottom: 0;
+}
+
+.sc-source-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.sc-source-text {
+  display: grid;
+  gap: 2px;
+}
+
+.sc-source-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.sc-source-error {
+  margin: 8px 0 0;
+  color: var(--foreground);
+  font-size: 0.875rem;
+}

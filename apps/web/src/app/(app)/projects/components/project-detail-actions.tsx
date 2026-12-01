@@ -4,6 +4,7 @@ import {
   CircleStop,
   Eye,
   EyeOff,
+  Link2,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import {
@@ -36,8 +37,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { closeProject } from "@/lib/actions/project/action";
 import { cn } from "@/lib/utils";
 
+import { getProjectShareAction } from "../actions";
+import { ProjectShareDialog } from "./project-share-dialog";
+import { type ShareLink, toShareLink } from "./project-share-link";
 import {
   type ProjectHideLabels,
+  type ProjectMenuChange,
   useProjectMenuActions,
 } from "./use-project-menu-actions";
 
@@ -45,6 +50,8 @@ export interface ProjectDetailActionsLabels {
   moreActions: string;
   /** Omitted on a project card, which opens the project to edit it. */
   edit?: string;
+  /** Header only: opens the client progress link dialog. */
+  share?: { label: string; readError: string };
   close: string;
   /** Only on a project card; the header has its own Pin button. */
   pin?: { pin: string; unpin: string; error: string };
@@ -70,14 +77,18 @@ interface ProjectDetailActionsProps {
   isHidden?: boolean;
   /** The reader's own Pin, for the Pin or Unpin item. */
   isPinned?: boolean;
+  /** A CMO Project: CMO edits and closes it, so only Pin and Hide stay. */
+  readOnly?: boolean;
   labels: ProjectDetailActionsLabels;
   /** Restyles the "More actions" button, as the project card does. */
   triggerClassName?: string;
+  /** Lets the card show a Pin, Hide or Show before Core answers. */
+  onChanging?: (change: ProjectMenuChange) => void;
 }
 
 /**
- * The project's menu: Edit (header only), Pin or Unpin (card only), Hide or
- * Show, and Close behind a confirmation. Shared by the project header and the
+ * The project's menu: Edit and Share with client (header only), Pin or Unpin
+ * (card only), Hide or Show, and Close behind a confirmation. Shared by the project header and the
  * Projects list card.
  */
 export function ProjectDetailActions({
@@ -86,16 +97,19 @@ export function ProjectDetailActions({
   isClosingOrClosed = false,
   isHidden = false,
   isPinned = false,
+  readOnly = false,
   labels,
   triggerClassName,
+  onChanging,
 }: ProjectDetailActionsProps) {
   const router = useRouter();
-  // Both callers read the Pin and Hide on the server, so a refresh redraws
-  // the menu and re-sorts or moves a card on the Projects list.
+  // Both callers read the Pin and Hide on the server. The actions revalidate,
+  // so their answer redraws the menu and re-sorts or moves a card on the
+  // Projects list.
   const projectActions = useProjectMenuActions({
     labels: labels.hide,
     pinError: labels.pin?.error,
-    onChange: () => router.refresh(),
+    onChanging,
   });
   // Hiding unpins, so a Hidden project offers no Pin; a closing one keeps
   // only Unpin, as the header's Pin button does.
@@ -104,22 +118,36 @@ export function ProjectDetailActions({
       ? labels.pin
       : null;
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
-  const closeAttemptRef = useRef<{
+  const [closeAttempt, setCloseAttempt] = useState<{
     operationId: string;
     reason?: string;
   } | null>(null);
   const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false);
   const [closeReason, setCloseReason] = useState("");
   const [isClosing, startCloseTransition] = useTransition();
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [shareLink, setShareLink] = useState<ShareLink>(undefined);
 
-  useEffect(() => {
-    if (!isClosingOrClosed) {
-      return;
-    }
-    closeAttemptRef.current = null;
+  function openShare(readError: string) {
+    setShareLink(undefined);
+    setIsShareOpen(true);
+    getProjectShareAction({ projectId }).then(
+      (share) => setShareLink(toShareLink(share)),
+      () => {
+        setIsShareOpen(false);
+        toast.error(readError);
+      },
+    );
+  }
+
+  if (
+    isClosingOrClosed &&
+    (isCloseDialogOpen || closeReason !== "" || closeAttempt !== null)
+  ) {
+    setCloseAttempt(null);
     setCloseReason("");
     setIsCloseDialogOpen(false);
-  }, [isClosingOrClosed]);
+  }
 
   function handleCloseProject() {
     if (projectRevision === undefined) {
@@ -127,28 +155,27 @@ export function ProjectDetailActions({
     }
 
     const normalizedReason = closeReason.trim() || undefined;
-    let closeAttempt = closeAttemptRef.current;
-    if (!closeAttempt || closeAttempt.reason !== normalizedReason) {
-      closeAttempt = {
+    let nextCloseAttempt = closeAttempt;
+    if (!nextCloseAttempt || nextCloseAttempt.reason !== normalizedReason) {
+      nextCloseAttempt = {
         operationId: crypto.randomUUID(),
         reason: normalizedReason,
       };
+      setCloseAttempt(nextCloseAttempt);
     }
-    closeAttemptRef.current = closeAttempt;
 
     startCloseTransition(async () => {
       try {
         await closeProject({
           projectId,
-          operationId: closeAttempt.operationId,
+          operationId: nextCloseAttempt.operationId,
           expectedProjectRevision: projectRevision,
           ...(normalizedReason ? { reason: normalizedReason } : {}),
         });
-        closeAttemptRef.current = null;
+        setCloseAttempt(null);
         setIsCloseDialogOpen(false);
         setCloseReason("");
         toast.success(labels.closeDialog.success);
-        router.refresh();
       } catch {
         router.refresh();
         toast.error(labels.closeDialog.error, { duration: Infinity });
@@ -172,12 +199,21 @@ export function ProjectDetailActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {labels.edit ? (
+          {labels.edit && !readOnly ? (
             <DropdownMenuItem asChild>
               <Link href={`/projects/${projectId}/edit`}>
                 <Pencil className="size-4" aria-hidden />
                 {labels.edit}
               </Link>
+            </DropdownMenuItem>
+          ) : null}
+          {/* Kept on a closing or closed Project: its link must stay stoppable. */}
+          {labels.share && !readOnly ? (
+            <DropdownMenuItem
+              onSelect={() => labels.share && openShare(labels.share.readError)}
+            >
+              <Link2 className="size-4" aria-hidden />
+              {labels.share.label}
             </DropdownMenuItem>
           ) : null}
           {pinItem ? (
@@ -210,13 +246,12 @@ export function ProjectDetailActions({
               {labels.hide.hide}
             </DropdownMenuItem>
           )}
-          {!isClosingOrClosed && projectRevision !== undefined ? (
+          {!readOnly && !isClosingOrClosed && projectRevision !== undefined ? (
             <DropdownMenuItem
               variant="destructive"
-              onSelect={(event) => {
-                event.preventDefault();
-                setIsCloseDialogOpen(true);
-              }}
+              // Let the menu close: kept open, it sat under the dialog and was
+              // still open once the dialog closed.
+              onSelect={() => setIsCloseDialogOpen(true)}
             >
               <CircleStop className="size-4" aria-hidden />
               {labels.close}
@@ -224,6 +259,16 @@ export function ProjectDetailActions({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {labels.share ? (
+        <ProjectShareDialog
+          projectId={projectId}
+          open={isShareOpen}
+          onOpenChange={setIsShareOpen}
+          link={shareLink}
+          onLinkChange={setShareLink}
+        />
+      ) : null}
 
       <AlertDialog
         open={isCloseDialogOpen && !isClosingOrClosed}

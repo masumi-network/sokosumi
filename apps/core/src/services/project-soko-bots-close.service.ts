@@ -1,13 +1,16 @@
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import { failOpenChatRoomMentions } from "@/helpers/chat-room-mention-status";
+import { forfeitCusoProjectCredits } from "@/helpers/cuso-project-credits";
 
 /**
  * Closing a Project archives its Soko Bots in the close transaction, the same
  * way an archive does: running turns are asked to cancel, the bot pauses and
  * leaves its rooms, and open mentions fail. Its shared room turns read-only
  * through the archived bot. No reopen path restores them; a bot comes back only
- * when someone reactivates it. Personal bots never have a `projectId`.
+ * when someone reactivates it. Personal bots never have a `projectId`. When
+ * Cuso is among them, his Project's credits are written off (ADR 0067).
  *
  * Returns the mention messages to republish after the transaction commits.
  */
@@ -18,7 +21,7 @@ export async function archiveProjectSokoBotsForClose(
   // Same row lock as an archive or a deletion, so neither runs past the close.
   const bots = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT "id"
-    FROM "soko_bot"
+    FROM ${sharedTable("soko_bot")}
     WHERE "projectId" = ${projectId}::uuid
       AND "archivedAt" IS NULL
       AND "deletedAt" IS NULL
@@ -36,6 +39,9 @@ export async function archiveProjectSokoBotsForClose(
     },
     data: { status: "CANCEL_REQUESTED", cancellationRequestedAt: archivedAt },
   });
+  for (const sokoBotId of sokoBotIds) {
+    await forfeitCusoProjectCredits(sokoBotId, tx);
+  }
   await tx.sokoBot.updateMany({
     where: { id: { in: sokoBotIds } },
     data: { archivedAt, status: "PAUSED", eveSessionId: null },

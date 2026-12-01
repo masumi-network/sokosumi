@@ -13,6 +13,13 @@ import {
 import { forbidden } from "@/helpers/error";
 import { summarizeSocialPostThread } from "@/helpers/social-post-thread";
 import prisma from "@/lib/db/prisma";
+import { forgetEvalWorkspaces } from "@/lib/evals/eval-guard";
+import {
+  causeMessage,
+  coreLogEvents,
+  expectCoreLog,
+  expectCoreLogWhys,
+} from "@/test/core-log";
 
 const {
   publishingAccessMock,
@@ -29,12 +36,19 @@ const {
   threadPartUpdateMock,
   connectionUpdateManyMock,
   projectFindFirstMock,
+  projectFindManyMock,
+  isCmoSubscribedMock,
   queryRawMock,
   transactionMock,
   ssrfSafeFetchMock,
   resolveXSubscriptionTypeMock,
+  recordAdEventsMock,
+  evalLaneFindManyMock,
+  evalLaneFindUniqueMock,
 } = vi.hoisted(() => ({
   publishingAccessMock: vi.fn(),
+  evalLaneFindManyMock: vi.fn(),
+  evalLaneFindUniqueMock: vi.fn(),
   attemptFindFirstMock: vi.fn(),
   attemptAggregateMock: vi.fn(),
   attemptCreateMock: vi.fn(),
@@ -48,10 +62,17 @@ const {
   threadPartUpdateMock: vi.fn(),
   connectionUpdateManyMock: vi.fn(),
   projectFindFirstMock: vi.fn(),
+  projectFindManyMock: vi.fn(),
+  isCmoSubscribedMock: vi.fn(),
   queryRawMock: vi.fn(),
   transactionMock: vi.fn(),
   ssrfSafeFetchMock: vi.fn(),
   resolveXSubscriptionTypeMock: vi.fn(),
+  recordAdEventsMock: vi.fn(),
+}));
+
+vi.mock("@/services/social-studio-events.service", () => ({
+  recordSocialStudioAdEvents: recordAdEventsMock,
 }));
 
 vi.mock("@/services/x-subscription-tier.service", () => ({
@@ -69,7 +90,7 @@ vi.mock("@/helpers/social-post-access", () => ({
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    project: { findFirst: projectFindFirstMock },
+    project: { findFirst: projectFindFirstMock, findMany: projectFindManyMock },
     $queryRaw: queryRawMock,
     $transaction: transactionMock,
     socialPost: {
@@ -85,6 +106,10 @@ vi.mock("@/lib/db/prisma", () => ({
       update: attemptUpdateMock,
     },
     socialPostThreadPart: { update: threadPartUpdateMock },
+    evalLane: {
+      findMany: evalLaneFindManyMock,
+      findUnique: evalLaneFindUniqueMock,
+    },
   },
 }));
 
@@ -97,6 +122,9 @@ vi.mock("@/clients/social-post-providers/first-comment", () => ({
   publishSocialPostFirstComment: publishFirstCommentMock,
 }));
 
+vi.mock("@/services/cmo-billing.service", () => ({
+  isCmoSubscribed: isCmoSubscribedMock,
+}));
 vi.mock("@/services/social-posts.service", () => ({
   getSocialPost: getSocialPostMock,
 }));
@@ -184,11 +212,7 @@ const ALL_PROVIDERS = Object.keys(
   SOCIAL_POST_TEXT_LIMITS,
 ) as SocialPostProvider[];
 
-const DISABLED_PROVIDERS = [
-  ["tiktok", "TikTok"],
-  ["instagram", "Instagram"],
-  ["facebook", "Facebook"],
-] as const;
+const DISABLED_PROVIDERS = [["tiktok", "TikTok"]] as const;
 
 async function loadService() {
   return import("./social-post-publisher.service");
@@ -206,6 +230,8 @@ describe("social post publisher service", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.useFakeTimers();
+    evalLaneFindManyMock.mockResolvedValue([]);
+    evalLaneFindUniqueMock.mockResolvedValue(null);
     vi.setSystemTime(NOW);
     resolveXSubscriptionTypeMock.mockImplementation(
       async (connection) => connection.subscriptionType ?? null,
@@ -219,13 +245,13 @@ describe("social post publisher service", () => {
     transactionMock.mockImplementation(async (callback) =>
       callback({ ...prisma }),
     );
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation(() => {});
     socialPostFindFirstMock
       .mockResolvedValueOnce(duePost)
       .mockResolvedValue(null);
     socialPostUpdateManyMock.mockResolvedValue({ count: 1 });
     socialPostFindManyMock.mockResolvedValue([]);
+    // No Cuso's Project has a post due: nothing is held.
+    projectFindManyMock.mockResolvedValue([]);
     connectionUpdateManyMock.mockResolvedValue({ count: 1 });
     attemptFindFirstMock.mockResolvedValue(null);
     attemptAggregateMock.mockResolvedValue({ _max: { attempt: null } });
@@ -241,6 +267,114 @@ describe("social post publisher service", () => {
     ssrfSafeFetchMock.mockImplementation(async () =>
       mediaResponse(new Uint8Array([1, 2, 3]), "image/png"),
     );
+  });
+
+  describe("a Cuso paused without a CMO plan", () => {
+    const PAUSED_PROJECT_ID = "99999999-9999-4999-8999-999999999999";
+
+    it("holds his posts: none is claimed, attempted or failed", async () => {
+      projectFindManyMock.mockResolvedValue([{ id: PAUSED_PROJECT_ID }]);
+      isCmoSubscribedMock.mockResolvedValue(false);
+      socialPostFindFirstMock.mockReset().mockResolvedValue(null);
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        claimed: 0,
+        failed: 0,
+      });
+      // One gate per Project, not per post.
+      expect(isCmoSubscribedMock).toHaveBeenCalledExactlyOnceWith({
+        projectId: PAUSED_PROJECT_ID,
+      });
+      expect(projectFindManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            sokoBots: { some: expect.objectContaining({ archivedAt: null }) },
+          }),
+        }),
+      );
+      const claimed = socialPostFindFirstMock.mock.calls[0]?.[0].where;
+      expect(claimed.OR[0]).toMatchObject({
+        status: "SCHEDULED",
+        projectId: { notIn: [PAUSED_PROJECT_ID] },
+      });
+      expect(attemptCreateMock).not.toHaveBeenCalled();
+      expect(publishXPostMock).not.toHaveBeenCalled();
+    });
+
+    it("claims the posts of a Cuso who may work, and of a Project without one", async () => {
+      projectFindManyMock.mockResolvedValue([{ id: PROJECT_ID }]);
+      isCmoSubscribedMock.mockResolvedValue(true);
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        published: 1,
+      });
+      const claimed = socialPostFindFirstMock.mock.calls[0]?.[0].where;
+      expect(claimed.OR[0].projectId).toBeUndefined();
+    });
+
+    const publishNowInput = {
+      projectId: PAUSED_PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      postId: POST_ID,
+      userId: USER_ID,
+      revision: 1,
+    };
+
+    it("refuses publish now with the paused reason and leaves the post as it was", async () => {
+      projectFindManyMock.mockResolvedValue([{ id: PAUSED_PROJECT_ID }]);
+      isCmoSubscribedMock.mockResolvedValue(false);
+      const { publishSocialPostNow } = await loadService();
+
+      await expect(publishSocialPostNow(publishNowInput)).rejects.toMatchObject(
+        { status: 409, message: "Cuso is paused until a CMO plan is paid" },
+      );
+      // The scheduler's gate, asked about this Project of this Workspace only.
+      expect(projectFindManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: PAUSED_PROJECT_ID,
+            workspaceId: WORKSPACE_ID,
+            sokoBots: { some: expect.objectContaining({ archivedAt: null }) },
+          }),
+        }),
+      );
+      expect(isCmoSubscribedMock).toHaveBeenCalledExactlyOnceWith({
+        projectId: PAUSED_PROJECT_ID,
+      });
+      expect(transactionMock).not.toHaveBeenCalled();
+      expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+      expect(attemptCreateMock).not.toHaveBeenCalled();
+      expect(publishXPostMock).not.toHaveBeenCalled();
+    });
+
+    it("publishes now for a Cuso the gate lets work", async () => {
+      projectFindManyMock.mockResolvedValue([{ id: PAUSED_PROJECT_ID }]);
+      isCmoSubscribedMock.mockResolvedValue(true);
+      const { publishSocialPostNow } = await loadService();
+
+      await publishSocialPostNow(publishNowInput);
+      expect(publishXPostMock).toHaveBeenCalledOnce();
+    });
+
+    it("misses a post whose time passed by over an hour while he was paused, so the person decides", async () => {
+      // Resumed: he may work again, and the post is two hours late.
+      socialPostFindFirstMock
+        .mockReset()
+        .mockResolvedValueOnce({
+          ...duePost,
+          scheduledAt: new Date(NOW.getTime() - 2 * 60 * 60_000),
+        })
+        .mockResolvedValue(null);
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        missed: 1,
+      });
+      expect(publishXPostMock).not.toHaveBeenCalled();
+      expect(settleCall()).toMatchObject({ data: { status: "MISSED" } });
+    });
   });
 
   describe("X quote publishing", () => {
@@ -276,6 +410,15 @@ describe("social post publisher service", () => {
       expect(publishXPostMock).toHaveBeenCalledWith(
         expect.objectContaining({ quoteExternalId: "1906" }),
       );
+      expect(recordAdEventsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: PROJECT_ID,
+          workspaceId: WORKSPACE_ID,
+          postId: POST_ID,
+          type: "posted",
+          media: [],
+        }),
+      );
     });
 
     it("also publishes now once the target has a confirmed X id", async () => {
@@ -300,6 +443,7 @@ describe("social post publisher service", () => {
     });
 
     it("flags dependent quotes immediately when their target fails before its first part", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       socialPostFindManyMock.mockResolvedValue([
         { id: TARGET_ID, status: "SCHEDULED" },
       ]);
@@ -342,6 +486,7 @@ describe("social post publisher service", () => {
       expect(settleCall().data).not.toHaveProperty("attemptCount");
       expect(attemptCreateMock).not.toHaveBeenCalled();
       expect(publishXPostMock).not.toHaveBeenCalled();
+      expect(recordAdEventsMock).not.toHaveBeenCalled();
       vi.setSystemTime(new Date(NOW.getTime() + 60_000));
       prepare(target);
       expect(
@@ -454,6 +599,7 @@ describe("social post publisher service", () => {
     });
 
     it("retains provider retries after an unlimited dependency wait", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       vi.setSystemTime(new Date(SCHEDULED_AT.getTime() + 7 * 24 * 60 * 60_000));
       prepare(target);
       publishXPostMock.mockRejectedValueOnce(
@@ -634,6 +780,7 @@ describe("social post publisher service", () => {
     });
 
     it("uses normal provider failure handling when X refuses a deleted external post", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       prepare(target);
       publishXPostMock.mockRejectedValueOnce(
         new ComposioToolError({
@@ -833,6 +980,7 @@ describe("social post publisher service", () => {
     });
 
     it("fails before any X call when a part exceeds the non-Premium limit", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       state.threadParts[1].text = "界".repeat(141);
       resolveXSubscriptionTypeMock.mockResolvedValue("None");
       const { publishDueSocialPosts } = await loadService();
@@ -846,6 +994,7 @@ describe("social post publisher service", () => {
     });
 
     it("flags the connection for reconnect when X refuses the login on a later part", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       publishXPostMock.mockResolvedValueOnce(result("1907")).mockRejectedValue(
         new ComposioToolError({
           message: "X refused the post",
@@ -864,6 +1013,7 @@ describe("social post publisher service", () => {
     });
 
     it("persists the head on failure at part 2 and post-now resumes only parts 2..3", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       socialPostFindManyMock.mockResolvedValue([
         { id: "dependent-quote", status: "SCHEDULED" },
       ]);
@@ -927,6 +1077,7 @@ describe("social post publisher service", () => {
     });
 
     it("flags the connection for reconnect when X refuses the login on a later part", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       publishXPostMock
         .mockResolvedValueOnce(result("1907"))
         .mockRejectedValueOnce(
@@ -952,6 +1103,7 @@ describe("social post publisher service", () => {
     });
 
     it("blocks retry when X confirms a part without returning its id", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       publishXPostMock
         .mockResolvedValueOnce(result("1907"))
         .mockResolvedValueOnce({ externalId: null, publishedUrl: null });
@@ -970,6 +1122,7 @@ describe("social post publisher service", () => {
     });
 
     it("resumes an automatic transient retry from the stored head", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       publishXPostMock
         .mockResolvedValueOnce(result("1907"))
         .mockRejectedValueOnce(
@@ -996,6 +1149,7 @@ describe("social post publisher service", () => {
     });
 
     it("recovers a worker crash between parts without duplicating the stored head", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       let reads = 0;
       socialPostFindFirstMock.mockImplementation((input) => {
         if (input.where.leaseToken && ++reads === 2)
@@ -1046,6 +1200,7 @@ describe("social post publisher service", () => {
     });
 
     it("blocks an unconfirmed create after a crash instead of duplicating it", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       state.status = "PUBLISHING";
       state.leaseExpiresAt = new Date(NOW.getTime() - 1);
       state.publishedExternalId = "1907";
@@ -1090,6 +1245,7 @@ describe("social post publisher service", () => {
     });
 
     it("keeps the in-flight marker if storage fails after X creates a part", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       state.publishedExternalId = "1907";
       threadPartUpdateMock.mockRejectedValueOnce(
         new Error("Storage unavailable after X returned an id"),
@@ -1122,6 +1278,7 @@ describe("social post publisher service", () => {
     });
 
     it("retains the marker when X returns an ambiguous outcome", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       publishXPostMock.mockRejectedValueOnce(
         new ComposioPublishOutcomeUnknownError("X"),
       );
@@ -1154,6 +1311,7 @@ describe("social post publisher service", () => {
   });
 
   it("fails a Premium-written post after a fresh downgrade without calling X", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     socialPostFindFirstMock
       .mockReset()
       .mockResolvedValueOnce({ ...duePost, text: "x".repeat(1240) })
@@ -1216,6 +1374,7 @@ describe("social post publisher service", () => {
   });
 
   it("uses weighted counts in the publish guard", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     socialPostFindFirstMock
       .mockReset()
       .mockResolvedValueOnce({ ...duePost, text: "界".repeat(141) })
@@ -1228,6 +1387,7 @@ describe("social post publisher service", () => {
   });
 
   it("checks a long first comment before publishing the main post", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     socialPostFindFirstMock
       .mockReset()
       .mockResolvedValueOnce({ ...duePost, firstComment: "x".repeat(5000) })
@@ -1244,6 +1404,7 @@ describe("social post publisher service", () => {
   });
 
   it("applies the downgrade guard to Post now", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     socialPostFindFirstMock.mockReset().mockResolvedValueOnce({
       ...duePost,
       status: "DRAFT",
@@ -1304,7 +1465,26 @@ describe("social post publisher service", () => {
     });
   });
 
+  it("never dispatches a test copy's post, whatever claimed it", async () => {
+    projectFindFirstMock.mockResolvedValue({
+      id: PROJECT_ID,
+      testCopyOfProjectId: "22222222-2222-4222-8222-222222222222",
+    });
+    const { publishDueSocialPosts } = await loadService();
+
+    expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+      failed: 1,
+      published: 0,
+    });
+    expect(publishXPostMock).not.toHaveBeenCalled();
+    expect(socialPostUpdateManyMock.mock.lastCall?.[0].data).toMatchObject({
+      status: "FAILED",
+      lastError: "A test copy never publishes",
+    });
+  });
+
   it("does not requeue a transient failure after its Project closes", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     publishXPostMock.mockImplementation(async () => {
       projectFindFirstMock.mockResolvedValue({
         id: PROJECT_ID,
@@ -1375,6 +1555,7 @@ describe("social post publisher service", () => {
   });
 
   it("aborts provider work at the execution deadline and settles before the lease expires", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     vi.useRealTimers();
     const { publishDueSocialPosts } = await loadService();
     const now = Date.now();
@@ -1407,6 +1588,7 @@ describe("social post publisher service", () => {
   });
 
   it("cancels provider work without publishing and durably settles the attempt", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     const controller = new AbortController();
     publishXPostMock.mockImplementation(async () => {
       controller.abort();
@@ -1419,6 +1601,22 @@ describe("social post publisher service", () => {
     });
     expect(settleCall().data.leaseToken).toBeNull();
     expect(settleCall().data.status).not.toBe("PUBLISHING");
+  });
+
+  it("never claims a post in an eval lane's workspace, whatever its account", async () => {
+    evalLaneFindManyMock.mockResolvedValue([{ workspaceId: "ws-eval-3" }]);
+    const { publishDueSocialPosts } = await loadService();
+
+    await publishDueSocialPosts(syncContext);
+
+    expect(socialPostFindFirstMock).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: { notIn: ["ws-eval-3"] },
+        }),
+      }),
+    );
   });
 
   it("claims a due post, publishes it, and records the attempt", async () => {
@@ -1438,10 +1636,20 @@ describe("social post publisher service", () => {
       1,
       expect.objectContaining({
         where: {
+          workspaceId: { notIn: [] },
+          NOT: {
+            socialConnection: {
+              is: { composioConnectedAccountId: { startsWith: "eval:" } },
+            },
+          },
           OR: [
             {
               status: "SCHEDULED",
-              project: { closingAt: null, closedAt: null },
+              project: {
+                closingAt: null,
+                closedAt: null,
+                testCopyOfProjectId: null,
+              },
               scheduledAt: { lte: NOW },
               OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: NOW } }],
             },
@@ -1540,18 +1748,199 @@ describe("social post publisher service", () => {
     expect(settleCall().data.status).toBe("PUBLISHED");
   });
 
+  it("publishes a Sokosumi post on a LinkedIn Page connection through Zernio, as the Page", async () => {
+    const page = {
+      ...activeConnection,
+      provider: "linkedin",
+      composioConnectedAccountId: "zernio:abcdef0123456789abcdef01",
+      externalAccountId: "urn:li:organization:42",
+      externalHandle: "acme",
+      subscriptionType: null,
+    };
+    socialPostFindFirstMock.mockReset();
+    socialPostFindFirstMock
+      .mockResolvedValueOnce({
+        ...duePost,
+        provider: "linkedin",
+        firstComment: "https://acme.example/launch",
+        socialConnection: page,
+      })
+      .mockResolvedValue(null);
+    publishXPostMock.mockResolvedValue({
+      externalId: "zpost",
+      publishedUrl: "https://www.linkedin.com/feed/update/urn:li:share:7",
+      toolSlug: "ZERNIO_LINKEDIN_CREATE_POST",
+      firstCommentIncluded: true,
+    });
+    const { publishDueSocialPosts } = await loadService();
+
+    await publishDueSocialPosts(syncContext);
+
+    expect(attemptCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        toolSlug: "ZERNIO_LINKEDIN_CREATE_POST",
+      }),
+      select: { id: true },
+    });
+    expect(publishXPostMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "linkedin",
+        // Zernio's idempotency key and the comment it posts with the post.
+        postId: POST_ID,
+        connectedAccountId: "zernio:abcdef0123456789abcdef01",
+        externalAccountId: "urn:li:organization:42",
+        firstComment: "https://acme.example/launch",
+      }),
+    );
+    // Zernio already posted the first comment: it is not posted twice.
+    expect(publishFirstCommentMock).not.toHaveBeenCalled();
+    expect(settleCall().data).toMatchObject({
+      status: "PUBLISHED",
+      publishedExternalId: "zpost",
+    });
+  });
+
   it("keeps the post published when the first comment fails", async () => {
+    expectCoreLog("warn", "Published a Social post without its first comment");
     socialPostFindFirstMock.mockReset();
     socialPostFindFirstMock
       .mockResolvedValueOnce({ ...duePost, firstComment: "#launch" })
       .mockResolvedValue(null);
-    publishFirstCommentMock.mockRejectedValue(new Error("refused"));
+    publishFirstCommentMock.mockRejectedValue(
+      new Error("refused: SECRET-COMMENT #launch"),
+    );
     const { publishDueSocialPosts } = await loadService();
 
     const result = await publishDueSocialPosts(syncContext);
 
     expect(result).toMatchObject({ published: 1, failed: 0 });
     expect(settleCall().data.status).toBe("PUBLISHED");
+    // The provider's error can quote the comment: only its name reaches the log.
+    expect(JSON.stringify(coreLogEvents())).not.toContain("SECRET-COMMENT");
+    expect(coreLogEvents()).toContainEqual(
+      expect.objectContaining({ failure: { errorName: "Error" } }),
+    );
+  });
+
+  it("logs a failed publish without the provider's text", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "A Social post publish attempt failed",
+    );
+    publishXPostMock.mockRejectedValue(
+      new ComposioToolError({
+        message: "X refused SECRET-POST-TEXT",
+        providerMessage: "Duplicate: SECRET-POST-TEXT",
+        providerStatus: 403,
+      }),
+    );
+    const { publishDueSocialPosts } = await loadService();
+
+    await publishDueSocialPosts(syncContext);
+
+    expect(JSON.stringify(coreLogEvents())).not.toContain("SECRET-POST-TEXT");
+    expect(warnings[0]?.cause).toBeUndefined();
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "social_post_publish",
+      socialPost: { attempt: 1, provider: "x" },
+      // The provider's own HTTP status, without its message.
+      failure: { errorName: "ComposioToolError", status: 403 },
+    });
+  });
+
+  const spendCap = () =>
+    new ComposioToolError({
+      message: "X publish failed",
+      providerMessage:
+        'Request failed error: `{"detail":"Your monthly spend cap has been reached.","status":403}`',
+      providerStatus: 403,
+    });
+
+  it("holds a post X paused an hour on, in our words, and raises the alert", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
+    const alerts = expectCoreLog("error", "X paused our posting");
+    publishXPostMock.mockRejectedValue(spendCap());
+    attemptFindFirstMock.mockResolvedValue({
+      startedAt: new Date(NOW.getTime() - 5 * 60_000),
+    });
+    const { publishDueSocialPosts } = await loadService();
+
+    expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+      retried: 1,
+      failed: 0,
+    });
+    expect(settleCall().data).toMatchObject({
+      status: "SCHEDULED",
+      scheduledAt: new Date(NOW.getTime() + 60 * 60_000),
+      attemptCount: 0,
+      nextAttemptAt: null,
+      lastError: "X paused our posting for now. We try again every hour.",
+    });
+    expect(alerts[0]?.event).toMatchObject({
+      alert: "x_posting_paused",
+      holding: true,
+    });
+  });
+
+  it("fails a post X kept paused for a day, still without the cap", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
+    expectCoreLog("error", "X paused our posting");
+    publishXPostMock.mockRejectedValue(spendCap());
+    attemptFindFirstMock.mockResolvedValue({
+      startedAt: new Date(NOW.getTime() - 25 * 60 * 60_000),
+    });
+    const { publishDueSocialPosts } = await loadService();
+
+    expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+      failed: 1,
+    });
+    expect(settleCall().data).toMatchObject({
+      status: "FAILED",
+      lastError: "X paused our posting for a day, so this post didn't go out.",
+    });
+  });
+
+  it("records a failed publish when reading the provider's error throws", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "A Social post publish attempt failed",
+    );
+    const error = new Error("X refused the post");
+    for (const key of ["name", "code", "status", "statusCode", "details"])
+      Object.defineProperty(error, key, {
+        get() {
+          throw new Error("getter exploded");
+        },
+      });
+    publishXPostMock.mockRejectedValue(error);
+    const { publishDueSocialPosts } = await loadService();
+
+    await publishDueSocialPosts(syncContext);
+
+    // The attempt is still written: logging never interrupts the record.
+    expect(attemptUpdateMock).toHaveBeenCalled();
+    expect(warnings[0]?.event).toMatchObject({
+      failure: { errorName: "Error" },
+    });
+  });
+
+  it("keeps content in the provider error's name and code out of the drain", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "A Social post publish attempt failed",
+    );
+    publishXPostMock.mockRejectedValue(
+      Object.assign(new Error("X refused SECRET-POST-TEXT"), {
+        name: "SECRET-POST-TEXT in the name",
+        code: "SECRET_POST_CODE",
+      }),
+    );
+    const { publishDueSocialPosts } = await loadService();
+
+    await publishDueSocialPosts(syncContext);
+
+    expect(warnings[0]?.event.failure).toEqual({ errorName: "Error" });
+    expect(JSON.stringify(coreLogEvents())).not.toMatch(/SECRET[-_]POST/);
   });
 
   it("stores the published URL the adapter returned", async () => {
@@ -1630,7 +2019,7 @@ describe("social post publisher service", () => {
           } else {
             expect(publishXPostMock).not.toHaveBeenCalled();
             expect(settleCall().data.lastError).toContain(
-              "is coming soon. Available now: X, YouTube, and LinkedIn.",
+              "is coming soon. Available now: X, YouTube, LinkedIn, Instagram, and Facebook.",
             );
           }
         },
@@ -1688,10 +2077,111 @@ describe("social post publisher service", () => {
     },
   );
 
+  it("publishes now in an eval lane's workspace only on a stand-in account, even a lane this process has not cached", async () => {
+    // The cached lane list (another process registered the lane) has none.
+    forgetEvalWorkspaces();
+    evalLaneFindManyMock.mockResolvedValue([]);
+    evalLaneFindUniqueMock.mockResolvedValue({ lane: 3 });
+    const draft = (composioConnectedAccountId: string) => ({
+      ...duePost,
+      status: "DRAFT",
+      socialConnection: { ...activeConnection, composioConnectedAccountId },
+    });
+    const input = {
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      postId: POST_ID,
+      revision: 1,
+    };
+    const { publishSocialPostNow } = await loadService();
+
+    socialPostFindFirstMock.mockReset().mockResolvedValue(draft("ca_real"));
+    await expect(publishSocialPostNow(input)).rejects.toMatchObject({
+      status: 409,
+      message: "An eval lane publishes only on its stand-in accounts",
+    });
+    expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+    expect(publishXPostMock).not.toHaveBeenCalled();
+
+    socialPostFindFirstMock.mockReset().mockResolvedValue(draft("eval:3:x"));
+    await publishSocialPostNow(input).catch(() => undefined);
+    expect(publishXPostMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ connectedAccountId: "eval:3:x" }),
+    );
+    expect(evalLaneFindUniqueMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { workspaceId: WORKSPACE_ID } }),
+    );
+  });
+
+  it("fails a due post on our own TikTok app outside utxo's workspace, unsent", async () => {
+    vi.stubEnv("ZERNIO_API_KEY", "configured");
+    socialPostFindFirstMock
+      .mockReset()
+      .mockResolvedValueOnce({
+        ...duePost,
+        provider: "tiktok",
+        socialConnection: {
+          ...activeConnection,
+          provider: "tiktok",
+          composioConnectedAccountId: "ca_own_app",
+        },
+      })
+      .mockResolvedValue(null);
+    const { publishDueSocialPosts } = await loadService();
+
+    expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+      failed: 1,
+      published: 0,
+    });
+    expect(settleCall().data).toMatchObject({
+      status: "FAILED",
+      lastError:
+        "This TikTok connection is no longer supported. Connect the account again.",
+    });
+    expect(publishXPostMock).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+
+  it("hands an eval stand-in TikTok post to the adapter, with no Zernio key", async () => {
+    vi.stubEnv("ZERNIO_API_KEY", "");
+    socialPostFindFirstMock
+      .mockReset()
+      .mockResolvedValueOnce({
+        ...duePost,
+        provider: "tiktok",
+        media: [CLIP_REF],
+        project: {
+          ...duePost.project,
+          workspace: {
+            ...duePost.project.workspace,
+            organization: { slug: "sokosumi-evals-3" },
+          },
+        },
+        socialConnection: {
+          ...activeConnection,
+          provider: "tiktok",
+          composioConnectedAccountId: "eval:3:tiktok",
+        },
+      })
+      .mockResolvedValue(null);
+    const { publishDueSocialPosts } = await loadService();
+
+    await publishDueSocialPosts(syncContext);
+
+    expect(publishXPostMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "tiktok",
+        connectedAccountId: "eval:3:tiktok",
+      }),
+    );
+    vi.unstubAllEnvs();
+  });
+
   it.each(DISABLED_PROVIDERS)(
     "keeps a due %s post and fails it with the coming-soon reason",
     async (provider, label) => {
-      const message = `${label} is coming soon. Available now: X, YouTube, and LinkedIn.`;
+      const message = `${label} is coming soon. Available now: X, YouTube, LinkedIn, Instagram, and Facebook.`;
       socialPostFindFirstMock
         .mockReset()
         .mockResolvedValueOnce({
@@ -1752,7 +2242,7 @@ describe("social post publisher service", () => {
       published: 0,
     });
     expect(settleCall().data.lastError).toBe(
-      "TikTok is coming soon. Available now: X, YouTube, and LinkedIn.",
+      "TikTok is coming soon. Available now: X, YouTube, LinkedIn, Instagram, and Facebook.",
     );
     expect(publishXPostMock).not.toHaveBeenCalled();
   });
@@ -1799,10 +2289,20 @@ describe("social post publisher service", () => {
         1,
         expect.objectContaining({
           where: {
+            workspaceId: { notIn: [] },
+            NOT: {
+              socialConnection: {
+                is: { composioConnectedAccountId: { startsWith: "eval:" } },
+              },
+            },
             OR: [
               {
                 status: "SCHEDULED",
-                project: { closingAt: null, closedAt: null },
+                project: {
+                  closingAt: null,
+                  closedAt: null,
+                  testCopyOfProjectId: null,
+                },
                 scheduledAt: { lte: NOW },
                 OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: NOW } }],
               },
@@ -1957,6 +2457,7 @@ describe("social post publisher service", () => {
   );
 
   it("does not retry an ambiguous create-post timeout", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     publishXPostMock.mockRejectedValue(
       new ComposioPublishOutcomeUnknownError("X"),
     );
@@ -2164,6 +2665,7 @@ describe("social post publisher service", () => {
   );
 
   it("re-schedules a transient failure with a backoff and records the attempt", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     publishXPostMock.mockRejectedValue(
       new ComposioApiError(429, undefined, "publish X post failed (429)"),
     );
@@ -2197,6 +2699,7 @@ describe("social post publisher service", () => {
   });
 
   it("uses the longer backoff for the second retry", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     socialPostFindFirstMock.mockReset();
     socialPostFindFirstMock
       .mockResolvedValueOnce({ ...duePost, attemptCount: 1 })
@@ -2217,6 +2720,7 @@ describe("social post publisher service", () => {
   });
 
   it("fails permanently on the third transient failure", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     socialPostFindFirstMock.mockReset();
     socialPostFindFirstMock
       .mockResolvedValueOnce({ ...duePost, attemptCount: 2 })
@@ -2249,6 +2753,7 @@ describe("social post publisher service", () => {
   });
 
   it("fails permanently when a retry would land outside the retry window", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     socialPostFindFirstMock.mockReset();
     socialPostFindFirstMock
       .mockResolvedValueOnce({
@@ -2268,6 +2773,7 @@ describe("social post publisher service", () => {
   });
 
   it("fails permanently on a rejected post at the first try", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     publishXPostMock.mockRejectedValue(
       new ComposioToolError({
         message: "X refused the post",
@@ -2303,6 +2809,7 @@ describe("social post publisher service", () => {
 
   // A later post on the flagged connection is covered by "fails a post whose connection is not active without calling X".
   it("flags the connection for reconnect when the provider refuses the login", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     publishXPostMock.mockRejectedValue(
       new ComposioToolError({
         message: "X refused the post",
@@ -2323,6 +2830,11 @@ describe("social post publisher service", () => {
   });
 
   it("still fails the post when flagging the connection fails", async () => {
+    const flagWarnings = expectCoreLog(
+      "warn",
+      "Could not flag a Social connection for reconnect",
+    );
+    expectCoreLog("warn", "A Social post publish attempt failed");
     publishXPostMock.mockRejectedValue(
       new ComposioToolError({
         message: "X refused the post",
@@ -2337,6 +2849,12 @@ describe("social post publisher service", () => {
 
     expect(result).toMatchObject({ retried: 0, failed: 1 });
     expect(settleCall().data.status).toBe("FAILED");
+    expect(flagWarnings[0]).toMatchObject({
+      why: "The database update failed",
+    });
+    expect(causeMessage(flagWarnings[0]?.cause)).toBe("db down");
+    // The all-digit test UUIDs read as card numbers to redaction, so only the key.
+    expect(flagWarnings[0]?.event).toHaveProperty("socialConnection.id");
   });
 
   it.each([
@@ -2353,6 +2871,7 @@ describe("social post publisher service", () => {
       }),
     ],
   ])("does not flag the connection for %s", async (_name, error) => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     publishXPostMock.mockRejectedValue(error);
     const { publishDueSocialPosts } = await loadService();
 
@@ -2364,6 +2883,7 @@ describe("social post publisher service", () => {
   });
 
   it("redacts provider secrets from both persisted failure summaries", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
     const opaqueId = "opaque_1234567890abcdefghijklmnopqrstuvwxyz";
     publishXPostMock.mockRejectedValue(
       new ComposioToolError({
@@ -2401,19 +2921,25 @@ describe("social post publisher service", () => {
         .mockResolvedValue(null);
     }
 
-    it("passes the stored media refs to the adapter without downloading them", async () => {
-      const second = { ...IMAGE_REF, name: "second.png" };
-      claimWithMedia([IMAGE_REF, second]);
-      const { publishDueSocialPosts } = await loadService();
+    it.each([2, 20])(
+      "passes all %s stored image refs to the adapter without downloading them",
+      async (count) => {
+        const media = Array.from({ length: count }, (_, index) => ({
+          ...IMAGE_REF,
+          name: `image-${index + 1}.png`,
+        }));
+        claimWithMedia(media);
+        const { publishDueSocialPosts } = await loadService();
 
-      const result = await publishDueSocialPosts(syncContext);
+        const result = await publishDueSocialPosts(syncContext);
 
-      expect(result).toMatchObject({ published: 1 });
-      expect(ssrfSafeFetchMock).not.toHaveBeenCalled();
-      expect(publishXPostMock).toHaveBeenCalledWith(
-        expect.objectContaining({ media: [IMAGE_REF, second] }),
-      );
-    });
+        expect(result).toMatchObject({ published: 1 });
+        expect(ssrfSafeFetchMock).not.toHaveBeenCalled();
+        expect(publishXPostMock).toHaveBeenCalledWith(
+          expect.objectContaining({ media }),
+        );
+      },
+    );
 
     it("does not contact the provider when coworker access is revoked before dispatch", async () => {
       socialPostFindFirstMock
@@ -2453,6 +2979,7 @@ describe("social post publisher service", () => {
     });
 
     it("fails permanently when stored media violates the provider rules", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       claimWithMedia([IMAGE_REF, CLIP_REF]);
       const { publishDueSocialPosts } = await loadService();
 
@@ -2473,6 +3000,12 @@ describe("social post publisher service", () => {
     });
 
     it("fails permanently when the stored media cannot be read", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
+      expectCoreLogWhys(
+        "warn",
+        "A social post's media could not be read for publishing",
+        ["The post's media column does not match the media list schema"],
+      );
       claimWithMedia([{ pathname: 1 }]);
       const { publishDueSocialPosts } = await loadService();
 
@@ -2504,9 +3037,37 @@ describe("social post publisher service", () => {
         data: expect.objectContaining({
           outcome: "failed_permanent",
           providerOutcome:
-            "TikTok is coming soon. Available now: X, YouTube, and LinkedIn.",
+            "TikTok is coming soon. Available now: X, YouTube, LinkedIn, Instagram, and Facebook.",
         }),
         select: { id: true },
+      });
+    });
+
+    it("fails an Instagram post without media before contacting the provider", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
+      socialPostFindFirstMock
+        .mockReset()
+        .mockResolvedValueOnce({
+          ...duePost,
+          provider: "instagram",
+          media: [],
+          socialConnection: { ...activeConnection, provider: "instagram" },
+        })
+        .mockResolvedValue(null);
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        failed: 1,
+        published: 0,
+      });
+      expect(publishXPostMock).not.toHaveBeenCalled();
+      expect(attemptUpdateMock).toHaveBeenCalledWith({
+        where: { id: ATTEMPT_ID },
+        data: expect.objectContaining({
+          outcome: "failed_permanent",
+          errorKind: "media_missing",
+          providerOutcome: "Instagram requires at least one image or video",
+        }),
       });
     });
   });
@@ -2530,6 +3091,10 @@ describe("social post publisher service", () => {
   });
 
   it("does not overwrite a post whose lease was lost mid-publish", async () => {
+    const leaseWarnings = expectCoreLog(
+      "warn",
+      "Left a Social post untouched after losing its publish lease",
+    );
     socialPostUpdateManyMock
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 0 });
@@ -2540,10 +3105,13 @@ describe("social post publisher service", () => {
     expect(result).toMatchObject({ claimed: 1, published: 0, skipped: 1 });
     expect(socialPostUpdateManyMock).toHaveBeenCalledTimes(2);
     expect(attemptUpdateMock).toHaveBeenCalledTimes(1);
-    expect(console.warn).toHaveBeenCalledWith(
-      expect.stringContaining("lease"),
-      expect.objectContaining({ postId: POST_ID }),
-    );
+    expect(leaseWarnings[0]).toMatchObject({
+      why: "Another worker took over the post's publish lease first",
+    });
+    expect(leaseWarnings[0]?.event).toMatchObject({
+      operation: "social_post_publish",
+      socialPost: { status: "PUBLISHED" },
+    });
   });
 
   it("stops claiming once the sync context asks to stop", async () => {
@@ -2671,6 +3239,7 @@ describe("social post publisher service", () => {
     });
 
     it("returns the failed post when X rejects a publish-now", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
       publishXPostMock.mockRejectedValue(
         new ComposioToolError({
           message: "X refused the post",
@@ -2821,6 +3390,34 @@ describe("social post publisher service", () => {
       expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
     });
 
+    it("refuses to publish an Instagram draft without media before claiming it", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        ...failedPost,
+        status: "DRAFT",
+        provider: "instagram",
+        media: [],
+        scheduledAt: null,
+        socialConnection: { ...activeConnection, provider: "instagram" },
+      });
+      const { publishSocialPostNow } = await loadService();
+
+      await expect(
+        publishSocialPostNow({
+          projectId: PROJECT_ID,
+          workspaceId: WORKSPACE_ID,
+          userId: USER_ID,
+          postId: POST_ID,
+          revision: 4,
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: "Instagram requires at least one image or video",
+      });
+      expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+      expect(attemptCreateMock).not.toHaveBeenCalled();
+      expect(publishXPostMock).not.toHaveBeenCalled();
+    });
+
     it.each(DISABLED_PROVIDERS)(
       "refuses to publish a %s post now before claiming or contacting the provider",
       async (provider, label) => {
@@ -2844,7 +3441,7 @@ describe("social post publisher service", () => {
           }),
         ).rejects.toMatchObject({
           status: 400,
-          message: `${label} is coming soon. Available now: X, YouTube, and LinkedIn.`,
+          message: `${label} is coming soon. Available now: X, YouTube, LinkedIn, Instagram, and Facebook.`,
         });
         expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
         expect(attemptCreateMock).not.toHaveBeenCalled();
@@ -2871,7 +3468,7 @@ describe("social post publisher service", () => {
       ).rejects.toMatchObject({
         status: 400,
         message:
-          "TikTok is coming soon. Available now: X, YouTube, and LinkedIn.",
+          "TikTok is coming soon. Available now: X, YouTube, LinkedIn, Instagram, and Facebook.",
       });
       expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
       expect(publishXPostMock).not.toHaveBeenCalled();

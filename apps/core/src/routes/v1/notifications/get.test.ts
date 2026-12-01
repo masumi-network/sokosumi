@@ -1,5 +1,5 @@
 import { NotificationKind } from "@sokosumi/database";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { LIMITS } from "@/config/constants";
 import { notificationFeedWhere } from "@/helpers/notification-feed";
@@ -53,10 +53,8 @@ vi.mock("@/lib/db/prisma", () => ({
     task: {
       findMany: taskFindManyMock,
     },
-    job: {
-      findMany: jobFindManyMock,
-    },
   },
+  networkPrisma: () => ({ job: { findMany: jobFindManyMock } }),
 }));
 
 const USER_AUTH_CONTEXT: AuthenticationContext = {
@@ -98,6 +96,7 @@ function createNotificationRow(
     isRead: false,
     readAt: null,
     createdAt: new Date("2026-06-16T15:00:00.000Z"),
+    network: null,
     ...overrides,
   };
 }
@@ -132,14 +131,12 @@ describe("GET /notifications", () => {
     const response = await app.request("http://localhost/");
 
     expect(response.status).toBe(200);
-    expect(notificationFindManyMock).toHaveBeenLastCalledWith({
+    expect(notificationFindManyMock.mock.lastCall?.[0]).toStrictEqual({
       where: {
         userId: "user_123",
         ...notificationFeedWhere(),
       },
       take: LIMITS.DEFAULT_PAGINATION_LIMIT + 1,
-      skip: undefined,
-      cursor: undefined,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     expect(notificationCountMock).toHaveBeenCalledWith({
@@ -161,6 +158,42 @@ describe("GET /notifications", () => {
     ]);
     expect(body.meta.pagination.total).toBe(1);
     expect(body.meta.pagination.nextCursor).toBeNull();
+  });
+
+  it("answers each row's Network, and otherwise the same", async () => {
+    // The body carries the time of the answer.
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-11-26T12:00:00Z"),
+    });
+    onTestFinished(() => void vi.useRealTimers());
+    const bodies: {
+      data: Record<string, unknown>[];
+      meta: Record<string, unknown>;
+    }[] = [];
+    for (const network of [null, "mainnet"]) {
+      notificationFindManyMock
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([createNotificationRow({ network })]);
+      notificationCountMock.mockResolvedValue(1);
+      const response = await createApp().request("http://localhost/");
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        data: Record<string, unknown>[];
+        meta: Record<string, unknown>;
+      };
+      delete body.meta.requestId;
+      bodies.push(body);
+    }
+    const [untagged, tagged] = bodies;
+    expect(bodies.map((body) => body.data.map((item) => item.network))).toEqual(
+      [[null], ["mainnet"]],
+    );
+    expect({
+      ...tagged,
+      data: tagged.data.map((item) => ({ ...item, network: null })),
+    }).toEqual(untagged);
   });
 
   it("applies kind and isRead filters", async () => {
@@ -569,6 +602,70 @@ describe("GET /notifications?needsAction=true", () => {
         }),
       }),
     );
+  });
+
+  /**
+   * The Notification Center lists the active workspace's waiting Tasks
+   * itself, so their asks leave its Needs you rows. Coverage is read from
+   * where each Task is now, not from the workspace the ask was written in:
+   * a Task moved to another workspace since it asked keeps its row, beside
+   * a Task still waiting in the source workspace.
+   */
+  it("leaves out only asks for Tasks the active workspace lists now", async () => {
+    answerNotificationLookups([
+      {
+        id: "n_moved",
+        messageKey: "Notifications.Task.inputRequired",
+        referenceId: "task_moved_to_b",
+      },
+      {
+        id: "n_stayed",
+        messageKey: "Notifications.Task.inputRequired",
+        referenceId: "task_still_in_a",
+      },
+    ]);
+    // The current-placement predicate excludes the Task still in A.
+    taskFindManyMock.mockResolvedValue([{ id: "task_moved_to_b" }]);
+
+    const response = await createApp().request(
+      "http://localhost/?needsAction=true&exceptWorkspaceTasks=true",
+    );
+
+    expect(response.status).toBe(200);
+    expect(taskFindManyMock).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["task_moved_to_b", "task_still_in_a"] },
+        status: "INPUT_REQUIRED",
+        projectId: undefined,
+        NOT: {
+          archivedAt: null,
+          workspace: { organizationId: "org_123" },
+          OR: [
+            { visibility: "PUBLIC" },
+            { visibility: "PRIVATE", ownerId: "user_123" },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    expect(notificationFindManyMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: "user_123",
+          ...notificationFeedWhere(),
+          id: { in: ["n_moved"] },
+        },
+      }),
+    );
+  });
+
+  it("rejects exceptWorkspaceTasks without needsAction", async () => {
+    const response = await createApp().request(
+      "http://localhost/?exceptWorkspaceTasks=true",
+    );
+
+    expect(response.status).toBe(400);
+    expect(notificationFindManyMock).not.toHaveBeenCalled();
   });
 
   it("rejects projectId without needsAction", async () => {

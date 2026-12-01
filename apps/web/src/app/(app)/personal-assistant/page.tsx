@@ -46,6 +46,21 @@ async function loadState(): Promise<StateLoad> {
   }
 }
 
+/** The bot's MCP servers, setup commands and keys; null when Core fails. */
+async function loadOwnTools(botId: string) {
+  return Promise.all([
+    sokoBotService.listMcpServers(botId),
+    sokoBotService.getSandboxSetup(botId),
+    sokoBotService.listSecrets(botId),
+  ])
+    .then(([mcpServers, setupCommands, secrets]) => ({
+      mcpServers,
+      setupCommands,
+      secrets,
+    }))
+    .catch(() => null);
+}
+
 export const instant = false;
 
 interface SokoBotPageProps {
@@ -66,6 +81,8 @@ export default async function SokoBotPage({ searchParams }: SokoBotPageProps) {
   const focusTurnId = typeof params.turn === "string" ? params.turn : null;
   const integrationOutcome =
     typeof params.integration === "string" ? params.integration : null;
+  const connectProvider =
+    typeof params.connect === "string" ? params.connect : null;
 
   if (load.kind === "disabled") {
     return (
@@ -95,8 +112,8 @@ export default async function SokoBotPage({ searchParams }: SokoBotPageProps) {
     return <CreateState paidByOrganization={paidByOrganization} />;
   }
 
-  // Skills and the version chip are only rendered behind Advanced, which is
-  // off by default; the connectors need integrations and the catalog in both.
+  // Skills, the version chip and ad accounts are only rendered behind
+  // Advanced, which is off by default; the connectors need integrations in both.
   const wantsAdvanced = params.view === "advanced" || focusTurnId !== null;
   const [
     versions,
@@ -104,16 +121,18 @@ export default async function SokoBotPage({ searchParams }: SokoBotPageProps) {
     stats,
     usage,
     integrations,
-    catalog,
     adAccounts,
+    ownTools,
   ] = await Promise.all([
     wantsAdvanced ? sokoBotService.listVersions().catch(() => []) : [],
     wantsAdvanced ? sokoBotService.listSkills().catch(() => []) : [],
     sokoBotService.getStats().catch(() => null),
     sokoBotService.getMyUsage().catch(() => null),
     sokoBotService.listIntegrations().catch(() => null),
-    sokoBotService.searchIntegrationCatalog("").catch(() => []),
-    loadBotAdAccounts({ projectId: null }).catch(() => null),
+    wantsAdvanced
+      ? loadBotAdAccounts({ projectId: null }).catch(() => null)
+      : null,
+    wantsAdvanced ? loadOwnTools(state.bot.id) : null,
   ]);
   const version =
     versions.find((v) => v.id === state.bot.versionId) ?? versions[0] ?? null;
@@ -129,8 +148,8 @@ export default async function SokoBotPage({ searchParams }: SokoBotPageProps) {
       stats={stats}
       usage={usage}
       integrations={integrations}
-      catalog={catalog}
       integrationOutcome={integrationOutcome}
+      connectProvider={connectProvider}
       userName={session.user.name ?? null}
       userImageUrl={session.user.image ?? null}
       focusTurnId={focusTurnId}
@@ -139,6 +158,7 @@ export default async function SokoBotPage({ searchParams }: SokoBotPageProps) {
       canManage={state.bot.viewerCanManage}
       sharedRoomId={null}
       ads={adAccounts && { accounts: adAccounts, projectId: null }}
+      ownTools={ownTools}
       adminHref={
         isAdmin
           ? `${ADMIN_SOKO_BOTS_ROUTE}/${encodeURIComponent(state.bot.id)}`

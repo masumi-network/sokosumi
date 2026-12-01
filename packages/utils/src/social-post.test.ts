@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  clipSocialPostText,
+  isSocialPostWritten,
   isXLongPostSubscription,
   SOCIAL_POST_FIRST_COMMENT_LIMITS,
   SOCIAL_POST_FIRST_COMMENT_MAX,
@@ -12,16 +14,19 @@ import {
   SOCIAL_POST_TEXT_MAX,
   SOCIAL_POST_TEXT_REQUIRED,
   type SocialPostMediaRef,
+  socialPostAcceptedFormats,
   socialPostFirstCommentLimit,
   socialPostMaxBytesForKind,
   socialPostMediaKindForMime,
   socialPostMediaRequirementMessage,
   socialPostMeetsMediaRequirement,
   socialPostMimeForFileName,
+  socialPostPlaceholderText,
   socialPostProviderLabel,
   socialPostSupportsFirstComment,
   socialPostTextLength,
   socialPostTextLimit,
+  socialPostVideoOnlyProviders,
   splitYouTubePostText,
   validateSocialPostMedia,
 } from "./social-post.js";
@@ -131,7 +136,7 @@ describe("per-provider limits and requirements", () => {
 
   it("exposes the strictest request bounds and the schedule lead", () => {
     expect(SOCIAL_POST_TEXT_MAX).toBe(SOCIAL_POST_TEXT_LIMITS.facebook);
-    expect(SOCIAL_POST_MEDIA_MAX).toBe(4);
+    expect(SOCIAL_POST_MEDIA_MAX).toBe(20);
     expect(SOCIAL_POST_MIN_SCHEDULE_LEAD_MS).toBe(60_000);
     expect(SOCIAL_POST_TEXT_MAX).toBeGreaterThan(SOCIAL_POST_TEXT_LIMITS.x);
   });
@@ -379,6 +384,31 @@ describe("socialPostMaxBytesForKind", () => {
   });
 });
 
+describe("socialPostVideoOnlyProviders", () => {
+  it("lists the networks whose posts take only video", () => {
+    expect(socialPostVideoOnlyProviders().sort()).toEqual([
+      "tiktok",
+      "youtube",
+    ]);
+    expect(socialPostAcceptedFormats("youtube")).toBe("MP4 videos");
+  });
+});
+
+describe("socialPostAcceptedFormats", () => {
+  it("names what one provider takes, from its rules", () => {
+    expect(socialPostAcceptedFormats("x")).toBe(
+      "JPEG, PNG or WebP images, GIF animations, MP4 videos",
+    );
+    expect(socialPostAcceptedFormats("tiktok")).toBe("MP4 videos");
+  });
+
+  it("names what any provider takes", () => {
+    expect(socialPostAcceptedFormats()).toBe(
+      "JPEG, PNG or WebP images, GIF animations, MP4 or MOV videos",
+    );
+  });
+});
+
 describe("socialPostMediaKindForMime", () => {
   it.each([
     ["image/jpeg", "image"],
@@ -427,15 +457,21 @@ describe("validateSocialPostMedia", () => {
     expect(validateSocialPostMedia("x", [])).toEqual({ ok: true });
   });
 
-  it("accepts up to four images", () => {
-    expect(validateSocialPostMedia("x", [image, image, image, image])).toEqual({
-      ok: true,
-    });
+  it("accepts up to 20 images on X", () => {
+    expect(
+      validateSocialPostMedia(
+        "x",
+        Array.from({ length: 20 }, () => image),
+      ),
+    ).toEqual({ ok: true });
   });
 
-  it("rejects a fifth image", () => {
+  it("rejects 21 images on X", () => {
     expect(
-      validateSocialPostMedia("x", [image, image, image, image, image]),
+      validateSocialPostMedia(
+        "x",
+        Array.from({ length: 21 }, () => image),
+      ),
     ).toEqual({ ok: false, reason: "too_many_images" });
   });
 
@@ -453,6 +489,12 @@ describe("validateSocialPostMedia", () => {
       ok: false,
       reason: "too_many_videos",
     });
+    expect(
+      validateSocialPostMedia(
+        "x",
+        Array.from({ length: 20 }, () => gif),
+      ),
+    ).toEqual({ ok: false, reason: "too_many_gifs" });
   });
 
   it("rejects mixed kinds", () => {
@@ -490,12 +532,13 @@ describe("validateSocialPostMedia", () => {
 
   it("enforces per-kind byte caps", () => {
     const rules = SOCIAL_POST_MEDIA_RULES.x;
-    expect(
-      validateSocialPostMedia("x", [ref({ size: rules.maxImageBytes })]),
-    ).toEqual({ ok: true });
-    expect(
-      validateSocialPostMedia("x", [ref({ size: rules.maxImageBytes + 1 })]),
-    ).toEqual({ ok: false, reason: "too_large" });
+    expect(validateSocialPostMedia("x", [ref({ size: 5_000_000 })])).toEqual({
+      ok: true,
+    });
+    expect(validateSocialPostMedia("x", [ref({ size: 5_000_001 })])).toEqual({
+      ok: false,
+      reason: "too_large",
+    });
     expect(
       validateSocialPostMedia("x", [{ ...gif, size: rules.maxGifBytes + 1 }]),
     ).toEqual({ ok: false, reason: "too_large" });
@@ -599,5 +642,49 @@ describe("validateSocialPostMedia", () => {
         { ...video, size: 100 * 1024 * 1024 + 1 },
       ]),
     ).toEqual({ ok: false, reason: "too_large" });
+  });
+});
+
+describe("socialPostPlaceholderText and isSocialPostWritten", () => {
+  it("clips weighted X placeholders and avoids splitting UTF-16 surrogate pairs on other networks", () => {
+    const han141 = "汉".repeat(141);
+    expect(socialPostPlaceholderText({ brief: han141, title: "T" }, "x")).toBe(
+      "汉".repeat(140),
+    );
+    expect(
+      socialPostPlaceholderText({ brief: han141, title: "T" }, "linkedin"),
+    ).toBe(han141);
+    const emojiEdge = `${"a".repeat(2999)}🚀`;
+    const clipped = clipSocialPostText(emojiEdge, "linkedin");
+    expect(clipped).toBe("a".repeat(2999));
+  });
+
+  it("distinguishes authored copy from placeholders per provider and honors explicit textAuthored flags", () => {
+    const han141 = "汉".repeat(141);
+    const han140 = "汉".repeat(140);
+    expect(
+      isSocialPostWritten(
+        { text: han140, provider: "linkedin" },
+        { brief: han141, title: "T" },
+      ),
+    ).toBe(true);
+    expect(
+      isSocialPostWritten(
+        { text: han140, provider: "x" },
+        { brief: han141, title: "T" },
+      ),
+    ).toBe(false);
+    expect(
+      isSocialPostWritten(
+        { text: han140, provider: "x" },
+        { brief: han141, title: "T", textAuthored: true },
+      ),
+    ).toBe(true);
+    expect(
+      isSocialPostWritten(
+        { text: "Old brief", provider: "linkedin" },
+        { brief: "New brief", title: "T", textAuthored: false },
+      ),
+    ).toBe(false);
   });
 });

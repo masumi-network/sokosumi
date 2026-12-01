@@ -45,10 +45,10 @@ describe("AssistantCreateStep", () => {
   it("lets the user skip to where setup was going", () => {
     renderStep();
 
-    expect(screen.getByRole("link", { name: "Later" })).toHaveAttribute(
-      "href",
-      "/tasks",
-    );
+    const later = screen.getByRole("link", { name: "Later" });
+    expect(later).toHaveAttribute("href", "/tasks");
+    // Home offers the bot until the user has one, so the link says where it lives.
+    expect(later).toHaveAccessibleDescription("Set it up any time from Home.");
   });
 
   it("moves on to the connect step once the bot exists", async () => {

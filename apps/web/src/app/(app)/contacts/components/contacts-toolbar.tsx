@@ -1,24 +1,29 @@
 "use client";
 import type {
+  ContactChannelSource,
   ContactKind,
   ContactList,
   ContactReplyState,
   ContactStage,
+  ContactXFollowState,
 } from "@sokosumi/core-client";
 import {
   ChevronDown,
+  CircleDot,
+  Copy,
   GitMerge,
   ListFilter,
   ListMinus,
   ListPlus,
-  Search,
   X,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import {
+  CONTACT_CHANNEL_SOURCES,
   CONTACT_KINDS,
   CONTACT_REPLY_STATES,
+  CONTACT_X_FOLLOWS,
   LIST_COLOR_DOT,
   REPLY_DOT,
   STAGE_DOT,
@@ -38,7 +43,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Dot, PersonAvatar } from "./contact-visuals";
 import type { Teammate } from "./use-contacts-data";
@@ -52,6 +56,8 @@ export interface ContactFilters {
   kind: ContactKind | null;
   /** `me` or a member's user id. */
   knownBy: string | null;
+  source: ContactChannelSource | null;
+  xFollow: ContactXFollowState | null;
 }
 
 export type ContactFilterKey = keyof ContactFilters;
@@ -103,18 +109,14 @@ export function useStageOptions(): FilterOption[] {
 /**
  * Search, one Filter menu, `menus` beside it and the filters in force as
  * removable chips, on a single row: the chrome stays one line high however
- * many filters exist.
+ * many filters exist. The workspace keeps search visible during selection.
  */
 export function ContactsFilterBar({
-  search,
-  onSearch,
   filters,
   onFilter,
   teammates,
   menus: extraMenus,
 }: {
-  search: string;
-  onSearch: (value: string) => void;
   filters: ContactFilters;
   onFilter: (key: ContactFilterKey, value: string | null) => void;
   teammates: Teammate[];
@@ -154,24 +156,26 @@ export function ContactsFilterBar({
       })),
     },
     { key: "knownBy", label: t("columns.knownBy"), options: people },
+    {
+      key: "source",
+      label: t("toolbar.source"),
+      options: CONTACT_CHANNEL_SOURCES.map((source) => ({
+        value: source,
+        label: t(`sources.${source}`),
+      })),
+    },
+    {
+      key: "xFollow",
+      label: t("toolbar.onX"),
+      options: CONTACT_X_FOLLOWS.map((state) => ({
+        value: state,
+        label: t(`xFollows.${state}`),
+      })),
+    },
   ];
   const active = menus.filter((menu) => filters[menu.key]);
   return (
     <>
-      <div className="relative order-last w-full sm:order-none sm:w-56">
-        <Search
-          aria-hidden
-          className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
-        />
-        <Input
-          type="search"
-          aria-label={t("toolbar.search")}
-          placeholder={t("toolbar.searchPlaceholder")}
-          value={search}
-          onChange={(event) => onSearch(event.target.value)}
-          className={cn(CONTROL, "border-control-border bg-background ps-9")}
-        />
-      </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -238,8 +242,10 @@ export function ContactsBulkBar({
   count,
   lists,
   viewList,
+  onSetStage,
   onAddToList,
   onRemoveFromList,
+  onCopyEmails,
   onMerge,
   onClear,
 }: {
@@ -247,12 +253,15 @@ export function ContactsBulkBar({
   lists: ContactList[];
   /** The manual list on screen, offered first for removal. */
   viewList: ContactList | null;
+  onSetStage: (stage: ContactStage) => void;
   onAddToList: (list: ContactList) => void;
   onRemoveFromList: (list: ContactList) => void;
+  onCopyEmails: () => void;
   onMerge: () => void;
   onClear: () => void;
 }) {
   const t = useTranslations("App.Contacts");
+  const stageOptions = useStageOptions();
   const manual = lists.filter((list) => list.kind === "manual");
   const removable = viewList
     ? [viewList, ...manual.filter((list) => list.id !== viewList.id)]
@@ -269,6 +278,25 @@ export function ContactsBulkBar({
       <span className="me-2 shrink-0 text-sm font-medium tabular-nums">
         {t("bulk.selected", { count })}
       </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="ghost" className={action}>
+            <CircleDot aria-hidden className="size-4" />
+            {t("bulk.setStage")}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="max-h-96 min-w-48 overflow-y-auto"
+        >
+          <DropdownMenuRadioGroup
+            value=""
+            onValueChange={(stage) => onSetStage(stage as ContactStage)}
+          >
+            <GroupedRadioItems options={stageOptions} />
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button size="sm" variant="ghost" className={action}>
@@ -311,6 +339,15 @@ export function ContactsBulkBar({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+      <Button
+        size="sm"
+        variant="ghost"
+        className={action}
+        onClick={onCopyEmails}
+      >
+        <Copy aria-hidden className="size-4" />
+        {t("bulk.copyEmails")}
+      </Button>
       <Button
         size="sm"
         variant="ghost"

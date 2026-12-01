@@ -1,17 +1,13 @@
 import { describe, expect, it } from "vitest";
-import {
-  coworkerCanChat,
-  coworkerHasCapability,
-  filterCoworkersForComposeKind,
-  findCoworkerBySlugOrId,
-  findDefaultCoworker,
-  mapDbCoworkerToChatCoworker,
-} from "./coworker-utils";
-import type { Coworker } from "./types";
+import { coworkerCanChat, coworkerHasCapability } from "./coworker-utils";
 
-function baseCoworker(
-  overrides: Partial<Coworker> & Pick<Coworker, "id" | "slug" | "name">,
-): Coworker {
+function baseCoworker(overrides: {
+  id: string;
+  slug: string;
+  name: string;
+  capabilities?: Array<"chat" | "tasks">;
+  canChat?: boolean;
+}) {
   const capabilities = overrides.capabilities ?? [];
   return {
     description: "",
@@ -24,122 +20,8 @@ function baseCoworker(
   };
 }
 
-describe("mapDbCoworkerToChatCoworker", () => {
-  it("keeps the coworker slug on the chat shape", () => {
-    expect(
-      mapDbCoworkerToChatCoworker({
-        id: "cow_123",
-        slug: "elena",
-        name: "Elena",
-        description: "Ops helper",
-        archivedAt: null,
-        isWhitelisted: false,
-        priority: 7,
-        image: null,
-        caption: null,
-        vendor: {
-          id: "01960001-0001-7001-8001-000000000001",
-          createdAt: new Date("2026-03-06T00:00:00.000Z"),
-          updatedAt: new Date("2026-03-06T00:00:00.000Z"),
-          name: "Serviceplan",
-          slug: "serviceplan",
-          logos: {
-            light: null,
-            dark: null,
-          },
-        },
-        url: null,
-        baseURL: null,
-        capabilities: [],
-        metadata: null,
-        createdAt: new Date("2026-03-06T00:00:00.000Z"),
-        updatedAt: new Date("2026-03-06T00:00:00.000Z"),
-      }),
-    ).toMatchObject({
-      id: "cow_123",
-      slug: "elena",
-      name: "Elena",
-      priority: 7,
-      description: "Ops helper",
-      useCase: "",
-      archivedAt: null,
-      isWhitelisted: false,
-      canChat: false,
-      metadata: null,
-    });
-  });
-});
-
-describe("findCoworkerBySlugOrId", () => {
-  const coworkers = [
-    baseCoworker({ id: "id-1", slug: "elena", name: "Elena" }),
-    baseCoworker({ id: "tasky", slug: "tasky", name: "Tasky" }),
-  ];
-
-  it("matches slug case-insensitively", () => {
-    expect(findCoworkerBySlugOrId(coworkers, "ELENA")).toEqual(coworkers[0]);
-  });
-
-  it("falls back to id when slug does not match", () => {
-    expect(findCoworkerBySlugOrId(coworkers, "tasky")).toEqual(coworkers[1]);
-  });
-});
-
-describe("findDefaultCoworker", () => {
-  it("prefers elena when present in the list", () => {
-    const coworkers = [
-      baseCoworker({ id: "1", slug: "tasky", name: "Tasky" }),
-      baseCoworker({ id: "2", slug: "elena", name: "Elena" }),
-    ];
-    expect(findDefaultCoworker(coworkers)).toEqual(coworkers[1]);
-  });
-
-  it("falls back to first list entry when elena is absent", () => {
-    const coworkers = [
-      baseCoworker({ id: "1", slug: "tasky", name: "Tasky" }),
-      baseCoworker({ id: "2", slug: "alex", name: "Alex" }),
-    ];
-    expect(findDefaultCoworker(coworkers)).toEqual(coworkers[0]);
-  });
-});
-
-describe("filterCoworkersForComposeKind", () => {
-  const coworkers = [
-    baseCoworker({
-      id: "1",
-      slug: "both",
-      name: "Both",
-      capabilities: ["chat", "tasks"],
-    }),
-    baseCoworker({
-      id: "2",
-      slug: "chat-only",
-      name: "Chat only",
-      capabilities: ["chat"],
-    }),
-    baseCoworker({
-      id: "3",
-      slug: "task-only",
-      name: "Task only",
-      capabilities: ["tasks"],
-    }),
-  ];
-
-  it("returns task-capable coworkers for task compose kind", () => {
-    expect(filterCoworkersForComposeKind(coworkers, "task")).toEqual([
-      coworkers[0],
-      coworkers[2],
-    ]);
-  });
-
-  it("returns chat-capable coworkers for chat compose kind", () => {
-    expect(filterCoworkersForComposeKind(coworkers, "chat")).toEqual([
-      coworkers[0],
-      coworkers[1],
-    ]);
-  });
-
-  it("excludes coworkers with missing or empty capabilities", () => {
+describe("coworkerCanChat", () => {
+  it("treats missing capabilities as not chat", () => {
     const noCapabilities = baseCoworker({
       id: "4",
       slug: "none",
@@ -147,8 +29,6 @@ describe("filterCoworkersForComposeKind", () => {
       capabilities: [],
     });
     expect(coworkerHasCapability(noCapabilities, "chat")).toBe(false);
-    expect(filterCoworkersForComposeKind([noCapabilities], "chat")).toEqual([]);
-    expect(filterCoworkersForComposeKind([noCapabilities], "task")).toEqual([]);
   });
 
   it("excludes chat coworkers without an active runnable chat endpoint", () => {
@@ -176,9 +56,6 @@ describe("filterCoworkersForComposeKind", () => {
       }),
     ];
 
-    expect(
-      filterCoworkersForComposeKind(inactiveChatCoworkers, "chat"),
-    ).toEqual([]);
     expect(
       inactiveChatCoworkers.every((coworker) => !coworkerCanChat(coworker)),
     ).toBe(true);

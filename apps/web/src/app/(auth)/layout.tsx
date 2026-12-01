@@ -3,35 +3,57 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { useTranslations } from "next-intl";
 import { getTranslations } from "next-intl/server";
 
 import { AUTH_SHELL_SAFE_AREA_PADDING_CLASS } from "@/app/components/app-shell-safe-area";
+import { LegalLinks } from "@/components/legal-links";
 import { SokosumiLogo, ThemedLogo } from "@/components/masumi-logos";
 import { ClientMessageBoundary } from "@/i18n/client-message-boundary";
 import { AUTH_MESSAGE_PATHS } from "@/i18n/message-namespaces";
 import { getSession } from "@/lib/auth/auth.server";
-import { buildSignedOAuthQueryFromSearchParams } from "@/lib/auth/auth.utils";
-import { LEGAL_URLS } from "@/lib/constants/legal-urls";
+import {
+  authProductName,
+  buildSignedOAuthQueryFromSearchParams,
+  type OAuthRequestBrand,
+  oauthRequestBrand,
+} from "@/lib/auth/auth.utils";
 import { cn } from "@/lib/utils";
-import { DEFAULT_AUTHENTICATED_LANDING_PATH } from "@/lib/utils/landing-path";
 
 import AuthBackground from "./components/auth-background";
+import { CmoWordmark } from "./components/cmo-wordmark";
 
 // Instant Nav prerenders a Cache Components shell that Vercel serves for
 // POST/RSC to /signin|/signup as 405 (Method Not Allowed). Auth entry must
 // stay fully dynamic — same opt-out as admin must-block gates.
 export const instant = false;
 
+const CMO_ICON = "/images/logos/cmo-xyz-icon.svg";
+
+/** The signed OAuth request the proxy saw on this page (`x-search-params`). */
+async function readOAuthQuery(): Promise<string | undefined> {
+  return buildSignedOAuthQueryFromSearchParams(
+    new URLSearchParams((await headers()).get("x-search-params") ?? ""),
+  );
+}
+
+function brandOf(
+  oauthQuery: string | undefined,
+): OAuthRequestBrand | undefined {
+  return oauthQuery ? oauthRequestBrand(oauthQuery) : undefined;
+}
+
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Auth.Metadata");
+  const brand = brandOf(await readOAuthQuery());
+  const product = authProductName(brand);
 
   return {
     title: {
-      default: t("Title.default"),
-      template: t("Title.template"),
+      default: t("Title.default", { product }),
+      template: t("Title.template", { product }),
     },
     description: t("description"),
+    ...(brand === "cmo" ? { icons: { icon: CMO_ICON } } : {}),
   };
 }
 
@@ -49,10 +71,9 @@ export default async function AuthLayout({
   await connection();
   const headersList = await headers();
   const pathname = headersList.get("x-pathname") || "";
-  const carriesOAuthRequest =
-    buildSignedOAuthQueryFromSearchParams(
-      new URLSearchParams(headersList.get("x-search-params") ?? ""),
-    ) !== undefined;
+  const oauthQuery = await readOAuthQuery();
+  const carriesOAuthRequest = oauthQuery !== undefined;
+  const brand = brandOf(oauthQuery);
   const shouldSkipSessionCheck =
     pathname.startsWith("/oauth") ||
     pathname.startsWith("/forgot-password") ||
@@ -66,17 +87,26 @@ export default async function AuthLayout({
     // getSession when no session cookie is present).
     const session = await getSession();
     if (session) {
-      redirect(DEFAULT_AUTHENTICATED_LANDING_PATH);
+      redirect("/");
     }
   }
 
-  const logo = (
-    <ThemedLogo LogoComponent={SokosumiLogo} priority width={100} height={13} />
-  );
+  const logo =
+    brand === "cmo" ? (
+      <CmoWordmark />
+    ) : (
+      <ThemedLogo
+        LogoComponent={SokosumiLogo}
+        priority
+        width={100}
+        height={13}
+      />
+    );
 
   return (
     <ClientMessageBoundary paths={AUTH_MESSAGE_PATHS}>
       <div
+        data-brand={brand}
         className={cn("flex h-dvh gap-6", AUTH_SHELL_SAFE_AREA_PADDING_CLASS)}
       >
         <div className="flex h-full flex-1 flex-col gap-6">
@@ -89,54 +119,15 @@ export default async function AuthLayout({
               {logo}
             </Link>
           )}
-          <div className="mx-auto flex w-full max-w-md flex-1 items-center justify-center">
+          <main className="mx-auto flex w-full max-w-md flex-1 items-center justify-center">
             {children}
-          </div>
-          <AuthLayoutFooter />
+          </main>
+          <LegalLinks brand={brand} />
         </div>
-        <AuthBackground />
+        {/* Signing in for another product: Sokosumi's own pitch and customer
+            logos would read as a detour, so the form stands alone. */}
+        {carriesOAuthRequest ? null : <AuthBackground />}
       </div>
     </ClientMessageBoundary>
-  );
-}
-
-function AuthLayoutFooter() {
-  const t = useTranslations("Auth.Footer");
-
-  return (
-    <div className="flex flex-wrap items-center justify-center gap-2 text-center sm:gap-4">
-      <Link
-        href={LEGAL_URLS.TERMS_OF_SERVICE}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-sm text-muted-foreground hover:text-foreground"
-      >
-        {t("termsOfServices")}
-      </Link>
-      <Link
-        href={LEGAL_URLS.PRIVACY_POLICY}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-sm text-muted-foreground hover:text-foreground"
-      >
-        {t("privacyPolicy")}
-      </Link>
-      <Link
-        href={LEGAL_URLS.IMPRINT}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-sm text-muted-foreground hover:text-foreground"
-      >
-        {t("imprint")}
-      </Link>
-      <Link
-        href={LEGAL_URLS.ACCEPTABLE_USE}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-sm text-muted-foreground hover:text-foreground"
-      >
-        {t("acceptableUse")}
-      </Link>
-    </div>
   );
 }

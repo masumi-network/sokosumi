@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notFound } from "@/helpers/error";
 import { publicWorkMadeBy, WORK_MAKERS } from "@/test-fixtures/work-made-by";
-
 import { createTaskForActor, updateTaskForActor } from "./task-domain.service";
+import { restoreTaskRecord } from "./task-domain-archive";
 
 const access = vi.hoisted(() => ({ requireTaskWriteAccess: vi.fn() }));
 vi.mock("@/helpers/access-control", async (importOriginal) => ({
@@ -193,8 +193,14 @@ describe("a Soko Bot archiving a Task", () => {
     updatedAt,
   } as unknown as Task;
   const tx = {
-    task: { updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
+    task: {
+      updateMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     taskEvent: { create: vi.fn() },
+    // The archive locks the Task before it reads its sub-tasks.
+    $queryRaw: vi.fn(),
   };
   const archive = () =>
     updateTaskForActor(
@@ -214,7 +220,9 @@ describe("a Soko Bot archiving a Task", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     tx.task.updateMany.mockResolvedValue({ count: 1 });
+    tx.task.findMany.mockResolvedValue([]);
     tx.task.findUniqueOrThrow.mockResolvedValue(teammateTask);
+    tx.$queryRaw.mockResolvedValue([{ id: "locked" }]);
   });
 
   it("archives a teammate's Task its owner could archive in the app", async () => {
@@ -453,5 +461,81 @@ describe("a shared Soko Bot acting on its own (ADR 0057)", () => {
 
     await expect(update()).rejects.toMatchObject({ status: 404 });
     expect(tx.task.findFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe("restoreTaskRecord", () => {
+  const actor = { kind: "user", userId: "user_123" } as const;
+  const updatedAt = new Date("2026-11-10T10:00:00.000Z");
+
+  function restoreTx(count = 1) {
+    const updateMany = vi.fn().mockResolvedValue({ count });
+    const eventCreate = vi.fn();
+    return {
+      tx: {
+        task: { updateMany },
+        taskEvent: { create: eventCreate },
+        projectSeoAnalysis: { findUnique: vi.fn().mockResolvedValue(null) },
+      } as never,
+      updateMany,
+      eventCreate,
+    };
+  }
+
+  it.each([TaskStatus.QUEUED, TaskStatus.READY, TaskStatus.GRANT_PENDING])(
+    "brings a %s Task back as a Draft that will not run",
+    async (status) => {
+      const { tx, updateMany, eventCreate } = restoreTx();
+
+      await restoreTaskRecord(
+        tx,
+        { id: "tsk_1", status, updatedAt } as Task,
+        actor,
+      );
+
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "tsk_1", archivedAt: { not: null }, updatedAt },
+        data: {
+          archivedAt: null,
+          status: TaskStatus.DRAFT,
+          runAt: null,
+          pendingVendorGrantId: null,
+          grantResumeStatus: null,
+        },
+      });
+      expect(eventCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          taskId: "tsk_1",
+          comment: "Task restored",
+          status: TaskStatus.DRAFT,
+          userId: "user_123",
+        }),
+      });
+    },
+  );
+
+  it("keeps a finished Task's status", async () => {
+    const { tx, updateMany } = restoreTx();
+
+    await restoreTaskRecord(
+      tx,
+      { id: "tsk_2", status: TaskStatus.COMPLETED, updatedAt } as Task,
+      actor,
+    );
+
+    expect(updateMany.mock.calls[0][0].data).toEqual({ archivedAt: null });
+  });
+
+  it("refuses when the Task changed meanwhile", async () => {
+    const { tx, eventCreate } = restoreTx(0);
+
+    await expect(
+      restoreTaskRecord(
+        tx,
+        { id: "tsk_3", status: TaskStatus.DRAFT, updatedAt } as Task,
+        actor,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(eventCreate).not.toHaveBeenCalled();
   });
 });

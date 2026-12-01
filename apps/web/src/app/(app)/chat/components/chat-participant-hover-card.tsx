@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageCircle } from "lucide-react";
+import { Bot, MessageCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   Children,
@@ -19,7 +19,6 @@ import {
   LiveMemberPresenceDot,
   LiveMemberPresenceText,
 } from "@/components/chat/live-member-presence-dot";
-import { AvatarFace } from "@/components/soko-bot/avatar-face";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,13 +26,15 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
-import { isCraftedStyle } from "@/lib/soko-bot/avatar";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/utils/text";
 
 import { canShowOpenDirect } from "./open-direct-with-participant";
 import { AiCoworkerIcon } from "./room-draft-shared";
-import { type ChatParticipantHoverProfile } from "./room-helpers";
+import type {
+  ChatParticipantHoverProfile,
+  MessageSenderProfile,
+} from "./room-helpers";
 
 interface ChatParticipantHoverCardProps {
   profile: ChatParticipantHoverProfile | null | undefined;
@@ -63,6 +64,42 @@ interface ChatParticipantHoverCardProps {
   active?: boolean;
   openDelay?: number;
   closeDelay?: number;
+}
+
+export function ChatMessageSenderName({
+  sender,
+  ...hoverProps
+}: Omit<ChatParticipantHoverCardProps, "profile" | "children"> & {
+  sender: MessageSenderProfile;
+}) {
+  const t = useTranslations("App.Channels");
+  const isAgent = sender.kind === "coworker" || sender.kind === "sokoBot";
+  return (
+    <ChatParticipantHoverCard
+      {...hoverProps}
+      profile={sender.kind === "unknown" ? null : sender}
+      side="top"
+      align="start"
+      className="w-fit min-w-0 max-w-full"
+    >
+      <span
+        className="inline-flex min-w-0 items-center gap-1 text-base font-semibold md:text-sm"
+        aria-label={
+          isAgent
+            ? t(
+                sender.kind === "sokoBot" ? "sokoBotSender" : "coworkerSender",
+                { name: sender.name },
+              )
+            : undefined
+        }
+      >
+        {isAgent ? (
+          <Bot className="text-muted-foreground size-3.5 shrink-0" />
+        ) : null}
+        <span className="truncate">{sender.name}</span>
+      </span>
+    </ChatParticipantHoverCard>
+  );
 }
 
 interface TriggerChildProps {
@@ -310,18 +347,6 @@ export function ChatParticipantHoverCard({
                 size={96}
                 alt=""
                 className="ring-border size-12 ring-1"
-              />
-            ) : isSokoBot &&
-              profile.image &&
-              isCraftedStyle(profile.avatarStyleId) ? (
-              // Radix mounts this only while open, so the loop stops with the card.
-              <AvatarFace
-                src={profile.image}
-                crafted
-                className="size-12"
-                loopSrc={profile.idleLoopUrl}
-                playing
-                loop
               />
             ) : (
               <Avatar className="size-12">

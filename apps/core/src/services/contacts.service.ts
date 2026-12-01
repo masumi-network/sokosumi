@@ -1,11 +1,13 @@
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CONTACT_CHANNEL_TYPES,
   type CONTACT_SORT_FIELDS,
   CORE_API_ERROR_KINDS,
   type ContactChannelType,
   type ContactFilter,
+  type ContactXFollowState,
   type contactChannelInputSchema,
   type contactFieldsSchema,
   contactFilterSchema,
@@ -13,6 +15,8 @@ import {
   contactNameFromChannel,
   type createContactSchema,
   normalizeContactChannelValue,
+  type setContactsStageSchema,
+  type undoContactsStageSchema,
   type updateContactSchema,
 } from "@sokosumi/utils";
 import { v7 as uuidv7 } from "uuid";
@@ -36,11 +40,19 @@ import type {
   contactSchema,
 } from "@/schemas/contact.schema";
 import {
+  contactSearchWhere,
+  readNameMatchesFirst,
+} from "@/services/contact-name-search";
+import {
   type ContactScoreDto,
   readerScores,
   refreshContactFamiliarity,
   setContactImportance,
 } from "@/services/contact-scores.service";
+import {
+  type ContactSearchMode,
+  rankContacts,
+} from "@/services/contact-search.service";
 
 type Tx = Prisma.TransactionClient;
 type ContactDto = z.input<typeof contactSchema>;
@@ -102,7 +114,7 @@ export async function inContactTransaction<T>(
   }
 }
 
-const CONTACT_INCLUDE = {
+export const CONTACT_INCLUDE = {
   channels: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
   listMemberships: {
     select: {
@@ -111,6 +123,7 @@ const CONTACT_INCLUDE = {
     },
     orderBy: { addedAt: "asc" },
   },
+  user: { select: { id: true, name: true, image: true } },
 } satisfies Prisma.ContactInclude;
 
 type ContactRow = Prisma.ContactGetPayload<{ include: typeof CONTACT_INCLUDE }>;
@@ -187,6 +200,7 @@ function toContactDto(
       source: channel.source,
       sourceUrl: channel.sourceUrl,
       verified: channel.verified,
+      followers: channel.followers,
       createdAt: channel.createdAt,
     })),
     lists: row.listMemberships.map((membership) => ({
@@ -195,6 +209,7 @@ function toContactDto(
       addedAutomatically: membership.addedAutomatically,
     })),
     knownBy,
+    user: row.user,
   };
 }
 
@@ -202,21 +217,34 @@ function listColor(value: string) {
   return value as ContactDto["lists"][number]["color"];
 }
 
-/** Teammates who had interactions with each contact, most recent first. */
+/**
+ * Teammates who had interactions with each contact, most recent first, then
+ * those only linked to them on X.
+ */
 async function knownByFor(
   contactIds: string[],
   tx: Tx = prisma,
 ): Promise<Map<string, KnownByDto[]>> {
   const result = new Map<string, KnownByDto[]>();
   if (!contactIds.length) return result;
+  // One after the other: `tx` may be an interactive transaction.
   const groups = await tx.contactInteraction.groupBy({
     by: ["contactId", "userId"],
     where: { contactId: { in: contactIds }, userId: { not: null } },
     _count: { _all: true },
     _max: { occurredAt: true },
   });
+  const follows = await tx.contactXFollow.findMany({
+    where: { contactId: { in: contactIds } },
+  });
+  const followOf = new Map(
+    follows.map((follow) => [`${follow.contactId}:${follow.userId}`, follow]),
+  );
   const userIds = [
-    ...new Set(groups.flatMap((group) => (group.userId ? [group.userId] : []))),
+    ...new Set([
+      ...groups.flatMap((group) => (group.userId ? [group.userId] : [])),
+      ...follows.map((follow) => follow.userId),
+    ]),
   ];
   const users = new Map(
     (
@@ -230,17 +258,39 @@ async function knownByFor(
     (a, b) =>
       (b._max.occurredAt?.getTime() ?? 0) - (a._max.occurredAt?.getTime() ?? 0),
   );
-  for (const group of recentFirst) {
-    const user = group.userId ? users.get(group.userId) : undefined;
-    if (!user) continue;
-    const entries = result.get(group.contactId) ?? [];
+  const add = (
+    contactId: string,
+    userId: string,
+    interactionCount: number,
+    lastInteractionAt: Date | null,
+  ) => {
+    const user = users.get(userId);
+    if (!user) return;
+    const follow = followOf.get(`${contactId}:${userId}`);
+    const entries = result.get(contactId) ?? [];
     entries.push({
       ...user,
-      interactionCount: group._count._all,
-      lastInteractionAt: group._max.occurredAt,
+      interactionCount,
+      lastInteractionAt,
+      followsOnX: follow?.followsUser ?? false,
+      followedOnX: follow?.followedByUser ?? false,
     });
-    result.set(group.contactId, entries);
+    result.set(contactId, entries);
+  };
+  const met = new Set<string>();
+  for (const group of recentFirst) {
+    if (!group.userId) continue;
+    met.add(`${group.contactId}:${group.userId}`);
+    add(
+      group.contactId,
+      group.userId,
+      group._count._all,
+      group._max.occurredAt,
+    );
   }
+  for (const follow of follows)
+    if (!met.has(`${follow.contactId}:${follow.userId}`))
+      add(follow.contactId, follow.userId, 0, null);
   return result;
 }
 
@@ -251,10 +301,10 @@ export async function contactDtos(
   readerUserId?: string,
 ): Promise<ContactDto[]> {
   const ids = rows.map((row) => row.id);
-  const [knownBy, scores] = await Promise.all([
-    knownByFor(ids, tx),
-    readerUserId ? readerScores(tx, readerUserId, ids) : null,
-  ]);
+  const knownBy = await knownByFor(ids, tx);
+  const scores = readerUserId
+    ? await readerScores(tx, readerUserId, ids)
+    : null;
   return rows.map((row) =>
     toContactDto(row, knownBy.get(row.id) ?? [], scores?.get(row.id) ?? null),
   );
@@ -360,8 +410,8 @@ interface ContactFieldData {
   nextStep?: string | null;
   followUpAt?: Date | null;
   avatarUrl?: string | null;
-  stage?: z.infer<typeof contactFieldsSchema>["stage"];
-  kind?: z.infer<typeof contactFieldsSchema>["kind"];
+  stage?: NonNullable<FieldsInput["stage"]>;
+  kind?: NonNullable<FieldsInput["kind"]>;
   customFields?: Prisma.InputJsonObject;
 }
 
@@ -737,6 +787,121 @@ export async function updateContact(
   return loadContactDto(tx, id, actor.userId);
 }
 
+type ContactStageUndo = z.infer<
+  typeof undoContactsStageSchema
+>["contacts"][number];
+
+/**
+ * Sets one stage on many contacts. Every id must be a live contact of the
+ * workspace, or nothing changes. Contacts already at the stage stay as they
+ * are; the rest get a new version and an UPDATED activity entry. `undo` holds
+ * each changed contact's earlier stage and new version for
+ * `undoContactsStage`.
+ */
+export async function setContactsStage(
+  tx: Tx,
+  actor: ContactActor,
+  contactIds: string[],
+  stage: z.infer<typeof setContactsStageSchema>["stage"],
+): Promise<{ updated: number; undo: ContactStageUndo[] }> {
+  const ids = [...new Set(contactIds)];
+  const contacts = await tx.contact.findMany({
+    where: {
+      id: { in: ids },
+      workspaceId: actor.workspaceId,
+      mergedIntoId: null,
+    },
+    select: { id: true, stage: true, version: true },
+  });
+  if (contacts.length !== ids.length) throw notFound("Contact not found");
+  const changing = contacts.filter((contact) => contact.stage !== stage);
+  if (!changing.length) return { updated: 0, undo: [] };
+  await tx.contact.updateMany({
+    where: { id: { in: changing.map((contact) => contact.id) } },
+    data: { stage, version: { increment: 1 } },
+  });
+  await recordStageChanges(
+    tx,
+    actor,
+    changing.map((contact) => ({ ...contact, after: stage })),
+  );
+  return {
+    updated: changing.length,
+    undo: changing.map((contact) => ({
+      id: contact.id,
+      stage: contact.stage,
+      version: contact.version + 1,
+    })),
+  };
+}
+
+/**
+ * Puts each contact back on its own earlier stage. Contacts that changed
+ * since (another version), were merged, or are not in this workspace are
+ * skipped, so an undo never overwrites a later edit and a second undo
+ * restores nothing.
+ */
+export async function undoContactsStage(
+  tx: Tx,
+  actor: ContactActor,
+  undo: ContactStageUndo[],
+): Promise<{ restored: number; skipped: number }> {
+  const wanted = new Map(undo.map((item) => [item.id, item]));
+  const contacts = await tx.contact.findMany({
+    where: {
+      id: { in: [...wanted.keys()] },
+      workspaceId: actor.workspaceId,
+      mergedIntoId: null,
+    },
+    select: { id: true, stage: true, version: true },
+  });
+  const restoring = contacts.flatMap((contact) => {
+    const item = wanted.get(contact.id);
+    return item?.version === contact.version
+      ? [{ ...contact, after: item.stage }]
+      : [];
+  });
+  // One write per earlier stage: a mixed selection goes back to mixed stages.
+  for (const stage of new Set(restoring.map((contact) => contact.after)))
+    await tx.contact.updateMany({
+      where: {
+        id: {
+          in: restoring
+            .filter((contact) => contact.after === stage)
+            .map((contact) => contact.id),
+        },
+      },
+      data: { stage, version: { increment: 1 } },
+    });
+  await recordStageChanges(tx, actor, restoring);
+  return {
+    restored: restoring.length,
+    skipped: wanted.size - restoring.length,
+  };
+}
+
+async function recordStageChanges(
+  tx: Tx,
+  actor: ContactActor,
+  contacts: Array<{
+    id: string;
+    stage: ContactStageUndo["stage"];
+    after: ContactStageUndo["stage"];
+  }>,
+) {
+  if (!contacts.length) return;
+  await tx.contactActivity.createMany({
+    data: contacts.map((contact) => ({
+      workspaceId: actor.workspaceId,
+      contactId: contact.id,
+      userId: actor.userId,
+      sokoBotId: actor.sokoBotId,
+      kind: "UPDATED" as const,
+      changes: { stage: { before: contact.stage, after: contact.after } },
+    })),
+  });
+}
+
 export async function setContactArchived(
   tx: Tx,
   actor: ContactActor,
@@ -745,10 +910,13 @@ export async function setContactArchived(
 ): Promise<ContactDto> {
   const contact = await requireWritableContact(tx, actor, id);
   if (Boolean(contact.archivedAt) !== archived) {
+    if (archived) await rememberCompanyAliases(tx, actor.workspaceId, [id]);
     await tx.contact.update({
       where: { id },
+      // An archived contact is no member's: it lets go of them.
       data: {
         archivedAt: archived ? new Date() : null,
+        ...(archived ? { userId: null } : {}),
         version: { increment: 1 },
       },
     });
@@ -852,10 +1020,20 @@ async function refreshDerivedFields(tx: Tx, contactId: string) {
     },
     _min: { occurredAt: true },
   });
+  // With no interaction left, first contact is the time it was added again,
+  // not the deleted interaction's (SOKD-492).
+  const firstContactAt =
+    aggregate._min.occurredAt ??
+    (
+      await tx.contact.findUniqueOrThrow({
+        where: { id: contactId },
+        select: { createdAt: true },
+      })
+    ).createdAt;
   await tx.contact.update({
     where: { id: contactId },
     data: {
-      firstContactAt: aggregate._min.occurredAt,
+      firstContactAt,
       lastContactAt: aggregate._max.occurredAt,
       interactionCount: aggregate._count._all,
       lastInboundAt,
@@ -1032,6 +1210,33 @@ export async function mergeContacts(
     where: { contactId: { in: loserIdList } },
     data: { contactId: winnerId },
   });
+  for (const follow of await tx.contactXFollow.findMany({
+    where: { contactId: { in: loserIdList } },
+  }))
+    await tx.contactXFollow.upsert({
+      where: {
+        contactId_userId: { contactId: winnerId, userId: follow.userId },
+      },
+      create: {
+        contactId: winnerId,
+        userId: follow.userId,
+        followsUser: follow.followsUser,
+        followedByUser: follow.followedByUser,
+      },
+      update: {
+        ...(follow.followsUser ? { followsUser: true } : {}),
+        ...(follow.followedByUser ? { followedByUser: true } : {}),
+      },
+    });
+  await tx.contactXFollow.deleteMany({
+    where: { contactId: { in: loserIdList } },
+  });
+  // The member moves only to a live person, as `setContactUser` links;
+  // otherwise they are free for capture to link again.
+  const memberId =
+    winner.userId || winner.kind !== "PERSON" || winner.archivedAt
+      ? null
+      : (live.find((loser) => loser.userId)?.userId ?? null);
   await tx.contact.updateMany({
     where: { mergedIntoId: { in: loserIdList } },
     data: { mergedIntoId: winnerId },
@@ -1042,6 +1247,7 @@ export async function mergeContacts(
     data: {
       mergedIntoId: winnerId,
       archivedAt: now,
+      userId: null,
       version: { increment: 1 },
     },
   });
@@ -1070,7 +1276,12 @@ export async function mergeContacts(
       : undefined;
   await tx.contact.update({
     where: { id: winnerId },
-    data: { ...fill, ...(stage ? { stage } : {}), version: { increment: 1 } },
+    data: {
+      ...fill,
+      ...(stage ? { stage } : {}),
+      ...(memberId ? { userId: memberId } : {}),
+      version: { increment: 1 },
+    },
   });
   await refreshDerivedFields(tx, winnerId);
   await recordActivity(tx, actor, winnerId, "MERGED", {
@@ -1083,39 +1294,188 @@ export async function mergeContacts(
   return loadContactDto(tx, winnerId, actor.userId);
 }
 
+/** The workspace's owner and organization members, by id, with their address. */
+export async function workspaceMemberEmails(
+  workspaceId: string,
+  tx: Tx = prisma,
+): Promise<Map<string, string>> {
+  const workspace = await tx.workspace.findUnique({
+    where: { id: workspaceId },
+    select: {
+      user: { select: { id: true, email: true } },
+      organization: {
+        select: {
+          members: { select: { user: { select: { id: true, email: true } } } },
+        },
+      },
+    },
+  });
+  const users = [
+    ...(workspace?.user ? [workspace.user] : []),
+    ...(workspace?.organization?.members.map((member) => member.user) ?? []),
+  ];
+  return new Map(users.map((user) => [user.id, user.email.toLowerCase()]));
+}
+
+/**
+ * Says which member a contact is, or that it is no one (`userId` null). A
+ * member is one contact at most, so another contact of theirs lets go.
+ */
+export async function setContactUser(
+  tx: Tx,
+  actor: ContactActor,
+  contactId: string,
+  userId: string | null,
+): Promise<ContactDto> {
+  const contact = await requireWritableContact(tx, actor, contactId);
+  if (userId) {
+    if (contact.kind !== "PERSON" || contact.archivedAt)
+      throw unprocessableEntity("Only a live person can be a member");
+    const members = await workspaceMemberEmails(actor.workspaceId, tx);
+    if (!members.has(userId))
+      throw unprocessableEntity("That person is not in this workspace");
+    await tx.contact.updateMany({
+      where: { workspaceId: actor.workspaceId, userId, id: { not: contactId } },
+      data: { userId: null },
+    });
+  }
+  await tx.contact.update({ where: { id: contactId }, data: { userId } });
+  return loadContactDto(tx, contactId, actor.userId);
+}
+
+/**
+ * Links a member to the one live contact with this email address or X
+ * handle, while neither is linked yet. True when it linked.
+ */
+export async function linkMemberByChannel(
+  workspaceId: string,
+  userId: string,
+  type: "EMAIL" | "X",
+  value: string,
+): Promise<boolean> {
+  const handle = normalizeContactChannelValue(type, value);
+  if (!handle) return false;
+  const [linked, channels] = await Promise.all([
+    prisma.contact.count({ where: { workspaceId, userId } }),
+    prisma.contactChannel.findMany({
+      where: {
+        workspaceId,
+        type,
+        value: handle,
+        contact: { mergedIntoId: null, archivedAt: null, kind: "PERSON" },
+      },
+      select: { contactId: true, contact: { select: { userId: true } } },
+    }),
+  ]);
+  const ids = [...new Set(channels.map((channel) => channel.contactId))];
+  if (linked || ids.length !== 1 || channels[0]?.contact.userId) return false;
+  try {
+    const { count } = await prisma.contact.updateMany({
+      where: { id: ids[0], userId: null },
+      data: { userId },
+    });
+    return count > 0;
+  } catch (error) {
+    // Linked by someone else in the meantime.
+    if (isPrismaUniqueViolation(error)) return false;
+    throw error;
+  }
+}
+
 /** Mail providers whose domain names no company, for the SQL below. */
 const PERSONAL_MAIL_DOMAINS = [...FREEMAIL_DOMAINS];
 
+function contactPairKey(a: string, b: string): string {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
+}
+
+/** The pairs among `ids` that someone said are different people. */
+async function notDuplicatePairs(
+  workspaceId: string,
+  ids: string[],
+): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await prisma.contactNotDuplicate.findMany({
+    where: { workspaceId, contactId: { in: ids }, otherContactId: { in: ids } },
+    select: { contactId: true, otherContactId: true },
+  });
+  return new Set(
+    rows.map((row) => contactPairKey(row.contactId, row.otherContactId)),
+  );
+}
+
+/**
+ * Records that these contacts are different people, every pair of them, so
+ * the duplicates check stops grouping them. Merging them later still works.
+ */
+export async function markNotDuplicates(
+  tx: Prisma.TransactionClient,
+  actor: ContactActor,
+  contactIds: string[],
+): Promise<void> {
+  const ids = [...new Set(contactIds)];
+  const found = await tx.contact.count({
+    where: { id: { in: ids }, workspaceId: actor.workspaceId },
+  });
+  if (found !== ids.length) throw notFound("Contact not found");
+  const pairs = ids.flatMap((id, index) =>
+    ids.slice(index + 1).map((other) => {
+      const [contactId, otherContactId] =
+        id < other ? [id, other] : [other, id];
+      return {
+        workspaceId: actor.workspaceId,
+        contactId,
+        otherContactId,
+        createdByUserId: actor.userId,
+      };
+    }),
+  );
+  await tx.contactNotDuplicate.createMany({
+    data: pairs,
+    skipDuplicates: true,
+  });
+}
+
 /**
  * Live contacts that may be one person: the same name (case and spacing
- * ignored), or the same surname and first initial with an address at the
- * same company domain ("Tom Berger" tom@acme.com and "Thomas Berger"
- * t.berger@acme.com).
+ * ignored; a first name alone only at the same organization), or the same
+ * surname and first initial with an address at the same company domain
+ * ("Tom Berger" tom@acme.com and "Thomas Berger" t.berger@acme.com).
+ * Pairs marked as different people (`markNotDuplicates`) are left apart.
  */
+/** Why contacts were grouped: the same name, or surname + first initial + email domain. */
+export type ContactDuplicateReason = "same_name" | "same_company";
+
 export async function findDuplicateContacts(
   actor: ContactActor,
   options: { contactId?: string; limit?: number } = {},
-): Promise<{ name: string; contacts: ContactDto[] }[]> {
+): Promise<
+  { name: string; reason: ContactDuplicateReason; contacts: ContactDto[] }[]
+> {
   const only = options.contactId
     ? PrismaRaw.sql`AND bool_or(c."id" = ${options.contactId}::uuid)`
     : PrismaRaw.empty;
   const limit = options.limit ?? 50;
+  // Groups someone split up still come back from SQL; read extra to fill.
+  const read = limit * 2;
   const sameName = await prisma.$queryRaw<{ key: string; ids: string[] }[]>`
     SELECT lower(btrim(c."name")) AS "key", array_agg(c."id"::text ORDER BY c."createdAt") AS "ids"
-    FROM "contact" c
+    FROM ${sharedTable("contact")} c
     WHERE c."workspaceId" = ${actor.workspaceId}::uuid
       AND c."mergedIntoId" IS NULL
       AND c."archivedAt" IS NULL
-    GROUP BY lower(btrim(c."name"))
+      AND (btrim(c."name") ~ '\\s' OR btrim(c."organization") <> '')
+    GROUP BY lower(btrim(c."name")),
+      CASE WHEN btrim(c."name") ~ '\\s' THEN '' ELSE lower(btrim(c."organization")) END
     HAVING count(*) > 1
       ${only}
     ORDER BY lower(btrim(c."name"))
-    LIMIT ${limit}
+    LIMIT ${read}
   `;
   const sameCompany = await prisma.$queryRaw<{ key: string; ids: string[] }[]>`
     SELECT min(c."name") AS "key", array_agg(DISTINCT c."id"::text) AS "ids"
-    FROM "contact" c
-    JOIN "contact_channel" ch ON ch."contactId" = c."id" AND ch."type" = 'EMAIL'
+    FROM ${sharedTable("contact")} c
+    JOIN ${sharedTable("contact_channel")} ch ON ch."contactId" = c."id" AND ch."type" = 'EMAIL'
     WHERE c."workspaceId" = ${actor.workspaceId}::uuid
       AND c."mergedIntoId" IS NULL
       AND c."archivedAt" IS NULL
@@ -1127,15 +1487,34 @@ export async function findDuplicateContacts(
     HAVING count(DISTINCT c."id") > 1
       AND count(DISTINCT lower(btrim(c."name"))) > 1
       ${only}
-    LIMIT ${limit}
+    LIMIT ${read}
   `;
+  const notSame = await notDuplicatePairs(
+    actor.workspaceId,
+    [...sameName, ...sameCompany].flatMap((group) => group.ids),
+  );
   const seen = new Set<string>();
-  const groups = [...sameName, ...sameCompany].filter((group) => {
-    const key = [...group.ids].sort().join(",");
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const groups = [
+    ...sameName.map((group) => ({ ...group, reason: "same_name" as const })),
+    ...sameCompany.map((group) => ({
+      ...group,
+      reason: "same_company" as const,
+    })),
+  ]
+    .flatMap((group) => {
+      const ids = group.ids.filter((id) =>
+        group.ids.some(
+          (other) => other !== id && !notSame.has(contactPairKey(id, other)),
+        ),
+      );
+      return ids.length > 1 ? [{ ...group, ids }] : [];
+    })
+    .filter((group) => {
+      const key = [...group.ids].sort().join(",");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   const ids = [...new Set(groups.flatMap((group) => group.ids))];
   const rows = await prisma.contact.findMany({
     where: { id: { in: ids } },
@@ -1153,32 +1532,82 @@ export async function findDuplicateContacts(
         const contact = dtos.get(id);
         return contact ? [contact] : [];
       });
-    return { name: contacts[0]?.name ?? group.key, contacts };
+    return {
+      name: contacts[0]?.name ?? group.key,
+      reason: group.reason,
+      contacts,
+    };
   });
 }
 
+/**
+ * Values one contact query may bind (Postgres allows 65535), leaving room for
+ * the filter's other parameters. Id and value lists count against it together.
+ */
+const MAX_FILTER_IDS = 50_000;
+
+/** How many list values (`in`, `notIn`) a where binds, at any depth. */
+export function boundListValues(where: unknown): number {
+  if (Array.isArray(where))
+    return where.reduce((total, item) => total + boundListValues(item), 0);
+  if (!where || typeof where !== "object") return 0;
+  return Object.entries(where).reduce(
+    (total, [key, value]) =>
+      total +
+      ((key === "in" || key === "notIn") && Array.isArray(value)
+        ? value.length
+        : boundListValues(value)),
+    0,
+  );
+}
+
+/**
+ * Refuses a composed contact query whose lists would overflow Postgres's
+ * bound parameters, instead of failing in the driver or answering less.
+ */
+export function assertFilterBudget<Where>(where: Where): Where {
+  if (boundListValues(where) > MAX_FILTER_IDS)
+    throw unprocessableEntity(
+      "This search matches too many places or people at once; add more letters or a filter",
+    );
+  return where;
+}
+
+/** Someone the teammate has had an interaction with or is linked to on X. */
+function knownByWhere(userId: string): Prisma.ContactWhereInput {
+  return {
+    OR: [
+      { interactions: { some: { userId } } },
+      { xFollows: { some: { userId } } },
+    ],
+  };
+}
+
+const X_FOLLOW_WHERE: Record<
+  ContactXFollowState,
+  Prisma.ContactXFollowWhereInput
+> = {
+  FOLLOWS_YOU: { followsUser: true, followedByUser: false },
+  YOU_FOLLOW: { followsUser: false, followedByUser: true },
+  MUTUAL: { followsUser: true, followedByUser: true },
+};
+
 /** The query a contact filter stands for, as seen by `actor`. */
-export function contactFilterWhere(
+export async function contactFilterWhere(
   actor: ContactActor,
   filter: ContactFilter,
   now: Date = new Date(),
-): Prisma.ContactWhereInput[] {
+): Promise<Prisma.ContactWhereInput[]> {
   const days = (count: number) => new Date(now.getTime() - count * 86_400_000);
   const and: Prisma.ContactWhereInput[] = [];
-  if (filter.search) {
-    const search = filter.search;
-    and.push({
-      OR: [
-        { name: { contains: search, mode: "insensitive" } },
-        { organization: { contains: search, mode: "insensitive" } },
-        {
-          channels: {
-            some: { value: { contains: search, mode: "insensitive" } },
-          },
-        },
-      ],
-    });
-  }
+  if (filter.search)
+    and.push(
+      await contactSearchWhere(
+        actor.workspaceId,
+        filter.search,
+        MAX_FILTER_IDS,
+      ),
+    );
   if (filter.stages) and.push({ stage: { in: filter.stages } });
   if (filter.kind) and.push({ kind: filter.kind });
   if (filter.replyStates)
@@ -1187,10 +1616,14 @@ export function contactFilterWhere(
     });
   if (filter.listIds)
     and.push({ listMemberships: { some: { listId: { in: filter.listIds } } } });
-  if (filter.knownByUserId)
-    and.push({ interactions: { some: { userId: filter.knownByUserId } } });
-  if (filter.knownByMe)
-    and.push({ interactions: { some: { userId: actor.userId } } });
+  if (filter.knownByUserId) and.push(knownByWhere(filter.knownByUserId));
+  if (filter.knownByMe) and.push(knownByWhere(actor.userId));
+  if (filter.xFollow)
+    and.push({
+      xFollows: {
+        some: { userId: actor.userId, ...X_FOLLOW_WHERE[filter.xFollow] },
+      },
+    });
   if (filter.lastContactAfter)
     and.push({ lastContactAt: { gte: new Date(filter.lastContactAfter) } });
   if (filter.lastContactBefore)
@@ -1207,6 +1640,10 @@ export function contactFilterWhere(
         : { OR: [{ followUpAt: null }, { followUpAt: { gt: today } }] },
     );
   }
+  if (filter.hasFollowUp !== undefined)
+    and.push({
+      followUpAt: filter.hasFollowUp ? { not: null } : null,
+    });
   if (filter.hasChannel)
     and.push({ channels: { some: { type: filter.hasChannel } } });
   if (filter.hasInteractions !== undefined)
@@ -1215,7 +1652,82 @@ export function contactFilterWhere(
         ? { interactionCount: { gt: 0 } }
         : { interactionCount: 0 },
     );
+  if (filter.organization) {
+    const organization = filter.organization;
+    and.push({
+      OR: [
+        { organization: { contains: organization, mode: "insensitive" } },
+        {
+          channels: {
+            some: {
+              type: "EMAIL",
+              value: {
+                contains: `@${organization.replace(/^@/, "")}`,
+                mode: "insensitive",
+              },
+            },
+          },
+        },
+      ],
+    });
+  }
+  if (filter.location)
+    and.push({ location: { contains: filter.location, mode: "insensitive" } });
+  if (filter.role)
+    and.push({ role: { contains: filter.role, mode: "insensitive" } });
+  if (filter.channelSource)
+    and.push({ channels: { some: { source: filter.channelSource } } });
+  if (filter.minInteractions)
+    and.push({ interactionCount: { gte: filter.minInteractions } });
+  if (filter.minFollowers)
+    and.push({
+      channels: { some: { followers: { gte: filter.minFollowers } } },
+    });
   return and;
+}
+
+/**
+ * `contactFilterWhere` with the filter's company resolved: the people the
+ * Companies filter would show for that name.
+ */
+export async function contactFilterWhereResolved(
+  actor: ContactActor,
+  filter: ContactFilter,
+  options: { archived?: boolean } = {},
+): Promise<Prisma.ContactWhereInput[]> {
+  const and = await contactFilterWhere(actor, filter);
+  const company = await companiesWhere(
+    actor.workspaceId,
+    filter.company ? [filter.company] : [],
+    options.archived,
+  );
+  if (company) and.push(company);
+  return assertFilterBudget(and);
+}
+
+/**
+ * The people at every one of these companies, as one predicate (several
+ * company filters intersect), within the parameter budget.
+ */
+async function companiesWhere(
+  workspaceId: string,
+  companies: readonly string[],
+  archived?: boolean,
+): Promise<Prisma.ContactWhereInput | null> {
+  let ids: string[] | null = null;
+  for (const company of new Set(companies)) {
+    const members = await contactCompanyMemberIds(workspaceId, company, {
+      includeArchived: archived,
+    });
+    const kept: Set<string> | null = ids ? new Set(ids) : null;
+    ids = kept ? members.filter((id) => kept.has(id)) : members;
+  }
+  if (ids === null) return null;
+  if (ids.length > MAX_FILTER_IDS)
+    throw unprocessableEntity(
+      `That company has ${ids.length} contacts; filter by organization instead`,
+    );
+  return { id: { in: ids } };
 }
 
 /** A stored smart filter; `null` for a manual list. */
@@ -1230,6 +1742,9 @@ type ContactSortField = (typeof CONTACT_SORT_FIELDS)[number];
 
 export interface ListContactsOptions {
   filter: ContactFilter;
+  /** Ranked search by words, typos and meaning; orders by relevance. */
+  query?: string;
+  mode?: ContactSearchMode;
   listId?: string;
   /** People at the company this name belongs to, by any spelling. */
   company?: string;
@@ -1248,31 +1763,31 @@ export async function contactListWhere(
     "filter" | "listId" | "company" | "archived"
   >,
 ): Promise<Prisma.ContactWhereInput> {
-  const and = contactFilterWhere(actor, options.filter);
-  if (options.company)
-    and.push({
-      id: {
-        in: await contactCompanyMemberIds(actor.workspaceId, options.company),
-      },
-    });
+  const and = await contactFilterWhere(actor, options.filter);
+  const companies = [options.filter.company, options.company];
   if (options.listId) {
     const list = await prisma.contactList.findFirst({
       where: { id: options.listId, workspaceId: actor.workspaceId },
     });
     if (!list) throw notFound("List not found");
     const smart = parseSmartFilter(list.smartFilter);
-    and.push(
-      ...(smart
-        ? contactFilterWhere(actor, smart)
-        : [{ listMemberships: { some: { listId: list.id } } }]),
-    );
+    if (smart) {
+      and.push(...(await contactFilterWhere(actor, smart)));
+      companies.push(smart.company);
+    } else and.push({ listMemberships: { some: { listId: list.id } } });
   }
-  return {
+  const company = await companiesWhere(
+    actor.workspaceId,
+    companies.filter((name): name is string => !!name),
+    options.archived,
+  );
+  if (company) and.push(company);
+  return assertFilterBudget({
     workspaceId: actor.workspaceId,
     mergedIntoId: null,
     archivedAt: options.archived ? { not: null } : null,
     AND: and,
-  };
+  });
 }
 
 function contactOrderBy(
@@ -1284,7 +1799,10 @@ function contactOrderBy(
     (sort === "name" || sort === "organization" || sort === "stage"
       ? "asc"
       : "desc");
-  const nullable = sort === "organization" || sort.endsWith("ContactAt");
+  // Every contact has a first contact; only the other dates can be empty.
+  const nullable =
+    sort === "organization" ||
+    (sort.endsWith("ContactAt") && sort !== "firstContactAt");
   if (sort === "familiarity" || sort === "importance")
     throw new Error("Score sorts are ordered by listContactsByScore");
   return [
@@ -1298,6 +1816,24 @@ export async function listContacts(
   options: ListContactsOptions,
 ): Promise<{ items: ContactDto[]; total: number; nextCursor: string | null }> {
   const where = await contactListWhere(actor, options);
+  if (options.query) return listContactsByQuery(actor, options, where);
+  if (options.filter.search) {
+    return readNameMatchesFirst(
+      where,
+      options.filter.search,
+      options,
+      (scope, cursor, limit) =>
+        listSortedContacts(actor, { ...options, cursor, limit }, scope),
+    );
+  }
+  return listSortedContacts(actor, options, where);
+}
+
+async function listSortedContacts(
+  actor: ContactActor,
+  options: ListContactsOptions,
+  where: Prisma.ContactWhereInput,
+): Promise<{ items: ContactDto[]; total: number; nextCursor: string | null }> {
   if (options.sort === "familiarity" || options.sort === "importance")
     return listContactsByScore(actor, options, where);
   const [rows, total] = await prisma.$transaction([
@@ -1315,6 +1851,66 @@ export async function listContacts(
     items: await contactDtos(page, prisma, actor.userId),
     total,
     nextCursor: rows.length > options.limit ? (page.at(-1)?.id ?? null) : null,
+  };
+}
+
+/**
+ * The ids `where` admits, or undefined when it admits every live contact of
+ * the workspace, so a search need not carry them.
+ */
+export async function contactIdsWhere(
+  options: Pick<
+    ListContactsOptions,
+    "filter" | "listId" | "company" | "archived"
+  >,
+  where: Prisma.ContactWhereInput,
+): Promise<string[] | undefined> {
+  const narrowed =
+    Object.values(options.filter).some((value) => value !== undefined) ||
+    !!options.listId ||
+    !!options.company ||
+    !!options.archived;
+  if (!narrowed) return undefined;
+  const rows = await prisma.contact.findMany({ where, select: { id: true } });
+  return rows.map((row) => row.id);
+}
+
+/** A page of the contacts that best match `options.query`, best first. */
+async function listContactsByQuery(
+  actor: ContactActor,
+  options: ListContactsOptions,
+  where: Prisma.ContactWhereInput,
+): Promise<{ items: ContactDto[]; total: number; nextCursor: string | null }> {
+  const ranked = await rankContacts(actor.workspaceId, options.query ?? "", {
+    ids: await contactIdsWhere(options, where),
+    mode: options.mode,
+    archived: options.archived,
+  });
+  const at = options.cursor
+    ? ranked.findIndex((entry) => entry.id === options.cursor)
+    : -1;
+  // The ranking moved under the cursor (a contact changed meanwhile):
+  // starting over would repeat the first pages.
+  if (options.cursor && at < 0)
+    throw unprocessableEntity(
+      "The search changed; run it again from the start",
+    );
+  const start = at + 1;
+  const ids = ranked
+    .slice(start, start + options.limit)
+    .map((entry) => entry.id);
+  const order = new Map(ids.map((id, index) => [id, index]));
+  const rows = (
+    await prisma.contact.findMany({
+      where: { id: { in: ids } },
+      include: CONTACT_INCLUDE,
+    })
+  ).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  return {
+    items: await contactDtos(rows, prisma, actor.userId),
+    total: ranked.length,
+    nextCursor:
+      start + options.limit < ranked.length ? (ids.at(-1) ?? null) : null,
   };
 }
 
@@ -1340,7 +1936,7 @@ async function listContactsByScore(
     options.direction === "asc" ? PrismaRaw.sql`ASC` : PrismaRaw.sql`DESC`;
   const ordered = await prisma.$queryRaw<{ id: string }[]>`
     SELECT c.id FROM unnest(${ids}::uuid[]) AS c(id)
-    LEFT JOIN contact_score s
+    LEFT JOIN ${sharedTable("contact_score")} s
       ON s."contactId" = c.id AND s."userId" = ${actor.userId}
     ORDER BY ${column} ${direction} NULLS LAST, c.id ${direction}
   `;
@@ -1387,18 +1983,46 @@ const SHARED_MAIL_DOMAIN =
  * use the same name are one company. Names compare as lowercase letters and
  * digits only. Everyone else is grouped by name.
  */
-function contactCompaniesCte(workspaceId: string) {
+/**
+ * Before people are archived, adds what everyone at their companies writes
+ * to those companies' aliases: once the last of them is archived, a renamed
+ * company is found only by what it remembered.
+ */
+export async function rememberCompanyAliases(
+  tx: Tx,
+  workspaceId: string,
+  contactIds: readonly string[],
+): Promise<void> {
+  if (contactIds.length === 0) return;
+  await tx.$executeRaw`
+    ${contactCompaniesCte(workspaceId)}
+    UPDATE ${sharedTable("contact_company")} cc
+    SET aliases = ARRAY(SELECT DISTINCT unnest(cc.aliases || g.orgs) ORDER BY 1)
+    FROM (
+      SELECT key, array_agg(DISTINCT org) FILTER (WHERE org IS NOT NULL) AS orgs
+      FROM assigned
+      WHERE key IN (SELECT key FROM assigned WHERE id = ANY(${contactIds}::uuid[]))
+      GROUP BY key
+    ) g
+    WHERE cc."workspaceId" = ${workspaceId}::uuid
+      AND cc.key = g.key
+      AND g.orgs IS NOT NULL
+      AND NOT (g.orgs <@ cc.aliases)
+  `;
+}
+
+export function contactCompaniesCte(workspaceId: string) {
   return PrismaRaw.sql`
     WITH live AS (
       SELECT c.id, c.organization AS raw,
         nullif(regexp_replace(lower(coalesce(c.organization, '')), '[^[:alnum:]]+', '', 'g'), '') AS org
-      FROM contact c
+      FROM ${sharedTable("contact")} c
       WHERE c."workspaceId" = ${workspaceId}::uuid
         AND c."mergedIntoId" IS NULL AND c."archivedAt" IS NULL
     ), domains AS (
       SELECT DISTINCT l.id, lower(split_part(ch.value, '@', 2)) AS domain
       FROM live l
-      JOIN contact_channel ch ON ch."contactId" = l.id AND ch.type = 'EMAIL'
+      JOIN ${sharedTable("contact_channel")} ch ON ch."contactId" = l.id AND ch.type = 'EMAIL'
       WHERE lower(split_part(ch.value, '@', 2)) !~ ${SHARED_MAIL_DOMAIN}
     ), domain_names AS (
       SELECT d.domain, l.org, count(*) AS n
@@ -1465,20 +2089,99 @@ export async function listContactOrganizations(
   `;
 }
 
+/** The live contacts at each of `names`' companies, by any spelling, keyed by the name as given. */
+export async function contactCompanyMembersByName(
+  workspaceId: string,
+  names: readonly string[],
+): Promise<Map<string, string[]>> {
+  const result = new Map<string, string[]>();
+  const wanted = [...new Set(names.filter((name) => name.trim()))];
+  if (!wanted.length) return result;
+  const rows = await prisma.$queryRaw<{ name: string; id: string }[]>`
+    ${contactCompaniesCte(workspaceId)}, wanted AS (
+      SELECT unnest(${wanted}::text[]) AS name
+    ), keys AS (
+      SELECT w.name, a.key FROM wanted w
+      JOIN assigned a ON a.org = regexp_replace(lower(w.name), '[^[:alnum:]]+', '', 'g')
+      UNION
+      SELECT w.name, cc.key FROM wanted w
+      JOIN ${sharedTable("contact_company")} cc ON cc."workspaceId" = ${workspaceId}::uuid
+        AND lower(cc.name) = lower(btrim(w.name))
+    )
+    SELECT DISTINCT k.name, a.id::text AS id
+    FROM keys k JOIN assigned a ON a.key = k.key
+  `;
+  for (const row of rows) {
+    const list = result.get(row.name) ?? [];
+    list.push(row.id);
+    result.set(row.name, list);
+  }
+  return result;
+}
+
 /** The live contacts at the company `name` belongs to, by any spelling. */
-async function contactCompanyMemberIds(
+export async function contactCompanyMemberIds(
   workspaceId: string,
   name: string,
+  options: { includeArchived?: boolean } = {},
 ): Promise<string[]> {
-  const rows = await prisma.$queryRaw<{ id: string }[]>`
+  const live = await prisma.$queryRaw<{ id: string }[]>`
     ${contactCompaniesCte(workspaceId)}
-    SELECT id FROM assigned
+    SELECT id::text AS id FROM assigned
     WHERE key IN (
       SELECT key FROM assigned
       WHERE org = regexp_replace(lower(${name}), '[^[:alnum:]]+', '', 'g')
+      UNION
+      -- A company someone renamed is found by its new name too.
+      SELECT cc.key FROM ${sharedTable("contact_company")} cc
+      WHERE cc."workspaceId" = ${workspaceId}::uuid
+        AND lower(cc.name) = lower(btrim(${name}))
     )
   `;
-  return rows.map((row) => row.id);
+  const liveIds = live.map((row) => row.id);
+  if (!options.includeArchived) return liveIds;
+  // Archived people belong where the company is, by the same rules as live
+  // ones: one of its spellings, or an address at its company domain with no
+  // organization or a resembling one. Its spellings and domains come from its
+  // stored rows (kept when everyone is archived) and its live members.
+  const archived = await prisma.$queryRaw<{ id: string }[]>`
+    WITH rows AS (
+      SELECT cc.key, cc.name, cc.domain, cc.aliases FROM ${sharedTable("contact_company")} cc
+      WHERE cc."workspaceId" = ${workspaceId}::uuid
+        AND (lower(cc.name) = lower(btrim(${name}))
+          OR cc.key = 'n:' || regexp_replace(lower(${name}), '[^[:alnum:]]+', '', 'g'))
+    ), spellings AS (
+      SELECT regexp_replace(lower(${name}), '[^[:alnum:]]+', '', 'g') AS org
+      UNION SELECT regexp_replace(lower(name), '[^[:alnum:]]+', '', 'g') FROM rows
+      UNION SELECT substr(key, 3) FROM rows WHERE key LIKE 'n:%'
+      UNION SELECT unnest(aliases) FROM rows
+      UNION SELECT DISTINCT regexp_replace(lower(c.organization), '[^[:alnum:]]+', '', 'g')
+        FROM ${sharedTable("contact")} c WHERE c.id = ANY(${liveIds}::uuid[]) AND c.organization IS NOT NULL
+    ), domains AS (
+      SELECT domain FROM rows WHERE domain IS NOT NULL
+      UNION SELECT substr(key, 3) FROM rows WHERE key LIKE 'd:%'
+    ), candidates AS (
+      SELECT c.id,
+        nullif(regexp_replace(lower(coalesce(c.organization, '')), '[^[:alnum:]]+', '', 'g'), '') AS org,
+        lower(split_part(ch.value, '@', 2)) AS domain
+      FROM ${sharedTable("contact")} c
+      LEFT JOIN ${sharedTable("contact_channel")} ch ON ch."contactId" = c.id AND ch.type = 'EMAIL'
+      WHERE c."workspaceId" = ${workspaceId}::uuid
+        AND c."mergedIntoId" IS NULL
+        AND c."archivedAt" IS NOT NULL
+    )
+    SELECT DISTINCT k.id::text AS id
+    FROM candidates k
+    WHERE k.org IN (SELECT org FROM spellings WHERE org <> '')
+      OR (
+        k.domain IN (SELECT domain FROM domains)
+        AND (k.org IS NULL OR EXISTS (
+          SELECT 1 FROM spellings s
+          WHERE s.org <> '' AND (position(s.org IN k.org) > 0 OR position(k.org IN s.org) > 0)
+        ))
+      )
+  `;
+  return [...new Set([...liveIds, ...archived.map((row) => row.id)])];
 }
 
 /** Every match, for export; bounded so one request cannot load a city. */
@@ -1632,6 +2335,7 @@ const CAPTURE_CHANNEL_SOURCE = {
   CALL: "OTHER",
   MANUAL: "MANUAL",
   OTHER: "OTHER",
+  X: "X",
 } as const satisfies Record<
   InteractionInput["channel"],
   NonNullable<ChannelInput["source"]>
@@ -1736,6 +2440,7 @@ export async function captureContactInteraction(
 export interface ContactEnrichment {
   organization?: string;
   role?: string;
+  location?: string;
   summary?: string;
 }
 
@@ -1743,7 +2448,8 @@ export interface ContactEnrichment {
  * Fills the empty ones of `fields` and records where each value came from
  * (`sources`: the interactions it was read from, `sourceUrls` where one was
  * linked) next to the change in the contact's history. Never overwrites, and
- * marks the contact enriched either way. Returns the fields it filled.
+ * marks the contact enriched either way unless told not to. Returns the
+ * fields it filled.
  */
 export async function enrichContactFields(
   tx: Tx,
@@ -1751,16 +2457,18 @@ export async function enrichContactFields(
   id: string,
   fields: ContactEnrichment,
   provenance: { method: string; sources: string[]; sourceUrls: string[] },
+  { markEnriched = true }: { markEnriched?: boolean } = {},
 ): Promise<string[]> {
   const contact = await requireWritableContact(tx, actor, id);
   const data = fillEmpty(contact, fieldData(fields));
   const changes = changedFields(contact, data);
   const filled = Object.keys(changes);
+  if (!filled.length && !markEnriched) return filled;
   await tx.contact.update({
     where: { id },
     data: {
       ...data,
-      enrichedAt: new Date(),
+      ...(markEnriched ? { enrichedAt: new Date() } : {}),
       ...(filled.length ? { version: { increment: 1 } } : {}),
     },
   });
@@ -1825,7 +2533,7 @@ export async function applyContactClassification(
   changes: {
     kind?: "PERSON" | "ORGANIZATION";
     name?: string;
-    stage?: z.infer<typeof contactFieldsSchema>["stage"];
+    stage?: NonNullable<ContactFieldData["stage"]>;
   },
   provenance: { method: string },
 ): Promise<string[]> {

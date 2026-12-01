@@ -2,8 +2,12 @@ import { SOCIAL_POST_TEXT_LIMITS } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 
 import {
+  bannedCopyProblems,
   SOCIAL_POST_WRITING_GUIDES,
   socialPostFormattingError,
+  stackedCaveatsProblem,
+  tagOwnLinks,
+  youtubeTitleProblem,
 } from "./social-post-writing";
 
 describe("social post writing guides", () => {
@@ -13,7 +17,8 @@ describe("social post writing guides", () => {
         SOCIAL_POST_WRITING_GUIDES[
           provider as keyof typeof SOCIAL_POST_WRITING_GUIDES
         ];
-      expect(guide.join(" ")).toMatch(/Plain text only/);
+      expect(guide.join(" ")).toMatch(/Plain text/);
+      expect(guide.join(" ")).toMatch(/first line/i);
     }
   });
 });
@@ -24,12 +29,14 @@ const post = (
     firstComment: string;
     linkInPost: boolean;
     texts: string[];
+    format: string | null;
   }> = {},
 ) => ({
   texts: extra.texts ?? [body, extra.firstComment ?? null],
   body,
   firstComment: extra.firstComment ?? null,
   linkInPost: extra.linkInPost,
+  format: extra.format,
 });
 
 describe("formatting a bot's post", () => {
@@ -74,8 +81,11 @@ describe("formatting a bot's post", () => {
       "Rewrite the post: it has 3 hashtags; use at most 2 on x.",
     );
     expect(
-      socialPostFormattingError("linkedin", post("Lessons\n\n#a #b #c #d #e")),
+      socialPostFormattingError("linkedin", post("Lessons\n\n#a #b #c")),
     ).toBeNull();
+    expect(
+      socialPostFormattingError("linkedin", post("Lessons\n\n#a #b #c #d")),
+    ).toBe("Rewrite the post: it has 4 hashtags; use at most 3 on linkedin.");
   });
 
   it("does not take a numbered point or a language name for a heading or hashtag", () => {
@@ -101,6 +111,53 @@ describe("formatting a bot's post", () => {
     ).toBeNull();
   });
 
+  it("refuses a post that points to a link its first comment does not hold", () => {
+    // entry.fyi's 30 Nov LinkedIn post said "Link in the first comment." with no first comment.
+    for (const body of [
+      "Preview your free homepage. Link in the first comment.",
+      "See how it works. The link is in the comments.",
+      "Preview your free homepage; the link is in the comments.",
+    ]) {
+      expect(socialPostFormattingError("linkedin", post(body))).toBe(
+        "Rewrite the post: it says the link is in the first comment, but firstComment holds no link; put the link in firstComment.",
+      );
+      expect(
+        socialPostFormattingError(
+          "linkedin",
+          post(body, { firstComment: "Thanks for reading" }),
+        ),
+      ).toMatch(/firstComment holds no link/);
+      expect(
+        socialPostFormattingError(
+          "linkedin",
+          post(body, { firstComment: "https://entry.fyi" }),
+        ),
+      ).toBeNull();
+    }
+    for (const xBody of [
+      "We cut checkout steps from six to two. Link below.",
+      "New fee breakdown for teams. The link is below.",
+      "Read the full notes. Link in the reply.",
+      "Benchmarks from 50 launches. Link in replies.",
+    ]) {
+      expect(socialPostFormattingError("x", post(xBody))).toMatch(
+        /firstComment holds no link/,
+      );
+      expect(
+        socialPostFormattingError(
+          "x",
+          post(xBody, { firstComment: "https://acme.io/notes" }),
+        ),
+      ).toBeNull();
+    }
+    expect(
+      socialPostFormattingError(
+        "x",
+        post("Link your calendar before Monday so bookings sync."),
+      ),
+    ).toBeNull();
+  });
+
   it("keeps a link the owner asked for in the post", () => {
     expect(
       socialPostFormattingError(
@@ -108,11 +165,258 @@ describe("formatting a bot's post", () => {
         post("New post: https://nmkr.io/blog", { linkInPost: true }),
       ),
     ).toBeNull();
+    expect(
+      socialPostFormattingError(
+        "x",
+        post("Workshop registration. Link below.\nhttps://example.org/book", {
+          linkInPost: true,
+        }),
+      ),
+    ).toBeNull();
+    // Explicit "Link in the first comment." still requires a URL in firstComment.
+    expect(
+      socialPostFormattingError(
+        "x",
+        post(
+          "Workshop registration. Link in the first comment.\nhttps://example.org/book",
+          { linkInPost: true },
+        ),
+      ),
+    ).toMatch(/firstComment holds no link/);
+  });
+
+  it("sends back copy the writing guide bans: em dashes, stock phrases, hedges", () => {
+    expect(
+      socialPostFormattingError(
+        "linkedin",
+        post("Our new plan — a game-changer for teams. Agree?"),
+      ),
+    ).toBe(
+      'Rewrite the post: it uses a stock phrase (game-changer, unlock, elevate, seamless, say goodbye to, reimagined, delve, leverage); it ends on engagement bait ("Agree?", "Thoughts?"); it has an em dash.',
+    );
+    expect(
+      socialPostFormattingError("instagram", post("Sizes vary by style.")),
+    ).toMatch(/hedges/);
+    expect(
+      socialPostFormattingError("x", post("Fine.", { firstComment: "A — B" })),
+    ).toMatch(/em dash/);
   });
 
   it("refuses a link Instagram would not make clickable", () => {
     expect(
       socialPostFormattingError("instagram", post("Shop at https://nmkr.io")),
     ).toMatch(/link in bio/);
+  });
+
+  it("sends back fake bold letters on every network", () => {
+    expect(socialPostFormattingError("x", post("𝗡𝗲𝘄 menu today."))).toMatch(
+      /fake bold or italic letters/,
+    );
+  });
+
+  it("sends back a wall of text where people read paragraphs, and names it", () => {
+    const wall = `We changed our whole menu this spring. ${"Every dish got a second look. ".repeat(14)}`;
+    const error = socialPostFormattingError("linkedin", post(wall));
+    expect(error).toMatch(/wall of text/);
+    expect(error).toContain('"We changed our whole menu this"');
+    expect(
+      socialPostFormattingError(
+        "linkedin",
+        // Two sentences a paragraph: one a line would read as broetry.
+        post(
+          wall
+            .trim()
+            .split(/(?<=\.) /)
+            .map((sentence, index) => `${sentence}${index % 2 ? "\n\n" : " "}`)
+            .join(""),
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post(`How our spring menu changed across ten dishes\n\n${wall}`),
+      ),
+    ).toBeNull();
+  });
+
+  it("code-enforces YouTube Shorts searchable 40 to 70 character titles and leaves ordinary videos alone", () => {
+    // Ordinary full-length YouTube videos (no short format / no #Shorts tag) accept owner titles.
+    expect(
+      socialPostFormattingError("youtube", post("2026 annual report")),
+    ).toBeNull();
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post("2026 annual report\n\nFull recap.", { format: "video" }),
+      ),
+    ).toBeNull();
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post("Short title\n\nDescription here.\n\n#Shorts"),
+      ),
+    ).toMatch(
+      /YouTube title \(the first line\) is 11 characters; make it a searchable 40 to 70/,
+    );
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post(
+          `${"How to dial in single-origin espresso ".repeat(3)}\n\nDetails.`,
+          { format: "short" },
+        ),
+      ),
+    ).toMatch(/40 to 70 character title/);
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post(
+          "HOW TO FIX A SLOW PUNCTURE IN 60 SECONDS FAST\n\nUse soapy water.",
+          { format: "short" },
+        ),
+      ),
+    ).toMatch(/ALL CAPS/);
+    expect(
+      youtubeTitleProblem(
+        "Check https://acme.io/guide for 60 second tips\n\nMore details.",
+      ),
+    ).toMatch(/contains a URL/);
+    expect(
+      socialPostFormattingError(
+        "youtube",
+        post(
+          "How to find a slow bike puncture in 60 seconds\n\nThe water bowl trick our mechanics use.\n\n#BikeRepair #Shorts",
+          { format: "short" },
+        ),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("the copy rules code checks", () => {
+  it("catches the AI tells the skills ban", () => {
+    expect(bannedCopyProblems("Not just a tool, but a partner.")).toEqual([
+      'uses "not just X, but Y"',
+    ]);
+    expect(bannedCopyProblems("We tried it. The result? Faster.")).toHaveLength(
+      1,
+    );
+    expect(bannedCopyProblems("Let that sink in.")).toHaveLength(1);
+    expect(bannedCopyProblems("Thread: how we price")).toHaveLength(1);
+    expect(bannedCopyProblems("1/ How we set prices")).toHaveLength(1);
+    expect(bannedCopyProblems("Here's why most teams overpay.")).toHaveLength(
+      1,
+    );
+    expect(
+      bannedCopyProblems("In a world where every cafe rushes coffee."),
+    ).toHaveLength(1);
+    expect(bannedCopyProblems("Stop doing manual invoices.")).toHaveLength(1);
+    expect(bannedCopyProblems("Stop scrolling and read this.")).toHaveLength(1);
+    expect(
+      bannedCopyProblems("Quick pour-over tip. Wait for the last cut."),
+    ).toHaveLength(1);
+    expect(bannedCopyProblems("Hook: Three ways to roast beans")).toHaveLength(
+      1,
+    );
+    expect(bannedCopyProblems("Slide 1: Check the Other route")).toHaveLength(
+      1,
+    );
+    expect(bannedCopyProblems("Tag a friend who bakes")).toHaveLength(1);
+    expect(
+      bannedCopyProblems("Fresh rye today. Like if you agree"),
+    ).toHaveLength(1);
+    expect(
+      bannedCopyProblems("Fresh rye is back: like if this is your loaf"),
+    ).toHaveLength(1);
+    for (const fine of [
+      "We would like to know if you prefer rye.",
+      "Share your screen if you want help with setup.",
+      "It feels like if you had a barista at home.",
+    ])
+      expect(bannedCopyProblems(fine)).toEqual([]);
+    expect(bannedCopyProblems("Let's delve into fees.")).toHaveLength(1);
+    expect(bannedCopyProblems("We cut our fees to 3%.")).toEqual([]);
+  });
+
+  it("refuses emoji bullets and 4+ line broetry while allowing normal 3-part captions", () => {
+    expect(bannedCopyProblems("Why:\n✅ Fast\n✅ Cheap\n✅ Simple")).toEqual([
+      "uses emoji as bullets; start lines with words or '-'",
+    ]);
+    const fourLineBroetry = [
+      "Most founders overthink pricing.",
+      "They copy competitors.",
+      "They guess.",
+      "Pricing is positioning.",
+      "#Startups #Pricing",
+    ].join("\n\n");
+    expect(bannedCopyProblems(fourLineBroetry)).toEqual([
+      "puts every sentence on its own line; join related sentences into short paragraphs",
+    ]);
+    const mixedWithFourLineRun = [
+      "We rebuilt checkout in March. Drop-offs fell by 14%.",
+      "Line one.",
+      "Line two.",
+      "Line three.",
+      "Line four.",
+    ].join("\n\n");
+    expect(bannedCopyProblems(mixedWithFourLineRun)).toHaveLength(1);
+    const shortYoutube = [
+      "How to find a slow bike puncture in 60 seconds",
+      "The water bowl trick our mechanics use.",
+      "A spray bottle with soapy water works too.",
+      "#BikeRepair #Shorts",
+    ].join("\n\n");
+    expect(bannedCopyProblems(shortYoutube)).toEqual([]);
+  });
+});
+
+describe("stackedCaveatsProblem", () => {
+  it("refuses a post that qualifies its fact twice and keeps one condition", () => {
+    expect(
+      stackedCaveatsProblem(
+        "No monthly subscription. That does not make every operation free: fees depend on the network.",
+      ),
+    ).toMatch(/stacks caveats \("depend on", "does not make"\)/);
+    expect(
+      stackedCaveatsProblem(
+        "Minting costs 2 ADA; the fee depends on the chain.",
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("tagOwnLinks", () => {
+  const tags = {
+    siteUrl: "https://www.nmkr.io",
+    source: "linkedin",
+    campaign: "cmo-2026-11",
+  };
+
+  it("tags links to the business's own site and leaves others", () => {
+    expect(
+      tagOwnLinks(
+        "Start at https://studio.nmkr.io/pricing. Or https://cardano.org",
+        tags,
+      ),
+    ).toBe(
+      "Start at https://studio.nmkr.io/pricing?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11. Or https://cardano.org",
+    );
+  });
+
+  it("keeps brackets and apostrophes inside a link, and drops the prose around it", () => {
+    expect(
+      tagOwnLinks(
+        "See https://nmkr.io/shirt_(blue) and (https://nmkr.io/it's).",
+        tags,
+      ),
+    ).toBe(
+      "See https://nmkr.io/shirt_(blue)?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11 and (https://nmkr.io/it's?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11).",
+    );
+  });
+
+  it("keeps a link that already has UTM tags", () => {
+    const text = "https://nmkr.io/?utm_source=x";
+    expect(tagOwnLinks(text, tags)).toBe(text);
   });
 });

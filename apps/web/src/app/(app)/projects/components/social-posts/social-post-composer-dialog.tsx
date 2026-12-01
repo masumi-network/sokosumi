@@ -5,25 +5,37 @@ import type {
   ProjectSocialConnection,
   SocialPost,
   SocialPostMediaRef,
+  SocialQueueSlot,
+  TikTokPostSettings,
 } from "@sokosumi/core-client";
 import {
+  isSocialPostWritten,
   SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_MEDIA_RULES,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
   type SocialPostMediaValidationReason,
   socialPostFirstCommentLimit,
+  socialPostMeetsMediaRequirement,
+  socialPostPlaceholderText,
   socialPostProviderLabel,
   socialPostSupportsFirstComment,
   socialPostTextLength,
   socialPostTextLimit,
   validateSocialPostMedia,
 } from "@sokosumi/utils";
-import { type Query, useQueries, useQuery } from "@tanstack/react-query";
+import {
+  type Query,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Check, Plus } from "lucide-react";
+import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RoomFileDropZone } from "@/app/chat/components/room-file-drop-zone";
+import { ProjectSocialAccounts } from "@/app/projects/components/project-social-accounts";
 import { TaskFormModal } from "@/app/tasks/components/task-form-modal";
 import { DriveFilePicker } from "@/components/drive/drive-file-picker";
 import { AccountChipMark } from "@/components/social-account-chip-mark";
@@ -47,7 +59,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useIsMobile } from "@/hooks/effects/use-mobile";
 import {
   type ActionError,
   toActionRejectionError,
@@ -55,6 +67,7 @@ import {
 import {
   createProjectSocialPost,
   publishProjectSocialPost,
+  queueProjectSocialPost,
   scheduleProjectSocialPost,
   updateProjectSocialPost,
 } from "@/lib/actions/project/action";
@@ -67,6 +80,7 @@ import {
   isDriveFileUploadDuplicate,
   uploadDriveFile,
 } from "@/lib/utils/drive-file-upload.client";
+import { invalidateDrive } from "@/queries/drive";
 import {
   accountChipLabel,
   formatComposerHandle,
@@ -113,6 +127,7 @@ export type SocialPostComposerMode =
       kind: "create";
       media?: SocialPostMediaRef[];
       text?: string;
+      source?: "studio" | "tiktok-studio";
       /** A local `yyyy-MM-ddTHH:mm` slot, from the calendar's day "+". */
       scheduledAt?: string;
     }
@@ -120,7 +135,10 @@ export type SocialPostComposerMode =
   | { kind: "schedule"; post: SocialPost };
 
 interface SocialPostComposerDialogProps {
+  /** Undefined when the posting queue is not open to this user. */
+  queueSlots?: SocialQueueSlot[];
   connections: ProjectSocialConnection[];
+  connectDisabled?: boolean;
   mode: SocialPostComposerMode;
   /** Takes the reader to where accounts are connected; absent, none is offered. */
   onConnectAccount?: () => void;
@@ -140,7 +158,7 @@ interface ComposerThreadPart {
 
 const MAX_THREAD_PARTS = 25;
 
-type PendingSubmit = "save" | "schedule" | "publish" | null;
+type PendingSubmit = "save" | "schedule" | "publish" | "queue" | null;
 
 function accountLabel(connection: ProjectSocialConnection): string {
   return (
@@ -156,6 +174,8 @@ function resolveTimezone(): string {
 
 export function SocialPostComposerDialog({
   connections: initialConnections,
+  queueSlots,
+  connectDisabled = false,
   mode,
   onConnectAccount,
   onError,
@@ -189,13 +209,32 @@ export function SocialPostComposerDialog({
   const threadLimitId = useId();
   const publishHintId = useId();
   const saveHintId = useId();
+  const reconnectHintId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const quoteButtonRef = useRef<HTMLButtonElement>(null);
   const mediaTargetRef = useRef<string | null>(null);
   const uploadInFlightRef = useRef(false);
   const post = mode.kind === "create" ? null : mode.post;
+  const fromStudio = mode.kind === "create" && mode.source === "studio";
   const revisionRef = useRef(post?.revision ?? 0);
+  const [reconnectedAccounts, setReconnectedAccounts] = useState<
+    Record<string, ProjectSocialConnection>
+  >({});
+  const knownConnections: ProjectSocialConnection[] = [...initialConnections];
+  if (
+    post?.socialConnection &&
+    !knownConnections.some(
+      (connection) => connection.id === post.socialConnection?.id,
+    )
+  ) {
+    knownConnections.push({
+      ...post.socialConnection,
+      provider: post.provider,
+      connectedAt: null,
+      disconnectedAt: null,
+    });
+  }
   const { data: session } = useSession();
   const { data: refreshedConnections } = useQuery({
     queryKey: [
@@ -214,23 +253,52 @@ export function SocialPostComposerDialog({
     retry: false,
     refetchOnWindowFocus: false,
   });
-  // Refresh only pictures: cached query data must not reintroduce disconnected accounts.
-  const connections = initialConnections.map((connection) => ({
-    ...connection,
-    avatarUrl:
-      connection.avatarUrl ??
-      refreshedConnections?.find(
-        (fresh) =>
-          fresh.id === connection.id &&
-          fresh.provider === connection.provider &&
-          fresh.externalHandle === connection.externalHandle,
-      )?.avatarUrl ??
-      null,
-  }));
+  // Cached query data supplies pictures only; status comes from props or completed OAuth.
+  const updatedConnections = knownConnections.map((known) => {
+    const connection = reconnectedAccounts[known.id] ?? known;
+    return {
+      ...connection,
+      avatarUrl:
+        connection.avatarUrl ??
+        refreshedConnections?.find(
+          (fresh) =>
+            fresh.id === connection.id &&
+            fresh.provider === connection.provider &&
+            fresh.externalHandle === connection.externalHandle,
+        )?.avatarUrl ??
+        null,
+    };
+  });
+  const allConnections = [
+    ...new Map(
+      updatedConnections.map((connection) => [connection.id, connection]),
+    ).values(),
+  ];
+  const connections = allConnections.filter(
+    (connection) => connection.status === "active",
+  );
+  const accountOptions = allConnections
+    .filter(
+      (connection) =>
+        connection.status === "active" || connection.status === "pending",
+    )
+    .sort(
+      (a, b) =>
+        Number(isProviderEnabled(b.provider)) -
+        Number(isProviderEnabled(a.provider)),
+    );
+  const reconnections = allConnections
+    .filter(
+      (connection) =>
+        connection.status === "reauthorization_required" ||
+        connection.status === "disconnected",
+    )
+    .map((connection) => ({ connection, affectedPosts: [] }));
   const organizationId = session?.session.activeOrganizationId ?? null;
   const enabledConnections = connections.filter((connection) =>
     isProviderEnabled(connection.provider),
   );
+  const queryClient = useQueryClient();
   const driveStore = driveStoreForActiveWorkspace(organizationId);
 
   const [copy, setCopy] = useState<SocialPostComposerText>({
@@ -238,6 +306,7 @@ export function SocialPostComposerDialog({
     byConnectionId: {},
     lastSharedEditId: null,
   });
+  const [textEdited, setTextEdited] = useState(false);
   const [firstComment, setFirstComment] = useState(post?.firstComment ?? "");
   const [quotedPostId, setQuotedPostId] = useState(post?.quotedPostId ?? null);
   const [quotedPost, setQuotedPost] = useState(post?.quotedPost ?? null);
@@ -291,20 +360,34 @@ export function SocialPostComposerDialog({
     });
   // A new post may go to several accounts at once, one post each; an existing
   // post belongs to one account.
-  const multiAccount = mode.kind === "create";
+  const multiAccount =
+    mode.kind === "create" && mode.source !== "tiktok-studio";
   const [connectionIds, setConnectionIds] = useState<string[]>(() => {
     if (mode.kind === "create") {
+      if (mode.source === "tiktok-studio") {
+        return enabledConnections.length === 1
+          ? [enabledConnections[0].id]
+          : [];
+      }
+      if (fromStudio) return [];
       return initialCreateConnectionIds(
         connections,
         readRememberedComposerAccounts(organizationId, projectId),
         enabledProviders,
       );
     }
-    const initial = post
-      ? isProviderEnabled(post.provider)
-        ? (post.socialConnection?.id ?? enabledConnections[0]?.id)
-        : undefined
-      : enabledConnections[0]?.id;
+    if (mode.kind === "edit") {
+      return mode.post.socialConnection?.id
+        ? [mode.post.socialConnection.id]
+        : [];
+    }
+    const initial =
+      post?.socialConnection?.id ??
+      (post && !isProviderEnabled(post.provider)
+        ? undefined
+        : (enabledConnections.find(
+            (connection) => connection.provider === post?.provider,
+          )?.id ?? enabledConnections[0]?.id));
     return initial ? [initial] : [];
   });
   const xConnections = connections.filter(
@@ -347,11 +430,19 @@ export function SocialPostComposerDialog({
   );
   const prefilledScheduledAt =
     mode.kind === "create" ? (mode.scheduledAt ?? "") : "";
-  const [scheduledAt, setScheduledAt] = useState(
-    post?.scheduledAt
-      ? toScheduleValue(post.scheduledAt)
-      : prefilledScheduledAt,
-  );
+  const [scheduledAt, setScheduledAt] = useState<string | null>(() => {
+    if (post?.scheduledAt) {
+      if (
+        post.status !== "SCHEDULED" &&
+        post.scheduledAt.getTime() <=
+          Date.now() + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS
+      ) {
+        return "";
+      }
+      return toScheduleValue(post.scheduledAt);
+    }
+    return fromStudio ? null : prefilledScheduledAt;
+  });
   const suggestedConnectionId =
     connectionIds.length === 1 ? connectionIds[0] : undefined;
   const { data: suggestedTimes } = useQuery({
@@ -387,20 +478,94 @@ export function SocialPostComposerDialog({
   const [initial] = useState(() => ({
     text: post?.text ?? "",
     media: post?.media ?? [],
-    scheduledAt: post?.scheduledAt ? toScheduleValue(post.scheduledAt) : "",
-    connectionId: connectionIds[0] ?? "",
+    scheduledAt,
+    connectionId: post?.socialConnection?.id ?? connectionIds[0] ?? "",
   }));
 
   const isScheduleOnly = mode.kind === "schedule";
   const isBusy = pending !== null || uploadPending;
-  const selectedConnections = enabledConnections
-    .filter((connection) => connectionIds.includes(connection.id))
+  const selectedConnections = allConnections
+    .filter(
+      (connection) =>
+        connectionIds.includes(connection.id) &&
+        isProviderEnabled(connection.provider),
+    )
     .map((connection) => {
       const fresh = subscriptions.get(connection.id);
       return fresh
         ? { ...connection, subscriptionType: fresh.subscriptionType }
         : connection;
     });
+  const tikTok = selectedConnections.find(
+    (connection) => connection.provider === "tiktok",
+  );
+  const creator = useQuery({
+    queryKey: [
+      "tiktok-creator-info",
+      session?.user?.id,
+      organizationId,
+      projectId,
+      tikTok?.id,
+    ],
+    queryFn: async () =>
+      (
+        await coreClient.getProjectsByIdSocialConnectionsByConnectionIdTiktokCreator(
+          projectId,
+          tikTok!.id,
+        )
+      ).data,
+    enabled: open && Boolean(tikTok && session?.user?.id),
+    staleTime: 0,
+    retry: false,
+  });
+  const [audience, setAudience] = useState<{
+    connectionId: string;
+    level: TikTokPostSettings["privacyLevel"];
+  } | null>(null);
+  const [acceptMusic, setAcceptMusic] = useState(false);
+  const [disclose, setDisclose] = useState(false);
+  const [ownBrand, setOwnBrand] = useState(false);
+  const [allowComment, setAllowComment] = useState(false);
+  const [allowDuet, setAllowDuet] = useState(false);
+  const [allowStitch, setAllowStitch] = useState(false);
+  const [videoMetadata, setVideoMetadata] = useState<{
+    url: string;
+    duration: number;
+  } | null>(null);
+  const tikTokVideo = media.find((item) => item.kind === "video")?.fileUrl;
+  const durationValid =
+    !!creator.data &&
+    !!videoMetadata &&
+    videoMetadata.url === tikTokVideo &&
+    videoMetadata.duration > 0 &&
+    videoMetadata.duration <= creator.data.max_video_post_duration_sec;
+  const tikTokSettings: TikTokPostSettings | undefined =
+    tikTok &&
+    selectedConnections.length === 1 &&
+    audience?.connectionId === tikTok.id &&
+    acceptMusic &&
+    (!disclose || ownBrand) &&
+    durationValid &&
+    creator.data?.privacy_level_options.includes(audience.level) &&
+    !creator.isError &&
+    !creator.isFetching
+      ? {
+          privacyLevel: audience.level,
+          acceptedMusicUsage: true,
+          previewConsent: true,
+          allowComment,
+          allowDuet,
+          allowStitch,
+          promotesOwnBrand: ownBrand,
+        }
+      : undefined;
+  const selectedAccountsConnected =
+    selectedConnections.length > 0 &&
+    selectedConnections.every((connection) => connection.status === "active");
+  const needsReconnect = reconnections.some(
+    ({ connection }) =>
+      connectionIds.includes(connection.id) || enabledConnections.length === 0,
+  );
   const connectionId = selectedConnections[0]?.id ?? "";
   // One feed at a time: the account the reader picked, else the first still
   // selected, else the post's own account while none is picked.
@@ -422,9 +587,11 @@ export function SocialPostComposerDialog({
   const providers = socialPostComposerProviders(
     post && isProviderEnabled(post.provider) ? post.provider : undefined,
     selectedConnections.map((connection) => connection.provider),
-    threadParts.length > 0
-      ? ["x"]
-      : enabledConnections.map((connection) => connection.provider),
+    post && isProviderEnabled(post.provider)
+      ? []
+      : threadParts.length > 0
+        ? ["x"]
+        : enabledConnections.map((connection) => connection.provider),
   );
   const previewProvider =
     selectedConnections.find(
@@ -437,6 +604,7 @@ export function SocialPostComposerDialog({
     return socialPostTextFor(connectionId, copy);
   }
   function setDisplayedText(next: string): void {
+    setTextEdited(true);
     setCopy((current) =>
       socialPostTextWrite(
         previewConnection?.id,
@@ -447,6 +615,30 @@ export function SocialPostComposerDialog({
     );
   }
   const displayedText = textFor(previewConnection?.id);
+  const trimmedText = displayedText.trim();
+  const editTextChanged =
+    mode.kind === "edit" &&
+    (textEdited || trimmedText !== mode.post.text.trim());
+  const existingPlanning = post?.planning ?? null;
+  const untouchedPlaceholder =
+    post !== null &&
+    !editTextChanged &&
+    existingPlanning !== null &&
+    post.text.trim() !== "" &&
+    !isSocialPostWritten(
+      { text: post.text, provider: post.provider },
+      existingPlanning,
+    );
+  const effectiveEditText = (
+    targetProvider: SocialPost["provider"],
+    rawText: string,
+  ): string =>
+    untouchedPlaceholder && existingPlanning && targetProvider !== post.provider
+      ? socialPostPlaceholderText(
+          { brief: existingPlanning.brief, title: existingPlanning.title },
+          targetProvider,
+        )
+      : rawText;
   const isThread = threadParts.length > 0;
   const threadAccountsInvalid =
     isThread && providers.some((candidate) => candidate !== "x");
@@ -460,24 +652,29 @@ export function SocialPostComposerDialog({
             connection.provider,
             connection.subscriptionType,
           ),
-          text: textFor(connection.id),
+          text: effectiveEditText(connection.provider, textFor(connection.id)),
         }))
       : providers.map((candidate) => ({
           provider: candidate,
           limit: socialPostTextLimit(candidate),
-          text: copy.shared,
+          text: effectiveEditText(candidate, copy.shared),
         }));
   // Media errors still name the strictest selected provider.
   const provider = accountTexts.reduce((strictest, candidate) =>
     candidate.limit < strictest.limit ? candidate : strictest,
   ).provider;
+  const displayedProvider = previewConnection ? previewProvider : provider;
+  const effectiveDisplayedText = effectiveEditText(
+    displayedProvider,
+    displayedText,
+  );
   const displayedLimit = socialPostTextLimit(
-    previewConnection ? previewProvider : provider,
+    displayedProvider,
     previewConnection?.subscriptionType,
   );
   const displayedLength = socialPostTextLength(
-    previewConnection ? previewProvider : provider,
-    displayedText,
+    displayedProvider,
+    effectiveDisplayedText,
   );
   const displayedOverLimit = displayedLength > displayedLimit;
   // Every part follows the main post's per-account X limit.
@@ -510,7 +707,6 @@ export function SocialPostComposerDialog({
       )
     : null;
   const requirementHints = socialPostComposerRequirements(accountTexts, media);
-  const trimmedText = displayedText.trim();
   const overLimit = accountTexts.some(
     (account) =>
       socialPostTextLength(account.provider, account.text) > account.limit,
@@ -548,7 +744,9 @@ export function SocialPostComposerDialog({
     (account) => account.length > account.limit,
   );
   const mediaValid = providers.every(
-    (candidate) => validateSocialPostMedia(candidate, media).ok,
+    (candidate) =>
+      socialPostMeetsMediaRequirement(candidate, media) &&
+      validateSocialPostMedia(candidate, media).ok,
   );
   const textValid =
     !threadAccountsInvalid &&
@@ -581,9 +779,10 @@ export function SocialPostComposerDialog({
     !scheduledAtTooSoon &&
     !scheduledBeforeQuote;
   const canSchedule =
+    !tikTok &&
     textValid &&
     mediaValid &&
-    connectionId !== "" &&
+    selectedAccountsConnected &&
     scheduledAtValid &&
     !isBusy;
   const canSave =
@@ -599,17 +798,35 @@ export function SocialPostComposerDialog({
         !post.scheduledAt ||
         post.scheduledAt.getTime() <= quoteTime.getTime())
     );
+  const queueAvailable = queueSlots !== undefined;
+  const hasQueueSlots = (queueSlots?.length ?? 0) > 0;
+  const canQueue =
+    !tikTok &&
+    hasQueueSlots &&
+    textValid &&
+    mediaValid &&
+    connectionId !== "" &&
+    !isBusy;
   // Posting now is for a new post: the fastest path is open, type, post.
   const canPublishNow =
+    (!tikTok || !!tikTokSettings) &&
     mode.kind === "create" &&
+    scheduledAt === "" &&
     !quotePending &&
     textValid &&
     mediaValid &&
-    selectedConnections.length > 0 &&
+    selectedAccountsConnected &&
     !isBusy;
   const isReschedule = post?.status === "SCHEDULED";
 
   function toggleConnection(id: string): void {
+    setAudience(null);
+    setAcceptMusic(false);
+    setOwnBrand(false);
+    setDisclose(false);
+    setAllowComment(false);
+    setAllowDuet(false);
+    setAllowStitch(false);
     if (!enabledConnections.some((connection) => connection.id === id)) return;
     setConnectionIds((current) => {
       if (!multiAccount) return [id];
@@ -620,7 +837,7 @@ export function SocialPostComposerDialog({
   }
 
   function rememberCreateAccounts(): void {
-    if (mode.kind !== "create") return;
+    if (mode.kind !== "create" || mode.source === "tiktok-studio") return;
     const ids = selectedConnections.map((connection) => connection.id);
     if (ids.length === 0) return;
     writeRememberedComposerAccounts(organizationId, projectId, ids);
@@ -720,6 +937,7 @@ export function SocialPostComposerDialog({
     file: File,
     attached: SocialPostMediaRef[],
     partId: string | null,
+    onUploaded?: () => void,
   ): Promise<SocialPostMediaRef | null> {
     const candidate = buildSocialPostMediaRef({
       name: file.name,
@@ -742,6 +960,7 @@ export function SocialPostComposerDialog({
     }
     try {
       const uploaded = await uploadDriveFile(file, driveStore);
+      onUploaded?.();
       const ref = buildSocialPostMediaRef({
         name: file.name,
         size: file.size,
@@ -773,14 +992,20 @@ export function SocialPostComposerDialog({
     mediaTargetRef.current = partId;
     setUploadPending(true);
     let attached = attachedMedia(partId);
+    let uploadedAny = false;
     try {
       for (const file of files) {
-        const ref = await uploadOne(file, attached, partId);
-        if (ref) attached = [...attached, ref];
+        const ref = await uploadOne(file, attached, partId, () => {
+          uploadedAny = true;
+        });
+        if (ref) {
+          attached = [...attached, ref];
+        }
       }
     } finally {
       uploadInFlightRef.current = false;
       setUploadPending(false);
+      if (uploadedAny) void invalidateDrive(queryClient, driveStore);
     }
   }
 
@@ -873,6 +1098,7 @@ export function SocialPostComposerDialog({
           projectId,
           postId: created.value.id,
           revision: created.value.revision,
+          ...(connection.provider === "tiktok" ? { tikTokSettings } : {}),
         });
         done.push(connection.id);
         if (!result.ok) {
@@ -921,14 +1147,20 @@ export function SocialPostComposerDialog({
 
   /**
    * The one main action, which follows When: a time schedules, "Now" posts,
-   * and an existing post with no time saves. ⌘/Ctrl+Enter runs it. Picking a
-   * time is all the schedule dialog does, so it never saves a new draft.
+   * and an unchosen time or existing post with no time saves. ⌘/Ctrl+Enter
+   * runs it. Picking a time is all the schedule dialog does, so it never
+   * saves a new draft.
    */
-  const canPostNow = mode.kind === "create" && enabledConnections.length > 0;
-  const primaryAction: Exclude<PendingSubmit, null> =
-    scheduledAt !== "" || isScheduleOnly
+  const canPostNow =
+    mode.kind === "create" &&
+    (enabledConnections.length > 0 ||
+      reconnections.some(({ connection }) =>
+        isProviderEnabled(connection.provider),
+      ));
+  const primaryAction: Exclude<PendingSubmit, "queue" | null> =
+    scheduledAt || isScheduleOnly
       ? "schedule"
-      : canPostNow
+      : canPostNow && scheduledAt === ""
         ? "publish"
         : "save";
   const primaryEnabled =
@@ -957,9 +1189,17 @@ export function SocialPostComposerDialog({
         : saveLabel;
   const needsAccount =
     !isScheduleOnly &&
+    !needsReconnect &&
     primaryAction !== "save" &&
     connections.length > 0 &&
     selectedConnections.length === 0;
+
+  // No account to schedule with: say that Save draft keeps the time.
+  const keepsTimeOnDraft =
+    !isScheduleOnly &&
+    primaryAction === "schedule" &&
+    scheduledAtValid &&
+    enabledConnections.length === 0;
 
   function runPrimary(): void {
     if (primaryAction === "schedule") void handleSchedule();
@@ -969,18 +1209,35 @@ export function SocialPostComposerDialog({
 
   async function handleSaveDraft(): Promise<void> {
     if (!canSave) return;
+    // A draft keeps the time picked for it. Only Schedule makes it go out.
+    const keptTime =
+      scheduledAtValid &&
+      scheduledDate &&
+      (mode.kind === "create" || mode.post.status === "DRAFT")
+        ? { scheduledAt: scheduledDate.toISOString(), timezone: viewerTimezone }
+        : null;
     setPending("save");
     try {
       if (mode.kind === "edit") {
+        // Send caption text only when the owner edited it so comment-only,
+        // media-order, account-only, or unchanged saves preserve Core's
+        // placeholder authorship state; omit socialConnectionId when unchanged
+        // (including null -> null on accountless drafts).
+        const nextConnectionId = connectionIds[0] ?? null;
+        const connectionChanged =
+          nextConnectionId !== (mode.post.socialConnection?.id ?? null);
         const result = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
-          text: trimmedText,
+          ...(editTextChanged ? { text: trimmedText } : {}),
           firstComment: trimmedFirstComment,
           media,
           ...threadPayload,
           ...quotePayload,
-          socialConnectionId: connectionId || null,
+          ...(connectionChanged
+            ? { socialConnectionId: nextConnectionId }
+            : {}),
+          ...keptTime,
           revision: revisionRef.current,
         });
         if (!result.ok) {
@@ -993,8 +1250,10 @@ export function SocialPostComposerDialog({
         return;
       }
 
-      const created = await createForEachAccount((socialConnectionId) =>
-        createProjectSocialPost({
+      const created = await createForEachAccount(async (socialConnectionId) => {
+        // A time on create schedules, so the draft is saved first and gets
+        // its time after, staying a draft.
+        const draft = await createProjectSocialPost({
           projectId,
           text: textFor(socialConnectionId).trim(),
           ...(trimmedFirstComment ? { firstComment: trimmedFirstComment } : {}),
@@ -1002,8 +1261,20 @@ export function SocialPostComposerDialog({
           ...threadPayload,
           ...quotePayload,
           socialConnectionId,
-        }),
-      );
+        });
+        if (!draft.ok || !keptTime) return draft;
+        const timed = await updateProjectSocialPost({
+          projectId,
+          postId: draft.value.id,
+          ...keptTime,
+          revision: draft.value.revision,
+        }).catch(() => null);
+        if (timed?.ok) return timed;
+        // The draft exists, so it counts as saved: Save draft again would
+        // make a second copy. Say the time is missing; Edit sets it again.
+        toast.error(t("toasts.draftTimeNotKept"));
+        return draft;
+      });
       if (created === 0) return;
       rememberCreateAccounts();
       toast.success(t("toasts.created", { count: created }));
@@ -1076,8 +1347,8 @@ export function SocialPostComposerDialog({
       const connectionChanged =
         connectionId !== (mode.post.socialConnection?.id ?? "");
       const contentChanged =
-        trimmedText !== mode.post.text ||
-        trimmedFirstComment !== (mode.post.firstComment ?? "") ||
+        editTextChanged ||
+        trimmedFirstComment !== (mode.post.firstComment ?? "").trim() ||
         !sameSocialPostMedia(media, mode.post.media) ||
         threadChanged ||
         quoteChanged ||
@@ -1086,7 +1357,7 @@ export function SocialPostComposerDialog({
         const updated = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
-          text: trimmedText,
+          ...(editTextChanged ? { text: trimmedText } : {}),
           firstComment: trimmedFirstComment,
           media,
           ...threadPayload,
@@ -1106,6 +1377,94 @@ export function SocialPostComposerDialog({
 
       if (!scheduleFirst && !(await persistSchedule())) return;
       toast.success(t("toasts.scheduled", { count: 1 }));
+      onOpenChange(false);
+    } catch (error) {
+      onError(toActionRejectionError(error));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handleQueue(): Promise<void> {
+    if (!canQueue) return;
+    setPending("queue");
+    try {
+      if (mode.kind === "create") {
+        const created = await createForEachAccount(
+          async (socialConnectionId) => {
+            const draft = await createProjectSocialPost({
+              projectId,
+              text: textFor(socialConnectionId).trim(),
+              ...(trimmedFirstComment
+                ? { firstComment: trimmedFirstComment }
+                : {}),
+              media,
+              ...threadPayload,
+              ...quotePayload,
+              socialConnectionId,
+            });
+            if (!draft.ok) return draft;
+            const result = await queueProjectSocialPost({
+              projectId,
+              postId: draft.value.id,
+              socialConnectionId,
+              revision: draft.value.revision,
+            });
+            // Keep the saved draft visible when scheduling fails.
+            if (!result.ok) handleSaved(draft.value);
+            return result;
+          },
+        );
+        if (created === 0) return;
+        rememberCreateAccounts();
+        toast.success(t("toasts.queued", { count: created }));
+        onOpenChange(false);
+        return;
+      }
+
+      const connectionChanged =
+        connectionId !== (mode.post.socialConnection?.id ?? "");
+      const contentChanged =
+        editTextChanged ||
+        trimmedFirstComment !== (mode.post.firstComment ?? "").trim() ||
+        !sameSocialPostMedia(media, mode.post.media) ||
+        threadChanged ||
+        quoteChanged ||
+        connectionChanged;
+      if (mode.kind === "edit" && contentChanged) {
+        const updated = await updateProjectSocialPost({
+          projectId,
+          postId: mode.post.id,
+          ...(editTextChanged ? { text: trimmedText } : {}),
+          firstComment: trimmedFirstComment,
+          media,
+          ...threadPayload,
+          ...quotePayload,
+          ...(connectionChanged
+            ? { socialConnectionId: connectionId || null }
+            : {}),
+          revision: revisionRef.current,
+        });
+        if (!updated.ok) {
+          onError(updated.error);
+          return;
+        }
+        revisionRef.current = updated.value.revision;
+        handleSaved(updated.value);
+      }
+      const result = await queueProjectSocialPost({
+        projectId,
+        postId: mode.post.id,
+        socialConnectionId: connectionId,
+        revision: revisionRef.current,
+      });
+      if (!result.ok) {
+        onError(result.error);
+        return;
+      }
+      toast.success(t("toasts.queued", { count: 1 }));
+      revisionRef.current = result.value.revision;
+      handleSaved(result.value);
       onOpenChange(false);
     } catch (error) {
       onError(toActionRejectionError(error));
@@ -1207,7 +1566,9 @@ export function SocialPostComposerDialog({
         copy.shared.trim() !== "" ||
         Object.values(copy.byConnectionId).some((text) => text.trim() !== "") ||
         media.length > 0 ||
-        scheduledAt !== prefilledScheduledAt
+        (fromStudio
+          ? Boolean(scheduledAt)
+          : scheduledAt !== prefilledScheduledAt)
       : threadChanged ||
         firstComment !== (post?.firstComment ?? "") ||
         displayedText !== initial.text ||
@@ -1231,6 +1592,8 @@ export function SocialPostComposerDialog({
     <p className="text-destructive">{t("composer.scheduledAtTooSoon")}</p>
   ) : needsAccount ? (
     <p>{t("composer.pickAccount")}</p>
+  ) : keepsTimeOnDraft ? (
+    <p data-testid="social-post-kept-on-draft">{t("composer.keptOnDraft")}</p>
   ) : overFirstComment ? (
     <p
       className="text-destructive"
@@ -1286,11 +1649,15 @@ export function SocialPostComposerDialog({
       loading={pending === primaryAction}
       onClick={runPrimary}
       aria-describedby={
-        quotePending && primaryAction === "publish"
-          ? `${publishHintId}-quote`
-          : showRequirementHint
-            ? publishHintId
-            : undefined
+        [
+          needsReconnect && primaryAction !== "save" ? reconnectHintId : null,
+          quotePending && primaryAction === "publish"
+            ? `${publishHintId}-quote`
+            : null,
+          showRequirementHint ? publishHintId : null,
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined
       }
     >
       {primaryLabel}
@@ -1314,7 +1681,7 @@ export function SocialPostComposerDialog({
       cancelLabel={t("composer.dismiss")}
       isDismissDisabled={isBusy}
       onOpenAutoFocus={(event) => {
-        // Straight to the text: the account is already picked.
+        // Straight to the text on desktop; accounts can be picked afterwards.
         if (isScheduleOnly || isMobile) return;
         event.preventDefault();
         textareaRef.current?.focus();
@@ -1364,7 +1731,7 @@ export function SocialPostComposerDialog({
                     ? t("composer.accounts")
                     : t("composer.account")}
                 </span>
-                {connections.length === 0 ? (
+                {allConnections.length === 0 ? (
                   <div
                     className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-3"
                     data-testid="social-post-no-accounts"
@@ -1390,7 +1757,7 @@ export function SocialPostComposerDialog({
                       </Button>
                     ) : null}
                   </div>
-                ) : (
+                ) : accountOptions.length > 0 ? (
                   <div
                     aria-invalid={needsAccount || undefined}
                     aria-labelledby={accountsLabelId}
@@ -1398,7 +1765,7 @@ export function SocialPostComposerDialog({
                     data-testid="social-post-accounts"
                     role="group"
                   >
-                    {connections.map((connection) => {
+                    {accountOptions.map((connection) => {
                       const selected = connectionIds.includes(connection.id);
                       const handle = accountChipLabel(
                         connection,
@@ -1420,7 +1787,9 @@ export function SocialPostComposerDialog({
                               : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                           )}
                           disabled={
-                            isBusy || !isProviderEnabled(connection.provider)
+                            isBusy ||
+                            !isProviderEnabled(connection.provider) ||
+                            connection.status !== "active"
                           }
                           key={connection.id}
                           onClick={() => toggleConnection(connection.id)}
@@ -1431,6 +1800,9 @@ export function SocialPostComposerDialog({
                             provider={connection.provider}
                           />
                           <span className="max-w-40 truncate">{handle}</span>
+                          {connection.status === "pending" ? (
+                            <span>{accountsT("status.pending")}</span>
+                          ) : null}
                           {!isProviderEnabled(connection.provider) ? (
                             <Badge variant="secondary">
                               {accountsT("comingSoon")}
@@ -1451,7 +1823,40 @@ export function SocialPostComposerDialog({
                       </p>
                     ) : null}
                   </div>
-                )}
+                ) : null}
+                {reconnections.length > 0 ? (
+                  <div className="w-full space-y-2">
+                    <ProjectSocialAccounts
+                      connections={allConnections}
+                      connectDisabled={connectDisabled || isBusy}
+                      projectId={projectId}
+                      reconnections={reconnections}
+                      onReconnected={(connection, previousConnectionId) => {
+                        setReconnectedAccounts((current) => ({
+                          ...current,
+                          [previousConnectionId ?? connection.id]: connection,
+                        }));
+                        setConnectionIds((current) =>
+                          current.length === 0
+                            ? [connection.id]
+                            : current.map((id) =>
+                                id === previousConnectionId
+                                  ? connection.id
+                                  : id,
+                              ),
+                        );
+                      }}
+                    />
+                    {needsReconnect ? (
+                      <p
+                        id={reconnectHintId}
+                        className="text-muted-foreground text-xs"
+                      >
+                        {t("composer.reconnectAccount")}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
               {isScheduleOnly ? null : (
@@ -1501,7 +1906,7 @@ export function SocialPostComposerDialog({
                     onChange={(event) => setDisplayedText(event.target.value)}
                     placeholder={t("composer.textPlaceholder")}
                     ref={textareaRef}
-                    value={displayedText}
+                    value={effectiveDisplayedText}
                   />
                   {isThread && composerIssue ? (
                     <p
@@ -1515,8 +1920,8 @@ export function SocialPostComposerDialog({
                     media,
                     null,
                     renderCounter(
-                      displayedText,
-                      previewConnection ? previewProvider : provider,
+                      effectiveDisplayedText,
+                      displayedProvider,
                       previewConnection?.subscriptionType,
                       1,
                       tooLongId,
@@ -1818,6 +2223,176 @@ export function SocialPostComposerDialog({
                 </div>
               )}
 
+              {tikTok && (
+                <fieldset className="space-y-3 border-t px-6 py-5 md:px-8">
+                  <legend className="font-semibold">TikTok</legend>
+                  {selectedConnections.length > 1 ? (
+                    <p>{t("composer.ttSingle")}</p>
+                  ) : creator.isError ? (
+                    <p role="alert">{t("composer.ttError")}</p>
+                  ) : !creator.data ? (
+                    <p role="status">{t("composer.ttLoading")}</p>
+                  ) : (
+                    <>
+                      <p>
+                        {t("composer.ttCreator", {
+                          name: creator.data.creator_nickname,
+                        })}
+                      </p>
+                      {tikTokVideo && (
+                        <video
+                          key={tikTokVideo}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          src={tikTokVideo}
+                          className="max-h-44 rounded-md"
+                          onLoadedMetadata={(event) =>
+                            setVideoMetadata({
+                              url: tikTokVideo,
+                              duration: event.currentTarget.duration,
+                            })
+                          }
+                        >
+                          <track kind="captions" />
+                        </video>
+                      )}
+                      <p>
+                        {t("composer.ttDuration", {
+                          seconds: creator.data.max_video_post_duration_sec,
+                        })}
+                      </p>
+                      <label className="grid gap-1">
+                        {t("composer.ttAudience")}
+                        <select
+                          className="rounded-md border bg-background p-2"
+                          value={
+                            audience?.connectionId === tikTok.id
+                              ? audience.level
+                              : ""
+                          }
+                          onChange={(event) => {
+                            const level = event.target.value;
+                            setAcceptMusic(false);
+                            setAudience(
+                              level === "SELF_ONLY" ||
+                                level === "PUBLIC_TO_EVERYONE"
+                                ? { connectionId: tikTok.id, level }
+                                : null,
+                            );
+                          }}
+                        >
+                          <option value="">{t("composer.ttSelect")}</option>
+                          {creator.data.privacy_level_options.includes(
+                            "SELF_ONLY",
+                          ) && (
+                            <option value="SELF_ONLY">
+                              {t("composer.ttOnlyMe")}
+                            </option>
+                          )}
+                          {creator.data.privacy_level_options.includes(
+                            "PUBLIC_TO_EVERYONE",
+                          ) && (
+                            <option value="PUBLIC_TO_EVERYONE">
+                              {t("composer.ttEveryone")}
+                            </option>
+                          )}
+                        </select>
+                      </label>
+                      <div className="grid gap-2">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={
+                              allowComment && !creator.data.comment_disabled
+                            }
+                            disabled={creator.data.comment_disabled}
+                            onChange={(event) =>
+                              setAllowComment(event.target.checked)
+                            }
+                          />{" "}
+                          {t("composer.ttComment")}
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={allowDuet && !creator.data.duet_disabled}
+                            disabled={creator.data.duet_disabled}
+                            onChange={(event) =>
+                              setAllowDuet(event.target.checked)
+                            }
+                          />{" "}
+                          {t("composer.ttDuet")}
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={
+                              allowStitch && !creator.data.stitch_disabled
+                            }
+                            disabled={creator.data.stitch_disabled}
+                            onChange={(event) =>
+                              setAllowStitch(event.target.checked)
+                            }
+                          />{" "}
+                          {t("composer.ttStitch")}
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={disclose}
+                            onChange={(event) => {
+                              setDisclose(event.target.checked);
+                              setOwnBrand(false);
+                            }}
+                          />{" "}
+                          {t("composer.ttDisclosure")}
+                        </label>
+                        {disclose && (
+                          <div className="grid gap-2">
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={ownBrand}
+                                onChange={(event) =>
+                                  setOwnBrand(event.target.checked)
+                                }
+                              />{" "}
+                              {t("composer.ttBrand")}
+                            </label>
+                            <label>
+                              <input type="checkbox" disabled />{" "}
+                              {t("composer.ttPaid")}
+                            </label>
+                          </div>
+                        )}
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={acceptMusic}
+                            onChange={(event) =>
+                              setAcceptMusic(event.target.checked)
+                            }
+                          />{" "}
+                          {t.rich("composer.ttConsent", {
+                            music: (chunks) => (
+                              <a
+                                className="underline"
+                                href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en"
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                {chunks}
+                              </a>
+                            ),
+                          })}
+                        </label>
+                        <p>{t("composer.ttProcessing")}</p>
+                      </div>
+                    </>
+                  )}
+                </fieldset>
+              )}
               <section
                 aria-labelledby={scheduledAtId}
                 className="order-3 space-y-3 border-t px-6 py-5 md:order-none md:px-8"
@@ -1983,7 +2558,11 @@ export function SocialPostComposerDialog({
                   threadParts={threadParts}
                   quotedPost={quotedPost}
                   provider={previewProvider}
-                  text={hasContent ? displayedText : t("composer.previewEmpty")}
+                  text={
+                    hasContent
+                      ? effectiveDisplayedText
+                      : t("composer.previewEmpty")
+                  }
                   timestamp={scheduledAtValid ? scheduledDate : null}
                 />
               </aside>
@@ -1996,8 +2575,39 @@ export function SocialPostComposerDialog({
               className="text-muted-foreground min-w-0 flex-1 text-sm"
             >
               {footerMessage}
+              {queueAvailable && !hasQueueSlots ? (
+                <p>
+                  <Link
+                    className="underline underline-offset-4"
+                    href={`/social?projectId=${encodeURIComponent(projectId)}&tab=accounts`}
+                    onNavigate={(event) => {
+                      if (onConnectAccount) {
+                        event.preventDefault();
+                        onConnectAccount();
+                      } else {
+                        onOpenChange(false);
+                      }
+                    }}
+                  >
+                    {t("composer.queueEmptyHint")}
+                  </Link>
+                </p>
+              ) : null}
             </div>
-            <div className="flex items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {queueAvailable ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!canQueue}
+                  loading={pending === "queue"}
+                  onClick={() => {
+                    void handleQueue();
+                  }}
+                >
+                  {t("composer.addToQueue")}
+                </Button>
+              ) : null}
               {!isScheduleOnly && primaryAction !== "save" ? (
                 <>
                   <Tooltip>

@@ -41,9 +41,10 @@ vi.mock("@/helpers/vendor-grants", async (importOriginal) => {
   };
 });
 
-vi.mock("@/helpers/job", () => ({
-  getUserJobs: getUserJobsMock,
-}));
+vi.mock("@/helpers/job", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/helpers/job")>();
+  return { ...actual, getUserJobs: getUserJobsMock };
+});
 
 function createApp() {
   const app = new OpenAPIHonoWithAuth();
@@ -113,6 +114,7 @@ describe("GET /jobs", () => {
 
     expect(response.status).toBe(200);
     expect(getUserJobsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
       {
         userContext: {
           source: "session",
@@ -165,6 +167,7 @@ describe("GET /jobs", () => {
 
     expect(response.status).toBe(200);
     expect(getUserJobsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
       expect.any(Object),
       expect.objectContaining({
         scope: "workspace",
@@ -201,6 +204,7 @@ describe("GET /jobs", () => {
 
     expect(response.status).toBe(200);
     expect(getUserJobsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
       {
         userContext: {
           source: "context",
@@ -256,6 +260,7 @@ describe("GET /jobs", () => {
 
     expect(response.status).toBe(200);
     expect(getUserJobsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
       expect.any(Object),
       expect.objectContaining({
         projectId,
@@ -289,6 +294,7 @@ describe("GET /jobs", () => {
 
     expect(response.status).toBe(200);
     expect(getUserJobsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
       expect.any(Object),
       expect.objectContaining({
         projectId: null,

@@ -208,7 +208,7 @@ function buildTaskEventFixture(
     userId: null,
     coworkerId: null,
     sokoBotId: null,
-    transactionId: null,
+    network: null,
     cents: null,
     user: null,
     coworker: null,
@@ -249,7 +249,6 @@ describe("mapTaskEventActor", () => {
       id: "01960001-0001-7001-8001-000000000099",
       name: "Hermes",
       avatarSeed: "orb:jewel-sky:user_123",
-      avatar: { styleId: "crafted-desk" },
       userId: defaultTaskUser.id,
       user: defaultTaskUser,
     };
@@ -265,7 +264,6 @@ describe("mapTaskEventActor", () => {
         id: sokoBot.id,
         name: sokoBot.name,
         avatarSeed: sokoBot.avatarSeed,
-        avatarStyleId: "crafted-desk",
         owner: defaultTaskUser,
       },
     });
@@ -317,7 +315,6 @@ describe("mapTaskEventActor", () => {
         id: sokoBot.id,
         name: sokoBot.name,
         avatarSeed: sokoBot.avatarSeed,
-        avatarStyleId: null,
         owner: defaultTaskUser,
       },
     });
@@ -348,7 +345,6 @@ describe("mapTaskEventActor", () => {
         id: sokoBot.id,
         name: sokoBot.name,
         avatarSeed: sokoBot.avatarSeed,
-        avatarStyleId: null,
         owner: defaultTaskUser,
       },
     });
@@ -418,6 +414,25 @@ describe("mapTaskEvent", () => {
     expect(mapped).not.toHaveProperty("user");
     expect(mapped).not.toHaveProperty("sokoBot");
   });
+
+  it("answers the linked debit's id and no charge key", () => {
+    const mapped = mapTaskEvent(
+      buildTaskEventFixture({
+        transactionId: "txn_column",
+        network: "mainnet",
+        charge: { transactionId: "txn_link" },
+      }),
+    );
+    expect(mapped.transactionId).toBe("txn_link");
+    expect(mapped).not.toHaveProperty("charge");
+  });
+
+  it("answers no charge for a column without a link", () => {
+    const mapped = mapTaskEvent(
+      buildTaskEventFixture({ transactionId: "txn_old", charge: null }),
+    );
+    expect(mapped.transactionId).toBeNull();
+  });
 });
 
 describe("mapTask", () => {
@@ -470,6 +485,62 @@ describe("mapTask", () => {
     expect(result.share).toEqual(share);
   });
 
+  it("shows a full audit's request line only to the assigned Coworker", () => {
+    const description =
+      'Full SEO audit of 2 selected pages:\n\nseo_audit: {"version":1}';
+    const task = {
+      id: "tsk_123",
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+      ownerId: "user_123",
+      organizationId: null,
+      projectId: null,
+      project: null,
+      owner: defaultTaskUser,
+      organization: null,
+      assigneeId: "cow_123",
+      assignee: defaultTaskCoworker,
+      creatorUserId: "user_123",
+      creatorUser: defaultTaskUser,
+      creatorCoworkerId: null,
+      creatorCoworker: null,
+      creatorSokoBotId: null,
+      creatorSokoBot: null,
+      name: "Full SEO audit",
+      description,
+      status: TaskStatus.READY,
+      share: null,
+      jobs: [],
+      files: [],
+      linksFrom: [],
+      linksTo: [],
+      events: [],
+      workspace: {
+        id: "11111111-1111-7111-8111-111111111111",
+        organizationId: null,
+        organization: null,
+      },
+    } as unknown as TaskWithIncludes;
+
+    expect(mapTask(task, TEST_USER_AUTH).description).toBe(
+      "Full SEO audit of 2 selected pages:",
+    );
+    expect(
+      mapTask(task, {
+        actor: "coworker",
+        coworkerId: "cow_123",
+        vendorId: "vendor_123",
+      } as AuthenticationContext).description,
+    ).toBe(description);
+    expect(
+      mapTask(task, {
+        actor: "coworker",
+        coworkerId: "cow_other",
+        vendorId: "vendor_other",
+      } as AuthenticationContext).description,
+    ).toBe("Full SEO audit of 2 selected pages:");
+  });
+
   it("returns the Owner of a Task a Coworker made for them", () => {
     const task = {
       id: "tsk_made_for",
@@ -510,10 +581,13 @@ describe("mapTask", () => {
       creator: { type: "coworker", id: "cow_123" },
     });
     expect(
-      mapTaskListItem({
-        ...task,
-        _count: { jobs: 0, events: 0 },
-      } as unknown as TaskListItemWithIncludes),
+      mapTaskListItem(
+        {
+          ...task,
+          _count: { jobs: 0, events: 0 },
+        } as unknown as TaskListItemWithIncludes,
+        TEST_USER_AUTH,
+      ),
     ).toMatchObject({
       ownerId: "user_123",
       creator: { type: "coworker", id: "cow_123" },
@@ -612,6 +686,47 @@ describe("mapTask", () => {
     } as unknown as TaskWithIncludes;
 
     expect(mapTask(task, TEST_USER_AUTH).priority).toBe(TaskPriority.URGENT);
+  });
+
+  it("exposes the stored due day as YYYY-MM-DD, or null", () => {
+    const task = {
+      id: "tsk_due",
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+      ownerId: "user_123",
+      organizationId: null,
+      projectId: null,
+      project: null,
+      owner: defaultTaskUser,
+      organization: null,
+      assigneeId: null,
+      assignee: null,
+      creatorUserId: "user_123",
+      creatorUser: defaultTaskUser,
+      creatorCoworkerId: null,
+      creatorCoworker: null,
+      creatorSokoBotId: null,
+      creatorSokoBot: null,
+      name: "Due soon",
+      description: null,
+      status: TaskStatus.DRAFT,
+      priority: TaskPriority.NONE,
+      dueOn: new Date("2026-11-20T00:00:00.000Z"),
+      share: null,
+      jobs: [],
+      files: [],
+      linksFrom: [],
+      linksTo: [],
+      events: [],
+      workspace: {
+        id: "11111111-1111-7111-8111-111111111111",
+        organizationId: null,
+        organization: null,
+      },
+    } as unknown as TaskWithIncludes;
+
+    expect(mapTask(task, TEST_USER_AUTH).dueOn).toBe("2026-11-20");
+    expect(mapTask({ ...task, dueOn: null }, TEST_USER_AUTH).dueOn).toBeNull();
   });
 
   it("builds the identifier from the project prefix and the task number", () => {
@@ -918,7 +1033,7 @@ describe("mapTask", () => {
             },
           },
           purchase: null,
-          transaction: null,
+          charge: null,
           events: [],
           ...defaultNestedJobUserOrg,
         },
@@ -983,11 +1098,15 @@ describe("mapTask", () => {
           userId: null,
           coworkerId: "cow_123",
           transactionId: "txn_cancel",
+          network: null,
           cents: convertCreditsToCents(2),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(2) * -1n,
+          charge: {
+            transactionId: "txn_cancel",
+            transaction: {
+              amount: convertCreditsToCents(2) * -1n,
+            },
           },
         },
         {
@@ -1002,8 +1121,9 @@ describe("mapTask", () => {
           userId: "user_123",
           coworkerId: null,
           transactionId: null,
+          network: null,
           cents: null,
-          transaction: null,
+          charge: null,
           user: defaultTaskUser,
         },
         {
@@ -1018,10 +1138,14 @@ describe("mapTask", () => {
           userId: null,
           coworkerId: "cow_123",
           transactionId: "txn_complete",
+          network: null,
           cents: convertCreditsToCents(3),
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(3) * -1n,
+          charge: {
+            transactionId: "txn_complete",
+            transaction: {
+              amount: convertCreditsToCents(3) * -1n,
+            },
           },
           user: null,
         },
@@ -1082,10 +1206,14 @@ describe("mapTask", () => {
           userId: null,
           coworkerId: "cow_123",
           transactionId: "txn_complete",
+          network: null,
           cents: convertCreditsToCents(3),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: { amount: convertCreditsToCents(3) * -1n },
+          charge: {
+            transactionId: "txn_complete",
+            transaction: { amount: convertCreditsToCents(3) * -1n },
+          },
         },
         {
           id: "evt_topup",
@@ -1099,8 +1227,9 @@ describe("mapTask", () => {
           userId: "user_123",
           coworkerId: null,
           transactionId: null,
+          network: null,
           cents: convertCreditsToCents(10),
-          transaction: null,
+          charge: null,
           user: defaultTaskUser,
         },
       ],
@@ -1159,11 +1288,15 @@ describe("mapTask", () => {
           userId: null,
           coworkerId: "cow_123",
           transactionId: "txn_settled",
+          network: null,
           cents: convertCreditsToCents(2),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(2) * -1n,
+          charge: {
+            transactionId: "txn_settled",
+            transaction: {
+              amount: convertCreditsToCents(2) * -1n,
+            },
           },
         },
         {
@@ -1178,10 +1311,11 @@ describe("mapTask", () => {
           userId: null,
           coworkerId: "cow_123",
           transactionId: null,
+          network: null,
           cents: convertCreditsToCents(7),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: null,
+          charge: null,
         },
       ],
     } as unknown as TaskWithIncludes;
@@ -1238,11 +1372,15 @@ describe("mapTask", () => {
           userId: null,
           coworkerId: "cow_123",
           transactionId: "txn_partial",
+          network: null,
           cents: convertCreditsToCents(5),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(2) * -1n,
+          charge: {
+            transactionId: "txn_partial",
+            transaction: {
+              amount: convertCreditsToCents(2) * -1n,
+            },
           },
         },
       ],

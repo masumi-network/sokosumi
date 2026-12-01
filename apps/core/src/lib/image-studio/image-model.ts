@@ -51,11 +51,14 @@ export const IMAGE_PROVIDER_FIELDS = [
   "seed",
   "limit_generations",
   "image_urls",
+  "image_url",
+  "mask_url",
+  "strength",
 ] as const;
 
 export type ImageProviderField = (typeof IMAGE_PROVIDER_FIELDS)[number];
 
-export const DEFAULT_IMAGE_MODEL_ID = "gemini-flash";
+export const DEFAULT_IMAGE_MODEL_ID = "muse-image";
 
 /**
  * What one image costs, in the provider's own terms.
@@ -93,6 +96,16 @@ export interface ImageModel {
    * reserved or sent.
    */
   editEndpoint: string | null;
+  /**
+   * fal `/edit` path that inpaints through a mask, when that is a different
+   * endpoint from {@link editEndpoint}.
+   *
+   * Ideogram v3 is the case that forced the split: `/edit` requires `image_url`
+   * and `mask_url`, while Studio Refine has no mask painter and must use
+   * `/remix`. Lettering generates a headline-area mask and calls this endpoint.
+   * Null or absent means there is no separate inpaint path.
+   */
+  inpaintEndpoint?: string | null;
   aspectRatios: readonly string[];
   resolutions: readonly string[];
   /** Empty means the model chooses; the studio then sends no format at all. */
@@ -102,7 +115,7 @@ export interface ImageModel {
   dimensionMode: "aspect-ratio" | "image-size";
   /** The provider input properties this endpoint actually declares. */
   providerFields: readonly ImageProviderField[];
-  /** 1-5 for the curated shortlist, in order. Null for everything else. */
+  /** 1-6 for the curated shortlist, in order. Null for everything else. */
   curatedRank: number | null;
   notes: string;
   /** The provider's list price. Never a charge; see {@link ImagePrice}. */

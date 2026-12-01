@@ -1,11 +1,14 @@
 "use client";
 
+import type { StudioLogoPosition } from "@sokosumi/core-client";
 import { ImageOff, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useStudioImageRetryCleanup } from "@/hooks/effects/use-studio-image-retry-cleanup";
 import { cn } from "@/lib/utils";
 
+import type { PlacementRatio } from "./studio-placements";
 import { assetContentUrl, type StudioAsset, type StudioLabels } from "./types";
 
 /** How long to wait before the one automatic retry. */
@@ -51,12 +54,16 @@ export function StudioImage({
   fit = "cover",
   labels,
   controls = false,
+  logoPosition,
+  placement,
 }: {
   asset: StudioAsset;
   className?: string;
   fit?: "cover" | "contain";
   /** For a video: playback controls and sound, rather than a muted preview. */
   controls?: boolean;
+  logoPosition?: StudioLogoPosition;
+  placement?: PlacementRatio;
   labels: Pick<
     StudioLabels,
     "bytesUnavailable" | "imageUnreadable" | "imageRetry"
@@ -78,15 +85,9 @@ export function StudioImage({
   const reload = current?.reload ?? 0;
   const outcome = current?.outcome ?? null;
 
-  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (retryTimer.current) clearTimeout(retryTimer.current);
-    },
-    [],
-  );
+  const retryTimer = useStudioImageRetryCleanup();
 
-  const base = assetContentUrl(asset);
+  const base = assetContentUrl(asset, { logo: logoPosition, placement });
 
   /**
    * Ask the route what it thinks, now that the `img` has failed twice.
@@ -140,13 +141,13 @@ export function StudioImage({
         </span>
         {outcome === "unreadable" ? (
           <Button
-            onClick={(event) => {
-              // The gallery wraps this whole tile in a button that opens the
-              // lightbox, so without this a press of Try again also threw the
-              // reader into the full-screen viewer — recovering a thumbnail is
-              // not a request to look at it.
-              event.stopPropagation();
-              event.preventDefault();
+            // The gallery once wrapped this whole tile in a button that opens
+            // the lightbox, so a press of Try again also threw the reader into
+            // the full-screen viewer — recovering a thumbnail is not a request
+            // to look at it. Now the gallery's open-details button is a sibling
+            // laid over the tile, and `relative` lifts Try again above it.
+            className="relative"
+            onClick={() => {
               setState({
                 assetId: asset.id,
                 attempt: 0,
@@ -168,7 +169,7 @@ export function StudioImage({
   const src =
     attempt === 0 && reload === 0
       ? base
-      : `${base}?reload=${reload}-${attempt}`;
+      : `${base}${logoPosition || placement ? "&" : "?"}reload=${reload}-${attempt}`;
 
   if (asset.mediaType === "VIDEO") {
     // A tile previews silently on hover; the lightbox gets real controls.

@@ -7,7 +7,7 @@
 generator client {
   provider        = "prisma-client" // ESM-first
   output          = "../src/generated/prisma" // output directory for the generated client
-  previewFeatures = ["partialIndexes"]
+  previewFeatures = ["partialIndexes", "strictUndefinedChecks", "views"]
 }
 
 datasource db {
@@ -134,11 +134,18 @@ model Organization {
   coworkerUsages CoworkerUsage[]
   sokoBotUsages  SokoBotUsage[]
   chatRooms      ChatRoom[]
+  teamStandup    TeamStandup?
 
   stripeCustomerId String?
 
+  /// Preprod access, switched by a platform admin (PreprodAccessChange records
+  /// each change). Not a Better Auth field: never writable by a client.
+  preprodEnabled Boolean @default(false)
+
   // Credit Buckets
   creditBuckets CreditBucket[]
+
+  polarSubscriptions PolarSubscription[]
 
   enterpriseContracts EnterpriseContract[]
 
@@ -152,9 +159,21 @@ model Workspace {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  dataTables   DataTable[]
-  contacts     Contact[]
-  contactLists ContactList[]
+  dataTables           DataTable[]
+  contacts             Contact[]
+  contactLists         ContactList[]
+  contactCompanies     ContactCompany[]
+  contactCompanyLists  ContactCompanyList[]
+  fundraisingProspects FundraisingProspect[]
+  fundraisingPortfolio FundraisingPortfolioCompany[]
+  companyProfile       CompanyProfile?
+  companyPeople        CompanyPerson[]
+  companyLeave         CompanyLeave[]
+  companyRounds        CompanyRound[]
+
+  seoAudits            SeoAudit[]
+  seoConnections       SeoConnection[]
+  seoConnectionIntents SeoConnectionIntent[]
 
   calendarRevision Int @default(0)
 
@@ -165,6 +184,7 @@ model Workspace {
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   jobs                     Job[]
+  taskViewPreferences      TaskViewPreference[]
   tasks                    Task[]
   socialPosts              SocialPost[]
   newsletters              Newsletter[]
@@ -180,6 +200,7 @@ model Workspace {
   sokoBotTurns             SokoBotTurn[]
   sokoBotPendingDecisions  SokoBotPendingDecision[]
   sokoBotSchedules         SokoBotSchedule[]
+  sokoBotAuthoritySpends   SokoBotAuthoritySpend[]
 
   sokoBots SokoBot[]
 
@@ -187,12 +208,19 @@ model Workspace {
   imageJobs     ProjectImageJob[]
   imageAssets   ProjectImageAsset[]
 
+  adEvals            AdEval[]
+  adEvalDailyBudgets AdEvalDailyBudget[]
+  adFeedback         AdFeedback[]
+  adEvents           AdEvent[]
+  adDataConsent      WorkspaceAdDataConsent?
+
   fileResources      FileResource[]
   fileEvidenceScopes FileEvidenceScope[]
   fileLabels         WorkspaceLabel[]
   fileLineages       FileLineage[]
   fileCollections    FileCollection[]
   driveShares        DriveShare[]
+  dataRooms          DataRoom[]
   fileAdmissions     FileAuthorizationAdmission[]
   fileResultWindows  FileResultWindow[]
 
@@ -330,6 +358,11 @@ model VendorGrant {
   requestedByUserId String?
   requestedBy       User?   @relation("VendorGrantRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
 
+  /// True only when Sokosumi granted this itself while creating the workspace
+  /// (`ensureServiceplanWorkspaceGrantOnCreate`). False when a person granted it,
+  /// and on rows from before this column, the 2026-07 backfill included.
+  grantedOnWorkspaceCreate Boolean @default(false)
+
   pendingTasks Task[]
 
   @@unique([vendorId, workspaceId])
@@ -398,8 +431,16 @@ model History {
   sokoBotId      String?     @db.Uuid
   bucketSlug     String?
   archivedAt     DateTime?
+  /// "mainnet" or "preprod": the Network of the Job this row points
+  /// at. Null when it points at none, or on a row written before the column
+  /// or by a release that does not know it. The check
+  /// `history_network_check` holds the two values; it lives in SQL only,
+  /// because Prisma cannot express CHECKs.
+  network        String?
 
   @@unique([kind, entityId])
+  @@unique([network, kind, entityId], map: "history_network_kind_entityId_key")
+  @@unique([kind, entityId], map: "history_untagged_kind_entityId_key", where: { network: null })
   @@index([userId, sortAt(sort: Desc), id(sort: Desc)])
   @@index([workspaceId, sortAt(sort: Desc), id(sort: Desc)])
   @@index([sokoBotId])
@@ -460,13 +501,58 @@ model Project {
   contextMdUpdatedAt      DateTime?
   contextMdModel          String?
   contextMdUpdatingSince  DateTime?
-  contextMdVersion        Int       @default(0)
+  contextMdVersion        Int                     @default(0)
   latestUpdateMd          String?
   latestUpdateMdUpdatedAt DateTime?
   websiteUrl              String?
+  /// The owner's photo (a Files id) for talking videos they front.
+  presenterFileId         String?                 @db.Uuid
+  /// When the owner confirmed they may use that photo in videos.
+  presenterConsentAt      DateTime?
+  /// The ad budget the owner set while Cuso was busy, as
+  /// `{ monthly, currency, userId }`: Cuso plans it when his turn ends.
+  cmoPendingAdBudget      Json?
+  /// When a member turned the weekly competitor check on for this Project;
+  /// null while it is off. A CMO Project's check does not need it: it runs
+  /// while its Cuso is paid for.
+  competitorChecksSince   DateTime?
+  /// Set on a CMO test copy: the Project whose connected accounts it uses
+  /// (ADR 0073). No foreign key: the mark must outlive its source, because a
+  /// test copy's posts never publish.
+  testCopyOfProjectId     String?                 @db.Uuid
+  /// When the test copy was torn down.
+  testCopyTornDownAt      DateTime?
+  seoAudits               SeoAudit[]
+  seoPages                ProjectSeoPage[]
+  seoScopes               ProjectSeoScope[]
+  seoObservations         ProjectSeoObservation[]
+  seoKeywords             ProjectSeoKeyword[]
+  seoCompetitors          ProjectSeoCompetitor[]
+  seoAnalyses             ProjectSeoAnalysis[]
+  seoActionTasks          ProjectSeoActionTask[]
+  seoSuggestions          ProjectSeoSuggestion[]
+  seoImpactVerdicts       ProjectSeoImpactVerdict[]
+  seoResearch             ProjectSeoResearch[]
+  cmoPicturePicks         CmoPicturePick[]
+  /// What the website runs on when it is a shop system Cuso can measure
+  /// (only "shopify" today), learned once from the site; null otherwise.
+  sitePlatform            String?
   logo                    String?
+  studioLogoPosition      String?
+  studioBrandAssets       Json?
+  studioBrandLook         Json?
+  studioBrandLookRevision Int       @default(0)
   designMdUrl             String?
   designMdExtractionId    String?
+  /// One sentence describing how this brand's pictures look, written once
+  /// from its DESIGN.md for pictures that borrow only a layout (cmo-v11).
+  cmoPictureStyle         String?
+  /// The DESIGN.md the sentence was written from; a new one rewrites it.
+  cmoPictureStyleSource   String?
+  /// Markdown guidance for drafting this Project's social posts (tone,
+  /// hashtags, CTAs, optional `##` per-platform sections). Separate from
+  /// project memory (contextMd) and DESIGN.md.
+  postingInstructionsMd   String?
 
   projectRevision  Int       @default(0)
   calendarRevision Int       @default(0)
@@ -482,14 +568,26 @@ model Project {
   events           ProjectEvent[]
   stars            ProjectStar[]
   hides            ProjectHide[]
+  publicShare      PublicShare?
 
   socialConnections       ProjectSocialConnection[]
   socialPosts             SocialPost[]
+  socialQueueSlots        ProjectSocialQueueSlot[]
+  socialComments          SocialComment[]
   socialConnectionIntents ProjectSocialConnectionIntent[]
 
+  brandBrain              BrandBrain?
   newsletter              Newsletter?
   newsletterSendingDomain NewsletterSendingDomain?
   newsletterIssues        NewsletterIssue[]
+
+  marketingStrategies MarketingStrategy[]
+
+  trackedCompetitors TrackedCompetitor[]
+  competitorSignals  CompetitorSignal[]
+  competitorChecks   CompetitorCheck[]
+  competitorFeeds    CompetitorFeed[]
+  trendSources       ProjectTrendSource[]
 
   adConnections     ProjectAdConnection[]
   adAccounts        ProjectAdAccount[]
@@ -497,9 +595,17 @@ model Project {
   adMarketSnapshots ProjectAdMarketSnapshot[]
   adMarketAdsJob    ProjectAdMarketAdsJob?
 
+  studioProductCatalog ProjectStudioProductCatalog?
+
   imageSessions ProjectImageSession[]
   imageJobs     ProjectImageJob[]
   imageAssets   ProjectImageAsset[]
+
+  adFeedback AdFeedback[]
+
+  creditBuckets CreditBucket[]
+
+  polarSubscriptions PolarSubscription[]
 
   fileLinks FileProjectLink[]
 
@@ -600,6 +706,12 @@ model ProjectSocialConnection {
   /// X subscription tier read from the provider at connect/reconnect and account sync; null when unknown or not X
   subscriptionType              String?
   composioConnectedAccountId    String
+  /// Dedicated profile to release along with this TikTok authorization.
+  zernioProfileId               String?
+  /// Set on a test copy's link to its source's account (ADR 0073): the Project
+  /// whose Composio executor the account was granted to. Null means this
+  /// row's own Project. The provider is never asked to revoke a link.
+  executorProjectId             String?   @db.Uuid
   status                        String
   activeExternalAccountKey      String?
   connectorUserId               String
@@ -680,6 +792,7 @@ model ProjectSocialConnectionIntent {
   action             String
   socialConnectionId String?                  @db.Uuid
   socialConnection   ProjectSocialConnection? @relation(fields: [socialConnectionId], references: [id], onDelete: SetNull)
+  /// Composio auth configuration ID, or the digest of the one-use Zernio callback proof.
   authConfigId       String
   callbackRedeemedAt DateTime?
   expiresAt          DateTime
@@ -697,6 +810,8 @@ model ProjectSocialConnectionAudit {
   externalAccountId         String
   externalHandle            String?
   connectedAccountId        String?
+  /// Preserve the retired profile across reconnects so provider cleanup can retry.
+  zernioProfileId           String?
   providerOutcome           String?
   createdAt                 DateTime @default(now())
 
@@ -901,7 +1016,17 @@ model SocialPost {
   /// Optimistic-lock counter bumped on every edit/schedule/cancel.
   revision Int @default(0)
 
+  /// The Marketing strategy version whose calendar planned this post (ADR
+  /// 0062). Approving another version cancels its unpublished posts.
+  marketingStrategyId String?            @db.Uuid
+  marketingStrategy   MarketingStrategy? @relation(fields: [marketingStrategyId], references: [id], onDelete: SetNull)
+  /// What the plan intends with it: its calendar entry's id, title, format,
+  /// hook, brief, why, approach, pillar and campaign, validated by
+  /// `socialPostPlanningSchema` in `@sokosumi/soko-bot`.
+  planning            Json?
+
   attempts    SocialPostPublishAttempt[]
+  comments    SocialComment[]
   threadParts SocialPostThreadPart[]
 
   @@index([projectId, status, scheduledAt])
@@ -916,7 +1041,71 @@ model SocialPost {
   @@index([creatorSokoBotId])
   @@index([scheduledByUserId])
   @@index([scheduledByCoworkerId])
+  @@index([marketingStrategyId])
   @@map("social_post")
+}
+
+/// One named weekly time a Project uses as a posting-queue slot.
+/// weekday 0–6 (Sunday=0) and minutesFromMidnight 0–1439 are CHECKed in SQL.
+model ProjectSocialQueueSlot {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId String  @db.Uuid
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  name                String
+  weekday             Int
+  minutesFromMidnight Int
+  timezone            String
+
+  @@unique([projectId, weekday, minutesFromMidnight], map: "project_social_queue_slot_project_id_weekday_minutes_key")
+  @@index([projectId])
+  @@map("project_social_queue_slot")
+}
+
+enum SocialCommentStatus {
+  /// Seen, not handled yet.
+  NEW
+  REPLIED
+  /// Spam, a bot, or a thread a reply would not help.
+  SKIPPED
+  /// Needs the owner: a complaint, refund, legal or press question.
+  OWNER
+}
+
+/// A comment someone left on one of the Project's published Social posts, as
+/// Cuso's daily reply round read it, and what he did with it. One row per
+/// provider comment, so nothing is answered twice.
+model SocialComment {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId    String     @db.Uuid
+  project      Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  socialPostId String     @db.Uuid
+  socialPost   SocialPost @relation(fields: [socialPostId], references: [id], onDelete: Cascade)
+
+  provider          String
+  externalCommentId String
+  authorName        String?
+  authorExternalId  String?
+  text              String
+  commentedAt       DateTime?
+
+  status          SocialCommentStatus @default(NEW)
+  reply           String?
+  replyExternalId String?
+  /// Why it was skipped or handed to the owner.
+  note            String?
+  handledAt       DateTime?
+
+  @@unique([provider, externalCommentId])
+  @@index([projectId, status])
+  @@index([socialPostId])
+  @@map("social_comment")
 }
 
 /// Additional X posts in one account's thread; position 1 remains on SocialPost.
@@ -1453,13 +1642,16 @@ model Transaction {
 
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")
-  taskEvents               TaskEvent[]       @relation("TransactionTaskEvent")
+  taskEvents               TaskEvent[]       @relation("TransactionTaskEvent") @ignore
+  taskEventCharges         TaskEventCharge[]
   taskPaymentClaim         TaskPaymentClaim? @relation("TransactionTaskPaymentClaim")
   refundedTaskPaymentClaim TaskPaymentClaim? @relation("RefundedTransactionTaskPaymentClaim")
   taskX402Payment          TaskX402Payment?  @relation("TransactionTaskX402Payment")
   refundedTaskX402Payment  TaskX402Payment?  @relation("RefundedTransactionTaskX402Payment")
   coworkerUsage            CoworkerUsage?    @relation("TransactionCoworkerUsage")
   sokoBotUsage             SokoBotUsage?     @relation("TransactionSokoBotUsage")
+  seoChatTurn              SeoAuditChatTurn? @relation("TransactionSeoChatTurn")
+  competitorCheck          CompetitorCheck?  @relation("TransactionCompetitorCheck")
 
   projectImageJob         ProjectImageJob? @relation("TransactionProjectImageJob")
   refundedProjectImageJob ProjectImageJob? @relation("RefundedTransactionProjectImageJob")
@@ -1498,11 +1690,17 @@ model CreditBucket {
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  // Project credits (ADR 0067): only a charge for this Project spends them.
+  // The owner stays the organization; null is the Organization credit pool.
+  projectId String?  @db.Uuid
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
   // Track which transactions consumed from this bucket
   consumptions CreditConsumption[]
 
   @@unique([referenceId, referenceType])
   @@index([userId, organizationId, expiresAt])
+  @@index([projectId])
   @@index([expiresAt])
   @@index([activatesAt])
   @@map("credit_bucket")
@@ -1517,6 +1715,90 @@ enum CreditBucketReferenceType {
   ENTERPRISE_TOP_UP
   SIGNUP_BONUS
   FREE
+  // One month of a Polar subscription's credits; referenceId "<Polar order id>:<month index>" (ADR 0068).
+  POLAR_SUBSCRIPTION_MONTH
+  // A Project top-up bought through Polar; referenceId "<Polar order id>:0" (ADR 0068).
+  PROJECT_TOP_UP
+  // Tester credits: a skip-listed tester continued a Cuso without a CMO
+  // subscription; a fresh referenceId per grant, like FREE (ADR 0068).
+  CMO_TESTER_CREDITS
+}
+
+/// A Cuso's CMO subscription at Polar (ADR 0068). Its credits are Project
+/// credits of `project`; Sokosumi's Stripe plan stays in `Subscription`.
+/// What a Polar subscription pays for.
+enum PolarSubscriptionKind {
+  /// A Cuso's CMO plan; the subscription names his Project.
+  CMO
+}
+
+/// A subscription at Polar as Core last saw it. Provider-level: CMO's plans
+/// are its only kind today (ADR 0068).
+model PolarSubscription {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  kind PolarSubscriptionKind
+
+  /// The Project a CMO subscription pays for.
+  projectId String?  @db.Uuid
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  polarSubscriptionId     String
+  polarProductId          String
+  tier                    String
+  /// "month" or "year".
+  interval                String
+  /// Polar's subscription status, as sent.
+  status                  String
+  currentPeriodStart      DateTime
+  currentPeriodEnd        DateTime
+  cancelAtPeriodEnd       Boolean   @default(false)
+  /// The product a scheduled downgrade moves to at the next period.
+  pendingPolarProductId   String?
+  lastPaidOrderId         String?
+  lastPaidAt              DateTime?
+  /// Set when Polar refunded the last paid order: a yearly plan grants no
+  /// more months of it. A later paid order clears it.
+  lastPaidOrderRefundedAt DateTime?
+  /// Set once Polar ended the subscription; frees the Project for a new one.
+  endedAt                 DateTime?
+  /// Timestamp of the newest Polar event applied. Polar does not order its
+  /// deliveries, so a payload older than this is skipped.
+  polarEventAt            DateTime
+  /// Set while a plan change is at Polar, so a second one waits for its
+  /// tier instead of counting an upgrade from the old one.
+  planChangeClaimedAt     DateTime?
+  /// Set when a Cuso's ending could not revoke the subscription at Polar.
+  /// Core counts it ended already; the Polar sync job revokes it, then
+  /// clears this. Polar's events leave the row alone meanwhile.
+  revokeOwedAt            DateTime?
+  /// Failed revokes since `revokeOwedAt`; reported once when it reaches
+  /// the job's limit.
+  revokeFailures          Int       @default(0)
+
+  @@unique([polarSubscriptionId])
+  @@unique([projectId], map: "polar_subscription_project_live_key", where: { endedAt: null })
+  @@index([projectId])
+  @@index([organizationId])
+  @@map("polar_subscription")
+}
+
+/// A Polar order a grant or refund has touched. A grant and a refund of
+/// one order both write this row first, so whichever comes second sees the
+/// other: a refund delivered before its payment keeps that payment from
+/// granting.
+model PolarOrder {
+  polarOrderId String    @id
+  createdAt    DateTime  @default(now())
+  /// Set once Polar refunded the order; nothing grants from it after.
+  refundedAt   DateTime?
+
+  @@map("polar_order")
 }
 
 model CreditConsumption {
@@ -1604,6 +1886,7 @@ model Job {
 
   events             JobEvent[]
   sokoBotDelegations SokoBotDelegation[]
+  delegationJobs     SokoBotDelegationJob[]
   sokoBotSchedules   SokoBotSchedule[]
 
   purchase JobPurchase?
@@ -1844,6 +2127,7 @@ enum TaskFileOrigin {
   TASK_OUTPUT
 }
 
+/// SQL-only check `jobShare_single_target_check`: exactly one of jobId, taskId and projectId is set.
 model PublicShare {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -1854,6 +2138,10 @@ model PublicShare {
 
   taskId String? @unique
   task   Task?   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  /// A Project's client progress link: names, statuses and due dates of its public Tasks only.
+  projectId String?  @unique @db.Uuid
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   // Security & Access
   token String @unique
@@ -2043,8 +2331,9 @@ model OauthClientResource {
 
   clientId   String
   client     OauthClient   @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  /// The resource's `identifier` (its URL), which is what Better Auth stores.
   resourceId String
-  resource   OauthResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  resource   OauthResource @relation(fields: [resourceId], references: [identifier], onDelete: Cascade)
   metadata   Json?
 
   @@unique([clientId, resourceId])
@@ -2206,6 +2495,46 @@ model SokoBotTaskWatch {
   @@map("soko_bot_task_watch")
 }
 
+/// A background check the bot set (wait_for): something to wait on and what
+/// to do once it is done. The events sync checks it every minute and, when the
+/// target settles or `expiresAt` passes, runs `then` as a background run of
+/// the turn that set it, with that turn's tools, posted where it was asked.
+model SokoBotWatch {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sokoBotId String      @db.Uuid
+  sokoBot   SokoBot     @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+  /// The turn that set it; the follow-up runs as its background run.
+  turnId    String      @db.Uuid
+  turn      SokoBotTurn @relation(fields: [turnId], references: [id], onDelete: Cascade)
+
+  /// studio_job | background_run | chat_reply | app_connected
+  kind      String
+  /// The Studio job, the run's turn, the chat room, or the app's provider.
+  targetId  String
+  projectId String?
+  /// What the bot will do once the target is done.
+  then      String
+  expiresAt DateTime
+
+  /// WAITING until it fires; then FIRED with what it found, or EXPIRED for
+  /// an app nobody connected.
+  status      String    @default("WAITING")
+  outcome     String?
+  firedAt     DateTime?
+  firedTurnId String?   @db.Uuid
+  /// Core-owned OwnerAuthority envelope attenuated for this watch's follow-up
+  /// wake (ADR: neon-arch-owner-authority). Null for legacy rows created before
+  /// OwnerAuthority persistence.
+  authority   Json?
+
+  @@index([status, createdAt])
+  @@index([sokoBotId, status])
+  @@map("soko_bot_watch")
+}
+
 enum SokoBotIntegrationStatus {
   PENDING
   ACTIVE
@@ -2352,22 +2681,35 @@ model SokoBot {
   chatRoomMemberships   ChatRoomSokoBotMember[]
   chatRoomMessages      ChatRoomMessage[]       @relation("ChatRoomSokoBotSender")
   chatRoomMentions      ChatRoomMention[]
+  marketingStrategies   MarketingStrategy[]
   apiKeys               CoworkerApiKey[]
   assignedTasks         Task[]                  @relation("TaskAssigneeSokoBot")
   assignedTaskSchedules TaskSchedule[]          @relation("TaskScheduleAssigneeSokoBot")
   labRuns               SokoBotLabRun[]
   installedSkills       SokoBotInstalledSkill[]
   integrations          SokoBotIntegration[]
+  secrets               SokoBotSecret[]
+  mcpServers            SokoBotMcpServer[]
   mailDrafts            SokoBotMailDraft[]
   taskWatches           SokoBotTaskWatch[]
+  watches               SokoBotWatch[]
   nudges                SokoBotNudge[]
 
   /// Timezone for the morning briefing and "today" in ingest packets.
   ingestTimezone      String    @default("Europe/Berlin")
+  /// Shell lines the owner saved; they run each time this bot's sandbox
+  /// starts, so command-line tools are there again (ADR 0074).
+  sandboxSetupCommands String[] @default([])
   /// Follow every open Task on the workspace board, not only its own. On by
   /// default: an assistant that only watches what it created misses most of
   /// what its owner is actually working on.
   followWholeBoard    Boolean   @default(true)
+  /// Unused: the old opt-in switch, superseded by `leftTeamStandupAt`. Kept
+  /// so a running deployment still reads it during a deploy; drop it later.
+  joinsTeamStandup    Boolean   @default(false)
+  /// When a member took this bot out of the daily stand-up; null = it joins
+  /// (on by default, so every live bot speaks without a row written for it).
+  leftTeamStandupAt   DateTime?
   /// Kill switch for everything the bot starts on its own (rhythms, ingest, nudges).
   proactivePaused     Boolean   @default(false)
   /// Max self-started turns per local day; beyond it the syncs skip the bot.
@@ -2378,9 +2720,10 @@ model SokoBot {
   /// Last morning briefing sent; one per local day.
   lastBriefingAt      DateTime?
 
-  /// Picked mascot image (see SokoBotAvatar); null → generative orb.
+  /// Rendered still of `avatarCode`; null → generative orb.
   avatarImageUrl String?
-  avatar         SokoBotAvatar?
+  /// Feature code of the live SVG avatar (see @sokosumi/soko-bot avatar); unique, so no two bots look alike.
+  avatarCode     String?        @unique
 
   /// User-chosen display name for their personal assistant. Null until named.
   name String?
@@ -2432,7 +2775,10 @@ model SokoBot {
   memoryRevisions      SokoBotMemoryRevision[]
   legacyMessages       SokoBotLegacyMessage[]
   pendingDecisions     SokoBotPendingDecision[]
+  accountQuestions     SokoBotAccountQuestion[]
   schedules            SokoBotSchedule[]
+  authoritySpends      SokoBotAuthoritySpend[]
+  cmoUpgradesSeen      CmoUpgradeSeen[]
 
   // One LIVE bot per user and workspace. Partial, because a plain unique would
   // let a tombstone block its owner from ever creating a new bot.
@@ -2448,132 +2794,6 @@ model SokoBot {
 
 /// Immutable copy of external Hermes chat history made during first-party
 /// Soko Bot cutover. New messages are represented by SokoBotTurn.
-/// Pool of pre-generated mascot images. Each row is a unique (subject,
-/// background, seed) draw; a bot claims at most one at a time.
-model SokoBotAvatar {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  createdAt DateTime @default(now())
-
-  subject    String
-  background String
-  seed       Int
-  model      String
-  imageUrl   String
-  sourceUrl  String?
-
-  claimedBySokoBotId String?   @unique @db.Uuid
-  claimedBySokoBot   SokoBot?  @relation(fields: [claimedBySokoBotId], references: [id], onDelete: SetNull)
-  claimedAt          DateTime?
-
-  /// The user whose top-up caused this image. Null for rows the pool cron made,
-  /// which no user asked for. Read by the per-user generation cap.
-  requestedByUserId String?
-  requestedBy       User?   @relation("SokoBotAvatarRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
-
-  /// Set when the row is claimed as a generation slot, before the paid image
-  /// call. Cleared once `imageUrl` holds a real image. A non-null value means
-  /// the image is still in flight or the run died, so the row is not showable.
-  /// Every read filters on it; the pool cron sweeps stale ones.
-  reservedAt DateTime?
-
-  /// The style that drew it (an id in Core's style registry). `mascot` is the
-  /// legacy recipe: read, never drawn again.
-  styleId        String  @default("mascot")
-  styleVersion   Int     @default(1)
-  /// What the look is made of: `{ creature, accessories[], typed[] }`. Null for
-  /// legacy rows.
-  look           Json?
-  /// The avatar this look was edited from, if any. Not a relation: the parent
-  /// may be swept first.
-  parentAvatarId String? @db.Uuid
-
-  /// Set while the look is private to one bot: a draft, or the tombstone of a
-  /// kept look the bot has replaced. Such a row is never part of the pool, and
-  /// it is swept once `draftExpiresAt` passes unless a bot has claimed it.
-  /// Plain columns, not a relation: the sweep owns their lifetime.
-  draftForSokoBotId String?   @db.Uuid
-  draftExpiresAt    DateTime?
-
-  /// The combination of creature, coat, scene details and accessory this look
-  /// is, so no two bots share a face. Set for pool and claimed looks only
-  /// (a draft gets it when a bot keeps it, a replaced look loses it), so the
-  /// unique below covers exactly what a bot can hold or be offered. Null for
-  /// legacy rows.
-  traitKey String?
-
-  /// Drawn by the pool, not for one bot. A pool look taken as a draft goes back
-  /// to the pool when the draft expires; a look drawn for a bot is deleted.
-  fromPool Boolean @default(false)
-
-  /// When and by whom the look was kept. Read by the per-user daily keep cap,
-  /// so the row stays (as a tombstone, without renders) for the cap window
-  /// after the bot replaces the look.
-  keptAt       DateTime?
-  keptByUserId String?
-
-  renders SokoBotAvatarRender[]
-
-  @@unique([subject, background, seed])
-  @@unique([styleId, styleVersion, traitKey])
-  @@index([claimedAt])
-  @@index([requestedByUserId, createdAt])
-  @@index([keptByUserId, keptAt])
-  @@index([draftForSokoBotId])
-  @@map("soko_bot_avatar")
-}
-
-enum SokoBotAvatarState {
-  IDLE
-  THINKING
-  WORKING
-  DONE
-  NEEDS_YOU
-  OFFLINE
-}
-
-enum SokoBotAvatarRenderStatus {
-  PENDING
-  STILL_READY
-  /// Claimed for the paid video call; no provider operation stored yet.
-  VIDEO_SUBMITTING
-  VIDEO_SUBMITTED
-  READY
-  /// The submit call may have been billed and its outcome is unknown. Never
-  /// resubmitted: the still stays.
-  SUBMISSION_UNCERTAIN
-  FAILED
-}
-
-/// One state of a kept avatar: a still and a looping animation. The cron walks
-/// each row PENDING → STILL_READY → VIDEO_SUBMITTED → READY (ADR 0039: no queue).
-model SokoBotAvatarRender {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  avatarId String             @db.Uuid
-  avatar   SokoBotAvatar      @relation(fields: [avatarId], references: [id], onDelete: Cascade)
-  state    SokoBotAvatarState
-
-  status       SokoBotAvatarRenderStatus @default(PENDING)
-  stillUrl     String?
-  loopUrl      String?
-  loopLargeUrl String?
-
-  /// Paid attempts at the current step, counted when the lease is taken.
-  attempts          Int       @default(0)
-  /// Whoever holds this is the only worker allowed to spend on the row.
-  leaseUntil        DateTime?
-  /// The Gateway's opaque video operation, stored as soon as the submit returns.
-  providerOperation Json?
-  submittedAt       DateTime?
-  lastError         String?
-
-  @@unique([avatarId, state])
-  @@index([status, leaseUntil])
-  @@map("soko_bot_avatar_render")
-}
-
 model SokoBotLegacyMessage {
   id        String   @id @db.Uuid
   createdAt DateTime
@@ -2606,6 +2826,13 @@ model SokoBotTurn {
   createdAt        DateTime                 @default(now())
   updatedAt        DateTime                 @updatedAt
 
+  /// Network that started the turn. Null on legacy writes during rollout.
+  /// SQL-only CHECK `soko_bot_turn_network_check`.
+  network String?
+
+  /// Preprod generation the row started under; null on every Mainnet row.
+  preprodGeneration Int?
+
   sokoBotId String  @db.Uuid
   sokoBot   SokoBot @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
 
@@ -2635,6 +2862,10 @@ model SokoBotTurn {
   judgedAt        DateTime?
   labRun          SokoBotLabRun?
   userMessage     String
+  /// What the person typed, for a turn a chat message started: written once at
+  /// dispatch, never rebuilt from the (editable) message. `userMessage` is
+  /// the prompt built around it. Null for other turns and older rows.
+  question        String?
   finalAnswer     String?
 
   classification       Json?
@@ -2652,6 +2883,9 @@ model SokoBotTurn {
   continuationTokenKeyId      String?
 
   modelId        String?
+  /// Why the turn runs on `modelId`: `default` (the version's model) or the
+  /// rule that chose the version's stronger model (lib/soko-bot/turn-model.ts).
+  modelReason    String?
   runtimeVersion String?
   usage          Json?
   /// Billable cost: the agent loop alone. Drives `sokoBotUsageCents`, so
@@ -2675,6 +2909,9 @@ model SokoBotTurn {
   durationMs              Int?
   errorKind               String?
   errorDetail             String?
+  /// When Core logged the runner's startup diagnostic (`POST …/fail`):
+  /// claimed once per turn, so a late or repeated report logs nothing.
+  runnerDiagnosticAt      DateTime?
 
   /// Who asked, when a teammate (not the owner) mentioned the bot in chat.
   askedByUserId String?
@@ -2704,14 +2941,20 @@ model SokoBotTurn {
   responseContract      Json?
   deliveries            SokoBotDelivery[]
 
-  contextSnapshot  SokoBotContextSnapshot?
-  events           SokoBotEvent[]
-  runtimeEvents    SokoBotRuntimeEvent[]
-  toolCalls        SokoBotToolCall[]
-  delegations      SokoBotDelegation[]
-  pendingDecisions SokoBotPendingDecision[]
-  memoryRevisions  SokoBotMemoryRevision[]
-  scheduleRun      SokoBotScheduleRun?
+  contextSnapshot     SokoBotContextSnapshot?
+  events              SokoBotEvent[]
+  runtimeEvents       SokoBotRuntimeEvent[]
+  toolCalls           SokoBotToolCall[]
+  modelCalls          SokoBotModelCall[]
+  delegations         SokoBotDelegation[]
+  watches             SokoBotWatch[]
+  authoritySpends     SokoBotAuthoritySpend[]
+  pendingDecisions    SokoBotPendingDecision[]
+  accountQuestions    SokoBotAccountQuestion[]
+  memoryRevisions     SokoBotMemoryRevision[]
+  scheduleRun         SokoBotScheduleRun?
+  /// Marketing strategy versions this turn wrote.
+  marketingStrategies MarketingStrategy[]
 
   @@unique([sokoBotId, clientTurnId])
   @@unique([sokoBotId, eveSessionId, eveTurnId])
@@ -2927,8 +3170,45 @@ model SokoBotSetting {
   disabledByUserId String?
   disabledReason   String?
 
+  /// Set while an administrator has paused every organization's stand-up.
+  standupPausedAt DateTime?
+
   @@map("soko_bot_setting")
 }
+
+/// One AI Gateway call made for a turn: the agent's steps, Jev's routing and
+/// checks, the judge, check models and embeddings. What was asked for, what
+/// answered, and what it cost on that model. A record, not the bill: billing
+/// stays on `SokoBotTurn.costUsdMicros`.
+model SokoBotModelCall {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+
+  turnId String      @db.Uuid
+  turn   SokoBotTurn @relation(fields: [turnId], references: [id], onDelete: Cascade)
+
+  /// agent, classifier, judge, check, search, embedding
+  role              String
+  /// Which code made the call, e.g. `claim-check`; null for agent steps.
+  label             String?
+  requestedModel    String
+  /// The model the Gateway says answered; null when it reported none.
+  answeredModel     String?
+  provider          String?
+  region            String?
+  zeroDataRetention Boolean?
+  inputTokens       Int      @default(0)
+  cacheReadTokens   Int      @default(0)
+  cacheWriteTokens  Int      @default(0)
+  outputTokens      Int      @default(0)
+  costUsdMicros     BigInt   @default(0)
+  generationId      String?
+  failed            Boolean  @default(false)
+
+  @@index([turnId, createdAt])
+  @@map("soko_bot_model_call")
+}
+
 
 model SokoBotRuntimeEvent {
   id        String   @id @default(uuid(7)) @db.Uuid
@@ -2994,6 +3274,13 @@ model SokoBotDelegation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Network that delegated the work. Null on legacy rows with no Job or written during rollout.
+  /// SQL-only CHECK `soko_bot_delegation_network_check`.
+  network String?
+
+  /// Preprod generation the row started under; null on every Mainnet row.
+  preprodGeneration Int?
+
   turnId String      @db.Uuid
   turn   SokoBotTurn @relation(fields: [turnId], references: [id], onDelete: Cascade)
 
@@ -3019,11 +3306,67 @@ model SokoBotDelegation {
   followUp       String?
   /// The EVENT turn that carried `followUp`; set once, so a plan runs once.
   followUpTurnId String? @db.Uuid
+  /// The owner's own limits for `followUp` ({ images?, maxCredits? }):
+  /// the turn that carries it out may make no more images or spend no more.
+  followUpAllows Json?
+  /// Core-owned OwnerAuthority envelope attenuated for this delegation's
+  /// follow-up wake (ADR: neon-arch-owner-authority). Null for legacy rows
+  /// created before OwnerAuthority persistence.
+  authority      Json?
 
+  jobLink SokoBotDelegationJob?
+
+  @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@unique([turnId, toolCallId])
   @@index([taskId])
   @@index([jobId])
   @@map("soko_bot_delegation")
+}
+
+/// A delegation's Job link sits in the Network its tag names. The SQL-only CHECK
+/// `soko_bot_delegation_job_network_check` fixes network to the physical table's
+/// Network ('mainnet', or 'preprod' in Preprod). A writer must supply the tag.
+model SokoBotDelegationJob {
+  delegationId String            @db.Uuid
+  network      String
+  delegation   SokoBotDelegation @relation(fields: [delegationId, network], references: [id, network], onDelete: Cascade, onUpdate: NoAction)
+
+  jobId String
+  job   Job    @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([delegationId, network])
+  @@index([jobId])
+  @@map("soko_bot_delegation_job")
+}
+
+/// Durable spend reservation and settlement ledger keyed by OwnerAuthority
+/// `grantId` (ADR: neon-arch-owner-authority). Parallel children, retries, and
+/// mixed wakes reserve atomically under one shared balance per `grantId` and
+/// settle once per `operationKey`; `UNKNOWN` provider outcomes stay held so
+/// crashes cannot double-spend.
+model SokoBotAuthoritySpend {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  sokoBotId    String      @db.Uuid
+  sokoBot      SokoBot     @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+  workspaceId  String      @db.Uuid
+  workspace    Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  grantId      String
+  operationKey String?     @unique
+  turnId       String      @db.Uuid
+  turn         SokoBotTurn @relation(fields: [turnId], references: [id], onDelete: Cascade)
+  toolCallId   String
+  capability   String
+  images       Int         @default(0)
+  videos       Int         @default(0)
+  credits      Float       @default(0)
+  /// RESERVED | SETTLED | UNKNOWN | RELEASED
+  status       String      @default("RESERVED")
+
+  @@unique([turnId, toolCallId])
+  @@index([sokoBotId, grantId, status])
+  @@map("soko_bot_authority_spend")
 }
 
 model SokoBotIntent {
@@ -3073,6 +3416,32 @@ model SokoBotIntentOutcome {
   @@map("soko_bot_intent_outcome")
 }
 
+/// "Which account?" asked before a social post (social-destination.ts): the
+/// options shown, in order. A later owner chat turn answers it by passing its
+/// id and one option to create_social_post.
+model SokoBotAccountQuestion {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  createdAt         DateTime    @default(now())
+  sokoBotId         String      @db.Uuid
+  sokoBot           SokoBot     @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+  turnId            String      @db.Uuid
+  turn              SokoBotTurn @relation(fields: [turnId], references: [id], onDelete: Cascade)
+  requestedByUserId String?
+  destinationRoomId String?     @db.Uuid
+  provider          String
+  /// Connection ids, in the order the question showed them.
+  optionIds         String[]    @db.Uuid
+  /// When Core put the question with its options into the owner's reply;
+  /// a question never shown is never open.
+  shownAt           DateTime?
+  /// The owner turn that answered it; its drafts may use it, no later turn.
+  answeredTurnId    String?     @db.Uuid
+
+  @@unique([turnId, provider])
+  @@index([sokoBotId, createdAt(sort: Desc)])
+  @@map("soko_bot_account_question")
+}
+
 model SokoBotPendingDecision {
   intentId  String?        @db.Uuid
   intent    SokoBotIntent? @relation(fields: [intentId], references: [id], onDelete: SetNull)
@@ -3114,6 +3483,13 @@ model SokoBotSchedule {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Network that created the schedule. Null on legacy rows with no Job or written during rollout.
+  /// SQL-only CHECK `soko_bot_schedule_network_check`.
+  network String?
+
+  /// Preprod generation the row started under; null on every Mainnet row.
+  preprodGeneration Int?
+
   sokoBotId String  @db.Uuid
   sokoBot   SokoBot @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
 
@@ -3137,12 +3513,20 @@ model SokoBotSchedule {
   legacyScheduleId    String?   @unique
   /// Built-in rhythm (see @sokosumi/soko-bot proactive); null for owner/bot-made schedules.
   systemKey           String?
-  /// Tools of the turn that wrote it; a run gets them back instead of being
-  /// classified again. Empty for schedules the owner set in the console.
+  /// Tools of the turn or person that wrote it; a run gets them back instead
+  /// of being classified again. A person writing one in the console gives it
+  /// their chat tools. Empty for built-ins and console schedules written
+  /// before 2026-11-16, which Jev classifies on every run.
   capabilityNames     String[]  @default([])
+  /// Core-owned OwnerAuthority envelope bound to this schedule (ADR:
+  /// neon-arch-owner-authority). Null for legacy schedules created before
+  /// OwnerAuthority persistence.
+  authority           Json?
   nextRunAt           DateTime
   lastRunAt           DateTime?
   consecutiveFailures Int       @default(0)
+  /// Durable count of distinct completed runs; survives the 7-day run retention purge.
+  completedRuns       Int       @default(0)
 
   /// The Task or Job this schedule follows. Core removes the schedule once
   /// that work finishes; the result itself wakes the bot through the events sync.
@@ -3151,7 +3535,8 @@ model SokoBotSchedule {
   jobId  String?
   job    Job?    @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
-  runs SokoBotScheduleRun[]
+  runs       SokoBotScheduleRun[]
+  runChanges SokoBotScheduleRunChange[]
 
   @@unique([sokoBotId, systemKey])
   @@index([enabled, nextRunAt])
@@ -3189,6 +3574,26 @@ model SokoBotScheduleRun {
   @@map("soko_bot_schedule_run")
 }
 
+/// One run of a recurring schedule moved or skipped from the Calendar; the
+/// cron stays as it is. `originalAt` is the cron time the run had,
+/// `scheduledAt` where it runs instead, or null when skipped. The scheduler
+/// fires the cron times without a change plus every moved time.
+model SokoBotScheduleRunChange {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  scheduleId String          @db.Uuid
+  schedule   SokoBotSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  originalAt  DateTime
+  scheduledAt DateTime?
+
+  @@unique([scheduleId, originalAt])
+  @@index([originalAt])
+  @@map("soko_bot_schedule_run_change")
+}
+
 /// Append-only operator audit. Deliberately FK-free so account/bot deletion
 /// cannot erase actions and audit rows cannot block deletion.
 model SokoBotAdminAction {
@@ -3217,6 +3622,44 @@ model SokoBotAdminAction {
   @@map("soko_bot_admin_action")
 }
 
+/// Append-only record of Preprod access changes: who switched it, for whom and
+/// why. No foreign keys, like the other operator audit tables: a record
+/// outlives the user, the Organization and the admin it names. Nothing sweeps
+/// it, so `reason` takes a ticket id, no personal details.
+model PreprodAccessChange {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+
+  /// "user" | "organization" | "network" (the Preprod pause)
+  targetType String
+  /// User.id, Organization.id, or "preprod". Intentionally not a relation.
+  targetId   String
+  /// The value the flag was switched to.
+  enabled    Boolean
+  /// User.id of the admin. Intentionally not a relation.
+  operatorId String
+  reason     String @db.VarChar(500)
+
+  @@index([targetType, targetId, createdAt])
+  @@map("preprod_access_change")
+}
+
+/// A member closed CMO's "Cuso got better" dialog for this Cuso's move onto
+/// this version, so it is not shown to them again.
+model CmoUpgradeSeen {
+  userId    String
+  sokoBotId String   @db.Uuid
+  versionId String
+  seenAt    DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sokoBot SokoBot @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+
+  @@id([userId, sokoBotId, versionId])
+  @@index([sokoBotId])
+  @@map("cmo_upgrade_seen")
+}
+
 model CoworkerApiKey {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -3228,6 +3671,8 @@ model CoworkerApiKey {
 
   expiresAt DateTime?
   revokedAt DateTime?
+  /// Last successful authentication, written at most once a minute.
+  lastUsedAt DateTime?
 
   coworkerId String?
   coworker   Coworker? @relation(fields: [coworkerId], references: [id], onDelete: Cascade)
@@ -3239,140 +3684,6 @@ model CoworkerApiKey {
   @@index([sokoBotId])
   @@index([revokedAt, expiresAt])
   @@map("coworker_api_key")
-}
-
-model Task {
-  botActionClaims SokoBotTaskActionClaim[]
-  tableScope      TableTaskScope?
-  id              String                   @id @default(uuid(7))
-  createdAt       DateTime                 @default(now())
-  updatedAt       DateTime                 @updatedAt
-  archivedAt      DateTime?
-
-  /// The Owner: the person who answers for the Task, and the only reader of a
-  /// private one (ADR 0057). Private Tasks always have one (DB check
-  /// `task_private_has_owner_check`). Account deletion deletes the private
-  /// Tasks a person owns; on public ones the Owner is emptied.
-  ownerId String?
-  owner   User?   @relation("TaskOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-
-  organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
-
-  name        String
-  description String?
-
-  /// Controlled vocabulary IDs. Manual additions and rejections survive content edits.
-  automaticTags                String[] @default([])
-  manualTags                   String[] @default([])
-  rejectedTags                 String[] @default([])
-  /// Maintained by task_tag_revision trigger for all writers, including schedules.
-  tagContentRevision           Int      @default(1)
-  tagClassificationState       String   @default("unclassified")
-  tagClassificationAttempts    Int      @default(0)
-  tagClassificationLease       String?
-  tagClassificationAvailableAt DateTime @default(now())
-  tagVocabularyVersion         Int      @default(1)
-
-  status TaskStatus @default(DRAFT)
-
-  /// Workspace-visible vs creator-private. Set at create; immutable in v1.
-  /// Private is meaningful only in organization workspaces (SOK-1046).
-  visibility TaskVisibility @default(PUBLIC)
-
-  priority TaskPriority @default(NONE)
-
-  /// Marketplace coworker assignee. XOR with assigneeSokoBotId (DB check).
-  assigneeId String?
-  assignee   Coworker? @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-
-  /// Personal assistant assignee. XOR with assigneeId (DB check).
-  assigneeSokoBotId String?  @db.Uuid
-  assigneeSokoBot   SokoBot? @relation("TaskAssigneeSokoBot", fields: [assigneeSokoBotId], references: [id], onDelete: SetNull)
-
-  /// Workspace-member assignee. At most one assignee FK is set (DB check).
-  assigneeUserId String?
-  assigneeUser   User?   @relation("TaskAssigneeUser", fields: [assigneeUserId], references: [id], onDelete: SetNull)
-
-  /// Creator: at most one creator FK is set (DB check
-  /// `task_creator_at_most_one_check`); none means a person who deleted their
-  /// account. Immutable after create.
-  creatorUserId String?
-  creatorUser   User?   @relation("TaskCreatorUser", fields: [creatorUserId], references: [id], onDelete: SetNull)
-
-  creatorCoworkerId String?
-  creatorCoworker   Coworker? @relation("TaskCreatorCoworker", fields: [creatorCoworkerId], references: [id], onDelete: Restrict)
-
-  creatorSokoBotId String?  @db.Uuid
-  creatorSokoBot   SokoBot? @relation("TaskCreatorSokoBot", fields: [creatorSokoBotId], references: [id], onDelete: Restrict)
-
-  workspaceId String    @db.Uuid
-  workspace   Workspace @relation(fields: [workspaceId], references: [id])
-
-  pendingVendorGrantId String?      @db.Uuid
-  /// Cleared when the grant row is deleted (onDelete: SetNull). Exposed on the Core task API while status is GRANT_PENDING.
-  pendingVendorGrant   VendorGrant? @relation(fields: [pendingVendorGrantId], references: [id], onDelete: SetNull)
-
-  /// Target status after vendor workspace grant approval. Only set while status is GRANT_PENDING.
-  grantResumeStatus GrantResumeStatus?
-
-  share PublicShare?
-
-  events             TaskEvent[]
-  sokoBotWatches     SokoBotTaskWatch[]
-  jobs               Job[]
-  files              TaskFile[]
-  x402Payments       TaskX402Payment[]
-  sokoBotDelegations SokoBotDelegation[]
-  newsletterIssues   NewsletterIssue[]
-  sokoBotSchedules   SokoBotSchedule[]
-
-  linksFrom TaskLink[] @relation("TaskLinkFrom")
-  linksTo   TaskLink[] @relation("TaskLinkTo")
-
-  /// Humans added by @ in Task comment activity. Not owner or assignee.
-  participants TaskParticipant[]
-
-  projectId String?  @db.Uuid
-  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
-
-  /// Per-project sequence number. Set by the task_assign_number trigger (null
-  /// outside a project); never write it directly.
-  number Int?
-
-  /// Former numbers of this Task in projects it has left.
-  identifierAliases TaskIdentifierAlias[]
-
-  /// The Run whose release created this Task.
-  releasedScheduleRun TaskScheduleRun? @relation("TaskScheduleRunReleasedTask")
-
-  /// Task Schedule whose Run created this Task. Deleting the schedule
-  /// keeps the Task (ADR 0041).
-  scheduleId String?       @db.Uuid
-  schedule   TaskSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
-
-  /// The one time this Task is set to start instead of now. Never repeats.
-  runAt DateTime?
-
-  @@unique([projectId, number])
-  @@index([organizationId])
-  @@index([workspaceId])
-  @@index([archivedAt])
-  @@index([ownerId])
-  @@index([ownerId, organizationId])
-  @@index([assigneeId])
-  @@index([assigneeSokoBotId])
-  @@index([assigneeUserId])
-  @@index([projectId])
-  @@index([pendingVendorGrantId])
-  @@index([creatorUserId])
-  @@index([creatorCoworkerId])
-  @@index([creatorSokoBotId])
-  @@index([workspaceId, visibility])
-  @@index([scheduleId])
-  @@index([status, runAt])
-  @@index([tagClassificationState, tagClassificationAvailableAt], map: "task_tag_queue_idx")
-  @@map("task")
 }
 
 enum TaskScheduleState {
@@ -3874,16 +4185,51 @@ model TaskEvent {
   sokoBotId String?  @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: SetNull)
 
-  transactionId String?
-  transaction   Transaction? @relation("TransactionTaskEvent", fields: [transactionId], references: [id], onDelete: SetNull)
+  transactionId String? @ignore
+  transaction   Transaction? @relation("TransactionTaskEvent", fields: [transactionId], references: [id], onDelete: SetNull) @ignore
+  /// "mainnet" or "preprod": the Network of this event's charge. It stays
+  /// when the Transaction is deleted and `transactionId` is cleared. Null on
+  /// an uncharged event, and on a row written before the column or by a
+  /// release that does not know it. The check `taskEvent_network_check`
+  /// holds the two values; it lives in SQL only, because Prisma cannot
+  /// express CHECKs.
+  network       String?
 
   paymentClaim TaskPaymentClaim?
   x402Payment  TaskX402Payment?
+  mentions     TaskEventMention[]
+  charge       TaskEventCharge?
 
+  /// The target of `TaskEventCharge`'s key to the event and its tag.
+  @@unique([id, network], map: "taskEvent_id_network_key")
   @@index([transactionId])
   @@index([sokoBotId])
   @@index([taskId, createdAt])
+  @@index([createdAt])
   @@map("taskEvent")
+}
+
+/// A charged Task event's debit, in the Network that holds the debit (ticket
+/// 54). The key to the event takes the event's `network` tag as its second
+/// column, so a link sits only in the Network its event's tag names, and an
+/// untagged event cannot be linked. The CHECK `task_event_charge_network_check`
+/// fixes `network` to the physical table's Network as a literal ('mainnet', and
+/// 'preprod' in Preprod's table); it lives in SQL only, because Prisma cannot
+/// express CHECKs. No default on `network`: a writer names its Network.
+model TaskEventCharge {
+  taskEventId String
+  network     String
+  taskEvent   TaskEvent @relation(fields: [taskEventId, network], references: [id, network], onDelete: Cascade, onUpdate: NoAction)
+
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// The pair is the key the relation needs to be one-to-one. It is still one
+  /// row per event: each table's CHECK fixes `network`, and the key to the
+  /// event admits only the event's own tag.
+  @@id([taskEventId, network])
+  @@index([transactionId])
+  @@map("task_event_charge")
 }
 
 model TaskPaymentClaim {
@@ -4324,6 +4670,7 @@ model ChatRoom {
   guestInviteLinks ChatRoomGuestInviteLink[]
   sharedSokoBot    SokoBot?                  @relation("SokoBotSharedRoom")
   messageSignals   ChatMessageSignal[]
+  teamStandups     TeamStandup[]
 
   // The Channel/Direct slug and directKey CHECKs live in SQL migrations only:
   // Prisma cannot express CHECK constraints.
@@ -4493,6 +4840,7 @@ model ChatRoomMessage {
   userMentionsAsSource ChatRoomUserMention[]     @relation("ChatRoomUserMentionSource")
   reactions            ChatRoomReaction[]
   pins                 ChatRoomPinnedMessage[]
+  saves                ChatRoomSavedMessage[]
   threadReadStates     ChatRoomThreadReadState[]
   attachedSkills       ChatRoomMessageSkill[]
   signal               ChatMessageSignal?
@@ -4528,6 +4876,24 @@ model ChatRoomPinnedMessage {
   @@unique([roomId, messageId])
   @@index([roomId, pinnedAt(sort: Desc)])
   @@map("chat_room_pinned_message")
+}
+
+/// A message one reader saved for later: private to them, never shown to
+/// anyone else. Lists only messages the reader can still read; the content is
+/// read live from the message, never copied here.
+model ChatRoomSavedMessage {
+  id     String @id @default(uuid(7)) @db.Uuid
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  messageId String          @db.Uuid
+  message   ChatRoomMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  savedAt DateTime @default(now())
+
+  @@unique([userId, messageId])
+  @@index([userId, savedAt(sort: Desc)])
+  @@map("chat_room_saved_message")
 }
 
 model ChatRoomReaction {
@@ -4632,6 +4998,12 @@ model ChatRoomMention {
   /// depth plus one. Past the ceiling no mention row is written at all, so an
   /// unattended cascade terminates whatever the models decide to say.
   chainDepth Int @default(0)
+
+  /// Network of the request that posted the mention. Null on legacy writes.
+  /// SQL-only CHECK `chat_room_mention_network_check`.
+  network           String?
+  /// Preprod generation the mention was posted under; null on every Mainnet row.
+  preprodGeneration Int?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -4814,6 +5186,59 @@ model SokoBotLabRun {
 }
 
 /// A skill the owner installed from skills.sh / GitHub for their Soko Bot.
+/// A key the owner saved for one personal Soko Bot (ADR 0074). The value is
+/// encrypted by Core and no route returns it. `name` is the environment
+/// variable a shell command gets it under, when `shellAccess` is on.
+model SokoBotSecret {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sokoBotId String  @db.Uuid
+  sokoBot   SokoBot @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+
+  name            String
+  ciphertext      String
+  /// Which key encrypted `ciphertext`, so a later key can replace it.
+  keyId           String
+  shellAccess     Boolean @default(false)
+  /// Member who saved it. No foreign key: the row outlives a renamed account.
+  createdByUserId String
+
+  @@unique([sokoBotId, name])
+  @@map("soko_bot_secret")
+}
+
+/// A remote MCP server the owner added to one personal Soko Bot (ADR 0074).
+/// Core makes every call and adds the credential, which is encrypted here
+/// and never returned.
+model SokoBotMcpServer {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sokoBotId String  @db.Uuid
+  sokoBot   SokoBot @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+
+  /// What the owner and the bot call it; unique per bot, compared lower-case.
+  name                String
+  url                 String
+  /// "none", "header" or "oauth".
+  authKind            String
+  credentialCiphertext String?
+  credentialKeyId     String?
+  /// The server's tools as last read, each with the owner's switch and label
+  /// (`sokoBotMcpToolSchema` in Core).
+  tools               Json      @default("[]")
+  toolsRefreshedAt    DateTime?
+  lastError           String?
+  /// Member who added it. No foreign key, like SokoBotSecret.
+  createdByUserId     String
+
+  @@unique([sokoBotId, name])
+  @@map("soko_bot_mcp_server")
+}
+
 /// Stored as the SKILL.md markdown; the runtime advertises it as a
 /// load-on-demand skill. `slug` is the source id (owner/repo/skill-name).
 model SokoBotInstalledSkill {
@@ -4886,7 +5311,11 @@ model SokoBotEventInbox {
   turnId                 String      @db.Uuid
   designatedHandlerBotId String?     @db.Uuid
 
-  @@unique([botId, eventId, purpose])
+  /// SQL-only CHECK soko_bot_event_inbox_network_check allows a Network only on Job events.
+  /// The unique expression index soko_bot_event_inbox_botId_eventId_purpose_key
+  /// indexes (botId, eventId, purpose, COALESCE(network, 'mainnet')) for legacy inserts.
+  network String?
+
   @@index([turnId, entityId])
   @@map("soko_bot_event_inbox")
 }
@@ -5064,6 +5493,8 @@ enum ProjectImageJobKind {
   TEXT_TO_VIDEO
   /// Image to video: animates one gallery image, sent as the model's still.
   IMAGE_TO_VIDEO
+  /// A presenter photo speaking a script: voice, then lip-sync, then captions.
+  TALKING_VIDEO
 }
 
 enum ProjectImageMediaType {
@@ -5122,6 +5553,15 @@ enum ProjectImageInitialTurn {
   /// automatically: that is the duplicate-turn mistake. The conversation is
   /// resumable, so the person can see what happened and decide.
   UNCERTAIN
+}
+
+model ProjectStudioProductCatalog {
+  projectId String  @id @db.Uuid
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  products  Json
+  revision  Int
+
+  @@map("project_studio_product_catalog")
 }
 
 /// One eve conversation, permanently bound to one project.
@@ -5207,8 +5647,49 @@ model ProjectImageJob {
   /// Assets whose bytes were sent as references. Stored as ids, never as URLs:
   /// a URL in this column would be a durable public handle on a private asset.
   referenceAssetIds String[] @db.Uuid
+  /// Files (a brand's product photos) sent as references after the assets,
+  /// readable by the person who asked. Ids for the same reason as above.
+  referenceFileIds  String[] @default([]) @db.Uuid
+  /// Leading Files references that depict brand assets. Any product photos follow them.
+  brandReferenceCount Int @default(0)
+  /// Reference library images (`reference_image`) sent first, as the style to
+  /// borrow: Cuso's pictures in the look of an old ad or poster.
+  referenceLibraryIds String[] @default([]) @db.Uuid
+  /// Send the reference library image as a block map of its layout only
+  /// (three greys, no texture), so the picture borrows where things sit and
+  /// none of the old print's look (cmo-v11).
+  styleLayoutOnly     Boolean  @default(false)
   /// The version this one refines, when the user started from a selection.
   parentAssetId     String?  @db.Uuid
+
+  /// Catalog identity at generation time, retained after a rename or removal.
+  productId   String? @db.Uuid
+  productName String?
+
+  /// Composer context retained for prompt snapshots, including recovered jobs.
+  templateId        String?
+  creativeDirection String?
+  variationIndex    Int?
+
+  /// All jobs from one Content Studio composer submission.
+  batchId String? @db.Uuid
+
+  /// The original batch job this revision replaces in campaign exports.
+  batchSlotId      String?           @db.Uuid
+  batchSlot        ProjectImageJob?  @relation("ProjectImageJobBatchSlot", fields: [batchSlotId], references: [id], onDelete: SetNull)
+  batchRefinements ProjectImageJob[] @relation("ProjectImageJobBatchSlot")
+
+  /// Approved copy to attach when the image is delivered.
+  exportHeadline String?
+
+  /// Exact-font overlay by default; ideogram paints approved copy into the image.
+  lettering String @default("overlay")
+  /// Frozen quote for the automatic Ideogram lettering or Gemini make-realistic edit, until the first image delivers.
+  letteringQuoteCents BigInt?
+
+  /// Generate a backdrop, then composite the original transparent product photo.
+  useProductCutout      Boolean @default(false)
+  productCutoutChecksum String?
 
   status ProjectImageJobStatus @default(PENDING)
 
@@ -5280,6 +5761,14 @@ model ProjectImageJob {
   /// case whose own wording says it better than a code could.
   failureReason String?
 
+  /// The voice a talking video speaks with, in the studio's private store.
+  voiceBlobPathname  String?
+  /// A talking video before its captions, on the provider's CDN. Set while the
+  /// caption step runs, and delivered as it is when that step fails.
+  pendingMediaUrl    String?
+  /// When the requester confirmed they may use the presenter photo they chose.
+  presenterConsentAt DateTime?
+
   /// When somebody asked the provider to stop, and it accepted.
   ///
   /// Separate from `status` because fal documents that an accepted
@@ -5318,11 +5807,14 @@ model ProjectImageJob {
   /// Why the last reconcile could not reach the provider. Display only.
   lastPollError          String?
 
-  asset ProjectImageAsset?
+  asset          ProjectImageAsset?
+  promptSnapshot ProjectImagePromptSnapshot?
 
   @@unique([projectId, idempotencyKey])
   @@unique([falRequestId])
   @@index([projectId, createdAt])
+  @@index([projectId, batchId])
+  @@index([batchSlotId])
   @@index([status, updatedAt])
   @@index([workspaceId])
   @@index([sessionId])
@@ -5335,6 +5827,8 @@ model ProjectImageJob {
 model ProjectImageAsset {
   id        String   @id @default(uuid(7)) @db.Uuid
   createdAt DateTime @default(now())
+  /// Soft hide is the only mutable visibility state; generated content stays immutable.
+  hiddenAt  DateTime?
 
   projectId String  @db.Uuid
   project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -5366,8 +5860,13 @@ model ProjectImageAsset {
   /// the authorized streaming route, which re-checks access per request.
   blobPathname    String
   contentType     String
+  /// Private background layer for refining a composited product ad.
+  backdropBlobPathname String?
+  backdropContentType String?
   /// What the bytes are. A video plays in the gallery and attaches to Social as one.
   mediaType       ProjectImageMediaType @default(IMAGE)
+  /// Shows a lifelike person who was generated, so publishing labels it.
+  aiGenerated     Boolean               @default(false)
   /// Requested length of a video. Null for images.
   durationSeconds Int?
   width           Int
@@ -5376,13 +5875,29 @@ model ProjectImageAsset {
   /// sha256 of the stored bytes.
   checksum        String
 
-  review ProjectImageReview?
+  review   ProjectImageReview?
+  headline ProjectImageHeadline?
+
+  adEvals         AdEval[]
+  adFeedback      AdFeedback[] @relation("AdFeedbackAsset")
+  adOtherFeedback AdFeedback[] @relation("AdFeedbackOtherAsset")
+  adEvents        AdEvent[]
 
   @@unique([rootId, version])
   @@index([projectId, createdAt])
   @@index([workspaceId])
   @@index([parentId])
   @@map("project_image_asset")
+}
+
+/// Approved export copy attached to an immutable image version.
+model ProjectImageHeadline {
+  assetId  String            @id @db.Uuid
+  asset    ProjectImageAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  text     String?
+  revision Int               @default(1)
+
+  @@map("project_image_headline")
 }
 
 /// A human decision about one immutable version.
@@ -5668,12 +6183,15 @@ model FileResource {
   lineageId String?      @db.Uuid
   lineage   FileLineage? @relation(fields: [lineageId], references: [id], onDelete: SetNull)
 
-  versions  FileVersion[]
-  labels    FileLabel[]
-  links     FileProjectLink[]
-  overrides FileFieldOverride[]
-  jobs      FileIndexJob[]
-  shares    DriveShare[]
+  versions               FileVersion[]
+  labels                 FileLabel[]
+  links                  FileProjectLink[]
+  overrides              FileFieldOverride[]
+  jobs                   FileIndexJob[]
+  shares                 DriveShare[]
+  /// The Marketing strategy pieces written as this file.
+  marketingStrategyFiles MarketingStrategyFile[]
+  googleSheet            DriveGoogleSheet?
 
   @@unique([workspaceId, sourceKind, sourceScope, sourceId], map: "file_resource_source_key")
   @@index([workspaceId, lifecycle, updatedAt])
@@ -5683,6 +6201,27 @@ model FileResource {
   @@index([sourceTaskId])
   @@index([sourceProjectId])
   @@map("file_resource")
+}
+
+/// A Drive file that holds Google's PDF of a Google Sheet, read through its
+/// share link ("Anyone with the link can view") and refreshed every hour.
+model DriveGoogleSheet {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  resourceId String       @unique @db.Uuid
+  resource   FileResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  spreadsheetId String
+  /// sha256 of the workbook's parts, so an unchanged sheet writes nothing.
+  contentHash   String
+  syncedAt      DateTime
+  /// Why the last refresh failed, or null when it worked.
+  lastError     String?
+
+  @@index([syncedAt])
+  @@map("drive_google_sheet")
 }
 
 /// Immutable bytes for one revision of a resource.
@@ -5767,47 +6306,6 @@ model FileChunk {
   @@index([evidenceScopeId])
   @@index([searchVector], type: Gin, map: "file_chunk_search_vector_idx")
   @@map("file_chunk")
-}
-
-/// Workspace-scoped vocabulary. Shared vocabulary is not shared assignment.
-model WorkspaceLabel {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  workspaceId String    @db.Uuid
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-
-  kind FileLabelKind
-
-  displayName    String
-  /// NFC, trimmed, case-folded. Uniqueness is on this, capitalization is kept.
-  normalizedName String
-  /// A category needs a description so suggestions have a stable rubric.
-  description    String?
-
-  /// Retired names that still redirect after a merge.
-  aliases      String[]
-  /// The label this one was merged into, so old assignments still resolve.
-  mergedIntoId String?          @db.Uuid
-  mergedInto   WorkspaceLabel?  @relation("WorkspaceLabelMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
-  mergedFrom   WorkspaceLabel[] @relation("WorkspaceLabelMerge")
-
-  /// Archived labels keep historical assignments readable but take no new ones.
-  archivedAt DateTime?
-
-  /// Bumped by any vocabulary change. Invalidates stale suggestions.
-  vocabularyVersion Int @default(1)
-
-  createdByUserId String?
-
-  labels    FileLabel[]
-  overrides FileFieldOverride[]
-
-  @@unique([workspaceId, kind, normalizedName], map: "workspace_label_name_key")
-  @@index([workspaceId, kind, archivedAt])
-  @@index([mergedIntoId])
-  @@map("workspace_label")
 }
 
 /// One label on one resource, inside one evidence audience.

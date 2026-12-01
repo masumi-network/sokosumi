@@ -49,7 +49,10 @@ vi.mock("@/lib/db/prisma", () => ({
     chatRoomUserMember: { findMany: membershipFindManyMock },
     user: { findMany: userFindManyMock },
     // The fan-out looks for a row to count onto before it writes one.
-    notification: { findFirst: notificationFindFirstMock },
+    notification: {
+      findFirst: notificationFindFirstMock,
+      findUnique: async () => null,
+    },
     // It reads the message too, so a body deleted while it ran is not
     // written back onto the notifications.
     chatRoomMessage: {
@@ -72,9 +75,8 @@ vi.mock("@sentry/node", () => ({
 }));
 
 import * as Sentry from "@sentry/node";
-
 import { publishChatRoomsChanged } from "@/lib/ably/publish";
-
+import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 import {
   emitChatRoomMessageCreatedEffects,
   invalidateChatRoomMessageReaders,
@@ -128,7 +130,10 @@ beforeEach(() => {
     callback({
       $executeRaw: executeRawMock,
       $queryRaw: queryRawMock,
-      notification: { findFirst: notificationFindFirstMock },
+      notification: {
+        findFirst: notificationFindFirstMock,
+        findUnique: async () => null,
+      },
       workspace: { findFirst: workspaceFindFirstAccessMock },
     }),
   );
@@ -328,6 +333,12 @@ describe("emitChatRoomMessageCreatedEffects", () => {
       subscriber(SUBSCRIBER_ID),
       subscriber(MENTIONED_ID),
     ]);
+    resolveDeliveryMock.mockImplementation(
+      async ({ suppressMentionDelivery }) =>
+        suppressMentionDelivery
+          ? { inApp: false, osBanner: false, email: false }
+          : { inApp: true, osBanner: true, email: false },
+    );
 
     await emit({
       memberUserIds: [AUTHOR_ID, SUBSCRIBER_ID, MENTIONED_ID],
@@ -344,8 +355,9 @@ describe("emitChatRoomMessageCreatedEffects", () => {
    * The mention reaches them by email alone, which is still the mention
    * arriving. Writing the room row too would mail them about the room when
    * the message was addressed to them (SOK-1142).
+   * The channel complement now keeps the toast without sending a second email.
    */
-  it("skips a member whose mention reaches them by email alone", async () => {
+  it("keeps the room toast when a mention reaches the member by email alone", async () => {
     userFindManyMock.mockResolvedValue([
       subscriber(MENTIONED_ID, {
         pushOptIn: false,
@@ -363,7 +375,12 @@ describe("emitChatRoomMessageCreatedEffects", () => {
       mentionedUserIds: [MENTIONED_ID],
     });
 
-    expect(createNotificationMock).not.toHaveBeenCalled();
+    expect(createNotificationMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: MENTIONED_ID,
+        suppressMentionDelivery: true,
+      }),
+    );
   });
 
   /**
@@ -479,6 +496,13 @@ describe("emitChatRoomMessageCreatedEffects", () => {
    * so a rejection here would arrive as an unhandled one that names nothing.
    */
   it("reports a failed roster read instead of rejecting", async () => {
+    const errors = expectCoreLogWhys(
+      "error",
+      "A chat message's notifications or reader refresh failed",
+      [
+        "Notifying the room's members of a new message failed after it was saved",
+      ],
+    );
     const failure = new Error("pool exhausted");
     membershipFindManyMock.mockRejectedValueOnce(failure);
 
@@ -489,10 +513,23 @@ describe("emitChatRoomMessageCreatedEffects", () => {
       extra: { roomId: ROOM_ID, messageId: MESSAGE_ID },
     });
     expect(createNotificationMock).not.toHaveBeenCalled();
+    expect(errors[0]?.event).toMatchObject({
+      operation: "chat_room_message_effects",
+      roomId: ROOM_ID,
+      messageId: MESSAGE_ID,
+      failure: { errorName: "Error" },
+    });
   });
 
-  /** A settled failure is reported, not only written to a console nobody reads. */
+  /** A settled failure is reported, not only written to a log nobody reads. */
   it("reports a failed effect instead of only logging it", async () => {
+    expectCoreLogWhys(
+      "error",
+      "A chat message's notifications or reader refresh failed",
+      [
+        "Notifying the room's members of a new message failed after it was saved",
+      ],
+    );
     const failure = new Error("readers unavailable");
     userFindManyMock.mockRejectedValueOnce(failure);
 
@@ -502,6 +539,28 @@ describe("emitChatRoomMessageCreatedEffects", () => {
       tags: { context: "chat_room_message_effects" },
       extra: { roomId: ROOM_ID, messageId: MESSAGE_ID },
     });
+  });
+
+  it("keeps a failed effect's text, which can quote the message, out of the log", async () => {
+    expectCoreLogWhys(
+      "error",
+      "A chat message's notifications or reader refresh failed",
+      [
+        "Notifying the room's members of a new message failed after it was saved",
+      ],
+    );
+    userFindManyMock.mockRejectedValueOnce(
+      Object.assign(
+        new Error("Invalid invocation: preview: 'Ada private note'"),
+        {
+          name: "PrismaClientValidationError",
+        },
+      ),
+    );
+
+    await expect(emit()).resolves.toBeUndefined();
+
+    expect(JSON.stringify(coreLogEvents())).not.toContain("Ada private note");
   });
 
   it("never notifies the author of their own message", async () => {
@@ -522,7 +581,9 @@ describe("emitChatRoomMessageCreatedEffects", () => {
 it("reports a reader lookup failure without rejecting invalidation", async () => {
   const error = new Error("reader lookup failed");
   membershipFindManyMock.mockRejectedValueOnce(error);
-  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  expectCoreLogWhys("error", "A chat room's readers were not told to refresh", [
+    "Publishing the room change to its members failed",
+  ]);
   await expect(
     invalidateChatRoomMessageReaders({ roomId: ROOM_ID }),
   ).resolves.toBeUndefined();
@@ -530,5 +591,4 @@ it("reports a reader lookup failure without rejecting invalidation", async () =>
     tags: { context: "chat_room_reader_invalidation" },
     extra: { roomId: ROOM_ID },
   });
-  log.mockRestore();
 });

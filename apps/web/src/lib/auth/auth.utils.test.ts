@@ -16,6 +16,7 @@ import {
   getAbsoluteAuthRedirectUrl,
   getAbsoluteRedirectUrlForOrigin,
   oauthRequestAsksForNewAccount,
+  oauthRequestBrand,
   oauthRequestExpiresSoon,
   oauthRequestHasExpired,
   oauthRequestSignsUpOnWebsite,
@@ -69,6 +70,75 @@ describe("oauthRequestAsksForNewAccount", () => {
   it("finds no request for a new account without a prompt", () => {
     expect(oauthRequestAsksForNewAccount("client_id=cmo")).toBe(false);
   });
+});
+
+describe("oauthRequestBrand", () => {
+  const query = (redirectUri: string) =>
+    new URLSearchParams({
+      client_id: "cmo",
+      redirect_uri: redirectUri,
+    }).toString();
+
+  it.each([
+    "https://app.cmo.xyz/api/auth/callback/sokosumi",
+    "https://cmo-app-git-feat-x.preview.cmo.xyz/api/auth/callback/sokosumi",
+    "http://localhost:3110/api/auth/callback/sokosumi",
+  ])("gives CMO.xyz its look for %s", (redirectUri) => {
+    expect(oauthRequestBrand(query(redirectUri))).toBe("cmo");
+  });
+
+  it.each([
+    "https://cmo.xyz.evil.com/api/auth/callback/sokosumi",
+    "https://app.cmo.xyz/other",
+    "http://127.0.0.1:5173/callback",
+    "not a url",
+  ])("keeps Sokosumi's look for %s", (redirectUri) => {
+    expect(oauthRequestBrand(query(redirectUri))).toBeUndefined();
+  });
+
+  it("keeps Sokosumi's look without a redirect", () => {
+    expect(oauthRequestBrand("client_id=cmo")).toBeUndefined();
+  });
+
+  it.each([
+    [
+      "loopback MCP callback",
+      "http://127.0.0.1:54321/callback",
+      "cmo:mcp offline_access",
+    ],
+    [
+      "third-party MCP callback",
+      "https://claude.ai/api/mcp/auth_callback",
+      "openid cmo:mcp offline_access",
+    ],
+  ])(
+    "gives CMO.xyz its look for %s with cmo:mcp scope",
+    (_label, redirectUri, scope) => {
+      const params = new URLSearchParams({
+        client_id: "dyn-mcp-client",
+        redirect_uri: redirectUri,
+        scope,
+      }).toString();
+      expect(oauthRequestBrand(params)).toBe("cmo");
+    },
+  );
+
+  it.each([
+    "openid sokosumi:mcp offline_access",
+    "openid sokosumi:api offline_access",
+    "cmo:mcp sokosumi:mcp",
+    "cmo:mcp sokosumi:api",
+  ])(
+    "keeps Sokosumi's look for third-party redirect with scope %s",
+    (scope) => {
+      const params = new URLSearchParams({
+        client_id: "dyn-mcp-client",
+        redirect_uri: "http://127.0.0.1:54321/callback",
+        scope,
+      }).toString();
+      expect(oauthRequestBrand(params)).toBeUndefined();
+    },
+  );
 });
 
 describe("oauthRequestSignsUpOnWebsite", () => {
@@ -611,7 +681,7 @@ describe("waitForAuthSession", () => {
     });
   });
 
-  it("asks once the cookie has had a moment, and returns the session", async () => {
+  it("asks at once, without a fixed wait first, and returns the session", async () => {
     const getSession = vi.fn().mockResolvedValue({ userId: "user_1" });
     const logWarning = vi.fn();
 
@@ -620,8 +690,8 @@ describe("waitForAuthSession", () => {
       getSession,
       logWarning,
     });
-    await vi.advanceTimersByTimeAsync(199);
-    expect(getSession).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getSession).toHaveBeenCalledOnce();
 
     await expect(settle(wait)).resolves.toEqual({ userId: "user_1" });
     expect(getSession).toHaveBeenCalledTimes(1);
@@ -681,6 +751,35 @@ describe("waitForAuthSession", () => {
 });
 
 describe("createAuthSessionGetter", () => {
+  it("preserves a structured session failure instead of confirming sign-out", async () => {
+    const error = { status: 503, message: "Temporary outage" };
+    const getSession = createAuthSessionGetter(async () => ({
+      data: null,
+      error,
+    }));
+
+    await expect(getSession()).rejects.toBe(error);
+  });
+
+  it("reads a refused session (401) as signed out rather than as an outage", async () => {
+    const getSession = createAuthSessionGetter(async () => ({
+      data: null,
+      error: { status: 401, message: "Refused" },
+    }));
+
+    await expect(getSession()).resolves.toBeNull();
+  });
+
+  it("keeps the page on a 403, which is a trusted-origin or WAF refusal", async () => {
+    const error = { status: 403, message: "Forbidden" };
+    const getSession = createAuthSessionGetter(async () => ({
+      data: null,
+      error,
+    }));
+
+    await expect(getSession()).rejects.toBe(error);
+  });
+
   it("unwraps session data from the Better Auth response shape", async () => {
     const getSession = createAuthSessionGetter(async () => ({
       data: {

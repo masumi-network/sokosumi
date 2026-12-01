@@ -52,8 +52,9 @@ const PERSONAL = {
   memberCount: null,
   logo: null,
   websiteUrl: null,
-  enabledSocialProviders: ["x", "youtube", "linkedin"],
+  enabledSocialProviders: ["x", "youtube", "linkedin", "instagram", "facebook"],
   preferred: false,
+  canUsePreprod: false,
 } as const;
 
 const ORGANIZATION = {
@@ -66,8 +67,9 @@ const ORGANIZATION = {
   memberCount: 1,
   logo: null,
   websiteUrl: "https://acme.com",
-  enabledSocialProviders: ["x", "youtube", "linkedin"],
+  enabledSocialProviders: ["x", "youtube", "linkedin", "instagram", "facebook"],
   preferred: true,
+  canUsePreprod: false,
 } as const;
 
 function createApp() {

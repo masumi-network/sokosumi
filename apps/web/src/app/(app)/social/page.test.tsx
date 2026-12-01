@@ -1,16 +1,20 @@
-import { render, screen } from "@testing-library/react";
+import { act, render as renderTree, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { type ReactNode, Suspense, use } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import messages from "@/../messages/en.json";
 
 const {
-  hasSocialBetaAccessMock,
-  loadWorkspaceCalendarPageMock,
+  connectionMock,
+  readWorkspaceCalendarPageMock,
   notFoundMock,
   projectServiceMock,
   sokoBotGetMineMock,
 } = vi.hoisted(() => ({
+  connectionMock: vi.fn(async () => undefined),
   sokoBotGetMineMock: vi.fn(),
-  hasSocialBetaAccessMock: vi.fn(),
-  loadWorkspaceCalendarPageMock: vi.fn(),
+  readWorkspaceCalendarPageMock: vi.fn(),
   notFoundMock: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
@@ -19,7 +23,28 @@ const {
     getSocialPost: vi.fn(),
     listSocialConnections: vi.fn(),
     listSocialPosts: vi.fn(),
+    listSocialQueueSlots: vi.fn(),
+    listWorkspaceSocialPosts: vi.fn(),
   },
+}));
+
+vi.mock("./components/social-all-projects-attention", () => ({
+  SocialAllProjectsAttention: (props: {
+    items: { post: { id: string } }[];
+    hasMore: boolean;
+  }) => (
+    <div
+      data-testid="social-all-attention"
+      data-has-more={String(props.hasMore)}
+      data-posts={props.items.map(({ post }) => post.id).join(",")}
+    />
+  ),
+}));
+
+vi.mock("@/app/projects/components/social-posts/social-load-error", () => ({
+  SocialLoadError: ({ kind }: { kind: string }) => (
+    <div data-testid={`social-load-error-${kind}`} />
+  ),
 }));
 
 vi.mock("./components/social-calendar-preview", () => ({
@@ -30,10 +55,20 @@ vi.mock("./components/social-calendar-preview", () => ({
   }) => <>{children}</>,
 }));
 
-vi.mock("next/server", () => ({ connection: async () => undefined }));
+vi.mock("next/server", () => ({ connection: connectionMock }));
+vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
+vi.mock("@/lib/auth/auth.server", async () => {
+  const { ok } = await import("neverthrow");
+  return {
+    getSessionResult: async () => ok(SESSION),
+    getSession: async () => SESSION,
+  };
+});
 
 vi.mock("next/navigation", () => ({
   notFound: notFoundMock,
+  useSearchParams: () => new URLSearchParams("tab=accounts"),
+  useRouter: () => ({ refresh: vi.fn() }),
   unstable_rethrow: (error: unknown) => {
     if (
       error instanceof Error &&
@@ -54,25 +89,20 @@ vi.mock("@/lib/services/project.service", () => ({
   projectService: projectServiceMock,
 }));
 
-vi.mock("@/lib/social-beta-access.server", () => ({
-  hasCurrentUserSocialBetaAccess: hasSocialBetaAccessMock,
-}));
-
 vi.mock("@/app/calendar/load-calendar-page", () => ({
-  loadWorkspaceCalendarPage: loadWorkspaceCalendarPageMock,
+  readWorkspaceCalendarPage: readWorkspaceCalendarPageMock,
+  requestCalendarTimezone: async () => "UTC",
 }));
 
 vi.mock("@/app/calendar/components/workspace-calendar", () => ({
   WorkspaceCalendar: (props: {
-    includeSocialPosts?: boolean;
     lockedProjectId?: string;
-    socialPostsOnly?: boolean;
+    types?: string[];
   }) => (
     <div
       data-testid="social-calendar"
-      data-include-social={String(props.includeSocialPosts)}
       data-locked-project={props.lockedProjectId ?? ""}
-      data-social-only={String(props.socialPostsOnly)}
+      data-types={props.types?.join(",")}
     />
   ),
 }));
@@ -134,11 +164,28 @@ vi.mock("@/app/projects/components/project-social-accounts", () => ({
   ),
 }));
 
+vi.mock("@/app/projects/components/project-posting-instructions", () => ({
+  ProjectPostingInstructions: (props: {
+    projectId: string;
+    postingInstructionsMd: string | null;
+    disabled?: boolean;
+  }) => (
+    <div
+      data-testid="posting-instructions"
+      data-project={props.projectId}
+      data-value={props.postingInstructionsMd ?? ""}
+      data-disabled={String(Boolean(props.disabled))}
+    />
+  ),
+}));
+
 // The all-projects tab row reads the URL; it is tested on its own. Here it
 // only has to show what the page hands it.
 vi.mock("./components/social-all-projects-tabs", () => ({
   SocialAllProjectsTabs: (props: {
     actions: React.ReactNode;
+    attention: React.ReactNode;
+    attentionCount?: number | string;
     calendar: React.ReactNode;
     notice?: string;
     projectFailed?: boolean;
@@ -146,9 +193,11 @@ vi.mock("./components/social-all-projects-tabs", () => ({
   }) => (
     <div
       data-testid="social-all-projects-tabs"
+      data-attention-count={String(props.attentionCount ?? "")}
       data-workspace={props.workspaceId}
     >
       {props.actions}
+      {props.attention}
       {props.calendar}
       {props.projectFailed ? (
         <div data-testid="social-project-load-error">project failed</div>
@@ -192,6 +241,11 @@ vi.mock("@/lib/services/soko-bot.service", () => ({
   sokoBotService: { getMine: sokoBotGetMineMock },
 }));
 
+const SESSION = {
+  user: { id: "user-1" },
+  session: { activeOrganizationId: "org-1" },
+};
+
 const PROJECT = {
   id: "project-1",
   name: "Launch plan",
@@ -206,7 +260,6 @@ const CALENDAR = {
   calendarKey: "key-1",
   coworkerOptions: [],
   currentUserId: "user-1",
-  includeSocialPosts: true,
   initialDate: "2026-06-01",
   items: [],
   latestDate: "2026-08-30",
@@ -222,6 +275,16 @@ function page(cursor: string | null = null) {
   return { posts: [], nextCursor: cursor };
 }
 
+function render(node: ReactNode) {
+  return renderTree(
+    <NuqsTestingAdapter>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        {node}
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
+  );
+}
+
 async function visit(
   searchParams: Record<string, string | undefined> = {},
 ): Promise<void> {
@@ -229,15 +292,66 @@ async function visit(
   render(await SocialPage({ searchParams: Promise.resolve(searchParams) }));
 }
 
+function StreamedPage({ page }: { page: Promise<ReactNode> }) {
+  return use(page);
+}
+
 describe("SocialPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    hasSocialBetaAccessMock.mockRejectedValue(new Error("Beta lookup failed"));
     projectServiceMock.listSocialPosts.mockResolvedValue(page());
     projectServiceMock.listSocialConnections.mockResolvedValue([]);
-    loadWorkspaceCalendarPageMock.mockResolvedValue(CALENDAR);
+    projectServiceMock.listSocialQueueSlots.mockResolvedValue({
+      timezone: null,
+      slots: [],
+    });
+    readWorkspaceCalendarPageMock.mockResolvedValue(CALENDAR);
     sokoBotGetMineMock.mockResolvedValue({ id: "bot-1" });
+    projectServiceMock.listWorkspaceSocialPosts.mockResolvedValue({
+      items: [],
+      hasMore: false,
+    });
   });
+
+  it.each([
+    { connections: [] },
+    { connections: [{ id: "conn-x", status: "active", provider: "x" }] },
+  ])(
+    "keeps the accounts skeleton until the accounts request resolves ($connections)",
+    async ({ connections }) => {
+      projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
+      const request = Promise.withResolvers<typeof connections>();
+      projectServiceMock.listSocialConnections.mockReturnValue(request.promise);
+      const { default: SocialPage } = await import("./page");
+      const { default: SocialLoading } = await import("./loading");
+      const page = SocialPage({
+        searchParams: Promise.resolve({
+          projectId: PROJECT.id,
+          tab: "accounts",
+        }),
+      });
+      const fallback = await SocialLoading();
+      await act(async () => {
+        render(
+          <Suspense fallback={fallback}>
+            <StreamedPage page={page} />
+          </Suspense>,
+        );
+      });
+
+      expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
+      expect(screen.queryByTestId("social-accounts")).not.toBeInTheDocument();
+      await act(async () => {
+        request.resolve(connections);
+        await page;
+      });
+      expect(await screen.findByTestId("social-accounts")).toHaveAttribute(
+        "data-connections",
+        String(connections.length),
+      );
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    },
+  );
 
   it("offers every active connection to the post composer", async () => {
     projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
@@ -279,16 +393,15 @@ describe("SocialPage", () => {
   });
 
   it.each([undefined, PROJECT.id])(
-    "shows Social outside the beta for project %s",
+    "shows Social for project %s",
     async (projectId) => {
-      hasSocialBetaAccessMock.mockResolvedValue(false);
       projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
 
       await visit({ projectId });
 
       expect(screen.getByTestId("social-calendar")).toHaveAttribute(
-        "data-include-social",
-        "true",
+        "data-types",
+        "social",
       );
       expect(
         screen.getByTestId(
@@ -296,7 +409,6 @@ describe("SocialPage", () => {
         ),
       ).toBeInTheDocument();
       expect(notFoundMock).not.toHaveBeenCalled();
-      expect(hasSocialBetaAccessMock).not.toHaveBeenCalled();
       if (projectId) {
         expect(projectServiceMock.getProjectById).toHaveBeenCalledWith(
           projectId,
@@ -312,7 +424,7 @@ describe("SocialPage", () => {
     await visit({ view: "week" });
 
     const calendar = screen.getByTestId("social-calendar");
-    expect(calendar).toHaveAttribute("data-social-only", "true");
+    expect(calendar).toHaveAttribute("data-types", "social");
     expect(calendar).toHaveAttribute("data-locked-project", "");
     // Starting a post still works: the menu asks for a project itself.
     expect(screen.getByTestId("social-new-post")).toHaveAttribute(
@@ -333,8 +445,47 @@ describe("SocialPage", () => {
     expect(screen.queryByTestId("social-posts")).not.toBeInTheDocument();
     expect(projectServiceMock.getProjectById).not.toHaveBeenCalled();
     expect(projectServiceMock.listSocialPosts).not.toHaveBeenCalled();
-    const [{ searchParams }] = loadWorkspaceCalendarPageMock.mock.lastCall!;
-    await expect(searchParams).resolves.toMatchObject({ view: "week" });
+    const [{ requested }] = readWorkspaceCalendarPageMock.mock.lastCall!;
+    expect(requested).toMatchObject({ view: "week" });
+  });
+
+  it("lists every project's failed, missed and approval posts under Needs attention", async () => {
+    projectServiceMock.listWorkspaceSocialPosts.mockResolvedValue({
+      items: [
+        { post: { id: "failed" }, projectName: "Launch plan" },
+        { post: { id: "approval" }, projectName: "Autumn menu" },
+      ],
+      hasMore: true,
+    });
+    await visit();
+
+    expect(projectServiceMock.listWorkspaceSocialPosts).toHaveBeenCalledWith(
+      ["FAILED", "MISSED", "NEEDS_APPROVAL"],
+      false,
+    );
+    const list = screen.getByTestId("social-all-attention");
+    expect(list).toHaveAttribute("data-posts", "failed,approval");
+    expect(list).toHaveAttribute("data-has-more", "true");
+    expect(screen.getByTestId("social-all-projects-tabs")).toHaveAttribute(
+      "data-attention-count",
+      "2+",
+    );
+  });
+
+  it("keeps Social up when every project's Needs attention fails to load", async () => {
+    projectServiceMock.listWorkspaceSocialPosts.mockRejectedValue(
+      new Error("Core down"),
+    );
+    await visit();
+
+    expect(
+      screen.getByTestId("social-load-error-attention"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("social-calendar")).toBeInTheDocument();
+    expect(screen.getByTestId("social-all-projects-tabs")).toHaveAttribute(
+      "data-attention-count",
+      "",
+    );
   });
 
   it("offers Soko Bot as not set up when the reader has none", async () => {
@@ -347,6 +498,47 @@ describe("SocialPage", () => {
       "",
     );
   });
+
+  it.each([undefined, PROJECT.id])(
+    "ignores hidden task-calendar filters for Social project %s",
+    async (projectId) => {
+      projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
+      projectServiceMock.getSocialPost.mockResolvedValue(null);
+
+      await visit({
+        projectId,
+        assigneeId: "coworker-1",
+        assigneeUserId: "user-1",
+        status: "READY",
+        sourceId: "workspace:workspace-1",
+        date: "2026-11-03",
+        view: "month",
+        timezone: "Europe/Prague",
+        scope: "owned",
+        postStatus: "SCHEDULED",
+        provider: "linkedin",
+        postId: "post-deep",
+        tab: "calendar",
+      });
+
+      const [{ requested }] = readWorkspaceCalendarPageMock.mock.lastCall!;
+      expect(requested).toEqual({
+        projectId,
+        assigneeId: undefined,
+        assigneeUserId: undefined,
+        status: undefined,
+        sourceId: undefined,
+        date: "2026-11-03",
+        view: "month",
+        timezone: "Europe/Prague",
+        scope: "owned",
+        postStatus: "SCHEDULED",
+        provider: "linkedin",
+        postId: "post-deep",
+        tab: "calendar",
+      });
+    },
+  );
 
   it("treats a blank projectId as no scope rather than as a project", async () => {
     await visit({ projectId: " " });
@@ -371,8 +563,8 @@ describe("SocialPage", () => {
     expect(notFoundMock).not.toHaveBeenCalled();
     expect(projectServiceMock.listSocialPosts).not.toHaveBeenCalled();
     // The lost id must not narrow the all-projects calendar to nothing.
-    const [{ searchParams }] = loadWorkspaceCalendarPageMock.mock.lastCall!;
-    await expect(searchParams).resolves.toMatchObject({ projectId: undefined });
+    const [{ requested }] = readWorkspaceCalendarPageMock.mock.lastCall!;
+    expect(requested).toMatchObject({ projectId: undefined });
   });
 
   it("stays on all-projects when that project fails to load", async () => {
@@ -390,28 +582,21 @@ describe("SocialPage", () => {
     expect(screen.getByTestId("social-calendar")).toBeInTheDocument();
     expect(screen.queryByTestId("social-posts")).not.toBeInTheDocument();
     expect(projectServiceMock.listSocialPosts).not.toHaveBeenCalled();
-    const [{ searchParams }] = loadWorkspaceCalendarPageMock.mock.lastCall!;
-    await expect(searchParams).resolves.toMatchObject({ projectId: undefined });
+    const [{ requested }] = readWorkspaceCalendarPageMock.mock.lastCall!;
+    expect(requested).toMatchObject({ projectId: undefined });
   });
 
-  it("loads the month range for a stale view=agenda link", async () => {
+  // The loader drops a stale view=agenda for Social posts alone.
+  it.each([
+    ["the scoped project", { projectId: "project-1" }],
+    ["every project", {}],
+  ])("loads only Social posts for %s", async (_label, query) => {
     projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
 
-    await visit({ projectId: "project-1", view: "agenda" });
+    await visit({ ...query, view: "agenda" });
 
-    // Social has no agenda list; the agenda range would leave the month
-    // grid missing posts.
-    const [{ searchParams }] = loadWorkspaceCalendarPageMock.mock.lastCall!;
-    await expect(searchParams).resolves.toMatchObject({ view: undefined });
-  });
-
-  it("drops view=agenda on the all-projects calendar too", async () => {
-    await visit({ view: "agenda" });
-
-    expect(screen.getByTestId("social-all-projects-tabs")).toBeInTheDocument();
-    const [{ searchParams }] = loadWorkspaceCalendarPageMock.mock.lastCall!;
-    await expect(searchParams).resolves.toMatchObject({ view: undefined });
-    expect(projectServiceMock.getProjectById).not.toHaveBeenCalled();
+    const [{ types }] = readWorkspaceCalendarPageMock.mock.lastCall!;
+    expect(types).toEqual(["social"]);
   });
 
   it("opens the scoped project's posts, calendar and accounts", async () => {
@@ -429,6 +614,15 @@ describe("SocialPage", () => {
     );
     expect(screen.getByTestId("social-accounts")).toHaveAttribute(
       "data-connect-disabled",
+      "false",
+    );
+    // Posting instructions sit beside the accounts on the Accounts tab.
+    expect(screen.getByTestId("posting-instructions")).toHaveAttribute(
+      "data-project",
+      "project-1",
+    );
+    expect(screen.getByTestId("posting-instructions")).toHaveAttribute(
+      "data-disabled",
       "false",
     );
     // Scheduled posts also supply the affected-post count for reconnection.
@@ -449,7 +643,7 @@ describe("SocialPage", () => {
 
   it("keeps Social up when the calendar fails to load", async () => {
     projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
-    loadWorkspaceCalendarPageMock.mockRejectedValue(new Error("core down"));
+    readWorkspaceCalendarPageMock.mockRejectedValue(new Error("core down"));
 
     await visit({ projectId: "project-1" });
 
@@ -464,9 +658,7 @@ describe("SocialPage", () => {
 
   it("still 404s when the calendar loader cannot find the project", async () => {
     projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
-    loadWorkspaceCalendarPageMock.mockRejectedValue(
-      Object.assign(new Error("NEXT_NOT_FOUND"), { digest: "NEXT_NOT_FOUND" }),
-    );
+    readWorkspaceCalendarPageMock.mockResolvedValue(null);
 
     const { default: SocialPage } = await import("./page");
 
@@ -475,6 +667,19 @@ describe("SocialPage", () => {
         searchParams: Promise.resolve({ projectId: "project-1" }),
       }),
     ).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  // The Social reads are cached, so a link prefetch carries the page.
+  it.each([
+    ["the scoped project", { projectId: "project-1" }],
+    ["every project", {}],
+  ])("renders %s without deferring to the request", async (_label, query) => {
+    projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
+
+    await visit(query);
+
+    expect(screen.getByTestId("social-calendar")).toBeInTheDocument();
+    expect(connectionMock).not.toHaveBeenCalled();
   });
 
   it("keeps Social up when one list page fails", async () => {
@@ -515,11 +720,115 @@ describe("SocialPage", () => {
     expect(projectServiceMock.listSocialPosts).toHaveBeenCalled();
   });
 
+  it("keeps Social up when queue times fail to load", async () => {
+    projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
+    projectServiceMock.listSocialQueueSlots.mockRejectedValue(
+      new Error("core down"),
+    );
+    projectServiceMock.listSocialConnections.mockResolvedValue([
+      { id: "conn-x", status: "active", provider: "x" },
+    ]);
+
+    await visit({ projectId: "project-1" });
+
+    expect(screen.getByTestId("social-posts")).toHaveAttribute(
+      "data-accounts-failed",
+      "true",
+    );
+    expect(screen.getByTestId("social-posts")).toHaveAttribute(
+      "data-connections",
+      "conn-x",
+    );
+    expect(screen.getByTestId("social-calendar")).toBeInTheDocument();
+    expect(projectServiceMock.listSocialPosts).toHaveBeenCalled();
+  });
+
+  it("shows accounts when the posting queue is not open to the user", async () => {
+    projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
+    projectServiceMock.listSocialQueueSlots.mockResolvedValue(null);
+
+    await visit({ projectId: "project-1" });
+
+    expect(screen.getByTestId("social-posts")).toHaveAttribute(
+      "data-accounts-failed",
+      "false",
+    );
+  });
+
   /**
    * Social's calendar is Social's, not the workspace calendar with a filter
    * left over from the last visit. Task runs never appear on it, so the lock
    * is a prop rather than a toggle the reader has to find and keep set.
    */
+  it("pages only the searched tab and passes matching posts to the client", async () => {
+    projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
+    projectServiceMock.listSocialPosts.mockImplementation(
+      async (_id, { statuses, cursor }) => ({
+        posts: [
+          { id: cursor ?? statuses[0], text: cursor ? "Launch" : "Unrelated" },
+        ],
+        nextCursor: cursor ? null : statuses[0] + "-next",
+      }),
+    );
+    await visit({ projectId: PROJECT.id, tab: "drafts", q: "launch" });
+    expect(screen.getByTestId("social-posts")).toHaveAttribute(
+      "data-order",
+      "DRAFT-next",
+    );
+    expect(screen.getByTestId("social-posts")).toHaveAttribute(
+      "data-affected",
+      "",
+    );
+    expect(
+      projectServiceMock.listSocialPosts.mock.calls
+        .map(([, request]) => request.cursor)
+        .filter(Boolean),
+    ).toEqual(["DRAFT-next"]);
+    expect(readWorkspaceCalendarPageMock).toHaveBeenCalledWith(
+      expect.objectContaining({ complete: false, projectId: PROJECT.id }),
+      expect.anything(),
+    );
+  });
+
+  it("ranks workspace attention posts on the server without draining the hidden calendar", async () => {
+    projectServiceMock.listWorkspaceSocialPosts.mockResolvedValue({
+      items: [
+        { post: { id: "metadata", text: "Checklist" }, projectName: "Launch" },
+        {
+          post: { id: "unrelated", text: "Weekly update" },
+          projectName: "Other",
+        },
+        { post: { id: "primary", text: "Launch day" }, projectName: "Other" },
+      ],
+      hasMore: false,
+    });
+    await visit({ tab: "attention", q: "launch" });
+    expect(screen.getByTestId("social-all-attention")).toHaveAttribute(
+      "data-posts",
+      "primary,metadata",
+    );
+    expect(projectServiceMock.listWorkspaceSocialPosts).toHaveBeenCalledWith(
+      expect.anything(),
+      true,
+    );
+    expect(readWorkspaceCalendarPageMock).toHaveBeenCalledWith(
+      expect.objectContaining({ complete: false }),
+      expect.anything(),
+    );
+  });
+
+  it("completes only the calendar when a workspace search opens on its default tab", async () => {
+    await visit({ q: "launch" });
+    expect(projectServiceMock.listWorkspaceSocialPosts).toHaveBeenCalledWith(
+      expect.anything(),
+      false,
+    );
+    expect(readWorkspaceCalendarPageMock).toHaveBeenCalledWith(
+      expect.objectContaining({ complete: true }),
+      expect.anything(),
+    );
+  });
+
   it("loads later attention and scheduled pages for complete account counts", async () => {
     projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
     projectServiceMock.listSocialPosts.mockImplementation(
@@ -549,13 +858,11 @@ describe("SocialPage", () => {
     await visit({ projectId: "project-1" });
 
     const calendar = screen.getByTestId("social-calendar");
-    expect(calendar).toHaveAttribute("data-social-only", "true");
+    expect(calendar).toHaveAttribute("data-types", "social");
     expect(calendar).toHaveAttribute("data-locked-project", "project-1");
-    // Without the opt-in Core returns no Social posts at all, so a locked
-    // Social calendar that forgot it would render empty forever.
-    expect(calendar).toHaveAttribute("data-include-social", "true");
-    expect(loadWorkspaceCalendarPageMock).toHaveBeenCalledWith(
+    expect(readWorkspaceCalendarPageMock).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: "project-1" }),
+      SESSION,
     );
   });
 

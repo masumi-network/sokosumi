@@ -26,6 +26,8 @@ const { harnessPathname, harnessSelection } = vi.hoisted(() => ({
 
 const {
   acceptInvitationMock,
+  declineInvitationMock,
+  getRoomMock,
   listRoomsMock,
   listArchivedMock,
   listElsewhereMock,
@@ -36,6 +38,9 @@ const {
   harnessRowProps,
 } = vi.hoisted(() => ({
   acceptInvitationMock: vi.fn(),
+  declineInvitationMock: vi.fn(),
+  /** The one-room sidebar read. Unset, the room is gone: read the whole list. */
+  getRoomMock: vi.fn(),
   listRoomsMock: vi.fn(),
   listArchivedMock: vi.fn(),
   listElsewhereMock: vi.fn(),
@@ -50,6 +55,8 @@ const {
 
 export {
   acceptInvitationMock,
+  declineInvitationMock,
+  getRoomMock,
   harnessPathname,
   harnessRealCatchUp,
   harnessRowProps,
@@ -64,6 +71,8 @@ export {
 
 vi.mock("@/app/chat/components/room-cache-provider", () => ({
   useRoomSelection: () => harnessSelection.current,
+  // For a test that renders the real row from the props the list built.
+  useRoomIntentPrefetch: () => undefined,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -73,6 +82,7 @@ vi.mock("next/navigation", () => ({
     refresh: vi.fn(),
   }),
   usePathname: () => harnessPathname.current,
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("next/link", () => ({
@@ -99,7 +109,9 @@ vi.mock("@/app/chat/actions", () => ({
   acceptChatRoomInvitationAction: (
     ...args: Parameters<typeof acceptInvitationMock>
   ) => acceptInvitationMock(...args),
-  declineChatRoomInvitationAction: vi.fn(),
+  declineChatRoomInvitationAction: (
+    ...args: Parameters<typeof declineInvitationMock>
+  ) => declineInvitationMock(...args),
   deleteRoomAction: vi.fn(),
   markAllChatUnreadReadAction: (...args: Parameters<typeof markAllReadMock>) =>
     markAllReadMock(...args),
@@ -119,11 +131,12 @@ vi.mock("@/app/chat/components/create-channel-dialog", () => ({
 }));
 
 vi.mock("@/app/chat/components/create-direct-dialog", () => ({
-  CreateDirectDialog: () => (
-    <button type="button" aria-label="App.Channels.Draft.title">
-      +
-    </button>
-  ),
+  CreateDirectDialog: ({ trigger }: { trigger?: ReactNode }) =>
+    trigger ?? (
+      <button type="button" aria-label="App.Channels.Draft.title">
+        +
+      </button>
+    ),
 }));
 
 // Every Direct reads "room" but the Self Direct, which keeps its real name.
@@ -134,6 +147,7 @@ vi.mock("@/app/chat/components/room-helpers", async (importActual) => {
     getRoomDisplayName: (
       ...args: Parameters<typeof actual.getRoomDisplayName>
     ) => (args[0].isSelfDirect ? actual.getRoomDisplayName(...args) : "room"),
+    getRoomParticipantPreviews: actual.getRoomParticipantPreviews,
   };
 });
 
@@ -141,22 +155,34 @@ vi.mock("@/components/chat/chat-room-sidebar-row", () => ({
   ChatRoomSidebarRow: ({
     label,
     subtitle,
+    status,
     reorderHandle,
+    trailingLink,
     itemProps,
     ...props
   }: {
     room: ChatRoom;
     label: string;
-    subtitle?: string;
+    subtitle?: ReactNode;
+    status?: ReactNode;
     reorderHandle?: ReactNode;
+    trailingLink?: ReactNode;
     itemProps?: ComponentProps<"li">;
   }) => {
-    harnessRowProps.set(props.room.id, props);
+    harnessRowProps.set(props.room.id, {
+      ...props,
+      label,
+      subtitle,
+      status,
+      trailingLink,
+    });
     return (
       <li {...itemProps} data-testid="room-row">
         <span>{label}</span>
         {subtitle ? <span>{subtitle}</span> : null}
+        {status}
         {reorderHandle}
+        {trailingLink}
       </li>
     );
   },
@@ -234,6 +260,11 @@ vi.mock("@/components/chat/organization-chat-list.actions", () => ({
 }));
 
 vi.mock("@/components/chat/fetch-sidebar-room-collection", () => ({
+  // Null is a read that failed, so only an unset mock means the room is gone.
+  fetchSidebarRoom: async (roomId: string) => {
+    const room = await getRoomMock(roomId);
+    return room === undefined ? "gone" : room;
+  },
   fetchSidebarRoomCollection: async (collection: string) => {
     if (collection === "elsewhere") {
       return listElsewhereMock();
@@ -375,7 +406,12 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 export const emptyRooms: ChatRoom[] = [];
 
 function makeQueryClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
+  });
 }
 
 /** One per test, as the app has one per tab, so a test's rooms stay its own. */
@@ -389,6 +425,10 @@ export interface OrganizationChatListHarnessOptions {
   paintOnly?: boolean;
   /** As the sidebar mounts it; the phone's Chats page leaves it out. */
   withChatsHeading?: boolean;
+  /** As the sidebar mounts it: your Soko Bot's row under Direct messages. */
+  directFooter?: ReactNode;
+  /** As the server reads them: pinned rooms of other workspaces. */
+  elsewherePins?: ChatRoom[];
 }
 
 export function emptyListResult(rooms: ChatRoom[] = []) {
@@ -458,6 +498,8 @@ export function resetOrganizationChatListMocks() {
   markAllReadMock.mockReset();
   markAllReadMock.mockResolvedValue({ ok: true, value: null });
   acceptInvitationMock.mockReset();
+  declineInvitationMock.mockReset();
+  getRoomMock.mockReset();
   listRoomsMock.mockReset();
   listArchivedMock.mockReset();
   listPendingMock.mockReset();
@@ -483,6 +525,8 @@ export function createOrganizationChatList({
   organizationId = "org-1",
   paintOnly = false,
   withChatsHeading = false,
+  directFooter,
+  elsewherePins,
 }: OrganizationChatListHarnessOptions = {}): ReactElement {
   return (
     <QueryClientProvider client={harnessQueryClient}>
@@ -497,6 +541,8 @@ export function createOrganizationChatList({
         dismissSheetOnNavigate={false}
         paintOnly={paintOnly}
         withChatsHeading={withChatsHeading}
+        directFooter={directFooter}
+        elsewherePins={elsewherePins}
       />
     </QueryClientProvider>
   );

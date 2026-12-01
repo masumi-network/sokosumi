@@ -1,10 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
-
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
-
 import { ChatParticipantHoverCard } from "./chat-participant-hover-card";
 import type { ChatParticipantHoverProfile } from "./room-helpers";
 
@@ -25,13 +24,21 @@ vi.mock("next-intl", () => ({
 vi.mock("@/components/ui/hover-card", () => ({
   HoverCard: ({ children }: { children: ReactNode }) => <>{children}</>,
   HoverCardTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
+  // Portaled and positioned like the real content: Radix's placement props
+  // stay off the DOM, and the card is not nested in the trigger's paragraph.
   HoverCardContent: ({
     children,
+    sideOffset: _sideOffset,
+    align: _align,
+    side: _side,
     ...props
   }: {
     children: ReactNode;
     "data-testid"?: string;
-  }) => <div {...props}>{children}</div>,
+    sideOffset?: number;
+    align?: string;
+    side?: string;
+  }) => createPortal(<div {...props}>{children}</div>, document.body),
 }));
 
 const humanProfile: ChatParticipantHoverProfile = {
@@ -148,86 +155,6 @@ describe("ChatParticipantHoverCard", () => {
     expect(screen.getByTestId("chat-participant-hover-card")).toHaveTextContent(
       "@hannah",
     );
-  });
-
-  it("loops a crafted Soko Bot's Idle state while the card is open", async () => {
-    const user = userEvent.setup();
-    render(
-      <ChatParticipantHoverCard
-        profile={{
-          ...sokoBotProfile,
-          image: "https://blob/idle.png",
-          avatarStyleId: "crafted-desk",
-          idleLoopUrl: "https://blob/idle-480.mp4",
-        }}
-      >
-        <span>Soko</span>
-      </ChatParticipantHoverCard>,
-    );
-    await user.hover(screen.getByRole("button", { name: "Soko" }));
-
-    const video = screen
-      .getByTestId("chat-participant-hover-card")
-      .querySelector("video");
-    expect(video).toHaveAttribute("src", "https://blob/idle-480.mp4");
-    expect(video).toHaveAttribute("loop");
-  });
-
-  it("shows the still until the Idle loop is rendered", async () => {
-    const user = userEvent.setup();
-    render(
-      <ChatParticipantHoverCard
-        profile={{
-          ...sokoBotProfile,
-          image: "https://blob/idle.png",
-          avatarStyleId: "crafted-desk",
-          idleLoopUrl: null,
-        }}
-      >
-        <span>Soko</span>
-      </ChatParticipantHoverCard>,
-    );
-    await user.hover(screen.getByRole("button", { name: "Soko" }));
-
-    const card = screen.getByTestId("chat-participant-hover-card");
-    expect(card.querySelector("video")).toBeNull();
-    expect(card.querySelector('img[src="https://blob/idle.png"]')).toBeTruthy();
-  });
-
-  it("crops a crafted Soko Bot avatar to its face, but not a mascot", async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(
-      <ChatParticipantHoverCard
-        profile={{
-          ...sokoBotProfile,
-          image: "https://blob/idle.png",
-          avatarStyleId: "crafted-desk",
-        }}
-      >
-        <span>Soko</span>
-      </ChatParticipantHoverCard>,
-    );
-    await user.hover(screen.getByRole("button", { name: "Soko" }));
-    const card = screen.getByTestId("chat-participant-hover-card");
-    expect(
-      card.querySelector('img[src="https://blob/idle.png"]')?.className,
-    ).toContain("size-[240%]");
-
-    rerender(
-      <ChatParticipantHoverCard
-        profile={{
-          ...sokoBotProfile,
-          image: "https://blob/m.png",
-          avatarStyleId: "mascot",
-        }}
-      >
-        <span>Soko</span>
-      </ChatParticipantHoverCard>,
-    );
-    expect(
-      screen.getByTestId("chat-participant-hover-card").querySelector("img")
-        ?.className ?? "",
-    ).not.toContain("size-[240%]");
   });
 
   it("falls back to the kind label for a personal assistant without caption", async () => {

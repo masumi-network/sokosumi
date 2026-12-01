@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   chatRoomAccessSchema,
-  chatRoomDiscoverabilitySchema,
   chatRoomMessageSchema,
   chatRoomPinnedMessageListItemSchema,
   chatRoomSchema,
@@ -21,19 +20,6 @@ import {
   chatRoomInvitationStatusSchema,
   createChatRoomInvitationRequestSchema,
 } from "./chat-room-invitation.schema";
-
-describe("chatRoomDiscoverabilitySchema", () => {
-  it("accepts public, private, external, and matched", () => {
-    expect(chatRoomDiscoverabilitySchema.parse("public")).toBe("public");
-    expect(chatRoomDiscoverabilitySchema.parse("private")).toBe("private");
-    expect(chatRoomDiscoverabilitySchema.parse("external")).toBe("external");
-    expect(chatRoomDiscoverabilitySchema.parse("matched")).toBe("matched");
-  });
-
-  it("rejects unknown values", () => {
-    expect(() => chatRoomDiscoverabilitySchema.parse("secret")).toThrow();
-  });
-});
 
 describe("chatRoomAccessSchema", () => {
   it("accepts member and guest", () => {

@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createFormats } from "@/i18n/time-format";
 import de from "@/messages/de.json";
 import en from "@/messages/en.json";
 import es from "@/messages/es.json";
@@ -48,9 +49,7 @@ function show(
       locale={locale}
       messages={{ en, de, es }[locale]}
       timeZone="UTC"
-      formats={{
-        dateTime: { dateTime: { dateStyle: "medium", timeStyle: "short" } },
-      }}
+      formats={createFormats()}
     >
       <IssueActions
         issue={issue}
@@ -105,9 +104,16 @@ describe("newsletter issue actions", () => {
       );
       expect(
         screen.getByText(
-          audience === 0 ? readiness.noSubscribers : readiness.noSender,
+          audience === 0 ? "0 active subscribers" : readiness.noSender,
         ),
       ).toBeInTheDocument();
+      // The reason sits beside the disabled buttons, not only in the checklist.
+      const reason = screen.getByText(
+        audience === 0 ? COPY.noSubscribers : COPY.noSender,
+      );
+      expect(
+        screen.getByRole("button", { name: COPY.sendNow }),
+      ).toHaveAttribute("aria-describedby", reason.parentElement?.id);
       await user.click(screen.getByRole("button", { name: COPY.sendNow }));
       expect(m.change).not.toHaveBeenCalled();
     },

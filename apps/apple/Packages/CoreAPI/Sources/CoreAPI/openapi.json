@@ -2495,7 +2495,7 @@
     },
     "/realtime/ably-token": {
       "post": {
-        "description": "Mint an Ably TokenRequest for Realtime. Grants per-membership chat room subscribe, exact per-user Calendar workspace subscribe, always-on chat and Calendar control, user task/notification/job wildcards, and org presence (ADR-0003). Pass clientInstanceId as a query param (Ably authParams) for multi-device clientId. Call after join/leave or on revoke so capabilities refresh.",
+        "description": "Mint an Ably TokenRequest for Realtime. Grants chat room subscribe for the caller's memberships, narrowed to the rooms named by roomIds when present, exact per-user Calendar workspace subscribe, always-on chat and Calendar control, user task/notification/job wildcards, and org presence (ADR-0003). Pass clientInstanceId as a query param (Ably authParams) for multi-device clientId. Call after join/leave or on revoke so capabilities refresh.",
         "tags": [
           "Realtime"
         ],
@@ -2509,6 +2509,16 @@
             },
             "required": false,
             "name": "clientInstanceId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Optional chat room scope. Omit for every membership, send an empty value for no chat rooms, or up to 50 distinct comma-separated room UUIDs. Only current memberships receive grants."
+            },
+            "required": false,
+            "description": "Optional chat room scope. Omit for every membership, send an empty value for no chat rooms, or up to 50 distinct comma-separated room UUIDs. Only current memberships receive grants.",
+            "name": "roomIds",
             "in": "query"
           }
         ],
@@ -2679,6 +2689,68 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "example": "Unauthorized"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Authentication required"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "example": "organization_not_found"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "example": 7
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "timestamp": {
+                          "type": "string",
+                          "format": "date-time",
+                          "example": "2021-01-01T00:00:00.000Z"
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "example": "5091b3ea-994f-4417-8e04-2efc05dd8673"
+                        },
+                        "path": {
+                          "type": "string",
+                          "example": "/v1/agents"
+                        },
+                        "method": {
+                          "type": "string",
+                          "example": "GET"
+                        }
+                      },
+                      "required": [
+                        "timestamp",
+                        "requestId",
+                        "path",
+                        "method"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
             "content": {
               "application/json": {
                 "schema": {
@@ -10367,6 +10439,12 @@
                           "description": "Whether chat sidebar rows show a room's unread message count. On unless the reader switched it off (ADR-0038). Display only: it changes no notification delivery",
                           "example": true
                         },
+                        "tagDirectMessages": {
+                          "type": "boolean",
+                          "default": false,
+                          "description": "Whether Jev may read this person's person-to-person Directs to sort and highlight them (chat signals). Off by default; a Direct is read only when every human in it turned this on. Channels are always read.",
+                          "example": false
+                        },
                         "notificationPreferences": {
                           "type": "array",
                           "items": {
@@ -10702,6 +10780,11 @@
                     "description": "Whether chat sidebar rows show a room's unread message count. On unless the reader switched it off (ADR-0038). Display only: it changes no notification delivery",
                     "example": true
                   },
+                  "tagDirectMessages": {
+                    "type": "boolean",
+                    "description": "Whether Jev may read this person's person-to-person Directs (chat signals). A Direct is read only when every human in it turned this on.",
+                    "example": false
+                  },
                   "notificationPreferences": {
                     "type": "array",
                     "items": {
@@ -10769,6 +10852,12 @@
                           "type": "boolean",
                           "description": "Whether chat sidebar rows show a room's unread message count. On unless the reader switched it off (ADR-0038). Display only: it changes no notification delivery",
                           "example": true
+                        },
+                        "tagDirectMessages": {
+                          "type": "boolean",
+                          "default": false,
+                          "description": "Whether Jev may read this person's person-to-person Directs to sort and highlight them (chat signals). Off by default; a Direct is read only when every human in it turned this on. Channels are always read.",
+                          "example": false
                         },
                         "notificationPreferences": {
                           "type": "array",
@@ -24371,7 +24460,7 @@
     },
     "/chats/rooms/starred": {
       "put": {
-        "description": "Set the order of the current user's starred chat rooms in the active workspace. Rewrites `starredAt` on membership-visible starred rooms only (same set as GET /chats/rooms), the sort key every client already lists starred rooms by (oldest first). Never stars or unstars a room, and never writes another workspace's exclusive pins.",
+        "description": "Set the order of the current user's starred chat rooms, one order across every workspace (ADR-0062). The listed rooms take the places those same rooms already hold in that order, and every other pin keeps its place, so a client listing every pin sets the whole order and one listing a single workspace's pins rearranges only those. Rewrites `starredAt`, the sort key every client already lists starred rooms by (oldest first). Never stars or unstars a room.",
         "tags": [
           "Chat Rooms"
         ],
@@ -25992,7 +26081,7 @@
     },
     "/chats/rooms/{id}/members": {
       "post": {
-        "description": "Add organization members, Coworkers and the caller's own Soko Bots to a Channel. Any host member (`access=member`) may add; Guests may not. Only a Soko Bot's owner may add it. Members already in the Channel are left as they are. Matched channels are managed by Sokosumi.",
+        "description": "Add organization members, Coworkers and Soko Bots to a Channel. Any host member (`access=member`) may add; Guests may not. Only its owner may add a personal Soko Bot. Any member may add a shared Soko Bot, as with a Coworker. Members already in the Channel are left as they are. Matched channels are managed by Sokosumi.",
         "tags": [
           "Chat Rooms"
         ],
@@ -27372,6 +27461,8 @@
                         "name": "Acme",
                         "organizationId": "org_123",
                         "slug": "acme-x1y2z3",
+                        "role": "owner",
+                        "memberCount": 14,
                         "logo": null,
                         "websiteUrl": "https://acme.com",
                         "preferred": true
@@ -27773,6 +27864,8 @@
                     "name": "Acme",
                     "organizationId": "org_123",
                     "slug": "acme-x1y2z3",
+                    "role": "owner",
+                    "memberCount": 14,
                     "logo": null,
                     "websiteUrl": "https://acme.com",
                     "preferred": true
@@ -29345,7 +29438,7 @@
     },
     "/projects/{id}/image-studio/assets/{assetId}/content": {
       "get": {
-        "description": "Stream one image version's bytes. Authorized per request; the stored object has no publicly readable URL.",
+        "description": "Stream one image or video version's bytes, honouring a Range header. Authorized per request; the stored object has no publicly readable URL.",
         "tags": [
           "Projects"
         ],
@@ -29376,9 +29469,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Image bytes",
+            "description": "Image or video bytes",
             "content": {
               "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested byte range of a video",
+            "content": {
+              "video/*": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -30159,6 +30269,386 @@
           }
         }
       }
+    },
+    "/contacts/{id}": {
+      "get": {
+        "tags": [
+          "Contacts"
+        ],
+        "description": "One contact with its channels, lists, who on the team knows them, the ten latest interactions and merge suggestions. A merged contact answers with `mergedIntoId` set.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationSlug"
+          },
+          {
+            "$ref": "#/components/parameters/ContextUserId"
+          },
+          {
+            "$ref": "#/components/parameters/ContextOrganizationId"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ContactDetail"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "timestamp": {
+                          "type": "string",
+                          "format": "date-time",
+                          "example": "2021-01-01T00:00:00.000Z"
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "example": "5091b3ea-994f-4417-8e04-2efc05dd8673"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMetadata"
+                        }
+                      },
+                      "required": [
+                        "timestamp",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "example": "Unauthorized"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Authentication required"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "example": "organization_not_found"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "example": 7
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "timestamp": {
+                          "type": "string",
+                          "format": "date-time",
+                          "example": "2021-01-01T00:00:00.000Z"
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "example": "5091b3ea-994f-4417-8e04-2efc05dd8673"
+                        },
+                        "path": {
+                          "type": "string",
+                          "example": "/v1/agents"
+                        },
+                        "method": {
+                          "type": "string",
+                          "example": "GET"
+                        }
+                      },
+                      "required": [
+                        "timestamp",
+                        "requestId",
+                        "path",
+                        "method"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "example": "Unauthorized"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Authentication required"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "example": "organization_not_found"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "example": 7
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "timestamp": {
+                          "type": "string",
+                          "format": "date-time",
+                          "example": "2021-01-01T00:00:00.000Z"
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "example": "5091b3ea-994f-4417-8e04-2efc05dd8673"
+                        },
+                        "path": {
+                          "type": "string",
+                          "example": "/v1/agents"
+                        },
+                        "method": {
+                          "type": "string",
+                          "example": "GET"
+                        }
+                      },
+                      "required": [
+                        "timestamp",
+                        "requestId",
+                        "path",
+                        "method"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "example": "Unauthorized"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Authentication required"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "example": "organization_not_found"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "example": 7
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "timestamp": {
+                          "type": "string",
+                          "format": "date-time",
+                          "example": "2021-01-01T00:00:00.000Z"
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "example": "5091b3ea-994f-4417-8e04-2efc05dd8673"
+                        },
+                        "path": {
+                          "type": "string",
+                          "example": "/v1/agents"
+                        },
+                        "method": {
+                          "type": "string",
+                          "example": "GET"
+                        }
+                      },
+                      "required": [
+                        "timestamp",
+                        "requestId",
+                        "path",
+                        "method"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Contact not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "example": "Unauthorized"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Authentication required"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "example": "organization_not_found"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "example": 7
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "timestamp": {
+                          "type": "string",
+                          "format": "date-time",
+                          "example": "2021-01-01T00:00:00.000Z"
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "example": "5091b3ea-994f-4417-8e04-2efc05dd8673"
+                        },
+                        "path": {
+                          "type": "string",
+                          "example": "/v1/agents"
+                        },
+                        "method": {
+                          "type": "string",
+                          "example": "GET"
+                        }
+                      },
+                      "required": [
+                        "timestamp",
+                        "requestId",
+                        "path",
+                        "method"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "example": "Unauthorized"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Authentication required"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "example": "organization_not_found"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "example": 7
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "timestamp": {
+                          "type": "string",
+                          "format": "date-time",
+                          "example": "2021-01-01T00:00:00.000Z"
+                        },
+                        "requestId": {
+                          "type": "string",
+                          "example": "5091b3ea-994f-4417-8e04-2efc05dd8673"
+                        },
+                        "path": {
+                          "type": "string",
+                          "example": "/v1/agents"
+                        },
+                        "method": {
+                          "type": "string",
+                          "example": "GET"
+                        }
+                      },
+                      "required": [
+                        "timestamp",
+                        "requestId",
+                        "path",
+                        "method"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -30259,6 +30749,22 @@
             ],
             "description": "Host organization display name. Required for guest rows in list; may be null for personal directs.",
             "example": "Acme Corp"
+          },
+          "organizationLogo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Host organization logo, on rooms of the sidebar's lists only. Null when it has none, and for personal rooms.",
+            "example": "https://example.com/acme.png"
+          },
+          "organizationWebsiteUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Host organization website, on rooms of the sidebar's lists only. Null when it has none, and for personal rooms.",
+            "example": "https://acme.com"
           },
           "name": {
             "type": "string",
@@ -30425,6 +30931,13 @@
             "type": "integer",
             "minimum": 0,
             "description": "Unread @mention attentions for the current user in this room (CHAT notifications with referenceId=roomId). Cleared on mark-read.",
+            "example": 1
+          },
+          "unreadNeedsYouCount": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Unread messages that ask something of the viewer: a question or a decision Jev read as addressed to them (chat signals). Cleared by reading, like unread.",
             "example": 1
           },
           "starredAt": {
@@ -30740,6 +31253,17 @@
             },
             "maxItems": 3,
             "description": "Skills the sender attached. The skill content is delivered to the coworkers and Soko Bots the message reaches, never to readers."
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatMessageSignal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jev's reading of the message (chat signals). Null until it is tagged, and for messages that are never tagged: those from coworkers and Soko Bots, very short ones, and Directs whose people did not all opt in."
           }
         },
         "required": [
@@ -30930,7 +31454,42 @@
             "example": "Can you summarize this launch risk?"
           },
           "attachment": {
-            "$ref": "#/components/schemas/ChatRoomMessageQuoteAttachment"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "fileName": {
+                "type": "string",
+                "example": "launch.png"
+              },
+              "url": {
+                "type": "string",
+                "example": "https://blob.example/launch.png"
+              },
+              "mediaKind": {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "file"
+                ],
+                "example": "image"
+              }
+            },
+            "required": [
+              "fileName",
+              "url",
+              "mediaKind"
+            ],
+            "deprecated": true,
+            "description": "One attachment for shipped Mac builds: the first image, else the first file. Use `attachments`."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatRoomMessageQuoteAttachment"
+            },
+            "description": "Every file and image linked in the quoted message, in body order. Absent on an older quote that had none."
           },
           "roomId": {
             "type": "string",
@@ -30946,10 +31505,7 @@
         ]
       },
       "ChatRoomMessageQuoteAttachment": {
-        "type": [
-          "object",
-          "null"
-        ],
+        "type": "object",
         "properties": {
           "fileName": {
             "type": "string",
@@ -31200,6 +31756,15 @@
           "scope": {
             "$ref": "#/components/schemas/ChatRoomSokoBotScope"
           },
+          "sharedRoomId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The shared Soko Bot's own room. The bot stays in it and nobody can remove it there. Null for a personal Soko Bot, or before the room exists.",
+            "example": "01960001-0001-7001-8001-0000000000ab"
+          },
           "presence": {
             "$ref": "#/components/schemas/ChatRoomPresence"
           }
@@ -31212,6 +31777,7 @@
           "avatarSeed",
           "ownerUserId",
           "scope",
+          "sharedRoomId",
           "presence"
         ]
       },
@@ -32087,6 +32653,17 @@
                 },
                 "maxItems": 3,
                 "description": "Skills the sender attached. The skill content is delivered to the coworkers and Soko Bots the message reaches, never to readers."
+              },
+              "signal": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ChatMessageSignal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Jev's reading of the message (chat signals). Null until it is tagged, and for messages that are never tagged: those from coworkers and Soko Bots, very short ones, and Directs whose people did not all opt in."
               }
             },
             "required": [
@@ -32832,6 +33409,9 @@
                 ]
               },
               "followWholeBoard": {
+                "type": "boolean"
+              },
+              "mailAutoRead": {
                 "type": "boolean"
               },
               "ingestTimezone": {
@@ -34084,6 +34664,34 @@
             "description": "Organization website from its metadata, or null for none and for a personal workspace",
             "example": "https://acme.com"
           },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemberRole"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "example": "member",
+            "description": "The person's role in the organization, or null for a personal workspace or a role this API does not know"
+          },
+          "memberCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "How many people are members of the organization, or null for a personal workspace",
+            "example": 14
+          },
+          "enabledSocialProviders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectSocialProvider"
+            },
+            "description": "Social providers enabled for projects owned by this workspace"
+          },
           "preferred": {
             "type": "boolean",
             "description": "Whether a new session opens this workspace",
@@ -34098,6 +34706,9 @@
           "slug",
           "logo",
           "websiteUrl",
+          "role",
+          "memberCount",
+          "enabledSocialProviders",
           "preferred"
         ]
       },
@@ -34215,7 +34826,8 @@
               "job",
               "file",
               "decision",
-              "project_selection"
+              "project_selection",
+              "cmo_report"
             ]
           },
           "title": {
@@ -34298,6 +34910,28 @@
             ],
             "maxLength": 4000,
             "default": null
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ]
+            },
+            "maxItems": 8,
+            "default": []
           },
           "outputs": {
             "type": "array",
@@ -34570,6 +35204,38 @@
                 ],
                 "format": "date-time",
                 "example": "2021-01-01T00:00:00.000Z"
+              },
+              "projectId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 200,
+                "default": null
+              },
+              "postId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 200,
+                "default": null
+              },
+              "revision": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "default": null
+              },
+              "canApprove": {
+                "type": "boolean",
+                "default": false
+              },
+              "canReject": {
+                "type": "boolean",
+                "default": false
               }
             },
             "default": null,
@@ -34949,7 +35615,14 @@
           "marketing",
           "social",
           "seo",
-          "operations"
+          "operations",
+          "presentations",
+          "dashboards",
+          "monitoring",
+          "media",
+          "communication",
+          "finance",
+          "qa"
         ]
       },
       "ChatResultUnavailable": {
@@ -35147,6 +35820,811 @@
           "name",
           "email",
           "image"
+        ]
+      },
+      "ChatMessageSignal": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatSignalTag"
+            },
+            "description": "Tags that apply: Jev's probability at or above the threshold, with readers' corrections on top. A guide for sorting and highlighting; it never hides a message."
+          },
+          "probabilities": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "needsDecision": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "commitment": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "blocker": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "decisionMade": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "announcement": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "fyi": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "urgent": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "chitChat": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "workRequest": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "escalation": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "bug": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "review": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "description": "Jev's probability per tag, as it answered."
+          },
+          "addressedUserIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Humans the message asks something of: its @mentions, the other person in a pair, or the one person Jev read it as addressed to."
+          },
+          "commitmentDueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z",
+            "description": "When a commitment said it would be done (end of that UTC day). Null without a commitment or a date."
+          },
+          "loopClosedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z",
+            "description": "When a reader closed this open loop, by making a Task of it or dismissing it."
+          },
+          "loopTaskId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "correctedTags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatSignalTag"
+            },
+            "description": "Tags a reader corrected by hand."
+          }
+        },
+        "required": [
+          "tags",
+          "probabilities",
+          "addressedUserIds",
+          "commitmentDueAt",
+          "loopClosedAt",
+          "loopTaskId",
+          "correctedTags"
+        ]
+      },
+      "ChatSignalTag": {
+        "type": "string",
+        "enum": [
+          "question",
+          "needsDecision",
+          "commitment",
+          "blocker",
+          "decisionMade",
+          "announcement",
+          "fyi",
+          "urgent",
+          "chitChat",
+          "workRequest",
+          "escalation",
+          "bug",
+          "review"
+        ],
+        "description": "What Jev read in a message: `question` (asks a named person), `needsDecision`, `commitment`, `blocker`, `decisionMade`, `announcement` (news for the whole room), `fyi`, `urgent`, `chitChat`, `workRequest`, `escalation` (an unhappy outside party; external channels only), `bug` (reports something broken), `review` (asks for feedback on something specific)."
+      },
+      "ProjectSocialProvider": {
+        "type": "string",
+        "enum": [
+          "x",
+          "tiktok",
+          "instagram",
+          "linkedin",
+          "facebook",
+          "youtube"
+        ],
+        "example": "x"
+      },
+      "ContactDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Contact"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "recentInteractions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContactInteraction"
+                }
+              },
+              "mergeSuggestions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContactMergeSuggestion"
+                }
+              }
+            },
+            "required": [
+              "recentInteractions",
+              "mergeSuggestions"
+            ]
+          }
+        ]
+      },
+      "Contact": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactScore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "organization": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whyInteresting": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stage": {
+            "$ref": "#/components/schemas/ContactStage"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ContactKind"
+          },
+          "nextStep": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "followUpAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "example": "2026-11-02"
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customFields": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "firstContactAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z"
+          },
+          "lastContactAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z"
+          },
+          "interactionCount": {
+            "type": "integer"
+          },
+          "lastInboundAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z"
+          },
+          "awaitingReplySince": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z"
+          },
+          "replyState": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactReplyState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the latest outreach stands: AWAITING_REPLY for a week, then NO_REPLY; IN_CONVERSATION when they wrote or met within 30 days, REPLIED before that; null without directed interactions."
+          },
+          "createdByUserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdBySokoBotId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mergedIntoId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "archivedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactChannel"
+            }
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactListRef"
+            }
+          },
+          "knownBy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactKnownBy"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "score",
+          "name",
+          "organization",
+          "role",
+          "location",
+          "summary",
+          "whyInteresting",
+          "stage",
+          "kind",
+          "nextStep",
+          "followUpAt",
+          "avatarUrl",
+          "customFields",
+          "firstContactAt",
+          "lastContactAt",
+          "interactionCount",
+          "lastInboundAt",
+          "awaitingReplySince",
+          "replyState",
+          "createdByUserId",
+          "createdBySokoBotId",
+          "mergedIntoId",
+          "version",
+          "archivedAt",
+          "createdAt",
+          "updatedAt",
+          "channels",
+          "lists",
+          "knownBy"
+        ]
+      },
+      "ContactScore": {
+        "type": "object",
+        "properties": {
+          "familiarity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "How well the reader knows them, 0–100, from the reader's own interactions: how many, whether they answer, meetings, how recent."
+          },
+          "importance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "How much they matter to the reader, 0–100; null until judged."
+          },
+          "importanceSource": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "JEV",
+              "SOKO_BOT",
+              "MANUAL",
+              null
+            ]
+          },
+          "importanceReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why Jev judged it so, as comma-separated keys: decides, value, active, close, or noise."
+          }
+        },
+        "required": [
+          "familiarity",
+          "importance",
+          "importanceSource",
+          "importanceReason"
+        ]
+      },
+      "ContactStage": {
+        "type": "string",
+        "enum": [
+          "CONTACT",
+          "PROSPECT",
+          "LEAD",
+          "ACTIVE",
+          "CUSTOMER",
+          "PARTNER",
+          "INVESTOR",
+          "VENDOR",
+          "ADVISOR",
+          "COMMUNITY",
+          "PRESS",
+          "FRIEND",
+          "DORMANT"
+        ]
+      },
+      "ContactKind": {
+        "type": "string",
+        "enum": [
+          "PERSON",
+          "ORGANIZATION"
+        ]
+      },
+      "ContactReplyState": {
+        "type": "string",
+        "enum": [
+          "AWAITING_REPLY",
+          "NO_REPLY",
+          "IN_CONVERSATION",
+          "REPLIED"
+        ]
+      },
+      "ContactChannel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ContactChannelType"
+          },
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isPrimary": {
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ContactChannelSource"
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "followers": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "value",
+          "label",
+          "isPrimary",
+          "source",
+          "sourceUrl",
+          "verified",
+          "followers",
+          "createdAt"
+        ]
+      },
+      "ContactChannelType": {
+        "type": "string",
+        "enum": [
+          "EMAIL",
+          "PHONE",
+          "SLACK",
+          "LINKEDIN",
+          "X",
+          "WEBSITE",
+          "TELEGRAM",
+          "WHATSAPP",
+          "GITHUB",
+          "OTHER"
+        ]
+      },
+      "ContactChannelSource": {
+        "type": "string",
+        "enum": [
+          "MANUAL",
+          "EMAIL",
+          "CALENDAR",
+          "SLACK",
+          "WEB_RESEARCH",
+          "IMPORT",
+          "OTHER",
+          "X"
+        ]
+      },
+      "ContactListRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "$ref": "#/components/schemas/ContactListColor"
+          },
+          "addedAutomatically": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color",
+          "addedAutomatically"
+        ]
+      },
+      "ContactListColor": {
+        "type": "string",
+        "enum": [
+          "gray",
+          "red",
+          "orange",
+          "amber",
+          "green",
+          "teal",
+          "blue",
+          "indigo",
+          "violet",
+          "pink"
+        ]
+      },
+      "ContactKnownBy": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ContactPerson"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "interactionCount": {
+                "type": "integer"
+              },
+              "lastInteractionAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "example": "2021-01-01T00:00:00.000Z"
+              }
+            },
+            "required": [
+              "interactionCount",
+              "lastInteractionAt"
+            ]
+          }
+        ]
+      },
+      "ContactPerson": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "image"
+        ]
+      },
+      "ContactInteraction": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contactId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/ContactInteractionChannel"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactInteractionDirection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "sourceRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sokoBot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactSokoBot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2021-01-01T00:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "contactId",
+          "occurredAt",
+          "channel",
+          "direction",
+          "summary",
+          "sourceRef",
+          "sourceUrl",
+          "user",
+          "sokoBot",
+          "createdAt"
+        ]
+      },
+      "ContactInteractionChannel": {
+        "type": "string",
+        "enum": [
+          "EMAIL",
+          "MEETING",
+          "SLACK",
+          "CALL",
+          "MANUAL",
+          "OTHER",
+          "X"
+        ]
+      },
+      "ContactInteractionDirection": {
+        "type": "string",
+        "enum": [
+          "IN",
+          "OUT",
+          "BOTH"
+        ]
+      },
+      "ContactSokoBot": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "ContactMergeSuggestion": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "shared_channel",
+              "same_name"
+            ]
+          },
+          "contactIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "reason",
+          "contactIds"
         ]
       }
     }

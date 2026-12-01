@@ -1,7 +1,6 @@
-import { SokoBotAvatarState } from "@sokosumi/core-client";
 import { cache, Suspense } from "react";
 
-import { defaultOrbSeed } from "@/lib/aurora-orb";
+import { botFaceSeed } from "@/components/soko-bot/bot-face";
 import { sokoBotService } from "@/lib/services/soko-bot.service";
 
 import PersonalAssistantNavClient, {
@@ -24,20 +23,21 @@ const loadYourBot = cache(async (): Promise<SidebarSokoBotLive | null> => {
     return {
       id: member.bot.id,
       imageUrl: member.bot.avatarImageUrl,
-      seed: member.bot.avatarSeed ?? defaultOrbSeed(member.userId),
+      avatarCode: member.bot.avatarCode ?? null,
+      seed: botFaceSeed(member.bot, member.userId),
       name: member.bot.name,
       status: member.bot.status,
       lastActivityAt: member.bot.lastActivityAt,
-      avatarState: member.bot.avatarState ?? SokoBotAvatarState.IDLE,
-      avatar: member.bot.avatar ?? null,
     };
   } catch {
     return null;
   }
 });
 
-async function WithBot() {
-  return <PersonalAssistantNavClient bot={await loadYourBot()} />;
+async function WithBot({ nested }: { nested: boolean }) {
+  return (
+    <PersonalAssistantNavClient bot={await loadYourBot()} nested={nested} />
+  );
 }
 
 /**
@@ -45,10 +45,15 @@ async function WithBot() {
  * waits on Core. Hidden without Soko Bot beta access: the route 404s for
  * everyone else, so an entry pointing at it would only be a dead end.
  */
-export default function PersonalAssistantNav() {
+export default function PersonalAssistantNav({
+  nested = false,
+}: {
+  /** Rendered inside the chat list's Direct messages section. */
+  nested?: boolean;
+}) {
   return (
-    <Suspense fallback={<PersonalAssistantNavClient />}>
-      <WithBot />
+    <Suspense fallback={<PersonalAssistantNavClient nested={nested} />}>
+      <WithBot nested={nested} />
     </Suspense>
   );
 }

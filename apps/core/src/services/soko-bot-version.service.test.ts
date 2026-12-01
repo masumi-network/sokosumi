@@ -35,8 +35,10 @@ vi.mock("@/lib/db/prisma", () => ({
 import {
   archiveAuthoredVersion,
   createAuthoredVersion,
+  isApprovedVersion,
   isKnownSokoBotVersionId,
   isRunnableSokoBotVersionId,
+  isSelectableSokoBotVersionId,
   listSokoBotVersions,
   resolveRunnableSokoBotVersion,
   resolveSokoBotVersion,
@@ -76,6 +78,20 @@ describe("Soko Bot version resolution", () => {
 
     expect(version.id).toBe("v11");
     expect(findFirstMock).not.toHaveBeenCalled();
+  });
+
+  // Cuso ran as the personal assistant: cmo-v1 was looked up as an authored
+  // version, not found, and replaced by the promoted default.
+  it("resolves CMO's built-in version instead of the promoted default", async () => {
+    const version = await resolveSokoBotVersion("cmo-v1");
+
+    expect(version.id).toBe("cmo-v1");
+    expect(version.profile).toBe("cmo");
+    expect(findFirstMock).not.toHaveBeenCalled();
+  });
+
+  it("does not offer CMO's version for a personal assistant", async () => {
+    expect(await isSelectableSokoBotVersionId("cmo-v1", "user_1")).toBe(false);
   });
 
   it("resolves an authored version by slug", async () => {
@@ -213,6 +229,30 @@ describe("EU model write policy", () => {
     expect(await isKnownSokoBotVersionId("v1")).toBe(true);
     expect(await isRunnableSokoBotVersionId("v1")).toBe(false);
     expect(await isRunnableSokoBotVersionId("v16")).toBe(true);
+  });
+
+  it("validates wakeModel against the model policy", () => {
+    expect(
+      isApprovedVersion({
+        model: "openai/gpt-6-luna",
+        strongModel: "openai/gpt-6.2-sol",
+        wakeModel: "openai/gpt-6.1-terra",
+      }),
+    ).toBe(true);
+    expect(
+      isApprovedVersion({
+        model: "openai/gpt-6-luna",
+        strongModel: "openai/gpt-6.2-sol",
+        wakeModel: "mistral/mistral-large-3",
+      }),
+    ).toBe(false);
+    expect(
+      isApprovedVersion({
+        model: "google/gemini-3.6-flash",
+        wakeModel: "openai/gpt-6.1-terra",
+        inferenceRegion: "eu",
+      }),
+    ).toBe(false);
   });
 });
 

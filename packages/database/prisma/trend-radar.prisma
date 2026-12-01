@@ -1,0 +1,172 @@
+enum TrendPlatform {
+  TIKTOK
+  INSTAGRAM
+  X
+  LINKEDIN
+  YOUTUBE
+  FACEBOOK
+  META_ADS
+}
+
+enum TrendSourceRole {
+  COMPETITOR
+  CATEGORY_CREATOR
+  NICHE_SEED
+}
+
+enum TrendAccountStatus {
+  ACTIVE
+  NOT_FOUND
+  PRIVATE
+  PAUSED
+}
+
+/// Tier 1 (Global Shared Cache): One canonical public social account polled once
+/// across all Sokosumi workspaces/projects watching it.
+model TrendAccount {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  platform          TrendPlatform
+  /// Canonical handle/slug without "@" (or case-sensitive YouTube UC... channel ID).
+  canonicalHandle   String
+  externalAccountId String?
+  displayName       String?
+  profileUrl        String?
+  followerCount     BigInt?
+  status            TrendAccountStatus @default(ACTIVE)
+
+  /// Deterministic host-median baseline updated on each poll.
+  baselinePostCount Int       @default(0)
+  medianPrimary     Float?
+  medianSecondary   Float?
+  baselineUpdatedAt DateTime?
+
+  /// Single-flight lease & poll schedule (mirrors ProjectAdMarketAdsJob).
+  lastPolledAt      DateTime?
+  nextPollAt        DateTime?
+  pollLeaseUntil    DateTime?
+  consecutiveErrors Int       @default(0)
+  lastError         String?
+
+  posts          TrendPost[]
+  nicheLinks     TrendAccountNiche[]
+  projectSources ProjectTrendSource[]
+
+  @@unique([platform, canonicalHandle])
+  @@index([status, nextPollAt])
+  @@map("trend_account")
+}
+
+/// Tags a global TrendAccount with GTM archetype + industry niche for shared discovery.
+model TrendAccountNiche {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  trendAccountId String       @db.Uuid
+  trendAccount   TrendAccount @relation(fields: [trendAccountId], references: [id], onDelete: Cascade)
+
+  /// Matches #8778 gtmModel ("b2b_sales", "plg_saas", "devtool", "d2c_ecom", "local_service", "creator_media").
+  gtmModel      String
+  /// Normalized niche slug ("b2b_compliance", "skincare_d2c", "developer_databases", "dental_local").
+  nicheKey      String
+  isCuratedSeed Boolean @default(false)
+
+  @@unique([trendAccountId, gtmModel, nicheKey])
+  @@index([gtmModel, nicheKey])
+  @@map("trend_account_niche")
+}
+
+/// Individual ingested public post or Meta ad + deterministic breakout metrics.
+model TrendPost {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  trendAccountId String       @db.Uuid
+  trendAccount   TrendAccount @relation(fields: [trendAccountId], references: [id], onDelete: Cascade)
+
+  platform       TrendPlatform
+  externalPostId String
+  postUrl        String
+  publishedAt    DateTime
+  format         String
+  caption        String?
+  thumbnailUrl   String?
+  durationSec    Int?
+
+  views        BigInt?
+  likes        Int?
+  comments     Int?
+  shares       Int?
+  saves        Int?
+  adActiveDays Int?
+  adEuReach    BigInt?
+
+  primaryMetric      Float?
+  secondaryMetric    Float?
+  primaryMultiple    Float?
+  breakoutScore      Float?
+  isBreakout         Boolean  @default(false)
+  metricsRefreshedAt DateTime @default(now())
+
+  transcript String?
+  pattern    TrendPattern?
+
+  @@unique([trendAccountId, externalPostId])
+  @@index([platform, isBreakout, publishedAt])
+  @@index([trendAccountId, publishedAt])
+  @@map("trend_post")
+}
+
+/// Extracted reusable creative pattern (created ONLY for breakout TrendPosts).
+model TrendPattern {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+
+  trendPostId String    @unique @db.Uuid
+  trendPost   TrendPost @relation(fields: [trendPostId], references: [id], onDelete: Cascade)
+
+  platform             TrendPlatform
+  patternTitle         String
+  hookType             String
+  formatArchetype      String
+  hookTemplate         String
+  /// string[]
+  structureSteps       Json
+  visualMechanics      String
+  ctaMechanism         String
+  whyItWorked          String
+  nicheTags            String[]      @default([])
+  isNonRepeatableNoise Boolean       @default(false)
+  extractionModel      String
+  extractionCostUsd    Float         @default(0)
+
+  @@index([platform, isNonRepeatableNoise, createdAt])
+  @@index([hookType, formatArchetype])
+  @@map("trend_pattern")
+}
+
+/// Tier 2 (Tenant-Scoped Watchlist): Which global TrendAccounts a specific Project tracks.
+model ProjectTrendSource {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId           String             @db.Uuid
+  project             Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  trendAccountId      String             @db.Uuid
+  trendAccount        TrendAccount       @relation(fields: [trendAccountId], references: [id], onDelete: Cascade)
+  trackedCompetitorId String?            @db.Uuid
+  trackedCompetitor   TrackedCompetitor? @relation(fields: [trackedCompetitorId], references: [id], onDelete: SetNull)
+
+  role      TrendSourceRole
+  /// "research" | "member" | "cuso"
+  addedBy   String
+  removedAt DateTime?
+
+  @@unique([projectId, trendAccountId])
+  @@index([projectId, removedAt])
+  @@index([trendAccountId])
+  @@index([trackedCompetitorId])
+  @@map("project_trend_source")
+}

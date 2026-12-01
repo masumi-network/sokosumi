@@ -3,21 +3,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { conflict } from "@/helpers/error";
 import { errorHandler } from "@/helpers/error-handler";
 
-const { getSession, services, listServices, exportContactsCsv } = vi.hoisted(
-  () => ({
-    getSession: vi.fn(),
-    services: {
-      resolveContactActor: vi.fn(),
-      inContactTransaction: vi.fn(),
-      upsertContact: vi.fn(),
-      updateContact: vi.fn(),
-      listContacts: vi.fn(),
-      mergeContacts: vi.fn(),
-    },
-    listServices: { createContactList: vi.fn() },
-    exportContactsCsv: vi.fn(),
-  }),
-);
+const {
+  getSession,
+  services,
+  listServices,
+  exportContactsCsv,
+  importContactListText,
+} = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  services: {
+    resolveContactActor: vi.fn(),
+    inContactTransaction: vi.fn(),
+    upsertContact: vi.fn(),
+    updateContact: vi.fn(),
+    listContacts: vi.fn(),
+    mergeContacts: vi.fn(),
+    setContactsStage: vi.fn(),
+    undoContactsStage: vi.fn(),
+  },
+  listServices: { createContactList: vi.fn() },
+  exportContactsCsv: vi.fn(),
+  importContactListText: vi.fn(),
+}));
 
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession } } }));
 vi.mock("@/middleware/workspace", async (importOriginal) => {
@@ -55,6 +62,10 @@ vi.mock("@/services/contacts-import.service", async (importOriginal) => ({
   exportContactsCsv,
 }));
 
+vi.mock("@/services/contact-list-text-import.service", () => ({
+  importContactListText,
+}));
+
 const { default: contactsRouter } = await import("./index.js");
 const { default: contactListsRouter } = await import(
   "../contact-lists/index.js"
@@ -82,7 +93,7 @@ const CONTACT = {
   followUpAt: null,
   avatarUrl: null,
   customFields: {},
-  firstContactAt: null,
+  firstContactAt: new Date("2026-10-01T00:00:00.000Z"),
   lastContactAt: null,
   interactionCount: 0,
   lastInboundAt: null,
@@ -98,6 +109,7 @@ const CONTACT = {
   channels: [],
   lists: [],
   knownBy: [],
+  user: null,
   score: null,
 };
 
@@ -163,6 +175,7 @@ describe("contacts routes", () => {
       ["POST", "/contact-lists", { name: "VIP", color: "neon" }],
       ["POST", "/contact-lists", { name: "VIP", smartFilter: { unknown: 1 } }],
       ["POST", `/contact-lists/${CONTACT_ID}/members`, { add: [], remove: [] }],
+      ["POST", `/contact-lists/${CONTACT_ID}/import`, { text: "" }],
     ];
     for (const [method, path, body] of invalid) {
       const response = await request(path, {
@@ -173,6 +186,34 @@ describe("contacts routes", () => {
     }
     expect(services.upsertContact).not.toHaveBeenCalled();
     expect(listServices.createContactList).not.toHaveBeenCalled();
+  });
+
+  it("imports a pasted list into a contact list", async () => {
+    const list = {
+      id: CONTACT_ID,
+      name: "Newsletter",
+      color: "blue",
+      description: null,
+      kind: "manual",
+      smartFilter: null,
+      count: 2,
+      createdByUserId: "user_1",
+      createdBySokoBotId: null,
+      createdAutomatically: false,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    importContactListText.mockResolvedValue(list);
+    const response = await post(`/contact-lists/${CONTACT_ID}/import`, {
+      text: "ada@example.com\nbob@test.io",
+    });
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toMatchObject({ count: 2 });
+    expect(importContactListText).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "user_1" }),
+      CONTACT_ID,
+      "ada@example.com\nbob@test.io",
+    );
   });
 
   it("answers 201 for a new contact and 200 for an upsert onto an existing one", async () => {
@@ -235,7 +276,7 @@ describe("contacts routes", () => {
     });
     const listId = "0199f1c2-7a3b-7c1d-9e2f-3a4b5c6d7e90";
     const response = await request(
-      `/contacts?stage=INVESTOR&replyState=NO_REPLY&kind=PERSON&knownByMe=true&lastContactOlderThanDays=90&listId=${listId}&sort=lastContactAt&limit=5`,
+      `/contacts?stage=INVESTOR&replyState=NO_REPLY&kind=PERSON&knownByMe=true&lastContactOlderThanDays=90&hasFollowUp=false&listId=${listId}&sort=lastContactAt&limit=5`,
     );
     expect(response.status).toBe(200);
     expect(services.listContacts).toHaveBeenCalledWith(
@@ -247,6 +288,7 @@ describe("contacts routes", () => {
           kind: "PERSON",
           knownByMe: true,
           lastContactOlderThanDays: 90,
+          hasFollowUp: false,
         }),
         listId,
         sort: "lastContactAt",
@@ -271,5 +313,57 @@ describe("contacts routes", () => {
         filter: expect.objectContaining({ search: "nina" }),
       }),
     );
+  });
+
+  it("sets one stage on many contacts and refuses bad input before Core", async () => {
+    services.setContactsStage.mockResolvedValue({ updated: 2, undo: [] });
+    const ok = await post("/contacts/stage", {
+      contactIds: [CONTACT_ID, "0199f1c2-7a3b-7c1d-9e2f-3a4b5c6d7e90"],
+      stage: "CUSTOMER",
+    });
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).data).toEqual({ updated: 2, undo: [] });
+    expect(services.setContactsStage).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ userId: "user_1" }),
+      [CONTACT_ID, "0199f1c2-7a3b-7c1d-9e2f-3a4b5c6d7e90"],
+      "CUSTOMER",
+    );
+
+    services.setContactsStage.mockClear();
+    for (const body of [
+      { contactIds: [CONTACT_ID], stage: "CONTACTED" },
+      { contactIds: [], stage: "LEAD" },
+      { contactIds: ["not-a-uuid"], stage: "LEAD" },
+      {
+        contactIds: Array.from({ length: 501 }, () => CONTACT_ID),
+        stage: "LEAD",
+      },
+    ])
+      expect((await post("/contacts/stage", body)).status).toBe(422);
+    expect(services.setContactsStage).not.toHaveBeenCalled();
+  });
+
+  it("undoes a bulk stage change per contact and refuses bad input before Core", async () => {
+    services.undoContactsStage.mockResolvedValue({ restored: 1, skipped: 0 });
+    const contacts = [{ id: CONTACT_ID, stage: "LEAD", version: 3 }];
+    const ok = await post("/contacts/stage/undo", { contacts });
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).data).toEqual({ restored: 1, skipped: 0 });
+    expect(services.undoContactsStage).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ userId: "user_1" }),
+      contacts,
+    );
+
+    services.undoContactsStage.mockClear();
+    for (const body of [
+      { contacts: [] },
+      { contacts: [{ id: CONTACT_ID, stage: "CONTACTED", version: 3 }] },
+      { contacts: [{ id: CONTACT_ID, stage: "LEAD", version: 0 }] },
+      { contacts: Array.from({ length: 501 }, () => contacts[0]) },
+    ])
+      expect((await post("/contacts/stage/undo", body)).status).toBe(422);
+    expect(services.undoContactsStage).not.toHaveBeenCalled();
   });
 });

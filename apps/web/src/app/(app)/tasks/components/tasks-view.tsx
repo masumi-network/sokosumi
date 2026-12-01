@@ -1,144 +1,60 @@
 "use client";
 
-import {
-  DndContext,
-  type DragEndEvent,
-  DragOverlay,
-  type DragStartEvent,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
-import { TaskStatus } from "@sokosumi/core-client";
-import {
-  CORE_API_ERROR_KINDS,
-  makeUserTasksChannelName,
-  userTaskStatusTransitionRequiresComment,
-} from "@sokosumi/utils";
+import { DndContext, DragOverlay } from "@dnd-kit/core";
+import type { TaskStatus } from "@sokosumi/core-client";
+import { makeUserTasksChannelName } from "@sokosumi/utils";
 import { ChannelProvider, useChannel } from "ably/react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  useTransition,
-} from "react";
-import { toast } from "sonner";
+import { useQueryState } from "nuqs";
+import { useMemo, useRef } from "react";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
-import { loadMoreTasksColumn, loadMoreTasksList } from "@/app/tasks/actions";
+import { TASKS_TOOLBAR_ROW_CLASS } from "@/app/tasks/constants";
 import {
   KANBAN_COLUMNS,
   type KanbanColumnDefinition,
   type KanbanColumnId,
   type TaskWithCoworker,
 } from "@/app/tasks/types/task-board";
-import { isTaskArchived } from "@/app/tasks/utils/archived-task-ids";
-import { mergeTasksOnServerRefresh } from "@/app/tasks/utils/merge-tasks-on-server-refresh";
+import { COLUMN_MAIN_STATUS } from "@/app/tasks/utils/task-column";
 import {
-  getTasksFiltersFromSearchParams,
-  getTasksFiltersResetKey,
+  effectiveTasksSort,
+  type TasksSort,
+} from "@/app/tasks/utils/task-sort";
+import {
+  buildTasksFiltersSearchParams,
+  clearTasksFilters,
+  hasClearableTasksFilters,
   type ProjectFilterOption,
   type TasksFilters,
 } from "@/app/tasks/utils/tasks-filters";
-import {
-  applyTasksTabSearchParam,
-  parseTasksTab,
-  TASKS_TAB_PARAM,
-  type TasksTabValue,
-} from "@/app/tasks/utils/tasks-tab";
-import { useRefreshWhenShown } from "@/app/tasks/utils/use-refresh-when-shown";
-import { useGlobalModalsContext } from "@/components/modals/global-modals-context";
+import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
-import {
-  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-  SEGMENTED_TABS_LIST_CLASS_NAME,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
 import { type TaskEventData, taskEventDataSchema } from "@/lib/ably/schema";
-import { setTaskStatusFromDrag } from "@/lib/actions/task/action";
 import type { CoworkerOption } from "@/lib/types/coworker";
-import {
-  serializeTasksDensityCookie,
-  type TasksDensity,
-} from "@/lib/ui-preferences/tasks-density";
-import {
-  serializeTasksViewModeCookie,
-  type TasksViewMode,
-} from "@/lib/ui-preferences/tasks-view-mode";
+import type { TasksDensity } from "@/lib/ui-preferences/tasks-density";
+import type { TasksViewMode } from "@/lib/ui-preferences/tasks-view-mode";
 import { cn } from "@/lib/utils";
-import type { TaskMutationErrorKind } from "@/lib/utils/task-mutation-error-kinds";
 import { CreateTaskModal, CreateTaskModalProvider } from "./create-task-modal";
 import { KanbanBoard } from "./kanban-board";
-import { shouldRollbackBoardReopenOnDismiss } from "./task-board-reopen";
 import { TaskCard } from "./task-card";
-import {
-  isDnDDragColumn,
-  isDnDDropColumn,
-  isTaskDnDDraggable,
-  statusForColumn,
-} from "./task-dnd";
+import { isTaskDnDDraggable } from "./task-dnd";
 import { TaskListItem } from "./task-list-item";
 import { TaskListView } from "./task-list-view";
-import {
-  TaskReopenToReadyDialog,
-  type TaskReopenToReadyDialogLabels,
-} from "./task-reopen-to-ready-dialog";
+import { ShowOpenSubtasksContext } from "./task-open-subtasks";
+import { TaskReopenToReadyDialog } from "./task-reopen-to-ready-dialog";
+import { TaskTagCatalogProvider } from "./task-tag-catalog";
 import { TasksMobileCreateFabSlot } from "./tasks-mobile-create-fab-slot";
+import { replaceTasksQuery } from "./tasks-search-params";
+import { focusToolbarControl } from "./tasks-view-filters";
 import { TasksViewToolbarActions } from "./tasks-view-toolbar-actions";
-
-interface PendingBoardReopen {
-  taskId: string;
-  fromColumn: KanbanColumnId;
-  toColumn: KanbanColumnId;
-  previousStatus: TaskStatus;
-  desiredStatus: TaskStatus;
-  moveVersion: number;
-}
-
-const hydrationStore = (() => {
-  let isHydrated = false;
-  const listeners = new Set<() => void>();
-
-  function notify() {
-    listeners.forEach((listener) => listener());
-  }
-
-  function subscribe(listener: () => void) {
-    listeners.add(listener);
-    if (!isHydrated && typeof window !== "undefined") {
-      window.requestAnimationFrame(() => {
-        if (isHydrated) return;
-        isHydrated = true;
-        notify();
-      });
-    }
-    return () => {
-      listeners.delete(listener);
-    };
-  }
-
-  function getSnapshot() {
-    return isHydrated;
-  }
-
-  function getServerSnapshot() {
-    return false;
-  }
-
-  return { subscribe, getSnapshot, getServerSnapshot };
-})();
+import { TasksKeyboard } from "./use-board-keyboard";
+import {
+  type TasksBoardModelProps,
+  useTasksBoardModel,
+  useTasksViewShell,
+} from "./use-tasks-view-model";
 
 interface TasksRealtimeListenerProps {
   userId: string;
@@ -168,7 +84,12 @@ function TasksRealtimeListener({
   return null;
 }
 
-interface TasksViewProps {
+// Only the URL changes: Core already sends each Task's open sub-tasks, so a
+// display switch needs no server reload. Next keeps useSearchParams in step.
+const URL_ONLY_NAVIGATOR = {
+  replace: (href: string) => window.history.replaceState(null, "", href),
+};
+export interface TasksViewProps {
   tasks: TaskWithCoworker[];
   listNextCursor: string | null;
   columnNextCursorById: Record<KanbanColumnId, string | null>;
@@ -180,7 +101,6 @@ interface TasksViewProps {
   userId?: string | null;
   activeOrganizationId: string | null;
   initialFilters: TasksFilters;
-  calendar?: ReactNode;
   defaultViewMode?: TasksViewMode;
   defaultDensity?: TasksDensity;
   initialCreateTaskOpen?: boolean;
@@ -188,12 +108,7 @@ interface TasksViewProps {
   initialCreateTaskPrompt?: string | null;
   createTaskModalResetKey?: string;
   canCreateTask?: boolean;
-  initialTab?: TasksTabValue;
   labels: {
-    tabs: {
-      tasks: string;
-      calendar: string;
-    };
     filters: {
       title: string;
       searchPlaceholder: string;
@@ -212,6 +127,10 @@ interface TasksViewProps {
     columns: Record<KanbanColumnId, string>;
     display: {
       button: string;
+      layout: string;
+      sortBy: string;
+      sortOptions: Record<TasksSort, string>;
+      showSubtasks: string;
       list: string;
       board: string;
       density: string;
@@ -222,562 +141,58 @@ interface TasksViewProps {
     loadMore: string;
     dragError: string;
     loadMoreError: string;
-    reopenToReady: TaskReopenToReadyDialogLabels & {
-      commentRequired: string;
-    };
+    reopenToReady: { commentRequired: string };
   };
 }
 
-export function TasksView({
-  tasks,
-  listNextCursor: initialListNextCursor,
-  columnNextCursorById: initialColumnNextCursorById,
-  columnHiddenCountById: initialColumnHiddenCountById,
-  columns = KANBAN_COLUMNS,
-  coworkerOptions,
-  projectOptions,
-  userId,
-  activeOrganizationId,
-  initialFilters,
-  calendar,
-  defaultViewMode,
-  defaultDensity,
-  initialCreateTaskOpen = false,
-  initialAssigneeId = null,
-  initialCreateTaskPrompt = null,
-  createTaskModalResetKey = "default",
-  canCreateTask = false,
-  initialTab = "tasks",
-  labels,
-}: TasksViewProps) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const { showCalendarClientUpgradeModal } = useGlobalModalsContext();
-  const searchParams = useSearchParams();
-  const tTasks = useTranslations("App.Tasks");
-  /**
-   * The board already restored the card by the time this runs. A refused move
-   * gets the status error; only a stale client gets the reload modal.
-   */
-  const reportDragRejection = (kind: TaskMutationErrorKind) => {
-    if (kind === CORE_API_ERROR_KINDS.STATUS_NOT_SELECTABLE) {
-      toast.error(tTasks("Errors.updateStatus"));
-      return;
-    }
-    showCalendarClientUpgradeModal();
-  };
-  const routeFilters = useMemo(
-    () =>
-      getTasksFiltersFromSearchParams(
-        searchParams,
-        activeOrganizationId,
-        coworkerOptions,
-        projectOptions,
-      ),
-    [activeOrganizationId, coworkerOptions, projectOptions, searchParams],
-  );
-  const [viewMode, setViewMode] = useState<TasksViewMode>(
-    defaultViewMode ?? "board",
-  );
-  const [density, setDensity] = useState<TasksDensity>(
-    defaultDensity ?? "normal",
-  );
-  const tabFromUrl = parseTasksTab(
-    searchParams.get(TASKS_TAB_PARAM) ?? undefined,
-  );
-  const [activeTab, setActiveTab] = useState<TasksTabValue>(initialTab);
-  const [prevTabFromUrl, setPrevTabFromUrl] = useState(tabFromUrl);
-  if (tabFromUrl !== prevTabFromUrl) {
-    setPrevTabFromUrl(tabFromUrl);
-    setActiveTab(tabFromUrl);
-  }
-  const [items, setItems] = useState<TaskWithCoworker[]>(tasks);
-  const [columnCursorById, setColumnCursorById] = useState<
-    Record<KanbanColumnId, string | null>
-  >(() => buildInitialColumnCursorById(columns, initialColumnNextCursorById));
-  const [columnHiddenById, setColumnHiddenById] = useState(
-    initialColumnHiddenCountById,
-  );
-  const [listCursor, setListCursor] = useState<string | null>(
-    initialListNextCursor,
-  );
-  const [isLoadingListMore, setIsLoadingListMore] = useState(false);
-  const [loadingColumnIds, setLoadingColumnIds] = useState<Set<KanbanColumnId>>(
-    () => new Set(),
-  );
-  const [activeDragTaskId, setActiveDragTaskId] = useState<string | null>(null);
-  const [activeDragRect, setActiveDragRect] = useState<{
-    width: number;
-    height: number;
-  } | null>(null);
-  const [pendingBoardReopen, setPendingBoardReopen] =
-    useState<PendingBoardReopen | null>(null);
-  const [reopenComment, setReopenComment] = useState("");
-  const [isReopenPending, startReopenTransition] = useTransition();
-  const isMounted = useSyncExternalStore(
-    hydrationStore.subscribe,
-    hydrationStore.getSnapshot,
-    hydrationStore.getServerSnapshot,
-  );
-  const [_isPending, startTransition] = useTransition();
-  const moveVersionRef = useRef(0);
-  const pendingMoveVersionByTaskIdRef = useRef(new Map<string, number>());
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
-  const columnCursorByIdRef = useRef(columnCursorById);
-  columnCursorByIdRef.current = columnCursorById;
-  // Every setListCursor / setIsLoadingListMore call writes these refs directly.
-  const listCursorRef = useRef(listCursor);
-  const isLoadingListMoreRef = useRef(isLoadingListMore);
-  const loadingColumnIdsRef = useRef(loadingColumnIds);
-  loadingColumnIdsRef.current = loadingColumnIds;
-  const refreshRoute = useRefreshWhenShown(() => router.refresh());
+interface TasksBoardProps extends TasksBoardModelProps {
+  activeOrganizationId: string | null;
+  canCreateTask: boolean;
+  density: TasksDensity;
+  shownSort: TasksSort;
+  onClearFilters: () => void;
+  onClearSearch: () => void;
+}
 
-  const serverTasksFiltersResetKey = useMemo(
-    () => getTasksFiltersResetKey(initialFilters, activeOrganizationId),
-    [activeOrganizationId, initialFilters],
-  );
-  const routeTasksFiltersResetKey = useMemo(
-    () => getTasksFiltersResetKey(routeFilters, activeOrganizationId),
-    [activeOrganizationId, routeFilters],
-  );
-  const defaultProjectId = routeFilters.projectId;
-
-  const isTaskPaginationInSync =
-    routeTasksFiltersResetKey === serverTasksFiltersResetKey;
-  const previousTasksFiltersResetKeyRef = useRef(serverTasksFiltersResetKey);
-  const previousDefaultViewModeRef = useRef(defaultViewMode);
-  const handleEventUpdate = (_data: TaskEventData) => {
-    refreshRoute();
-  };
-
-  useLayoutEffect(() => {
-    if (
-      previousTasksFiltersResetKeyRef.current === serverTasksFiltersResetKey
-    ) {
-      return;
-    }
-
-    previousTasksFiltersResetKeyRef.current = serverTasksFiltersResetKey;
-    moveVersionRef.current = 0;
-    pendingMoveVersionByTaskIdRef.current.clear();
-
-    itemsRef.current = tasks;
-    setItems(tasks);
-    setColumnCursorById(
-      buildInitialColumnCursorById(columns, initialColumnNextCursorById),
-    );
-    setColumnHiddenById(initialColumnHiddenCountById);
-    setListCursor(initialListNextCursor);
-    listCursorRef.current = initialListNextCursor;
-    setLoadingColumnIds(new Set());
-    setIsLoadingListMore(false);
-    isLoadingListMoreRef.current = false;
-  }, [
-    columns,
-    initialColumnNextCursorById,
-    initialListNextCursor,
-    serverTasksFiltersResetKey,
-    tasks,
-  ]);
-
-  useLayoutEffect(() => {
-    if (previousDefaultViewModeRef.current === defaultViewMode) {
-      return;
-    }
-
-    previousDefaultViewModeRef.current = defaultViewMode;
-    moveVersionRef.current = 0;
-    pendingMoveVersionByTaskIdRef.current.clear();
-    setViewMode(defaultViewMode ?? "board");
-
-    itemsRef.current = tasks;
-    setItems(tasks);
-    setColumnCursorById(
-      buildInitialColumnCursorById(columns, initialColumnNextCursorById),
-    );
-    setColumnHiddenById(initialColumnHiddenCountById);
-    setListCursor(initialListNextCursor);
-    listCursorRef.current = initialListNextCursor;
-    setLoadingColumnIds(new Set());
-    setIsLoadingListMore(false);
-    isLoadingListMoreRef.current = false;
-  }, [
-    columns,
-    defaultViewMode,
-    initialColumnNextCursorById,
-    initialListNextCursor,
-    tasks,
-  ]);
-
-  useEffect(() => {
-    const isListView = defaultViewMode === "list";
-    const serverTasks = tasks.filter((task) => !isTaskArchived(task.id));
-    const next = mergeTasksOnServerRefresh({
-      prev: itemsRef.current.filter((task) => !isTaskArchived(task.id)),
-      serverTasks,
-      pendingMoveTaskIds: new Set(pendingMoveVersionByTaskIdRef.current.keys()),
-      // List is a single updatedAt stream: keep load-more rows across
-      // router.refresh() and listCursor goes stale vs the new first page.
-      keepLocalOnlyTasks: !isListView,
-    });
-
-    setItems(next);
-
-    // List always resyncs. Board only when no client-only load-more rows remain.
-    if (isListView || next.length <= serverTasks.length) {
-      setColumnCursorById(
-        buildInitialColumnCursorById(columns, initialColumnNextCursorById),
-      );
-      setColumnHiddenById(initialColumnHiddenCountById);
-      setListCursor(initialListNextCursor);
-      listCursorRef.current = initialListNextCursor;
-      setLoadingColumnIds(new Set());
-      setIsLoadingListMore(false);
-      isLoadingListMoreRef.current = false;
-    }
-  }, [
-    columns,
-    defaultViewMode,
-    initialColumnNextCursorById,
-    initialListNextCursor,
-    tasks,
-  ]);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: { distance: 8 },
-    }),
-  );
-
-  const handleDragStart = (event: DragStartEvent) => {
-    const activeId = event.active.id;
-    if (typeof activeId !== "string") return;
-
-    const initialRect = event.active.rect.current.initial;
-    const translatedRect = event.active.rect.current.translated;
-    const currentRect = translatedRect ?? initialRect;
-
-    setActiveDragTaskId(activeId);
-    setActiveDragRect(
-      currentRect
-        ? {
-            width: currentRect.width,
-            height: currentRect.height,
-          }
-        : null,
-    );
-  };
-
-  const handleDragCancel = () => {
-    setActiveDragTaskId(null);
-    setActiveDragRect(null);
-  };
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    setActiveDragTaskId(null);
-    setActiveDragRect(null);
-
-    const activeId = event.active.id;
-    const overId = event.over?.id;
-    if (typeof activeId !== "string" || typeof overId !== "string") return;
-
-    const draggedTask = itemsRef.current.find((task) => task.id === activeId);
-    if (!draggedTask || !isTaskDnDDraggable(draggedTask)) {
-      return;
-    }
-
-    const toColumn = overId as KanbanColumnId;
-    if (!isDnDDropColumn(toColumn)) return;
-
-    const fromColumn = event.active.data.current?.columnId as
-      | KanbanColumnId
-      | undefined;
-    if (
-      !fromColumn ||
-      !isDnDDragColumn(fromColumn) ||
-      fromColumn === toColumn
-    ) {
-      return;
-    }
-
-    const desiredStatus = statusForColumn(toColumn);
-    if (!desiredStatus) return;
-
-    // Preserve the task's prior status on rollback when a drag update fails.
-    const previousStatus = draggedTask.status;
-
-    const moveVersion = (moveVersionRef.current += 1);
-    pendingMoveVersionByTaskIdRef.current.set(activeId, moveVersion);
-
-    setItems((prev) =>
-      prev.map((task) =>
-        task.id === activeId
-          ? { ...task, status: desiredStatus, columnId: toColumn }
-          : task,
-      ),
-    );
-
-    if (
-      userTaskStatusTransitionRequiresComment(previousStatus, desiredStatus)
-    ) {
-      setReopenComment("");
-      setPendingBoardReopen({
-        taskId: activeId,
-        fromColumn,
-        toColumn,
-        previousStatus,
-        desiredStatus,
-        moveVersion,
-      });
-      return;
-    }
-
-    const rollbackMove = () => {
-      const pendingVersion =
-        pendingMoveVersionByTaskIdRef.current.get(activeId);
-      if (pendingVersion !== moveVersion) return;
-
-      pendingMoveVersionByTaskIdRef.current.delete(activeId);
-      setItems((prev) =>
-        prev.map((task) =>
-          task.id === activeId &&
-          task.columnId === toColumn &&
-          task.status === desiredStatus
-            ? { ...task, status: previousStatus, columnId: fromColumn }
-            : task,
-        ),
-      );
-    };
-
-    startTransition(async () => {
-      try {
-        const result = await setTaskStatusFromDrag({
-          taskId: activeId,
-          desiredStatus,
-        });
-        if (!result.ok) {
-          rollbackMove();
-          reportDragRejection(result.error.kind);
-          return;
-        }
-        if (
-          pendingMoveVersionByTaskIdRef.current.get(activeId) === moveVersion
-        ) {
-          pendingMoveVersionByTaskIdRef.current.delete(activeId);
-        }
-      } catch {
-        rollbackMove();
-        toast.error(labels.dragError);
-      }
-    });
-  };
-
-  const rollbackBoardReopen = (pending: PendingBoardReopen) => {
-    const pendingVersion = pendingMoveVersionByTaskIdRef.current.get(
-      pending.taskId,
-    );
-    if (pendingVersion !== pending.moveVersion) return;
-
-    pendingMoveVersionByTaskIdRef.current.delete(pending.taskId);
-    setItems((prev) =>
-      prev.map((task) =>
-        task.id === pending.taskId &&
-        task.columnId === pending.toColumn &&
-        task.status === pending.desiredStatus
-          ? {
-              ...task,
-              status: pending.previousStatus,
-              columnId: pending.fromColumn,
-            }
-          : task,
-      ),
-    );
-  };
-
-  const handleBoardReopenOpenChange = (open: boolean) => {
-    if (open) return;
-    if (!shouldRollbackBoardReopenOnDismiss(isReopenPending)) return;
-    if (pendingBoardReopen) {
-      rollbackBoardReopen(pendingBoardReopen);
-    }
-    setPendingBoardReopen(null);
-    setReopenComment("");
-  };
-
-  const handleBoardReopenConfirm = () => {
-    if (!pendingBoardReopen) return;
-
-    const trimmedComment = reopenComment.trim();
-    if (!trimmedComment) {
-      toast.error(labels.reopenToReady.commentRequired);
-      return;
-    }
-
-    const pending = pendingBoardReopen;
-    startReopenTransition(async () => {
-      try {
-        const result = await setTaskStatusFromDrag({
-          taskId: pending.taskId,
-          desiredStatus: pending.desiredStatus,
-          comment: trimmedComment,
-        });
-        if (!result.ok) {
-          rollbackBoardReopen(pending);
-          setPendingBoardReopen(null);
-          setReopenComment("");
-          reportDragRejection(result.error.kind);
-          return;
-        }
-        if (
-          pendingMoveVersionByTaskIdRef.current.get(pending.taskId) ===
-          pending.moveVersion
-        ) {
-          pendingMoveVersionByTaskIdRef.current.delete(pending.taskId);
-        }
-        setPendingBoardReopen(null);
-        setReopenComment("");
-      } catch {
-        rollbackBoardReopen(pending);
-        setPendingBoardReopen(null);
-        setReopenComment("");
-        toast.error(labels.dragError);
-      }
-    });
-  };
-
-  const handleLoadMoreColumn = useCallback(
-    async (columnId: KanbanColumnId) => {
-      if (!isTaskPaginationInSync) return;
-
-      const cursor = columnCursorByIdRef.current[columnId] ?? null;
-      if (cursor === null || loadingColumnIdsRef.current.has(columnId)) return;
-
-      const nextLoading = new Set(loadingColumnIdsRef.current);
-      nextLoading.add(columnId);
-      loadingColumnIdsRef.current = nextLoading;
-      setLoadingColumnIds(nextLoading);
-
-      try {
-        const result = await loadMoreTasksColumn({
-          columnId,
-          cursor,
-          scope: routeFilters.scope,
-          assigneeId: routeFilters.assigneeId,
-          assigneeSokoBotId: routeFilters.assigneeSokoBotId,
-          assigneeUserId: routeFilters.assigneeUserId,
-          status: routeFilters.status,
-          projectId: routeFilters.projectId,
-          visibility: routeFilters.visibility,
-        });
-        setItems((prev) => appendUniqueTasks(prev, result.tasks));
-        const nextCursor = result.nextCursor;
-        setColumnHiddenById((prev) => ({
-          ...prev,
-          [columnId]: nextCursor
-            ? Math.max(0, (prev[columnId] ?? 0) - result.tasks.length)
-            : 0,
-        }));
-        setColumnCursorById((prev) => ({
-          ...prev,
-          [columnId]: nextCursor,
-        }));
-        columnCursorByIdRef.current = {
-          ...columnCursorByIdRef.current,
-          [columnId]: nextCursor,
-        };
-      } catch {
-        setColumnCursorById((prev) => ({
-          ...prev,
-          [columnId]: null,
-        }));
-        columnCursorByIdRef.current = {
-          ...columnCursorByIdRef.current,
-          [columnId]: null,
-        };
-        toast.error(labels.loadMoreError);
-      } finally {
-        const afterLoading = new Set(loadingColumnIdsRef.current);
-        afterLoading.delete(columnId);
-        loadingColumnIdsRef.current = afterLoading;
-        setLoadingColumnIds(afterLoading);
-      }
-    },
-    [
-      isTaskPaginationInSync,
-      labels.loadMoreError,
-      routeFilters.assigneeId,
-      routeFilters.assigneeSokoBotId,
-      routeFilters.assigneeUserId,
-      routeFilters.projectId,
-      routeFilters.scope,
-      routeFilters.status,
-      routeFilters.visibility,
-    ],
-  );
-
-  const handleLoadMoreList = useCallback(async () => {
-    if (!isTaskPaginationInSync) return;
-
-    const cursor = listCursorRef.current;
-    if (cursor === null || isLoadingListMoreRef.current) return;
-
-    isLoadingListMoreRef.current = true;
-    setIsLoadingListMore(true);
-
-    try {
-      const result = await loadMoreTasksList({
-        cursor,
-        scope: routeFilters.scope,
-        assigneeId: routeFilters.assigneeId,
-        assigneeSokoBotId: routeFilters.assigneeSokoBotId,
-        assigneeUserId: routeFilters.assigneeUserId,
-        status: routeFilters.status,
-        projectId: routeFilters.projectId,
-        visibility: routeFilters.visibility,
-      });
-      setItems((prev) => appendUniqueTasks(prev, result.tasks));
-      const nextCursor = result.nextCursor;
-      setListCursor(nextCursor);
-      listCursorRef.current = nextCursor;
-    } catch {
-      setListCursor(null);
-      listCursorRef.current = null;
-      toast.error(labels.loadMoreError);
-    } finally {
-      isLoadingListMoreRef.current = false;
-      setIsLoadingListMore(false);
-    }
-  }, [
+function TasksBoard(props: TasksBoardProps) {
+  const {
+    columns = KANBAN_COLUMNS,
+    activeOrganizationId,
+    canCreateTask,
+    labels,
+    routeFilters,
+    viewMode,
+    density,
+    shownSort,
     isTaskPaginationInSync,
-    labels.loadMoreError,
-    routeFilters.assigneeId,
-    routeFilters.assigneeSokoBotId,
-    routeFilters.assigneeUserId,
-    routeFilters.projectId,
-    routeFilters.scope,
-    routeFilters.status,
-    routeFilters.visibility,
-  ]);
+    onClearFilters,
+    onClearSearch,
+  } = props;
+  const {
+    tTasks,
+    shownItems,
+    columnCursorById,
+    columnHiddenById,
+    listCursor,
+    isLoadingListMore,
+    loadingColumnIds,
+    activeDragRect,
+    pendingBoardReopen,
+    reopenComment,
+    setReopenComment,
+    isReopenPending,
+    isMounted,
+    sensors,
+    handleDragStart,
+    handleDragCancel,
+    handleDragEnd,
+    handleBoardReopenOpenChange,
+    handleBoardReopenConfirm,
+    handleLoadMoreColumn,
+    handleLoadMoreList,
+    activeDragTask,
+  } = useTasksBoardModel(props);
 
-  const handleViewModeChange = (next: TasksViewMode) => {
-    setViewMode(next);
-    document.cookie = serializeTasksViewModeCookie(next);
-    router.refresh();
-  };
-
-  const handleDensityChange = (next: TasksDensity) => {
-    setDensity(next);
-    document.cookie = serializeTasksDensityCookie(next);
-  };
-
-  const activeDragTask = useMemo(
-    () =>
-      activeDragTaskId
-        ? (items.find((task) => task.id === activeDragTaskId) ?? null)
-        : null,
-    [activeDragTaskId, items],
-  );
   const columnFooterById = useMemo<
     Partial<Record<KanbanColumnId, React.ReactNode>>
   >(() => {
@@ -836,68 +251,27 @@ export function TasksView({
     listCursor,
   ]);
 
-  const tabsContent = (
-    <Tabs
-      value={activeTab}
-      onValueChange={(value) => {
-        const next = parseTasksTab(value);
-        setActiveTab(next);
-        const params = applyTasksTabSearchParam(
-          new URLSearchParams(window.location.search),
-          next,
-        );
-        const query = params.toString();
-        router.replace(query ? `${pathname}?${query}` : pathname);
-      }}
-      className={cn(
-        "flex h-full min-h-0 flex-1 flex-col gap-5",
-        activeTab === "tasks" && LIST_MOBILE_CREATE_FAB_CLEARANCE,
-      )}
-    >
-      <div className="flex flex-row items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <TabsList className={cn(SEGMENTED_TABS_LIST_CLASS_NAME, "w-fit")}>
-            <TabsTrigger
-              value="tasks"
-              className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
-            >
-              {labels.tabs.tasks}
-            </TabsTrigger>
-            <TabsTrigger
-              value="calendar"
-              className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
-            >
-              {labels.tabs.calendar}
-            </TabsTrigger>
-          </TabsList>
-        </div>
+  // Only once the server answered for these filters, so a stale board never says "no match".
+  const showFilteredEmpty =
+    shownItems.length === 0 &&
+    isTaskPaginationInSync &&
+    hasClearableTasksFilters(routeFilters, activeOrganizationId);
+  // A search alone names what was typed, not "these filters".
+  const emptySearch =
+    routeFilters.search &&
+    !hasClearableTasksFilters(
+      { ...routeFilters, search: undefined },
+      activeOrganizationId,
+    )
+      ? routeFilters.search
+      : null;
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          {activeTab === "tasks" ? (
-            <TasksViewToolbarActions
-              filters={{
-                activeOrganizationId,
-                userId,
-                coworkerOptions,
-                projectOptions,
-                labels: labels.filters,
-              }}
-              display={{
-                value: viewMode,
-                onChange: handleViewModeChange,
-                density,
-                onDensityChange: handleDensityChange,
-                labels: labels.display,
-              }}
-            />
-          ) : null}
-        </div>
-      </div>
-
-      <TabsContent
-        value="tasks"
+  return (
+    <>
+      {/* Only the board fades in: the loading shell already drew the toolbar. */}
+      <div
         className={cn(
-          "flex min-h-0 flex-1 flex-col gap-4",
+          "content-in flex min-h-0 flex-1 flex-col gap-4",
           viewMode === "board" ? "max-h-[calc(100dvh-150px)]" : "max-h-full",
         )}
       >
@@ -907,7 +281,34 @@ export function TasksView({
               viewMode === "board" ? "flex min-h-0 min-w-0 flex-1" : "",
             )}
           >
-            {isMounted ? (
+            {showFilteredEmpty ? (
+              <div className="bg-card-background flex flex-1 items-center justify-center rounded-xl">
+                {emptySearch ? (
+                  <EmptyState
+                    title={tTasks("Filters.noSearchMatchesTitle")}
+                    description={tTasks("Filters.noSearchMatchesDescription", {
+                      query: emptySearch,
+                    })}
+                    descriptionClassName="wrap-anywhere"
+                    action={
+                      <Button variant="outline" onClick={onClearSearch}>
+                        {tTasks("Filters.clearSearch")}
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    title={tTasks("Filters.noMatchesTitle")}
+                    description={tTasks("Filters.noMatchesDescription")}
+                    action={
+                      <Button variant="outline" onClick={onClearFilters}>
+                        {tTasks("Filters.clear")}
+                      </Button>
+                    }
+                  />
+                )}
+              </div>
+            ) : isMounted ? (
               <DndContext
                 sensors={sensors}
                 onDragStart={handleDragStart}
@@ -916,12 +317,14 @@ export function TasksView({
               >
                 {viewMode === "board" ? (
                   <KanbanBoard
-                    tasks={items}
+                    tasks={shownItems}
                     columns={columns}
                     columnHiddenCountById={columnHiddenById}
                     columnFooterById={columnFooterById}
                     compact={density === "compact"}
                     statusLabels={labels.filters.statusOptions}
+                    sort={shownSort}
+                    preserveSearchOrder={Boolean(routeFilters.search)}
                     canDragTask={(task) =>
                       canCreateTask && isTaskDnDDraggable(task)
                     }
@@ -932,7 +335,7 @@ export function TasksView({
                   />
                 ) : (
                   <TaskListView
-                    tasks={items}
+                    tasks={shownItems}
                     footer={listFooter}
                     compact={density === "compact"}
                     statusLabels={labels.filters.statusOptions}
@@ -953,6 +356,9 @@ export function TasksView({
                       {viewMode === "board" ? (
                         <TaskCard
                           task={activeDragTask}
+                          quietStatus={
+                            COLUMN_MAIN_STATUS[activeDragTask.columnId]
+                          }
                           compact={density === "compact"}
                           statusLabels={labels.filters.statusOptions}
                         />
@@ -970,12 +376,14 @@ export function TasksView({
               </DndContext>
             ) : viewMode === "board" ? (
               <KanbanBoard
-                tasks={items}
+                tasks={shownItems}
                 columns={columns}
                 columnHiddenCountById={columnHiddenById}
                 columnFooterById={columnFooterById}
                 compact={density === "compact"}
                 statusLabels={labels.filters.statusOptions}
+                sort={shownSort}
+                preserveSearchOrder={Boolean(routeFilters.search)}
                 labels={{
                   columns: labels.columns,
                   emptyColumn: labels.listPlaceholder,
@@ -984,7 +392,7 @@ export function TasksView({
               />
             ) : (
               <TaskListView
-                tasks={items}
+                tasks={shownItems}
                 footer={listFooter}
                 compact={density === "compact"}
                 statusLabels={labels.filters.statusOptions}
@@ -995,21 +403,155 @@ export function TasksView({
             )}
           </div>
         </div>
-      </TabsContent>
-      <TabsContent value="calendar" className="flex min-h-0 flex-1 flex-col">
-        {calendar}
-      </TabsContent>
-    </Tabs>
+      </div>
+      <TaskReopenToReadyDialog
+        open={pendingBoardReopen != null}
+        onOpenChange={handleBoardReopenOpenChange}
+        assigneeName={pendingBoardReopen?.assigneeName ?? ""}
+        comment={reopenComment}
+        onCommentChange={setReopenComment}
+        onConfirm={handleBoardReopenConfirm}
+        isPending={isReopenPending}
+      />
+    </>
+  );
+}
+
+export function TasksView(props: TasksViewProps) {
+  const {
+    tasks,
+    listNextCursor,
+    columnNextCursorById,
+    columnHiddenCountById,
+    columns = KANBAN_COLUMNS,
+    coworkerOptions,
+    projectOptions,
+    userId,
+    activeOrganizationId,
+    initialFilters,
+    defaultViewMode,
+    initialCreateTaskOpen = false,
+    initialAssigneeId = null,
+    initialCreateTaskPrompt = null,
+    createTaskModalResetKey = "default",
+    canCreateTask = false,
+    labels,
+  } = props;
+  const {
+    router,
+    pathname,
+    searchParams,
+    routeFilters,
+    viewMode,
+    density,
+    defaultProjectId,
+    serverTasksFiltersResetKey,
+    isTaskPaginationInSync,
+    handleEventUpdate,
+    handleViewModeChange,
+    handleDensityChange,
+  } = useTasksViewShell(props);
+
+  const shownSort = effectiveTasksSort(routeFilters.sort, viewMode);
+  const replaceRouteFilters = (
+    patch: Partial<TasksFilters>,
+    navigator: { replace: (href: string) => void } = router,
+  ) => {
+    replaceTasksQuery(
+      navigator,
+      pathname,
+      buildTasksFiltersSearchParams(searchParams, {
+        ...routeFilters,
+        ...patch,
+      }),
+      activeOrganizationId,
+    );
+  };
+
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [, setSearchQuery] = useQueryState("q", { shallow: false });
+  const handleClearFilters = () => {
+    replaceTasksQuery(
+      router,
+      pathname,
+      buildTasksFiltersSearchParams(
+        searchParams,
+        clearTasksFilters(routeFilters, activeOrganizationId),
+      ),
+      activeOrganizationId,
+    );
+    focusToolbarControl(toolbarRef.current);
+  };
+  // The search field keeps its text in nuqs `q`, which a router.replace does
+  // not reach, so Clear search empties it there. It unmounts itself: the
+  // keyboard goes straight back to the field.
+  const handleClearSearch = () => {
+    void setSearchQuery(null);
+    toolbarRef.current
+      ?.querySelector<HTMLInputElement>('input[type="search"]')
+      ?.focus();
+  };
+
+  const content = (
+    <div
+      className={cn(
+        "flex h-full min-h-0 flex-1 flex-col gap-5",
+        LIST_MOBILE_CREATE_FAB_CLEARANCE,
+      )}
+    >
+      <div ref={toolbarRef} className={TASKS_TOOLBAR_ROW_CLASS}>
+        <TasksViewToolbarActions
+          filters={{
+            activeOrganizationId,
+            userId,
+            coworkerOptions,
+            projectOptions,
+            labels: { ...labels.filters, columns: labels.columns },
+          }}
+          display={{
+            value: viewMode,
+            onChange: handleViewModeChange,
+            density,
+            onDensityChange: handleDensityChange,
+            sort: shownSort,
+            onSortChange: (sort) => replaceRouteFilters({ sort }),
+            showSubtasks: routeFilters.subtasks === true,
+            onShowSubtasksChange: (subtasks) =>
+              replaceRouteFilters({ subtasks }, URL_ONLY_NAVIGATOR),
+            labels: labels.display,
+          }}
+          exportFilters={{ ...routeFilters, sort: shownSort }}
+        />
+      </div>
+
+      <TasksBoard
+        key={serverTasksFiltersResetKey}
+        tasks={tasks}
+        listNextCursor={listNextCursor}
+        columnNextCursorById={columnNextCursorById}
+        columnHiddenCountById={columnHiddenCountById}
+        columns={columns}
+        coworkerOptions={coworkerOptions}
+        projectOptions={projectOptions}
+        activeOrganizationId={activeOrganizationId}
+        initialFilters={initialFilters}
+        defaultViewMode={defaultViewMode}
+        canCreateTask={canCreateTask}
+        labels={labels}
+        routeFilters={routeFilters}
+        viewMode={viewMode}
+        density={density}
+        shownSort={shownSort}
+        serverTasksFiltersResetKey={serverTasksFiltersResetKey}
+        isTaskPaginationInSync={isTaskPaginationInSync}
+        onClearFilters={handleClearFilters}
+        onClearSearch={handleClearSearch}
+      />
+    </div>
   );
 
   return (
-    <CreateTaskModalProvider
-      key={createTaskModalResetKey}
-      initialOpen={initialCreateTaskOpen}
-      initialAssigneeId={initialAssigneeId}
-      initialPrompt={initialCreateTaskPrompt}
-      initialProjectId={defaultProjectId}
-    >
+    <TaskTagCatalogProvider organizationId={activeOrganizationId}>
       {userId ? (
         <LazyAblyProvider>
           <ChannelProvider
@@ -1027,50 +569,26 @@ export function TasksView({
       ) : null}
       {/* The page's seat check is fresher than the layout's after a soft navigation. */}
       <OrganizationSeatContext value={canCreateTask}>
-        {tabsContent}
+        <TasksKeyboard />
+        <ShowOpenSubtasksContext value={routeFilters.subtasks === true}>
+          {content}
+        </ShowOpenSubtasksContext>
       </OrganizationSeatContext>
-      {activeTab === "tasks" && canCreateTask ? (
-        <TasksMobileCreateFabSlot />
-      ) : null}
-      {activeTab === "tasks" ? (
+      <CreateTaskModalProvider
+        key={createTaskModalResetKey}
+        initialOpen={initialCreateTaskOpen}
+        initialAssigneeId={initialAssigneeId}
+        initialPrompt={initialCreateTaskPrompt}
+        initialProjectId={defaultProjectId}
+      >
+        {canCreateTask ? <TasksMobileCreateFabSlot /> : null}
         <CreateTaskModal
           coworkerOptions={coworkerOptions}
           projectOptions={projectOptions}
           defaultProjectId={defaultProjectId}
           initialCreateTaskOpen={initialCreateTaskOpen}
         />
-      ) : null}
-      <TaskReopenToReadyDialog
-        open={pendingBoardReopen != null}
-        onOpenChange={handleBoardReopenOpenChange}
-        labels={labels.reopenToReady}
-        comment={reopenComment}
-        onCommentChange={setReopenComment}
-        onConfirm={handleBoardReopenConfirm}
-        isPending={isReopenPending}
-      />
-    </CreateTaskModalProvider>
-  );
-}
-
-function appendUniqueTasks(
-  prevTasks: TaskWithCoworker[],
-  newTasks: TaskWithCoworker[],
-) {
-  const existingIds = new Set(prevTasks.map((task) => task.id));
-  const uniqueNewTasks = newTasks.filter((task) => !existingIds.has(task.id));
-  return [...prevTasks, ...uniqueNewTasks];
-}
-
-function buildInitialColumnCursorById(
-  columns: KanbanColumnDefinition[],
-  initialColumnNextCursorById: Record<KanbanColumnId, string | null>,
-): Record<KanbanColumnId, string | null> {
-  return columns.reduce(
-    (acc, column) => {
-      acc[column.id] = initialColumnNextCursorById[column.id] ?? null;
-      return acc;
-    },
-    {} as Record<KanbanColumnId, string | null>,
+      </CreateTaskModalProvider>
+    </TaskTagCatalogProvider>
   );
 }

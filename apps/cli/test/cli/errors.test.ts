@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import { createApiError } from "../../src/api/http-client.js";
 import {
@@ -70,4 +70,121 @@ test("buildJsonError includes code, and status only for API errors", () => {
     code: "AUTH_REQUIRED",
   });
   assert.equal("status" in localPayload, false);
+});
+
+const NETWORK_KINDS = [
+  ["preprod_off", 403, "PERMISSION_DENIED", 4, "Preprod is switched off"],
+  [
+    "preprod_access_required",
+    403,
+    "PERMISSION_DENIED",
+    4,
+    "You have no Preprod access in this workspace",
+  ],
+  [
+    "api_key_network_mismatch",
+    403,
+    "PERMISSION_DENIED",
+    4,
+    "This API key is for mainnet, and X-Sokosumi-Network names preprod",
+  ],
+  [
+    "network_unknown",
+    400,
+    "VALIDATION",
+    2,
+    "X-Sokosumi-Network must be one of mainnet, preprod",
+  ],
+  [
+    "mainnet_only_feature",
+    422,
+    "VALIDATION",
+    2,
+    "This feature is available on Mainnet only.",
+  ],
+] as const;
+
+for (const [kind, status, code, exitCode, message] of NETWORK_KINDS) {
+  const body = { error: "Refused", message, kind };
+
+  test(`a ${kind} refusal reads as Core's sentence and the variable, in text and JSON`, () => {
+    const named = createApiError(status, body, [], "preprod");
+    assert.equal(named.message, `${message}\nSOKOSUMI_NETWORK=preprod`);
+    const unnamed = createApiError(status, body);
+    assert.equal(unnamed.message, `${message}\nSOKOSUMI_NETWORK is not set.`);
+
+    assert.deepEqual(classifyError(named), { code, exitCode, status });
+    assert.deepEqual(buildJsonError(named.message, named), {
+      error: `${message}\nSOKOSUMI_NETWORK=preprod`,
+      code,
+      status,
+      kind,
+    });
+  });
+}
+
+test("a refusal without a kind or with another kind prints what it printed before", () => {
+  const withoutKind = { error: "Forbidden", message: "No access" };
+  const otherKind = { ...withoutKind, kind: "organization_not_found" };
+  for (const body of [withoutKind, otherKind]) {
+    for (const network of [undefined, "preprod"] as const) {
+      const error = createApiError(403, body, [], network);
+      assert.equal(
+        error.message,
+        `Core API request failed with status 403: ${JSON.stringify(body)}`,
+      );
+      assert.deepEqual(buildJsonError(error.message, error), {
+        error: error.message,
+        code: "PERMISSION_DENIED",
+        status: 403,
+      });
+    }
+  }
+});
+
+test("a network kind without a text message keeps the plain message", () => {
+  const body = { error: "Refused", kind: "preprod_off" };
+  const error = createApiError(403, body, [], "preprod");
+  assert.equal(
+    error.message,
+    `Core API request failed with status 403: ${JSON.stringify(body)}`,
+  );
+});
+
+test("a kind on a local error or on a non-API error adds no field", () => {
+  assert.deepEqual(
+    buildJsonError("login first", new CliError("AUTH_REQUIRED", "login first")),
+    { error: "login first", code: "AUTH_REQUIRED" },
+  );
+  assert.deepEqual(buildJsonError("odd", new Error("odd")), {
+    error: "odd",
+    code: "UNKNOWN",
+  });
+});
+
+// What `origin/main` prints for an error response with no body or a JSON
+// `null` body: no Network reading may change it, set or not.
+test("an error response with an empty or null body prints what it printed before", () => {
+  for (const [body, text] of [
+    [undefined, "no response body"],
+    [null, "null"],
+  ] as const) {
+    for (const network of [undefined, "mainnet", "preprod"] as const) {
+      const error = createApiError(403, body, [], network);
+      assert.equal(
+        error.message,
+        `Core API request failed with status 403: ${text}`,
+      );
+      assert.deepEqual(classifyError(error), {
+        code: "PERMISSION_DENIED",
+        exitCode: 4,
+        status: 403,
+      });
+      assert.deepEqual(buildJsonError(error.message, error), {
+        error: error.message,
+        code: "PERMISSION_DENIED",
+        status: 403,
+      });
+    }
+  }
 });

@@ -71,7 +71,7 @@ Usage: verify-sokosumi <command> [options]
 Commands:
   launch              Bootstrap .env, start the portless HTTPS proxy on 443, then start
                       Core (core.sokosumi) and Web (web.sokosumi) for this worktree.
-                      Uses with-db.mjs when .cursor/cloud-agent-db.env exists.
+                      Uses with-db.mjs when .agent-db/db.env exists.
   doctor              Read-only health check (named URLs, OpenAPI, sign-in page, fixture probe,
                       VERIFY_SOKOSUMI_* credential presence).
   credentials-status  Print whether VERIFY_SOKOSUMI_EMAIL / PASSWORD (or login_* aliases) are set.
@@ -398,8 +398,8 @@ function fixture_probe() {
   echo "fixture_auth=fail email=$email (Core POST /auth/sign-in/email → HTTP $http_status)"
   echo "warn: demo fixtures missing or Core auth rejected credentials."
   if cloud_agent_db; then
-    echo "warn: cloud-agent DB: node scripts/cloud-agent-db/provision.mjs"
-    echo "warn: or seed: node scripts/cloud-agent-db/with-db.mjs -- pnpm cloud-agent-db:seed-auth"
+    echo "warn: cloud-agent DB: node scripts/agent-db/provision.mjs"
+    echo "warn: or seed: node scripts/agent-db/with-db.mjs -- pnpm agent-db:seed-auth"
   else
     echo "warn: coworker / shared Neon: verify-sokosumi sign-in --method vault, or features/sign-up.md"
     echo "warn: do not seed alice@sokosumi.test onto a shared or preprod Neon"
@@ -423,16 +423,13 @@ function ensure_agent_browser_tls_args() {
     url="${web_url:-}"
   fi
   if [[ "$url" == https://* ]] || [[ -z "$url" ]]; then
-    case " ${AGENT_BROWSER_ARGS:-} " in
-      *" --ignore-certificate-errors "*) ;;
-      *)
-        if [[ -n "${AGENT_BROWSER_ARGS:-}" ]]; then
-          export AGENT_BROWSER_ARGS="${AGENT_BROWSER_ARGS} --ignore-certificate-errors"
-        else
-          export AGENT_BROWSER_ARGS="--ignore-certificate-errors"
-        fi
-        ;;
+    # agent-browser splits AGENT_BROWSER_ARGS on commas or newlines, not spaces.
+    case ",${AGENT_BROWSER_ARGS:-}," in
+      *",--ignore-certificate-errors,"*) ;;
+      *) export AGENT_BROWSER_ARGS="${AGENT_BROWSER_ARGS:+${AGENT_BROWSER_ARGS},}--ignore-certificate-errors" ;;
     esac
+    # These are Chrome flags; Lightpanda (a possible config default) rejects --args.
+    export AGENT_BROWSER_ENGINE="${AGENT_BROWSER_ENGINE:-chrome}"
   fi
 }
 
@@ -458,7 +455,8 @@ function require_agent_browser() {
 }
 
 function cloud_agent_db() {
-  [[ -f "$REPO_ROOT/.cursor/cloud-agent-db.env" ]]
+  # .cursor/cloud-agent-db.env is the layout before .agent-db/
+  [[ -f "$REPO_ROOT/.agent-db/db.env" || -f "$REPO_ROOT/.cursor/cloud-agent-db.env" ]]
 }
 
 function vault_profile() {

@@ -1,16 +1,13 @@
 import type { ChatRoom } from "@sokosumi/core-client";
 import { MessageCircle } from "lucide-react";
-import {
-  type ChatParticipantHoverProfile,
-  getRoomParticipantPreviews,
-} from "@/app/chat/components/room-helpers";
+import { getDirectParticipants } from "@/components/chat/direct-room-participants";
 import {
   LiveMemberPresenceDot,
   LiveMemberPresenceText,
 } from "@/components/chat/live-member-presence-dot";
-import { AvatarFace } from "@/components/soko-bot/avatar-face";
+import { useLiveSokoBotStatus } from "@/components/chat/personal-assistant-chrome-store";
+import { SOKO_BOT_DOT_CLASS } from "@/components/soko-bot/soko-bot-status";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { isCraftedStyle } from "@/lib/soko-bot/avatar";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/utils/text";
 
@@ -20,38 +17,10 @@ interface DirectRoomAvatarStackProps {
 }
 
 /**
- * Direct avatars show peers, or the owner for Self Direct. With every peer
- * gone they show the Former members instead, so the row still says who the
- * Direct was with rather than falling back to a generic mark.
- */
-function getDirectParticipants(
-  room: ChatRoom,
-  currentUserId: string,
-): ChatParticipantHoverProfile[] {
-  const participants = getRoomParticipantPreviews(room).filter(
-    (participant) =>
-      room.isSelfDirect ||
-      participant.kind === "coworker" ||
-      participant.id !== currentUserId,
-  );
-  if (participants.length > 0) {
-    return participants.slice(0, 3);
-  }
-  return room.formerUserMembers.slice(0, 3).map((member) => ({
-    kind: "human",
-    id: member.id,
-    name: member.name || member.email,
-    email: member.email,
-    image: member.image,
-    presence: "offline",
-  }));
-}
-
-/**
  * Avatar stack for sidebar DM rows. Purely presentational: the row link owns
  * navigation and the row is the direct itself, so no per-face hover card.
  *
- * Up to three 20px faces, overlapping. One face cannot say "several people
+ * Up to three 20px faces, with a 2px gap between them. One face cannot say "several people
  * are in here" — it reads as a direct with whoever that is — so a group row
  * keeps its stack and lets it widen the row's `SidebarRowSlot` to the right.
  * That is the one mark allowed to: the slot's left edge does not move, so the
@@ -82,7 +51,8 @@ function getDirectParticipants(
  * that can: `shouldShowRoomRosterControl` gives a two-person direct no roster
  * panel, so nothing else in the product would announce it. One participant
  * means one state, and the row label is that person's name, so the text needs
- * no name of its own.
+ * no name of its own. Your own Soko Bot is the exception: its row shows and
+ * says the bot's status after its name, so here it is only the dot.
  *
  * A group row states nothing. Its label already lists these same people in this
  * same order, so a state per face would have to repeat the name to attach to
@@ -94,8 +64,10 @@ export function DirectRoomAvatarStack({
   currentUserId,
 }: DirectRoomAvatarStackProps) {
   const participants = getDirectParticipants(room, currentUserId);
+  const liveSokoBot = useLiveSokoBotStatus();
   // Former members are not here to be online, and their faces sit back.
-  const showsPresence = !room.isSelfDirect && !room.isReadOnly;
+  const showsPresence =
+    participants.length === 1 && !room.isSelfDirect && !room.isReadOnly;
 
   if (participants.length === 0) {
     return (
@@ -118,41 +90,45 @@ export function DirectRoomAvatarStack({
         // roster panel says "Online" for the same member.
         const isAi =
           participant.kind === "coworker" || participant.kind === "sokoBot";
+        // Your own bot: the status its sidebar row shows, not "Online".
+        const ownBot =
+          participant.kind === "sokoBot" && participant.id === liveSokoBot?.id
+            ? liveSokoBot
+            : null;
 
         return (
           <span
             key={`${participant.kind}-${participant.id}`}
-            className={cn("relative inline-flex", index > 0 && "-ml-1.5")}
+            className={cn("relative inline-flex", index > 0 && "ms-0.5")}
             // The first face on top, so its presence dot is not buried under
             // the one beside it.
             style={{ zIndex: participants.length - index }}
             data-testid={`dm-sidebar-avatar-${participant.id}`}
           >
-            {participant.kind === "sokoBot" &&
-            participant.image &&
-            isCraftedStyle(participant.avatarStyleId) ? (
-              <AvatarFace
-                src={participant.image}
-                crafted
+            <Avatar
+              className={cn(
+                "border-sidebar size-5 border",
+                room.isReadOnly && "opacity-50 grayscale",
+              )}
+            >
+              <AvatarImage alt="" src={participant.image ?? undefined} />
+              <AvatarFallback className="text-2xs font-medium">
+                {getInitials(participant.name)}
+              </AvatarFallback>
+            </Avatar>
+            {showsPresence && ownBot ? (
+              // No title and no words: the badge's one word ("Idle") would
+              // contradict the row's own ("Active 2h ago"), and the row says
+              // its words after the bot's name, where they are seen.
+              <span
+                aria-hidden
+                data-testid="dm-sidebar-bot-status"
                 className={cn(
-                  "border-sidebar size-5 border",
-                  room.isReadOnly && "opacity-50 grayscale",
+                  "border-sidebar absolute -right-0.5 -bottom-0.5 size-2 rounded-full border",
+                  SOKO_BOT_DOT_CLASS[ownBot.status],
                 )}
               />
-            ) : (
-              <Avatar
-                className={cn(
-                  "border-sidebar size-5 border",
-                  room.isReadOnly && "opacity-50 grayscale",
-                )}
-              >
-                <AvatarImage alt="" src={participant.image ?? undefined} />
-                <AvatarFallback className="text-2xs font-medium">
-                  {getInitials(participant.name)}
-                </AvatarFallback>
-              </Avatar>
-            )}
-            {showsPresence ? (
+            ) : showsPresence ? (
               <LiveMemberPresenceDot
                 className="-right-0.5 -bottom-0.5 absolute size-2 border"
                 fallback={participant.presence}
@@ -161,7 +137,7 @@ export function DirectRoomAvatarStack({
                 userId={participant.id}
               />
             ) : null}
-            {participants.length === 1 && showsPresence ? (
+            {participants.length === 1 && showsPresence && !ownBot ? (
               <LiveMemberPresenceText
                 className="sr-only"
                 fallback={participant.presence}

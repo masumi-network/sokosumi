@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef, type Ref, useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -170,6 +170,23 @@ describe("EmailCodeField", () => {
     expect(onComplete).toHaveBeenCalledExactlyOnceWith("042917");
   });
 
+  it("ignores a paste that carries no clipboard, as Lighthouse and some autofill tools send", () => {
+    const thrown: unknown[] = [];
+    const onError = (event: ErrorEvent) => {
+      thrown.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener("error", onError);
+    render(<Field initialCode="0429" />);
+
+    // A paste built in script, with no clipboard behind it.
+    fireEvent(codeField(), new ClipboardEvent("paste", { bubbles: true }));
+    window.removeEventListener("error", onError);
+
+    expect(thrown).toEqual([]);
+    expect(codeField()).toHaveValue("0429");
+  });
+
   it("hands over the same code only once, and a changed one again", async () => {
     const user = userEvent.setup();
     const onComplete = vi.fn();
@@ -234,7 +251,7 @@ describe("EmailCodeField", () => {
   });
 
   it("still tells a screen reader a code was sent when the page shows no address", () => {
-    // Log in and sign-up show the address above the field, so the line is
+    // A page that passes no address shows it elsewhere, so the line is
     // hidden from sight there, not from the field's description.
     render(
       <EmailCodeField
@@ -252,11 +269,37 @@ describe("EmailCodeField", () => {
     );
   });
 
+  it("on the auth pages, points at the address chip above it and offers a new code below it", () => {
+    render(
+      <EmailCodeField
+        centered
+        value=""
+        onChange={vi.fn()}
+        sentAt={0}
+        onResend={vi.fn()}
+        isResending={false}
+      />,
+    );
+
+    // The chip above shows the address; the line does not repeat it.
+    const sent = screen.getByText("sentToThisAddress");
+    expect(sent).toBeVisible();
+    expect(codeField()).toHaveAccessibleDescription("sentToThisAddress");
+    const resendLine = screen.getByText("didntGetIt", { exact: false });
+    expect(resendLine).toContainElement(
+      screen.getByRole("button", { name: "resend" }),
+    );
+    const order = (a: Node, b: Node) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(order(sent, codeField())).toBeTruthy();
+    expect(order(codeField(), resendLine)).toBeTruthy();
+  });
+
   it("hands its input to the page's ref, so the page can focus it again", () => {
     const ref = createRef<HTMLInputElement>();
     render(<Field inputRef={ref} />);
 
-    ref.current?.focus();
+    act(() => ref.current?.focus());
 
     expect(codeField()).toHaveFocus();
   });

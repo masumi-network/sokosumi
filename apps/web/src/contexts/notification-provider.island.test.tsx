@@ -1,11 +1,12 @@
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { act, render as renderComponent, screen } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   NotificationProvider,
   useNotifications,
 } from "@/contexts/notification-provider";
+import { NOTIFICATION_PAGE_SIZE } from "@/contexts/notification-state";
 import { CoreApiRequestError } from "@/lib/clients/core.request";
 import { TestQueryProvider } from "@/test/query-provider";
 
@@ -56,20 +57,33 @@ vi.mock("@/lib/clients/core.notifications.browser.client", () => ({
   },
 }));
 
-vi.mock("@/lib/ably/use-notification-realtime", () => ({
+vi.mock("@/hooks/effects/use-notification-realtime", () => ({
   useNotificationRealtime: (...args: unknown[]) =>
     useNotificationRealtimeMock(...args),
 }));
 
-vi.mock("@/lib/ably/use-notification-front-presence", () => ({
+vi.mock("@/hooks/effects/use-notification-front-presence", () => ({
   useNotificationFrontPresence: (...args: unknown[]) =>
     useNotificationFrontPresenceMock(...args),
 }));
 
 vi.mock("ably/react", () => ({
-  ChannelProvider: ({ children }: { children: ReactNode }) => (
-    <div data-testid="notifications-channel-provider">{children}</div>
+  ChannelProvider: ({
+    children,
+    channelName,
+  }: {
+    children: ReactNode;
+    channelName: string;
+  }) => (
+    <div
+      data-testid="notifications-channel-provider"
+      data-channel={channelName}
+    >
+      {children}
+    </div>
   ),
+  // The waiting-Tasks refresh listens on the reader's Task channel.
+  useChannel: () => ({}),
 }));
 
 vi.mock("@/contexts/lazy-ably-provider", () => ({
@@ -262,9 +276,16 @@ describe("NotificationProvider island", () => {
       </NotificationProvider>,
     );
 
+    // The notifications channel, and the reader's Task channel that keeps
+    // the Needs you Tasks current.
     expect(
-      screen.getByTestId("notifications-channel-provider"),
-    ).toBeInTheDocument();
+      screen
+        .getAllByTestId("notifications-channel-provider")
+        .map((provider) => provider.dataset.channel),
+    ).toEqual([
+      expect.stringContaining("user-1"),
+      expect.stringMatching(/tasks.*user-1|user-1.*tasks/),
+    ]);
     expect(screen.getByTestId("notification-toast-listener")).toHaveTextContent(
       "user-1",
     );
@@ -344,6 +365,58 @@ describe("NotificationProvider island", () => {
     expect(screen.getByTestId("unread-count")).toHaveTextContent("0");
   });
 
+  it("reconciles counts when another device restores an unloaded mention", async () => {
+    const loaded = Array.from(
+      { length: NOTIFICATION_PAGE_SIZE },
+      (_, index) => ({
+        ...REALTIME_EVENT,
+        id: `loaded-${index}`,
+        isRead: true,
+        readAt: new Date(REALTIME_EVENT.createdAt),
+        createdAt: new Date(REALTIME_EVENT.createdAt),
+      }),
+    );
+    getNotificationsMock.mockResolvedValue({
+      data: loaded,
+      meta: { pagination: { nextCursor: loaded.at(-1)?.id } },
+    });
+
+    render(
+      <NotificationProvider userId="user-1">
+        <NotificationConsumer />
+      </NotificationProvider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(currentNotifications.notifications).toHaveLength(
+      NOTIFICATION_PAGE_SIZE,
+    );
+    const loadedIds = currentNotifications.notifications.map((row) => row.id);
+    getNotificationsCountsMock.mockResolvedValue({
+      data: { unread: 1, needsAction: 0, mentions: 1 },
+    });
+    const onNotification =
+      useNotificationRealtimeMock.mock.lastCall?.[0].onNotification;
+
+    await act(async () => {
+      onNotification({
+        ...REALTIME_EVENT,
+        id: "older-mention",
+        kind: "CHAT",
+        messageKey: "Notifications.Chat.mentioned",
+        createdAt: "2026-05-01T09:00:00.000Z",
+        created: false,
+      });
+    });
+
+    expect(currentNotifications.unreadCount).toBe(1);
+    expect(currentNotifications.mentionsCount).toBe(1);
+    expect(currentNotifications.notifications.map((row) => row.id)).toEqual(
+      loadedIds,
+    );
+  });
+
   /**
    * The event still arrives, because the OS banner rides it. The bell is what
    * the reader silenced, so it must not move.
@@ -358,9 +431,7 @@ describe("NotificationProvider island", () => {
     lazyAblyProviderMock.mockImplementation((): ReactNode => null);
     getNotificationsMock.mockRejectedValue(new Error("network down"));
 
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Failed to fetch notifications");
 
     render(
       <NotificationProvider userId="user-1">
@@ -376,11 +447,9 @@ describe("NotificationProvider island", () => {
     expect(screen.getByTestId("fetch-error")).toHaveTextContent("true");
     expect(screen.getByTestId("loading")).toHaveTextContent("false");
     expect(useNotificationRealtimeMock).not.toHaveBeenCalled();
-
-    consoleError.mockRestore();
   });
 
-  it("refetches after the Ably island mounts so REST-before-subscribe gaps close", async () => {
+  it("refetches after attachment and reconnection so REST-before-subscribe gaps close", async () => {
     let islandOpen = false;
     let bumpGate: (() => void) | null = null;
 
@@ -452,8 +521,27 @@ describe("NotificationProvider island", () => {
     });
 
     expect(useNotificationRealtimeMock).toHaveBeenCalled();
+    expect(getNotificationsMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      useNotificationRealtimeMock.mock.lastCall?.[0].onSubscribed();
+      await Promise.resolve();
+    });
+
     expect(getNotificationsMock).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("unread-count")).toHaveTextContent("1");
+
+    getNotificationsMock.mockResolvedValue({ data: [] });
+    getNotificationsCountsMock.mockResolvedValue({
+      data: { unread: 0, needsAction: 0, mentions: 0 },
+    });
+    await act(async () => {
+      useNotificationRealtimeMock.mock.lastCall?.[0].onSubscribed();
+      await Promise.resolve();
+    });
+
+    expect(getNotificationsMock).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("unread-count")).toHaveTextContent("0");
   });
 });
 
@@ -709,9 +797,7 @@ describe("NotificationProvider read state", () => {
   });
 
   it("refetches when putting a row back fails", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Failed to mark notification as unread");
     await renderLoaded();
     const fetchCallsBefore = getNotificationsMock.mock.calls.length;
     patchNotificationUnreadMock.mockRejectedValueOnce(new Error("offline"));
@@ -725,7 +811,6 @@ describe("NotificationProvider read state", () => {
     expect(getNotificationsMock.mock.calls.length).toBeGreaterThan(
       fetchCallsBefore,
     );
-    consoleError.mockRestore();
   });
 });
 
@@ -826,9 +911,7 @@ describe("NotificationProvider paging", () => {
   });
 
   it("holds a failed page on the row instead of asking again", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Failed to load older notifications");
     await renderLoaded();
     const callsBefore = getNotificationsMock.mock.calls.length;
     getNotificationsMock.mockRejectedValue(new Error("offline"));
@@ -853,7 +936,6 @@ describe("NotificationProvider paging", () => {
 
     expect(currentNotifications.olderStatus).toBe("idle");
     expect(currentNotifications.notifications).toHaveLength(3);
-    consoleError.mockRestore();
   });
 
   it("runs one page request at a time", async () => {
@@ -1012,13 +1094,16 @@ describe("NotificationProvider paging", () => {
   });
 
   it("drops a row Core no longer lists when it refuses it as a cursor", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
-    await renderLoaded();
-    getNotificationsMock.mockRejectedValue(
-      new CoreApiRequestError("Invalid pagination cursor", { status: 400 }),
+    const errorCalls = expectConsole(
+      "error",
+      "Failed to load older notifications:",
+      2,
     );
+    await renderLoaded();
+    const error = new CoreApiRequestError("Invalid pagination cursor", {
+      status: 400,
+    });
+    getNotificationsMock.mockRejectedValue(error);
 
     await act(async () => {
       currentNotifications.loadOlder();
@@ -1043,21 +1128,26 @@ describe("NotificationProvider paging", () => {
     });
     expect(currentNotifications.notifications).toHaveLength(1);
     expect(currentNotifications.olderStatus).toBe("failed");
-    consoleError.mockRestore();
+    for (const [, loggedError] of errorCalls) {
+      expect(loggedError).toBe(error);
+    }
   });
 
   it("lets a reader's retry drop one more row Core refuses", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    const errorCalls = expectConsole(
+      "error",
+      "Failed to load older notifications:",
+      3,
+    );
     getNotificationsMock.mockResolvedValue({
       data: [NEWEST, OLDEST_LOADED, OLDER],
       meta: { pagination: { nextCursor: OLDER.id } },
     });
     await renderLoaded();
-    getNotificationsMock.mockRejectedValue(
-      new CoreApiRequestError("Invalid pagination cursor", { status: 400 }),
-    );
+    const error = new CoreApiRequestError("Invalid pagination cursor", {
+      status: 400,
+    });
+    getNotificationsMock.mockRejectedValue(error);
 
     // Two rows at the end have both left the feed.
     await act(async () => {
@@ -1080,13 +1170,13 @@ describe("NotificationProvider paging", () => {
       NEWEST.id,
     ]);
     expect(currentNotifications.olderStatus).toBe("idle");
-    consoleError.mockRestore();
+    for (const [, loggedError] of errorCalls) {
+      expect(loggedError).toBe(error);
+    }
   });
 
   it("stays failed through a refresh until the reader retries", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Failed to load older notifications");
     await renderLoaded();
     getNotificationsMock.mockRejectedValueOnce(new Error("offline"));
     await act(async () => {
@@ -1100,7 +1190,6 @@ describe("NotificationProvider paging", () => {
     });
 
     expect(currentNotifications.olderStatus).toBe("failed");
-    consoleError.mockRestore();
   });
 });
 
@@ -1160,9 +1249,8 @@ describe("NotificationProvider failed read writes", () => {
   }
 
   it("puts a row back to unread when marking it read fails", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Failed to fetch notifications");
+    expectConsole("error", "Failed to mark notification as read");
     await renderOffline();
     patchNotificationReadMock.mockRejectedValue(new Error("offline"));
 
@@ -1177,13 +1265,11 @@ describe("NotificationProvider failed read writes", () => {
         ?.isRead,
     ).toBe(false);
     expect(currentNotifications.unreadCount).toBe(1);
-    consoleError.mockRestore();
   });
 
   it("puts a row back to read when marking it unread fails", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Failed to fetch notifications");
+    expectConsole("error", "Failed to mark notification as unread");
     await renderOffline();
     patchNotificationUnreadMock.mockRejectedValue(new Error("offline"));
 
@@ -1198,13 +1284,11 @@ describe("NotificationProvider failed read writes", () => {
         ?.isRead,
     ).toBe(true);
     expect(currentNotifications.unreadCount).toBe(1);
-    consoleError.mockRestore();
   });
 
   it("leaves a row alone when a failed read never changed it", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Failed to fetch notifications");
+    expectConsole("error", "Failed to mark notification as read");
     await renderOffline();
     patchNotificationReadMock.mockRejectedValue(new Error("offline"));
 
@@ -1218,6 +1302,5 @@ describe("NotificationProvider failed read writes", () => {
         ?.isRead,
     ).toBe(true);
     expect(currentNotifications.unreadCount).toBe(1);
-    consoleError.mockRestore();
   });
 });

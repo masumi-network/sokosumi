@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * `/reset-db <mainnet|preprod>` or `/reset-db all` on a pull request resets
+ * `/reset-db mainnet` or `/reset-db all` on a pull request resets
  * the PR's Neon preview branch (`preview/gh-<repo-id>-pr-<number>`) to its parent, then
  * redeploys Core so its Vercel build runs `prisma migrate deploy` on the
  * clean branch. Use it after renaming a migration that the preview database
  * already applied. `/deploy <networks> --reset-db` does the same reset, then
- * deploys every preview app like `/deploy`.
+ * deploys like `/deploy`, without the CMO.XYZ website (it has no database).
  *
  *   node scripts/ci/preview-db-reset.mjs    # `reset-db` job in preview-deploy.yml
  */
@@ -18,14 +18,16 @@ import {
   neonErrorReason,
   resetPreviewBranchToParent,
   waitForOperations,
-} from "../cloud-agent-db/neon-api.mjs";
+} from "../agent-db/neon-api.mjs";
 import {
   preparePreviewResources,
   previewBranchName,
   readPreviewNeonConfigs,
 } from "./preview-resources.ts";
 import {
+  BASE_PREVIEW_APPS,
   commentCommandOptions,
+  DEPLOY_EXAMPLES,
   deployTargets,
   isMainModule,
   parseNetworkCommand,
@@ -70,13 +72,22 @@ export function stripResetDbFlag(body) {
   return kept.join(" ");
 }
 
+/**
+ * Every `/reset-db` command the replies print. The usage text and the retry
+ * sentences are built from this list, and a test runs each entry through
+ * `parseNetworkCommand`.
+ */
+export const RESET_DB_EXAMPLES = { run: "/reset-db" };
+
 export function resetUsageMessage() {
+  const { run } = RESET_DB_EXAMPLES;
   return [
-    "Usage: `/reset-db <mainnet|preprod> [mainnet|preprod]` or `/reset-db all`",
+    `Usage: \`${run}\``,
     "",
-    "`/reset-db mainnet`",
-    "`/reset-db preprod`",
-    "`/reset-db all`",
+    `\`${run}\``,
+    `\`mainnet\` and \`all\` are still accepted after the command and mean the same.`,
+    "",
+    "The old Preprod is frozen: a command that names `preprod` resets nothing there.",
     "",
     `Resets this PR's Neon preview branch (\`preview/gh-<repo-id>-pr-<number>\`) to a copy of its parent, then redeploys Core for the named network(s). The build applies every migration the parent lacks, this PR's included. Data written only to that preview database is lost.`,
   ].join("\n");
@@ -116,17 +127,20 @@ const RESET_DB_COMMAND = {
   apps: ["core"],
   redeploy: "Core redeploy",
   deployed: "redeployed Core",
-  retry: (networks) => `/reset-db ${networks.join(" ")}`,
+  retry: RESET_DB_EXAMPLES.run,
 };
 
-/** `/deploy --reset-db`: reset, then deploy like `/deploy` (CMO too on mainnet). */
+/**
+ * `/deploy --reset-db`: reset, then deploy like `/deploy` (CMO too on mainnet).
+ * The static CMO.XYZ website uses no database, so a reset never rebuilds it.
+ */
 const DEPLOY_RESET_COMMAND = {
   name: "/deploy",
   subject: "Preview deploy",
-  apps: undefined,
+  apps: BASE_PREVIEW_APPS,
   redeploy: "preview deploy",
   deployed: "deployed the previews",
-  retry: (networks) => `/deploy ${networks.join(" ")} ${RESET_DB_FLAG}`,
+  retry: DEPLOY_EXAMPLES.reset,
 };
 
 export function runPreviewDbResetComment(options) {
@@ -200,7 +214,7 @@ async function runResetCommand(options, command, usage) {
           );
           if (!branch) {
             throw new Error(
-              `No Neon branch \`${branchName}\` in the preview project. Comment /deploy with the network to create it`,
+              `No Neon branch \`${branchName}\` in the preview project. Comment ${DEPLOY_EXAMPLES.run} to create it`,
             );
           }
           assertPreviewBranchResettable(branch);
@@ -251,7 +265,7 @@ async function runResetCommand(options, command, usage) {
         const notes = [networkError(failed, error)];
         if (reset.length > 0) {
           notes.push(
-            `\`${branchName}\` was reset on ${reset.join(", ")} without a ${command.redeploy}. Comment \`/deploy ${reset.join(" ")}\` to run the migrations.`,
+            `\`${branchName}\` was reset on ${reset.join(", ")} without a ${command.redeploy}. Comment \`${DEPLOY_EXAMPLES.run}\` to run the migrations.`,
           );
         }
         const busy = !unfinished && isNeonBusy(error);
@@ -269,7 +283,7 @@ async function runResetCommand(options, command, usage) {
         }
         // A refusal repeats until its cause changes, for example a branch
         // with children.
-        const retry = `\`${command.retry([failed, ...untried])}\``;
+        const retry = `\`${command.retry}\``;
         notes.push(
           unfinished || busy
             ? `Comment ${retry} to try again.`
@@ -292,12 +306,12 @@ async function runResetCommand(options, command, usage) {
         }));
       } catch (error) {
         // A failed build names its networks and apps. A failed Vercel
-        // request does not, so every network may lack its migrations.
-        const failed = error?.networks ?? networks;
+        // request does not, so every network may lack its migrations. The
+        // retry names no network, so only the failed apps decide the advice.
         const next =
           error?.apps?.includes("core") === false
-            ? `Core ran the migrations. Comment \`/deploy ${failed.join(" ")}\` to deploy again.`
-            : `If \`prisma migrate deploy\` failed in the build log, fix the migration first. Then comment \`/deploy ${failed.join(" ")}\` to run the migrations.`;
+            ? `Core ran the migrations. Comment \`${DEPLOY_EXAMPLES.run}\` to deploy again.`
+            : `If \`prisma migrate deploy\` failed in the build log, fix the migration first. Then comment \`${DEPLOY_EXAMPLES.run}\` to run the migrations.`;
         throw new Error(
           `\`${branchName}\` was reset on ${networks.join(", ")}, but the ${command.redeploy} failed: ${errorSentence(error)} ${next}`,
         );

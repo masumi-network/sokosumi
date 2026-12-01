@@ -1,4 +1,4 @@
-import type { TaskSchedule } from "@sokosumi/core-client";
+import type { ProjectListItem, TaskSchedule } from "@sokosumi/core-client";
 import {
   act,
   fireEvent,
@@ -11,16 +11,23 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import type { UploadUserFileDirectOptions } from "@/lib/utils/user-file-upload.client";
+import { TestQueryProvider } from "@/test/query-provider";
 
-import { TaskScheduleDialog } from "./task-schedule-dialog";
+import { TaskScheduleActions } from "./task-schedule-actions";
+import {
+  copiedTaskScheduleRule,
+  TaskScheduleDialog,
+} from "./task-schedule-dialog";
 
 const {
   createTaskScheduleMock,
   updateTaskScheduleMock,
   uploadUserFileDirectMock,
   listDriveItemsMock,
+  loadMoreProjectsMock,
   toastMock,
 } = vi.hoisted(() => ({
+  loadMoreProjectsMock: vi.fn(),
   createTaskScheduleMock: vi.fn(),
   updateTaskScheduleMock: vi.fn(),
   uploadUserFileDirectMock: vi.fn(),
@@ -49,7 +56,12 @@ vi.mock("sonner", () => ({ toast: toastMock }));
 
 vi.mock("@/lib/auth/auth.client", () => ({
   authClient: {},
-  useSession: () => ({ data: null }),
+  useSession: () => ({
+    data: {
+      user: { id: "user_1" },
+      session: { activeOrganizationId: null },
+    },
+  }),
 }));
 
 vi.mock("@/lib/utils/drive-file-list.client", async (importOriginal) => ({
@@ -62,6 +74,10 @@ vi.mock("@/lib/utils/drive-file-list.client", async (importOriginal) => ({
 vi.mock("@/lib/actions/task-schedule/action", () => ({
   createTaskSchedule: createTaskScheduleMock,
   updateTaskSchedule: updateTaskScheduleMock,
+}));
+
+vi.mock("@/app/projects/actions", () => ({
+  loadMoreProjects: loadMoreProjectsMock,
 }));
 
 vi.mock("@/lib/utils/user-file-upload.client", () => ({
@@ -155,6 +171,8 @@ const SCHEDULE: TaskSchedule = {
   createdAt: new Date("2030-01-01T00:00:00.000Z"),
   updatedAt: new Date("2030-01-01T00:00:00.000Z"),
   canWrite: true,
+  canRunNow: true,
+  canEditPlan: true,
 };
 
 const onClose = vi.fn();
@@ -172,6 +190,7 @@ function renderDialog(
       onSaved={onSaved}
       {...props}
     />,
+    { wrapper: TestQueryProvider },
   );
 }
 
@@ -593,6 +612,134 @@ describe("TaskScheduleDialog", () => {
   });
 
   it.each([
+    ["its rule", "30 8 * * MON", expect.stringMatching(/^30 8 \* \* MON$/)],
+    // Core keeps a hashed rule, but the form cannot send one back.
+    [
+      "a hashed rule as the time the form shows",
+      "H 9 * * 1",
+      expect.stringMatching(/^\d{1,2} 9 \* \* MON$/),
+    ],
+  ])(
+    "copies a schedule with %s and leaves the original alone",
+    async (_label, expr, copiedExpr) => {
+      const user = userEvent.setup();
+      renderDialog({
+        copyOf: { ...SCHEDULE, rule: { ...SCHEDULE.rule, expr } },
+      });
+
+      expect(screen.getByText("copyTitle")).toBeInTheDocument();
+      expect(screen.getByText("copyDescription")).toBeInTheDocument();
+      expect(screen.getByLabelText("name")).toHaveValue("copyName");
+      await user.click(screen.getByRole("button", { name: "create" }));
+
+      await waitFor(() =>
+        expect(createTaskScheduleMock).toHaveBeenCalledOnce(),
+      );
+      expect(createTaskScheduleMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: "**Summarise** the week",
+          visibility: "PUBLIC",
+          assigneeId: "cow_1",
+          rule: expect.objectContaining({
+            expr: copiedExpr,
+            timezone: "Europe/Berlin",
+          }),
+        }),
+      );
+      expect(createTaskScheduleMock.mock.calls[0]?.[0]).not.toHaveProperty(
+        "scheduleId",
+      );
+      expect(updateTaskScheduleMock).not.toHaveBeenCalled();
+      expect(onSaved).toHaveBeenCalledWith("new-schedule");
+    },
+  );
+
+  it("does not copy an assignee this person cannot pick", async () => {
+    const user = userEvent.setup();
+    renderDialog({
+      copyOf: { ...SCHEDULE, assigneeId: null, assigneeSokoBotId: "bot_other" },
+      coworkerOptions: [COWORKER],
+    });
+
+    await user.click(screen.getByRole("button", { name: "create" }));
+
+    await waitFor(() => expect(createTaskScheduleMock).toHaveBeenCalledOnce());
+    expect(createTaskScheduleMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assigneeId: null,
+        assigneeSokoBotId: null,
+        assigneeUserId: null,
+      }),
+    );
+  });
+
+  it("names a destination picked past the shared Project options and creates the copy there", async () => {
+    const far = {
+      id: "p_far",
+      name: "Far Project",
+      logo: null,
+      cmo: false,
+      closingAt: null,
+      closedAt: null,
+    } as ProjectListItem;
+    loadMoreProjectsMock
+      .mockResolvedValueOnce({ projects: [far], nextCursor: null })
+      .mockResolvedValueOnce({ projects: [], nextCursor: null });
+    createTaskScheduleMock.mockResolvedValue({
+      ok: true,
+      value: { scheduleId: "copy-id" },
+    });
+    const user = userEvent.setup();
+    render(
+      <TestQueryProvider>
+        <TaskScheduleActions
+          schedule={SCHEDULE}
+          coworkerOptions={[COWORKER]}
+          projectOptions={[{ id: "p_near", name: "Near Project" }]}
+          canCreatePrivate={false}
+        />
+      </TestQueryProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "more" }));
+    await user.click(screen.getByRole("menuitem", { name: "copyToProject" }));
+    await user.click(
+      await screen.findByRole("option", { name: /Far Project/ }),
+    );
+
+    const project = await screen.findByRole("combobox", {
+      name: "projectLabel",
+    });
+    expect(project).toHaveTextContent("Far Project");
+    expect(project).not.toHaveTextContent("p_far");
+    await user.click(project);
+    expect(
+      screen.getByRole("option", { name: /Far Project/ }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "create" }));
+    await waitFor(() => expect(createTaskScheduleMock).toHaveBeenCalledOnce());
+    expect(createTaskScheduleMock).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "p_far" }),
+    );
+  });
+
+  it("copies a rule whose end date has passed as one that keeps repeating", () => {
+    const rule = {
+      ...SCHEDULE.rule,
+      endsMode: "ON" as const,
+      endsOn: new Date("2026-09-01T00:00:00.000Z"),
+    };
+    expect(copiedTaskScheduleRule(rule)).toMatchObject({
+      endsMode: "NEVER",
+      endsOn: null,
+    });
+    const future = { ...rule, endsOn: new Date("2027-01-01T00:00:00.000Z") };
+    expect(copiedTaskScheduleRule(future)).toBe(future);
+  });
+
+  it.each([
     ["a custom cron", { expr: "15 7 1,15 * *" }],
     // Stored before Core required five fields; it keeps running untouched.
     ["a six-field cron", { expr: "0 15 7 1,15 * *" }],
@@ -656,7 +803,7 @@ describe("TaskScheduleDialog", () => {
       const user = userEvent.setup();
       renderDialog({ schedule: EVERY_THREE_DAYS });
 
-      const time = screen.getByRole("button", { name: "time" });
+      const time = screen.getByRole("button", { name: /^time / });
       expect(time).toHaveTextContent("10:00");
       await user.click(time);
       await user.click(screen.getByRole("option", { name: "07:15" }));
@@ -680,7 +827,7 @@ describe("TaskScheduleDialog", () => {
     const user = userEvent.setup();
     renderDialog({ schedule: SCHEDULE });
 
-    await user.click(screen.getByRole("button", { name: "time" }));
+    await user.click(screen.getByRole("button", { name: /^time / }));
     await user.type(screen.getByPlaceholderText("timeSearch"), "10:40");
     await user.click(screen.getByRole("option", { name: "useTime" }));
     await user.click(screen.getByRole("button", { name: "save" }));
@@ -695,9 +842,7 @@ describe("TaskScheduleDialog", () => {
     const user = userEvent.setup();
     renderDialog({ schedule: SCHEDULE });
 
-    expect(
-      screen.getByRole("button", { name: "repeats.weekly" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radio", { name: "repeats.weekly" })).toBeChecked();
     // Monday is on; add Wednesday.
     const wednesday = document.querySelector('[data-weekday="WED"]');
     if (!(wednesday instanceof HTMLElement)) throw new Error("no Wednesday");
@@ -733,7 +878,7 @@ describe("TaskScheduleDialog", () => {
     });
 
     // It opens as Custom; picking Custom again changes nothing.
-    await user.click(screen.getByRole("button", { name: "repeats.custom" }));
+    await user.click(screen.getByRole("radio", { name: "repeats.custom" }));
     await user.click(screen.getByRole("button", { name: "save" }));
 
     await waitFor(() => expect(updateTaskScheduleMock).toHaveBeenCalledOnce());
@@ -754,7 +899,7 @@ describe("TaskScheduleDialog", () => {
         schedule: { ...SCHEDULE, rule: { ...SCHEDULE.rule, expr } },
       });
       await user.click(
-        screen.getByRole("button", { name: `repeats.${repeat}` }),
+        screen.getByRole("radio", { name: `repeats.${repeat}` }),
       );
       await user.click(screen.getByRole("button", { name: "save" }));
       await waitFor(() =>
@@ -810,7 +955,7 @@ describe("TaskScheduleDialog", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "time" })).toHaveTextContent(
+    expect(screen.getByRole("button", { name: /^time / })).toHaveTextContent(
       "10:00",
     );
     await user.type(screen.getByLabelText("name"), " updated");
@@ -855,11 +1000,11 @@ describe("TaskScheduleDialog", () => {
       },
     });
 
-    await user.click(screen.getByRole("button", { name: "repeats.weekly" }));
+    await user.click(screen.getByRole("radio", { name: "repeats.weekly" }));
     const wednesday = document.querySelector('[data-weekday="WED"]');
     if (!(wednesday instanceof HTMLElement)) throw new Error("no Wednesday");
     await user.click(wednesday);
-    await user.click(screen.getByRole("button", { name: "repeats.custom" }));
+    await user.click(screen.getByRole("radio", { name: "repeats.custom" }));
     expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "save" }));
 
@@ -897,7 +1042,7 @@ describe("TaskScheduleDialog", () => {
       const user = userEvent.setup();
       renderDialog({ schedule: SCHEDULE });
 
-      await user.click(screen.getByRole("button", { name: "repeats.custom" }));
+      await user.click(screen.getByRole("radio", { name: "repeats.custom" }));
       const cron = screen.getByLabelText("cron");
       await user.clear(cron);
       await user.type(cron, expr);

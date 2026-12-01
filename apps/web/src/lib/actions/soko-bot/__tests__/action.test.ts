@@ -2,38 +2,39 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { serviceMock, revalidatePathMock, MockCoreApiRequestError } = vi.hoisted(
-  () => {
-    class MockCoreApiRequestError extends Error {
-      status?: number;
-      kind?: string;
-      constructor(message: string, status?: number, kind?: string) {
-        super(message);
-        this.status = status;
-        this.kind = kind;
-      }
+const {
+  serviceMock,
+  revalidatePathMock,
+  refreshMock,
+  MockCoreApiRequestError,
+} = vi.hoisted(() => {
+  class MockCoreApiRequestError extends Error {
+    status?: number;
+    constructor(message: string, status?: number) {
+      super(message);
+      this.status = status;
     }
-    return {
-      serviceMock: {
-        getMine: vi.fn(),
-        createOrUpdate: vi.fn(),
-        startTurn: vi.fn(),
-        resolveDecision: vi.fn(),
-        createSchedule: vi.fn(),
-        topUpAvatars: vi.fn(),
-        createAvatarDraft: vi.fn(),
-        discardAvatarDrafts: vi.fn(),
-        regenerateAvatarState: vi.fn(),
-        createScoped: vi.fn(),
-        archive: vi.fn(),
-        reactivate: vi.fn(),
-        resetMemory: vi.fn(),
-      },
-      revalidatePathMock: vi.fn(),
-      MockCoreApiRequestError,
-    };
-  },
-);
+  }
+  return {
+    serviceMock: {
+      getMine: vi.fn(),
+      createOrUpdate: vi.fn(),
+      startTurn: vi.fn(),
+      resolveDecision: vi.fn(),
+      createSchedule: vi.fn(),
+      createScoped: vi.fn(),
+      archive: vi.fn(),
+      reactivate: vi.fn(),
+      resetMemory: vi.fn(),
+      rename: vi.fn(),
+      updateSchedule: vi.fn(),
+      setAvatarCode: vi.fn(),
+    },
+    revalidatePathMock: vi.fn(),
+    refreshMock: vi.fn(),
+    MockCoreApiRequestError,
+  };
+});
 
 vi.mock("@/middleware/auth-middleware", () => ({
   withSession:
@@ -44,6 +45,7 @@ vi.mock("@/middleware/auth-middleware", () => ({
 
 vi.mock("next/cache", () => ({
   revalidatePath: (...args: unknown[]) => revalidatePathMock(...args),
+  refresh: () => refreshMock(),
 }));
 
 vi.mock("@/lib/clients/core.client", () => ({
@@ -60,10 +62,6 @@ vi.mock("@/lib/services/soko-bot.service", () => ({
 
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import {
-  SOKO_BOT_AVATAR_RATE_LIMITED_ERROR_CODE,
-  SOKO_BOT_AVATAR_REDO_LIMIT_ERROR_CODE,
-  SOKO_BOT_AVATAR_STATE_RENDERING_ERROR_CODE,
-  SOKO_BOT_AVATAR_UNAVAILABLE_ERROR_CODE,
   SOKO_BOT_BUSY_ERROR_CODE,
   SOKO_BOT_ROUTE,
   SOKO_BOTS_ROUTE,
@@ -71,20 +69,17 @@ import {
 
 import {
   archiveSokoBotAction,
+  changeSokoBotScheduleRunAction,
   createScopedSokoBotAction,
   createSokoBotAction,
-  createSokoBotAvatarDraftAction,
   createSokoBotScheduleAction,
-  discardSokoBotAvatarDraftsAction,
   reactivateSokoBotAction,
-  regenerateSokoBotAvatarStateAction,
+  renameSokoBotAction,
   resetSokoBotMemoryAction,
   resolveSokoBotDecisionAction,
+  setSokoBotAvatarCodeAction,
   startSokoBotTurnAction,
-  topUpSokoBotAvatarsAction,
 } from "../action";
-
-const BOT_ID = "8a7f2c1e-4b3d-4e5f-9a8b-1c2d3e4f5a6b";
 
 describe("soko-bot actions", () => {
   beforeEach(() => {
@@ -108,144 +103,6 @@ describe("soko-bot actions", () => {
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(bad.error.code).toBe(CommonErrorCode.BAD_INPUT);
     expect(serviceMock.createOrUpdate).toHaveBeenCalledTimes(1);
-  });
-
-  it("topUpSokoBotAvatarsAction maps Core 429 to the rate-limited code", async () => {
-    // The picker shows a different sentence for this one: a spent allowance is
-    // a wait, not a breakage, and "could not load" tells the user to retry now.
-    serviceMock.topUpAvatars.mockRejectedValue(
-      new MockCoreApiRequestError("Too many pictures requested", 429),
-    );
-    const result = await topUpSokoBotAvatarsAction({ input: { take: 6 } });
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe(SOKO_BOT_AVATAR_RATE_LIMITED_ERROR_CODE);
-    }
-  });
-
-  it("regenerateSokoBotAvatarStateAction redoes one state of the named bot", async () => {
-    const studio = { draft: null };
-    serviceMock.regenerateAvatarState.mockResolvedValue(studio);
-
-    const result = await regenerateSokoBotAvatarStateAction({
-      state: "working",
-      botId: BOT_ID,
-    });
-
-    expect(serviceMock.regenerateAvatarState).toHaveBeenCalledWith(
-      "working",
-      BOT_ID,
-    );
-    expect(result).toEqual({ ok: true, value: studio });
-  });
-
-  it("regenerateSokoBotAvatarStateAction rejects a state Core does not know", async () => {
-    const result = await regenerateSokoBotAvatarStateAction({
-      state: "asleep",
-    });
-
-    expect(result.ok).toBe(false);
-    expect(serviceMock.regenerateAvatarState).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    [
-      "avatar_regenerate_rate_limited",
-      429,
-      SOKO_BOT_AVATAR_REDO_LIMIT_ERROR_CODE,
-    ],
-    ["avatar_state_rendering", 409, SOKO_BOT_AVATAR_STATE_RENDERING_ERROR_CODE],
-  ])(
-    "regenerateSokoBotAvatarStateAction maps %s to its own code",
-    async (kind, status, code) => {
-      serviceMock.regenerateAvatarState.mockRejectedValue(
-        new MockCoreApiRequestError("no", status, kind),
-      );
-
-      const result = await regenerateSokoBotAvatarStateAction({
-        state: "idle",
-      });
-
-      expect(result).toMatchObject({ ok: false, error: { code } });
-    },
-  );
-
-  it("discardSokoBotAvatarDraftsAction hands back the studio with the kept look", async () => {
-    const studio = { draft: null };
-    serviceMock.discardAvatarDrafts.mockResolvedValue(studio);
-
-    const result = await discardSokoBotAvatarDraftsAction({ botId: BOT_ID });
-
-    expect(serviceMock.discardAvatarDrafts).toHaveBeenCalledWith(BOT_ID);
-    expect(result).toEqual({ ok: true, value: studio });
-  });
-
-  it("discardSokoBotAvatarDraftsAction targets the caller's own bot without an id", async () => {
-    serviceMock.discardAvatarDrafts.mockResolvedValue({ draft: null });
-
-    await discardSokoBotAvatarDraftsAction({});
-
-    expect(serviceMock.discardAvatarDrafts).toHaveBeenCalledWith(undefined);
-  });
-
-  it("discardSokoBotAvatarDraftsAction rejects a bot id that is not a uuid", async () => {
-    const result = await discardSokoBotAvatarDraftsAction({ botId: "nope" });
-
-    expect(result.ok).toBe(false);
-    expect(serviceMock.discardAvatarDrafts).not.toHaveBeenCalled();
-  });
-
-  it("discardSokoBotAvatarDraftsAction maps a Core failure to an action error", async () => {
-    serviceMock.discardAvatarDrafts.mockRejectedValue(new Error("down"));
-
-    const result = await discardSokoBotAvatarDraftsAction({ botId: BOT_ID });
-
-    expect(result).toMatchObject({ ok: false, error: { message: "down" } });
-  });
-
-  it("createSokoBotAvatarDraftAction says drawing is off, not to try again", async () => {
-    serviceMock.createAvatarDraft.mockRejectedValue(
-      new MockCoreApiRequestError(
-        "Avatar drawing is not available right now.",
-        503,
-        "avatar_drawing_unavailable",
-      ),
-    );
-    const result = await createSokoBotAvatarDraftAction({
-      input: { change: { kind: "shuffle" } },
-    });
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe(SOKO_BOT_AVATAR_UNAVAILABLE_ERROR_CODE);
-    }
-  });
-
-  it("createSokoBotAvatarDraftAction keeps a failed draw generic", async () => {
-    serviceMock.createAvatarDraft.mockRejectedValue(
-      new MockCoreApiRequestError(
-        "The look could not be drawn. Try again.",
-        503,
-        "avatar_draw_failed",
-      ),
-    );
-    const result = await createSokoBotAvatarDraftAction({
-      input: { change: { kind: "shuffle" } },
-    });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error.code).toBe("INTERNAL_SERVER_ERROR");
-  });
-
-  it("topUpSokoBotAvatarsAction leaves other Core failures generic", async () => {
-    // Pins the mapping to 429 alone. Without this, mapping every status to the
-    // rate-limit code would still pass the test above.
-    serviceMock.topUpAvatars.mockRejectedValue(
-      new MockCoreApiRequestError("Boom", 500),
-    );
-    const result = await topUpSokoBotAvatarsAction({ input: { take: 6 } });
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.code).toBe(CommonErrorCode.INTERNAL_SERVER_ERROR);
-    }
   });
 
   it("startSokoBotTurnAction maps Core 409 to the busy error code", async () => {
@@ -306,13 +163,56 @@ describe("soko-bot actions", () => {
     expect(serviceMock.createSchedule).not.toHaveBeenCalled();
   });
 
-  it("topUpSokoBotAvatarsAction refuses a take above one generation batch", async () => {
-    const bad = await topUpSokoBotAvatarsAction({
-      input: { take: 12, excludeIds: [] },
+  describe("changeSokoBotScheduleRunAction", () => {
+    const SCHEDULE_ID = "01960001-0001-7001-8001-0000000000cc";
+    const BOT_ID = "01960001-0001-7001-8001-000000000001";
+    const originalAt = new Date("2030-01-03T09:00:00.000Z");
+    const skip = (botId?: string) =>
+      changeSokoBotScheduleRunAction({
+        botId,
+        input: {
+          scheduleId: SCHEDULE_ID,
+          originalAt,
+          expectedAt: originalAt,
+          change: { action: "skip" },
+        },
+      });
+
+    it("sends the change as the schedule's run and refreshes the Calendar", async () => {
+      serviceMock.updateSchedule.mockResolvedValue({});
+      await expect(skip(BOT_ID)).resolves.toMatchObject({ ok: true });
+      expect(serviceMock.updateSchedule).toHaveBeenCalledWith(
+        SCHEDULE_ID,
+        { run: { originalAt, expectedAt: originalAt, action: "skip" } },
+        BOT_ID,
+      );
+      expect(revalidatePathMock).toHaveBeenCalledWith("/calendar");
     });
-    expect(bad.ok).toBe(false);
-    if (!bad.ok) expect(bad.error.code).toBe(CommonErrorCode.BAD_INPUT);
-    expect(serviceMock.topUpAvatars).not.toHaveBeenCalled();
+
+    it.each([
+      [409, "stale"],
+      [422, "invalid_time"],
+      [500, "failed"],
+    ])("maps Core %i to %s", async (status, kind) => {
+      serviceMock.updateSchedule.mockRejectedValue(
+        new MockCoreApiRequestError("no", status),
+      );
+      const result = await skip();
+      expect(result).toMatchObject({ ok: false, error: { kind } });
+    });
+
+    it("refuses a move without a time before calling Core", async () => {
+      const result = await changeSokoBotScheduleRunAction({
+        input: {
+          scheduleId: SCHEDULE_ID,
+          originalAt,
+          expectedAt: null,
+          change: { action: "move" },
+        },
+      });
+      expect(result).toMatchObject({ ok: false, error: { kind: "failed" } });
+      expect(serviceMock.updateSchedule).not.toHaveBeenCalled();
+    });
   });
 
   describe("shared bots", () => {
@@ -326,7 +226,11 @@ describe("soko-bot actions", () => {
       expect(revalidatePathMock).toHaveBeenCalledWith(
         `${SOKO_BOTS_ROUTE}/${BOT_ID}`,
       );
-      expect(revalidatePathMock).toHaveBeenCalledWith(SOKO_BOTS_ROUTE);
+      expect(revalidatePathMock).toHaveBeenCalledWith("/agents");
+      expect(revalidatePathMock).toHaveBeenCalledWith(
+        "/projects/[projectId]/bots",
+        "page",
+      );
     });
 
     it("reactivates the shared bot named by botId and refreshes its pages", async () => {
@@ -337,7 +241,11 @@ describe("soko-bot actions", () => {
       expect(revalidatePathMock).toHaveBeenCalledWith(
         `${SOKO_BOTS_ROUTE}/${BOT_ID}`,
       );
-      expect(revalidatePathMock).toHaveBeenCalledWith(SOKO_BOTS_ROUTE);
+      expect(revalidatePathMock).toHaveBeenCalledWith("/agents");
+      expect(revalidatePathMock).toHaveBeenCalledWith(
+        "/projects/[projectId]/bots",
+        "page",
+      );
     });
 
     it.each([
@@ -364,6 +272,46 @@ describe("soko-bot actions", () => {
       expect(serviceMock.resetMemory).not.toHaveBeenCalled();
     });
 
+    it("renames a shared bot with the trimmed name and refreshes its pages", async () => {
+      serviceMock.rename.mockResolvedValue({ id: BOT_ID, name: "Atlas" });
+      const result = await renameSokoBotAction({
+        name: "  Atlas  ",
+        botId: BOT_ID,
+      });
+      expect(result.ok).toBe(true);
+      expect(serviceMock.rename).toHaveBeenCalledWith("Atlas", BOT_ID);
+      expect(revalidatePathMock).toHaveBeenCalledWith("/agents");
+      expect(revalidatePathMock).toHaveBeenCalledWith(
+        "/projects/[projectId]/bots",
+        "page",
+      );
+    });
+
+    it("renames the caller's own bot without a botId", async () => {
+      serviceMock.rename.mockResolvedValue({ id: BOT_ID, name: "Atlas" });
+      await renameSokoBotAction({ name: "Atlas" });
+      expect(serviceMock.rename).toHaveBeenCalledWith("Atlas", undefined);
+      expect(revalidatePathMock).toHaveBeenCalledWith(SOKO_BOT_ROUTE);
+    });
+
+    it.each([
+      ["a blank name", "   "],
+      ["a name over 80 characters", "x".repeat(81)],
+      ["no name", undefined],
+    ])("refuses %s before calling Core", async (_label, name) => {
+      const result = await renameSokoBotAction({ name });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.code).toBe(CommonErrorCode.BAD_INPUT);
+      expect(serviceMock.rename).not.toHaveBeenCalled();
+    });
+
+    it("returns Core's refusal to rename", async () => {
+      serviceMock.rename.mockRejectedValue(new Error("Forbidden"));
+      const result = await renameSokoBotAction({ name: "X", botId: BOT_ID });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.message).toBe("Forbidden");
+    });
+
     it("passes botId through to a schedule", async () => {
       serviceMock.createSchedule.mockResolvedValue({ id: "s1" });
       const input = {
@@ -388,7 +336,7 @@ describe("soko-bot actions", () => {
         scope: "project",
         projectId,
       });
-      expect(revalidatePathMock).toHaveBeenCalledWith(SOKO_BOTS_ROUTE);
+      expect(revalidatePathMock).toHaveBeenCalledWith("/agents");
     });
 
     it("refuses a project bot without a project, and a project on another scope", async () => {
@@ -434,5 +382,30 @@ describe("soko-bot actions", () => {
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.message).toBe("Forbidden");
     });
+  });
+});
+
+describe("setSokoBotAvatarCodeAction", () => {
+  const CODE = "v1.owl.golden.peach.crimson.l.M.original.original.none.none";
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("saves the look and refreshes the page from the action, so the sidebar face changes too", async () => {
+    serviceMock.setAvatarCode.mockResolvedValue({
+      avatarCode: CODE,
+      avatarImageUrl: "https://blob.test/owl.webp",
+    });
+    const result = await setSokoBotAvatarCodeAction({ code: CODE });
+    expect(result.ok).toBe(true);
+    expect(serviceMock.setAvatarCode).toHaveBeenCalledWith(CODE, undefined);
+    expect(revalidatePathMock).toHaveBeenCalledWith(SOKO_BOT_ROUTE);
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a code it cannot read without calling Core", async () => {
+    const result = await setSokoBotAvatarCodeAction({ code: "v1.owl" });
+    expect(result.ok).toBe(false);
+    expect(serviceMock.setAvatarCode).not.toHaveBeenCalled();
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 });

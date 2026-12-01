@@ -1,7 +1,18 @@
-import { paymentClient } from "@/clients/masumi-payment.client";
+import type { TaskPaymentClaim } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import type { Context } from "hono";
+import { masumiClients } from "@/clients/masumi";
 import { getEnv } from "@/config/env";
-import { badGateway, internalServerError } from "@/helpers/error";
+import { badGateway, internalServerError, notFound } from "@/helpers/error";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import type { EnvVariables } from "@/lib/hono";
+import type { Network } from "@/lib/network";
+import { paymentScope, requestNetwork } from "@/middleware/network-scope";
 import { parsePurchasePayload } from "@/services/task-payment-claim.service";
 
 // Proves the intended seller receipt for a Coworker Task. Core tracks only the
@@ -32,10 +43,71 @@ const NO_CLAIM: TaskSellerReceipt = {
   withdrawnForSeller: [],
 };
 
+/** The `network` a claim stores in a Network's table, as SQL text, never a bind. */
+const STORED_NETWORK = {
+  mainnet: PrismaRaw.raw("'Mainnet'"),
+  preprod: PrismaRaw.raw("'Preprod'"),
+} as const satisfies Record<Network, PrismaRaw.Sql>;
+
+/** With a reader's Coworker: the Coworker recorded on the claim's event too. */
+const RECORDED_BY = PrismaRaw.sql`, e."coworkerId"`;
+
+async function newestNetworkClaim(
+  scope: NetworkScope,
+  taskId: string,
+  withRecorder: boolean,
+) {
+  const stored = STORED_NETWORK[scope.network];
+  const [claim] = await scope.networkDb.$queryRaw<
+    (Pick<
+      TaskPaymentClaim,
+      "blockchainIdentifier" | "purchasePayload" | "status"
+    > & { coworkerId?: string | null })[]
+  >`
+    SELECT c."blockchainIdentifier", c."purchasePayload", c.status::text${withRecorder ? RECORDED_BY : PrismaRaw.empty}
+    FROM ${scope.networkTable("task_payment_claim")} c
+    JOIN ${sharedTable("taskEvent")} e ON e.id = c."taskEventId"
+    WHERE c.network = ${stored} AND e."taskId" = ${taskId}
+    ORDER BY c."createdAt" DESC LIMIT 1
+  `;
+  return claim;
+}
+
+/** Where a seller receipt is read, and by whom: see `taskSellerReceiptScope`. */
+export interface TaskSellerReceiptScope {
+  scope?: NetworkScope;
+  /** Only the Coworker recorded on the newest claim's event is served. */
+  coworkerId?: string;
+}
+
+/**
+ * The scope a Task's seller receipt is read under, after the Task read check.
+ * Today's layout: none, `origin/main`'s path. Split: the request's own
+ * Network, whose refused scope answers its 403. A Coworker that names Preprod
+ * reads by the rule its payment was admitted by (the Task's billed party has
+ * Preprod), and is served only the receipt of a payment it recorded.
+ */
+export async function taskSellerReceiptScope(
+  c: Context<EnvVariables>,
+  task: { ownerId: string | null; organizationId: string | null },
+): Promise<TaskSellerReceiptScope> {
+  if (networkUsesSharedSchema()) return {};
+  const { authContext } = c.var;
+  if (authContext?.actor !== "coworker" || requestNetwork(c) !== "preprod")
+    return { scope: c.var.networkScope };
+  return {
+    scope: await paymentScope(c, {
+      billed: { userId: task.ownerId, organizationId: task.organizationId },
+      db: prisma,
+    }),
+    coworkerId: authContext.coworkerId,
+  };
+}
+
 export async function resolveTaskSellerReceipt(
   taskId: string,
   db: Pick<typeof prisma, "taskPaymentClaim"> = prisma,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal } & TaskSellerReceiptScope = {},
 ): Promise<TaskSellerReceipt> {
   // The pilot has one payment per task, so the newest claim is the one to
   // prove. Known limitation: if a task is later re-charged (a second claim),
@@ -43,14 +115,28 @@ export async function resolveTaskSellerReceipt(
   // would then read as settled:false. A claim whose TaskEvent was deleted
   // (taskEventId set null) is not found either. Revisit with a status-aware
   // selection if re-charging Coworker tasks becomes a real flow.
-  const claim = await db.taskPaymentClaim.findFirst({
-    // Same network scope as the claim sync: only this deployment's node can
-    // resolve the claim.
-    where: { network: getEnv().NETWORK, taskEvent: { taskId } },
-    orderBy: { createdAt: "desc" },
-    select: { blockchainIdentifier: true, purchasePayload: true, status: true },
-  });
+  const { scope, coworkerId } = options;
+  const claim = scope
+    ? await newestNetworkClaim(scope, taskId, coworkerId !== undefined)
+    : await db.taskPaymentClaim.findFirst({
+        // Same network scope as the claim sync: only this deployment's node can
+        // resolve the claim.
+        where: { network: getEnv().NETWORK, taskEvent: { taskId } },
+        orderBy: { createdAt: "desc" },
+        select: {
+          blockchainIdentifier: true,
+          purchasePayload: true,
+          status: true,
+        },
+      });
   if (!claim) return NO_CLAIM;
+  // The newest claim first, then its recorder: never an older claim's receipt.
+  if (
+    coworkerId !== undefined &&
+    !("coworkerId" in claim && claim.coworkerId === coworkerId)
+  ) {
+    throw notFound("Task payment receipt not found");
+  }
 
   const base: TaskSellerReceipt = {
     ...NO_CLAIM,
@@ -68,14 +154,13 @@ export async function resolveTaskSellerReceipt(
   }
 
   const timeout = AbortSignal.timeout(RECEIPT_REQUEST_TIMEOUT_MS);
-  const resolved = await paymentClient().resolveMasumiTaskPaymentPurchase(
-    payload,
-    {
-      signal: options.signal
-        ? AbortSignal.any([options.signal, timeout])
-        : timeout,
-    },
-  );
+  const resolved = await masumiClients(
+    scope?.network ?? "mainnet",
+  ).payment.resolveMasumiTaskPaymentPurchase(payload, {
+    signal: options.signal
+      ? AbortSignal.any([options.signal, timeout])
+      : timeout,
+  });
   if (resolved.isErr()) {
     // No purchase on the node yet is a real "not settled" answer, unless the
     // sync already confirmed the purchase: then a 404 is a node or proxy

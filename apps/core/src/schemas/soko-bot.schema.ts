@@ -7,10 +7,6 @@ import {
   routerModelSummarySchema,
 } from "@/lib/soko-bot/model-evaluation";
 import { chatResultDescriptorSchema } from "@/schemas/chat-result-descriptor.schema";
-import {
-  sokoBotAvatarOrNullSchema,
-  sokoBotAvatarStateSchema,
-} from "@/schemas/soko-bot-avatar.schema";
 import { userSummarySchema } from "@/schemas/user.schema";
 import { sokoBotPendingDecisionSchema } from "./soko-bot-pending-decision.schema";
 
@@ -23,19 +19,10 @@ export const sokoBotSummarySchema = z
     avatarSeed: z.string().nullable().openapi({
       example: "orb:jewel-sky:user_123",
     }),
-    /** A claimed mascot. When set it is the bot's face; the orb is the fallback. */
+    /** A claimed Soko Bot avatar. When set it is the bot's face; the orb is the fallback. */
     avatarImageUrl: z.string().nullable().openapi({
-      example: "https://blob.example/mascot.png",
+      example: "https://blob.example/avatar.png",
     }),
-    /**
-     * The style of the bot's claimed avatar, null when it has none. Always
-     * sent; optional in the contract so clients written before it compile.
-     */
-    avatarStyleId: z
-      .string()
-      .nullable()
-      .optional()
-      .openapi({ example: "crafted-desk" }),
     owner: z.union([userSummarySchema, z.null()]),
   })
   .openapi("SokoBotSummary");
@@ -250,6 +237,8 @@ export const sokoBotTurnSchema = z
     qualityModel: z.string().nullable().optional(),
     judgedAt: dateTimeSchema.nullable().optional(),
     userMessage: z.string(),
+    /** What the person typed, for a chat-started turn; null before it was kept. */
+    question: z.string().nullable().optional(),
     resultPreviews: z.array(chatResultDescriptorSchema).max(6).optional(),
     finalAnswer: z.string().nullable(),
     classification: z.record(z.string(), z.unknown()).nullable(),
@@ -295,6 +284,14 @@ export const sokoBotTurnSchema = z
       })
       .nullable()
       .optional(),
+    /**
+     * Schedule a scheduled turn ran for; `systemKey` names a built-in rhythm.
+     * Null for other turns and when the schedule has been deleted.
+     */
+    schedule: z
+      .object({ name: z.string(), systemKey: z.string().nullable() })
+      .nullable()
+      .optional(),
     createdAt: dateTimeSchema,
     updatedAt: dateTimeSchema,
   })
@@ -327,14 +324,13 @@ export const sokoBotSchema = z
     legacyMessages: z.array(sokoBotLegacyMessageSchema).optional(),
     pendingDecisions: z.array(sokoBotPendingDecisionSchema).optional(),
     schedules: z.array(sokoBotScheduleSchema).optional(),
-    /** The idle still (or a legacy mascot image); null → generative orb. */
+    /** Picked Soko Bot avatar image; null → generative orb. */
     avatarImageUrl: z.string().nullable().optional(),
-    /** What the avatar is doing, derived in Core. */
-    avatarState: sokoBotAvatarStateSchema.optional(),
-    /** Where each still and loop lives. Null when the bot has no image. */
-    avatar: sokoBotAvatarOrNullSchema.optional(),
+    /** Feature code of the live SVG avatar; null until the bot has one. */
+    avatarCode: z.string().nullable().optional(),
     versionId: z.string().nullable().optional(),
     followWholeBoard: z.boolean().optional(),
+    joinsTeamStandup: z.boolean().optional(),
     mailAutoRead: z.boolean().optional(),
     ingestTimezone: z.string().optional(),
     proactivePaused: z.boolean().optional(),
@@ -355,8 +351,14 @@ export const sokoBotActivitySchema = z
     /** The turn to watch, when one is running. */
     activeTurnId: z.string().uuid().nullable(),
     lastTurnAt: dateTimeSchema.nullable(),
-    /** What the bot's face shows, for a surface that reads nothing else. */
-    avatarState: sokoBotAvatarStateSchema,
+    /** What "Active 5m ago" counts from; any activity, not only turns. */
+    lastActivityAt: dateTimeSchema.nullable(),
+    /** The bot's face, so a surface can draw it without the full state. */
+    id: z.string(),
+    userId: z.string().nullable(),
+    avatarSeed: z.string().nullable(),
+    avatarImageUrl: z.string().nullable(),
+    avatarCode: z.string().nullable(),
   })
   .openapi("SokoBotActivity");
 
@@ -380,12 +382,58 @@ export const startSokoBotTurnResponseSchema = z
   })
   .openapi("StartSokoBotTurnResponse");
 
+const stopRuleEndsOnSchema = z
+  .preprocess(
+    (val) => (val instanceof Date ? val.toISOString() : val),
+    z.iso.datetime({ offset: true }),
+  )
+  .openapi({
+    example: "2026-12-31T23:59:59+01:00",
+    format: "date-time",
+  });
+
+export const sokoBotScheduleStopRuleInputSchema = z
+  .discriminatedUnion("mode", [
+    z.object({ mode: z.literal("never") }).strict(),
+    z
+      .object({
+        mode: z.literal("ends_on"),
+        scheduleId: z.string().trim().min(1).max(120).optional(),
+        endsOn: stopRuleEndsOnSchema,
+      })
+      .strict(),
+    z
+      .object({
+        mode: z.literal("ends_after_runs"),
+        scheduleId: z.string().trim().min(1).max(120).optional(),
+        maxRuns: z.number().int().min(1).max(10_000),
+      })
+      .strict(),
+    z
+      .object({
+        mode: z.literal("when_target_settled"),
+        scheduleId: z.string().trim().min(1).max(120).optional(),
+        targetKind: z.enum(["task", "job"]),
+        targetId: z.string().trim().min(1).max(120),
+      })
+      .strict(),
+    z
+      .object({
+        mode: z.literal("owner_authorized_stop"),
+        scheduleId: z.string().trim().min(1).max(120).optional(),
+        condition: z.string().trim().min(1).max(300),
+      })
+      .strict(),
+  ])
+  .openapi("SokoBotScheduleStopRuleInput");
+
 export const createSokoBotScheduleRequestSchema = z
   .object({
     name: z.string().trim().min(1).max(120),
     timezone: z.string().trim().min(1).max(100),
     cronExpression: z.string().trim().min(1).max(120),
     prompt: z.string().trim().min(1).max(20_000),
+    stopRule: sokoBotScheduleStopRuleInputSchema.optional(),
   })
   .strict()
   .openapi("CreateSokoBotScheduleRequest");
@@ -397,11 +445,42 @@ export const updateSokoBotScheduleRequestSchema = z
     timezone: z.string().trim().min(1).max(100).optional(),
     cronExpression: z.string().trim().min(1).max(120).optional(),
     prompt: z.string().trim().min(1).max(20_000).optional(),
+    stopRule: sokoBotScheduleStopRuleInputSchema.optional(),
+    run: z
+      .object({
+        originalAt: dateTimeSchema.openapi({
+          description:
+            "The cron time the run belongs to (the Calendar entry's originalAt)",
+        }),
+        expectedAt: dateTimeSchema.nullable().openapi({
+          description:
+            "Where the caller saw the run, or null when they saw it skipped. A run that changed since answers 409",
+        }),
+        action: z.enum(["skip", "move", "restore"]),
+        scheduledAt: dateTimeSchema.optional().openapi({
+          description:
+            "For move: the new time, in the future and within the next 90 days",
+        }),
+      })
+      .strict()
+      .refine(
+        (value) => (value.action === "move") === Boolean(value.scheduledAt),
+        "scheduledAt goes with move, and only with move",
+      )
+      .optional()
+      .openapi({
+        description:
+          "Skip, move or restore one run; the cron stays as it is. Sent alone.",
+      }),
   })
   .strict()
   .refine(
     (value) => Object.keys(value).length > 0,
     "At least one field is required",
+  )
+  .refine(
+    (value) => !value.run || Object.keys(value).length === 1,
+    "run is sent alone",
   )
   .openapi("UpdateSokoBotScheduleRequest");
 
@@ -426,6 +505,8 @@ export const adminSokoBotListItemSchema = z
     archivedAt: dateTimeSchema.nullable(),
     /** Agent version the bot runs (prompt, skills, model), e.g. "v11". */
     versionId: z.string().nullable(),
+    /** "cmo" for Cuso (CMO.xyz), "assistant" for a personal Soko Bot. */
+    kind: z.enum(["assistant", "cmo"]),
     runtimeVersion: z.string().nullable(),
     runtimeDeployment: z.string().nullable(),
     lastActivityAt: dateTimeSchema.nullable(),
@@ -438,15 +519,39 @@ export const adminSokoBotListItemSchema = z
     pendingDecisionCount: z.number().int().nonnegative(),
     scheduleCount: z.number().int().nonnegative(),
     owner: z.union([adminSokoBotOwnerSchema, z.null()]),
+    /** One of our eval lanes' bots, not a customer's. */
+    evalLane: z.boolean(),
     createdAt: dateTimeSchema,
     updatedAt: dateTimeSchema,
   })
   .openapi("AdminSokoBotListItem");
 
+/** Whether eval-lane bots count: left out by default, so totals are customers'. */
+export const adminEvalBotsFilterSchema = z
+  .enum(["exclude", "include", "only"])
+  .default("exclude")
+  .describe(
+    "Leave eval-lane bots out (default), include them, or show only them.",
+  );
+
+/** The fleet's counters over every bot the filter keeps, not one page. */
+export const adminSokoBotFleetSummarySchema = z
+  .object({
+    active: z.number().int().nonnegative(),
+    /** Active bots that did something in the last 7 days. */
+    activeRecently: z.number().int().nonnegative(),
+    pendingDecisions: z.number().int().nonnegative(),
+    /** Active bots that need an operator, most recently active first (≤ 50). */
+    attention: z.array(adminSokoBotListItemSchema),
+    attentionTotal: z.number().int().nonnegative(),
+  })
+  .openapi("AdminSokoBotFleetSummary");
+
 export const adminSokoBotListSchema = z
   .object({
     items: z.array(adminSokoBotListItemSchema),
     total: z.number().int().nonnegative(),
+    summary: adminSokoBotFleetSummarySchema,
   })
   .openapi("AdminSokoBotList");
 
@@ -455,7 +560,6 @@ export const sokoBotContextSnapshotSchema = z
     id: z.string().uuid(),
     schemaVersion: z.number().int(),
     hash: z.string(),
-    packet: z.unknown(),
     byteSize: z.number().int().nonnegative(),
     tokenEstimate: z.number().int().nonnegative(),
     counts: z.unknown(),
@@ -465,8 +569,33 @@ export const sokoBotContextSnapshotSchema = z
   })
   .openapi("SokoBotContextSnapshot");
 
+/** One AI Gateway call of a turn, as `soko_bot_model_call` records it. */
+export const sokoBotModelCallSchema = z
+  .object({
+    id: z.string().uuid(),
+    createdAt: dateTimeSchema,
+    role: z.string(),
+    label: z.string().nullable(),
+    requestedModel: z.string(),
+    answeredModel: z.string().nullable(),
+    provider: z.string().nullable(),
+    region: z.string().nullable(),
+    zeroDataRetention: z.boolean().nullable(),
+    inputTokens: z.number().int().nonnegative(),
+    cacheReadTokens: z.number().int().nonnegative(),
+    cacheWriteTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+    costUsd: z.number().nonnegative(),
+    failed: z.boolean(),
+  })
+  .openapi("SokoBotModelCall");
+
 export const adminSokoBotTurnSchema = sokoBotTurnSchema
   .extend({
+    /** Why the turn ran on `modelId` (`lib/soko-bot/turn-model.ts`). */
+    modelReason: z.string().nullable(),
+    /** Every model call of the turn, oldest first. */
+    modelCalls: z.array(sokoBotModelCallSchema),
     eveSessionId: z.string().nullable(),
     eveTurnId: z.string().nullable(),
     // Union-with-null, not `.nullable()`: same codegen poison as runtimeHealth
@@ -627,6 +756,107 @@ export const adminSokoBotVersionUsageSchema = z
   })
   .openapi("AdminSokoBotVersionUsage");
 
+export const adminSokoBotFleetDaysQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(90).default(30),
+});
+
+export const adminSokoBotFleetDaysSchema = z
+  .object({
+    days: z.array(
+      z.object({
+        day: z.string(),
+        users: z.number().int(),
+        messages: z.number().int(),
+        turns: z.number().int(),
+        totalTokens: z.number(),
+        /** Turn cost of customers' Soko Bots; eval lanes and lab runs left out. */
+        costUsd: z.number(),
+        /** Turn cost of customers' Cusos (CMO.xyz); eval lanes and lab runs left out. */
+        cmoCostUsd: z.number(),
+        /** Turn cost of eval-lane and behaviour-lab turns, both lines. */
+        evalCostUsd: z.number(),
+      }),
+    ),
+  })
+  .openapi("AdminSokoBotFleetDays");
+
+export const adminCmoSpendQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(365).default(30),
+  evals: adminEvalBotsFilterSchema,
+});
+
+export const adminCmoSpendSchema = z
+  .object({
+    since: z.string(),
+    bots: z.array(
+      z.object({
+        sokoBotId: z.string(),
+        businessName: z.string(),
+        /** One of our eval lanes' Cusos, not a customer's. */
+        evalLane: z.boolean(),
+        ownerEmail: z.string(),
+        turns: z.number().int(),
+        totalUsd: z.number(),
+        overheadUsd: z.number(),
+        imagesCredits: z.number(),
+        chargedCredits: z.number(),
+        bySource: z.array(
+          z.object({
+            source: z.string(),
+            costUsd: z.number(),
+            calls: z.number().int(),
+            inputTokens: z.number(),
+            outputTokens: z.number(),
+          }),
+        ),
+        tools: z.array(
+          z.object({ capability: z.string(), calls: z.number().int() }),
+        ),
+        planChecks: z.object({
+          checked: z.number().int(),
+          withProblems: z.number().int(),
+          drifted: z.number().int(),
+          unavailable: z.number().int(),
+          last: z.union([
+            z.object({ at: z.string(), problems: z.array(z.string()) }),
+            z.null(),
+          ]),
+        }),
+      }),
+    ),
+  })
+  .openapi("AdminCmoSpend");
+
+export const adminWritingSkillsSchema = z
+  .object({
+    groups: z.array(
+      z.object({
+        key: z.string(),
+        name: z.string(),
+        skills: z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            description: z.string(),
+            channels: z.array(z.string()),
+            /** The skill in Markdown, as Cuso reads it. */
+            content: z.string(),
+            checklist: z.array(
+              z.object({
+                rule: z.string(),
+                /** The formats it applies to; every format when absent. */
+                formats: z.array(z.string()).optional(),
+                /** Core checks it in code instead of the evaluator. */
+                counted: z.boolean().optional(),
+              }),
+            ),
+          }),
+        ),
+      }),
+    ),
+  })
+  .openapi("AdminWritingSkills");
+
 export const adminSokoBotVersionMigrationRequestSchema = z
   .object({
     fromVersionId: sokoBotVersionSlugSchema.optional(),
@@ -666,7 +896,10 @@ export const sokoBotVersionSchema = z
     ),
     capabilities: z.array(z.string()).nullable(),
     inferenceRegion: z.enum(["eu", "us"]).nullable().optional(),
-    systemPrompt: z.string(),
+    systemPrompt: z.string().optional().openapi({
+      description:
+        "The composed system prompt. Sent to platform admins only, for the behaviour lab.",
+    }),
   })
   .openapi("SokoBotVersion");
 
@@ -689,6 +922,11 @@ export const updateSokoBotBoardFollowingRequestSchema = z
   .object({ enabled: z.boolean() })
   .strict()
   .openapi("UpdateSokoBotBoardFollowingRequest");
+
+export const updateSokoBotTeamStandupRequestSchema = z
+  .object({ enabled: z.boolean() })
+  .strict()
+  .openapi("UpdateSokoBotTeamStandupRequest");
 
 export const updateSokoBotVersionRequestSchema = z
   .object({ versionId: z.string().min(1).max(64) })
@@ -932,10 +1170,7 @@ export const sokoBotTeamSchema = z
             id: z.string().uuid(),
             name: z.string().nullable(),
             avatarImageUrl: z.string().nullable(),
-            // Always sent. Optional in the contract so clients written before
-            // them keep compiling; tighten once every consumer reads them.
-            avatarState: sokoBotAvatarStateSchema.optional(),
-            avatar: sokoBotAvatarOrNullSchema.optional(),
+            avatarCode: z.string().nullable().optional(),
             avatarSeed: z.string().nullable(),
             status: sokoBotStatusSchema,
             lastActivityAt: dateTimeSchema.nullable(),
@@ -1090,6 +1325,8 @@ export const sokoBotDeletionResultSchema = z
       taskSchedules: z.number().int().nonnegative(),
       /** Jobs it hired; the creator FK restricts a hard delete. */
       jobs: z.number().int().nonnegative(),
+      /** Social posts it made; unpublished ones are canceled. */
+      socialPosts: z.number().int().nonnegative(),
     }),
   })
   .openapi("SokoBotDeletionResult");
@@ -1099,6 +1336,7 @@ export const sokoBotAvailabilitySchema = z
     disabled: z.boolean(),
     disabledAt: z.string().nullable(),
     disabledReason: z.string().nullable(),
+    standupPaused: z.boolean(),
   })
   .openapi("SokoBotAvailability");
 
@@ -1106,6 +1344,8 @@ export const setSokoBotAvailabilityRequestSchema = z
   .object({
     disabled: z.boolean(),
     reason: z.string().trim().max(300).optional(),
+    /** Pauses or resumes every organization's daily agent stand-up. */
+    standupPaused: z.boolean().optional(),
   })
   .openapi("SetSokoBotAvailabilityRequest");
 
@@ -1147,3 +1387,58 @@ export const adminSokoBotModelEvaluationsSchema = z
     router: z.array(adminSokoBotRouterEvaluationSchema),
   })
   .openapi("AdminSokoBotModelEvaluations");
+
+const conversationPriced = {
+  model: z.string().nullable(),
+  costUsd: z.number().nullable(),
+  durationMs: z.number().int().nullable(),
+};
+
+export const sokoBotConversationSchema = z
+  .object({
+    turnId: z.string(),
+    steps: z.array(
+      z.discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("turn"),
+          at: z.string(),
+          turnId: z.string(),
+          title: z.string(),
+          status: z.string(),
+          modelReason: z.string().nullable(),
+          calls: z.array(
+            z.object({
+              role: z.string(),
+              model: z.string(),
+              calls: z.number().int(),
+              costUsd: z.number(),
+            }),
+          ),
+          ...conversationPriced,
+        }),
+        z.object({
+          kind: z.literal("asked"),
+          at: z.string(),
+          by: z.string(),
+          to: z.string(),
+          room: z.string(),
+          text: z.string(),
+        }),
+        z.object({
+          kind: z.literal("answered"),
+          at: z.string(),
+          by: z.string(),
+          byKind: z.enum(["person", "coworker", "assistant"]),
+          room: z.string(),
+          text: z.string(),
+          ...conversationPriced,
+        }),
+      ]),
+    ),
+    totals: z.object({
+      costUsd: z.number(),
+      durationMs: z.number().int(),
+      models: z.array(z.string()),
+    }),
+  })
+  .openapi("SokoBotConversation");

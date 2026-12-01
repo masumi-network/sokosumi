@@ -1,5 +1,5 @@
-import type { ChatRoom } from "@sokosumi/core-client";
-import { render, screen, within } from "@testing-library/react";
+import { type ChatRoom, SokoBotStatus } from "@sokosumi/core-client";
+import { act, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", () => ({
@@ -22,6 +22,7 @@ vi.mock("@/app/chat/components/chat-participant-hover-card", () => ({
 }));
 
 import { DirectRoomAvatarStack } from "./direct-room-avatar-stack";
+import { publishLiveSokoBot } from "./personal-assistant-chrome-store";
 
 function makeUser(id: string, name?: string) {
   return {
@@ -153,53 +154,6 @@ describe("DirectRoomAvatarStack", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("crops a crafted Soko Bot's avatar to its face", () => {
-    render(
-      <DirectRoomAvatarStack
-        room={makeDirectRoom({
-          userMembers: [makeUser("me", "Me")],
-          sokoBotMembers: [
-            {
-              ...makeSokoBot("bot-1", "Zero"),
-              image: "https://blob/idle.png",
-              avatarStyleId: "crafted-desk",
-            },
-          ],
-        })}
-        currentUserId="me"
-      />,
-    );
-
-    const face = screen
-      .getByTestId("dm-sidebar-avatar-bot-1")
-      .querySelector("img");
-    expect(face).toHaveAttribute("src", "https://blob/idle.png");
-    expect(face?.className).toContain("size-[240%]");
-  });
-
-  it("leaves a mascot avatar uncropped", () => {
-    render(
-      <DirectRoomAvatarStack
-        room={makeDirectRoom({
-          userMembers: [makeUser("me", "Me")],
-          sokoBotMembers: [
-            {
-              ...makeSokoBot("bot-1", "Zero"),
-              image: "https://blob/m.png",
-              avatarStyleId: "mascot",
-            },
-          ],
-        })}
-        currentUserId="me"
-      />,
-    );
-
-    expect(
-      screen.getByTestId("dm-sidebar-avatar-bot-1").querySelector("img")
-        ?.className ?? "",
-    ).not.toContain("size-[240%]");
-  });
-
   it("reports a soko bot as online whatever its own presence says", () => {
     render(
       <DirectRoomAvatarStack
@@ -217,6 +171,67 @@ describe("DirectRoomAvatarStack", () => {
     // where that state is observable.
     const face = screen.getByTestId("dm-sidebar-avatar-bot-1");
     expect(face.querySelector("[title]")?.getAttribute("title")).toBe("Online");
+  });
+
+  it("says your bot couldn't reply instead of Online after a failed reply", () => {
+    const clearFailed = publishLiveSokoBot({
+      id: "bot-1",
+      status: SokoBotStatus.ERROR,
+      lastActivityAt: null,
+    });
+    try {
+      render(
+        <DirectRoomAvatarStack
+          room={makeDirectRoom({
+            userMembers: [makeUser("me", "Me")],
+            sokoBotMembers: [makeSokoBot("bot-1", "Zero")],
+          })}
+          currentUserId="me"
+        />,
+      );
+
+      // The failed tone, and no words: the row says the status after the name.
+      const face = screen.getByTestId("dm-sidebar-avatar-bot-1");
+      expect(screen.getByTestId("dm-sidebar-bot-status")).toHaveClass(
+        "bg-semantic-destructive",
+      );
+      expect(
+        face.querySelector('[data-slot="soko-bot-status-line"]'),
+      ).toBeNull();
+      expect(face).not.toHaveTextContent("Online");
+    } finally {
+      act(() => clearFailed());
+    }
+  });
+
+  it("gives your bot's dot no hover word of its own to disagree with the row", () => {
+    const clearIdle = publishLiveSokoBot({
+      id: "bot-1",
+      status: SokoBotStatus.IDLE,
+      lastActivityAt: null,
+    });
+    try {
+      render(
+        <DirectRoomAvatarStack
+          room={makeDirectRoom({
+            userMembers: [makeUser("me", "Me")],
+            sokoBotMembers: [makeSokoBot("bot-1", "Zero")],
+          })}
+          currentUserId="me"
+        />,
+      );
+
+      // An idle bot is online (ADR-0003): presence green, no words of its own.
+      const face = screen.getByTestId("dm-sidebar-avatar-bot-1");
+      const dot = screen.getByTestId("dm-sidebar-bot-status");
+      expect(dot).not.toHaveAttribute("title");
+      expect(dot).toHaveClass("bg-semantic-success");
+      expect(
+        face.querySelector('[data-slot="soko-bot-status-line"]'),
+      ).toBeNull();
+    } finally {
+      act(() => clearIdle());
+    }
   });
 
   it("draws every face at 20px", () => {
@@ -263,8 +278,8 @@ describe("DirectRoomAvatarStack", () => {
     // row's name starts later.
     const first = screen.getByTestId("dm-sidebar-avatar-alice");
     const second = screen.getByTestId("dm-sidebar-avatar-bob");
-    expect(first.className.split(/\s+/)).not.toContain("-ml-1.5");
-    expect(second.className.split(/\s+/)).toContain("-ml-1.5");
+    expect(first.className.split(/\s+/)).not.toContain("ms-0.5");
+    expect(second.className.split(/\s+/)).toContain("ms-0.5");
     // The first face on top, so its presence dot is not buried under the
     // one beside it.
     expect(Number(first.style.zIndex)).toBeGreaterThan(

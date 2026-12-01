@@ -1,23 +1,70 @@
 "use client";
 
-import type { SokoBotAvatar } from "@sokosumi/core-client";
-import { Check } from "lucide-react";
+import { formatAvatarCode, randomAvatarLook } from "@sokosumi/soko-bot";
+import { ArrowLeft } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useId, useState, useTransition } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
+import { CHAT_MOBILE_COMPOSER_SAFE_AREA_PB } from "@/app/chat/components/chat-mobile-tab-registry";
+import { BotFace, botFaceSeed } from "@/components/soko-bot/bot-face";
+import { LiveBotAvatarLazy } from "@/components/soko-bot/lazy-live-bot-avatar.client";
+import {
+  SOKO_BOT_SETUP_FRAME_CLASS,
+  SokoBotSetupHeader,
+  SokoBotSetupSteps,
+} from "@/components/soko-bot/setup-steps";
 import { Button } from "@/components/ui/button";
+import { FormErrorText } from "@/components/ui/form";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useSokoBotCreatingBody } from "@/hooks/effects/use-soko-bot-creating-body";
 import { createSokoBotAction } from "@/lib/actions/soko-bot/action";
+import { getDefaultTimezone } from "@/lib/schedules/timezones";
+import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
 import { cn } from "@/lib/utils";
+import { setupAssistantConnectPath } from "@/lib/workspace-gate";
 
-import { AvatarPicker } from "./avatar-picker.client";
 import { openNewSokoBotRoom } from "./open-new-soko-bot-room";
 
+/** Loaded when the picture step is mounted: it carries the 16 traced animals. */
+const AvatarStudio = dynamic(
+  () =>
+    import("./avatar-studio.client").then((m) => ({
+      default: function LoadedAvatarStudio({
+        studioRef,
+        ...props
+      }: ComponentProps<typeof m.AvatarStudio> & {
+        studioRef?: Ref<HTMLDivElement>;
+      }) {
+        return (
+          <div ref={studioRef} className="contents">
+            <m.AvatarStudio {...props} />
+          </div>
+        );
+      },
+    })),
+  { ssr: false, loading: () => <div className="bg-muted h-96 rounded-xl" /> },
+);
+
 /**
- * First visit: the bot's orb, what it does, a name, and a picture.
- * Core upserts on the user, so this also reactivates an archived bot.
+ * First visit, in steps: a name, a picture, then (on the setup page) mail and
+ * calendar. Core upserts on the user, so this also reactivates an archived bot.
  */
 export function CreateState({
   paidByOrganization,
@@ -38,37 +85,94 @@ export function CreateState({
   const router = useRouter();
   const nameId = useId();
   const [name, setName] = useState("");
-  const [avatar, setAvatar] = useState<SokoBotAvatar | null>(null);
+  // Spaces pass the native `required` check, so say what is missing here.
+  const [blank, setBlank] = useState(false);
+  // Generated on the client when entering the picture step so SSR stays deterministic.
+  const [avatarCode, setAvatarCode] = useState<string | null>(null);
+  // True once the lazy-loaded AvatarStudio chunk has mounted its preview.
+  const [studioReady, setStudioReady] = useState(false);
+  // More details scrolls the big preview away, so the pinned bar shows a small one.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const handleStudioRef = useCallback((node: HTMLDivElement | null) => {
+    setStudioReady(node !== null);
+  }, []);
   const [isPending, startTransition] = useTransition();
-  const [created, setCreated] = useState<{ name: string } | null>(null);
+  const [created, setCreated] = useState<{
+    name: string;
+    avatarCode: string | null;
+    imageUrl: string | null;
+    orbSeed: string;
+  } | null>(null);
+  const [step, setStep] = useState<"name" | "picture">("name");
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const pictureHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  // Hide the mobile tab bar for the whole flow, as the first-run setup does:
+  // it covered Create, and a tap there left the flow. A body attribute, not
+  // `:has`, so a hidden Activity segment cannot keep the bar hidden.
+  useSokoBotCreatingBody();
+
+  // Each step hides the form that held focus, so move it into the new step.
+  function goToStep(next: "name" | "picture") {
+    flushSync(() => {
+      if (next === "picture") {
+        setAvatarCode(
+          (current) => current ?? formatAvatarCode(randomAvatarLook()),
+        );
+      }
+      setStep(next);
+    });
+    (next === "name" ? nameInputRef : pictureHeadingRef).current?.focus();
+  }
+
+  function handleContinue(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (name.trim()) goToStep("picture");
+    else {
+      setBlank(true);
+      nameInputRef.current?.focus();
+    }
+  }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isPending || !avatarCode || !studioReady) return;
+    create(avatarCode);
+  }
+
+  /** Create the bot, then give it the look picked; Core draws it a random one meanwhile. */
+  function create(code: string) {
     const trimmed = name.trim();
     if (!trimmed) return;
     startTransition(async () => {
       const result = await createSokoBotAction({
-        input: { name: trimmed, avatarId: avatar?.id ?? null },
+        input: {
+          name: trimmed,
+          // Core keeps this look, or draws a random one if another bot took it meanwhile.
+          avatarCode: code,
+          // Its stand-up and wraps run on this clock, not Core's Berlin default.
+          timezone: getDefaultTimezone(),
+        },
       });
       if (!result.ok) {
         toast.error(result.error.message ?? t("error"));
         return;
       }
+      // Both paths end in the bot's room, so it says hello before either.
+      await openNewSokoBotRoom(result.value.id);
       if (onCreated) {
-        await openNewSokoBotRoom(result.value.id);
         onCreated();
         return;
       }
-      setCreated({ name: result.value.name ?? trimmed });
-      // Let the reveal play before the chat takes over.
-      const reveal = new Promise((resolve) => setTimeout(resolve, 1800));
-      const roomId = await openNewSokoBotRoom(result.value.id);
-      await reveal;
-      if (roomId) {
-        router.push(`/chat/rooms/${encodeURIComponent(roomId)}`);
-        return;
-      }
-      router.refresh();
+      setCreated({
+        name: result.value.name ?? trimmed,
+        avatarCode: result.value.avatarCode ?? null,
+        imageUrl: result.value.avatarImageUrl ?? null,
+        orbSeed: botFaceSeed(result.value, result.value.userId),
+      });
+      // Let the reveal play, then the last step: mail and calendar.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      router.push(setupAssistantConnectPath(SOKO_BOT_ROUTE));
     });
   }
 
@@ -81,15 +185,17 @@ export function CreateState({
             "ease-[cubic-bezier(0.25,1,0.5,1)]",
           )}
         >
-          {avatar ? (
-            <img
-              src={avatar.imageUrl}
-              alt={tChat("avatarAlt")}
-              className="size-32 rounded-full object-cover"
-            />
-          ) : null}
+          <BotFace
+            imageUrl={created.imageUrl}
+            seed={created.orbSeed}
+            orbSize={128}
+            avatarCode={created.avatarCode}
+            avatarSize={128}
+            alt={tChat("avatarAlt")}
+            className="size-32"
+          />
         </div>
-        <h1 className="animate-in fade-in slide-in-from-bottom-2 fill-mode-both text-foreground mt-8 text-center text-2xl font-light delay-300 duration-500 md:text-3xl text-balance tracking-tight">
+        <h1 className="animate-in fade-in slide-in-from-bottom-2 fill-mode-both text-foreground mt-8 text-center text-2xl font-light delay-300 duration-500 md:text-3xl text-balance wrap-anywhere tracking-tight">
           {t("successTitle", { name: created.name })}
         </h1>
         <p className="animate-in fade-in fill-mode-both text-muted-foreground mt-3 text-sm delay-700 duration-500">
@@ -100,67 +206,124 @@ export function CreateState({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col items-center px-4 py-12 md:py-20">
-      <h1 className="text-foreground text-center text-2xl font-light text-balance md:text-3xl tracking-tight">
-        {t("title")}
-      </h1>
-      <p className="text-muted-foreground mt-3 max-w-md text-center text-sm leading-relaxed text-pretty md:text-base">
-        {t("description")}
-      </p>
-
-      {/* People meet the idea here for the first time: say what it does in
-          their terms before asking them to name one. */}
-      <ul
-        aria-label={t("examplesLabel")}
-        className="mt-8 w-full space-y-3 text-sm leading-relaxed"
+    <div className={SOKO_BOT_SETUP_FRAME_CLASS}>
+      <SokoBotSetupSteps current={step === "name" ? 1 : 2} />
+      {/* noValidate: an empty name gets the same inline error as a blank one, not the browser's bubble. */}
+      <form
+        hidden={step !== "name"}
+        noValidate
+        onSubmit={handleContinue}
+        className={step === "name" ? "flex flex-col gap-8" : "hidden"}
       >
-        {(["exampleDelegate", "exampleBrief", "exampleMemory"] as const).map(
-          (key) => (
-            <li key={key} className="flex gap-3">
-              <Check
-                aria-hidden
-                className="text-muted-foreground mt-0.5 size-4 shrink-0"
-              />
-              <span className="text-foreground text-pretty">{t(key)}</span>
-            </li>
-          ),
-        )}
-      </ul>
-
-      <form onSubmit={handleSubmit} className="mt-10 w-full space-y-6">
-        <p className="text-foreground text-sm font-medium">{t("nameIntro")}</p>
-        <div className="space-y-2">
+        <SokoBotSetupHeader title={t("nameTitle")} hint={t("nameHint")} />
+        <div className="flex flex-col gap-2">
           <Label htmlFor={nameId}>{t("nameLabel")}</Label>
           <Input
+            ref={nameInputRef}
             id={nameId}
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value);
+              setBlank(false);
+            }}
             maxLength={80}
             placeholder={t("namePlaceholder")}
             required
             autoComplete="off"
             autoFocus
+            aria-invalid={blank || undefined}
+            aria-describedby={blank ? `${nameId}-error` : undefined}
           />
+          {blank ? (
+            <FormErrorText id={`${nameId}-error`} role="alert">
+              {t("nameRequired")}
+            </FormErrorText>
+          ) : null}
         </div>
-
-        <div className="space-y-2">
-          <Label>{t("avatarLabel")}</Label>
-          <AvatarPicker value={avatar?.id ?? null} onChange={setAvatar} />
+        <div className="flex flex-col gap-2">
+          <Button type="submit" variant="primary" className="w-full">
+            {t("continue")}
+          </Button>
+          {secondaryAction}
         </div>
-
-        <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
-          {t(paidByOrganization ? "spendNoticeOrganization" : "spendNotice")}
-        </p>
-
-        <Button
-          type="submit"
-          className="w-full"
-          loading={isPending}
-          disabled={name.trim().length === 0}
+      </form>
+      {/* Mounted from the start, so the studio loads while the name is typed. */}
+      <form
+        hidden={step !== "picture"}
+        onSubmit={handleSubmit}
+        className={step === "picture" ? "flex flex-col gap-8" : "hidden"}
+      >
+        <SokoBotSetupHeader
+          faceless
+          title={t("pictureTitle", { name: name.trim() })}
+          hint={t(
+            paidByOrganization
+              ? "pictureSpendNoticeOrganization"
+              : "pictureSpendNotice",
+            { name: name.trim() },
+          )}
+          headingRef={pictureHeadingRef}
+        />
+        {/* Locked while creating: the bot gets the picture picked on submit.
+            The scroll margin keeps a focused picture clear of the pinned buttons. */}
+        <fieldset
+          disabled={isPending}
+          className={cn(HOLDER_CLASS, "min-w-0 [&_button]:scroll-mb-40")}
         >
-          {t("submit")}
-        </Button>
-        {secondaryAction}
+          <div className={cn(HOLDER_ITEM_CLASS, "p-3")}>
+            <AvatarStudio
+              compact
+              code={avatarCode}
+              onChange={setAvatarCode}
+              onMoreDetailsChange={setDetailsOpen}
+              studioRef={handleStudioRef}
+            />
+          </div>
+        </fieldset>
+        {/* Pinned to the foot at every size, so Create stays in reach above the pictures.
+            Back sits beside Create in one row: a taller bar hid the pictures it sits over. */}
+        <div
+          className={cn(
+            "bg-background sticky bottom-0 flex gap-2 pt-3",
+            CHAT_MOBILE_COMPOSER_SAFE_AREA_PB,
+          )}
+        >
+          {/* Same look as the preview above; decorative, the preview carries the name.
+              Flush against Back's icon, so mini and icon take no more room than Back with its label. */}
+          {detailsOpen && avatarCode ? (
+            <LiveBotAvatarLazy
+              code={avatarCode}
+              state="idle"
+              size={40}
+              className="ring-border -me-2 size-10 rounded-full ring-1"
+            />
+          ) : null}
+          {/* While the mini shows, Back keeps only its icon, so Create keeps
+              the width it has with More details closed and a long name fits. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size={detailsOpen ? "icon" : "default"}
+            disabled={isPending}
+            onClick={() => goToStep("name")}
+          >
+            <ArrowLeft aria-hidden />
+            <span className={cn(detailsOpen && "sr-only")}>{t("back")}</span>
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            className="min-w-0 flex-1"
+            // Locked while it creates or while the preview chunk loads, so a second submit cannot race the first.
+            disabled={isPending || !avatarCode || !studioReady}
+            loading={isPending}
+          >
+            {/* Buttons do not wrap: a long name would push the phone page sideways. */}
+            <span className="truncate">
+              {t("submit", { name: name.trim() })}
+            </span>
+          </Button>
+        </div>
       </form>
     </div>
   );

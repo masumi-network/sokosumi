@@ -13,7 +13,6 @@ import {
   socialProviderProjectSelect,
 } from "@/config/social-providers";
 import { notFound } from "@/helpers/error";
-import { requireSocialBetaAccess } from "@/helpers/social-beta-access";
 import prisma from "@/lib/db/prisma";
 import { projectConnectorUserId } from "@/services/project-social-connections.service";
 
@@ -36,6 +35,8 @@ export async function completeComposioCallback(input: {
   sessionUri: string;
   userId: string;
 }): Promise<void> {
+  if (input.connectionId.startsWith("zernio:"))
+    throw notFound("Unknown or expired connection");
   const intent = await prisma.projectSocialConnectionIntent.findUnique({
     where: { connectionId: input.connectionId },
     select: {
@@ -68,9 +69,6 @@ export async function completeComposioCallback(input: {
 
     if (isProjectSocialProvider(intent.provider)) {
       requireSocialProviderEnabled(intent.provider, intent.project);
-    } else {
-      // The shared callback also completes Ads OAuth, which remains in beta.
-      await requireSocialBetaAccess(input.userId, prisma);
     }
 
     const completion = await completeComposioAuth({
@@ -111,5 +109,9 @@ export async function completeComposioCallback(input: {
     return;
   }
 
+  const { completeSeoConnectionCallback } = await import(
+    "@/services/seo-connection-oauth.service"
+  );
+  if (await completeSeoConnectionCallback(input)) return;
   throw notFound("Unknown or expired connection");
 }

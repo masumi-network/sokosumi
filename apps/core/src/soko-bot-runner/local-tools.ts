@@ -1,6 +1,14 @@
 import { spawn } from "node:child_process";
-import { appendFile, glob, mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  glob,
+  mkdir,
+  readFile,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
+import { SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES } from "@sokosumi/soko-bot";
 import { z } from "zod";
 import { urlsIn } from "../lib/soko-bot/citations";
 
@@ -22,6 +30,30 @@ function clip(text: string, limit = MAX_OUTPUT_CHARS): string {
   return text.length > limit
     ? `${text.slice(0, limit)}\n… [${text.length - limit} more characters]`
     : text;
+}
+
+/** Keys the owner allowed in shell commands, by environment variable name. */
+let shellSecrets: Record<string, string> = {};
+
+/** A value this short would blank out ordinary words, so it is not hidden. */
+const MIN_REDACTED_LENGTH = 6;
+
+/** Sets the keys every shell command gets for this turn (ADR 0074). */
+export function setShellSecrets(secrets: Record<string, string>): void {
+  shellSecrets = { ...secrets };
+}
+
+/**
+ * Replaces each key's value with `[secret NAME]`, so a command that prints
+ * one, or a file it was written to, does not hand it to the model. Only the
+ * value as written: a script that encodes it first gets past this.
+ */
+export function redactSecrets(text: string): string {
+  let redacted = text;
+  for (const [name, value] of Object.entries(shellSecrets))
+    if (value.length >= MIN_REDACTED_LENGTH)
+      redacted = redacted.split(value).join(`[secret ${name}]`);
+  return redacted;
 }
 
 /** Resolves a workspace path and refuses anything outside the workspace. */
@@ -77,7 +109,7 @@ export function runCommand(
     // just bash, whose children would otherwise hold the output open forever.
     const child = spawn("bash", ["-lc", input.command], {
       cwd: WORKSPACE,
-      env: commandEnv(env),
+      env: commandEnv({ ...shellSecrets, ...env }),
       detached: true,
     });
     let timedOut = false;
@@ -101,9 +133,13 @@ export function runCommand(
       clearTimeout(timer);
       resolve({
         exitCode: code,
-        stdout: clip(stdout),
+        stdout: clip(redactSecrets(stdout)),
         stderr: clip(
-          timedOut ? `${stderr}\n[killed after ${timeoutMs / 1_000}s]` : stderr,
+          redactSecrets(
+            timedOut
+              ? `${stderr}\n[killed after ${timeoutMs / 1_000}s]`
+              : stderr,
+          ),
         ),
       });
     });
@@ -118,15 +154,51 @@ export async function readWorkspaceFile(input: {
   path: string;
   offset?: number;
   limit?: number;
-}): Promise<{ path: string; content: string; totalChars: number }> {
+}): Promise<{
+  path: string;
+  content: string;
+  totalChars: number;
+  truncated?: boolean;
+}> {
   const text = await readFile(workspacePath(input.path), "utf8");
   const offset = input.offset ?? 0;
   const limit = Math.min(input.limit ?? MAX_OUTPUT_CHARS * 2, 200_000);
+  const slice = text.slice(offset, offset + limit);
+  const truncated = offset > 0 || offset + slice.length < text.length;
   return {
     path: input.path,
-    content: text.slice(offset, offset + limit),
+    content: redactSecrets(slice),
     totalChars: text.length,
+    ...(truncated ? { truncated: true } : {}),
   };
+}
+
+/** A workspace file's bytes for upload_file, refused when too big to save. */
+export async function readWorkspaceUpload(relative: string): Promise<Buffer> {
+  const file = workspacePath(relative);
+  const { size } = await stat(file);
+  if (size > SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES)
+    throw new Error(
+      `${relative} is ${(size / 1e6).toFixed(1)} MB; upload_file takes up to ${SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES / 1e6} MB. Re-encode it smaller (lower resolution, -crf 28) and try again.`,
+    );
+  if (size === 0) throw new Error(`${relative} is empty`);
+  return readFile(file);
+}
+
+/** Writes downloaded bytes into the workspace, refusing more than the limit. */
+export async function saveDownloadToWorkspace(
+  relative: string,
+  response: Response,
+): Promise<{ path: string; bytes: number }> {
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.byteLength > SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES)
+    throw new Error(
+      `The file is over ${SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES / 1e6} MB`,
+    );
+  const target = workspacePath(relative);
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, bytes);
+  return { path: relative, bytes: bytes.byteLength };
 }
 
 export async function writeWorkspaceFile(input: {
@@ -183,7 +255,9 @@ export async function searchWorkspace(input: {
     });
     child.on("close", () => {
       resolve({
-        matches: clip(output.split(`${WORKSPACE}/`).join("")) || "(no matches)",
+        matches:
+          clip(redactSecrets(output.split(`${WORKSPACE}/`).join(""))) ||
+          "(no matches)",
       });
     });
     child.on("error", (error) => resolve({ matches: error.message }));
@@ -209,6 +283,28 @@ export function htmlToText(html: string): string {
   );
 }
 
+const SOCIAL_HOST =
+  /^(x\.com|twitter\.com|linkedin\.com|instagram\.com|facebook\.com|youtube\.com|tiktok\.com|github\.com)$/;
+const SHARE_PATH = /^\/(intent|share|sharer|shareArticle|sharing)\b/i;
+
+/**
+ * The social profiles a page links to. Footers often link them with icons
+ * only, so the page's text alone loses them.
+ */
+export function socialLinks(html: string): string[] {
+  const links = new Set<string>();
+  for (const [, href = ""] of html.matchAll(
+    /<a\b[^>]*\bhref=["']([^"']+)["']/gi,
+  )) {
+    const url = URL.parse(href.replace(/&amp;/g, "&"));
+    const host = url?.hostname.toLowerCase().replace(/^(www|m)\./, "") ?? "";
+    const path = url?.pathname.replace(/\/+$/, "") ?? "";
+    if (SOCIAL_HOST.test(host) && path && !SHARE_PATH.test(path))
+      links.add(`https://${host}${path}`);
+  }
+  return [...links].slice(0, 20);
+}
+
 export async function fetchWebPage(input: {
   url: string;
   maxChars?: number;
@@ -217,6 +313,7 @@ export async function fetchWebPage(input: {
   status: number;
   contentType: string;
   text: string;
+  profiles?: string[];
 }> {
   const url = new URL(input.url);
   if (url.protocol !== "https:" && url.protocol !== "http:")
@@ -229,24 +326,32 @@ export async function fetchWebPage(input: {
   const reader = response.body?.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
+  let bodyTruncated = false;
   while (reader) {
     const { done, value } = await reader.read();
     if (done || !value) break;
     size += value.byteLength;
     chunks.push(value);
     if (size >= MAX_FETCH_BYTES) {
+      bodyTruncated = true;
       await reader.cancel();
       break;
     }
   }
   const raw = Buffer.concat(chunks).toString("utf8");
   const contentType = response.headers.get("content-type") ?? "";
-  const text = contentType.includes("html") ? htmlToText(raw) : raw;
+  const html = contentType.includes("html");
+  const profiles = html ? socialLinks(raw) : [];
+  const fullText = html ? htmlToText(raw) : raw;
+  const maxChars = input.maxChars ?? DEFAULT_FETCH_CHARS;
+  const textTruncated = fullText.length > maxChars;
   return {
     url: response.url,
     status: response.status,
     contentType,
-    text: clip(text, input.maxChars ?? DEFAULT_FETCH_CHARS),
+    text: clip(fullText, maxChars),
+    ...(profiles.length > 0 ? { profiles } : {}),
+    ...(bodyTruncated || textTruncated ? { truncated: true } : {}),
   };
 }
 
@@ -267,4 +372,30 @@ export function citableSources(name: string, output: unknown): string[] {
     return page.success ? urlsIn(page.data.url) : [];
   }
   return name === "web_search" ? urlsIn(output).slice(0, MAX_SOURCES) : [];
+}
+
+/** One owner setup command may install a CLI; it may not eat the turn. */
+const SETUP_COMMAND_TIMEOUT_S = 180;
+
+/**
+ * Runs the owner's setup commands in order before the turn starts. Returns
+ * a line for the model naming each one that failed, or null when all ran.
+ */
+export async function runSetupCommands(
+  commands: readonly string[],
+): Promise<string | null> {
+  const failed: string[] = [];
+  for (const command of commands) {
+    const result = await runCommand({
+      command,
+      timeoutSeconds: SETUP_COMMAND_TIMEOUT_S,
+    });
+    if (result.exitCode !== 0)
+      failed.push(
+        `"${command}" (exit ${result.exitCode ?? "none"}: ${result.stderr.trim().split("\n").at(-1)?.slice(0, 200) ?? ""})`,
+      );
+  }
+  return failed.length
+    ? `These setup commands failed before this turn: ${failed.join("; ")}. Tell the owner if the work needs them.`
+    : null;
 }

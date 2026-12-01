@@ -4,10 +4,13 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AuthenticatedRoomCache } from "@/app/chat/components/authenticated-room-cache";
 import { HistorySearchDialogProvider } from "@/app/components/history-search-dialog-provider";
+import { GlobalRail } from "@/app/components/sidebar/components/global-rail.client";
 import { SidebarEdgeHandle } from "@/app/components/sidebar/components/sidebar-edge-handle.client";
 import { WorkspaceSwitcherProvider } from "@/app/components/workspace-switcher/workspace-switcher.client";
+import { LiveChatRoomsProvider } from "@/components/chat/use-live-chat-rooms";
 import { EmergencyDialog } from "@/components/emergency-dialog/emergency-dialog";
 import { ImpersonationBanner } from "@/components/impersonation/impersonation-banner";
+import { WarmLikelyPages } from "@/components/warm-likely-pages.client";
 import { AccountNoticeProvider } from "@/contexts/account-notice-provider";
 import { NotificationProvider } from "@/contexts/notification-provider";
 import { OrgPresenceProvider } from "@/contexts/org-presence-provider";
@@ -16,10 +19,10 @@ import { SocialProviderAvailabilityProvider } from "@/contexts/social-provider-a
 import { getRequestPath, signInRedirectPath } from "@/lib/auth/auth.server";
 import { readRouteSession } from "@/lib/auth/route-session";
 import { coreClient } from "@/lib/clients/core.client";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { userService } from "@/lib/services/user.service";
-import { hasCurrentUserSocialBetaAccess } from "@/lib/social-beta-access.server";
 import { cn } from "@/lib/utils";
 import { isWorkspaceReady, workspaceGatePath } from "@/lib/workspace-gate";
 import { AccountNoticeToast } from "./account-notice-toast.client";
@@ -31,6 +34,7 @@ import {
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "./app-shell-safe-area";
 import { AuthSessionHydrator } from "./auth-session-hydrator.client";
+import { CoreNetworkHydrator } from "./core-network-hydrator.client";
 import { CoreUnavailableNotice } from "./core-unavailable-notice.client";
 import Header from "./header";
 import { NewTaskWizardProvider } from "./new-task-wizard-provider";
@@ -41,6 +45,13 @@ import {
   type BadgeCampaignSummary,
   FeatureBadgesProvider,
 } from "./sidebar/components/feature-badges";
+import { SidebarNewTaskButton } from "./sidebar/components/sidebar-new-task-button.client";
+import { SidebarSearchButton } from "./sidebar/components/sidebar-search-button.client";
+import {
+  RailWorkspaceCell,
+  SidebarWorkspaceRow,
+} from "./workspace-switcher/sidebar-workspace-row";
+import WorkspaceSwitcherMenu from "./workspace-switcher/workspace-switcher-menu.client";
 
 const EMPTY_NOTICES: Notice[] = [];
 
@@ -67,6 +78,17 @@ export default async function AuthenticatedAppFrame({
     redirect(await signInRedirectPath());
   }
   const session = sessionRead.session;
+  const activeOrganizationId = session.session.activeOrganizationId ?? null;
+  // Neither read needs the workspace gate's answer, so both start beside it.
+  // The seat gate is a single read the frame already has to finish before it
+  // paints nav. Newsletter's workspace availability resolves alongside it.
+  const hasAssignedSeatRead = organizationSeatService
+    .hasAssignedSeat(activeOrganizationId)
+    .catch((error) => {
+      console.error("Failed to resolve assigned organization seat", error);
+      return activeOrganizationId == null;
+    });
+  const newsletterEnabledRead = isNewsletterEnabled();
 
   // Workspace gate is the only access decision for product chrome — not
   // `onboardingCompleted`. Fail closed: not-ready or a failed workspaces read → gate
@@ -86,145 +108,170 @@ export default async function AuthenticatedAppFrame({
     (session.user as typeof session.user & { role?: string | null }).role,
   );
 
-  const activeOrganizationId = session.session.activeOrganizationId ?? null;
   // One Core read (ADR 0051, cached per request): the Workspace switcher's
   // list and the active workspace's social providers.
   const workspaces = (await userService.getMyWorkspaces())?.workspaces ?? [];
-  const enabledSocialProviders =
-    workspaces.find(
-      (workspace) => workspace.organizationId === activeOrganizationId,
-    )?.enabledSocialProviders ?? [];
-  // In parallel: the sidebar's Ads row and the seat gate are both single
-  // reads the frame already has to finish before it paints nav.
-  // Newsletter's workspace availability resolves alongside them.
-  const [hasAssignedSeat, socialBetaEnabled, newsletterEnabled] =
-    await Promise.all([
-      organizationSeatService
-        .hasAssignedSeat(activeOrganizationId)
-        .catch((error) => {
-          console.error("Failed to resolve assigned organization seat", error);
-          return activeOrganizationId == null;
-        }),
-      hasCurrentUserSocialBetaAccess(),
-      isNewsletterEnabled(),
-    ]);
+  const activeWorkspace = workspaces.find(
+    (workspace) => workspace.organizationId === activeOrganizationId,
+  );
+  const enabledSocialProviders = activeWorkspace?.enabledSocialProviders ?? [];
+  // The Company rows that are the owner's and admins' (ADR 0088).
+  const companyManage =
+    activeWorkspace?.role === "owner" || activeWorkspace?.role === "admin";
+  const [hasAssignedSeat, newsletterEnabled] = await Promise.all([
+    hasAssignedSeatRead,
+    newsletterEnabledRead,
+  ]);
+
+  const requestNetwork = await getRequestNetwork();
 
   // AuthSessionHydrator must be an earlier sibling, not a wrapper.
   // Wrapping chrome would flush Header/Drive layout effects first.
   return (
     <>
       <AuthSessionHydrator session={session} />
-      <OrganizationSeatContext value={hasAssignedSeat}>
-        <NotificationProvider
-          key={session.user.id}
-          userId={session.user.id}
-          sessionId={session.session.id}
-          sessionCreatedAt={new Date(session.session.createdAt).getTime()}
-        >
-          <OrgPresenceProvider organizationId={activeOrganizationId}>
-            <AccountNoticeProvider notice={null} sessionId={session.session.id}>
-              <NoticeDialogProvider
-                legalNotices={EMPTY_NOTICES}
-                announcementNotices={EMPTY_NOTICES}
+      {requestNetwork.workspaceId ? (
+        <CoreNetworkHydrator workspaceId={requestNetwork.workspaceId} />
+      ) : null}
+      <LiveChatRoomsProvider>
+        <OrganizationSeatContext value={hasAssignedSeat}>
+          <NotificationProvider
+            key={session.user.id}
+            userId={session.user.id}
+            organizationId={activeOrganizationId}
+            sessionId={session.session.id}
+            sessionCreatedAt={new Date(session.session.createdAt).getTime()}
+          >
+            <OrgPresenceProvider organizationId={activeOrganizationId}>
+              <AccountNoticeProvider
+                notice={null}
+                sessionId={session.session.id}
               >
-                <NotificationToaster />
-                <AccountNoticeToast />
-                <HistorySearchDialogProvider
-                  activeOrganizationId={activeOrganizationId}
+                <NoticeDialogProvider
+                  legalNotices={EMPTY_NOTICES}
+                  announcementNotices={EMPTY_NOTICES}
                 >
+                  <NotificationToaster />
+                  <AccountNoticeToast />
                   {/* Sidebar "New Task" opens the wizard in place, so the
-                    provider wraps sidebar and content. */}
-                  <AuthenticatedRoomCache
-                    currentUserId={session.user.id}
-                    workspaceId={activeOrganizationId}
-                  >
-                    <NewTaskWizardProvider>
-                      {/* The sidebar header and the phone's top bar each
+                  provider wraps sidebar and content; Search's "Mention in
+                  a new Task" opens it too, so it wraps Search as well. */}
+                  <NewTaskWizardProvider>
+                    <HistorySearchDialogProvider
+                      activeOrganizationId={activeOrganizationId}
+                    >
+                      <AuthenticatedRoomCache
+                        currentUserId={session.user.id}
+                        workspaceId={activeOrganizationId}
+                      >
+                        {/* The sidebar header and the phone's top bar each
                           place a switcher trigger; this owns what is behind
                           them, once. */}
-                      <WorkspaceSwitcherProvider
-                        sessionUser={session.user}
-                        workspaces={workspaces}
-                        activeOrganizationId={activeOrganizationId}
-                      >
-                        <FeatureBadgesProvider
-                          userId={session.user.id}
-                          campaigns={loadBadgeCampaigns()}
+                        <WorkspaceSwitcherProvider
+                          sessionUser={session.user}
+                          workspaces={workspaces}
+                          activeOrganizationId={activeOrganizationId}
                         >
-                          <PrivateCachedAppSidebar
-                            sessionUser={session.user}
-                            activeOrganizationId={activeOrganizationId}
-                            adminMenuEnabled={adminMenuEnabled}
-                            socialBetaEnabled={socialBetaEnabled}
-                            newsletterEnabled={newsletterEnabled}
-                          />
-                        </FeatureBadgesProvider>
-                        {/* Right after the sidebar: it follows the sidebar's
-                          `data-state` as its peer. */}
-                        <SidebarEdgeHandle />
-                        <Suspense fallback={null}>
-                          <AppShellOverlays />
-                        </Suspense>
-                        <div
-                          className="flex min-w-0 flex-1 overflow-clip"
-                          data-app-content
-                        >
-                          <div
-                            className="flex min-w-0 flex-1 flex-col overflow-clip"
-                            data-app-content-inner
+                          <FeatureBadgesProvider
+                            userId={session.user.id}
+                            campaigns={loadBadgeCampaigns()}
                           >
-                            <ImpersonationBanner
-                              name={session.user.name}
-                              email={session.user.email}
-                              impersonatedBy={
-                                session.session.impersonatedBy ?? null
+                            <SidebarWorkspaceRow
+                              actions={
+                                <>
+                                  <SidebarSearchButton />
+                                  <SidebarNewTaskButton mobile={false} />
+                                </>
                               }
-                            />
-                            <Header
-                              // Horizontal pad only on md: vertical py would fight the
-                              // shared h-16 hairline with SidebarHeader.
-                              className="px-4 py-3 md:px-4 md:py-0"
-                            />
-                            <main
-                              className={cn(
-                                // p-4 is the app's single horizontal gutter. Pages must not add one
-                                // of their own: a rule that spans the view escapes exactly this
-                                // much, so a second level of padding leaves it short.
-                                //
-                                // scrollbar-gutter: stable reserves the scrollbar's width whether
-                                // or not it is showing. Without it this scroll container takes that
-                                // width out of the content box on the right only, and every
-                                // full-bleed rule stops further from the right edge than the left.
-                                "app-scrollbar relative flex max-h-dvh min-h-dvh flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 [scrollbar-gutter:stable] md:pt-4",
-                                APP_MAIN_MOBILE_PT_CLASS,
-                                APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
-                                APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
-                              )}
-                              data-app-main
                             >
-                              <EmergencyDialog />
+                              <WorkspaceSwitcherMenu placement="sidebar" />
+                            </SidebarWorkspaceRow>
+                            <RailWorkspaceCell>
+                              <WorkspaceSwitcherMenu placement="rail" />
+                            </RailWorkspaceCell>
+                            <GlobalRail />
+                            <PrivateCachedAppSidebar
+                              sessionUser={session.user}
+                              activeOrganizationId={activeOrganizationId}
+                              adminMenuEnabled={adminMenuEnabled}
+                              newsletterEnabled={newsletterEnabled}
+                              companyManage={companyManage}
+                            />
+                            {/* Right after the sidebar: it follows the sidebar's
+                          `data-state` as its peer. */}
+                            <SidebarEdgeHandle />
+                            <Suspense fallback={null}>
+                              <AppShellOverlays />
+                            </Suspense>
+                            {/* Reads the project scope from the URL's search
+                            params, which wait for the request. */}
+                            <Suspense fallback={null}>
+                              <WarmLikelyPages />
+                            </Suspense>
+                            <div
+                              className="flex min-w-0 flex-1 overflow-clip md:pt-16"
+                              data-app-content
+                            >
                               <div
-                                className="flex min-h-full flex-1 flex-col overflow-visible"
-                                data-app-main-inner
+                                className="flex min-w-0 flex-1 flex-col overflow-clip"
+                                data-app-content-inner
                               >
-                                <SocialProviderAvailabilityProvider
-                                  enabledProviders={enabledSocialProviders}
+                                <ImpersonationBanner
+                                  name={session.user.name}
+                                  email={session.user.email}
+                                  impersonatedBy={
+                                    session.session.impersonatedBy ?? null
+                                  }
+                                />
+                                <Header
+                                  // Horizontal pad only on md: vertical py would fight the
+                                  // shared h-16 hairline with SidebarHeader.
+                                  className="px-4 py-3 md:px-4 md:py-0"
+                                />
+                                <main
+                                  className={cn(
+                                    // p-4 is the app's single horizontal gutter. Pages must not add one
+                                    // of their own: a rule that spans the view escapes exactly this
+                                    // much, so a second level of padding leaves it short.
+                                    //
+                                    // scrollbar-gutter: stable reserves the scrollbar's width whether
+                                    // or not it is showing. Without it this scroll container takes that
+                                    // width out of the content box on the right only, and every
+                                    // full-bleed rule stops further from the right edge than the left.
+                                    "app-scrollbar relative flex max-h-dvh min-h-dvh flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 [scrollbar-gutter:stable] md:pt-4",
+                                    APP_MAIN_MOBILE_PT_CLASS,
+                                    APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
+                                    APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
+                                  )}
+                                  data-app-main
                                 >
-                                  <AppMobileChrome>{children}</AppMobileChrome>
-                                </SocialProviderAvailabilityProvider>
+                                  <EmergencyDialog />
+                                  <div
+                                    className="flex min-h-full flex-1 flex-col overflow-visible"
+                                    data-app-main-inner
+                                  >
+                                    <SocialProviderAvailabilityProvider
+                                      enabledProviders={enabledSocialProviders}
+                                    >
+                                      <AppMobileChrome>
+                                        {children}
+                                      </AppMobileChrome>
+                                    </SocialProviderAvailabilityProvider>
+                                  </div>
+                                </main>
                               </div>
-                            </main>
-                          </div>
-                        </div>
-                      </WorkspaceSwitcherProvider>
-                    </NewTaskWizardProvider>
-                  </AuthenticatedRoomCache>
-                </HistorySearchDialogProvider>
-              </NoticeDialogProvider>
-            </AccountNoticeProvider>
-          </OrgPresenceProvider>
-        </NotificationProvider>
-      </OrganizationSeatContext>
+                            </div>
+                          </FeatureBadgesProvider>
+                        </WorkspaceSwitcherProvider>
+                      </AuthenticatedRoomCache>
+                    </HistorySearchDialogProvider>
+                  </NewTaskWizardProvider>
+                </NoticeDialogProvider>
+              </AccountNoticeProvider>
+            </OrgPresenceProvider>
+          </NotificationProvider>
+        </OrganizationSeatContext>
+      </LiveChatRoomsProvider>
     </>
   );
 }

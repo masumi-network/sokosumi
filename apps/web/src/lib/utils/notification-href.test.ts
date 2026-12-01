@@ -1,5 +1,6 @@
 import {
   BILLING_CREDITS_ADDED_MESSAGE_KEY,
+  BILLING_CUSO_LOW_CREDITS_MESSAGE_KEY,
   BILLING_FOLLOW_UP_MESSAGE_KEY,
   BILLING_LOW_BALANCE_MESSAGE_KEY,
   BILLING_PAYMENT_FAILED_MESSAGE_KEY,
@@ -91,6 +92,53 @@ describe("parseChatRoomMessageLink", () => {
 });
 
 describe("getNotificationHref", () => {
+  it("resolves old completion notifications at click time while known ordinary Tasks keep their direct path", () => {
+    const row = {
+      kind: "TASK" as const,
+      referenceId: "old",
+      messageKey: "Notifications.Task.completed",
+    };
+    expect(
+      getNotificationHref({ ...row, metadata: { workspaceId: "ws" } }),
+    ).toBe("/tasks/old/result");
+    expect(
+      getNotificationHref({ ...row, metadata: { seoResult: false } }),
+    ).toBe("/tasks/old");
+  });
+  it("opens the SEO result route only for completed SEO tasks", () => {
+    const item = {
+      kind: "TASK" as const,
+      referenceId: "a/b",
+      metadata: { seoResult: true },
+    };
+    expect(
+      getNotificationHref({
+        ...item,
+        messageKey: "Notifications.Task.completed",
+      }),
+    ).toBe("/tasks/a%2Fb/result");
+    expect(
+      getNotificationHref({ ...item, messageKey: "Notifications.Task.failed" }),
+    ).toBe("/tasks/a%2Fb");
+  });
+
+  it.each([
+    "Notifications.Task.seoMonitorWorse",
+    "Notifications.Task.seoMonitorClicksDrop",
+  ])(
+    "opens the result, where the change shows, from the SEO monitor alert %s",
+    (messageKey) => {
+      expect(
+        getNotificationHref({
+          kind: "TASK",
+          referenceId: "t1",
+          messageKey,
+          metadata: { workspaceId: "ws" },
+        }),
+      ).toBe("/tasks/t1/result");
+    },
+  );
+
   it("returns job href with agentId", () => {
     expect(
       getNotificationHref({
@@ -268,6 +316,17 @@ describe("getNotificationHref", () => {
     ).toBe("/chat/rooms/room-1?message=msg-1");
   });
 
+  it("opens the admin alert list from a critical SEO alert", () => {
+    expect(
+      getNotificationHref({
+        kind: "SYSTEM",
+        referenceId: "task-1",
+        messageKey: "Notifications.System.seoAdminCritical",
+        metadata: null,
+      }),
+    ).toBe("/admin/seo-alerts");
+  });
+
   it("deep-links pending vendor grant SYSTEM to personal review", () => {
     expect(
       getNotificationHref({
@@ -358,6 +417,25 @@ describe("getNotificationHref", () => {
         }),
       ).toBe("/billing?tab=credits");
     }
+  });
+
+  it("opens CMO's top-up and plan screen for a Cuso that ran low, never Sokosumi's billing", () => {
+    expect(
+      getNotificationHref({
+        kind: "BILLING",
+        referenceId: "project-1",
+        messageKey: BILLING_CUSO_LOW_CREDITS_MESSAGE_KEY,
+        metadata: { url: "https://app.cmo.xyz/settings?project=project-1" },
+      }),
+    ).toBe("https://app.cmo.xyz/settings?project=project-1");
+    expect(
+      getNotificationHref({
+        kind: "BILLING",
+        referenceId: "project-1",
+        messageKey: BILLING_CUSO_LOW_CREDITS_MESSAGE_KEY,
+        metadata: { url: "javascript:alert(1)" },
+      }),
+    ).toBe("/");
   });
 
   it("opens the subscription tab for a payment or a plan that ends", () => {

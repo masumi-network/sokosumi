@@ -43,6 +43,7 @@ const manualRuntime = {
 
 const plane = new SokoBotControlPlane(manualRuntime as never);
 const started = await plane.startTurn({
+  network: "mainnet",
   userId,
   workspaceId,
   clientTurnId: `local-runner:${Date.now()}`,

@@ -9,6 +9,13 @@ const { pushMock, replaceMock, backMock } = vi.hoisted(() => ({
 }));
 
 let mockPathname = "/chat";
+let mockHistorySearch: {
+  openHistorySearch: (opener?: HTMLElement | null) => void;
+} | null = null;
+
+vi.mock("@/app/components/history-search-dialog-provider", () => ({
+  useOptionalHistorySearch: () => mockHistorySearch,
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -72,6 +79,7 @@ describe("HeaderMobileSearchControl", () => {
     vi.clearAllMocks();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mockPathname = "/chat";
+    mockHistorySearch = null;
     window.history.replaceState({}, "", "/chat");
   });
 
@@ -98,6 +106,47 @@ describe("HeaderMobileSearchControl", () => {
     expect(screen.getByPlaceholderText("Search...")).toBeInTheDocument();
     expect(pushMock).toHaveBeenCalledWith("/history");
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it("opens the shared search dialog on tap instead of Credit history", async () => {
+    const openHistorySearch = vi.fn();
+    mockHistorySearch = { openHistorySearch };
+    const user = userEvent.setup({
+      advanceTimers: vi.advanceTimersByTime.bind(vi),
+    });
+
+    render(<HeaderMobileSearchControl />);
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    expect(openHistorySearch).toHaveBeenCalledTimes(1);
+    // The button gets focus back when the dialog closes.
+    expect(openHistorySearch).toHaveBeenCalledWith(
+      screen.getByRole("button", { name: "Search" }),
+    );
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByTestId("header-mobile-search-expanded"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps filtering Credit history in place on /history", async () => {
+    const openHistorySearch = vi.fn();
+    mockHistorySearch = { openHistorySearch };
+    mockPathname = "/history";
+    window.history.replaceState({}, "", "/history");
+    const user = userEvent.setup({
+      advanceTimers: vi.advanceTimersByTime.bind(vi),
+    });
+
+    render(<HeaderMobileSearchControl />);
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    expect(openHistorySearch).not.toHaveBeenCalled();
+    expect(
+      screen.getByTestId("header-mobile-search-expanded"),
+    ).toBeInTheDocument();
   });
 
   it("does not re-push /history when already on the history page", async () => {
@@ -305,28 +354,12 @@ describe("HeaderMobileSearchControl", () => {
     expect(trigger.className).toMatch(/md:hidden/);
   });
 
-  it("renders trailing tools without requiring organization context", () => {
+  it("renders notifications without duplicating the Search and workspace controls", () => {
     render(<HeaderTrailingTools />);
-
-    expect(screen.getByTestId("header-trailing-tools")).toBeInTheDocument();
-    const notifications = screen.getByRole("button", {
-      name: "Notifications",
-    });
-    const search = screen.getByRole("button", { name: "Search" });
-    expect(notifications).toBeInTheDocument();
-    expect(search).toBeInTheDocument();
     expect(
-      notifications.compareDocumentPosition(search) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it("keeps Notification Center and Search without Workspace chrome", () => {
-    const { container } = render(<HeaderTrailingTools />);
-
-    expect(screen.getByTestId("header-trailing-tools")).toBeInTheDocument();
-    expect(
-      container.querySelector("[data-testid='workspace-switcher-chrome']"),
-    ).toBeNull();
+      screen.getByRole("button", { name: "Notifications" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+    expect(screen.queryByTestId("workspace-switcher-chrome")).toBeNull();
   });
 });

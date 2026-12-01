@@ -2,6 +2,18 @@ import { render, screen } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/components/back-link", () => ({
+  BackLink: ({
+    children,
+    href,
+    ...props
+  }: React.ComponentProps<"a"> & { href: string }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
 const getScheduleMock = vi.fn();
 const listUpcomingRunsMock = vi.fn();
 const listManualRunsMock = vi.fn();
@@ -24,7 +36,7 @@ vi.mock("next/server", () => ({
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
   getFormatter: async () => ({
-    dateTime: () => "date",
+    dateTime: (date: Date) => date.toISOString(),
     number: (value: number) => String(value),
   }),
 }));
@@ -87,7 +99,7 @@ vi.mock("@/lib/services/user.service", () => ({
   },
 }));
 
-import TaskScheduleDetailPage from "./page";
+import TaskScheduleDetailPage, { generateMetadata } from "./page";
 
 const SCHEDULE = {
   id: "schedule-1",
@@ -193,5 +205,84 @@ describe("TaskScheduleDetailPage", () => {
     expect(
       screen.getByRole("link", { name: /Rule report/ }),
     ).not.toHaveTextContent("Detail.taskRunNow");
+  });
+
+  it("says an ended schedule has ended instead of its planned end", async () => {
+    getScheduleMock.mockResolvedValue({
+      ...SCHEDULE,
+      state: "ENDED",
+      rule: { ...SCHEDULE.rule, endsMode: "AFTER", targetRunCount: 3 },
+    });
+
+    await renderPage();
+
+    const ends = screen.getByText("Detail.ends").nextElementSibling;
+    expect(ends).toHaveTextContent("state.ENDED");
+    expect(ends).not.toHaveTextContent("Detail.endsAfter");
+  });
+
+  describe("when the next run's time has passed before its Task exists", () => {
+    const dueAt = new Date(Date.now() - 60_000);
+    const dueRun = {
+      id: "run-due",
+      state: "PLANNED",
+      originalScheduledAt: null,
+      effectiveScheduledAt: dueAt,
+    };
+    const laterRun = {
+      ...dueRun,
+      id: "run-later",
+      effectiveScheduledAt: new Date(Date.now() + 86_400_000),
+    };
+
+    it("keeps the due run in Upcoming runs and says it is due now", async () => {
+      getScheduleMock.mockResolvedValue({ ...SCHEDULE, nextRunAt: dueAt });
+      listUpcomingRunsMock.mockResolvedValue([dueRun, laterRun]);
+
+      await renderPage();
+
+      expect(listUpcomingRunsMock).toHaveBeenCalledWith(SCHEDULE.id, {
+        from: dueAt,
+        limit: 100,
+      });
+      const runs = screen.getAllByRole("listitem");
+      expect(runs).toHaveLength(2);
+      expect(runs[0]).toHaveTextContent("Detail.dueNow");
+      expect(runs[1]).not.toHaveTextContent("Detail.dueNow");
+      const nextRun = screen.getByText("Detail.nextRun").nextElementSibling;
+      expect(nextRun).toHaveTextContent("Detail.dueNow");
+      expect(nextRun).toHaveTextContent("Detail.dueNowHint");
+      expect(
+        screen.getByText("Detail.thenRun").nextElementSibling,
+      ).toHaveTextContent(laterRun.effectiveScheduledAt.toISOString());
+    });
+
+    it("keeps a paused schedule's next run as it is", async () => {
+      getScheduleMock.mockResolvedValue({
+        ...SCHEDULE,
+        state: "PAUSED",
+        nextRunAt: dueAt,
+      });
+      listUpcomingRunsMock.mockResolvedValue([laterRun]);
+
+      await renderPage();
+
+      expect(
+        listUpcomingRunsMock.mock.calls[0]?.[1].from.getTime(),
+      ).toBeGreaterThan(dueAt.getTime());
+      expect(screen.queryByText(/Detail\.dueNow/)).not.toBeInTheDocument();
+      expect(screen.queryByText("Detail.thenRun")).not.toBeInTheDocument();
+    });
+  });
+
+  it.each([
+    { schedule: SCHEDULE, title: "Weekly report" },
+    { schedule: null, title: "title" },
+  ])("titles the tab $title", async ({ schedule, title }) => {
+    getScheduleMock.mockResolvedValue(schedule);
+
+    await expect(
+      generateMetadata({ params: Promise.resolve({ scheduleId: "s" }) }),
+    ).resolves.toEqual({ title });
   });
 });

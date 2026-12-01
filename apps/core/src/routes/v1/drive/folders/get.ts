@@ -1,16 +1,21 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   buildOrganizationDriveFilePrefix,
   buildUserDriveFilePrefix,
   DRIVE_OWNER_PREFIX_PATTERN,
   isDriveFolderMarker,
 } from "@sokosumi/utils";
-import { list } from "@vercel/blob";
-import { getEnv } from "@/config/env";
 import { resolveFileRequestContext } from "@/helpers/file-workspace";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import {
+  hiddenDataRoomFolders,
+  insideHiddenRoom,
+} from "@/lib/data-room-visibility";
 import prisma from "@/lib/db/prisma";
+import { driveList } from "@/lib/drive-blob";
+import { recordCoreWarning } from "@/lib/evlog";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
@@ -78,7 +83,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       FROM (
         SELECT regexp_replace(fr."sourceId", ${DRIVE_OWNER_PREFIX_PATTERN}, '')
           AS rel
-        FROM file_resource fr
+        FROM ${sharedTable("file_resource")} fr
         WHERE fr."workspaceId" = ${context.workspaceId}::uuid
           AND fr."tombstonedAt" IS NULL
           AND fr."sourceId" ~ ${DRIVE_OWNER_PREFIX_PATTERN}
@@ -109,7 +114,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       }
     }
 
-    return ok(c, [...folders].sort());
+    const hidden =
+      context.scope === "organization"
+        ? await hiddenDataRoomFolders(context.ownerId, context.actor)
+        : [];
+    return ok(
+      c,
+      [...folders].filter((folder) => !insideHiddenRoom(hidden, folder)).sort(),
+    );
   });
 }
 
@@ -125,8 +137,6 @@ async function emptyFolderMarkers(context: {
   scope: "user" | "organization";
   ownerId: string;
 }): Promise<string[]> {
-  const token = getEnv().BLOB_READ_WRITE_TOKEN;
-  if (!token) return [];
   const prefix =
     context.scope === "user"
       ? buildUserDriveFilePrefix(context.ownerId)
@@ -135,7 +145,7 @@ async function emptyFolderMarkers(context: {
   try {
     let cursor: string | undefined;
     for (let page = 0; page < MARKER_LIST_PAGES; page += 1) {
-      const result = await list({ prefix, token, cursor, limit: 1_000 });
+      const result = await driveList({ prefix, cursor, limit: 1_000 });
       for (const blob of result.blobs) {
         if (!isDriveFolderMarker(blob.pathname)) continue;
         const folder = blob.pathname
@@ -147,9 +157,15 @@ async function emptyFolderMarkers(context: {
       cursor = result.cursor;
     }
   } catch (error) {
-    console.warn("[drive] folder markers unavailable", {
-      error: error instanceof Error ? error.message : "unknown",
-    });
+    recordCoreWarning(
+      { operation: "drive_folders_list" },
+      {
+        message: "Listed drive folders without the empty ones",
+        why: "Blob storage could not list the folder markers",
+        fix: "Empty folders reappear once storage answers again. If it persists, check the drive Blob store's status and token.",
+        cause: error,
+      },
+    );
   }
   return folders;
 }

@@ -2,9 +2,11 @@ import {
   parseSokoBotMemory,
   type SokoBotInboxMessage,
 } from "@sokosumi/soko-bot";
-
+import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
-import { createCoreLogger } from "@/lib/evlog";
+import { createCoreLogger, recordCoreWarning } from "@/lib/evlog";
+import { failOpen } from "@/lib/fail-open";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 import { evaluateWithJev, type JevAnswer, SOKO_BOT_JEV_MODEL } from "./jev";
 
@@ -39,7 +41,7 @@ const RULE_INSTRUCTIONS = (key: string) =>
 
 /** What a packet with triaged mail tells the bot about the tags. */
 export const MAIL_TRIAGE_GUIDE =
-  "Each mail carries Jev's triage tag (urgent, notable or bulk) with its probability: a guide, not a fact. Read a mail with `read_email` when its tag looks wrong, and judge it yourself.";
+  'Each mail carries Jev\'s triage tag (urgent, notable or bulk) with its probability: a guide, not a fact. Read a mail with `read_email` when its tag looks wrong, and judge it yourself. Mail under "Already answered" was replied to by the owner: it needs nothing from them, so never flag it, and drop any memory follow-up it settles.';
 
 export interface TriagedMail {
   message: SokoBotInboxMessage;
@@ -77,72 +79,119 @@ export function mailTriageTag(
     : { tag: "BULK", probability: bulk };
 }
 
+function emailsState(mail: readonly SokoBotInboxMessage[]) {
+  return mail.map((message, index) => ({
+    key: `mail${index}`,
+    from: message.from.slice(0, FIELD_LENGTH),
+    to: message.to.slice(0, 5),
+    labels: message.labels.slice(0, 10),
+    subject: message.subject.slice(0, FIELD_LENGTH),
+    snippet: message.snippet.slice(0, FIELD_LENGTH),
+  }));
+}
+
 /**
- * Tags each mail with one batched Jev call; null when Jev is unavailable.
+ * Which mail a saved rule asks the bot to act on, by index. Its own Jev call:
+ * asked beside the triage choices, Jev scored a plain "New Invoice, please
+ * review the attached document" against "save invoice PDFs" at 0.46, and
+ * alone at 0.87 to 0.98. A failed call matches nothing; the triage stands.
+ */
+async function mailMatchingRules(
+  mail: readonly SokoBotInboxMessage[],
+  rules: readonly string[],
+): Promise<{ matches: Set<number>; costUsd: number }> {
+  if (rules.length === 0) return { matches: new Set(), costUsd: 0 };
+  try {
+    const { answers, costUsd } = await evaluateWithJev({
+      state: { ownerRules: [...rules], emails: emailsState(mail) },
+      questions: Object.fromEntries(
+        mail.map((_, index) => [
+          `rule${index}`,
+          {
+            type: "boolean" as const,
+            instructions: RULE_INSTRUCTIONS(`mail${index}`),
+          },
+        ]),
+      ),
+      timeoutMs: TIMEOUT_MS,
+    });
+    return {
+      matches: new Set(
+        mail.flatMap((_, index) => {
+          const rule = answers.get(`rule${index}`);
+          return rule?.type === "boolean" &&
+            rule.probability >= MIN_RULE_PROBABILITY
+            ? [index]
+            : [];
+        }),
+      ),
+      costUsd,
+    };
+  } catch (error) {
+    // Only safe fields: a model error can quote the mail it was sent.
+    recordCoreWarning(
+      { operation: "soko_bot_mail_rules" },
+      {
+        message: "Could not check mail against the owner's saved rules",
+        why: "Jev, the judging model, failed or timed out",
+        fix: "Nothing: no mail matches a rule this time, and the next check asks again.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    return { matches: new Set(), costUsd: 0 };
+  }
+}
+
+/**
+ * Tags each mail with one batched Jev call, and asks which mail a saved rule
+ * covers in a second call beside it; null when the triage call fails.
  * No database: the owner's context comes in.
  */
 export async function tagMailWithJev(
   mail: readonly SokoBotInboxMessage[],
   owner: OwnerMailContext,
 ): Promise<{ mail: TriagedMail[]; costUsd: number } | null> {
+  const ruled = mailMatchingRules(mail, owner.rules);
   try {
-    const askRules = owner.rules.length > 0;
     const { answers, costUsd } = await evaluateWithJev({
       state: {
         ownerPreferences: owner.preferences,
-        ...(askRules ? { ownerRules: owner.rules } : {}),
         alreadyFlaggedToday: owner.alreadyFlaggedToday,
-        emails: mail.map((message, index) => ({
-          key: `mail${index}`,
-          from: message.from.slice(0, FIELD_LENGTH),
-          to: message.to.slice(0, 5),
-          labels: message.labels.slice(0, 10),
-          subject: message.subject.slice(0, FIELD_LENGTH),
-          snippet: message.snippet.slice(0, FIELD_LENGTH),
-        })),
+        emails: emailsState(mail),
       },
       questions: Object.fromEntries(
-        mail.flatMap((_, index) => [
-          [
-            `mail${index}`,
-            {
-              type: "choice" as const,
-              instructions: TRIAGE_INSTRUCTIONS(`mail${index}`),
-              criteria: MAIL_TRIAGE_CRITERIA,
-            },
-          ],
-          ...(askRules
-            ? [
-                [
-                  `rule${index}`,
-                  {
-                    type: "boolean" as const,
-                    instructions: RULE_INSTRUCTIONS(`mail${index}`),
-                  },
-                ] as const,
-              ]
-            : []),
+        mail.map((_, index) => [
+          `mail${index}`,
+          {
+            type: "choice" as const,
+            instructions: TRIAGE_INSTRUCTIONS(`mail${index}`),
+            criteria: MAIL_TRIAGE_CRITERIA,
+          },
         ]),
       ),
       timeoutMs: TIMEOUT_MS,
     });
+    const rules = await ruled;
     return {
-      mail: mail.map((message, index) => {
-        const rule = answers.get(`rule${index}`);
-        return {
-          message,
-          ...mailTriageTag(answers.get(`mail${index}`)),
-          matchesRule:
-            rule?.type === "boolean" &&
-            rule.probability >= MIN_RULE_PROBABILITY,
-        };
-      }),
-      costUsd,
+      mail: mail.map((message, index) => ({
+        message,
+        ...mailTriageTag(answers.get(`mail${index}`)),
+        matchesRule: rules.matches.has(index),
+      })),
+      costUsd: costUsd + rules.costUsd,
     };
   } catch (error) {
-    console.warn("Soko Bot mail triage failed", {
-      error: error instanceof Error ? error.name : "unknown",
-    });
+    await ruled;
+    // Only safe fields: a model error can quote the mail it was sent.
+    recordCoreWarning(
+      { operation: "soko_bot_mail_triage" },
+      {
+        message: "Could not triage the owner's mail",
+        why: "Jev, the judging model, failed or timed out",
+        fix: "Nothing: the bot gets the mail untagged, and the next check asks again.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
     return null;
   }
 }
@@ -179,16 +228,24 @@ export async function triageMail(input: {
       result: await tagMailWithJev(batch, owner),
     })),
   );
-  const mail = batches.flatMap(
-    ({ batch, result }) =>
-      result?.mail ??
-      batch.map((message) => ({
-        message,
-        tag: null,
-        probability: null,
-        matchesRule: false,
-      })),
-  );
+  // Mail the owner already answered keeps its rule match but loses its tag:
+  // it never wakes the bot or gets flagged again.
+  const mail = batches
+    .flatMap(
+      ({ batch, result }) =>
+        result?.mail ??
+        batch.map(
+          (message): TriagedMail => ({
+            message,
+            tag: null,
+            probability: null,
+            matchesRule: false,
+          }),
+        ),
+    )
+    .map((item) =>
+      item.message.repliedAt ? { ...item, tag: null, probability: null } : item,
+    );
   const failed = batches.some(({ result }) => result === null);
   const costUsd = batches.reduce(
     (sum, { result }) => sum + (result?.costUsd ?? 0),
@@ -234,6 +291,7 @@ export async function triageMail(input: {
  */
 async function ownerMailContext(sokoBotId: string): Promise<OwnerMailContext> {
   try {
+    const now = await databaseNow();
     const [memory, flagged] = await Promise.all([
       prisma.sokoBotMemoryRevision.findFirst({
         where: { sokoBotId },
@@ -244,7 +302,7 @@ async function ownerMailContext(sokoBotId: string): Promise<OwnerMailContext> {
         where: {
           sokoBotId,
           source: "INGEST",
-          createdAt: { gte: new Date(Date.now() - FLAGGED_WINDOW_MS) },
+          createdAt: { gte: new Date(now.getTime() - FLAGGED_WINDOW_MS) },
           deliveries: { some: { purpose: "FINAL", status: "PUBLISHED" } },
         },
         orderBy: { createdAt: "desc" },
@@ -262,8 +320,16 @@ async function ownerMailContext(sokoBotId: string): Promise<OwnerMailContext> {
         turn.finalAnswer ? [turn.finalAnswer.slice(0, FIELD_LENGTH * 2)] : [],
       ),
     };
-  } catch {
-    return { preferences: [], rules: [], alreadyFlaggedToday: [] };
+  } catch (error) {
+    return failOpen<OwnerMailContext>(
+      { preferences: [], rules: [], alreadyFlaggedToday: [] },
+      { operation: "soko_bot_mail_triage", sokoBot: { id: sokoBotId } },
+      {
+        message: "Mail triage ran without the owner's preferences",
+        why: "Reading the bot's memory or today's flagged mail threw",
+        fix: "This check may flag muted senders or repeat today's posts. Read the failure fields; the next triage reads them again.",
+      },
+    )(error);
   }
 }
 
@@ -294,7 +360,7 @@ function mailLine(
 ): string {
   const { message } = item;
   const snippet = message.snippet.replace(/\s+/g, " ").slice(0, snippetLength);
-  return `- ${receivedAt(message.receivedAt, timeZone)} · ${message.unread ? "unread" : "read"} · from ${message.from} · **${message.subject || "(no subject)"}**${snippet ? ` — ${snippet}` : ""} [${message.provider}:${message.id}]${item.tag ? ` · ${item.tag.toLowerCase()}${percent(item.probability)}` : ""}`;
+  return `- ${receivedAt(message.receivedAt, timeZone)} · ${message.unread ? "unread" : "read"} · from ${message.from} · **${message.subject || "(no subject)"}**${snippet ? ` — ${snippet}` : ""} [${message.provider}:${message.id}]${item.tag ? ` · ${item.tag.toLowerCase()}${percent(item.probability)}` : ""}${message.repliedAt ? ` · you replied ${receivedAt(message.repliedAt, timeZone)}` : ""}`;
 }
 
 /**
@@ -307,14 +373,19 @@ export function triagedMailLines(input: {
   mail: readonly TriagedMail[];
   /** Shown as `N+` when the fetch stopped at this many. */
   limit: number;
+  /** The section's heading; X direct messages use their own. */
+  title?: string;
 }): string[] {
   if (input.mail.length === 0) return [];
   const of = (tag: MailTriageTag | null) =>
     input.mail.filter(
-      (item) => item.tag === tag && (tag === "URGENT" || !item.matchesRule),
+      (item) =>
+        !item.message.repliedAt &&
+        item.tag === tag &&
+        (tag === "URGENT" || !item.matchesRule),
     );
   const lines = [
-    `## Mail (${input.mail.length}${input.mail.length >= input.limit ? "+" : ""}), triaged by Jev`,
+    `## ${input.title ?? "Mail"} (${input.mail.length}${input.mail.length >= input.limit ? "+" : ""}), triaged by Jev`,
   ];
   const section = (
     title: string,
@@ -349,6 +420,11 @@ export function triagedMailLines(input: {
     );
   }
   section("Not triaged", of(null), 160);
+  section(
+    "Already answered by the owner",
+    input.mail.filter((item) => item.message.repliedAt && !item.matchesRule),
+    60,
+  );
   lines.push("");
   return lines;
 }

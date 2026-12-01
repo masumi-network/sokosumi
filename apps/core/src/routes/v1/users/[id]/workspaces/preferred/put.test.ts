@@ -91,8 +91,15 @@ describe("PUT /users/{id}/workspaces/preferred", () => {
       memberCount: null,
       logo: null,
       websiteUrl: null,
-      enabledSocialProviders: ["x", "youtube", "linkedin"],
+      enabledSocialProviders: [
+        "x",
+        "youtube",
+        "linkedin",
+        "instagram",
+        "facebook",
+      ],
       preferred: true,
+      canUsePreprod: false,
     };
     getUserWorkspaceMock.mockResolvedValue(workspace);
 
@@ -117,8 +124,15 @@ describe("PUT /users/{id}/workspaces/preferred", () => {
       memberCount: 1,
       logo: null,
       websiteUrl: null,
-      enabledSocialProviders: ["x", "youtube", "linkedin"],
+      enabledSocialProviders: [
+        "x",
+        "youtube",
+        "linkedin",
+        "instagram",
+        "facebook",
+      ],
       preferred: true,
+      canUsePreprod: false,
     });
 
     const response = await put({ workspaceId: WORKSPACE_ID });

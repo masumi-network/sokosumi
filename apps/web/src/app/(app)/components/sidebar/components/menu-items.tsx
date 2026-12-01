@@ -1,36 +1,11 @@
 "use client";
 
-import { AnnouncedFeature } from "@sokosumi/core-client";
-import {
-  Bot,
-  FolderKanban,
-  HardDrive,
-  House,
-  ImagePlus,
-  ListTodo,
-  Mail,
-  Megaphone,
-  Repeat,
-  Share2,
-  Users,
-} from "lucide-react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import {
-  type ComponentType,
-  type ReactNode,
-  Suspense,
-  type SVGProps,
-  useState,
-} from "react";
+import { type ReactNode, Suspense, useState } from "react";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
-import {
-  useIsUnknownScopeProject,
-  useSelectedScopeProject,
-} from "@/app/components/project-scope/use-scope-projects";
-import { ProjectAvatar } from "@/app/projects/components/project-avatar";
-import { TASK_SCHEDULES_PATH } from "@/app/tasks/utils/task-schedule-view";
+import { useNavPathname } from "@/components/navigation-progress.client";
+import { RestingIntentLink } from "@/components/resting-intent-link";
 import { Collapsible } from "@/components/ui/collapsible";
 import { SheetClose } from "@/components/ui/sheet";
 import {
@@ -54,216 +29,78 @@ import {
 import { cn } from "@/lib/utils";
 import { isPathActive } from "@/lib/utils/is-path-active";
 import { useMarkFeatureSeen } from "./feature-badges";
+import { useSidebarPanel } from "./sidebar-context-panel";
 import {
   SIDEBAR_FEATURE_LABEL_CLASS,
   SidebarFeatureLabel,
 } from "./sidebar-feature-label";
-
-interface MenuItemConfig {
-  key: string;
-  href: string;
-  label: string;
-  Icon: ComponentType<SVGProps<SVGSVGElement>>;
-  /** An avatar drawn in the slot instead of `Icon`, sized like it. */
-  tile?: ReactNode;
-  /** The Badge campaign row this is, when the feature has one. */
-  feature?: AnnouncedFeature;
-}
-
-/** The headings the nav's destinations sit under, in the order they show. */
-const NAV_GROUPS = ["work", "records", "marketing"] as const;
-
-type NavGroup = (typeof NAV_GROUPS)[number];
-
-/** A page the nav leads to. Each one says which heading it sits under. */
-interface NavDestination extends MenuItemConfig {
-  group: NavGroup;
-  /** Left off the phone sheet, which reaches the page another way. */
-  desktopOnly?: true;
-}
+import { NAV_DESTINATIONS, type SidebarDestination } from "./sidebar-sections";
 
 /**
- * `socialBetaEnabled` now gates Ads only; Social scheduling is public. It is off by default so
- * the Instant Nav shell, which has not resolved the reader's beta membership
- * yet, leaves the rows out rather than guessing them: a row that appears once
- * is cheaper than one that appears and then goes away.
- * Newsletter follows the same rule until workspace availability is resolved.
+ * `newsletterEnabled` is off by default so the Instant Nav shell, which has
+ * not resolved workspace availability yet, leaves the row out rather than
+ * guessing it: a row that appears once is cheaper than one that appears and
+ * then goes away.
  */
 export default function MenuItems({
-  socialBetaEnabled = false,
   newsletterEnabled = false,
+  companyManage = false,
 }: {
-  socialBetaEnabled?: boolean;
   newsletterEnabled?: boolean;
+  /** The reader owns or administers the organization: the Company rows that are theirs show. */
+  companyManage?: boolean;
 } = {}) {
   return (
     <Suspense fallback={null}>
       <ScopedMenuItems
-        socialBetaEnabled={socialBetaEnabled}
         newsletterEnabled={newsletterEnabled}
+        companyManage={companyManage}
       />
     </Suspense>
   );
 }
 
+const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
+
 function ScopedMenuItems({
-  socialBetaEnabled,
   newsletterEnabled,
+  companyManage,
 }: {
-  socialBetaEnabled: boolean;
   newsletterEnabled: boolean;
+  companyManage: boolean;
 }) {
-  const { projectId, hrefFor } = useProjectScope();
-  const selectedProject = useSelectedScopeProject(projectId);
-  // A deleted or foreign project has no page to open.
-  const isUnknownProject = useIsUnknownScopeProject(projectId);
-  const hasProjectPage = projectId !== null && !isUnknownProject;
+  const { hrefFor } = useProjectScope();
   const t = useTranslations("App.Sidebar.Content.MenuItems");
   const pathname = usePathname();
+  const navPathname = useNavPathname();
   const { isMobile } = useSidebar();
   const markFeatureSeen = useMarkFeatureSeen();
 
-  const allDestinations: NavDestination[] = [
-    // Desktop only: the phone's top bar leads to Home from its Sokosumi icon.
-    {
-      key: "home",
-      href: "/",
-      label: t("home"),
-      Icon: House,
-      group: "work",
-      desktopOnly: true,
-    },
-    // Under Home: Home answers what needs you, Projects browses the work.
-    // One row for the scope: the Projects list, or the selected project's
-    // own page. The nav never shows both.
-    !hasProjectPage
-      ? {
-          key: "projects",
-          href: "/projects",
-          label: t("projects"),
-          Icon: FolderKanban,
-          group: "work",
-        }
-      : {
-          key: "overview",
-          href: `/projects/${encodeURIComponent(projectId)}`,
-          label: t("overview"),
-          // The glyph holds the slot until the project's name and logo load.
-          Icon: FolderKanban,
-          tile: selectedProject ? (
-            <ProjectAvatar
-              name={selectedProject.name}
-              logo={selectedProject.logo}
-            />
-          ) : undefined,
-          group: "work",
-        },
-    {
-      key: "explore-agents",
-      href: "/agents",
-      label: t("exploreAgents"),
-      Icon: Bot,
-      feature: AnnouncedFeature.AGENTS,
-      group: "work",
-    },
-    {
-      key: "task-manager",
-      href: "/tasks",
-      label: t("taskManager"),
-      Icon: ListTodo,
-      feature: AnnouncedFeature.TASKS,
-      group: "work",
-    },
-    {
-      key: "schedules",
-      href: TASK_SCHEDULES_PATH,
-      label: t("schedules"),
-      Icon: Repeat,
-      feature: AnnouncedFeature.SCHEDULES,
-      group: "work",
-    },
-    // Workspace-wide like Files, so it is not scoped to the reader's project.
-    {
-      key: "contacts",
-      href: "/contacts",
-      label: t("contacts"),
-      Icon: Users,
-      group: "records",
-    },
-    // Scoped by `?projectId=` like the rows above it, so `hrefFor` carries the
-    // reader's project across without the studio knowing about the switcher.
-    {
-      key: "studio",
-      href: "/studio",
-      label: t("contentStudio"),
-      Icon: ImagePlus,
-      feature: AnnouncedFeature.CONTENT_STUDIO,
-      group: "marketing",
-    },
-    // Social scheduling is public and follows the studio's project scope.
-    {
-      key: "social",
-      href: "/social",
-      label: t("social"),
-      Icon: Share2,
-      feature: AnnouncedFeature.SOCIAL,
-      group: "marketing",
-    },
-    ...(socialBetaEnabled
-      ? [
-          // Ads remains in the utxo beta.
-          {
-            key: "ads",
-            href: "/ads",
-            label: t("ads"),
-            Icon: Megaphone,
-            feature: AnnouncedFeature.SOCIAL,
-            group: "marketing",
-          } satisfies NavDestination,
-        ]
-      : []),
-    ...(newsletterEnabled
-      ? [
-          {
-            key: "newsletter",
-            href: "/newsletter",
-            label: t("newsletter"),
-            Icon: Mail,
-            group: "marketing",
-          } satisfies NavDestination,
-        ]
-      : []),
-    // Desktop only: mobile keeps Files on the You page account surface.
-    {
-      key: "drive",
-      href: "/drive",
-      label: t("drive"),
-      Icon: HardDrive,
-      feature: AnnouncedFeature.DRIVE,
-      group: "records",
-      desktopOnly: true,
-    },
-  ];
-  const destinations = isMobile
-    ? allDestinations.filter(({ desktopOnly }) => !desktopOnly)
-    : allDestinations;
+  const { section: group } = useSidebarPanel();
 
   function renderItem({
     key,
     href,
-    label,
+    labelKey,
     Icon,
-    tile,
     feature,
-  }: MenuItemConfig) {
-    const isActive = isPathActive(pathname, href);
+    prefetchContent,
+    exact,
+  }: SidebarDestination) {
+    const label = t(labelKey);
+    const isActive = exact
+      ? navPathname === href
+      : isPathActive(navPathname, href);
 
     return (
       <SidebarMenuItem key={key}>
         <SidebarMenuButton asChild isActive={isActive}>
           <SheetClose asChild>
-            <Link
+            <RestingIntentLink
               href={hrefFor(href)}
+              // The list on screen needs no prefetch of its own content. A
+              // task detail page still marks Tasks active, so match exactly.
+              prefetchContent={prefetchContent === true && pathname !== href}
               onClick={() => feature && markFeatureSeen(feature)}
               aria-current={isActive ? "page" : undefined}
               className={cn(
@@ -272,8 +109,8 @@ function ScopedMenuItems({
                   : SIDEBAR_ROW_LINK_CLASS,
               )}
             >
-              <SidebarRowSlot aria-hidden tile={tile !== undefined}>
-                {tile ?? <Icon aria-hidden />}
+              <SidebarRowSlot aria-hidden>
+                <Icon aria-hidden />
               </SidebarRowSlot>
               <span
                 className={cn(
@@ -287,7 +124,7 @@ function ScopedMenuItems({
                   <span className="min-w-0 truncate">{label}</span>
                 )}
               </span>
-            </Link>
+            </RestingIntentLink>
           </SheetClose>
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -304,13 +141,19 @@ function ScopedMenuItems({
           project-scoped nav from the workspace-wide chats from md, where the
           scope's hairline is gone. */}
       <SidebarGroupContent className="pt-1 pb-2">
-        {NAV_GROUPS.map((group) => (
+        {group !== "chats" ? (
           <MenuGroup key={group} title={t(`groups.${group}`)}>
             {destinations
-              .filter((destination) => destination.group === group)
+              .filter(
+                (destination) =>
+                  destination.group === group &&
+                  !(isMobile && destination.desktopOnly) &&
+                  (newsletterEnabled || !destination.requiresNewsletter) &&
+                  (companyManage || !destination.requiresCompanyManage),
+              )
               .map(renderItem)}
           </MenuGroup>
-        ))}
+        ) : null}
       </SidebarGroupContent>
     </SidebarGroup>
   );

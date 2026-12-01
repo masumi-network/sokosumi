@@ -8,8 +8,11 @@ import {
 
 import {
   CHAT_CATCH_UP_PATH,
+  CHAT_CHATS_LIST_PATH,
+  CHAT_WELCOME_PATH,
   classifyChatChromeSurface,
 } from "@/app/chat/utils/chat-route-base";
+import { isOpenedYouRow } from "@/app/components/mobile-app-chrome";
 
 type SearchParamsLike =
   | URLSearchParams
@@ -81,7 +84,7 @@ export const CHAT_MOBILE_HEIGHT_SHELL_CLASS =
 /**
  * Full shell height when the mobile tab bar is hidden (room).
  * Matches desktop/`md` height — no tab-bar spacer below.
- * Same below-header calc as `APP_SHELL_BELOW_HEADER_HEIGHT_CLASS`.
+ * Same below-header calc as `APP_SHELL_BELOW_HEADER_MIN_HEIGHT_CLASS`.
  */
 export const CHAT_MOBILE_HEIGHT_SHELL_NO_TAB_BAR_CLASS =
   "h-[calc(100dvh-4rem-env(safe-area-inset-top))]" as const;
@@ -111,7 +114,11 @@ export type ChatMobileTab =
   | {
       kind: "link";
       id: Exclude<ChatMobileTabId, "you">;
-      href: "/" | "/tasks" | "/chat" | "/projects";
+      href:
+        | typeof CHAT_WELCOME_PATH
+        | typeof CHAT_CHATS_LIST_PATH
+        | "/tasks"
+        | "/projects";
       labelKey: Exclude<ChatMobileTabLabelKey, "you">;
       icon: LucideIcon;
       isActive: (pathname: string, searchParams?: SearchParamsLike) => boolean;
@@ -130,22 +137,24 @@ export const CHAT_MOBILE_TABS: readonly ChatMobileTab[] = [
   {
     id: "home",
     kind: "link",
-    href: "/",
+    href: CHAT_WELCOME_PATH,
     labelKey: "home",
     icon: Home,
     isActive: (pathname, searchParams) =>
-      classifyChatChromeSurface(pathname, searchParams) === "home" ||
-      pathname === "/agents" ||
-      pathname === "/drive" ||
-      pathname === "/calendar" ||
-      pathname === "/schedules" ||
-      pathname === "/contacts" ||
-      pathname === "/social" ||
-      pathname === "/newsletter" ||
-      pathname.startsWith("/newsletter/") ||
-      pathname === "/studio" ||
-      pathname === "/notifications" ||
-      pathname === "/history",
+      !isOpenedYouRow(pathname, searchParams) &&
+      (classifyChatChromeSurface(pathname, searchParams) === "home" ||
+        pathname === "/agents" ||
+        pathname === "/drive" ||
+        pathname === "/calendar" ||
+        pathname === "/schedules" ||
+        pathname === "/contacts" ||
+        pathname === "/social" ||
+        pathname === "/newsletter" ||
+        pathname.startsWith("/newsletter/") ||
+        pathname === "/studio" ||
+        pathname === "/tiktok-studio" ||
+        pathname === "/notifications" ||
+        pathname === "/history"),
   },
   {
     id: "tasks",
@@ -158,7 +167,7 @@ export const CHAT_MOBILE_TABS: readonly ChatMobileTab[] = [
   {
     id: "chats",
     kind: "link",
-    href: "/chat",
+    href: CHAT_CHATS_LIST_PATH,
     labelKey: "chats",
     icon: MessageCircle,
     // Catch up sits above the room list in this tab, so the tab stays lit
@@ -181,6 +190,8 @@ export const CHAT_MOBILE_TABS: readonly ChatMobileTab[] = [
     href: "/you",
     labelKey: "you",
     affordance: "avatar",
-    isActive: (pathname) => pathname === "/you",
+    // A You row opened from You keeps You lit.
+    isActive: (pathname, searchParams) =>
+      pathname === "/you" || isOpenedYouRow(pathname, searchParams),
   },
 ];

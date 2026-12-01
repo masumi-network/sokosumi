@@ -1,0 +1,34 @@
+# CMO user flows
+
+What an owner typically does with Cuso, from hiring on, and what they expect. Rough steps, not a script. Use them to test CMO end to end and to judge whether a change helps.
+
+## Setup
+
+| Flow                                                   | State (2026-11-20)                                                                                                                        |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| [Hire and research](setup-hire-and-research.md)        | Invite-only (`CMO_HIRE_ALLOWLIST`). Progress fixed.                                                                                       |
+| [Brand](setup-brand.md)                                | Works                                                                                                                                     |
+| [Strategy](setup-strategy.md)                          | Works; industry topics on cmo-v21; one-shot Results OAuth error                                                                           |
+| [Subscribe](setup-subscribe.md)                        | Works; opens on Monthly + Growth (saving on the Yearly switch), posts a month per plan, one legal line                                    |
+| [Launch](setup-launch.md)                              | Works; connect a network to launch, or skip for now and connect inside                                                                    |
+| [Later changes](setup-later-changes.md)                | Works; social accounts disconnect inline with confirmation; Settings has CMO legal links, the AI content notice and preferred-source link |
+| [MCP zero-website onboarding](mcp-agent-onboarding.md) | Phase 1: Polar-first `cuso_register`, SEP-2640 skills, direct OAuth callbacks (`mcp.cmo.xyz`)                                             |
+| [Daily test copy](test-copy.md)                        | Works; for testers only                                                                                                                   |
+
+## After setup
+
+| Flow                                                      | Channel                             | State (2026-11-18)                               |
+| --------------------------------------------------------- | ----------------------------------- | ------------------------------------------------ |
+| [LinkedIn posts](linkedin-founder-posts.md)               | LinkedIn                            | Works; posts as a company Page or the profile    |
+| [X every day](x-daily-posts.md)                           | X                                   | Works                                            |
+| [Instagram posts and Reels](instagram-posts-and-reels.md) | Instagram, Facebook, YouTube Shorts | Works; a login with several Facebook Pages picks |
+| [TikTok videos](tiktok-videos.md)                         | TikTok                              | Works; the owner confirms each video             |
+| [Comment replies](comment-replies.md)                     | Instagram, Facebook, YouTube        | Works; no LinkedIn or X                          |
+| [Reacting to news](news-reactions.md)                     | Any connected network               | Works                                            |
+| [What's working (Trends)](trends.md)                      | All social networks and Meta Ads    | Works; live watchlist writes await CMO routes    |
+| [Search ads](search-ads.md)                               | Google Ads                          | Works up to Launch; no Meta ads from CMO         |
+| [SEO pages](seo-pages.md)                                 | The owner's website                 | Weekly report, before and after, articles on ask |
+| [Newsletter](newsletter.md)                               | Email                               | Not finished: no sending from CMO                |
+| [Month review](month-review.md)                           | All                                 | Works                                            |
+| [Chat failures](chat-usage-limit.md)                      | Chat                                | Shows a usage-limit notice or a safe fallback    |
+| [Cuso got better](cuso-upgrade.md)                        | Any                                 | Works; one dialog per member per version move    |

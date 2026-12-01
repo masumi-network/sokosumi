@@ -1,7 +1,9 @@
 import { createRoute, z } from "@hono/zod-openapi";
-
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
-import { resolveTaskSellerReceipt } from "@/helpers/coworker-task-receipt";
+import {
+  resolveTaskSellerReceipt,
+  taskSellerReceiptScope,
+} from "@/helpers/coworker-task-receipt";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
@@ -53,10 +55,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id } = c.req.valid("param");
 
-    await requireTaskReadForRouteVars(c.var, id, prisma);
+    const task = await requireTaskReadForRouteVars(c.var, id, prisma);
 
     const receipt = await resolveTaskSellerReceipt(id, prisma, {
       signal: c.req.raw.signal,
+      ...(await taskSellerReceiptScope(c, task)),
     });
 
     return ok(c, taskSellerReceiptSchema.parse(receipt));

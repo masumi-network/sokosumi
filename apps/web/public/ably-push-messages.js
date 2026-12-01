@@ -51,14 +51,20 @@ globalThis.MESSAGES = {
     "Notifications.Task.outOfCredits":
       "{coworkerName} ran out of credits for {taskName}",
     "Notifications.Task.completed": "{coworkerName} completed {taskName}",
+    "Notifications.Task.seoCompleted": "Open SEO results for {taskName}.",
     "Notifications.Task.failed": "{coworkerName} failed to complete {taskName}",
     "Notifications.Task.canceled": "{taskName} was canceled",
+    "Notifications.Task.overdue": "{taskName} is past its due date",
+    "Notifications.Task.dueDateMovedLater":
+      "The due date of {taskName} moved later",
     "Notifications.Task.scheduleRepaired":
       "The schedule for {taskName} was repaired",
     "Notifications.Task.scheduleRemovedByOperator":
       "The schedule for {taskName} was removed after review",
     "Notifications.Billing.lowBalance":
       "Your credits are running low: {credits} left",
+    "Notifications.Billing.cusoLowCredits":
+      "{cusoName} for {businessName} is running low: {credits} credits left",
     "Notifications.Billing.paymentFailed": "A subscription payment failed",
     "Notifications.Billing.creditsAdded":
       "{credits} credits were added to your balance",
@@ -72,6 +78,12 @@ globalThis.MESSAGES = {
       "A teammate moved {taskName} to another calendar source",
     "Notifications.Task.scheduleOccurrenceChangedByMember":
       "A teammate changed an occurrence of {taskName}",
+    "Notifications.Task.seoMonitorWorse":
+      "{site}: the newest scheduled SEO result got worse. New failures: {newFailures}. Ranking drops: {drops}. Lost AI Overview citations: {lostCitations}.",
+    "Notifications.Task.seoMonitorClicksDrop":
+      "{site}: Search Console clicks fell from {clicksFrom} to {clicksTo} against the period before.",
+    "Notifications.System.seoAdminCritical":
+      "An SEO audit has a critical alert. Open the admin SEO alerts to check it.",
     "Notifications.Project.closed": "{projectName} is now closed",
     "Notifications.Project.closeFailed":
       "{projectName} could not finish closing",
@@ -127,15 +139,21 @@ globalThis.MESSAGES = {
       "{coworkerName} hat keine Credits mehr für {taskName}",
     "Notifications.Task.completed":
       "{coworkerName} hat {taskName} abgeschlossen",
+    "Notifications.Task.seoCompleted": "SEO-Ergebnisse für {taskName} öffnen.",
     "Notifications.Task.failed":
       "{coworkerName} konnte {taskName} nicht abschließen",
     "Notifications.Task.canceled": "{taskName} wurde abgebrochen",
+    "Notifications.Task.overdue": "{taskName} ist überfällig",
+    "Notifications.Task.dueDateMovedLater":
+      "Das Fälligkeitsdatum von {taskName} wurde nach hinten verschoben",
     "Notifications.Task.scheduleRepaired":
       "Der Zeitplan für {taskName} wurde repariert",
     "Notifications.Task.scheduleRemovedByOperator":
       "Der Zeitplan für {taskName} wurde nach der Prüfung entfernt",
     "Notifications.Billing.lowBalance":
       "Deine Credits werden knapp: noch {credits}",
+    "Notifications.Billing.cusoLowCredits":
+      "{cusoName} für {businessName} gehen die Credits aus: noch {credits}",
     "Notifications.Billing.paymentFailed":
       "Eine Abo-Zahlung ist fehlgeschlagen",
     "Notifications.Billing.creditsAdded":
@@ -150,6 +168,12 @@ globalThis.MESSAGES = {
       "Ein Teammitglied hat {taskName} in eine andere Kalenderquelle verschoben",
     "Notifications.Task.scheduleOccurrenceChangedByMember":
       "Ein Teammitglied hat einen Termin von {taskName} geändert",
+    "Notifications.Task.seoMonitorWorse":
+      "{site}: Das neueste geplante SEO-Ergebnis ist schlechter. Neue Fehler: {newFailures}. Ranking-Verluste: {drops}. Verlorene Nennungen in der KI-Übersicht: {lostCitations}.",
+    "Notifications.Task.seoMonitorClicksDrop":
+      "{site}: Die Search-Console-Klicks sind gegenüber dem Zeitraum davor von {clicksFrom} auf {clicksTo} gesunken.",
+    "Notifications.System.seoAdminCritical":
+      "Ein SEO-Audit hat eine kritische Warnung. Öffne die SEO-Warnungen im Adminbereich, um sie zu prüfen.",
     "Notifications.Project.closed": "{projectName} ist jetzt geschlossen",
     "Notifications.Project.closeFailed":
       "{projectName} konnte nicht vollständig geschlossen werden",
@@ -207,14 +231,21 @@ globalThis.MESSAGES = {
     "Notifications.Task.outOfCredits":
       "{coworkerName} se quedó sin créditos para {taskName}",
     "Notifications.Task.completed": "{coworkerName} completó {taskName}",
+    "Notifications.Task.seoCompleted":
+      "Abrir los resultados SEO de {taskName}.",
     "Notifications.Task.failed": "{coworkerName} no pudo completar {taskName}",
     "Notifications.Task.canceled": "{taskName} fue cancelado",
+    "Notifications.Task.overdue": "{taskName} superó su fecha límite",
+    "Notifications.Task.dueDateMovedLater":
+      "La fecha límite de {taskName} se pospuso",
     "Notifications.Task.scheduleRepaired":
       "Se reparó la programación de {taskName}",
     "Notifications.Task.scheduleRemovedByOperator":
       "Se eliminó la programación de {taskName} después de revisarla",
     "Notifications.Billing.lowBalance":
       "Tus créditos se están agotando: quedan {credits}",
+    "Notifications.Billing.cusoLowCredits":
+      "A {cusoName} para {businessName} se le acaban los créditos: quedan {credits}",
     "Notifications.Billing.paymentFailed": "Un pago de suscripción falló",
     "Notifications.Billing.creditsAdded":
       "Se añadieron {credits} créditos a tu saldo",
@@ -228,6 +259,12 @@ globalThis.MESSAGES = {
       "Un miembro del equipo movió {taskName} a otra fuente de calendario",
     "Notifications.Task.scheduleOccurrenceChangedByMember":
       "Un miembro del equipo cambió una ocurrencia de {taskName}",
+    "Notifications.Task.seoMonitorWorse":
+      "{site}: el último resultado SEO programado empeoró. Fallos nuevos: {newFailures}. Caídas de posición: {drops}. Citas perdidas en AI Overview: {lostCitations}.",
+    "Notifications.Task.seoMonitorClicksDrop":
+      "{site}: los clics de Search Console bajaron de {clicksFrom} a {clicksTo} frente al periodo anterior.",
+    "Notifications.System.seoAdminCritical":
+      "Una auditoría SEO tiene una alerta crítica. Abre las alertas SEO de administración para revisarla.",
     "Notifications.Project.closed": "{projectName} ya está cerrado",
     "Notifications.Project.closeFailed":
       "{projectName} no pudo terminar de cerrarse",

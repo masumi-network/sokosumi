@@ -1,12 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createContext, runInContext } from "node:vm";
-
+import { expectConsole } from "@sokosumi/utils/test-console";
 import Ably from "ably";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import { rememberPushRenewal, revokePushRenewal } from "./push-renewal.client";
+import {
+  rememberPushRenewal,
+  revokePushRenewal,
+  revokePushRenewalForUser,
+} from "./push-renewal.client";
 
 const { getDevice, getWorker, getVersion } = vi.hoisted(() => ({
   getDevice: vi.fn(),
@@ -157,7 +160,6 @@ function failStorage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.spyOn(console, "error").mockImplementation(() => {});
   databaseFactory = new IDBFactory();
   vi.stubGlobal("indexedDB", databaseFactory);
   subscription = makeSubscription(oldEndpoint);
@@ -216,28 +218,44 @@ describe("worker renewal consent", () => {
       unregister.mock.invocationCallOrder[0],
     );
   });
+  it("leaves account-bound browser cleanup to its owner-checked queue if storage fails", async () => {
+    failStorage();
+    await expect(revokePushRenewalForUser("previous-reader")).resolves.toBe(
+      false,
+    );
+    expect(unregister).not.toHaveBeenCalled();
+    expect(subscription.unsubscribe).not.toHaveBeenCalled();
+  });
   it("unregisters even when the unsubscribe fails", async () => {
+    const errorCalls = expectConsole(
+      "error",
+      "Failed to stop browser push delivery",
+    );
     failStorage();
     subscription.unsubscribe.mockRejectedValueOnce(new Error("gone"));
     await revokePushRenewal();
     expect(unregister).toHaveBeenCalledOnce();
-    expect(console.error).toHaveBeenCalledWith(
+    expect(errorCalls).toContainEqual([
       "Failed to stop browser push delivery",
       expect.objectContaining({
         message: "Could not stop browser push delivery",
       }),
-    );
+    ]);
   });
   it("reports rather than throws when delivery cannot be stopped", async () => {
+    const errorCalls = expectConsole(
+      "error",
+      "Failed to stop browser push delivery",
+    );
     failStorage();
     unregister.mockResolvedValueOnce(false);
     await expect(revokePushRenewal()).resolves.toBeUndefined();
-    expect(console.error).toHaveBeenCalledWith(
+    expect(errorCalls).toContainEqual([
       "Failed to stop browser push delivery",
       expect.objectContaining({
         message: "Could not stop browser push delivery",
       }),
-    );
+    ]);
   });
 });
 

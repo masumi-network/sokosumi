@@ -2,16 +2,8 @@
 
 import { cn } from "@/lib/utils/index";
 import { Slot } from "@radix-ui/react-slot";
-import {
-  FileArchiveIcon,
-  FileAudioIcon,
-  FileCodeIcon,
-  FileCogIcon,
-  FileIcon,
-  FileTextIcon,
-  FileVideoIcon,
-} from "lucide-react";
 import * as React from "react";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import {getExtensionFromUrl} from "@sokosumi/utils";
 import { FileTypeIcon } from "./file-icon";
@@ -367,13 +359,19 @@ function FileUploadRoot(props: FileUploadRootProps) {
     [accept],
   );
 
+  const storeRef = useLatestRef(store);
+  const invalidPropRef = useLatestRef(invalid);
+  const progressFrameRef = React.useRef(0);
+  const invalidTimeouts = useLazyRef(
+    () => new Set<ReturnType<typeof setTimeout>>(),
+  ).current;
+
   const onProgress = useLazyRef(() => {
-    let frame = 0;
     return (file: File, progress: number) => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        store.dispatch({
+      if (progressFrameRef.current) return;
+      progressFrameRef.current = requestAnimationFrame(() => {
+        progressFrameRef.current = 0;
+        storeRef.current.dispatch({
           type: "SET_PROGRESS",
           file,
           progress: Math.min(Math.max(0, progress), 100),
@@ -396,6 +394,20 @@ function FileUploadRoot(props: FileUploadRootProps) {
 
   React.useEffect(() => {
     return () => {
+      if (progressFrameRef.current) {
+        cancelAnimationFrame(progressFrameRef.current);
+        progressFrameRef.current = 0;
+      }
+      if (invalidTimeouts.size > 0) {
+        for (const timeoutId of invalidTimeouts) {
+          clearTimeout(timeoutId);
+        }
+        invalidTimeouts.clear();
+        storeRef.current.dispatch({
+          type: "SET_INVALID",
+          invalid: invalidPropRef.current,
+        });
+      }
       for (const file of files.keys()) {
         const cachedUrl = urlCache.get(file);
         if (cachedUrl) {
@@ -403,7 +415,7 @@ function FileUploadRoot(props: FileUploadRootProps) {
         }
       }
     };
-  }, [files, urlCache]);
+  }, [files, invalidPropRef, invalidTimeouts, storeRef, urlCache]);
 
   const onFilesChange = React.useCallback(
     (originalFiles: File[]) => {
@@ -491,9 +503,14 @@ function FileUploadRoot(props: FileUploadRootProps) {
 
       if (invalid) {
         store.dispatch({ type: "SET_INVALID", invalid });
-        setTimeout(() => {
-          store.dispatch({ type: "SET_INVALID", invalid: false });
+        const timeoutId = setTimeout(() => {
+          invalidTimeouts.delete(timeoutId);
+          storeRef.current.dispatch({
+            type: "SET_INVALID",
+            invalid: invalidPropRef.current,
+          });
         }, 2000);
+        invalidTimeouts.add(timeoutId);
       }
 
       if (acceptedFiles.length > 0) {
@@ -623,7 +640,10 @@ function FileUploadRoot(props: FileUploadRootProps) {
             tabIndex={-1}
             accept={accept}
             name={name}
-            className="sr-only"
+            // Only the trigger, dropzone and paste reach this input, through
+            // its ref; kept out of the accessibility tree so a screen reader
+            // does not meet a second, unlabelled-looking file control.
+            className="hidden"
             disabled={disabled}
             multiple={multiple}
             required={required}
@@ -1010,61 +1030,6 @@ function FileUploadItem(props: FileUploadItemProps) {
       </ItemPrimitive>
     </FileUploadItemContext.Provider>
   );
-}
-
-function getFileIcon(file: File) {
-  const type = file.type;
-  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-
-  if (type.startsWith("video/")) {
-    return <FileVideoIcon />;
-  }
-
-  if (type.startsWith("audio/")) {
-    return <FileAudioIcon />;
-  }
-
-  if (
-    type.startsWith("text/") ||
-    ["txt", "md", "rtf", "pdf"].includes(extension)
-  ) {
-    return <FileTextIcon />;
-  }
-
-  if (
-    [
-      "html",
-      "css",
-      "js",
-      "jsx",
-      "ts",
-      "tsx",
-      "json",
-      "xml",
-      "php",
-      "py",
-      "rb",
-      "java",
-      "c",
-      "cpp",
-      "cs",
-    ].includes(extension)
-  ) {
-    return <FileCodeIcon />;
-  }
-
-  if (["zip", "rar", "7z", "tar", "gz", "bz2"].includes(extension)) {
-    return <FileArchiveIcon />;
-  }
-
-  if (
-    ["exe", "msi", "app", "apk", "deb", "rpm"].includes(extension) ||
-    type.startsWith("application/")
-  ) {
-    return <FileCogIcon />;
-  }
-
-  return <FileIcon />;
 }
 
 interface FileUploadItemPreviewProps

@@ -1,19 +1,46 @@
 /**
- * The mascot's head, a pointer with eyes, beside the name. Black and white
- * like the mascot in both colour schemes; the black outline merges into a dark
- * page and leaves the white pointer, as in the app icon.
+ * The CMO.XYZ logos: approved lockups from the Masumi Family Brand Guide
+ * (`logos/cmo-xyz/lockups`), copied unchanged into `public/logo`. Each
+ * lockup pairs the file approved on white (a light page) with the one
+ * approved on black (a dark page); `globals.css` shows the one that fits the
+ * theme. Never recolour one, and never put one on another background.
  */
-export function Logo() {
+const LOCKUPS = {
+  /** The header: the mascot beside "CMO .XYZ". */
+  stacked: ["stacked-text-black", "stacked-text-white"],
+  /** The guide's primary: the outlined mascot on top, on white. */
+  primary: ["mascot-top-outline-black", "mascot-top-white"],
+  /** The framed panel. */
+  framed: ["framed-black", "framed-white"],
+  /** The knockout block: the letters are the page showing through. */
+  block: ["block-black", "block-white"],
+} as const;
+
+export type Lockup = keyof typeof LOCKUPS;
+
+interface LogoProps {
+  lockup?: Lockup;
+  className?: string;
+}
+
+export function Logo({ lockup = "stacked", className }: LogoProps) {
+  const [onLight, onDark] = LOCKUPS[lockup];
   return (
-    <span className="logo">
+    <span
+      aria-label="CMO.xyz"
+      className={["logo", className].filter(Boolean).join(" ")}
+      role="img"
+    >
       <img
         alt=""
-        className="logo-mark"
-        height={486}
-        src="/logo.svg"
-        width={334}
+        className="logo-on-light"
+        src={`/logo/cmo-xyz-lockup-${onLight}.svg`}
       />
-      CMO.XYZ
+      <img
+        alt=""
+        className="logo-on-dark"
+        src={`/logo/cmo-xyz-lockup-${onDark}.svg`}
+      />
     </span>
   );
 }

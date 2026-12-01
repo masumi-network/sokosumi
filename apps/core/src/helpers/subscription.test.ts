@@ -1,13 +1,13 @@
 import { CreditBucketReferenceType, type Prisma } from "@sokosumi/database";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   buildCreditsPayload,
   getCreditSummary,
   getCurrentSubscriptionCredits,
   mapSubscription,
-} from "./subscription";
+} from "@/lib/credits/funding";
+import type { NetworkScope } from "@/lib/db/network-scope";
 
 const getCreditsMock = vi.fn();
 
@@ -16,9 +16,11 @@ const {
   getLatestSubscriptionByReferenceIdMock,
   listAvailableBucketsWithBalancesMock,
   listEnterprisePoolBucketsWithBalancesMock,
+  listProjectBucketsWithBalancesMock,
   resolveOrganizationBillingPlanMock,
   getEnterpriseContractBillingSummaryMock,
 } = vi.hoisted(() => ({
+  listProjectBucketsWithBalancesMock: vi.fn(),
   resolveActiveSubscriptionByReferenceIdMock: vi.fn(),
   getLatestSubscriptionByReferenceIdMock: vi.fn(),
   listAvailableBucketsWithBalancesMock: vi.fn(),
@@ -27,7 +29,7 @@ const {
   getEnterpriseContractBillingSummaryMock: vi.fn(),
 }));
 
-vi.mock("@/helpers/user", () => ({
+vi.mock("@/lib/credits/balance", () => ({
   getCredits: (...args: unknown[]) => getCreditsMock(...args),
 }));
 
@@ -43,6 +45,8 @@ vi.mock("@sokosumi/database/repositories", () => ({
       listAvailableBucketsWithBalancesMock(...args),
     listEnterprisePoolBucketsWithBalances: (...args: unknown[]) =>
       listEnterprisePoolBucketsWithBalancesMock(...args),
+    listProjectBucketsWithBalances: (...args: unknown[]) =>
+      listProjectBucketsWithBalancesMock(...args),
   },
 }));
 
@@ -226,6 +230,14 @@ describe("getCreditSummary", () => {
   });
 });
 
+function billingScope(tx: Prisma.TransactionClient): NetworkScope {
+  return {
+    network: "mainnet",
+    sharedDb: tx,
+    networkDb: tx,
+  } as unknown as NetworkScope;
+}
+
 describe("getCurrentSubscriptionCredits", () => {
   it("returns null when subscription does not exist", async () => {
     const { findManyBuckets, groupByConsumptions, tx } =
@@ -239,7 +251,7 @@ describe("getCurrentSubscriptionCredits", () => {
         subscription: null,
         userId: "user_1",
         organizationId: null,
-        tx,
+        scope: billingScope(tx),
       }),
     ).resolves.toBeNull();
 
@@ -259,7 +271,7 @@ describe("getCurrentSubscriptionCredits", () => {
         subscription: createSubscriptionRecord({ periodStart: null }),
         userId: "user_1",
         organizationId: null,
-        tx,
+        scope: billingScope(tx),
       }),
     ).resolves.toBeNull();
 
@@ -279,7 +291,7 @@ describe("getCurrentSubscriptionCredits", () => {
         subscription: createSubscriptionRecord({ periodEnd: null }),
         userId: "user_1",
         organizationId: null,
-        tx,
+        scope: billingScope(tx),
       }),
     ).resolves.toBeNull();
 
@@ -303,7 +315,7 @@ describe("getCurrentSubscriptionCredits", () => {
         }),
         userId: "user_1",
         organizationId: null,
-        tx,
+        scope: billingScope(tx),
         now,
       }),
     ).resolves.toBeNull();
@@ -316,7 +328,7 @@ describe("getCurrentSubscriptionCredits", () => {
         }),
         userId: "user_1",
         organizationId: null,
-        tx,
+        scope: billingScope(tx),
         now,
       }),
     ).resolves.toBeNull();
@@ -340,7 +352,7 @@ describe("getCurrentSubscriptionCredits", () => {
         subscription: createSubscriptionRecord({ periodStart, periodEnd }),
         userId: "user_1",
         organizationId: null,
-        tx,
+        scope: billingScope(tx),
         now,
       }),
     ).resolves.toEqual({
@@ -399,7 +411,7 @@ describe("getCurrentSubscriptionCredits", () => {
         subscription: createSubscriptionRecord({ periodStart, periodEnd }),
         userId: "user_1",
         organizationId: "org_1",
-        tx,
+        scope: billingScope(tx),
         now,
       }),
     ).resolves.toEqual({
@@ -456,7 +468,7 @@ describe("getCurrentSubscriptionCredits", () => {
           periodEnd: new Date("2026-10-14T11:10:33.000Z"),
           periodStart: new Date("2026-09-14T11:10:33.000Z"),
         }),
-        tx,
+        scope: billingScope(tx),
         userId: "user_1",
       }),
     ).resolves.toEqual({
@@ -489,7 +501,7 @@ describe("getCurrentSubscriptionCredits", () => {
         now: new Date("2025-01-15T12:00:00.000Z"),
         organizationId: "org_1",
         subscription: createSubscriptionRecord(),
-        tx,
+        scope: billingScope(tx),
         userId: "user_1",
       }),
     ).resolves.toEqual({
@@ -511,7 +523,7 @@ describe("getCurrentSubscriptionCredits", () => {
         subscription: createSubscriptionRecord(),
         userId: "user_1",
         organizationId: null,
-        tx,
+        scope: billingScope(tx),
         now,
       }),
     ).resolves.toEqual({
@@ -533,7 +545,7 @@ describe("getCurrentSubscriptionCredits", () => {
         subscription: createSubscriptionRecord(),
         userId: "user_1",
         organizationId: null,
-        tx,
+        scope: billingScope(tx),
         now,
       }),
     ).resolves.toEqual({
@@ -556,7 +568,7 @@ describe("getCurrentSubscriptionCredits", () => {
       subscription: createSubscriptionRecord({ periodStart, periodEnd }),
       userId: "user_1",
       organizationId: null,
-      tx,
+      scope: billingScope(tx),
       now,
     });
 
@@ -588,6 +600,8 @@ describe("buildCreditsPayload", () => {
     listEnterprisePoolBucketsWithBalancesMock.mockReset();
     listAvailableBucketsWithBalancesMock.mockResolvedValue([]);
     listEnterprisePoolBucketsWithBalancesMock.mockResolvedValue([]);
+    listProjectBucketsWithBalancesMock.mockReset();
+    listProjectBucketsWithBalancesMock.mockResolvedValue([]);
     resolveOrganizationBillingPlanMock.mockResolvedValue({
       mode: "self_serve",
       plan: "starter",
@@ -633,7 +647,7 @@ describe("buildCreditsPayload", () => {
           userId: "user_1",
           organizationId: null,
           referenceId: "user_1",
-          tx,
+          scope: billingScope(tx),
         }),
       ).resolves.toEqual({
         scope: "personal",
@@ -685,9 +699,11 @@ describe("buildCreditsPayload", () => {
       });
 
       expect(listAvailableBucketsWithBalancesMock).toHaveBeenCalledWith(
+        "mainnet",
         "user_1",
         null,
         tx,
+        { projectId: undefined },
       );
 
       expect(resolveActiveSubscriptionByReferenceIdMock).toHaveBeenCalledWith(
@@ -738,7 +754,7 @@ describe("buildCreditsPayload", () => {
           userId: "user_1",
           organizationId: null,
           referenceId: "user_1",
-          tx,
+          scope: billingScope(tx),
         }),
       ).resolves.toEqual({
         scope: "personal",
@@ -790,9 +806,11 @@ describe("buildCreditsPayload", () => {
       });
 
       expect(listAvailableBucketsWithBalancesMock).toHaveBeenCalledWith(
+        "mainnet",
         "user_1",
         null,
         tx,
+        { projectId: undefined },
       );
 
       expect(resolveActiveSubscriptionByReferenceIdMock).toHaveBeenCalledWith(
@@ -843,7 +861,7 @@ describe("buildCreditsPayload", () => {
           userId: "user_1",
           organizationId: "org_1",
           referenceId: "org_1",
-          tx,
+          scope: billingScope(tx),
         }),
       ).resolves.toEqual({
         scope: "organization",
@@ -870,13 +888,114 @@ describe("buildCreditsPayload", () => {
       });
 
       expect(listAvailableBucketsWithBalancesMock).toHaveBeenCalledWith(
+        "mainnet",
         "user_1",
         "org_1",
         tx,
+        { projectId: undefined },
       );
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("reads Project credits with the pool for a Project", async () => {
+    // Cuso's overview and context packet: his Project's credits count.
+    getCreditsMock.mockResolvedValue(10);
+    resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(null);
+    getLatestSubscriptionByReferenceIdMock.mockResolvedValue(null);
+    const { tx } = createTransactionClient({ totalCents: 0n, usedCents: 0n });
+
+    await buildCreditsPayload({
+      userId: null,
+      organizationId: "org_1",
+      referenceId: "org_1",
+      projectId: "project_1",
+      scope: billingScope(tx),
+    });
+
+    const scope = { projectId: "project_1" };
+    expect(getCreditsMock).toHaveBeenCalledWith(
+      billingScope(tx),
+      null,
+      "org_1",
+      tx,
+      scope,
+    );
+    expect(listAvailableBucketsWithBalancesMock).toHaveBeenCalledWith(
+      "mainnet",
+      null,
+      "org_1",
+      tx,
+      scope,
+    );
+  });
+
+  it("lists Project credits as their own rows, named by Project, outside the organization's totals", async () => {
+    getCreditsMock.mockResolvedValue(5);
+    resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(null);
+    getLatestSubscriptionByReferenceIdMock.mockResolvedValue(null);
+    const { tx } = createTransactionClient({ totalCents: 0n, usedCents: 0n });
+    listAvailableBucketsWithBalancesMock.mockResolvedValue([
+      {
+        totalCents: convertCreditsToCents(5),
+        remainingCents: convertCreditsToCents(5),
+        expiresAt: null,
+        projectId: null,
+        projectName: null,
+      },
+    ]);
+    listProjectBucketsWithBalancesMock.mockResolvedValue([
+      {
+        totalCents: convertCreditsToCents(10_000),
+        remainingCents: convertCreditsToCents(9_000),
+        expiresAt: null,
+        projectId: "project_1",
+        projectName: "Acme launch",
+      },
+    ]);
+
+    const payload = await buildCreditsPayload({
+      userId: "user_1",
+      organizationId: "org_1",
+      referenceId: "org_1",
+      scope: billingScope(tx),
+    });
+
+    expect(listProjectBucketsWithBalancesMock).toHaveBeenCalledWith(
+      "mainnet",
+      "user_1",
+      "org_1",
+      tx,
+    );
+    expect(payload.extra.buckets).toEqual([
+      { total: 5, remaining: 5, expiresAt: null },
+      {
+        total: 10_000,
+        remaining: 9_000,
+        expiresAt: null,
+        project: { id: "project_1", name: "Acme launch" },
+      },
+    ]);
+    expect(payload.extra.credits).toEqual({ total: 5, remaining: 5, used: 0 });
+    expect(payload.spendable).toBe(5);
+  });
+
+  it("lists no other Project's credits when read for a Project", async () => {
+    getCreditsMock.mockResolvedValue(10);
+    resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(null);
+    getLatestSubscriptionByReferenceIdMock.mockResolvedValue(null);
+    const { tx } = createTransactionClient({ totalCents: 0n, usedCents: 0n });
+
+    await buildCreditsPayload({
+      userId: null,
+      organizationId: "org_1",
+      referenceId: "org_1",
+      projectId: "project_1",
+      scope: billingScope(tx),
+    });
+
+    expect(listProjectBucketsWithBalancesMock).not.toHaveBeenCalled();
   });
 
   it("excludes enterprise pool remaining from credits.buffer", async () => {
@@ -918,7 +1037,7 @@ describe("buildCreditsPayload", () => {
         userId: "user_1",
         organizationId: "org_1",
         referenceId: "org_1",
-        tx,
+        scope: billingScope(tx),
       });
 
       expect(payload.scope).toBe("organization");
@@ -981,7 +1100,7 @@ describe("buildCreditsPayload", () => {
     const payload = await buildCreditsPayload({
       organizationId: "org_1",
       referenceId: "org_1",
-      tx,
+      scope: billingScope(tx),
       userId: "user_1",
     });
 

@@ -29,13 +29,6 @@ interface VendorGrantCreateFormProps {
   }) => Promise<ActionResultDto<{ grantId: string }, ActionError>>;
 }
 
-function firstEnabledVendorId(
-  vendors: Array<{ id: string }>,
-  disabledVendorIds: ReadonlySet<string>,
-): string {
-  return vendors.find((vendor) => !disabledVendorIds.has(vendor.id))?.id ?? "";
-}
-
 export function VendorGrantCreateForm({
   vendors,
   disabledVendorIds = [],
@@ -45,15 +38,11 @@ export function VendorGrantCreateForm({
   const t = useTranslations(`${namespace}.GrantForm`);
   const router = useRouter();
   const disabledSet = new Set(disabledVendorIds);
-  const [vendorId, setVendorId] = useState(() =>
-    firstEnabledVendorId(vendors, disabledSet),
-  );
+  // Nothing is preselected: granting access to a vendor needs an explicit pick.
+  const [vendorId, setVendorId] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const resolvedVendorId =
-    vendorId && !disabledSet.has(vendorId)
-      ? vendorId
-      : firstEnabledVendorId(vendors, disabledSet);
+  const resolvedVendorId = disabledSet.has(vendorId) ? "" : vendorId;
 
   const hasSelectableVendor = vendors.some(
     (vendor) => !disabledSet.has(vendor.id),
@@ -99,7 +88,7 @@ export function VendorGrantCreateForm({
           </span>
           <Select value={resolvedVendorId} onValueChange={setVendorId}>
             <SelectTrigger className="w-full min-w-0 px-3 [&_svg]:ml-1">
-              <SelectValue />
+              <SelectValue placeholder={t("vendorPlaceholder")} />
             </SelectTrigger>
             <SelectContent>
               {vendors.map((vendor) => (

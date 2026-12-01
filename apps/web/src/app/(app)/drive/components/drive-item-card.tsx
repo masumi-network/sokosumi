@@ -115,11 +115,37 @@ interface DriveFilePreviewProps {
   sizeBytes: number | null;
   /** The file's detail view, when the catalog knows the file. */
   detailsHref: string | null;
+  /** Extra image viewer toolbar buttons, for an image. */
+  imageActions?: ReactNode;
+  /** Shown under the player of a recording, such as its transcript. */
+  mediaFooter?: ReactNode;
   children: (api: DriveFilePreviewApi) => ReactNode;
 }
 
-/** Vercel Blob answers `?download=1` with an attachment. */
+/**
+ * Where a Drive file opens: its storage URL, or for a data room's file, whose
+ * bytes are private, the app's route that checks access first.
+ */
+export function driveFileUrl(file: {
+  fileUrl: string;
+  pathname: string;
+  dataRoom: boolean;
+}): string {
+  if (!file.dataRoom) return file.fileUrl;
+  return `/api/drive/content?${new URLSearchParams({ pathname: file.pathname })}`;
+}
+
+/**
+ * Vercel Blob answers `?download=1` with an attachment; the app's own content
+ * route takes `download=true`.
+ */
 export function forcedDownloadUrl(url: string): string {
+  if (url.startsWith("/")) {
+    const [path, query = ""] = url.split("?");
+    const params = new URLSearchParams(query);
+    params.set("download", "true");
+    return `${path}?${params}`;
+  }
   const parsed = new URL(url);
   parsed.searchParams.set("download", "1");
   return parsed.toString();
@@ -135,6 +161,8 @@ export function DriveFilePreview({
   fileUrl,
   sizeBytes,
   detailsHref,
+  imageActions,
+  mediaFooter,
   children,
 }: DriveFilePreviewProps): ReactElement {
   const { isImage, isVideo, isAudio, documentKind } = classifyFilePreview(
@@ -167,6 +195,7 @@ export function DriveFilePreview({
                 images={[{ src: fileUrl, alt: name, downloadFilename: name }]}
                 activeSrc={openImageSrc}
                 onActiveSrcChange={setOpenImageSrc}
+                actions={imageActions}
               />
             ) : null}
             {documentKind ? (
@@ -187,6 +216,7 @@ export function DriveFilePreview({
                 detailsHref={detailsHref}
                 media={isVideo ? "video" : isAudio ? "audio" : null}
                 onClose={() => setIsMediaDialogOpen(false)}
+                footer={isVideo || isAudio ? mediaFooter : null}
               />
             ) : null}
           </>

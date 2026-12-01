@@ -1,5 +1,8 @@
 import { render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import messages from "@/messages/en.json";
 
 const mocks = vi.hoisted(() => ({
   enabled: vi.fn(),
@@ -8,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   subscribers: vi.fn(),
   listProjects: vi.fn(),
+  openProjectScope: vi.fn(),
 }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/navigation", () => ({
@@ -42,7 +46,17 @@ vi.mock("./subscribers", () => ({
   },
 }));
 
-import SubscribersPage from "./page";
+vi.mock("@/app/components/project-scope/sidebar-project-scope-state", () => ({
+  openProjectScope: mocks.openProjectScope,
+  openScopeCreate: vi.fn(),
+  setScopeCreateOpen: vi.fn(),
+}));
+vi.mock("@/app/components/project-scope/use-scope-projects", () => ({
+  usePrefetchScopeProjects: () => () => undefined,
+  useHasAnyScopeProject: () => ({ isPending: false, hasProjects: true }),
+}));
+
+import SubscribersPage, { generateMetadata } from "./page";
 
 const RESPONSE = {
   data: {
@@ -68,6 +82,10 @@ beforeEach(() => {
 });
 
 describe("newsletter subscribers page", () => {
+  it("titles the browser tab Newsletter", async () => {
+    await expect(generateMetadata()).resolves.toEqual({ title: "title" });
+  });
+
   it("hides the route when the feature is disabled", async () => {
     mocks.enabled.mockResolvedValue(false);
     await expect(SubscribersPage(PROPS)).rejects.toThrow("NOT_FOUND");
@@ -76,8 +94,19 @@ describe("newsletter subscribers page", () => {
   });
   it("shows the unknown-project notice for an inaccessible project", async () => {
     mocks.project.mockResolvedValue(null);
-    render(await SubscribersPage(PROPS));
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        {await SubscribersPage(PROPS)}
+      </NextIntlClientProvider>,
+    );
+    expect(
+      screen.getByRole("searchbox", { name: messages.App.PageSearch.find }),
+    ).toBeInTheDocument();
     expect(screen.getByText("pickUnavailable")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Select project" }),
+    ).toBeInTheDocument();
+    expect(mocks.openProjectScope).not.toHaveBeenCalled();
     expect(mocks.settings).not.toHaveBeenCalled();
   });
   it("returns to settings until a newsletter exists", async () => {

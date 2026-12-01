@@ -10,7 +10,8 @@ import {
   createComposioToolSession,
   executeComposioTool,
 } from "@/clients/social-post-providers/tools";
-import { linkedInPersonUrn } from "@/helpers/linkedin-person";
+import { linkedInAuthorUrn } from "@/helpers/linkedin-person";
+import { isEvalSocialAccount } from "@/lib/evals/eval-social-account";
 
 const FIRST_COMMENT_TOOLS = {
   x: {
@@ -72,7 +73,7 @@ function commentArguments(
       const urn = linkedInCommentUrn(input.externalId);
       if (!urn) return null;
       return {
-        actor: linkedInPersonUrn(input.externalAccountId),
+        actor: linkedInAuthorUrn(input.externalAccountId),
         object: urn,
         target_urn: urn,
         message: { text: input.text },
@@ -108,6 +109,7 @@ export function socialPostFirstCommentTool(
 export async function publishSocialPostFirstComment(
   input: PublishSocialPostFirstCommentInput,
 ): Promise<void> {
+  if (isEvalSocialAccount(input.connectedAccountId)) return;
   const tool = socialPostFirstCommentTool(input.provider);
   const limit = socialPostFirstCommentLimit(
     input.provider,

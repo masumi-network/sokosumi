@@ -1,0 +1,504 @@
+"use client";
+
+import type { CmoOverview } from "@sokosumi/core-client";
+import { cmoShapedVideoTarget, cmoVideoShape } from "@sokosumi/utils";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Lightbulb,
+  Loader2,
+  X,
+} from "lucide-react";
+import { motion } from "motion/react";
+import { type ReactNode, useState, useTransition } from "react";
+import { useEntryFiledText } from "../hooks/effects/use-entry-filed-text";
+import { useEventListener } from "../hooks/effects/use-event-listener";
+import { AGENT_NAME } from "../lib/agent";
+import { channelLabel, formatDay, isSocialProvider } from "../lib/calendar";
+import { formatHasImage, formatHasVideo, formatName } from "../lib/channels";
+import { BusinessMark, businessDisplayName } from "./business-mark";
+import { ChannelIcon } from "./channel-icon";
+import { DraftText } from "./draft-text";
+import { withoutLabel } from "./showcases";
+
+type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
+
+/** "Instagram", or for a video in another shape "Instagram 4:5". */
+function alsoOnLabel(name: string): string {
+  const shaped = cmoShapedVideoTarget(name);
+  return shaped
+    ? `${channelLabel(shaped.channel)} ${cmoVideoShape(shaped.channel, shaped.format)}`
+    : channelLabel(name);
+}
+type Media = CmoOverview["media"][number];
+
+/**
+ * One planned piece in a side sheet: when and where it goes out, the full
+ * text, and why it is in the plan. Wrap it in AnimatePresence.
+ */
+export function EntrySheet({
+  entry,
+  media,
+  onClose,
+  onAsk,
+  loadText,
+  extra,
+  position,
+  onPrev,
+  onNext,
+  overview,
+  state,
+  onEdit,
+}: {
+  /** Whose post it is; with it a social post shows as it will on its network. */
+  overview?: CmoOverview;
+  /** Where the post stands ("Scheduled", "Waiting for LinkedIn"). */
+  state?: ReactNode;
+  /** Saves the owner's own words for the post; a refusal comes back as text. */
+  onEdit?: (text: string) => Promise<string | null>;
+  entry: Entry;
+  /** The image or video Cuso made for this piece, once he has. */
+  media?: Media;
+  onClose: () => void;
+  /** Sends Cuso a change to this one piece. */
+  onAsk?: (text: string) => Promise<void>;
+  /** The words of a piece kept in the owner's Files (an article, a newsletter). */
+  loadText?: (entryId: string) => Promise<string | null>;
+  /** What the owner can do with this piece beyond reading it (launch an ad). */
+  extra?: ReactNode;
+  /** Where this piece sits among the ones the sheet steps through. */
+  position?: { index: number; total: number };
+  onPrev?: () => void;
+  onNext?: () => void;
+}) {
+  const filed = Boolean(entry.fileId && !entry.draft);
+  const filedText = useEntryFiledText(entry.id, filed, loadText);
+  const draft = entry.draft ?? filedText;
+  useEventListener("window", "keydown", (event) => {
+    if (event.key === "Escape") onClose();
+    // The arrows step through pieces, except while typing a change.
+    if (
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement
+    )
+      return;
+    if (event.key === "ArrowLeft") onPrev?.();
+    if (event.key === "ArrowRight") onNext?.();
+  });
+  return (
+    <>
+      {/* The sheet's Close button is its one control; the scrim only catches clicks. */}
+      <motion.div
+        className="sheet-scrim"
+        aria-hidden="true"
+        onClick={onClose}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+      />
+      <motion.aside
+        className="sheet"
+        role="dialog"
+        aria-label={entry.title}
+        initial={{ x: 40, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: 40, opacity: 0 }}
+        transition={{ duration: 0.22, ease: [0.25, 1, 0.5, 1] as const }}
+      >
+        <div className="sheet-head">
+          <ChannelIcon channel={entry.channel} size={18} />
+          <span>
+            {channelLabel(entry.channel)} ·{" "}
+            {formatName(entry.channel, entry.format)}
+            {formatHasVideo(entry.channel, entry.format)
+              ? ` · video by ${AGENT_NAME}`
+              : media?.slides
+                ? ` · ${media.slides.length} images by ${AGENT_NAME}`
+                : formatHasImage(entry.channel, entry.format)
+                  ? ` · image by ${AGENT_NAME}`
+                  : ""}
+            {entry.alsoOn?.length
+              ? ` · also on ${entry.alsoOn.map(alsoOnLabel).join(", ")}`
+              : ""}
+          </span>
+          {position ? (
+            <span className="sheet-steps">
+              <button
+                type="button"
+                className="sheet-close"
+                onClick={onPrev}
+                disabled={!onPrev}
+                aria-label="Previous post"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <span className="note num">
+                {position.index + 1} of {position.total}
+              </span>
+              <button
+                type="button"
+                className="sheet-close"
+                onClick={onNext}
+                disabled={!onNext}
+                aria-label="Next post"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className="sheet-close"
+            onClick={onClose}
+            aria-label="Close"
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <p className="note sheet-when">
+          <Clock size={13} aria-hidden="true" />
+          {formatDay(entry.date, {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+          })}
+          {entry.time ? ` at ${entry.time}` : ""}
+        </p>
+        {entry.pillar ? (
+          <span className="cal-pillar">{entry.pillar}</span>
+        ) : null}
+        <h3 className="sheet-title">{entry.title}</h3>
+        {overview && draft && isSocialProvider(entry.channel.toLowerCase()) ? (
+          <PostPreview
+            key={entry.id}
+            entry={entry}
+            media={media}
+            text={draft}
+            overview={overview}
+            state={state}
+            onEdit={onEdit}
+          />
+        ) : (
+          <>
+            {state ? <p className="sheet-state">{state}</p> : null}
+            {media?.kind === "video" ? (
+              <video
+                className="sheet-media"
+                src={media.url}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={`Video for ${entry.title}`}
+              />
+            ) : media?.slides ? (
+              <ol
+                className="sheet-slides"
+                aria-label={`Slides for ${entry.title}`}
+              >
+                {media.slides.map((slide, index) => (
+                  <li key={slide}>
+                    <img
+                      src={slide}
+                      alt={`Slide ${index + 1} of ${media.slides?.length}`}
+                    />
+                  </li>
+                ))}
+              </ol>
+            ) : media?.kind === "image" ? (
+              <img className="sheet-media" src={media.url} alt={entry.title} />
+            ) : null}
+            {draft ? (
+              <div className="sheet-draft">
+                <DraftText text={draft} title={entry.title} />
+                {filed ? (
+                  <p className="note">
+                    In your Files, ready to paste, launch or send.
+                  </p>
+                ) : null}
+              </div>
+            ) : filed ? (
+              <p className="note">Opening it from your Files…</p>
+            ) : (
+              <>
+                {entry.hook ? (
+                  <p className="sheet-hook">“{withoutLabel(entry.hook)}”</p>
+                ) : null}
+                {entry.brief ? <p>{entry.brief}</p> : null}
+                <p className="note">
+                  {AGENT_NAME} makes it with the rest of the month once you
+                  subscribe.
+                </p>
+              </>
+            )}
+          </>
+        )}
+        {extra}
+        {entry.why ? (
+          <div className="sheet-why">
+            <Lightbulb size={15} aria-hidden="true" />
+            <p>{entry.why}</p>
+          </div>
+        ) : null}
+        {/* A post already out cannot change, so nothing asks for it. */}
+        {onAsk && entry.status !== "published" ? (
+          <ChangePiece entry={entry} onAsk={onAsk} />
+        ) : null}
+      </motion.aside>
+    </>
+  );
+}
+
+function PieceMedia({ entry, media }: { entry: Entry; media?: Media }) {
+  if (media?.kind === "video") {
+    return (
+      <video
+        className="post-media"
+        src={media.url}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={`Video for ${entry.title}`}
+      />
+    );
+  }
+  if (media?.slides) {
+    return (
+      <ol className="sheet-slides" aria-label={`Slides for ${entry.title}`}>
+        {media.slides.map((slide, index) => (
+          <li key={slide}>
+            <img
+              src={slide}
+              alt={`Slide ${index + 1} of ${media.slides?.length}`}
+            />
+          </li>
+        ))}
+      </ol>
+    );
+  }
+  return media?.kind === "image" ? (
+    <img className="post-media" src={media.url} alt={entry.title} />
+  ) : null;
+}
+
+/** "cal.com" → "cal": the handle a network shows under the name. */
+function handleOf(overview: CmoOverview, channel: string): string {
+  const account = overview.channels.find(
+    (item) => item.provider.toLowerCase() === channel,
+  );
+  if (account?.handle) return account.handle.replace(/^@/, "");
+  try {
+    const host = new URL(overview.websiteUrl).hostname.replace(/^www\./, "");
+    return host.split(".")[0] ?? host;
+  } catch {
+    return overview.businessName.toLowerCase().replace(/\W+/g, "");
+  }
+}
+
+/**
+ * A social post as it will look on its network: who posts it, the words,
+ * then the picture or video (Instagram leads with the picture). The owner
+ * can rewrite the words in place; Core checks and saves them.
+ */
+function PostPreview({
+  entry,
+  media,
+  text,
+  overview,
+  state,
+  onEdit,
+}: {
+  entry: Entry;
+  media?: Media;
+  text: string;
+  overview: CmoOverview;
+  state?: ReactNode;
+  onEdit?: (text: string) => Promise<string | null>;
+}) {
+  const channel = entry.channel.toLowerCase();
+  const [editing, setEditing] = useState(false);
+  const [prevText, setPrevText] = useState(text);
+  const [words, setWords] = useState(text);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // The words last saved here: "Saved." shows while the post holds them.
+  const [savedText, setSavedText] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+  // Stepping to another post, or a save, shows that post's own words.
+  if (prevText !== text) {
+    setPrevText(text);
+    setWords(text);
+    setEditing(false);
+    setRefusal(null);
+  }
+  const pictureFirst = channel === "instagram";
+  const picture = <PieceMedia entry={entry} media={media} />;
+  return (
+    <div className="post-wrap">
+      <article
+        className="post"
+        aria-label={`Post for ${channelLabel(channel)}`}
+      >
+        <header className="post-head">
+          <BusinessMark overview={overview} size={36} />
+          <span className="post-who">
+            <b>{businessDisplayName(overview)}</b>
+            <span className="note">
+              @{handleOf(overview, channel)} ·{" "}
+              {formatDay(entry.date, { day: "numeric", month: "short" })}
+              {entry.time ? `, ${entry.time}` : ""}
+            </span>
+          </span>
+          <ChannelIcon channel={channel} size={18} />
+        </header>
+        {pictureFirst ? picture : null}
+        {editing ? (
+          <div key={text} className="field">
+            <label htmlFor={`post-text-${entry.id}`}>Post text</label>
+            <textarea
+              id={`post-text-${entry.id}`}
+              rows={8}
+              value={words}
+              disabled={saving}
+              onChange={(event) => setWords(event.target.value)}
+            />
+          </div>
+        ) : (
+          <div className="post-text">
+            <DraftText text={text} title={entry.title} />
+          </div>
+        )}
+        {pictureFirst ? null : picture}
+      </article>
+      <div className="post-foot">
+        {state}
+        <span className="sp" />
+        {editing ? (
+          <>
+            <button
+              type="button"
+              className="button button-small"
+              disabled={saving || !words.trim() || words.trim() === text.trim()}
+              onClick={() =>
+                startSaving(async () => {
+                  const error = await onEdit?.(words.trim()).catch(
+                    () => "That didn't go through. Try again.",
+                  );
+                  setRefusal(error ?? null);
+                  if (!error) {
+                    setSavedText(words.trim());
+                    setEditing(false);
+                  }
+                })
+              }
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              disabled={saving}
+              onClick={() => {
+                setWords(text);
+                setRefusal(null);
+                setEditing(false);
+              }}
+            >
+              Cancel
+            </button>
+          </>
+        ) : onEdit ? (
+          <>
+            {savedText === text.trim() ? (
+              <span className="note" role="status">
+                Saved.
+              </span>
+            ) : null}
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => setEditing(true)}
+            >
+              Edit text
+            </button>
+          </>
+        ) : null}
+      </div>
+      {refusal ? (
+        <p className="note" role="alert">
+          {refusal}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** One line to Cuso about this piece; he changes it and reschedules it. */
+function ChangePiece({
+  entry,
+  onAsk,
+}: {
+  entry: Entry;
+  onAsk: (text: string) => Promise<void>;
+}) {
+  const [text, setText] = useState("");
+  const [sent, setSent] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [sending, startSending] = useTransition();
+  if (sent)
+    return (
+      <p className="note sheet-sent">
+        Sent. {AGENT_NAME} changes it and tells you in the chat.
+      </p>
+    );
+  return (
+    <form
+      className="sheet-change"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const request = text.trim();
+        if (!request) return;
+        startSending(async () => {
+          setFailed(false);
+          try {
+            await onAsk(
+              `Change this post: "${entry.title}" (${entry.channel}, ${entry.date}, id ${entry.id}). ${request}`,
+            );
+            setSent(true);
+          } catch {
+            setFailed(true);
+          }
+        });
+      }}
+    >
+      <label className="label" htmlFor={`change-${entry.id}`}>
+        Change this post
+      </label>
+      <div className="sheet-change-row">
+        <input
+          id={`change-${entry.id}`}
+          className="sheet-change-input"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="e.g. “Make it shorter and lead with the price”"
+          maxLength={500}
+          disabled={sending}
+        />
+        <button
+          type="submit"
+          className="button button-small"
+          disabled={sending || !text.trim()}
+        >
+          {sending ? (
+            <Loader2 size={14} className="spin" aria-hidden="true" />
+          ) : null}
+          Send
+        </button>
+      </div>
+      {failed ? (
+        <p className="note" role="alert">
+          That didn't send. Try again.
+        </p>
+      ) : null}
+    </form>
+  );
+}

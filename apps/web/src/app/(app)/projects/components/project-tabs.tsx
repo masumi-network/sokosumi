@@ -1,7 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
+import { type ReactNode, Suspense, use, useSyncExternalStore } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -19,6 +20,11 @@ export interface ProjectTab {
    * Overview up on pages that are not it.
    */
   exact?: boolean;
+  /**
+   * Show the tab only once this resolves true. Only this tab waits: the
+   * others stay mounted, so focus and layout hold while it loads.
+   */
+  when?: Promise<boolean>;
 }
 
 /**
@@ -67,6 +73,15 @@ export function ProjectTabs({
 }) {
   const pathname = usePathname();
   const activeId = activeProjectTabId(pathname, tabs);
+  // The server snapshot answers only while the page hydrates, so the row
+  // carries the mark in the server's HTML and drops it right after. A page
+  // Next kept in a hidden Activity attaches its links again when shown, by
+  // then without the mark.
+  const hydrating = useSyncExternalStore(
+    subscribeToNothing,
+    () => false,
+    () => true,
+  );
 
   return (
     // The tabs wrap rather than scroll. A horizontal scroller here was worse
@@ -76,16 +91,21 @@ export function ProjectTabs({
     // the indicator and offered a vertical scrollbar for it. Four short
     // labels fit on one line at 390px, and a fifth wrapping to a second line
     // is a better failure than an indicator nobody can see.
-    <nav aria-label={ariaLabel} className="border-border border-b">
+    <nav
+      aria-label={ariaLabel}
+      className="border-border border-b"
+      data-hydrating={hydrating || undefined}
+    >
       <ul className="-mb-px flex flex-wrap items-center gap-x-5 text-sm">
         {tabs.map((tab) => {
           const isActive = tab.id === activeId;
-          return (
+          const item = (
             <li key={tab.id}>
               <Link
+                ref={isActive ? focusIfDropped : undefined}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "-mb-px flex items-center gap-2 border-b-2 py-2.5 whitespace-nowrap transition-colors",
+                  "relative -mb-px flex items-center gap-2 border-b-2 py-2.5 whitespace-nowrap transition-colors",
                   // No radius: the corners belong to the indicator too, and a
                   // rounded 2px bar under a word reads as a pill rather than
                   // as an underline.
@@ -98,11 +118,72 @@ export function ProjectTabs({
               >
                 {tab.icon}
                 {tab.label}
+                <TabPendingUnderline />
               </Link>
             </li>
+          );
+          return tab.when ? (
+            <Suspense key={tab.id} fallback={null}>
+              <ShowWhen when={tab.when}>{item}</ShowWhen>
+            </Suspense>
+          ) : (
+            item
           );
         })}
       </ul>
     </nav>
+  );
+}
+
+function subscribeToNothing() {
+  return () => {};
+}
+
+/**
+ * Each subpage renders its own row of tabs, so following a tab, or coming
+ * back from Edit, removes the focused control with the old page and focus
+ * falls to the body: a keyboard user starts again at the top of the app.
+ * The current tab takes it back, only when nothing else holds it, and never
+ * on a fresh load. A control in the page Next just hid still counts as
+ * focused until the browser notices, so a hidden one counts as dropped.
+ * Module level, so React calls it once per link rather than on every render.
+ */
+function focusIfDropped(link: HTMLAnchorElement | null) {
+  if (!link || link.closest("[data-hydrating]")) return;
+  const focused = link.ownerDocument.activeElement;
+  const dropped =
+    !focused ||
+    focused === link.ownerDocument.body ||
+    !focused.isConnected ||
+    focused.checkVisibility?.() === false;
+  if (dropped) link.focus({ preventScroll: true });
+}
+
+function ShowWhen({
+  when,
+  children,
+}: {
+  when: Promise<boolean>;
+  children: ReactNode;
+}) {
+  return use(when) ? children : null;
+}
+
+/**
+ * A subpage renders on the server, so a click can sit for most of a second
+ * before the route changes. Until then the clicked tab's underline pulses in
+ * place; always rendered, so nothing shifts.
+ */
+function TabPendingUnderline() {
+  const { pending } = useLinkStatus();
+  return (
+    <span
+      aria-hidden
+      data-pending={pending || undefined}
+      className={cn(
+        "bg-muted-foreground pointer-events-none absolute inset-x-0 -bottom-0.5 h-0.5 opacity-0 transition-opacity",
+        pending && "opacity-100 motion-safe:animate-pulse",
+      )}
+    />
   );
 }

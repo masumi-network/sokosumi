@@ -15,14 +15,19 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBotTurn: { findMany: flaggedMock },
   },
 }));
+vi.mock("@/lib/db/database-now", () => ({
+  databaseNow: async () => new Date(),
+}));
 vi.mock("ai", () => ({
   experimental_evaluate: evaluateMock,
   gateway: { evaluationModel: vi.fn() },
 }));
-vi.mock("@/lib/evlog", () => ({
+vi.mock("@/lib/evlog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/evlog")>()),
   createCoreLogger: () => ({ set: logSetMock, emit: vi.fn() }),
 }));
 
+import { expectCoreLogWhys } from "@/test/core-log";
 import {
   MAIL_TRIAGE_CRITERIA,
   mailTriageTag,
@@ -105,6 +110,18 @@ describe("triageMail", () => {
     flaggedMock.mockResolvedValue([]);
   });
 
+  it("drops the tag of mail the owner already answered, so it never wakes the bot", async () => {
+    evaluateMock.mockResolvedValue({ answers: { mail0: choice(0.9, 0.1, 0) } });
+    const answered = {
+      ...mail("a", "Can you sign today?"),
+      repliedAt: "2026-10-10T09:00:00.000Z",
+    };
+    const { mail: tagged } = await triage([answered]);
+    expect(tagged).toEqual([
+      { message: answered, tag: null, probability: null, matchesRule: false },
+    ]);
+  });
+
   it("asks one choice question per mail in one call, with the owner's context", async () => {
     memoryMock.mockResolvedValue({
       markdown:
@@ -131,18 +148,22 @@ describe("triageMail", () => {
         matchesRule: false,
       },
     ]);
-    expect(evaluateMock).toHaveBeenCalledOnce();
-    const { state, questions } = evaluateMock.mock.calls[0][0];
+    // Triage in one call, the saved rules in a call of their own.
+    expect(evaluateMock).toHaveBeenCalledTimes(2);
+    const triageCall = evaluateMock.mock.calls.find(
+      ([call]) => "mail0" in call.questions,
+    )?.[0];
+    const ruleCall = evaluateMock.mock.calls.find(
+      ([call]) => "rule0" in call.questions,
+    )?.[0];
+    const { state, questions } = triageCall;
     expect(state.ownerPreferences).toEqual([
       "Do not flag Make scenario errors or DigitalOcean deployment failures.",
     ]);
     expect(state.alreadyFlaggedToday).toEqual(["Stripe: your payout failed."]);
-    expect(Object.keys(questions)).toEqual([
-      "mail0",
-      "rule0",
-      "mail1",
-      "rule1",
-    ]);
+    expect(Object.keys(questions)).toEqual(["mail0", "mail1"]);
+    expect(Object.keys(ruleCall.questions)).toEqual(["rule0", "rule1"]);
+    expect(Object.keys(ruleCall.state)).toEqual(["ownerRules", "emails"]);
     expect(questions.mail0).toMatchObject({
       type: "choice",
       criteria: MAIL_TRIAGE_CRITERIA,
@@ -172,12 +193,38 @@ describe("triageMail", () => {
       mail("b", "Weekly digest"),
     ]);
     expect(tagged.map((item) => item.matchesRule)).toEqual([true, false]);
-    const { state, questions } = evaluateMock.mock.calls[0][0];
+    expect(evaluateMock).toHaveBeenCalledTimes(2);
+    const { state, questions } = evaluateMock.mock.calls.find(
+      ([call]) => "rule0" in call.questions,
+    )?.[0];
     expect(state.ownerRules).toEqual([
       "Save invoice attachments into Finance/Invoices.",
     ]);
     expect(questions.rule0).toMatchObject({ type: "boolean" });
     expect(questions.rule0.instructions).toMatch(/ownerRules/);
+  });
+
+  it("keeps the triage when only the rule call fails", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "Could not check mail against the owner's saved rules",
+      ["Jev, the judging model, failed or timed out"],
+    );
+    memoryMock.mockResolvedValue({
+      markdown:
+        "# Soko Bot memory\n\n## Decisions\n\n- Save invoice attachments into Finance/Invoices.\n",
+    });
+    evaluateMock.mockImplementation(async ({ questions }) => {
+      if ("rule0" in questions) throw new Error("timeout");
+      return { answers: { mail0: choice(0, 1, 0) } };
+    });
+    const { mail: tagged, failed } = await triage([mail("a", "Invoice")]);
+    expect(failed).toBe(false);
+    expect(tagged[0]).toMatchObject({ tag: "NOTABLE", matchesRule: false });
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "soko_bot_mail_rules",
+      failure: { errorName: "Error" },
+    });
   });
 
   it("asks no rule questions when the owner saved none", async () => {
@@ -228,7 +275,15 @@ describe("triageMail", () => {
   });
 
   it("returns every mail untagged and logs the failure when Jev fails", async () => {
-    evaluateMock.mockRejectedValue(new Error("timeout"));
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "Could not triage the owner's mail",
+      ["Jev, the judging model, failed or timed out"],
+    );
+    // A model error can quote the mail it was sent.
+    evaluateMock.mockRejectedValue(
+      new Error('timeout on "Confidential payroll Q3" from boss@acme.io'),
+    );
     const inbox = [mail("a", "Hi")];
     const result = await triage(inbox);
     expect(result.failed).toBe(true);
@@ -236,6 +291,12 @@ describe("triageMail", () => {
       { message: inbox[0], tag: null, probability: null, matchesRule: false },
     ]);
     expect(logSetMock.mock.calls[0][0].mailTriage.failed).toBe(true);
+    expect(warnings[0]?.event).toMatchObject({
+      failure: { errorName: "Error" },
+    });
+    expect(JSON.stringify(warnings[0]?.event)).not.toContain(
+      "Confidential payroll",
+    );
   });
 
   it("asks a busy hour in batches of 25 and keeps the order", async () => {
@@ -262,6 +323,9 @@ describe("triageMail", () => {
   });
 
   it("leaves only a failed batch untagged", async () => {
+    expectCoreLogWhys("warn", "Could not triage the owner's mail", [
+      "Jev, the judging model, failed or timed out",
+    ]);
     evaluateMock
       .mockResolvedValueOnce({
         answers: Object.fromEntries(
@@ -292,6 +356,27 @@ describe("triagedMailLines", () => {
     tag,
     probability: tag ? 0.9 : null,
     matchesRule: false,
+  });
+
+  it("lists mail the owner already answered on its own, never as urgent", () => {
+    const answered: TriagedMail = {
+      message: {
+        ...mail("a1", "Subject a1"),
+        repliedAt: "2026-10-10T09:30:00.000Z",
+      },
+      tag: null,
+      probability: null,
+      matchesRule: false,
+    };
+    const lines = triagedMailLines({
+      timeZone: "UTC",
+      limit: 40,
+      mail: [answered, tagged("u1", "URGENT")],
+    }).join("\n");
+    expect(lines).toContain("### Urgent (1)");
+    expect(lines).toContain("### Already answered by the owner (1)");
+    expect(lines).toMatch(/\[gmail:a1\] · you replied .*09:30/);
+    expect(lines).not.toContain("### Not triaged");
   });
 
   it("puts urgent first, notable after, bulk only as a count by sender", () => {

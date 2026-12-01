@@ -1,4 +1,8 @@
-import { issueSignedToken, presignUrl } from "@vercel/blob";
+import {
+  type BlobAccessType,
+  issueSignedToken,
+  presignUrl,
+} from "@vercel/blob";
 
 import { attachUploadToLogger } from "@/lib/evlog";
 
@@ -13,8 +17,10 @@ export interface CreateBlobUploadGrantInput {
   maximumSizeInBytes: number;
   /** Policy max returned to clients for messaging. */
   maxSizeBytes: number;
-  access: "public";
+  access: BlobAccessType;
   addRandomSuffix: boolean;
+  /** False makes Blob refuse a PUT to a pathname that already holds a blob. */
+  allowOverwrite?: boolean;
   /** Blob read-write token. */
   token: string;
   /** Allowed MIME types for this grant. Defaults to `[contentType]`. */
@@ -34,7 +40,7 @@ export interface CreateBlobUploadGrantInput {
 export interface BlobUploadGrant {
   uploadUrl: string;
   pathname: string;
-  access: "public";
+  access: BlobAccessType;
   method: "PUT";
   headers: {
     "Content-Type": string;
@@ -85,6 +91,9 @@ export async function createBlobUploadGrant(
     allowedContentTypes,
     maximumSizeInBytes: input.maximumSizeInBytes,
     addRandomSuffix: input.addRandomSuffix,
+    ...(input.allowOverwrite === undefined
+      ? {}
+      : { allowOverwrite: input.allowOverwrite }),
     validUntil: urlValidUntil,
     ...(input.onUploadCompleted
       ? { onUploadCompleted: input.onUploadCompleted }

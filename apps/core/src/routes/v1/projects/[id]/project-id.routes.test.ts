@@ -1,10 +1,10 @@
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceVariables } from "@/middleware/workspace";
+import { expectCoreLogWhys } from "@/test/core-log";
 import { TEST_VENDOR_ID } from "@/test-fixtures/vendor.js";
 import mountGetProjectContextMd from "./context-md/get.js";
 import mountDeleteProject from "./delete.js";
@@ -12,6 +12,7 @@ import mountGetProject from "./get.js";
 import mountDeleteProjectJob from "./jobs/[jobId]/delete.js";
 import mountPostProjectJob from "./jobs/post.js";
 import mountPatchProject from "./patch.js";
+import mountGetProjectPostingInstructions from "./posting-instructions/get.js";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
@@ -63,10 +64,11 @@ vi.mock("@/lib/project-files-blob", () => ({
   uploadProjectBriefingFile: uploadProjectBriefingFileMock,
 }));
 
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
+vi.mock("@/lib/db/prisma", () => {
+  const client = {
     $transaction: transactionMock,
     $queryRaw: queryRawMock,
+    sokoBot: { findFirst: async () => null, findMany: async () => [] },
     project: {
       findFirst: projectFindFirstMock,
       updateMany: projectUpdateManyMock,
@@ -83,8 +85,12 @@ vi.mock("@/lib/db/prisma", () => ({
     taskScheduleRun: {
       findFirst: taskScheduleOccurrenceFindFirstMock,
     },
-  },
-}));
+  };
+  return {
+    default: client,
+    networkPrisma: () => client,
+  };
+});
 
 const USER_AUTH_CONTEXT: AuthenticationContext = {
   actor: "user",
@@ -251,6 +257,60 @@ describe("GET /projects/{id}/context-md", () => {
         label: "Mistral Medium",
         region: "eu",
       },
+    });
+  });
+});
+
+describe("GET /projects/{id}/posting-instructions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("returns 404 when the project is outside the workspace", async () => {
+    projectFindFirstMock.mockResolvedValue(null);
+    const app = createApp();
+    mountGetProjectPostingInstructions(app);
+
+    const res = await app.request(
+      `http://localhost/${UNKNOWN_PROJECT_ID}/posting-instructions`,
+    );
+
+    expect(res.status).toBe(404);
+    expect(projectFindFirstMock).toHaveBeenCalledWith({
+      where: { id: UNKNOWN_PROJECT_ID, workspaceId: WORKSPACE_ID },
+      select: { postingInstructionsMd: true },
+    });
+  });
+
+  it("returns null when no instructions are set", async () => {
+    projectFindFirstMock.mockResolvedValue({ postingInstructionsMd: null });
+    const app = createApp();
+    mountGetProjectPostingInstructions(app);
+
+    const res = await app.request(
+      `http://localhost/${PROJECT_ID}/posting-instructions`,
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      data: { postingInstructionsMd: null },
+    });
+  });
+
+  it("returns the markdown to a session user", async () => {
+    projectFindFirstMock.mockResolvedValue({
+      postingInstructionsMd: "# Posting instructions\n\nTone: warm",
+    });
+    const app = createApp();
+    mountGetProjectPostingInstructions(app);
+
+    const res = await app.request(
+      `http://localhost/${PROJECT_ID}/posting-instructions`,
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      data: { postingInstructionsMd: "# Posting instructions\n\nTone: warm" },
     });
   });
 });
@@ -422,6 +482,11 @@ describe("PATCH /projects/{id}", () => {
   });
 
   it("nulls the URL when a briefing upload fails", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "Saved a project's briefing without its file",
+      ["The project briefing upload to Blob storage returned no URL"],
+    );
     const oldBriefingUrl =
       "https://blob.example/projects/project_1/secret_token/BRIEFING.md";
     projectFindFirstMock
@@ -456,6 +521,10 @@ describe("PATCH /projects/{id}", () => {
       },
     });
     expect(deleteProjectBriefingBlobMock).toHaveBeenCalledWith(oldBriefingUrl);
+    // evlog masks all-digit UUID segments until ticket 14 lands.
+    expect(warnings[0]?.event).toMatchObject({
+      project: { id: expect.any(String) },
+    });
   });
 
   it("does not upload a briefing when the scoped project lookup misses", async () => {
@@ -511,6 +580,70 @@ describe("PATCH /projects/{id}", () => {
       }),
     });
 
+    expect(res.status).toBe(422);
+    expect(projectUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("sets posting instructions and returns them on the project", async () => {
+    projectUpdateManyMock.mockResolvedValue({ count: 1 });
+    projectFindFirstMock.mockResolvedValue({
+      ...sampleProject,
+      postingInstructionsMd: "Tone: warm\n\n## X\nOne hashtag",
+    });
+    const app = createApp();
+    mountPatchProject(app);
+    const res = await app.request(`http://localhost/${PROJECT_ID}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        postingInstructionsMd: "  Tone: warm\n\n## X\nOne hashtag\n",
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(projectUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: PROJECT_ID, workspaceId: WORKSPACE_ID },
+      data: {
+        projectRevision: { increment: 1 },
+        postingInstructionsMd: "Tone: warm\n\n## X\nOne hashtag",
+      },
+    });
+    const body = (await res.json()) as {
+      data: { postingInstructionsMd: string | null };
+    };
+    expect(body.data.postingInstructionsMd).toBe(
+      "Tone: warm\n\n## X\nOne hashtag",
+    );
+  });
+
+  it.each([null, "   \n"])(
+    "clears posting instructions for %j",
+    async (postingInstructionsMd) => {
+      projectUpdateManyMock.mockResolvedValue({ count: 1 });
+      projectFindFirstMock.mockResolvedValue(sampleProject);
+      const app = createApp();
+      mountPatchProject(app);
+      const res = await app.request(`http://localhost/${PROJECT_ID}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postingInstructionsMd }),
+      });
+      expect(res.status).toBe(200);
+      expect(projectUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ postingInstructionsMd: null }),
+        }),
+      );
+    },
+  );
+
+  it("rejects posting instructions over the length limit", async () => {
+    const app = createApp();
+    mountPatchProject(app);
+    const res = await app.request(`http://localhost/${PROJECT_ID}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ postingInstructionsMd: "a".repeat(20_001) }),
+    });
     expect(res.status).toBe(422);
     expect(projectUpdateManyMock).not.toHaveBeenCalled();
   });

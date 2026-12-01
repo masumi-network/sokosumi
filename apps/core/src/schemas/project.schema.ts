@@ -5,6 +5,7 @@ import {
 } from "@sokosumi/database";
 import {
   isDesignMdBlobUrl,
+  isOwnedProjectLogoUrl,
   isProjectLogoBlobUrl,
   PROJECT_IDENTIFIER_ERROR,
   PROJECT_IDENTIFIER_PATTERN,
@@ -23,6 +24,7 @@ import {
   taskStatusSchema,
 } from "@/schemas/domain-enums.schema";
 import { historyItemSchema } from "@/schemas/history.schema";
+import { studioLogoPositionOrNullSchema } from "./studio-logo-position.schema";
 
 const PROJECT_MEMORY_UPDATING_WINDOW_MS = 5 * 60 * 1000;
 
@@ -131,6 +133,22 @@ export const projectContextMdSchema = projectContextMdMetadataSchema
   })
   .openapi("ProjectContextMd");
 
+export const projectPostingInstructionsMdSchema = z
+  .string()
+  .max(20_000)
+  .openapi({
+    description:
+      "Markdown guidance for drafting this Project's social posts: tone, hashtags, CTAs, and optional `##` per-platform sections. Separate from project memory (CONTEXT.md) and DESIGN.md.",
+    example:
+      "# Posting instructions\n\nTone: friendly, concise.\n\n## X\n\nOne hashtag max.",
+  });
+
+export const projectPostingInstructionsSchema = z
+  .object({
+    postingInstructionsMd: projectPostingInstructionsMdSchema.nullable(),
+  })
+  .openapi("ProjectPostingInstructions");
+
 export const projectLatestUpdateSchema = z
   .object({
     content: z.string().openapi({
@@ -188,10 +206,14 @@ export const projectSchema = z
       example:
         "https://example.public.blob.vercel-storage.com/projects/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa/logos/logo.png",
     }),
+    studioLogoPosition: studioLogoPositionOrNullSchema.optional().openapi({
+      description: "Default project logo placement for Studio ad exports.",
+    }),
     designMd: z.union([projectDesignMdSchema, z.null()]).openapi({
       description: "Project-owned brand DESIGN.md, or null when none exists.",
       example: null,
     }),
+    postingInstructionsMd: projectPostingInstructionsMdSchema.nullable(),
     memoryEnabled: z.boolean().openapi({
       description:
         "Whether Core has both AI Gateway and Blob storage credentials and can update project memory.",
@@ -214,6 +236,11 @@ export const projectSchema = z
     projectRevision: z.number().int().nonnegative().default(0).openapi({
       description: "Revision used for optimistic Project mutations",
       example: 0,
+    }),
+    cmo: z.boolean().openapi({
+      description:
+        "A CMO Project: it has a live Cuso, so it is read-only outside CMO (ADR 0066).",
+      example: false,
     }),
     scheduledSocialPostCount: z
       .number()
@@ -428,7 +455,15 @@ export const patchProjectRequestSchema = z
     }),
     websiteUrl: projectWebsiteUrlSchema.nullish().optional(),
     logo: projectLogoUrlSchema.nullish().optional(),
+    studioLogoPosition: studioLogoPositionOrNullSchema.optional(),
     identifier: projectIdentifierSchema.optional(),
+    postingInstructionsMd: projectPostingInstructionsMdSchema
+      .nullish()
+      .optional()
+      .openapi({
+        description:
+          "Markdown guidance for drafting this Project's social posts. Null or blank clears it.",
+      }),
   })
   .superRefine((data, ctx) => {
     if (
@@ -437,12 +472,14 @@ export const patchProjectRequestSchema = z
       data.briefing === undefined &&
       data.description === undefined &&
       data.websiteUrl === undefined &&
-      data.logo === undefined
+      data.logo === undefined &&
+      data.studioLogoPosition === undefined &&
+      data.postingInstructionsMd === undefined
     ) {
       ctx.addIssue({
         code: "custom",
         message:
-          "Provide at least one of name, identifier, briefing, description, websiteUrl, or logo",
+          "Provide at least one of name, identifier, briefing, description, websiteUrl, logo, studioLogoPosition, or postingInstructionsMd",
         path: [],
       });
     }
@@ -548,8 +585,11 @@ export function mapProjectContextMdForApi(
 
 export function mapProjectForApi(
   project: DatabaseProject,
-  now: Date = new Date(),
-  scheduledSocialPostCount = 0,
+  {
+    cmo,
+    now = new Date(),
+    scheduledSocialPostCount = 0,
+  }: { cmo: boolean; now?: Date; scheduledSocialPostCount?: number },
 ): Project {
   const env = getEnv();
   const updatingSinceMs = project.contextMdUpdatingSince?.getTime();
@@ -571,12 +611,19 @@ export function mapProjectForApi(
     briefingUrl: project.briefingUrl,
     websiteUrl: project.websiteUrl,
     logo: project.logo,
+    studioLogoPosition:
+      project.studioLogoPosition &&
+      project.logo &&
+      isOwnedProjectLogoUrl(project.logo, project.id)
+        ? project.studioLogoPosition
+        : undefined,
     designMd: project.designMdUrl
       ? {
           url: project.designMdUrl,
           extractionId: project.designMdExtractionId,
         }
       : null,
+    postingInstructionsMd: project.postingInstructionsMd ?? null,
     memoryEnabled: isProjectMemoryConfigured(env),
     memoryModel: {
       id: env.PROJECT_MEMORY_MODEL,
@@ -598,6 +645,7 @@ export function mapProjectForApi(
       updatingSinceMs !== undefined &&
       now.getTime() - updatingSinceMs < PROJECT_MEMORY_UPDATING_WINDOW_MS,
     projectRevision: project.projectRevision ?? 0,
+    cmo,
     scheduledSocialPostCount,
     closingAt: project.closingAt ?? null,
     closedAt: project.closedAt ?? null,

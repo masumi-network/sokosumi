@@ -88,7 +88,7 @@ describe("buildRoomMentionPrompt", () => {
     });
 
     expect(prompt).toBe(
-      "Patrick replied to a thread you are part of in #general:\n\nsounds good, go ahead",
+      "Patrick wrote to you in a thread in #general:\n\nsounds good, go ahead",
     );
   });
 
@@ -127,6 +127,16 @@ describe("roomMessagePromptText", () => {
     expect(roomMessagePromptText("  ", quote)).toBe(
       "> Alice: Launch risk is the vendor.",
     );
+  });
+
+  it("names the files of the quoted message", () => {
+    expect(
+      roomMessagePromptText("who can handle this?", {
+        authorName: "Alice",
+        snippet: "",
+        attachments: [{ fileName: "a.png" }, { fileName: "b.png" }],
+      }),
+    ).toBe("> Alice: (attached: a.png, b.png)\n\nwho can handle this?");
   });
 });
 

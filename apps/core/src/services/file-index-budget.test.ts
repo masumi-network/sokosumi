@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const leaseNextFileIndexJob = vi.fn();
 const headMock = vi.fn();
+const getMock = vi.fn();
 
 vi.mock("@vercel/blob", () => ({
   head: (...args: unknown[]) => headMock(...args),
+  get: (...args: unknown[]) => getMock(...args),
+  BlobNotFoundError: class extends Error {},
 }));
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
@@ -22,6 +25,7 @@ vi.mock("@/lib/files/index-jobs", () => ({
   enqueueFileIndexJob: vi.fn(),
 }));
 
+import { coreLogEvents } from "@/test/core-log";
 import {
   downloadBlob,
   EXTRACTION_JOB_WORST_CASE_MS,
@@ -52,7 +56,6 @@ const RESERVE = EXTRACTION_JOB_WORST_CASE_MS + SYNC_TAIL_RESERVE_MS;
 beforeEach(() => {
   leaseNextFileIndexJob.mockReset().mockResolvedValue(null);
   headMock.mockReset();
-  vi.spyOn(console, "info").mockImplementation(() => {});
 });
 
 describe("the extraction drain stays inside the sync window", () => {
@@ -66,6 +69,15 @@ describe("the extraction drain stays inside the sync window", () => {
 
     expect(leaseNextFileIndexJob).not.toHaveBeenCalled();
     expect(result).toEqual({ processed: 0, indexed: 0, failed: 0 });
+    expect(coreLogEvents()).toEqual([
+      expect.objectContaining({
+        operation: "files_extraction",
+        fileExtraction: expect.objectContaining({
+          processed: 0,
+          reserveMs: RESERVE,
+        }),
+      }),
+    ]);
   });
 
   it("leases when the budget is exactly enough", async () => {
@@ -137,6 +149,37 @@ describe("the extraction drain stays inside the sync window", () => {
 });
 
 describe("every call inside an extraction job is bounded", () => {
+  it("applies a direct read's smaller limit to metadata and received bytes", async () => {
+    headMock.mockResolvedValueOnce({
+      size: 6,
+      url: "https://example.test/brief",
+    });
+    await expect(
+      downloadBlob("drive/users/u/brief.pdf", 5),
+    ).resolves.toBeNull();
+    expect(getMock).not.toHaveBeenCalled();
+    headMock.mockResolvedValueOnce({
+      size: 4,
+      url: "https://example.test/brief",
+    });
+    const cancel = vi.fn();
+    getMock.mockResolvedValueOnce({
+      statusCode: 200,
+      stream: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(6));
+        },
+        cancel,
+      }),
+      headers: new Headers(),
+      blob: { contentType: "application/pdf", size: 4 },
+    });
+    await expect(
+      downloadBlob("drive/users/u/brief.pdf", 5),
+    ).resolves.toBeNull();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("gives the metadata lookup a timeout", async () => {
     /**
      * `head` was called with no signal, so one hung request could hold a
@@ -149,9 +192,12 @@ describe("every call inside an extraction job is bounded", () => {
      * which is why removing the timeout left all six of them green.
      */
     headMock.mockResolvedValue({ size: 1, url: "https://example.test/x" });
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(new Uint8Array([1])));
+    getMock.mockResolvedValue({
+      statusCode: 200,
+      stream: new Response(new Uint8Array([1])).body,
+      headers: new Headers(),
+      blob: { contentType: "text/plain", size: 1 },
+    });
 
     await downloadBlob("drive/users/u/x.txt");
 
@@ -161,9 +207,8 @@ describe("every call inside an extraction job is bounded", () => {
 
     // And the download it precedes is bounded too, so the pair really
     // does cover the front of the worst case.
-    const init = fetchSpy.mock.calls[0][1] as { signal?: AbortSignal };
-    expect(init.signal).toBeInstanceOf(AbortSignal);
-    fetchSpy.mockRestore();
+    const init = getMock.mock.calls[0][1] as { abortSignal?: AbortSignal };
+    expect(init.abortSignal).toBeInstanceOf(AbortSignal);
   });
 
   it("throws on a failed download so the job retries", async () => {
@@ -171,11 +216,10 @@ describe("every call inside an extraction job is bounded", () => {
     // although `head` finds it; returning null recorded such a file as
     // unreadable for good.
     headMock.mockResolvedValue({ size: 1, url: "https://example.test/x" });
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("Blob not found", { status: 404 }));
+    getMock.mockResolvedValue(null);
 
-    await expect(downloadBlob("drive/users/u/x.txt")).rejects.toThrow("404");
-    fetchSpy.mockRestore();
+    await expect(downloadBlob("drive/users/u/x.txt")).rejects.toThrow(
+      "Blob download failed",
+    );
   });
 });

@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { waitUntil } from "@vercel/functions";
 
 import {
@@ -19,6 +20,7 @@ import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import { deleteChatRoomUnfurlSnapshotsIfOwned } from "@/lib/chat-unfurl-snapshot";
 import prisma from "@/lib/db/prisma";
+import { runAsBackgroundWork } from "@/lib/evlog";
 import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
@@ -100,7 +102,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       // clicks cannot each snapshot the old unfurls array and clobber the
       // other's removed URL (last-write-wins resurrection).
       const lockedMessages = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT "id" FROM "chat_room_message"
+        SELECT "id" FROM ${sharedTable("chat_room_message")}
         WHERE "id" = ${messageId}::uuid AND "roomId" = ${id}::uuid
         FOR UPDATE
       `;
@@ -182,7 +184,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       // The snapshot belongs to the removed card only (ADR 0030). Off the
       // response path, and not gated on the realtime publish succeeding.
       waitUntil(
-        deleteChatRoomUnfurlSnapshotsIfOwned([removedImageUrl], id, messageId),
+        runAsBackgroundWork(() =>
+          deleteChatRoomUnfurlSnapshotsIfOwned(
+            [removedImageUrl],
+            id,
+            messageId,
+          ),
+        ),
       );
       await publishChatRoomMessageRealtime(message, "unfurl");
     }

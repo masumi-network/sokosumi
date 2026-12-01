@@ -1,10 +1,7 @@
-import type { Prisma } from "@sokosumi/database";
 import type { OrganizationBillingPlan } from "@sokosumi/database/helpers";
-import {
-  creditBucketRepository,
-  enterpriseContractRepository,
-} from "@sokosumi/database/repositories";
 import { convertCentsToCredits } from "@sokosumi/utils";
+import { sumOrganizationEnterprisePoolBalances } from "@/lib/credits/balance";
+import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
 
 export interface EnterpriseContractBillingSummary {
   activatedAt: Date;
@@ -87,24 +84,25 @@ export function resolveEnterprisePeriodEndForDisplay(
 }
 
 export async function getEnterpriseContractBillingSummary(
+  scope: NetworkScope,
   billingPlan: Extract<
     OrganizationBillingPlan,
     { mode: "enterprise_contract" }
   >,
   organizationId: string,
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
   now: Date = new Date(),
 ): Promise<EnterpriseContractBillingSummary> {
   const [contract, poolBalances] = await Promise.all([
-    enterpriseContractRepository.getContractWithPeriods(
-      billingPlan.contractId,
-      tx,
-    ),
-    creditBucketRepository.sumOrganizationEnterprisePoolBalances(
-      organizationId,
-      tx,
-      now,
-    ),
+    tx.enterpriseContract.findUnique({
+      where: { id: billingPlan.contractId },
+      include: {
+        periods: {
+          orderBy: { periodStart: "asc" },
+        },
+      },
+    }),
+    sumOrganizationEnterprisePoolBalances(scope, organizationId, tx, now),
   ]);
 
   if (!contract || contract.organizationId !== organizationId) {

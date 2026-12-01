@@ -1,0 +1,26 @@
+# Setup: later changes
+
+**Steps (any of these, any time)**
+
+- Adds, switches, or disconnects a social account in Channels; disconnecting asks for inline confirmation first so accidental clicks never drop a connected account.
+- Connects Google Analytics, Search Console or, for a shop, Shopify under "Your numbers" in Channels (also on Results); back from Google, they are on the page they started from and the row says Connected. Search Console is the one place for Google search on Channels; once connected it links to SEO.
+- Opens Settings from their avatar at the top of the sidebar (More on a phone).
+- Reads the CMO Terms, Privacy Policy, DPA and Imprint beside the subscription in Settings.
+- Changes the plan, tops up credits, opens billing.
+- Changes the time zone.
+- Connects Claude, Cursor, Codex, OpenClaw, or another MCP agent under "Connect your agent" in Settings (`https://mcp.cmo.xyz`, client snippets, and a brand-tailored starter prompt).
+- Hires a second Cuso for another website, and switches between them.
+- Reads the AI content notice and can add cmo.xyz as a preferred Google source in Settings.
+- Starts over (archives this Cuso).
+- On Strategy, taps "Ask the marketing council" (or picks the marketing council suggestion in Chat) to open Chat prefilled to stress-test the strategy from competing advisor viewpoints before changing anything.
+- On Results, taps "Ask Cuso what worked" to review performance, missing measurements, and what to expand or drop next.
+- Asks Cuso in chat for a change to the month.
+
+**They expect**
+
+- Each change takes effect without breaking the month.
+- Disconnecting a social account stops scheduled posts on that network until an account is connected again, updates the row to Not connected with Connect, and keeps the confirmation open with an error if the disconnect fails.
+- One sign-in per Connect press; a second press while it starts does nothing, and an earlier unfinished try never blocks the next.
+- Money changes are confirmed before they happen.
+- Start over says exactly what ends and what stays.
+- A clear mid-month change asked in chat applies right away to affected upcoming unsent posts without publishing anything, comes back with Cuso's update card, and his chat reply summarizes what changed (what updated vs stayed untouched, and anything waiting on them) in their words, never his tools, saves or checks (cmo-v29; on earlier versions his reply adds only what the card leaves out).

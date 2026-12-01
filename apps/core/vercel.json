@@ -13,7 +13,7 @@
   "functions": {
     "dist/index.js": {
       "maxDuration": 300,
-      "includeFiles": "{dist/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**,assets/soko-bot-avatar/*}"
+      "includeFiles": "{dist/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**}"
     }
   },
   "relatedProjects": [
@@ -26,11 +26,19 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/evals",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/sync/social-performance",
       "schedule": "7,22,37,52 * * * *"
     },
     {
       "path": "/sync/agents",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/sync/preprod/agents",
       "schedule": "*/5 * * * *"
     },
     {
@@ -50,11 +58,23 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/drive-google-sheets",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/sync/agents-summary",
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/sync/preprod/agents-summary",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/sync/source-import",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/sync/preprod/source-import",
       "schedule": "*/5 * * * *"
     },
     {
@@ -74,6 +94,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/admin-seo-alerts",
+      "schedule": "*/15 * * * *"
+    },
+    {
       "path": "/sync/chat-room-guest-invitations-expire",
       "schedule": "0 3 * * *"
     },
@@ -90,7 +114,15 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/preprod/jobs",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/sync/task-payment-claims",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/sync/preprod/task-payment-claims",
       "schedule": "* * * * *"
     },
     {
@@ -102,11 +134,19 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/data-rooms",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/sync/calendar-invalidations",
       "schedule": "* * * * *"
     },
     {
       "path": "/sync/task-x402-payment-headers-purge",
+      "schedule": "30 * * * *"
+    },
+    {
+      "path": "/sync/preprod/task-x402-payment-headers-purge",
       "schedule": "30 * * * *"
     },
     {
@@ -116,6 +156,22 @@
     {
       "path": "/sync/soko-bot-schedules",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/sync/cmo-production",
+      "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/sync/competitors",
+      "schedule": "20 * * * *"
+    },
+    {
+      "path": "/sync/seo-impact",
+      "schedule": "15 6 * * *"
+    },
+    {
+      "path": "/sync/polar-yearly-grants",
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/sync/soko-bot-turns",
@@ -134,14 +190,6 @@
       "schedule": "5,20,35,50 * * * *"
     },
     {
-      "path": "/sync/soko-bot-avatars",
-      "schedule": "*/30 * * * *"
-    },
-    {
-      "path": "/sync/soko-bot-avatar-renders",
-      "schedule": "* * * * *"
-    },
-    {
       "path": "/sync/task-tags",
       "schedule": "*/5 * * * *"
     },
@@ -152,6 +200,10 @@
     {
       "path": "/sync/social-posts-publish",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/sync/trend-radar",
+      "schedule": "35 * * * *"
     }
   ]
 }

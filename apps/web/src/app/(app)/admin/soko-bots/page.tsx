@@ -3,10 +3,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
+import { FleetDays } from "@/components/admin/soko-bots/fleet-days";
 import { FleetHealthSummary } from "@/components/admin/soko-bots/fleet-health-summary";
 import { QualityOverview } from "@/components/admin/soko-bots/quality-overview";
 import { SokoBotFleetTable } from "@/components/admin/soko-bots/soko-bot-fleet-table.client";
 import { SokoBotKillSwitch } from "@/components/admin/soko-bots/soko-bot-kill-switch.client";
+import { StandupPauseSwitch } from "@/components/admin/soko-bots/standup-pause-switch.client";
 import { Button } from "@/components/ui/button";
 import { adminSokoBotService } from "@/lib/services/admin-soko-bot.service";
 
@@ -18,6 +20,7 @@ export const metadata: Metadata = {
 };
 
 const FLEET_PAGE_LIMIT = 100;
+const FLEET_DAYS = 30;
 
 interface AdminSokoBotsPageProps {
   searchParams: Promise<{
@@ -33,7 +36,7 @@ export default async function AdminSokoBotsPage({
     typeof params.qualityVersion === "string"
       ? params.qualityVersion.trim() || undefined
       : undefined;
-  const [t, list, quality, availability] = await Promise.all([
+  const [t, list, quality, availability, fleetDays] = await Promise.all([
     getTranslations("App.Admin.SokoBots"),
     adminSokoBotService.list({ limit: FLEET_PAGE_LIMIT }),
     adminSokoBotService.quality({ versionId: qualityVersion }),
@@ -41,7 +44,9 @@ export default async function AdminSokoBotsPage({
       disabled: false,
       disabledAt: null,
       disabledReason: null,
+      standupPaused: false,
     })),
+    adminSokoBotService.fleetDays(FLEET_DAYS).catch(() => null),
   ]);
   const selectedVersionId = quality.versions.some(
     (version) => version.versionId === qualityVersion,
@@ -61,6 +66,7 @@ export default async function AdminSokoBotsPage({
             {availability.disabled ? null : (
               <SokoBotKillSwitch initial={availability} />
             )}
+            <StandupPauseSwitch initial={availability} />
           </div>
           <div className="flex gap-2">
             <Button asChild variant="outline" size="sm">
@@ -70,9 +76,9 @@ export default async function AdminSokoBotsPage({
               </Link>
             </Button>
             <Button asChild variant="outline" size="sm">
-              <Link href="/admin/soko-bots/lab">
+              <Link href="/admin/evals">
                 <FlaskConical aria-hidden className="size-4" />
-                {t("labLink")}
+                {t("evalsLink")}
               </Link>
             </Button>
             <Button asChild variant="outline" size="sm">
@@ -87,7 +93,8 @@ export default async function AdminSokoBotsPage({
         {availability.disabled ? (
           <SokoBotKillSwitch initial={availability} />
         ) : null}
-        <FleetHealthSummary items={list.items} />
+        <FleetHealthSummary summary={list.summary} />
+        {fleetDays ? <FleetDays fleet={fleetDays} /> : null}
         <QualityOverview
           quality={quality}
           selectedVersionId={selectedVersionId}

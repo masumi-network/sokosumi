@@ -1,6 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { StudioAssetRating } from "@sokosumi/core-client";
+import { useQueryState } from "nuqs";
+import { useCallback, useRef, useState } from "react";
+
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import {
+  type StudioSort,
+  studioSortParser,
+  useStudioSortRefresh,
+} from "@/hooks/effects/use-studio-sort-refresh";
+import { useStudioStatePolling } from "@/hooks/effects/use-studio-state-polling";
 
 import type { StudioAsset, StudioJob, StudioState } from "./types";
 import { isActive } from "./types";
@@ -29,9 +39,6 @@ import { isActive } from "./types";
  * neither is load-bearing on its own.
  */
 
-const IDLE_POLL_MS = 15_000;
-const ACTIVE_POLL_MS = 3_000;
-
 interface Selection {
   assetId: string | null;
   /** When the person last chose a version themselves. */
@@ -48,6 +55,10 @@ export interface StudioStateHook {
   loadOlder: () => Promise<void>;
   hasOlder: boolean;
   isRefreshing: boolean;
+  sort: StudioSort;
+  setSort: (sort: StudioSort) => void;
+  updateRating: (assetId: string, rating: StudioAssetRating) => void;
+  removeAsset: (assetId: string) => void;
   /** A code the page maps to a localized message, never a display string. */
   error: StudioErrorCode | null;
 }
@@ -66,6 +77,13 @@ export function useStudioState(options: {
 }): StudioStateHook {
   const { projectId, initialState, initialSelectedAssetId } = options;
   const [state, setState] = useState<StudioState>(initialState);
+  const [sort, setQuerySort] = useQueryState("sort", studioSortParser);
+  const latestSortRef = useLatestRef(sort);
+  const pendingOlder = useRef<string | null>(null);
+  const loadedSortRef = useRef<StudioSort>("newest");
+  const activeRefreshId = useRef(0);
+  const removedAssetIds = useRef(new Set<string>());
+  const mutationRevision = useRef(0);
   const [error, setError] = useState<StudioErrorCode | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selection, setSelection] = useState<Selection>(() =>
@@ -92,6 +110,9 @@ export function useStudioState(options: {
     ? openingSelection(initialState, initialSelectedAssetId)
     : selection;
   if (switching) {
+    removedAssetIds.current.clear();
+    loadedSortRef.current = "newest";
+    activeRefreshId.current += 1;
     setShownProjectId(projectId);
     setState(initialState);
     setSelection(shownSelection);
@@ -127,7 +148,13 @@ export function useStudioState(options: {
    * URL twice.
    */
   const applyState = useCallback(
-    (next: StudioState) => {
+    (payload: StudioState, replacePage = false) => {
+      const next = {
+        ...payload,
+        assets: payload.assets.filter(
+          (asset) => !removedAssetIds.current.has(asset.id),
+        ),
+      };
       const previous = stateRef.current;
       const current = selectionRef.current;
 
@@ -136,9 +163,9 @@ export function useStudioState(options: {
       // Older pages already loaded are not in `next`. Keeping them means
       // "load older" is not undone by the next poll.
       const returned = new Set(next.assets.map((asset) => asset.id));
-      const keptOlder = previous.assets.filter(
-        (asset) => !returned.has(asset.id),
-      );
+      const keptOlder = replacePage
+        ? []
+        : previous.assets.filter((asset) => !returned.has(asset.id));
 
       let selected: string | null = null;
       if (arrived.length > 0) {
@@ -183,20 +210,33 @@ export function useStudioState(options: {
 
   const refresh = useCallback(async () => {
     if (!projectId) return;
+    const refreshId = ++activeRefreshId.current;
     setIsRefreshing(true);
+    const requestedSort = latestSortRef.current;
+    const requestedRevision = mutationRevision.current;
     try {
       // The selection is pinned into the request so a version older than the
       // newest page is still returned, and the preview does not empty out at
       // image 101.
       const selected = selectionRef.current.assetId;
-      const query = selected ? `?assetId=${encodeURIComponent(selected)}` : "";
-      const response = await fetch(`${stateUrl(projectId)}${query}`, {
-        credentials: "same-origin",
-        cache: "no-store",
-      });
+      const query = new URLSearchParams();
+      if (requestedSort === "best") query.set("sort", "best");
+      if (selected) query.set("assetId", selected);
+      const response = await fetch(
+        `${stateUrl(projectId)}${query.size ? `?${query}` : ""}`,
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+        },
+      );
       // Abandoned: the reader has moved to another project since this went
       // out. Neither its rows nor its failure belongs to what is on screen.
-      if (projectId !== shownProjectIdRef.current) return;
+      if (
+        projectId !== shownProjectIdRef.current ||
+        requestedSort !== latestSortRef.current ||
+        requestedRevision !== mutationRevision.current
+      )
+        return;
       if (!response.ok) {
         // A code, not a sentence: the page owns the wording so German and
         // Spanish readers do not get an English string on a translated page.
@@ -206,30 +246,36 @@ export function useStudioState(options: {
         return;
       }
       const next = (await response.json()) as StudioState;
-      if (projectId !== shownProjectIdRef.current) return;
+      if (
+        projectId !== shownProjectIdRef.current ||
+        requestedSort !== latestSortRef.current ||
+        requestedRevision !== mutationRevision.current
+      )
+        return;
       setError(null);
-      applyState(next);
+      applyState(next, loadedSortRef.current !== requestedSort);
+      loadedSortRef.current = requestedSort;
     } catch {
-      if (projectId !== shownProjectIdRef.current) return;
+      if (
+        projectId !== shownProjectIdRef.current ||
+        requestedSort !== latestSortRef.current
+      )
+        return;
       setError("refresh_failed");
     } finally {
-      if (projectId === shownProjectIdRef.current) setIsRefreshing(false);
+      if (
+        projectId === shownProjectIdRef.current &&
+        refreshId === activeRefreshId.current
+      )
+        setIsRefreshing(false);
     }
-  }, [projectId, applyState]);
+  }, [projectId, applyState, latestSortRef]);
 
   const activeJobs = shownState.jobs.filter(isActive);
   const hasActive = activeJobs.length > 0;
 
-  // Synchronizing with a server is exactly what an Effect is for. The interval
-  // tightens while something is in flight and relaxes when nothing is.
-  useEffect(() => {
-    if (!projectId) return;
-    const period = hasActive ? ACTIVE_POLL_MS : IDLE_POLL_MS;
-    const timer = setInterval(() => {
-      void refresh();
-    }, period);
-    return () => clearInterval(timer);
-  }, [projectId, hasActive, refresh]);
+  useStudioSortRefresh(projectId, sort, loadedSortRef, refresh);
+  useStudioStatePolling(projectId, hasActive, refresh);
 
   /**
    * Fetch the next page of older versions and keep what is already shown.
@@ -242,8 +288,14 @@ export function useStudioState(options: {
     // Through the ref rather than through a dependency: the ref always holds
     // the project on screen, so this cannot page the previous project's
     // history into the current project's gallery.
+    const requestedSort = latestSortRef.current;
+    if (requestedSort !== loadedSortRef.current) return;
+    const requestedRevision = mutationRevision.current;
     const cursor = stateRef.current.nextCursor;
     if (!cursor) return;
+    const requestKey = JSON.stringify([projectId, requestedSort, cursor.id]);
+    if (pendingOlder.current === requestKey) return;
+    pendingOlder.current = requestKey;
     setIsRefreshing(true);
     try {
       // Both halves of the cursor: versions settled in the same millisecond
@@ -251,35 +303,86 @@ export function useStudioState(options: {
       const query = new URLSearchParams({
         before: new Date(cursor.createdAt as unknown as string).toISOString(),
         beforeId: cursor.id,
+        ...(requestedSort === "best" ? { sort: requestedSort } : {}),
       });
       const response = await fetch(
         `${stateUrl(projectId)}?${query.toString()}`,
         { credentials: "same-origin", cache: "no-store" },
       );
-      if (!response.ok) return;
+      if (!response.ok) throw new Error("Could not load older studio assets");
       const older = (await response.json()) as StudioState;
       // Same rule as the refresh: an older page of the project the reader has
       // left is not older history of the one they are looking at.
-      if (projectId !== shownProjectIdRef.current) return;
+      if (
+        projectId !== shownProjectIdRef.current ||
+        requestedSort !== latestSortRef.current ||
+        requestedRevision !== mutationRevision.current
+      )
+        return;
       const previous = stateRef.current;
       const known = new Set(previous.assets.map((asset) => asset.id));
       const merged = {
         ...previous,
         assets: [
           ...previous.assets,
-          ...older.assets.filter((asset) => !known.has(asset.id)),
+          ...older.assets.filter(
+            (asset) =>
+              !known.has(asset.id) && !removedAssetIds.current.has(asset.id),
+          ),
         ],
         nextCursor: older.nextCursor,
       };
       stateRef.current = merged;
       setState(merged);
     } catch {
-      if (projectId !== shownProjectIdRef.current) return;
+      if (
+        projectId !== shownProjectIdRef.current ||
+        requestedSort !== latestSortRef.current
+      )
+        return;
       setError("load_older_failed");
     } finally {
-      if (projectId === shownProjectIdRef.current) setIsRefreshing(false);
+      if (pendingOlder.current === requestKey) pendingOlder.current = null;
+      if (
+        projectId === shownProjectIdRef.current &&
+        requestedSort === latestSortRef.current
+      )
+        setIsRefreshing(false);
     }
-  }, [projectId]);
+  }, [projectId, latestSortRef]);
+
+  const updateRating = useCallback(
+    (assetId: string, rating: StudioAssetRating) => {
+      mutationRevision.current += 1;
+      const next = {
+        ...stateRef.current,
+        assets: stateRef.current.assets.map((asset) =>
+          asset.id === assetId ? { ...asset, ...rating } : asset,
+        ),
+      };
+      stateRef.current = next;
+      setState(next);
+    },
+    [],
+  );
+
+  const removeAsset = useCallback((assetId: string) => {
+    mutationRevision.current += 1;
+    removedAssetIds.current.add(assetId);
+    const next = {
+      ...stateRef.current,
+      assets: stateRef.current.assets.filter((asset) => asset.id !== assetId),
+    };
+    stateRef.current = next;
+    setState(next);
+  }, []);
+
+  const changeSort = useCallback(
+    (nextSort: StudioSort) => {
+      void setQuerySort(nextSort);
+    },
+    [setQuerySort],
+  );
 
   const selectAsset = useCallback(
     (assetId: string) => {
@@ -294,13 +397,17 @@ export function useStudioState(options: {
     null;
 
   return {
+    sort,
+    setSort: changeSort,
+    updateRating,
+    removeAsset,
     state: shownState,
     selectedAsset,
     selectAsset,
     activeJobs,
     refresh,
     loadOlder,
-    hasOlder: shownState.nextCursor !== null,
+    hasOlder: shownState.nextCursor !== null && sort === loadedSortRef.current,
     isRefreshing: switching ? false : isRefreshing,
     error: switching ? null : error,
   };

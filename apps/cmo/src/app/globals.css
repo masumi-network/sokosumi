@@ -1,26 +1,112 @@
 /*
- * TEMPORARY theme. The CMO.XYZ style guide (DESIGN.md) still lists colours,
- * logo, shapes, and PP Mori font files as open, and says not to invent brand
- * values. Until design locks them, these tokens are neutral greys that match
- * the black and white mascot and follow the visitor's light or dark setting.
- * Replace the tokens here, not at call sites.
+ * Tokens from design-system.md (the source of truth for every value).
+ * Components read these, never literals; change a value here, not at a call site.
+ * .theme-scope re-declares the tokens on an element, so a `color-scheme` set
+ * there resolves their light-dark() values (Chrome resolves them where they
+ * are declared). /design-system uses it to show both themes side by side.
  */
-:root {
+:root,
+.theme-scope {
   color-scheme: light dark;
-  --background: light-dark(#ffffff, #0a0a0a);
-  --foreground: light-dark(#0a0a0a, #f5f5f5);
-  --muted: light-dark(#5c5c5c, #a3a3a3);
-  --border: light-dark(#e5e5e5, #2a2a2a);
+  --background: light-dark(#ffffff, #0c0c0c);
   --surface: light-dark(#f5f5f5, #171717);
-  --primary: var(--foreground);
-  --primary-foreground: var(--background);
-  --primary-hover: light-dark(#333333, #d4d4d4);
-  /* The mascot is black and white, so its stage stays light in dark mode too. */
-  --stage: light-dark(#f2f2f2, #e6e6e6);
-  /* TEMPORARY shape: radius is open until design locks shapes. */
-  --radius: 10px;
-  /* TEMPORARY font: PP Mori is the locked typeface; its files are not delivered yet. */
-  --font-sans: "PP Mori", system-ui, sans-serif;
+  --card: light-dark(#ffffff, #0c0c0c);
+  --foreground: light-dark(#171717, #fafafa);
+  --muted: light-dark(#525252, #a3a3a3);
+  /* The ink line: black on a light page, white on a dark one. */
+  --line: light-dark(#0c0c0c, #fafafa);
+  --border: light-dark(#e5e5e5, #262626);
+  /*
+   * One scale, shared with the landing page. Every outlined thing (cards,
+   * frames, Cuso's picture, inputs, buttons) takes the line; chips, tags,
+   * small buttons and avatar circles the small one. A 1px hairline is only
+   * for structure inside a card.
+   */
+  --line-width: 3px;
+  --line-width-small: 2px;
+  /* Iris is a fill, never text or a thin mark. */
+  --primary: light-dark(#ff51ff, #d141d1);
+  --primary-hover: #ff51ff;
+  --primary-foreground: #0c0c0c;
+  --peach: #ffc8f0;
+  /* Green and yellow are fills under a primary-foreground glyph. */
+  --ok: #00d43b;
+  --warn: #ffd300;
+  /*
+   * Network fills: a light, solid tint of each network's colour under a
+   * primary-foreground glyph, the same in both themes, so a post's network
+   * reads at a glance. Fills only, never text or a line.
+   */
+  --net-linkedin: #cfe3f8;
+  --net-x: #e5e5e5;
+  --net-facebook: #d6e4ff;
+  --net-instagram: #ffd6ee;
+  --net-youtube: #ffd9d6;
+  --net-tiktok: #c8f6f4;
+  --net-newsletter: #fff0a8;
+  --net-seo: #d4f5dc;
+  --net-ads: #ffe2c4;
+  /*
+   * Hard shadows: an offset, no blur, nothing above 6px. The shadow sits
+   * under anything you can click or type in; the big one only under the one
+   * card that needs the owner now and the hire screen's button. What you
+   * cannot click has a line and no shadow. A pressed element moves by its own
+   * offset and drops the shadow.
+   */
+  --offset: 4px;
+  --offset-big: 6px;
+  --shadow: var(--offset) var(--offset) 0 var(--line);
+  --shadow-big: var(--offset-big) var(--offset-big) 0 var(--line);
+  /* The same shadow in Iris: the picked tile, and a second button on a strip. */
+  --shadow-iris: var(--offset) var(--offset) 0 var(--primary);
+  /* A strip: the black band that crosses a page. It inverts in dark. */
+  --strip: light-dark(#0c0c0c, #fafafa);
+  --strip-foreground: light-dark(#ffffff, #0c0c0c);
+  --shadow-on-strip: var(--offset) var(--offset) 0 var(--strip-foreground);
+  /* Cuso's avatar circle stays light in both themes so his outline reads. */
+  --stage: #f5f5f5;
+  /* Headings: PP Mori SemiBold, pulled tight. */
+  --tracking-heading: -0.03em;
+  --radius-mark: 8px;
+  --radius-control: 12px;
+  --radius-card: 20px;
+  /* Tags, badges, step markers, tabs and filters. */
+  --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-6: 24px;
+  --cuso-picker-width: 640px;
+  --font-sans: var(--font-mori), system-ui, sans-serif;
+  --scrim: rgb(0 0 0 / 0.3);
+  /* Channels' own marks keep their networks' colours. */
+  /* Fully see-through, for fades and masks. */
+  --clear: transparent;
+  --mark-white: #ffffff;
+  --mark-black: #0a0a0a;
+  --mark-linkedin: #0a66c2;
+  --mark-facebook: #0866ff;
+  --mark-google-blue: #4285f4;
+  --mark-google-yellow: #fbbc04;
+  --mark-google-green: #34a853;
+  --mark-youtube: #ff0000;
+  --mark-bluesky: #1185fe;
+  --mark-tiktok-cyan: #25f4ee;
+  --mark-tiktok-red: #fe2c55;
+  --mark-instagram-1: #ffd600;
+  --mark-instagram-2: #ff7a00;
+  --mark-instagram-3: #ff0069;
+  --mark-instagram-4: #d300c5;
+  --mark-instagram-5: #7638fa;
+}
+
+/* A theme the person chose wins over their system's. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 *,
@@ -49,19 +135,37 @@ body {
   padding: 24px 16px;
 }
 
-/* TEMPORARY logo: the style guide's logo is open, so the mascot's pointer sits beside the name set in type. */
+/* The CMO.XYZ lockups (design-system.md, Logo): the file approved on white on a light page, the one approved on black on a dark page. The header's is 46px tall, 121px wide, above the brand guide's 120px minimum. */
 .logo {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 1.125rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
 }
 
-.logo-mark {
-  height: 1.75em;
+.logo img {
+  display: block;
   width: auto;
+  height: 46px;
+}
+
+.logo .logo-on-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo .logo-on-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .logo .logo-on-dark {
+    display: block;
+  }
+}
+
+:root[data-theme="dark"] .logo .logo-on-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .logo .logo-on-dark {
+  display: block;
 }
 
 .hero {
@@ -69,6 +173,7 @@ body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
+  align-content: center;
   gap: 32px;
   width: 100%;
   max-width: 1120px;
@@ -84,10 +189,24 @@ body {
   max-width: 560px;
 }
 
-.hero-mascot {
+/*
+ * A page that leads with a lockup (sign in, error, 404) shows it in place of
+ * the header's. Small on a phone, so the copy and both buttons fit on the
+ * first screen, and never under the guide's 120px.
+ */
+body:has(.hero-logo) > .site-header {
+  display: none;
+}
+
+.hero .hero-logo {
   order: -1;
   justify-self: center;
-  width: min(280px, 70vw);
+  width: max(120px, min(220px, 55vw));
+}
+
+.hero .hero-logo img {
+  width: 100%;
+  height: auto;
 }
 
 @media (min-width: 900px) {
@@ -96,27 +215,19 @@ body {
     gap: 48px;
   }
 
-  .hero-mascot {
+  .hero .hero-logo {
     order: 0;
-    width: min(480px, 100%);
+    width: min(440px, 100%);
   }
 }
 
-.eyebrow {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
 h1 {
+  text-wrap: balance;
   margin: 0;
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
-  font-weight: 700;
+  font-size: clamp(2.25rem, 6vw, 4.5rem);
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: -0.04em;
+  letter-spacing: var(--tracking-heading);
   overflow-wrap: anywhere;
 }
 
@@ -126,24 +237,8 @@ p {
 
 .lead {
   color: var(--muted);
-  font-size: 1.25rem;
+  font-size: 1rem;
   line-height: 1.5;
-}
-
-.scope {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.scope li {
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 0.875rem;
 }
 
 .actions {
@@ -155,27 +250,35 @@ p {
 .button {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   justify-content: center;
-  min-height: 48px;
-  padding: 0 24px;
-  border: 1px solid var(--primary);
-  border-radius: var(--radius);
+  min-height: 44px;
+  padding: 0 18px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-control);
   background: var(--primary);
+  box-shadow: var(--shadow);
   color: var(--primary-foreground);
   font: inherit;
-  font-size: 1rem;
+  font-size: 0.875rem;
   font-weight: 600;
   /* Links styled as buttons (Back) look like the buttons beside them. */
   text-decoration: none;
   cursor: pointer;
   transition:
     background-color 150ms,
-    border-color 150ms;
+    transform 150ms;
 }
 
 .button:hover {
-  border-color: var(--primary-hover);
   background: var(--primary-hover);
+}
+
+/* Pressed: pushed flat, the shadow gone. */
+.button:active:not(:disabled),
+.button-down {
+  transform: translate(var(--offset), var(--offset));
+  box-shadow: none;
 }
 
 .button:focus-visible {
@@ -184,18 +287,17 @@ p {
 }
 
 .button-secondary {
-  border-color: var(--border);
-  background: transparent;
+  background: var(--card);
   color: var(--foreground);
 }
 
 .button-secondary:hover {
-  border-color: var(--foreground);
   background: var(--surface);
 }
 
-.button[aria-busy="true"],
-.choice[aria-busy="true"] {
+/* Any SubmitButton (including menu items that are not .button). Without
+   this the bar anchors to a positioned ancestor and sweeps out of a menu. */
+button[aria-busy="true"] {
   position: relative;
   overflow: hidden;
   cursor: progress;
@@ -210,7 +312,7 @@ p {
   left: 0;
   width: 40%;
   height: 0;
-  border-top: 2px solid currentColor;
+  border-top: 1px solid currentColor;
   pointer-events: none;
   animation: button-loading-sweep 1.1s ease-in-out infinite alternate;
 }
@@ -230,61 +332,7 @@ p {
   }
 }
 
-/* The workspace gate: each choice is a full-width card. */
-.choices {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  width: 100%;
-}
-
-.choice {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  padding: 16px 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-  transition:
-    background-color 150ms,
-    border-color 150ms;
-}
-
-.choice .button-label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.choice:hover:not(:disabled) {
-  border-color: var(--foreground);
-  background: var(--surface);
-}
-
-.choice:focus-visible {
-  outline: 2px solid var(--foreground);
-  outline-offset: 2px;
-}
-
-.choice-title {
-  font-size: 1.125rem;
-  font-weight: 600;
-}
-
-.choice-detail {
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-/* The onboarding forms: name and organization. */
+/* The name form. */
 .fields {
   display: flex;
   flex-direction: column;
@@ -303,12 +351,12 @@ p {
 }
 
 .field input {
-  min-height: 48px;
+  min-height: 44px;
   padding: 0 16px;
-  /* --border is too faint for a control's edge (WCAG 1.4.11 asks 3:1). */
-  border: 1px solid var(--muted);
-  border-radius: var(--radius);
-  background: var(--background);
+  /* The ink line keeps a control's edge above 3:1 (WCAG 1.4.11). */
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--card);
   color: var(--foreground);
   font: inherit;
   font-size: 1rem;
@@ -319,10 +367,9 @@ p {
   outline-offset: 2px;
 }
 
-/* No error colour token yet: weight and a strong border carry the error. */
+/* No error colour: weight and a doubled ink line carry the error. */
 .field input[aria-invalid="true"] {
-  border-color: var(--foreground);
-  box-shadow: inset 0 0 0 1px var(--foreground);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .field-error {
@@ -333,8 +380,8 @@ p {
 [role="alert"] {
   width: 100%;
   padding: 12px 16px;
-  border: 1px solid var(--foreground);
-  border-radius: var(--radius);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
   background: var(--surface);
   font-weight: 500;
 }
@@ -346,12 +393,14 @@ p {
   overflow-wrap: anywhere;
 }
 
-.note a {
+.note a,
+.muted a {
   color: var(--foreground);
   text-underline-offset: 3px;
 }
 
-.note a:hover {
+.note a:hover,
+.muted a:hover {
   text-decoration-thickness: 2px;
 }
 
@@ -362,61 +411,19 @@ p {
   gap: 4px;
   width: 100%;
   padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
   background: var(--surface);
 }
 
 .account-name {
-  font-size: 1.125rem;
+  font-size: 1rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.mascot {
-  margin-bottom: 48px;
-  position: relative;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 50% 55%,
-    var(--stage) 0 62%,
-    transparent 70%
-  );
-}
-
-.mascot-still,
-.mascot-stage {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  transition: opacity 400ms;
-}
-
-.mascot-stage canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.mascot-stage {
-  opacity: 0;
-}
-
-.mascot[data-ready="true"] .mascot-stage {
-  opacity: 1;
-}
-
-.mascot[data-ready="true"] .mascot-still {
-  opacity: 0;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .button,
-  .choice,
-  .mascot-still,
-  .mascot-stage {
+  .button {
     transition: none;
   }
 
@@ -425,4 +432,5985 @@ p {
     transform: none;
     animation: button-loading-pulse 1.6s ease-in-out infinite;
   }
+}
+
+/*
+ * Signed-in app: sidebar, chat with cards, "Up next". A sibling of
+ * Sokosumi's web app: near-white sidebar, 64px header, 32px rows, hairline
+ * borders, 14px body. Iris is kept for the action that matters.
+ */
+
+/* The app has its own header in the sidebar. */
+body:has(.app) .site-header {
+  display: none;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.sp,
+.grow {
+  flex: 1;
+}
+
+/* Small is always the secondary look: the pill line and the pill shadow. */
+.button-small {
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-width: var(--line-width-small);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.button-small:hover:not(.button-ghost) {
+  background: var(--surface);
+}
+
+.button-small:active:not(:disabled) {
+  transform: translate(var(--offset), var(--offset));
+}
+
+/* The picked one of a set is filled with Iris. */
+.button-secondary[aria-pressed="true"],
+.button-small[aria-pressed="true"]:not(.button-ghost) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.start-over {
+  display: grid;
+  gap: 8px;
+  max-width: 280px;
+}
+
+.start-over-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ads-choose {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 64px 16px;
+}
+
+.ads-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.ads-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The text button: underlined muted, no box. */
+.button-ghost {
+  border-color: var(--clear);
+  background: var(--clear);
+  box-shadow: none;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.button-ghost:hover {
+  background: var(--clear);
+  color: var(--foreground);
+}
+
+/* Disabled: flat, no Iris, no shadow, no press. */
+.button:disabled:not(.button-ghost) {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--muted);
+  transform: none;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+}
+
+a.button {
+  text-decoration: none;
+}
+
+.spin {
+  animation: spin 800ms linear infinite;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* A tag is a label, never pressed: a flat fill and no ink line. On the
+   panel's own grey it takes the hairline so it still reads. */
+.tag {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* Status is a glyph disc, not a wash: the tags stay neutral and the
+   foreground tone marks the finished or live ones. */
+.tag.emphasis,
+.tag.ok,
+.tag.warn {
+  color: var(--foreground);
+}
+
+/* A count is an ink badge. */
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+/* Inside a picked toggle the badge sits on Iris as a card. */
+[aria-pressed="true"] > .count {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.dot.live {
+  background: var(--ok);
+  border: 1px solid var(--line);
+}
+
+.alert {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.chip {
+  padding: 4px 14px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    transform 150ms;
+}
+
+.chip:hover {
+  background: var(--surface);
+}
+
+.chip:active {
+  transform: translate(var(--offset), var(--offset));
+  box-shadow: none;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* The business's own mark, shared by onboarding and the app. */
+.business-mark {
+  flex: none;
+  border-radius: var(--radius-control);
+  object-fit: contain;
+  background: var(--background);
+  border: 1px solid var(--border);
+}
+
+.business-mark-letter {
+  display: grid;
+  place-items: center;
+  background: var(--foreground);
+  color: var(--background);
+  font-weight: 600;
+  font-size: 0.8em;
+  border: 0;
+}
+
+/* ── Shared marks: Cuso's avatar and status discs ── */
+.cuso-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  padding: 4px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: 50%;
+  background: var(--stage);
+}
+
+/* His profile picture: the face on Iris, round wherever it shows. */
+.cuso-face {
+  display: block;
+  flex: none;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* Smaller than the circle, so the drawing's corners stay inside it. */
+.cuso-avatar img {
+  width: 84%;
+  height: 84%;
+  object-fit: contain;
+}
+
+.status-disc {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: 50%;
+  color: var(--primary-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.status-disc-ok {
+  background: var(--ok);
+}
+
+.status-disc-warn {
+  background: var(--warn);
+}
+
+.status-disc-fail {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+.status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A state in words: no line and no fill, so it never reads as a button. */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.state .status-disc {
+  width: 16px;
+  height: 16px;
+}
+
+/* In the open post a state can carry its reason ("Didn't go out. X paused
+   our posting…"): it wraps inside the sheet instead of pushing it wider. */
+.post-foot .state,
+.sheet-state .state {
+  flex: 1 1 12rem;
+  min-width: 0;
+  white-space: normal;
+}
+
+.post-foot .state .status-disc,
+.post-foot .state svg {
+  flex: none;
+}
+
+/* ── Landing ── */
+.landing {
+  flex: 1;
+  width: 100%;
+  padding: 16px;
+}
+
+.landing h1 {
+  font-size: 2.25rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.field input {
+  width: 100%;
+}
+
+input,
+textarea {
+  font: inherit;
+  padding: 10px 12px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  color: var(--foreground);
+}
+
+/* A field you type in casts the shadow; a radio, checkbox or slider does not. */
+input:not([type="radio"], [type="checkbox"], [type="range"]),
+textarea {
+  box-shadow: var(--shadow);
+}
+
+/* ── Shell ── */
+/*
+ * The app: the sidebar, then the page. The page's column is centred in the
+ * main area, with the same space on both sides. Cuso's hand reaches at most
+ * a few pixels past the sidebar into the page's own side space (`--gutter`
+ * adds nothing now), so he never covers it; a design guard holds this.
+ */
+.app {
+  --side-width: 280px;
+  --gutter: 0px;
+  --page-x: 48px;
+
+  display: grid;
+  grid-template-columns: var(--side-width) minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.app p,
+.app li,
+.app dd {
+  max-width: 65ch;
+}
+
+.app .note {
+  font-size: 0.75rem;
+}
+
+.app .list > li,
+.app .sc-sources li {
+  max-width: none;
+}
+
+.clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.more:hover {
+  color: var(--foreground);
+}
+
+.side {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: var(--line-width) solid var(--line);
+  background: var(--surface);
+}
+
+/* The Business this Cuso works for, and the person: their avatar opens the account menu. */
+.side-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 20px 8px;
+}
+
+.brand {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+/* The business is a menu button: the brand's pages and its site. */
+.brand-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 8px 4px 4px;
+  border: var(--line-width) solid var(--clear);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.brand-button:hover,
+.brand-button[aria-expanded="true"] {
+  background: var(--card);
+}
+
+.brand-button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+/* One of the brand's pages is open: it reads as the page you are on. */
+.brand-button[data-active] {
+  border-color: var(--line);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.brand-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.brand-name b,
+.brand-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.brand-name b {
+  font-size: 1rem;
+}
+
+.brand-name span {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.brand-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 150ms;
+}
+
+.brand-button[aria-expanded="true"] .brand-chevron {
+  transform: rotate(180deg);
+}
+
+.brand-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 6;
+  display: grid;
+  gap: 2px;
+  width: max(100%, 220px);
+  padding: 6px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.brand-menu a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.brand-menu a:hover,
+.brand-menu a:focus-visible {
+  background: var(--surface);
+}
+
+.brand-menu a:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+
+.brand-menu a[aria-current="page"] {
+  font-weight: 600;
+}
+
+.brand-menu a[aria-current="page"]::after {
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  content: "";
+}
+
+.brand-menu .brand-menu-site {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+  color: var(--muted);
+}
+
+/* A phone's top bar: only the brand's menu (desktop has the sidebar). */
+.phonebar {
+  display: none;
+}
+
+.side .ob-who {
+  position: relative;
+  flex: none;
+}
+
+.who-button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.who-button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+/*
+ * The person: a plain 36px avatar, their picture or their initial on a light
+ * disc. It opens a menu, so it gives on hover and shows focus, with no shadow.
+ */
+.avatar-ring {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  transition: background-color 150ms;
+}
+
+.who-button:hover .avatar-ring,
+.who-button[aria-expanded="true"] .avatar-ring {
+  background: var(--border);
+}
+
+/* Settings is open: the picked page's fill, around the avatar. */
+.avatar-ring-active,
+.who-button:hover .avatar-ring-active {
+  background: var(--primary);
+}
+
+.who-button .avatar {
+  width: 36px;
+  height: 36px;
+  box-sizing: border-box;
+  border: var(--line-width-small) solid var(--line);
+}
+
+.who-button .avatar-initial {
+  background: var(--stage);
+  color: var(--primary-foreground);
+  font-size: 0.875rem;
+}
+
+.who-button .avatar-photo {
+  object-fit: cover;
+  background: var(--stage);
+}
+
+.side .ob-who-menu {
+  top: calc(100% + 6px);
+  right: 0;
+  left: auto;
+  z-index: 4;
+  width: 260px;
+}
+
+.ob-who-person {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.ob-who-person .note {
+  color: var(--muted);
+}
+
+.avatar,
+.mav {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* The pages: what the owner opens daily, then a quiet group for the brand. */
+.nav {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+}
+
+.nav-main {
+  display: grid;
+  gap: 4px;
+}
+
+.nav a {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 14px;
+  border: var(--line-width) solid var(--clear);
+  border-radius: var(--radius-control);
+  color: var(--foreground);
+  font-size: 1rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.nav-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav a:hover {
+  background: var(--card);
+}
+
+/* The page you are on: a white card on its line with the hard shadow. */
+.nav a.active {
+  border-color: var(--line);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+}
+
+/*
+ * Cuso on every page: on an Iris stage at the foot of the sidebar, in a
+ * spotlight. His status pill opens Today. He grows and shrinks with the room
+ * the stage has, and leaves it to the pill when the window is too short. The
+ * stage clips him, so he walks in from its left edge.
+ */
+.cuso-status {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 72px;
+  max-height: 440px;
+  /* At the sidebar's foot, whatever room the pages above leave. */
+  margin-top: auto;
+  overflow: clip;
+  border-top: var(--line-width) solid var(--line);
+  background: var(--primary);
+}
+
+/*
+ * His status line: a small dark pill at the stage's top left. It opens
+ * Today (on Today itself it is only words), so it carries a focus ring.
+ */
+.cuso-says {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--strip);
+  color: var(--strip-foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+}
+
+a.cuso-says {
+  text-decoration: none;
+}
+
+a.cuso-says:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+a.cuso-says:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+/* A filled disc says what he is about: yellow while he needs the owner. */
+.cuso-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.cuso-status[data-pose="needs-you"] .cuso-dot {
+  background: var(--warn);
+}
+
+/*
+ * While he works, the dot pulses. It is styled here, not by onboarding.css
+ * (not loaded on app pages), in the pill's text colour: the pill's fill is
+ * the page's ink.
+ */
+.cuso-says .ob-box-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cuso-says .ob-box-dot {
+    animation: cuso-working 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes cuso-working {
+  from {
+    transform: scale(0.5);
+  }
+}
+
+/*
+ * His spotlight: a light pool on the stage's floor, up to 240px wide,
+ * centred under the pill, and a soft beam falling on it from the top of the
+ * stage. He stands in the pool, the drawing's feet on its middle line. Sizes
+ * are percentages of the stage, not a container query: Chrome re-runs a size
+ * query on every page change.
+ */
+.cuso-figure {
+  position: absolute;
+  bottom: max(10px, calc((100% - 60px - min(240px, 100% - 88px)) / 2));
+  left: 50%;
+  height: min(240px, calc(100% - 88px));
+  aspect-ratio: 1;
+  pointer-events: none;
+  translate: -50% 0;
+  transition:
+    opacity 200ms,
+    transform 200ms;
+}
+
+/*
+ * His wall: a flat set behind him, one inline drawing in his figure's box,
+ * so it grows, fades and hides with him.
+ * Fills are the light `--stage`, lines the constant ink: his black line keeps
+ * a light ground in both themes. No line weight but 2, no blur, no gradient.
+ */
+.cuso-scenery {
+  position: absolute;
+  bottom: 0;
+  left: -20.83%;
+  width: 141.67%;
+  height: 100%;
+  overflow: visible;
+}
+
+.cuso-scenery :where(path, rect, circle) {
+  fill: none;
+}
+
+.cuso-scenery .ce-ink {
+  stroke: var(--primary-foreground);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cuso-scenery .ce-paper {
+  fill: var(--stage);
+}
+
+.cuso-scenery .ce-wall {
+  fill: var(--stage);
+  opacity: 0.55;
+}
+
+.cuso-scenery .ce-ok {
+  fill: var(--ok);
+}
+
+.cuso-scenery .ce-warn {
+  fill: var(--warn);
+}
+
+.cuso-scenery .ce-pin {
+  fill: var(--primary-foreground);
+}
+
+/* The pool: his black line needs a light ground in both themes. */
+.cuso-ground {
+  position: absolute;
+  bottom: -6%;
+  left: 8%;
+  width: 84%;
+  height: 18%;
+  border-radius: 50%;
+  background: var(--stage);
+}
+
+/* The beam, behind the pool, from the stage's top (the stage clips it). */
+.cuso-ground::before {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 50%;
+  left: 0;
+  height: 1200%;
+  background: var(--stage);
+  content: "";
+  opacity: 0.32;
+  clip-path: polygon(36% 0, 64% 0, 100% 100%, 0 100%);
+}
+
+.cuso-poses {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 97%;
+}
+
+/* The dark spot under his feet; the rig shrinks it as he hops. */
+.cuso-shadow {
+  position: absolute;
+  bottom: 1%;
+  left: 23%;
+  width: 54%;
+  height: 4.4%;
+  border-radius: 50%;
+  background: var(--primary-foreground);
+}
+
+/* His animated drawing (`cuso-rig.ts`): feet at 97% of the box. */
+.cuso-rig {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-origin: 50% 97%;
+}
+
+/* Until the rig is live, or with motion off: the still of his pose, its own shadow drawn in. */
+.cuso-still {
+  position: absolute;
+  bottom: -4%;
+  left: 50%;
+  width: auto;
+  height: 98%;
+  translate: -50% 0;
+}
+
+.cuso-figure:not([data-live]) .cuso-shadow,
+.cuso-figure[data-live] .cuso-still {
+  display: none;
+}
+
+/* A short window has no room for him: the pill stays. */
+@media (max-height: 520px) {
+  .cuso-figure {
+    display: none;
+  }
+}
+
+/* A sheet or dialog is open: he steps back so nothing sits on it. */
+.app:has(.sheet-scrim, [role="dialog"]) .cuso-figure {
+  opacity: 0;
+  transform: translateY(24px);
+}
+
+/* A short window: tighter rows, so the stage keeps room for him. */
+@media (max-height: 820px) {
+  .side-head {
+    padding-top: 14px;
+  }
+
+  .nav {
+    padding-top: 8px;
+  }
+
+  .nav a {
+    height: 40px;
+  }
+}
+
+.main {
+  /* The column every page lines up in; the chat's is narrower. */
+  --column: 1040px;
+  --page-pad: max(var(--page-x), calc((100% - var(--column)) / 2));
+
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.main-chat {
+  --column: 880px;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 40px var(--page-pad) 48px;
+  overflow-y: auto;
+}
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px var(--page-pad);
+  background: var(--strip);
+  color: var(--strip-foreground);
+  font-size: 0.875rem;
+}
+
+.banner .sw {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+/* ── Chat: rows like Sokosumi's chat rooms, no bubbles ── */
+/* The chat scrolls right down to the composer: no empty band above it. */
+.scroll.chat {
+  padding: 40px var(--page-pad) 12px;
+}
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 880px;
+}
+
+.msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.mav {
+  width: 36px;
+  height: 36px;
+}
+
+.mav.user {
+  border: 0;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.mbody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 1.2;
+}
+
+.meta b {
+  font-weight: 600;
+}
+
+.meta time {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.txt {
+  font-size: 0.875rem;
+  max-width: 62ch;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.txt a {
+  color: inherit;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+
+.txt a:hover {
+  text-decoration-color: currentColor;
+}
+
+.typing {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: blink 1s infinite;
+}
+
+.typing i:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.typing i:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+/* Cuso at work: the step he is on, and the model's reasoning in a quiet line. */
+.working {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 62ch;
+}
+
+.working-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  font-weight: 500;
+}
+
+.working-step .typing {
+  flex: none;
+}
+
+.working-why {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  white-space: pre-wrap;
+}
+
+.working-why b {
+  font-weight: 600;
+}
+
+/* "How I got here": a fold under a reply. Quiet, since only its row opens. */
+.trace {
+  max-width: 62ch;
+}
+
+.trace > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.trace > summary::-webkit-details-marker {
+  display: none;
+}
+
+.trace > summary:hover {
+  color: var(--foreground);
+}
+
+.trace > summary:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.trace > summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 150ms;
+}
+
+.trace[open] > summary::after {
+  transform: rotate(45deg);
+}
+
+.trace-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 4px 12px;
+  border-left: 1px solid var(--border);
+}
+
+.trace-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  list-style: none;
+}
+
+/* Every card: the thick ink line. Hairlines are for structure inside it. */
+.card {
+  overflow: hidden;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+/* The post that is open on the Calendar: a button, so it may cast the big shadow. */
+button.card-focus {
+  box-shadow: var(--shadow-big);
+}
+
+.card .ch,
+.card .cf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.card .ch {
+  min-height: 52px;
+  border-bottom: 1px solid var(--border);
+}
+
+.card .ch b {
+  font-weight: 600;
+}
+
+.card .cf {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.card .cb {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+
+.step .dot {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  background: transparent;
+  font-size: 0.6875rem;
+}
+
+.step.run {
+  color: var(--foreground);
+}
+
+.step.run .dot {
+  border-color: var(--line);
+  border-top-color: transparent;
+  animation: spin 800ms linear infinite;
+}
+
+.step.ok {
+  color: var(--foreground);
+}
+
+.step.ok .dot {
+  border-color: var(--line);
+  background: var(--ok);
+  color: var(--primary-foreground);
+}
+
+.step.ok .dot::after {
+  content: "✓";
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.kv dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.kv dd {
+  margin: 0;
+}
+
+.chanrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* A post Cuso made outside the month: flat, its buttons carry the shadow. */
+.draft {
+  width: 100%;
+  max-width: 480px;
+}
+
+.draft .ch {
+  min-height: 44px;
+}
+
+.draft textarea {
+  width: 100%;
+  font-size: 1rem;
+  resize: vertical;
+}
+
+/* The owner's confirmation of one TikTok video: a plain column in the card's foot. */
+.tiktok-confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tiktok-confirm legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+/* A fixed box before the file loads, so nothing under it jumps. */
+.draft-media {
+  display: block;
+  align-self: flex-start;
+  width: min(100%, 360px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  object-fit: contain;
+}
+
+/* Cuso's videos are vertical. */
+video.draft-media {
+  width: min(100%, 248px);
+  aspect-ratio: 9 / 16;
+}
+
+/* The plan's month in the chat's strategy card: a mark a piece. */
+.mini-cal {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.mini-cal-dow {
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.mini-cal-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 2px;
+  min-height: 28px;
+  padding: 4px;
+  border-radius: var(--radius-mark);
+  background: var(--surface);
+}
+
+.mini-cal-day.blank {
+  background: transparent;
+}
+
+.kind-mark {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+}
+
+.kind-post {
+  border-radius: 50%;
+  background: var(--foreground);
+}
+
+.kind-ad {
+  background: var(--muted);
+}
+
+.kind-article {
+  border: var(--line-width-small) solid var(--line);
+}
+
+.kind-news {
+  border: var(--line-width-small) solid var(--line);
+  border-radius: 50%;
+}
+
+.plan-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.plan-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.previews {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pv {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.pv-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pv-body {
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.li,
+.crow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.li:first-child,
+.crow:first-child {
+  border-top: 0;
+}
+
+.crow > .grow {
+  flex: 1 1 130px;
+}
+
+.crow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.crow-confirm {
+  flex: 1 0 100%;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.crow-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.acts {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* A big competitor move in the week's card: what it means, and the move. */
+.week-called {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+/* Settings: the time zone, with its one-tap suggestion and the full list. */
+.time-zone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.time-zone select {
+  max-width: 100%;
+  font: inherit;
+  padding: 6px 10px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.list.reverted .grow {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.composer-wrap {
+  flex: none;
+  padding: 4px var(--page-pad) 24px;
+}
+
+.suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 880px;
+  margin: 0 0 8px;
+}
+
+.suggest:empty {
+  display: none;
+}
+
+/* On a phone the suggestions keep to one row that scrolls sideways, so the
+   thread keeps its room above the composer. */
+@media (max-width: 860px) {
+  .suggest {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    /* Room for the chips' hard shadow inside the scroller. */
+    padding: 0 6px 6px 0;
+    scrollbar-width: none;
+  }
+
+  .suggest > * {
+    flex: none;
+  }
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  max-width: 880px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  transition: border-color 150ms;
+  box-shadow: var(--shadow);
+}
+
+/* Focus thickens the one line: a ring set apart would read as a second box. */
+.composer:focus-within {
+  outline: 2px solid var(--foreground);
+  outline-offset: 0;
+}
+
+/* The composer's frame draws the ring; forced-colors mode still shows this one. */
+.composer textarea:focus-visible {
+  outline: 2px solid transparent;
+}
+
+.composer textarea {
+  min-width: 0;
+  padding: 14px 16px 4px;
+  border: 0;
+  box-shadow: none;
+  resize: none;
+  background: transparent;
+  line-height: 1.5;
+}
+
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 12px 12px 16px;
+}
+
+.send {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--foreground);
+  color: var(--background);
+  cursor: pointer;
+  transition: opacity 150ms;
+}
+
+.send:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+.send:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px 8px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.empty .shape {
+  width: 32px;
+  height: 32px;
+  border: 1px dashed var(--border);
+  border-radius: 50%;
+}
+
+/* ── SEO tab ── */
+.seo-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.seo-head h3 {
+  margin: 0;
+}
+
+/* Details one click deeper: each fold is a quiet row that opens to its card. */
+.seo-folds {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+
+.seo-fold {
+  border-bottom: 1px solid var(--border);
+}
+
+.seo-fold > summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 0;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seo-fold > summary .note {
+  font-weight: 400;
+}
+
+.seo-fold[open] > summary {
+  padding-bottom: 12px;
+}
+
+.seo-fold[open] > :last-child {
+  margin-bottom: 16px;
+}
+
+/* A fold's card is a page section like any other; its summary is the title. */
+.seo-fold > .card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 24px;
+}
+
+.seo-fold > .card > h3:first-child {
+  display: none;
+}
+
+.seo-item {
+  align-items: flex-start;
+}
+
+.seo-item p {
+  margin: 0;
+}
+
+/* Under about 500px the actions drop below the text instead of squeezing it. */
+.seo-item > .grow {
+  flex: 1 1 280px;
+}
+
+.seo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.seo-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The exact new text to paste: a quiet box, the copy button is what acts. */
+.seo-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+/* A page change's before and after, side by side; stacked on a phone. */
+.seo-before-after {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.seo-side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.seo-side p {
+  margin: 0;
+}
+
+.seo-side:not(.seo-side-after) {
+  color: var(--muted);
+}
+
+.seo-side-after {
+  border: var(--line-width-small) solid var(--line);
+}
+
+.seo-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.seo-result-title {
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.seo-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.seo-search input {
+  flex: 1 1 220px;
+  font-size: 1rem;
+}
+
+.seo-recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.seo-table-wrap {
+  overflow-x: auto;
+}
+
+.seo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.seo-table th {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: left;
+}
+
+.seo-table th,
+.seo-table td {
+  padding: 8px 12px 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+/* A table Cuso wrote in the chat: as wide as his words, scrolling inside. */
+.chat-table {
+  max-width: 62ch;
+}
+
+.seo-table td.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Pages ── */
+/* The gray layer: a panel holds cards. The app's page body is one, tighter. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.panel h3 {
+  margin: 0 0 2px;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.page-body,
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.page-body > .alert {
+  border: var(--line-width) solid var(--line);
+  background: var(--card);
+}
+
+/*
+ * An app page: a light lead that answers what the owner came for, then its
+ * sections, in one column from the gutter's edge.
+ */
+.page {
+  display: grid;
+  gap: 28px;
+  width: 100%;
+  max-width: 1040px;
+}
+
+.page-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.page-lead-text {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.page-kicker,
+.page-line {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.375;
+}
+
+.page-kicker {
+  color: var(--muted);
+}
+
+.page-title {
+  margin: 0;
+  font-size: clamp(2.25rem, 4vw, 2.75rem);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: var(--tracking-heading);
+  text-wrap: balance;
+}
+
+/* Strategy's goal is its headline, set under the lead like every page's. */
+.page-strategy {
+  gap: 6px;
+}
+
+.page-strategy .ob-plan .ob-goal {
+  justify-items: start;
+  text-align: left;
+}
+
+.page-strategy .ob-goal-label {
+  display: none;
+}
+
+.page-strategy .ob-goal-headline {
+  font-size: clamp(2.25rem, 4vw, 2.75rem);
+  line-height: 1.05;
+}
+
+.page-strategy .ob-fullplan-body > .ob-tabs {
+  justify-content: flex-start;
+}
+
+.app .cal-waits {
+  max-width: none;
+}
+
+.page-lead-aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.page h3 {
+  margin: 0 0 2px;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.page .page-body {
+  gap: 16px;
+}
+
+.page .page-body > .card,
+.page .cal-head {
+  border-radius: var(--radius-card);
+}
+
+.page .page-body > .card {
+  padding: 20px 24px;
+}
+
+/* A section of an app page: one card on the panel. */
+.page-body > .card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px;
+}
+
+.page-body > .card > .button {
+  align-self: flex-start;
+}
+
+.page-body > .card > .li {
+  padding: 0;
+  border-top: 0;
+}
+
+.grid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* A number to read, not a field to type in: no box around it. */
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.page-body > .grid4 {
+  padding: 0 24px;
+}
+
+.kpi .label {
+  margin: 0;
+}
+
+.v {
+  font-size: 1.5rem;
+  font-weight: 300;
+  line-height: 1.17;
+  letter-spacing: -0.005em;
+}
+
+.plain {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quote {
+  padding-left: 12px;
+  border-left: var(--line-width) solid var(--line);
+  color: var(--muted);
+}
+
+@media (max-width: 860px) {
+  /* A phone: the page, and the tab bar under the thumb; Cuso lives in his tab. */
+  .app {
+    --gutter: 0px;
+    --page-x: 16px;
+
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .side {
+    display: none;
+  }
+
+  .phonebar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding: 8px var(--page-x);
+    border-bottom: var(--line-width) solid var(--line);
+    background: var(--surface);
+  }
+
+  .phonebar .brand {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+
+  .grid4,
+  .previews {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .scroll {
+    padding-top: 24px;
+    padding-bottom: 24px;
+  }
+
+  .scroll.chat {
+    padding-top: 16px;
+  }
+
+  .composer-wrap {
+    padding-top: 8px;
+    padding-bottom: 16px;
+  }
+}
+
+@media (max-width: 460px) {
+  .kv {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trace > summary::after {
+    transition: none;
+  }
+
+  .typing i,
+  .step.run .dot,
+  .spin {
+    animation: none;
+  }
+}
+
+/* ── One planned piece in a side sheet (onboarding and Strategy) ── */
+.sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--scrim);
+}
+
+.sheet {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 41;
+  width: min(480px, calc(100vw - 16px));
+  padding: 20px;
+  overflow-y: auto;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.sheet-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sheet-close:hover {
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.sheet-when {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+
+.sheet-title {
+  margin: 8px 0 16px;
+  font-size: 1rem;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.sheet-media {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  margin-bottom: 16px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  object-fit: contain;
+}
+
+/* A carousel swipes like it will on the network. */
+.sheet-slides {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+
+.sheet-slides li {
+  flex: 0 0 80%;
+  scroll-snap-align: start;
+}
+
+.sheet-slides img {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.sheet-draft {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  line-height: 1.6;
+}
+
+.sheet > p {
+  margin: 0 0 12px;
+  line-height: 1.55;
+}
+
+/* A social post as it will look on its network: who, the words, the picture. */
+.post-wrap {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.post {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--card);
+}
+
+.post-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.post-who {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.post-text {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.post-text > .draft-text > :last-child {
+  margin-bottom: 0;
+}
+
+.post-media {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  border-radius: var(--radius-mark);
+  background: var(--surface);
+  object-fit: contain;
+}
+
+.post .sheet-slides {
+  margin: 0;
+}
+
+.post-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.sheet-state {
+  margin: 0 0 12px;
+}
+
+/* A network the month's written posts wait for: says so, with the way out. */
+.cal-waits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: none;
+  margin: 0;
+}
+
+.sheet > .sheet-when {
+  margin: 12px 0 0;
+}
+
+.sheet-hook {
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.sheet-why {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.sheet-why svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.sheet-why p {
+  margin: 0;
+}
+
+/* Drafts as the reader sees them */
+.draft-text p,
+.draft-text ul {
+  margin: 0 0 8px;
+}
+
+.draft-text ul {
+  padding-left: 20px;
+}
+
+.draft-text .draft-heading {
+  margin-top: 16px;
+  font-weight: 600;
+}
+
+.draft-text > :first-child {
+  margin-top: 0;
+}
+
+.draft-text > :last-child {
+  margin-bottom: 0;
+}
+
+/* ── Strategy: the plan in one read ── */
+.plan-week {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 20px;
+}
+
+.plan-week-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 4px;
+  font-size: 0.875rem;
+}
+
+.plan-week .note {
+  margin: 0 4px;
+}
+
+.plan-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms;
+}
+
+.plan-item:hover {
+  border-color: var(--line);
+}
+
+.plan-item svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.plan-day {
+  flex: none;
+  width: 48px;
+  padding-top: 1px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* Two lines say what the piece is; the sheet has the rest. */
+.plan-item-title {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.35;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.rv-yes,
+.rv-no {
+  color: var(--foreground);
+}
+
+/* Evidence, edits and answers inside a section's sheet */
+.bp-edit-findings {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bp-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bp-ask input {
+  flex: 1;
+  min-width: 160px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.875rem;
+}
+
+.bp-ask .alert {
+  flex-basis: 100%;
+}
+
+.bp-sent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--foreground);
+  font-size: 0.75rem;
+}
+
+.bp-editor {
+  display: grid;
+  gap: 8px;
+}
+
+.bp-editor input,
+.bp-editor textarea {
+  width: 100%;
+  font-size: 0.875rem;
+}
+
+.bp-editor textarea {
+  min-height: 2.5lh;
+  field-sizing: content;
+  resize: vertical;
+}
+
+.bp-edit-findings li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: none;
+}
+
+.bp-add {
+  justify-self: start;
+}
+
+.bp-editor-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Brand Brain and Strategy: one calm column, the answer first */
+.bb {
+  --brand: var(--foreground);
+  --brand-soft: var(--surface);
+  display: grid;
+  gap: 12px;
+}
+
+.bb[hidden] {
+  display: none;
+}
+
+.bb-section {
+  display: grid;
+  gap: 12px 48px;
+  padding: 24px;
+}
+
+@media (min-width: 860px) {
+  .bb-section {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
+  .bb-section.wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The app's pages are narrower than the hiring screens: titles sit above. */
+.plan .bb-section {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bb-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.bb-body {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.bb-body p {
+  margin: 0;
+}
+
+.bb-big {
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.bb-list {
+  display: grid;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bb-list li {
+  display: grid;
+  gap: 2px;
+}
+
+.bb-list b {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.bb-competitors {
+  margin-top: 24px;
+}
+
+/* Customers' own words */
+.bb-words {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 24px 32px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bb-words li {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.bb-words .bb-quote {
+  font-size: 1rem;
+}
+
+/* The closest competitors, side by side */
+.bb-rival-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 24px 32px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bb-rival-facts dl {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.bb-rival-facts dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.bb-rival-facts dd {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+/* Their marketing today: one row a channel, then the site and ads */
+.mt {
+  display: grid;
+  gap: 20px;
+}
+
+.mt-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.mt-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(110px, auto) minmax(
+      150px,
+      auto
+    );
+  align-items: baseline;
+  gap: 4px 20px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.mt-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.mt-name a {
+  color: inherit;
+}
+
+.mt-stat {
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.mt-what {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.mt-what:empty {
+  display: none;
+}
+
+.mt-basis {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: var(--radius-mark);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .mt-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mt-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.mt-facts dt {
+  color: var(--muted);
+}
+
+.mt-facts dd {
+  margin: 0;
+}
+
+.mt-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+/* What research found on the site: key pages, then its pictures */
+.bm-gallery {
+  display: grid;
+  /* A swipeable row must not widen the column it sits in. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.bm-pages,
+.bm-pictures,
+.bm-rivals {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bm-pages {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.bm-page-pair {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.bm-pages .bm-site-phone img {
+  aspect-ratio: 390 / 844;
+}
+
+.bm-pages a,
+.bm-rivals a,
+.bm-rivals li > div {
+  display: grid;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.bm-pages img,
+.bm-rivals img,
+.bm-rival-blank {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  transition: border-color 150ms;
+}
+
+.bm-pages a:hover img,
+.bm-rivals a:hover img {
+  border-color: var(--line);
+}
+
+.bm-pages a:focus-visible,
+.bm-pictures a:focus-visible,
+.bm-rivals a:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 4px;
+  border-radius: var(--radius-card);
+}
+
+.bm-caption,
+.bm-rival-text b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+/* One swipeable row at one height; each picture keeps its own shape. */
+.bm-pictures {
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  padding-bottom: 8px;
+}
+
+.bm-pictures li {
+  scroll-snap-align: start;
+}
+
+.bm-pictures a {
+  display: block;
+}
+
+.bm-pictures img {
+  display: block;
+  width: auto;
+  max-width: 420px;
+  height: 200px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+@media (max-width: 600px) {
+  .bm-pictures img {
+    max-width: 280px;
+    height: 160px;
+  }
+}
+
+/* A page's sections: the same row, each named under its picture. */
+.bm-sections a {
+  display: grid;
+  gap: 6px;
+  max-width: 420px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.bm-sections img {
+  object-position: top;
+}
+
+.bm-about {
+  /* As wide as its picture, never wider: the words must not set the width. */
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The logo on the page's own ground; its dark version on the strip. */
+.bm-logos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bm-logos li {
+  display: grid;
+  place-items: center;
+  height: 88px;
+  padding: 16px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--card);
+}
+
+.bm-logos li.bm-logo-dark {
+  background: var(--strip);
+}
+
+.bm-logos img {
+  display: block;
+  max-width: 220px;
+  max-height: 56px;
+}
+
+.bm-logos li.bm-logo-mark img {
+  max-width: 56px;
+}
+
+.bm-gallery h3 {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.ob-found .bm-gallery {
+  padding-top: 16px;
+}
+
+/* Every page of the site: one line each, its facts and shots one click deeper. */
+.bm-site-note {
+  margin: -4px 0 12px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.bm-site {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.bm-site > li {
+  border-bottom: 1px solid var(--border);
+}
+
+.bm-site summary {
+  display: grid;
+  gap: 2px;
+  padding: 12px 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.bm-site summary::-webkit-details-marker {
+  display: none;
+}
+
+.bm-site summary b {
+  font-weight: 600;
+}
+
+.bm-site summary span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.bm-site-page {
+  display: grid;
+  gap: 12px;
+  padding: 0 0 16px;
+}
+
+.bm-site-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.875rem;
+}
+
+.bm-site-shots {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.3fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.bm-site-shots img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.bm-site-phone img {
+  aspect-ratio: 390 / 844;
+}
+
+.bm-site-page > a.bm-caption {
+  color: inherit;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 600px) {
+  .bm-sections a {
+    max-width: 280px;
+  }
+}
+
+/* Competitors with their homepages */
+.bm-rivals {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 24px 16px;
+  margin-top: 24px;
+}
+
+.bm-rival-blank {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 1.75rem;
+  font-weight: 600;
+}
+
+.bm-rival-text {
+  display: grid;
+  gap: 2px;
+}
+
+.bm-rival-text span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.875rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.bb-voice {
+  display: grid;
+  gap: 16px;
+}
+
+.bb-quote {
+  margin: 0;
+  padding-left: 16px;
+  border-left: var(--line-width) solid var(--line);
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.bb-rules {
+  display: grid;
+  gap: 8px 32px;
+}
+
+@media (min-width: 640px) {
+  .bb-rules {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.bb-rules ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bb-rules li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.bb-rules svg {
+  flex: none;
+  margin-top: 4px;
+}
+
+.bb-accounts {
+  display: grid;
+  gap: 16px;
+}
+
+.bb-account-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bb-account-list li {
+  display: grid;
+  grid-template-columns: 24px 120px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.bb-account-list a {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bb-remove {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.bb-remove:hover {
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.bb-mix {
+  display: grid;
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bb-mix li {
+  display: grid;
+  gap: 6px;
+}
+
+/* The networks a content pillar goes out on */
+
+.bb-mix-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 1rem;
+}
+
+.bb-bar {
+  position: relative;
+  height: 6px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.bb-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: var(--radius-control);
+  background: var(--brand);
+  transform-origin: left;
+}
+
+/* Where Cuso works: one card per channel of the plan */
+.cw-grid {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 720px) {
+  .cw-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cw-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 20px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.cw-card p {
+  margin: 0;
+}
+
+.cw-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cw-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-card);
+  background: var(--background);
+}
+
+.cw-name {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.cw-makes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.cw-you {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+/* The networks left out of the strategy, each with Cuso's reason. */
+.cw-left-out {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.cw-left-out li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  max-width: none;
+}
+
+.cw-left-out svg {
+  margin-top: 2px;
+}
+
+.bb-offers {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bb-offers-wrap {
+  display: grid;
+  gap: 8px;
+}
+
+/* Several product lines sit side by side, each card kept short. */
+.bb-offers-grid {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.bb-offers-grid .bb-offer-price {
+  font-size: 1rem;
+}
+
+.bb-offers-grid .bb-offer-price,
+.bb-offers-grid .bb-offer > span:not(.bb-offer-head) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.bb-offer-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 150ms,
+    background 150ms;
+}
+
+.bb-offer:hover .bb-offer-remove,
+.bb-offer-remove:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .bb-offer-remove {
+    opacity: 1;
+  }
+}
+
+.bb-offer-remove:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.bb-offer-remove:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.bb-undo {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.bb-undo-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.bb-offer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 40px 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.bb-offer-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bb-offer-head a {
+  color: inherit;
+}
+
+.bb-offer-price {
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+/* How much of the month Cuso has made */
+.uprogress {
+  display: block;
+  height: 4px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--border);
+}
+
+.uprogress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--foreground);
+  transition: width 250ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+/* The piece sheet: one line to Cuso about this piece */
+.sheet-change {
+  display: grid;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.sheet-change-row {
+  display: flex;
+  gap: 8px;
+}
+
+.sheet-change-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.sheet-change-input:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.sheet-sent {
+  margin-top: 20px;
+}
+
+/* Calendar: the month as piece cards by week. */
+.cal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cal-head {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+.cal-head .note {
+  margin: 0;
+}
+
+.cal-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cal-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  box-shadow: var(--shadow);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 150ms,
+    transform 150ms;
+}
+
+.cal-filter:hover {
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.cal-filter:active {
+  transform: translate(var(--offset), var(--offset));
+  box-shadow: none;
+}
+
+/* Every filter is a button and casts the shadow; the picked one is filled. */
+.cal-filter[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+
+.cal-week {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cal-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.cal-week-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 8px 4px 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cal-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  padding: 8px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+/* A piece you can open takes the hard shadow. */
+button.cal-card:hover {
+  box-shadow: var(--shadow);
+}
+
+.cal-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+/* A post without a picture leads with its opening words in the same box:
+   six whole lines, so the last one ends on a whole word. A line clamp cut
+   words in half to fit its ellipsis, and kept writing under it. */
+.cal-words {
+  display: block;
+  padding: 16px;
+  font-size: 1rem;
+  line-height: 1.25;
+}
+
+.cal-words > span {
+  display: block;
+  max-height: calc(1.25em * 6);
+  overflow: hidden;
+}
+
+/* One card a row on a phone: a post's words take their own height, not a
+   picture's, so two lines leave no empty box under them. */
+@media (max-width: 560px) {
+  .cal-thumb.cal-words {
+    aspect-ratio: auto;
+  }
+}
+
+.cal-thumb img,
+.cal-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cal-play {
+  position: absolute;
+  color: var(--mark-white);
+}
+
+.cal-slides {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: var(--radius-mark);
+  background: var(--background);
+  font-size: 0.75rem;
+}
+
+.cal-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 4px 4px;
+}
+
+.cal-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.cal-when {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.cal-pillar {
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+/* A piece still being made: dashed, quiet lines where its words will be. */
+.cal-card.cal-making {
+  border-style: dashed;
+  border-color: var(--border);
+  cursor: default;
+}
+
+.cal-making .cal-thumb {
+  background: none;
+}
+
+.cal-making-lines {
+  display: grid;
+  gap: 6px;
+  width: 60%;
+}
+
+.cal-making-lines span {
+  height: 8px;
+  border-radius: var(--radius-mark);
+  background: var(--border);
+}
+
+.cal-making-lines span:last-child {
+  width: 60%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cal-making .ob-box-dot {
+    animation: ob-working 1.2s ease-in-out infinite alternate;
+  }
+}
+
+.cal-title {
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.cal-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.cal-body .state {
+  margin-top: auto;
+}
+
+.sheet-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.sheet-steps .sheet-close {
+  margin-left: 0;
+}
+
+.sheet-steps + .sheet-close {
+  margin-left: 4px;
+}
+
+.sheet-close:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Cuso making the month, one card in the chat. */
+.production {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 520px;
+  padding: 16px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--background);
+}
+
+.production-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+}
+
+.production-head .note {
+  margin-left: auto;
+}
+
+.production .uprogress {
+  width: 100%;
+  margin-top: 0;
+}
+
+.production > .note {
+  margin: 0;
+}
+
+/* What Cuso makes in the chat: a frame that waits, then the file itself. */
+.made {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.made-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 200px;
+  padding: 16px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  text-align: center;
+}
+
+.made-frame .note {
+  margin: 0;
+}
+
+.made-media {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  object-fit: contain;
+}
+
+.made-audio {
+  display: block;
+  width: 100%;
+}
+
+/* A file Cuso wrote, or work he handed on: where it stands, and its words. */
+.made-words {
+  max-width: 520px;
+  padding: 16px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--background);
+}
+
+.made-words .note {
+  margin: 0;
+}
+
+.made-title {
+  font-weight: 600;
+}
+
+.made-text {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.made-read {
+  width: 100%;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.made-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.made-table {
+  max-width: 62ch;
+}
+
+.made-table .seo-table-wrap {
+  width: 100%;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.made-table th {
+  white-space: nowrap;
+}
+
+.made-people {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.made-people li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.made-files a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.made-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.made-acts:empty {
+  display: none;
+}
+
+.sheet-head > span:not(.sheet-steps) {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet-steps .note {
+  white-space: nowrap;
+}
+
+/* Text for screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── Competitors ── */
+.comp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.comp-moves,
+.comp-open {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comp-move {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+}
+
+.comp-move:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.comp-move p {
+  margin: 0;
+}
+
+.comp-move .label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.comp-fact {
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.comp-open {
+  gap: 4px;
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+/* A source or a number that says where it comes from, in a note beside it. */
+.sourced {
+  display: inline-block;
+}
+
+/* A 32px+ interactive tap area that leaves surrounding line height crisp. */
+.source-chip,
+.source-number {
+  margin: -8px -4px;
+  padding: 8px 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  text-decoration: underline dashed;
+  text-underline-offset: 4px;
+  cursor: help;
+}
+
+/* Two sources of one sentence stay two. */
+.sourced + .sourced {
+  margin-left: 8px;
+}
+
+.source-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  margin: -8px -6px;
+  padding: 8px 6px;
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.source-chip:focus-visible,
+.source-number:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -4px;
+}
+
+/* In the top layer, so no table or card clips it; it flips to stay on screen. */
+.source-pop {
+  position: fixed;
+  inset: auto;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks:
+    flip-inline,
+    flip-block,
+    flip-block flip-inline;
+  flex-direction: column;
+  gap: 8px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  margin: 0;
+  padding: 12px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+}
+
+.source-pop:popover-open {
+  display: flex;
+}
+
+.source-pop q {
+  color: var(--muted);
+}
+
+.source-pop a {
+  color: inherit;
+}
+
+/* A card may be narrower than its table: the table scrolls inside it. */
+.comp-page,
+.comp-page > .card {
+  min-width: 0;
+}
+
+.comp-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.comp-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.comp-table th,
+.comp-table td {
+  padding: 12px 12px 12px 0;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.comp-table thead th {
+  border-top: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.comp-table tbody th {
+  font-weight: 600;
+}
+
+.cell-empty {
+  display: inline-block;
+  width: 16px;
+  border-top: 1px solid var(--muted);
+  vertical-align: middle;
+}
+
+/* On a phone the source goes under the finding rather than beside it. */
+@media (max-width: 640px) {
+  .comp-found {
+    flex-wrap: wrap;
+  }
+
+  .comp-found > .grow {
+    flex-basis: 60%;
+  }
+}
+
+.comp-posts {
+  display: grid;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.comp-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.comp-form > [role="alert"],
+.comp-form-acts {
+  grid-column: 1 / -1;
+}
+
+.comp-form-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+/* Loading: dashed hairline boxes with hairline bars, never a shimmer. */
+.comp-skeleton {
+  display: grid;
+  gap: 12px;
+  padding: 20px 24px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-card);
+}
+
+.comp-skeleton span {
+  height: 8px;
+  border-radius: var(--radius-mark);
+  background: var(--border);
+}
+
+.comp-skeleton span:first-child {
+  width: 30%;
+}
+
+.comp-skeleton span:last-child {
+  width: 60%;
+}
+
+/* ── Network fills ── */
+.net-linkedin {
+  background: var(--net-linkedin);
+}
+.net-x {
+  background: var(--net-x);
+}
+.net-facebook {
+  background: var(--net-facebook);
+}
+.net-instagram {
+  background: var(--net-instagram);
+}
+.net-youtube {
+  background: var(--net-youtube);
+}
+.net-tiktok {
+  background: var(--net-tiktok);
+}
+.net-newsletter {
+  background: var(--net-newsletter);
+}
+.net-seo {
+  background: var(--net-seo);
+}
+.net-meta_ads,
+.net-google_ads {
+  background: var(--net-ads);
+}
+.net-other {
+  background: var(--surface);
+}
+
+[class*="net-"]:not(.net-other) {
+  color: var(--primary-foreground);
+}
+
+/*
+ * ── Today: home ──
+ * The greeting, the month, the week filling the height, and what needs the
+ * owner last, where the sidebar's Cuso points.
+ */
+.page-today {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.today {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.today-month {
+  display: grid;
+  gap: 12px;
+  padding: 20px 24px;
+}
+
+.today-month .month {
+  padding: 0;
+  border: 0;
+}
+
+.today-week {
+  flex: 1 0 auto;
+  grid-template-rows: auto minmax(200px, 1fr);
+}
+
+.today-needs {
+  margin-top: auto;
+}
+
+/* A short laptop screen: tighter, so what needs the owner stays in view. */
+@media (min-width: 861px) and (max-height: 820px) {
+  .page-today {
+    margin-top: -12px;
+  }
+
+  .today {
+    gap: 18px;
+  }
+
+  .today-says {
+    font-size: 1rem;
+    line-height: 1.375rem;
+  }
+
+  .today-month {
+    gap: 8px;
+    padding: 14px 20px;
+  }
+
+  .today-month .month {
+    gap: 8px;
+  }
+
+  .today-week {
+    grid-template-rows: auto minmax(120px, 1fr);
+  }
+
+  .today .page-title {
+    font-size: 2.25rem;
+  }
+
+  .today .week-post-title {
+    -webkit-line-clamp: 1;
+  }
+
+  .today .week-nets,
+  .today .week-post-extra,
+  .today .more-wide {
+    display: none;
+  }
+
+  .today .more-short {
+    display: inline;
+  }
+
+  .today .week button.week-more.week-more-short {
+    display: grid;
+  }
+
+  .needs .needs-row {
+    padding: 10px 16px;
+  }
+}
+
+.today-hello {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.today-hello h1 {
+  margin: 0;
+}
+
+.today-says {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 300;
+  line-height: 1.75rem;
+  letter-spacing: -0.005em;
+}
+
+.today-section {
+  display: grid;
+  gap: 12px;
+}
+
+.today-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.today-section-head h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.today-section-head .button-ghost {
+  margin-left: auto;
+}
+
+/* What needs the owner: one yellow card, a row each. */
+.needs {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--warn);
+  color: var(--primary-foreground);
+  list-style: none;
+}
+
+.needs .needs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  max-width: none;
+  padding: 16px 20px;
+}
+
+.needs-row + .needs-row {
+  border-top: 1px solid var(--line);
+}
+
+.needs-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.needs-text {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 2px;
+  min-width: 0;
+}
+
+.needs-text .note {
+  color: var(--primary-foreground);
+}
+
+.needs .button-secondary {
+  margin-left: auto;
+}
+
+/* The latest comments Cuso handled: what was said, then his reply. */
+.cmts {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  list-style: none;
+}
+
+.cmts .cmts-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: none;
+  padding: 12px 16px;
+}
+
+.cmts-row .button-ghost {
+  flex: none;
+  align-self: center;
+}
+
+.cmts-row + .cmts-row {
+  border-top: 1px solid var(--line);
+}
+
+.cmts-row > svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.cmts-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cmts-said,
+.cmts-reply {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmts-reply {
+  color: var(--muted);
+}
+
+.cmts-owner {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.today-cmts .today-section-head .note {
+  margin-left: auto;
+}
+
+/* A short laptop screen keeps two, so what needs the owner stays in view. */
+@media (min-width: 861px) and (max-height: 820px) {
+  .cmts-row:nth-child(n + 3) {
+    display: none;
+  }
+}
+
+/*
+ * The week: seven days side by side, today on Iris. A day counts its posts
+ * per network and shows three; the rest open with "+N more".
+ */
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  list-style: none;
+}
+
+.week .week-day {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: none;
+  padding: 10px 8px 12px;
+}
+
+.week-day + .week-day {
+  border-left: 1px solid var(--border);
+}
+
+.week-today {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* The date opens the whole day: navigation, like a nav row, so no shadow. */
+button.week-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  width: 100%;
+  min-height: 32px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.week-date b {
+  font-size: 1.5rem;
+  font-weight: 300;
+  line-height: 1.75rem;
+}
+
+.week-label {
+  font-weight: 600;
+}
+
+/* The day's count: the phone's date row only. */
+.week-total {
+  display: none;
+}
+
+.week-none {
+  color: var(--muted);
+}
+
+.week-today .week-none {
+  color: var(--primary-foreground);
+}
+
+.week-nets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week .week-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.week-posts {
+  display: grid;
+  gap: 6px;
+}
+
+/* A post: its mark and its title in two lines; the phone adds the time. */
+button.week-post {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow);
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 150ms;
+}
+
+button.week-post:active {
+  transform: translate(var(--offset), var(--offset));
+  box-shadow: none;
+}
+
+button.week-post svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.week-post .num {
+  display: none;
+}
+
+.week-post-title {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The short window's count; the full one shows elsewhere. */
+.more-short,
+button.week-more.week-more-short {
+  display: none;
+}
+
+button.week-more {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-width: 32px;
+  min-height: 32px;
+  margin: -7px -6px;
+  padding: 7px 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* The month as one bar. */
+.month {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.month-lead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+
+.month-lead .value {
+  font-size: 1.5rem;
+  font-weight: 300;
+  line-height: 1.75rem;
+}
+
+.month-bar {
+  display: flex;
+  gap: 4px;
+  height: 20px;
+}
+
+.month-part {
+  min-width: 8px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
+  transform-origin: left center;
+}
+
+.month-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  font-size: 0.75rem;
+  list-style: none;
+}
+
+.month-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.month-swatch {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+.month-out {
+  background: var(--ok);
+}
+.month-scheduled {
+  background: var(--primary);
+}
+.month-written {
+  background: var(--warn);
+}
+.month-planned {
+  background: var(--surface);
+}
+.month-not-sent {
+  background: var(--line);
+}
+
+/* Pieces settle in one after another, from where they rest. */
+@media (prefers-reduced-motion: no-preference) {
+  .today > * {
+    animation: today-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .today > :nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .today > :nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .today > :nth-child(4) {
+    animation-delay: 180ms;
+  }
+
+  .month-part {
+    animation: month-grow 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both 200ms;
+  }
+}
+
+@keyframes today-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes month-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@media (max-width: 860px) {
+  .today-says {
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.375rem;
+  }
+
+  /*
+   * The week as a row of dates over one day: today at first, or the date
+   * tapped. Each date is one of a set to pick from, so it casts the shadow.
+   */
+  .today-week {
+    grid-template-rows: auto auto;
+  }
+
+  .week {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    padding: 8px;
+  }
+
+  .week .week-day {
+    display: contents;
+  }
+
+  .week-today {
+    background: none;
+    color: inherit;
+  }
+
+  button.week-date {
+    grid-row: 1;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0;
+    min-height: 64px;
+    padding: 4px 0;
+    border: var(--line-width-small) solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--card);
+    box-shadow: var(--shadow);
+    font-size: 0.6875rem;
+  }
+
+  .week-day[data-shown] button.week-date {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .week-date b {
+    font-size: 1rem;
+    line-height: 1.375rem;
+  }
+
+  .week-label {
+    display: none;
+  }
+
+  .week-today button.week-date b {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+
+  .week-total {
+    display: block;
+    min-height: 1em;
+    font-weight: 600;
+  }
+
+  .week-day:not([data-shown]) > :not(.week-date) {
+    display: none;
+  }
+
+  .week-day[data-shown] > :not(.week-date) {
+    grid-column: 1 / -1;
+    margin-top: 8px;
+  }
+
+  .week-day[data-shown] .week-none {
+    color: var(--muted);
+  }
+
+  button.week-post {
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    font-size: 0.875rem;
+  }
+
+  button.week-post svg {
+    margin-top: 0;
+  }
+
+  .week-post .num {
+    display: inline;
+  }
+
+  .week-post-title {
+    -webkit-line-clamp: 1;
+  }
+}
+
+/* ── Tab bar: the phone's navigation ── */
+.tabbar {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .tabbar {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    border-top: var(--line-width) solid var(--line);
+    background: var(--surface);
+  }
+}
+
+.tab {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: var(--clear);
+}
+
+/* The icon sits on a pill; the page you are on fills it with Iris. */
+.tab-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 30px;
+  border: var(--line-width-small) solid var(--clear);
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 150ms,
+    transform 150ms;
+}
+
+.tab.active {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.tab.active .tab-icon {
+  border-color: var(--line);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* Pressed: the pill gives under the thumb at once. */
+.tab:active .tab-icon {
+  transform: scale(0.92);
+}
+
+.tab-icon .count {
+  position: absolute;
+  top: -6px;
+  right: 2px;
+}
+
+.tabbar-more {
+  position: absolute;
+  right: 8px;
+  bottom: calc(100% + 8px);
+  left: 8px;
+  z-index: 20;
+  display: grid;
+  padding: 6px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  transform-origin: bottom right;
+}
+
+.tabbar-more a,
+.tabbar-more-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tabbar-more a:hover,
+.tabbar-more-item:hover {
+  background: var(--surface);
+}
+
+.tabbar-more a.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+
+.tabbar-more form {
+  border-top: 1px solid var(--border);
+}
+
+.tab:focus-visible,
+.tabbar-more a:focus-visible,
+.tabbar-more-item:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tabbar-more {
+    animation: more-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+@keyframes more-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+/* ── A post approved: Cuso's check mark on green ── */
+.card .cf.draft-done {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 12px;
+  background: var(--ok);
+  color: var(--primary-foreground);
+}
+
+.draft-done-cuso {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 4px 3px 0;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: 50%;
+  background: var(--stage);
+  object-fit: contain;
+  object-position: 50% 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .draft-done {
+    animation: done-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  /* He pops up from where the button was, with a little overshoot. */
+  .draft-done-cuso {
+    animation: cuso-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both 80ms;
+  }
+}
+
+@keyframes done-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes cuso-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.6) rotate(-8deg);
+  }
+}
+
+/* ── Calendar: this week and today ── */
+.cal-now {
+  padding: 2px 10px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.75rem;
+}
+
+.cal-this-week {
+  scroll-margin-top: 16px;
+}
+
+.cal-when-today {
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+
+/* ── Results: the month by network ── */
+.results-month {
+  display: grid;
+  gap: 16px;
+}
+
+.results-month .month {
+  padding: 0;
+  border: 0;
+}
+
+.netbars {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.netbars li {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 12px;
+  max-width: none;
+}
+
+.netbars-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+/* The whole month is the outline; what is out fills it in its colour. */
+.netbars-track {
+  display: flex;
+  height: 20px;
+  overflow: hidden;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
+}
+
+.netbars-out {
+  border-right: var(--line-width-small) solid var(--line);
+  transform-origin: left center;
+}
+
+.netbars-count {
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: right;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .netbars-out {
+    animation: month-grow 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both 200ms;
+  }
+}
+
+@media (max-width: 560px) {
+  .netbars li {
+    grid-template-columns: 96px minmax(0, 1fr) 52px;
+    gap: 8px;
+  }
+}
+
+.legal-notice a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.site-disclosures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.site-disclosures .foot-ai {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.site-disclosures .foot-ai img,
+.site-disclosures .foot-pref svg {
+  flex: none;
+}
+.site-disclosures .foot-ai p {
+  margin: 0;
+}
+.site-disclosures .foot-pref {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.site-disclosures .foot-ai img {
+  background: var(--primary-foreground);
+}
+
+/* Settings, Pictures: every picture Cuso made, grouped by post. The chosen
+   one leads its card; the ones he left out sit beside it with the check's
+   verdict, smaller, so the eye goes to what went out. */
+.pictures-page,
+.pictures-page > .card {
+  min-width: 0;
+}
+
+.pictures-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pictures-month select {
+  min-width: 10rem;
+  min-height: 33px;
+  max-width: 100%;
+  padding: 4px 28px 4px 14px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.picture-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.picture-open {
+  margin-left: auto;
+}
+
+.picture-title {
+  margin: var(--space-2) 0 var(--space-3);
+  font-size: 1rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.picture-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-6);
+}
+
+.picture-chosen {
+  flex: 0 1 18rem;
+  min-width: 12rem;
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.picture-chosen img,
+.picture-alt img,
+.picture-empty {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.picture-chosen img {
+  border: var(--line-width) solid var(--line);
+}
+
+.picture-alt img {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.picture-chosen figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.picture-empty {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 5;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.picture-reason,
+.picture-why {
+  margin: 0;
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.picture-alternatives {
+  flex: 1 1 20rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: var(--space-3);
+}
+
+.picture-alt {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* ── What changed when Cuso moved onto a newer version, once per move ── */
+.upgrade-notice {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 41;
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  width: min(420px, calc(100vw - 32px));
+  padding: var(--space-6);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  transform: translate(-50%, -50%);
+}
+
+.upgrade-notice h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: var(--tracking-heading);
+}
+
+.upgrade-notice ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: 1.1em;
+}
+
+/* Analytics consent: slim bottom bar that reserves space instead of covering CTAs. */
+body:has(.cookie-panel) {
+  --cookie-bar-h: calc(59px + env(safe-area-inset-bottom));
+}
+
+/* Inside the app shell, give the cookie bar its own bottom row so .composer and .tabbar stay clear. */
+body:has(.app):has(.cookie-panel) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body:has(.cookie-panel) > :has(.app) {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+body:has(.cookie-panel) > :has(.ob) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+body:has(.cookie-panel) .app {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+.cookie-panel {
+  position: sticky;
+  bottom: 0;
+  z-index: 25;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  width: 100%;
+  padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
+  background: var(--card);
+  color: var(--foreground);
+  border-top: var(--line-width) solid var(--line);
+}
+
+body:has(.app) > .cookie-panel {
+  position: relative;
+  bottom: auto;
+}
+
+.cookie-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.cookie-panel h2 {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.cookie-panel p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+
+.cookie-panel a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.cookie-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  body:has(.cookie-panel) {
+    --cookie-bar-h: calc(116px + env(safe-area-inset-bottom));
+  }
+
+  .cookie-panel {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .cookie-copy {
+    gap: 2px 6px;
+  }
+
+  .cookie-panel h2,
+  .cookie-panel p {
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .cookie-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ── Live ongoing month-generation status (Launch success page + app widget) ── */
+/* Docked top-right so the pill and expanded card never cover bottom CTAs, the composer, or the tab bar. */
+.live-gen-wrap {
+  position: fixed;
+  top: 16px;
+  right: 24px;
+  z-index: 5;
+  max-width: calc(100vw - 32px);
+}
+
+@media (min-width: 861px) {
+  /* Keep page leads, asides, and status banners clear of the collapsed top-right pill (bottom edge 48px). */
+  .main:has(> .live-gen-wrap) > .scroll {
+    padding-top: 68px;
+  }
+
+  .main:has(> .live-gen-wrap) > .banner {
+    padding-right: 288px;
+  }
+}
+
+/* Step back while a modal sheet, dialog, or brand menu is open. */
+.app:has(.sheet-scrim, [role="dialog"], .brand-menu) .live-gen-wrap {
+  display: none;
+}
+
+.live-gen,
+.live-gen-inline {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding: 16px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--foreground);
+  text-align: left;
+}
+
+.live-gen {
+  width: 320px;
+  max-width: calc(100vw - 32px);
+}
+
+.live-gen-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.live-gen-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.live-gen-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.live-gen-toggle {
+  flex: none;
+  width: 32px;
+  padding: 0;
+}
+
+.live-gen-count,
+.live-gen-detail {
+  margin: 0;
+}
+
+.live-gen-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.live-gen-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.live-gen-stage-done,
+.live-gen-stage-working {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.live-gen-step-box {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: var(--line-width-small) solid var(--border);
+  border-radius: var(--radius-mark);
+  color: var(--primary-foreground);
+}
+
+.live-gen-stage-done .live-gen-step-box {
+  border-color: var(--line);
+  background: var(--ok);
+}
+
+.live-gen-stage-working .live-gen-step-box {
+  border: var(--line-width-small) dashed var(--line);
+}
+
+.live-gen-step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--foreground);
+}
+
+.live-gen-bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-mark);
+  background: var(--border);
+}
+
+.live-gen-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--foreground);
+}
+
+.live-gen .uprogress,
+.live-gen-inline .uprogress {
+  width: 100%;
+  margin-top: 0;
+}
+
+.live-gen-inline p {
+  margin: 0;
+}
+
+.live-gen-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.live-gen-pill {
+  border-radius: var(--radius-pill);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-gen-bar::after {
+    animation: live-gen-run 1.6s ease-in-out infinite;
+  }
+
+  .live-gen-step-dot {
+    animation: live-gen-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes live-gen-run {
+  from {
+    translate: -100% 0;
+  }
+
+  to {
+    translate: 250% 0;
+  }
+}
+
+@keyframes live-gen-pulse {
+  from {
+    transform: scale(0.5);
+  }
+
+  to {
+    transform: scale(1);
+  }
+}
+
+@media (max-width: 860px) {
+  /* Sit in flex flow directly under .phonebar so the pill never intercepts BrandMenu. */
+  .live-gen-wrap {
+    position: relative;
+    top: auto;
+    right: auto;
+    flex: none;
+    display: flex;
+    justify-content: flex-end;
+    max-width: none;
+    padding: 8px var(--page-x);
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
+  }
+
+  .live-gen {
+    width: 100%;
+    max-width: 360px;
+  }
+}
+
+/* ── What's working (Trend Radar) ── */
+.trend-page,
+.trend-page > .card {
+  min-width: 0;
+}
+
+.trend-lead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trend-controls {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.trend-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.trend-rising {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.trend-rising-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-3);
+}
+
+button.trend-rising-item {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 14px 16px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    transform 150ms;
+}
+
+button.trend-rising-item:hover {
+  background: var(--surface);
+}
+
+button.trend-rising-item:active {
+  transform: translate(var(--offset), var(--offset));
+  box-shadow: none;
+}
+
+button.trend-rising-item:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+button.trend-rising-item[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+button.trend-rising-item[aria-pressed="true"] .note {
+  color: var(--primary-foreground);
+}
+
+button.trend-rising-item[aria-pressed="true"] .tag:not([class*="net-"]) {
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.trend-rising-name {
+  display: block;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.trend-format-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.trend-feed {
+  display: grid;
+  gap: 16px;
+}
+
+.trend-card {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.trend-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trend-handle {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.trend-date {
+  margin-left: auto;
+}
+
+.trend-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.trend-block {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.trend-block .label {
+  margin-bottom: 0;
+}
+
+.trend-hook {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.trend-details {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.trend-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.trend-copy {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.trend-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trend-source-row {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.trend-source-main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 200px;
+}
+
+.trend-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+.trend-source-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.trend-source-link:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.trend-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-3);
+  width: 100%;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.trend-form-handle {
+  grid-column: span 2;
+}
+
+.trend-form > [role="alert"],
+.trend-form-acts {
+  grid-column: 1 / -1;
+}
+
+.trend-form-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trend-form select {
+  min-height: 44px;
+  width: 100%;
+  padding: 0 12px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.trend-form select:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.trend-form select:disabled,
+.trend-form input:disabled {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .trend-form-handle {
+    grid-column: span 1;
+  }
+
+  .trend-date {
+    margin-left: 0;
+  }
+}
+
+/* Connect your agent (MCP) in Settings */
+.mcp-card {
+  gap: 12px;
+}
+
+.mcp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.mcp-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mcp-endpoint {
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mcp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Explicit rest shadow satisfies design-guards flatChoices beside [aria-selected="true"]. */
+.mcp-tabs button {
+  box-shadow: var(--shadow);
+}
+
+.mcp-tabs button[aria-selected="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.mcp-tabs button[aria-selected="true"]:hover {
+  background: var(--primary-hover);
+  color: var(--primary-foreground);
+}
+
+.mcp-panel,
+.mcp-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mcp-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mcp-code {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.mcp-prompt {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.mcp-prompt-text {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.mcp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mcp-guide-link {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

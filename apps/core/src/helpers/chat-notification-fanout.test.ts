@@ -1,10 +1,16 @@
 import { NotificationKind } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import {
   CHAT_DIRECT_MESSAGE_MESSAGE_KEY,
   CHAT_MENTION_MESSAGE_KEY,
   CHAT_ROOM_MESSAGE_MESSAGE_KEY,
 } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectBackgroundProbe,
+  probeBackgroundFailure,
+} from "@/test/background-probe";
+import { inRequest } from "@/test/in-request";
 
 const { schedulePublishMock } = vi.hoisted(() => ({
   schedulePublishMock: vi.fn(),
@@ -27,6 +33,7 @@ const {
   notificationFindManyMock,
   notificationUpdateManyMock,
   notificationFindUniqueMock,
+  notificationCreateManyMock,
   captureExceptionMock,
   transactionMock,
   executeRawMock,
@@ -49,6 +56,7 @@ const {
   notificationFindManyMock: vi.fn(),
   notificationUpdateManyMock: vi.fn(),
   notificationFindUniqueMock: vi.fn(),
+  notificationCreateManyMock: vi.fn(),
   captureExceptionMock: vi.fn(),
   transactionMock: vi.fn(),
   executeRawMock: vi.fn(),
@@ -89,6 +97,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: notificationFindManyMock,
       updateMany: notificationUpdateManyMock,
       findUnique: notificationFindUniqueMock,
+      createMany: notificationCreateManyMock,
     },
   },
 }));
@@ -117,10 +126,10 @@ vi.mock("@sentry/node", () => ({
 }));
 
 vi.mock("@vercel/functions", () => ({
-  waitUntil: (promise: Promise<unknown>) => promise,
+  waitUntil: vi.fn((promise: Promise<unknown>) => promise),
 }));
 
-vi.mock("@/helpers/notification-email-dispatch", () => ({
+vi.mock("@/helpers/notification-email-resend", () => ({
   resendRoomMessageEmail: (...args: unknown[]) =>
     resendRoomMessageEmailMock(...args),
 }));
@@ -166,12 +175,13 @@ beforeEach(() => {
   schedulePublishMock.mockClear();
   vi.clearAllMocks();
   executeRawMock.mockResolvedValue(0);
-  queryRawMock.mockImplementation((strings: TemplateStringsArray) =>
-    Promise.resolve(
-      strings.join("").includes('FROM "chat_room_user_member"')
+  queryRawMock.mockImplementation(
+    async (strings: TemplateStringsArray, ...values: unknown[]) =>
+      PrismaRaw.sql(strings, ...values).sql.includes(
+        'FROM "public"."chat_room_user_member"',
+      )
         ? [{ access: "member", mutedAt: null }]
         : [],
-    ),
   );
   transactionMock.mockImplementation(async (callback) =>
     callback({
@@ -183,6 +193,7 @@ beforeEach(() => {
         findMany: notificationFindManyMock,
         updateMany: notificationUpdateManyMock,
         findUnique: notificationFindUniqueMock,
+        createMany: notificationCreateManyMock,
       },
       workspace: { findFirst: workspaceFindFirstAccessMock },
     }),
@@ -211,7 +222,12 @@ beforeEach(() => {
   messageSays("ship it");
   // One row matched, which is the write landing on the row it named.
   notificationUpdateManyMock.mockResolvedValue({ count: 1 });
-  notificationFindUniqueMock.mockResolvedValue({ id: "notification_1" });
+  notificationFindUniqueMock.mockImplementation(async ({ where }) =>
+    where.userId_kind_referenceId_eventId_messageKey
+      ? null
+      : { id: "notification_1" },
+  );
+  notificationCreateManyMock.mockResolvedValue({ count: 1 });
   resolveDeliveryMock.mockResolvedValue({ inApp: true, osBanner: false });
   loadChatMentionNamesMock.mockResolvedValue(new Map());
   loadDirectRoomNamesByReaderMock.mockResolvedValue(new Map());
@@ -736,6 +752,7 @@ describe("fanOutChatNotifications", () => {
         kind: NotificationKind.CHAT,
         referenceId: ROOM_ID,
         metadata: { contains: `"messageId":"${MESSAGE_ID}"` },
+        NOT: { messageParams: "{}" },
       },
       select: { id: true, messageParams: true, metadata: true },
       orderBy: { id: "asc" },
@@ -803,7 +820,7 @@ describe("fanOutChatNotifications", () => {
     });
     expect(messageFindUniqueMock).toHaveBeenNthCalledWith(2, {
       where: { id: MESSAGE_ID },
-      select: { content: true, deletedAt: true },
+      select: expect.objectContaining({ content: true, deletedAt: true }),
     });
   });
 
@@ -948,6 +965,21 @@ describe("fanOutChatNotifications, counting per room", () => {
 
     expect(resendRoomMessageEmailMock).toHaveBeenCalledExactlyOnceWith(
       "notification_1",
+      { allowInitialSend: true },
+    );
+  });
+
+  it("resends the counted row's email as background work, so a failure inside it is not put on the request's event", async () => {
+    expectBackgroundProbe("resendRoomMessageEmail");
+    resendRoomMessageEmailMock.mockImplementationOnce(async () =>
+      probeBackgroundFailure("resendRoomMessageEmail"),
+    );
+    notificationFindFirstMock.mockResolvedValue(
+      unreadRow({ authorName: "Ada", roomName: "general" }),
+    );
+
+    await inRequest(() =>
+      fanOutChatNotifications(params({ countPerRoom: true })),
     );
   });
 
@@ -1179,6 +1211,29 @@ describe("rewriteChatNotificationPreviews", () => {
     messagePreview: "meet at five",
   };
 
+  it("uses safe copy when re-reading a historical failed background report", async () => {
+    notificationFindManyMock.mockResolvedValue([storedRow(BASE)]);
+    messageFindUniqueMock.mockResolvedValue({
+      content:
+        'Background run "Review" failed before it could report. (Raw provider diagnostic)',
+      deletedAt: null,
+      senderSokoBotId: "bot-1",
+      metadata: {
+        soko_bot: { turn_id: "turn-1", background_run_title: "Review" },
+      },
+    });
+    await rewriteChatNotificationPreviews({
+      roomId: ROOM_ID,
+      messageId: MESSAGE_ID,
+    });
+
+    const preview = paramsWrittenTo(0).messagePreview;
+    expect(preview).toContain(
+      'Background run "Review" failed before it could report. Something went wrong',
+    );
+    expect(preview).not.toContain("Raw provider diagnostic");
+  });
+
   /**
    * The message row keeps no text after a delete. A copy left on a
    * notification row would outlive it and stay readable over the API.
@@ -1196,6 +1251,22 @@ describe("rewriteChatNotificationPreviews", () => {
       authorName: "Ada",
       roomName: "general",
     });
+  });
+
+  it("resends a rewritten row's email as background work, so a failure inside it is not put on the request's event", async () => {
+    expectBackgroundProbe("resendRoomMessageEmail");
+    resendRoomMessageEmailMock.mockImplementationOnce(async () =>
+      probeBackgroundFailure("resendRoomMessageEmail"),
+    );
+    notificationFindManyMock.mockResolvedValue([storedRow(BASE)]);
+    messageSays("");
+
+    await inRequest(() =>
+      rewriteChatNotificationPreviews({
+        roomId: ROOM_ID,
+        messageId: MESSAGE_ID,
+      }),
+    );
   });
 
   it("leaves the rest of the row's params alone", async () => {
@@ -1471,7 +1542,7 @@ describe("rewriteChatNotificationPreviews", () => {
     );
   });
 
-  it("looks only at the chat rows of the room the message is in", async () => {
+  it("looks only at the chat rows of the room the message is in, and never at a receipt", async () => {
     messageSays("");
     await rewriteChatNotificationPreviews({
       roomId: ROOM_ID,
@@ -1484,6 +1555,7 @@ describe("rewriteChatNotificationPreviews", () => {
           kind: NotificationKind.CHAT,
           referenceId: ROOM_ID,
           metadata: { contains: `"messageId":"${MESSAGE_ID}"` },
+          NOT: { messageParams: "{}" },
         },
       }),
     );
@@ -1695,12 +1767,13 @@ describe("preview rewrite ordering", () => {
     expect(paramsWrittenTo(0)).toEqual({
       messagePreview: "edit committed while waiting",
     });
-    const [sql, ...values] = queryRawMock.mock.calls[0];
-    expect(sql.join("?")).toContain("FOR UPDATE");
-    expect(values).toEqual([MESSAGE_ID, ROOM_ID]);
+    const [strings, ...values] = queryRawMock.mock.calls[0];
+    const lock = PrismaRaw.sql(strings as TemplateStringsArray, ...values);
+    expect(lock.sql).toContain("FOR UPDATE");
+    expect(lock.values).toEqual([MESSAGE_ID, ROOM_ID]);
     expect(messageFindUniqueMock).toHaveBeenCalledWith({
       where: { id: MESSAGE_ID, roomId: ROOM_ID },
-      select: { content: true, deletedAt: true },
+      select: expect.objectContaining({ content: true, deletedAt: true }),
     });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
@@ -2005,3 +2078,65 @@ function everythingSaidToSentry(): string {
     )
     .join(" ");
 }
+
+describe("counted replay receipts", () => {
+  it("does not recount an older arrival after newer messages or a read", async () => {
+    const receipts = new Set(["first"]);
+    const aggregate = unreadRow({ count: 1 }, { messageId: "first" });
+    let isRead = false;
+    notificationFindUniqueMock.mockImplementation(async ({ where }) =>
+      receipts.has(where.userId_kind_referenceId_eventId_messageKey?.eventId)
+        ? { id: "receipt" }
+        : null,
+    );
+    notificationFindFirstMock.mockImplementation(async () =>
+      isRead ? null : { ...aggregate },
+    );
+    notificationUpdateManyMock.mockImplementation(async ({ data }) => {
+      Object.assign(aggregate, data);
+      return { count: 1 };
+    });
+    notificationCreateManyMock.mockImplementation(async ({ data }) => {
+      if (receipts.has(data.eventId)) return { count: 0 };
+      receipts.add(data.eventId);
+      return { count: 1 };
+    });
+    for (const messageId of ["second", "third", "second"]) {
+      await fanOutChatNotifications(params({ messageId, countPerRoom: true }));
+    }
+    expect(JSON.parse(aggregate.messageParams).count).toBe(3);
+    isRead = true;
+    await fanOutChatNotifications(
+      params({ messageId: "second", countPerRoom: true }),
+    );
+    expect(createNotificationMock).not.toHaveBeenCalled();
+  });
+
+  it("starts the email resend only after the counting transaction commits", async () => {
+    let inTransaction = false;
+    const resendDuringTransaction: boolean[] = [];
+    const tx = {
+      $queryRaw: queryRawMock,
+      $executeRaw: executeRawMock,
+      notification: {
+        findUnique: notificationFindUniqueMock,
+        findFirst: notificationFindFirstMock,
+        updateMany: notificationUpdateManyMock,
+        createMany: notificationCreateManyMock,
+      },
+      workspace: { findFirst: workspaceFindFirstAccessMock },
+    };
+    transactionMock.mockImplementation(async (callback) => {
+      inTransaction = true;
+      const result = await callback(tx);
+      inTransaction = false;
+      return result;
+    });
+    notificationFindFirstMock.mockResolvedValue(unreadRow({ count: 1 }));
+    resendRoomMessageEmailMock.mockImplementation(async () => {
+      resendDuringTransaction.push(inTransaction);
+    });
+    await fanOutChatNotifications(params({ countPerRoom: true }));
+    expect(resendDuringTransaction).toEqual([false]);
+  });
+});

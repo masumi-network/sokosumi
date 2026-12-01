@@ -12,12 +12,30 @@ function stripComments(source: string): string {
 }
 
 const base = {
+  network: "mainnet",
+  affectsBalance: true,
   consumedAt: new Date("2026-05-27T10:00:00.000Z"),
   credits: 3,
   description: null,
   owner: null,
   projectId: "project-1",
 } as const;
+
+it("keeps a billed SEO chat row as a receipt without exposing a private conversation link", () => {
+  expect(
+    getHistoryItemHref({
+      ...base,
+      id: "seo-charge",
+      kind: "seoChat",
+      title: "SEO chat",
+      description: null,
+      credits: 0.1234,
+      consumedAt: new Date("2026-11-16T00:00:00Z"),
+      projectId: null,
+      owner: null,
+    }),
+  ).toBeNull();
+});
 
 describe("getHistoryItemHref", () => {
   it("maps task, job and image consumptions to their destinations", () => {

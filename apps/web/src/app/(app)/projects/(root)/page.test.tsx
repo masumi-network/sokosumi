@@ -1,20 +1,34 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { notificationServiceMock, projectServiceMock, projectsViewMock } =
-  vi.hoisted(() => ({
-    notificationServiceMock: {
-      listNeedsYou: vi.fn(),
-    },
-    projectServiceMock: {
-      listProjects: vi.fn(),
-      listRecentActivity: vi.fn(),
-    },
-    projectsViewMock: vi.fn(),
-  }));
+const {
+  connectionMock,
+  notificationServiceMock,
+  projectServiceMock,
+  projectsViewMock,
+} = vi.hoisted(() => ({
+  connectionMock: vi.fn(async () => undefined),
+  notificationServiceMock: {
+    listNeedsYou: vi.fn(),
+  },
+  projectServiceMock: {
+    listProjects: vi.fn(),
+    listRecentActivity: vi.fn(),
+  },
+  projectsViewMock: vi.fn(),
+}));
 
 vi.mock("next/server", () => ({
-  connection: vi.fn(async () => undefined),
+  connection: connectionMock,
+}));
+
+vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
+
+vi.mock("next/navigation", async () => ({
+  ...(await vi.importActual<typeof import("next/navigation")>(
+    "next/navigation",
+  )),
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 vi.mock("next-intl/server", () => ({
@@ -36,6 +50,11 @@ vi.mock("@/app/projects/components/workspace-column", async () => ({
       typeof import("@/app/projects/components/workspace-column")
     >("@/app/projects/components/workspace-column")
   ).panelFeed,
+  requestPanelFeed: (
+    await vi.importActual<
+      typeof import("@/app/projects/components/workspace-column")
+    >("@/app/projects/components/workspace-column")
+  ).requestPanelFeed,
   WorkspaceColumn: () => <aside data-testid="workspace-column" />,
 }));
 
@@ -249,25 +268,29 @@ describe("ProjectsPage", () => {
     },
   );
 
-  it("asks Core for one Closed project only when the Open view is empty", async () => {
-    projectServiceMock.listProjects
-      .mockResolvedValueOnce({ projects: [], pagination: null })
-      .mockResolvedValueOnce({ projects: [buildProject()], pagination: null });
+  it("asks Core for one Hidden and one Closed project only when the Open view is empty", async () => {
+    projectServiceMock.listProjects.mockImplementation(
+      async ({ state }: { state?: string }) =>
+        state === "closed"
+          ? { projects: [buildProject()], pagination: null }
+          : { projects: [], pagination: null },
+    );
 
     const { ProjectsPageContent } = await import("./page");
 
     render(await ProjectsPageContent({ searchParams: Promise.resolve({}) }));
 
-    expect(projectServiceMock.listProjects).toHaveBeenLastCalledWith({
-      limit: 1,
-      state: "closed",
-    });
+    for (const state of ["hidden", "closed"]) {
+      expect(projectServiceMock.listProjects).toHaveBeenCalledWith(
+        expect.objectContaining({ limit: 1, state }),
+      );
+    }
     expect(projectsViewMock).toHaveBeenCalledWith(
-      expect.objectContaining({ hasClosedProjects: true }),
+      expect.objectContaining({ otherViews: ["closed"] }),
     );
   });
 
-  it("skips the Closed probe when the Open view has projects or a filter", async () => {
+  it("skips the Hidden and Closed probes when the Open view has projects or a filter", async () => {
     projectServiceMock.listProjects.mockResolvedValue({
       projects: [],
       pagination: null,
@@ -279,9 +302,31 @@ describe("ProjectsPage", () => {
       await ProjectsPageContent({ searchParams: Promise.resolve({ q: "x" }) }),
     );
 
-    expect(projectServiceMock.listProjects).toHaveBeenCalledOnce();
+    // Only the filter's own reads: this view, then the other views it may
+    // match in. No unfiltered Hidden or Closed probe.
+    for (const [input] of projectServiceMock.listProjects.mock.calls) {
+      expect(input).toEqual(expect.objectContaining({ query: "x" }));
+    }
     expect(projectsViewMock).toHaveBeenCalledWith(
-      expect.objectContaining({ hasClosedProjects: false }),
+      expect.objectContaining({ otherViews: [], otherMatches: [] }),
     );
+  });
+
+  // The project lists are cached, so a link prefetch carries the page.
+  // Recent activity waits for the request: an uncached Core read started
+  // while a prefetch renders would cut that prefetch short.
+  it("renders the page while the request has not come, and reads activity only after it", async () => {
+    connectionMock.mockReturnValueOnce(new Promise(() => {}));
+    projectServiceMock.listProjects.mockResolvedValue({
+      projects: [buildProject()],
+      pagination: null,
+    });
+
+    const { ProjectsPageContent } = await import("./page");
+
+    render(await ProjectsPageContent({ searchParams: Promise.resolve({}) }));
+
+    expect(screen.getByText("Launch plan")).toBeInTheDocument();
+    expect(projectServiceMock.listRecentActivity).not.toHaveBeenCalled();
   });
 });

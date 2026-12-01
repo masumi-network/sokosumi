@@ -1,24 +1,39 @@
 import type { Prisma } from "@sokosumi/database";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 
 import {
   failOpenChatRoomMentions,
   publishChatRoomMentionStatuses,
 } from "@/helpers/chat-room-mention-status";
+import { forfeitCusoProjectCredits } from "@/helpers/cuso-project-credits";
 import { notFound } from "@/helpers/error";
+import { cancelUnpublishedSocialPosts } from "@/helpers/social-post-quote";
+import {
+  applySokoBotRules,
+  countSokoBotNetworkRows,
+} from "@/helpers/soko-bot-deletion-crossing-rules";
 import { assertSokoBotManagement } from "@/helpers/soko-bot-management";
 import {
   ME_SOKO_BOT,
   memberSokoBot,
   type SokoBotSelector,
 } from "@/helpers/soko-bot-resolver";
+import { publishChatRoomsChanged } from "@/lib/ably/publish";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { networksThatAreOn } from "@/lib/network";
+import {
+  revokeCusoSubscription,
+  revokeSubscriptionsLeftByEnding,
+} from "@/services/polar-subscription-end.service";
 import { revokeSokoBotIntegrationAccounts } from "@/services/soko-bot-integrations.service";
 
 /**
  * Deleting a Soko Bot always erases everything the bot owned — turns, runtime
  * events, memory, schedules, integrations, installed skills, lab runs, nudges
- * and watches — and always frees the owner's `(userId, workspaceId)` slot so
+ * and watches — cancels every Social post it made that has not gone out, and
+ * always frees the owner's `(userId, workspaceId)` slot so
  * they can create a brand-new bot immediately.
  *
  * Whether the row itself survives depends on what else points at it:
@@ -27,7 +42,8 @@ import { revokeSokoBotIntegrationAccounts } from "@/services/soko-bot-integratio
  * - `tombstoned`: Tasks, task events, billing usage or chat messages still
  *   reference it. Those are other people's records and must keep resolving, so
  *   an emptied, renamed row stays behind. A shared bot with a room is always
- *   tombstoned, so its room stays a read-only archive. The partial unique
+ *   tombstoned, and its room is archived: members find it under Archived,
+ *   and an org owner or admin can delete it. The partial unique
  *   index on `(userId, workspaceId) WHERE deleted_at IS NULL` is what lets it
  *   stay without blocking the owner's next bot.
  */
@@ -50,10 +66,30 @@ export interface SokoBotDeletionResult {
     taskSchedules: number;
     /** Jobs it hired; the creator FK restricts a hard delete. */
     jobs: number;
+    /** Social posts it made: published ones and the canceled rest. The
+     * creator FK restricts a hard delete. */
+    socialPosts: number;
   };
 }
 
 /** Everything the bot exclusively owns; none of it outlives the deletion. */
+/** Archives a shared bot's room; returns who to tell, or null if it was already archived. */
+async function archiveSharedRoom(
+  tx: Prisma.TransactionClient,
+  roomId: string,
+): Promise<{ roomId: string; userIds: string[] } | null> {
+  const archived = await tx.chatRoom.updateMany({
+    where: { id: roomId, archivedAt: null },
+    data: { archivedAt: new Date() },
+  });
+  if (archived.count === 0) return null;
+  const members = await tx.chatRoomUserMember.findMany({
+    where: { roomId },
+    select: { userId: true },
+  });
+  return { roomId, userIds: members.map((member) => member.userId) };
+}
+
 async function eraseOwnedRecords(
   tx: Prisma.TransactionClient,
   sokoBotId: string,
@@ -62,7 +98,11 @@ async function eraseOwnedRecords(
   // events, tool calls, delegations, context snapshots and lab-run turns.
   await tx.sokoBotTurn.deleteMany({ where: { sokoBotId } });
   await tx.sokoBotMemoryRevision.deleteMany({ where: { sokoBotId } });
-  await tx.sokoBotSchedule.deleteMany({ where: { sokoBotId } });
+  if (networkUsesSharedSchema()) {
+    await tx.sokoBotSchedule.deleteMany({ where: { sokoBotId } });
+  } else {
+    await deleteSchedulesOnSplitTx(tx, sokoBotId);
+  }
   await tx.sokoBotIntegration.deleteMany({ where: { sokoBotId } });
   await tx.sokoBotInstalledSkill.deleteMany({ where: { sokoBotId } });
   await tx.sokoBotLabRun.deleteMany({ where: { sokoBotId } });
@@ -73,6 +113,23 @@ async function eraseOwnedRecords(
   await tx.coworkerApiKey.deleteMany({ where: { sokoBotId: sokoBotId } });
 }
 
+/**
+ * Split layout: the bot's schedules in each Network that is on, on the
+ * deletion's transaction. Their runs and run changes go by their keys inside
+ * the Network. A Network that is off cannot be named; its rows are never run.
+ */
+async function deleteSchedulesOnSplitTx(
+  tx: Prisma.TransactionClient,
+  sokoBotId: string,
+): Promise<void> {
+  for (const network of networksThatAreOn()) {
+    await tx.$executeRaw`
+      DELETE FROM ${netTable(network, "soko_bot_schedule")}
+      WHERE "sokoBotId" = ${sokoBotId}::uuid
+    `;
+  }
+}
+
 export async function deleteSokoBot(
   sokoBotId: string,
 ): Promise<SokoBotDeletionResult> {
@@ -81,9 +138,13 @@ export async function deleteSokoBot(
   // credentials that had already been withdrawn.
   const live = await prisma.sokoBot.findFirst({
     where: { id: sokoBotId, deletedAt: null },
-    select: { id: true },
+    select: { id: true, projectId: true },
   });
   if (!live) throw notFound("Soko Bot not found");
+
+  // Polar stops charging for a live Cuso before he ends (ADR 0068). A
+  // revoke Polar fails is owed to the sync job; the deletion goes on.
+  await revokeCusoSubscription(live.id);
 
   const deleted = await serializableTransaction(async (tx) => {
     const bot = await tx.sokoBot.findFirst({
@@ -93,7 +154,7 @@ export async function deleteSokoBot(
     if (!bot) throw notFound("Soko Bot not found");
     await tx.$queryRaw`
       SELECT "id"
-      FROM "soko_bot"
+      FROM ${sharedTable("soko_bot")}
       WHERE "id" = ${bot.id}::uuid
       FOR UPDATE
     `;
@@ -109,6 +170,10 @@ export async function deleteSokoBot(
       },
     });
 
+    // Both outcomes end a live Cuso; a hard delete keeps his Project, and so
+    // its credits, so they are written off here (ADR 0067).
+    await forfeitCusoProjectCredits(bot.id, tx);
+
     // Stop live work before erasing what it would write back into.
     await tx.sokoBotTurn.updateMany({
       where: { sokoBotId: bot.id, status: { in: ["STARTING", "RUNNING"] } },
@@ -118,6 +183,7 @@ export async function deleteSokoBot(
       },
     });
     await eraseOwnedRecords(tx, bot.id);
+    await cancelUnpublishedSocialPosts(tx, { creatorSokoBotId: bot.id });
     const mentionMessageIds = await failOpenChatRoomMentions(
       {
         where: { sokoBotId: bot.id },
@@ -139,9 +205,8 @@ export async function deleteSokoBot(
     const taskEvents = await tx.taskEvent.count({
       where: { sokoBotId: bot.id },
     });
-    const billingRecords = await tx.sokoBotUsage.count({
-      where: { sokoBotId: bot.id },
-    });
+    // Usage rows and hired Jobs live in each Network that is on.
+    const { billingRecords, jobs } = await countSokoBotNetworkRows(tx, bot.id);
     const chatMessages = await tx.chatRoomMessage.count({
       where: { senderSokoBotId: bot.id },
     });
@@ -155,7 +220,7 @@ export async function deleteSokoBot(
     const taskSchedules = await tx.taskSchedule.count({
       where: { creatorSokoBotId: bot.id },
     });
-    const jobs = await tx.job.count({
+    const socialPosts = await tx.socialPost.count({
       where: { creatorSokoBotId: bot.id },
     });
     const tasks = createdTasks + assignedTasks;
@@ -168,6 +233,7 @@ export async function deleteSokoBot(
       uploadedTaskFiles,
       taskSchedules,
       jobs,
+      socialPosts,
     };
 
     if (
@@ -178,9 +244,11 @@ export async function deleteSokoBot(
       chatMessages === 0 &&
       uploadedTaskFiles === 0 &&
       taskSchedules === 0 &&
-      jobs === 0
+      jobs === 0 &&
+      socialPosts === 0
     ) {
       await tx.sokoBot.delete({ where: { id: bot.id } });
+      await applySokoBotRules(tx, bot.id);
       return {
         result: {
           outcome: "deleted" as const,
@@ -188,8 +256,15 @@ export async function deleteSokoBot(
         },
         mentionMessageIds,
         integrations,
+        archivedRoom: null,
       };
     }
+
+    // A tombstone never comes back, so its room would stay in every member's
+    // list for good: archive it with the bot (SOKD-487).
+    const archivedRoom = bot.sharedRoomId
+      ? await archiveSharedRoom(tx, bot.sharedRoomId)
+      : null;
 
     await tx.sokoBot.update({
       where: { id: bot.id },
@@ -200,6 +275,7 @@ export async function deleteSokoBot(
         name: null,
         avatarSeed: null,
         avatarImageUrl: null,
+        avatarCode: null,
         personalityTone: null,
         personalityDetail: null,
         personalityStyle: null,
@@ -232,8 +308,15 @@ export async function deleteSokoBot(
       },
       mentionMessageIds,
       integrations,
+      archivedRoom,
     };
   }, "Soko Bot deletion collided with active work");
+  if (deleted.archivedRoom)
+    await publishChatRoomsChanged({
+      ...deleted.archivedRoom,
+      collections: ["active", "archived"],
+    });
+  await revokeSubscriptionsLeftByEnding(live.projectId);
   const revocation = await revokeSokoBotIntegrationAccounts(
     sokoBotId,
     deleted.integrations,

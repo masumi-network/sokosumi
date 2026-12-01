@@ -21,6 +21,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/services/contacts.client", () => ({
   contactsService: { list: mocks.list, lists: mocks.lists },
 }));
+vi.mock("@/lib/auth/auth.client", () => ({
+  useSession: () => ({
+    data: { session: { activeOrganizationId: "org-1" }, user: { id: "u-1" } },
+  }),
+}));
 vi.mock("@/lib/actions/newsletter/subscribers", () => ({
   addNewsletterSubscribersFromContacts: mocks.add,
 }));
@@ -46,7 +51,7 @@ const ADA: Contact = {
   followUpAt: null,
   avatarUrl: null,
   customFields: {},
-  firstContactAt: null,
+  firstContactAt: new Date("2026-10-01T00:00:00Z"),
   lastContactAt: null,
   interactionCount: 0,
   lastInboundAt: null,
@@ -61,6 +66,7 @@ const ADA: Contact = {
   updatedAt: new Date(),
   lists: [],
   knownBy: [],
+  user: null,
   channels: [
     {
       id: "email-1",
@@ -71,6 +77,7 @@ const ADA: Contact = {
       source: "MANUAL",
       sourceUrl: null,
       verified: false,
+      followers: null,
       createdAt: new Date(),
     },
   ],
@@ -150,6 +157,7 @@ describe("AddFromContactsDialog", () => {
     await user.click(disabled);
     expect(disabled).not.toBeChecked();
     expect(mocks.list).toHaveBeenCalledWith({
+      hasChannel: "EMAIL",
       search: undefined,
       sort: "name",
       direction: "asc",
@@ -209,7 +217,7 @@ describe("AddFromContactsDialog", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       COPY.FromContacts.doneDescription,
     );
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: COPY.done }));
     expect(mocks.close).toHaveBeenCalled();
   });

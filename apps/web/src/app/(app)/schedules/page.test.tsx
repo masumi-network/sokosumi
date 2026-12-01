@@ -1,4 +1,5 @@
 import { render } from "@testing-library/react";
+import { ok } from "neverthrow";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", () => ({
@@ -10,11 +11,15 @@ const getProjectFilterOptionsMock = vi.fn();
 const loadTaskScheduleAssigneeOptionsMock = vi.fn();
 const hasAssignedSeatMock = vi.fn();
 const listSchedulesMock = vi.fn();
+const countSchedulesMock = vi.fn();
 const taskSchedulesViewMock = vi.fn();
+const connectionMock = vi.fn();
 
 vi.mock("next/server", () => ({
-  connection: vi.fn(),
+  connection: () => connectionMock(),
 }));
+
+vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 
 vi.mock("@/app/tasks/components/task-schedules-view", () => ({
   TaskSchedulesView: (props: unknown) => {
@@ -25,6 +30,14 @@ vi.mock("@/app/tasks/components/task-schedules-view", () => ({
 
 vi.mock("@/lib/auth/auth.server", () => ({
   getSession: () => getSessionMock(),
+  getSessionResult: async () => ok(await getSessionMock()),
+}));
+
+vi.mock("next/navigation", async () => ({
+  ...(await vi.importActual<typeof import("next/navigation")>(
+    "next/navigation",
+  )),
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 vi.mock("@/lib/helpers/project-filter-options", () => ({
@@ -47,6 +60,7 @@ vi.mock("@/lib/services/organization-seat.service", () => ({
 vi.mock("@/lib/services/task-schedule.service", () => ({
   taskScheduleService: {
     listSchedules: (params: unknown) => listSchedulesMock(params),
+    countSchedules: (params: unknown) => countSchedulesMock(params),
   },
 }));
 
@@ -140,6 +154,29 @@ describe("SchedulesPage", () => {
     expect(props).toEqual(expect.objectContaining({ selectedProjectId: null }));
   });
 
+  it("counts the other states only when the shown state is empty", async () => {
+    await renderPage({ scheduleState: "PAUSED" });
+    expect(countSchedulesMock).not.toHaveBeenCalled();
+
+    listSchedulesMock.mockResolvedValue({ schedules: [], nextCursor: null });
+    countSchedulesMock.mockImplementation(async ({ state }) =>
+      state === "ACTIVE" ? 17 : 4,
+    );
+    const props = await renderPage({
+      projectId: PROJECT.id,
+      scheduleState: "PAUSED",
+    });
+
+    expect(countSchedulesMock).toHaveBeenCalledWith({
+      projectId: PROJECT.id,
+      state: "ACTIVE",
+    });
+    expect(props.otherStateCounts).toEqual([
+      { state: "ACTIVE", count: 17 },
+      { state: "ENDED", count: 4 },
+    ]);
+  });
+
   it("offers no create button without a Seat", async () => {
     hasAssignedSeatMock.mockResolvedValue(false);
 
@@ -147,5 +184,13 @@ describe("SchedulesPage", () => {
 
     expect(hasAssignedSeatMock).toHaveBeenCalledWith("org-1");
     expect(props).toEqual(expect.objectContaining({ canCreate: false }));
+  });
+
+  // The schedule reads are cached, so a link prefetch carries the page.
+  it("renders the page without deferring to the request", async () => {
+    const props = await renderPage({});
+
+    expect(props).toEqual(expect.objectContaining({ schedules: [SCHEDULE] }));
+    expect(connectionMock).not.toHaveBeenCalled();
   });
 });

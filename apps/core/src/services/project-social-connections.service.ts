@@ -1,5 +1,4 @@
-import type { Prisma } from "@sokosumi/database";
-
+import type { Prisma, SocialPostStatus } from "@sokosumi/database";
 import {
   ComposioConfigError,
   deleteProjectSocialConnectionIntent,
@@ -8,43 +7,69 @@ import {
   initiateComposioConnection,
   revokeComposioConnectedAccount,
 } from "@/clients/composio.client";
+import { getZernioAccountId } from "@/clients/zernio.client";
 import { getEnv, getWebAppBaseUrl } from "@/config/env";
 import {
   isProjectSocialProvider,
   PROJECT_SOCIAL_PROVIDERS,
   type ProjectSocialProvider,
+  requireOwnTikTokAppAllowed,
   requireSocialProviderEnabled,
   socialProviderProjectSelect,
 } from "@/config/social-providers";
 import { lockCalendarScope } from "@/helpers/calendar-locks";
-import { conflict, notFound } from "@/helpers/error";
+import { composioHandoffUrl } from "@/helpers/composio-handoff";
+import { conflict, integrationNotConfigured, notFound } from "@/helpers/error";
 import { linkedInPersonId, linkedInPersonUrn } from "@/helpers/linkedin-person";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
+import {
+  type ProjectSocialConnectionSummary,
+  projectSocialConnectionSummary,
+} from "@/helpers/project-social-connection-summary";
+import type { SocialAccountPick } from "@/helpers/social-account-choice";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { emitCoreWarning } from "@/lib/evlog";
 import {
   deleteSocialAccountAvatarIfOwned,
   snapshotSocialAccountAvatar,
 } from "@/lib/social-account-avatar";
+import { connectZernioLinkedInAccount } from "./zernio-linkedin-connection.service";
+import {
+  createZernioIntent,
+  deleteZernioProfile,
+  getZernioAuthUrl,
+  getZernioProfileIdentity,
+  zernioProofDigest,
+} from "./zernio-tiktok-connection.service";
 
 const INTENT_TTL_MS = 15 * 60 * 1000;
 
-export interface ProjectSocialConnectionSummary {
-  id: string;
-  provider: ProjectSocialProvider;
-  externalHandle: string | null;
-  displayName: string | null;
-  avatarUrl: string | null;
-  subscriptionType: string | null;
-  status: string;
-  connectedAt: Date | null;
-  disconnectedAt: Date | null;
-}
+/** Post statuses where a stale connection blocks the next publish. */
+export const RECONNECT_SENSITIVE_POST_STATUSES: readonly SocialPostStatus[] = [
+  "DRAFT",
+  "NEEDS_APPROVAL",
+  "SCHEDULED",
+  "FAILED",
+  "MISSED",
+];
+
+export type { ProjectSocialConnectionSummary };
 
 export type InitiateProjectSocialConnectionInput = {
   projectId: string;
   workspaceId: string;
   userId: string;
+  /**
+   * Where the provider sends the owner back. Defaults to Web's popup
+   * callback; a first-party app passes its own page, checked by the route.
+   */
+  callbackUrl?: string;
+  /**
+   * The caller lets the owner pick the account a sign-in connects. LinkedIn
+   * then signs in through Zernio, which reaches the person's Pages.
+   */
+  accountChoice?: boolean;
 } & (
   | {
       provider: ProjectSocialProvider;
@@ -62,6 +87,17 @@ export interface FinalizeProjectSocialConnectionInput {
   workspaceId: string;
   userId: string;
   connectionId: string;
+  callbackProof?: string;
+  /** Zernio's handle on a LinkedIn sign-in that waits for its account. */
+  pendingDataToken?: string;
+  connectToken?: string;
+  /** The `SocialAccountChoice.id` the owner picked among the sign-in's accounts. */
+  accountChoiceId?: string;
+  /**
+   * Throw `SocialAccountChoiceRequiredError` when the sign-in reaches several
+   * accounts and none is picked, instead of refusing or taking the profile.
+   */
+  offerChoice?: boolean;
 }
 
 export interface ListProjectSocialConnectionsInput {
@@ -86,6 +122,7 @@ interface ProjectSocialConnectionRecord {
   avatarUrl: string | null;
   subscriptionType: string | null;
   composioConnectedAccountId: string;
+  zernioProfileId: string | null;
   status: string;
   activeExternalAccountKey: string | null;
   connectorUserId: string;
@@ -103,6 +140,19 @@ export function projectExecutorUserId(projectId: string): string {
   return `sokosumi:project-executor:${projectId}`;
 }
 
+/**
+ * The executor of one connection: a test copy's link runs as the Project the
+ * account was granted to (ADR 0073), every other row as its own Project.
+ */
+export function connectionExecutorUserId(connection: {
+  projectId: string;
+  executorProjectId?: string | null;
+}): string {
+  return projectExecutorUserId(
+    connection.executorProjectId ?? connection.projectId,
+  );
+}
+
 function activeExternalAccountKey(
   provider: string,
   externalAccountId: string,
@@ -115,16 +165,24 @@ function activeExternalAccountKeys(
   provider: string,
   externalAccountId: string,
 ): string[] {
-  if (provider !== "linkedin") {
-    return [activeExternalAccountKey(provider, externalAccountId)];
-  }
-  return [
-    activeExternalAccountKey(provider, linkedInPersonId(externalAccountId)),
-    activeExternalAccountKey(provider, linkedInPersonUrn(externalAccountId)),
-  ];
+  return externalAccountIdVariants(provider, externalAccountId).map((id) =>
+    activeExternalAccountKey(provider, id),
+  );
 }
 
-/** LinkedIn rows saved before the bare id hold the full person URN. */
+/** Every stored form of one account's id: LinkedIn rows may hold the URN. */
+function externalAccountIdVariants(
+  provider: string,
+  externalAccountId: string,
+): string[] {
+  return provider === "linkedin"
+    ? [
+        linkedInPersonId(externalAccountId),
+        linkedInPersonUrn(externalAccountId),
+      ]
+    : [externalAccountId];
+}
+
 function isSameExternalAccount(
   provider: string,
   stored: string,
@@ -138,20 +196,9 @@ function isSameExternalAccount(
 function mapProjectSocialConnection(
   connection: ProjectSocialConnectionRecord,
 ): ProjectSocialConnectionSummary {
-  if (!isProjectSocialProvider(connection.provider)) {
-    throw notFound("Unsupported social connection provider");
-  }
-  return {
-    id: connection.id,
-    provider: connection.provider,
-    externalHandle: connection.externalHandle,
-    displayName: connection.displayName,
-    avatarUrl: connection.avatarUrl,
-    subscriptionType: connection.subscriptionType,
-    status: connection.status,
-    connectedAt: connection.connectedAt,
-    disconnectedAt: connection.disconnectedAt,
-  };
+  const summary = projectSocialConnectionSummary(connection);
+  if (!summary) throw notFound("Unsupported social connection provider");
+  return summary;
 }
 
 function requireProjectSocialAuthConfigId(
@@ -235,7 +282,11 @@ function isLiveIntent(
       intent.initiatingUserId === input.userId &&
       isProjectSocialProvider(intent.provider) &&
       isConnectionAction(intent.action) &&
-      intent.callbackRedeemedAt !== null &&
+      (getZernioAccountId(input.connectionId)
+        ? (intent.provider === "tiktok" || intent.provider === "linkedin") &&
+          input.callbackProof &&
+          zernioProofDigest(input.callbackProof) === intent.authConfigId
+        : intent.callbackRedeemedAt !== null) &&
       intent.expiresAt > new Date(),
   );
 }
@@ -259,6 +310,7 @@ export async function requireScopedProject(
       id: true,
       closingAt: true,
       closedAt: true,
+      testCopyOfProjectId: true,
       ...socialProviderProjectSelect,
     },
   });
@@ -275,11 +327,11 @@ export async function requireLockedOpenProject(
   tx: Prisma.TransactionClient,
   input: { projectId: string; workspaceId: string },
   options: { closedMessage?: string } = {},
-): Promise<void> {
+) {
   if (!(await lockCalendarScope(tx, input.workspaceId, [input.projectId]))) {
     throw notFound("Project not found");
   }
-  await requireScopedProject(input, {
+  return requireScopedProject(input, {
     client: tx,
     requireOpen: true,
     ...options,
@@ -306,10 +358,14 @@ export async function initiateProjectSocialConnection(
   input: InitiateProjectSocialConnectionInput,
 ): Promise<{ connectionId: string; redirectUrl: string }> {
   const project = await requireScopedProject(input, { requireOpen: true });
+  if (project.testCopyOfProjectId) {
+    throw conflict("A test copy uses the accounts of the Cuso it copies");
+  }
   if (input.action === "connect" && input.socialConnectionId) {
     throw conflict("A new connection cannot target an existing social account");
   }
   let provider: ProjectSocialProvider;
+  let composioReconnect = false;
   if (input.action === "connect") {
     provider = input.provider;
   } else {
@@ -319,13 +375,36 @@ export async function initiateProjectSocialConnection(
       throw notFound("Unsupported social connection provider");
     }
     provider = target.provider;
+    // A reconnect stays with the provider that holds the account.
+    composioReconnect =
+      input.action === "reconnect" &&
+      !getZernioAccountId(target.composioConnectedAccountId);
   }
 
   requireSocialProviderEnabled(provider, project);
-  const authConfigId = requireProjectSocialAuthConfigId(provider);
+  if (provider === "tiktok" && composioReconnect) {
+    requireOwnTikTokAppAllowed(project);
+  }
+  const zernioPlatform = composioReconnect
+    ? null
+    : provider === "tiktok"
+      ? ("tiktok" as const)
+      : provider === "linkedin" &&
+          input.accountChoice &&
+          getEnv().ZERNIO_API_KEY
+        ? ("linkedin" as const)
+        : null;
+  const useZernio = zernioPlatform !== null;
+  const composioConfigId = useZernio
+    ? null
+    : requireProjectSocialAuthConfigId(provider);
+  if (useZernio && !getEnv().ZERNIO_API_KEY) throw integrationNotConfigured();
   if (input.action === "replace") {
     const retiredConnection = await serializableTransaction(async (tx) => {
-      await requireLockedOpenProject(tx, input);
+      requireSocialProviderEnabled(
+        provider,
+        await requireLockedOpenProject(tx, input),
+      );
       const target = await tx.projectSocialConnection.findFirst({
         where: {
           id: input.socialConnectionId ?? "",
@@ -351,15 +430,31 @@ export async function initiateProjectSocialConnection(
     await revokeRetiredProjectSocialConnection(retiredConnection);
   }
 
-  const connection = await initiateComposioConnection({
-    authConfigId,
-    connectorUserId: projectConnectorUserId(input.userId),
-    executorUserId: projectExecutorUserId(input.projectId),
-    callbackUrl: `${getWebAppBaseUrl()}/composio/callback`,
-  });
+  const callbackUrl =
+    input.callbackUrl &&
+    new URL(input.callbackUrl).pathname !== "/zernio/callback"
+      ? input.callbackUrl
+      : undefined;
+  const connection = composioConfigId
+    ? {
+        ...(await initiateComposioConnection({
+          authConfigId: composioConfigId,
+          connectorUserId: projectConnectorUserId(input.userId),
+          executorUserId: projectExecutorUserId(input.projectId),
+          callbackUrl: callbackUrl ?? `${getWebAppBaseUrl()}/composio/callback`,
+        })),
+        authConfigId: composioConfigId,
+      }
+    : await createZernioIntent(
+        input.callbackUrl ?? getWebAppBaseUrl(),
+        zernioPlatform === "linkedin" ? "LinkedIn" : "TikTok",
+      );
   try {
     await serializableTransaction(async (tx) => {
-      await requireLockedOpenProject(tx, input);
+      requireSocialProviderEnabled(
+        provider,
+        await requireLockedOpenProject(tx, input),
+      );
       await tx.projectSocialConnectionIntent.create({
         data: {
           connectionId: connection.connectionId,
@@ -368,20 +463,121 @@ export async function initiateProjectSocialConnection(
           provider,
           action: input.action,
           socialConnectionId: input.socialConnectionId ?? null,
-          authConfigId,
+          authConfigId: connection.authConfigId,
           expiresAt: new Date(Date.now() + INTENT_TTL_MS),
         },
       });
     }, "Project changed while connecting a social account");
   } catch (error) {
     // The hosted link has not left Core, so this unclaimed account cannot be used.
-    await deleteProjectSocialConnectionIntent({
-      connectedAccountId: connection.connectionId,
-    });
+    await deleteProviderIntent(connection.connectionId);
     throw error;
   }
 
-  return connection;
+  if ("profileId" in connection) {
+    if (!zernioPlatform) throw new Error("Missing Zernio platform");
+    // Persist the profile before requesting consent so abandoned or failed handoffs can be reclaimed.
+    const redirectUrl = await getZernioAuthUrl(
+      zernioPlatform,
+      connection.profileId,
+      connection.callback,
+    );
+    return { connectionId: connection.connectionId, redirectUrl };
+  }
+  return {
+    connectionId: connection.connectionId,
+    redirectUrl: composioHandoffUrl({
+      redirectUrl: connection.redirectUrl,
+      returnUrl: callbackUrl,
+      connectionId: connection.connectionId,
+    }),
+  };
+}
+
+/** The owner's pick, else the account a reconnect keeps, else whether to ask. */
+async function accountPick(
+  input: FinalizeProjectSocialConnectionInput,
+  intent: ProjectSocialConnectionIntentClaim,
+): Promise<SocialAccountPick> {
+  return {
+    choiceId: input.accountChoiceId,
+    externalAccountId: input.accountChoiceId
+      ? undefined
+      : await reconnectedAccountId(intent),
+    offerChoice: input.offerChoice,
+  };
+}
+
+/** A Facebook login's pick, only when there is one to make or to ask for. */
+async function facebookPick(
+  input: FinalizeProjectSocialConnectionInput,
+  intent: ProjectSocialConnectionIntentClaim,
+): Promise<{ pick: SocialAccountPick } | null> {
+  const pick = await accountPick(input, intent);
+  return pick.choiceId || pick.externalAccountId || pick.offerChoice
+    ? { pick }
+    : null;
+}
+
+/** A reconnect signs in to the account the row already holds: nothing to pick. */
+async function reconnectedAccountId(
+  intent: ProjectSocialConnectionIntentClaim,
+): Promise<string | undefined> {
+  if (intent.action !== "reconnect" || !intent.socialConnectionId) return;
+  const target = await prisma.projectSocialConnection.findFirst({
+    where: { id: intent.socialConnectionId, projectId: intent.projectId },
+    select: { externalAccountId: true },
+  });
+  return target?.externalAccountId;
+}
+
+async function getClaimedComposioIdentity(
+  input: FinalizeProjectSocialConnectionInput,
+  intent: ProjectSocialConnectionIntentClaim,
+) {
+  const authConfigId = intent.authConfigId;
+  const account = await getComposioConnectedAccount(input.connectionId);
+  if (
+    account.id !== input.connectionId ||
+    account.toolkitSlug !==
+      PROJECT_SOCIAL_PROVIDERS[intent.provider].toolkitSlug ||
+    account.authConfigId !== authConfigId ||
+    account.connectorUserId !== projectConnectorUserId(input.userId)
+  ) {
+    throw notFound("Unknown or expired connection");
+  }
+  if (account.status !== "ACTIVE") {
+    throw conflict("Connection is not active");
+  }
+
+  const identity = await getConnectedSocialIdentity({
+    provider: intent.provider,
+    connectedAccountId: input.connectionId,
+    executorUserId: projectExecutorUserId(input.projectId),
+    ...(intent.provider === "facebook" && (await facebookPick(input, intent))),
+  });
+  return { identity, connectedAccountId: input.connectionId };
+}
+
+async function getZernioIdentity(
+  input: FinalizeProjectSocialConnectionInput,
+  intent: ProjectSocialConnectionIntentClaim,
+  profileId: string,
+) {
+  if (intent.provider !== "linkedin") {
+    return getZernioProfileIdentity(profileId, "tiktok");
+  }
+  // A sign-in with nothing to pick comes back with the account already kept.
+  if (!input.pendingDataToken) {
+    return getZernioProfileIdentity(profileId, "linkedin");
+  }
+  if (!input.connectToken) throw notFound("Unknown or expired connection");
+  return connectZernioLinkedInAccount({
+    profileId,
+    pendingDataToken: input.pendingDataToken,
+    connectToken: input.connectToken,
+    pick: await accountPick(input, intent),
+  });
 }
 
 export async function finalizeProjectSocialConnection(
@@ -397,27 +593,11 @@ export async function finalizeProjectSocialConnection(
 
   requireSocialProviderEnabled(intent.provider, project);
 
-  const authConfigId = intent.authConfigId;
   const connectorUserId = projectConnectorUserId(input.userId);
-  const account = await getComposioConnectedAccount(input.connectionId);
-  if (
-    account.id !== input.connectionId ||
-    account.toolkitSlug !==
-      PROJECT_SOCIAL_PROVIDERS[intent.provider].toolkitSlug ||
-    account.authConfigId !== authConfigId ||
-    account.connectorUserId !== connectorUserId
-  ) {
-    throw notFound("Unknown or expired connection");
-  }
-  if (account.status !== "ACTIVE") {
-    throw conflict("Connection is not active");
-  }
-
-  const identity = await getConnectedSocialIdentity({
-    provider: intent.provider,
-    connectedAccountId: input.connectionId,
-    executorUserId: projectExecutorUserId(input.projectId),
-  });
+  const profileId = getZernioAccountId(input.connectionId);
+  const { identity, connectedAccountId } = profileId
+    ? await getZernioIdentity(input, intent, profileId)
+    : await getClaimedComposioIdentity(input, intent);
   const avatarUrl = identity.avatarUrl
     ? await snapshotSocialAccountAvatar({
         projectId: input.projectId,
@@ -428,7 +608,10 @@ export async function finalizeProjectSocialConnection(
     : null;
   const { summary, retiredConnection, replacedAvatarUrl } =
     await serializableTransaction(async (tx) => {
-      await requireLockedOpenProject(tx, input);
+      requireSocialProviderEnabled(
+        intent.provider,
+        await requireLockedOpenProject(tx, input),
+      );
       const now = new Date();
       const currentIntent = await tx.projectSocialConnectionIntent.findUnique({
         where: { connectionId: input.connectionId },
@@ -495,16 +678,24 @@ export async function finalizeProjectSocialConnection(
         }
       }
 
+      if (
+        await isHeldByPendingReplace(tx, {
+          projectId: input.projectId,
+          provider: currentIntent.provider,
+          externalAccountId: identity.id,
+          exceptConnectionId: target?.id,
+          now,
+        })
+      ) {
+        throw conflict(
+          "This account is being replaced in this Project. Finish that replacement or try again in 15 minutes.",
+        );
+      }
+
       let connection: ProjectSocialConnectionRecord;
-      let retiredConnection:
-        | {
-            auditId: string;
-            connectedAccountId: string;
-            socialConnectionId: string;
-          }
-        | undefined;
+      let retiredConnection: RetiredProjectSocialConnection | undefined;
       if (currentIntent.action === "reconnect" && target) {
-        if (target.composioConnectedAccountId !== input.connectionId) {
+        if (target.composioConnectedAccountId !== connectedAccountId) {
           const retirementAudit = await tx.projectSocialConnectionAudit.create({
             data: {
               projectSocialConnectionId: target.id,
@@ -513,19 +704,22 @@ export async function finalizeProjectSocialConnection(
               externalAccountId: target.externalAccountId,
               externalHandle: target.externalHandle,
               connectedAccountId: target.composioConnectedAccountId,
+              zernioProfileId: target.zernioProfileId,
               providerOutcome: "local_disconnect",
             },
           });
           retiredConnection = {
             auditId: retirementAudit.id,
             connectedAccountId: target.composioConnectedAccountId,
+            zernioProfileId: target.zernioProfileId,
             socialConnectionId: target.id,
           };
         }
         connection = await tx.projectSocialConnection.update({
           where: { id: target.id },
           data: {
-            composioConnectedAccountId: input.connectionId,
+            composioConnectedAccountId: connectedAccountId,
+            zernioProfileId: profileId,
             connectorUserId,
             // Rewrites a legacy LinkedIn URN row to the bare id.
             ...(target.externalAccountId !== identity.id
@@ -552,7 +746,8 @@ export async function finalizeProjectSocialConnection(
             displayName: identity.displayName,
             subscriptionType: identity.subscriptionType,
             avatarUrl,
-            composioConnectedAccountId: input.connectionId,
+            composioConnectedAccountId: connectedAccountId,
+            zernioProfileId: profileId,
             status: "active",
             activeExternalAccountKey: key,
             connectorUserId,
@@ -564,12 +759,41 @@ export async function finalizeProjectSocialConnection(
             where: {
               projectId: input.projectId,
               socialConnectionId: target.id,
-              status: { in: ["DRAFT", "NEEDS_APPROVAL", "SCHEDULED"] },
+              status: { in: REPLACE_HANDOVER_POST_STATUSES },
             },
-            data: { socialConnectionId: connection.id },
+            data: {
+              socialConnectionId: connection.id,
+              revision: { increment: 1 },
+            },
           });
         }
       }
+
+      // Disconnecting retires a row for good, so the same account comes back
+      // on a new row, or on another row that a reconnect just activated.
+      // Unsent posts follow the account there, or they stay flagged for a
+      // reconnect that cannot happen. The revision bump makes a publisher
+      // that read the retired connection lose its claim.
+      await tx.socialPost.updateMany({
+        where: {
+          projectId: input.projectId,
+          status: { in: [...RECONNECT_SENSITIVE_POST_STATUSES] },
+          socialConnection: {
+            status: "disconnected",
+            provider: currentIntent.provider,
+            externalAccountId: {
+              in: externalAccountIdVariants(
+                currentIntent.provider,
+                identity.id,
+              ),
+            },
+          },
+        },
+        data: {
+          socialConnectionId: connection.id,
+          revision: { increment: 1 },
+        },
+      });
 
       await tx.projectSocialConnectionAudit.create({
         data: {
@@ -616,16 +840,84 @@ export async function finalizeProjectSocialConnection(
   return summary;
 }
 
-async function revokeRetiredProjectSocialConnection(input: {
-  auditId: string;
-  connectedAccountId: string;
-  socialConnectionId: string;
-}): Promise<"revoked" | "skipped_shared" | "failed"> {
+/** The post statuses a finished replace hands over to the new account. */
+const REPLACE_HANDOVER_POST_STATUSES: SocialPostStatus[] = [
+  "DRAFT",
+  "NEEDS_APPROVAL",
+  "SCHEDULED",
+];
+
+/**
+ * Whether a replace that has not finished still holds this account's posts.
+ * A replace retires its row, then signs in to the new account, and moves the
+ * posts only when that sign-in finishes. Connecting the old account in
+ * between would take those posts back, so the connect waits. The retirement
+ * audit marks the replace from the moment the row is retired, before its
+ * intent exists. The intent keeps the mark until it expires. Once the replace
+ * finishes, the row holds no posts to hand over, so nothing waits.
+ */
+async function isHeldByPendingReplace(
+  tx: Prisma.TransactionClient,
+  input: {
+    projectId: string;
+    provider: ProjectSocialProvider;
+    externalAccountId: string;
+    exceptConnectionId: string | undefined;
+    now: Date;
+  },
+): Promise<boolean> {
+  const heldRow: Prisma.ProjectSocialConnectionWhereInput = {
+    projectId: input.projectId,
+    provider: input.provider,
+    status: "disconnected",
+    externalAccountId: {
+      in: externalAccountIdVariants(input.provider, input.externalAccountId),
+    },
+    ...(input.exceptConnectionId
+      ? { id: { not: input.exceptConnectionId } }
+      : {}),
+    socialPosts: {
+      some: { status: { in: REPLACE_HANDOVER_POST_STATUSES } },
+    },
+  };
+  const retirement = await tx.projectSocialConnectionAudit.findFirst({
+    where: {
+      action: "replace_retire",
+      createdAt: { gt: new Date(input.now.getTime() - INTENT_TTL_MS) },
+      projectSocialConnection: heldRow,
+    },
+    select: { id: true },
+  });
+  if (retirement) return true;
+  const intent = await tx.projectSocialConnectionIntent.findFirst({
+    where: {
+      projectId: input.projectId,
+      action: "replace",
+      expiresAt: { gt: input.now },
+      // Expired-intent cleanup marks a claim it is deleting this way.
+      authConfigId: { not: "expired" },
+      socialConnection: heldRow,
+    },
+    select: { connectionId: true },
+  });
+  return Boolean(intent);
+}
+
+async function revokeRetiredProjectSocialConnection(
+  input: RetiredProjectSocialConnection,
+): Promise<"revoked" | "skipped_shared" | "failed"> {
+  // A test copy's link is never the account's owner: only the Project that
+  // connected the account may end it at the provider (ADR 0073).
   const stillReferenced = await prisma.projectSocialConnection.findFirst({
     where: {
-      composioConnectedAccountId: input.connectedAccountId,
-      status: { not: "disconnected" },
-      NOT: { id: input.socialConnectionId },
+      OR: [
+        { id: input.socialConnectionId, executorProjectId: { not: null } },
+        {
+          composioConnectedAccountId: input.connectedAccountId,
+          status: { not: "disconnected" },
+          NOT: { id: input.socialConnectionId },
+        },
+      ],
     },
     select: { id: true },
   });
@@ -638,9 +930,15 @@ async function revokeRetiredProjectSocialConnection(input: {
   }
 
   try {
-    await revokeComposioConnectedAccount({
-      connectedAccountId: input.connectedAccountId,
-    });
+    const accountId = getZernioAccountId(input.connectedAccountId);
+    if (accountId) {
+      if (!input.zernioProfileId) throw new Error("Missing Zernio profile");
+      await deleteZernioProfile(input.zernioProfileId, accountId);
+    } else {
+      await revokeComposioConnectedAccount({
+        connectedAccountId: input.connectedAccountId,
+      });
+    }
     await prisma.projectSocialConnectionAudit.update({
       where: { id: input.auditId },
       data: { providerOutcome: "revoked" },
@@ -690,8 +988,8 @@ export async function disconnectProjectSocialConnection(
   }
 
   const now = new Date();
-  const { auditId, connectedAccountId, connection } =
-    await serializableTransaction(async (tx) => {
+  const { connection, ...retired } = await serializableTransaction(
+    async (tx) => {
       if (!(await lockCalendarScope(tx, input.workspaceId, [input.projectId])))
         throw notFound("Project not found");
       const current = await tx.projectSocialConnection.findUnique({
@@ -713,13 +1011,12 @@ export async function disconnectProjectSocialConnection(
           disconnectedAt: now,
         },
       };
-    }, "Project social connection changed. Please retry.");
+    },
+    "Project social connection changed. Please retry.",
+  );
 
-  const providerRevocation = await revokeRetiredProjectSocialConnection({
-    auditId,
-    connectedAccountId,
-    socialConnectionId: existing.id,
-  });
+  const providerRevocation =
+    await revokeRetiredProjectSocialConnection(retired);
   return {
     connection: mapProjectSocialConnection(connection),
     providerRevocation:
@@ -732,6 +1029,7 @@ export async function disconnectProjectSocialConnection(
 }
 
 interface RetiredProjectSocialConnection {
+  zernioProfileId?: string | null;
   auditId: string;
   connectedAccountId: string;
   socialConnectionId: string;
@@ -759,12 +1057,14 @@ async function retireProjectSocialConnection(
       externalAccountId: connection.externalAccountId,
       externalHandle: connection.externalHandle,
       connectedAccountId: connection.composioConnectedAccountId,
+      zernioProfileId: connection.zernioProfileId,
       providerOutcome: "local_disconnect",
     },
   });
   return {
     auditId: audit.id,
     connectedAccountId: connection.composioConnectedAccountId,
+    zernioProfileId: connection.zernioProfileId,
     socialConnectionId: connection.id,
   };
 }
@@ -844,6 +1144,7 @@ export async function getPendingProjectSocialRevocation(
       connectedAccountId,
       retirement: {
         auditId: audit.id,
+        zernioProfileId: audit.zernioProfileId,
         socialConnectionId: connection.id,
         connectedAccountId,
       },
@@ -855,6 +1156,58 @@ export async function getPendingProjectSocialRevocation(
     select: { connectionId: true },
   });
   return intent ? { connectedAccountId: intent.connectionId } : null;
+}
+
+async function deleteProviderIntent(
+  connectionId: string,
+  signal?: AbortSignal,
+) {
+  const profileId = getZernioAccountId(connectionId);
+  if (profileId) {
+    await deleteZernioProfile(profileId, undefined, signal);
+  } else {
+    await deleteProjectSocialConnectionIntent({
+      connectedAccountId: connectionId,
+    });
+  }
+}
+
+/** Claim an expired intent before external cleanup so an in-flight finalization cannot keep its account. */
+export async function cleanExpiredZernioIntents(input: {
+  signal: AbortSignal;
+  shouldContinue: () => boolean;
+}) {
+  const now = new Date();
+  const intents = await prisma.projectSocialConnectionIntent.findMany({
+    where: { connectionId: { startsWith: "zernio:" }, expiresAt: { lte: now } },
+    orderBy: { expiresAt: "asc" },
+    take: 10,
+    select: { connectionId: true },
+  });
+  let cleaned = 0;
+  let failed = 0;
+  for (const { connectionId } of intents) {
+    if (!input.shouldContinue()) break;
+    const claimed = await prisma.projectSocialConnectionIntent.updateMany({
+      where: { connectionId, expiresAt: { lte: now } },
+      // A non-digest invalidates the callback permanently. Retry failed removals in 15 minutes.
+      data: {
+        authConfigId: "expired",
+        expiresAt: new Date(Date.now() + INTENT_TTL_MS),
+      },
+    });
+    if (!claimed.count) continue;
+    try {
+      await deleteProviderIntent(connectionId, input.signal);
+      await prisma.projectSocialConnectionIntent.deleteMany({
+        where: { connectionId },
+      });
+      cleaned++;
+    } catch {
+      failed++;
+    }
+  }
+  return { cleaned, failed };
 }
 
 export async function revokeProjectSocialConnectionForClose(
@@ -869,9 +1222,7 @@ export async function revokeProjectSocialConnectionForClose(
     }
     return;
   }
-  await deleteProjectSocialConnectionIntent({
-    connectedAccountId: pending.connectedAccountId,
-  });
+  await deleteProviderIntent(pending.connectedAccountId);
   await prisma.projectSocialConnectionIntent.deleteMany({
     where: { connectionId: pending.connectedAccountId },
   });
@@ -896,13 +1247,16 @@ export async function backfillLinkedInAccountProfile(connection: {
   provider: string;
   status: string;
   composioConnectedAccountId: string;
+  executorProjectId?: string | null;
   externalAccountId: string;
   avatarUrl: string | null;
 }): Promise<boolean> {
   if (
     connection.provider !== "linkedin" ||
     connection.status !== "active" ||
-    connection.avatarUrl
+    connection.avatarUrl ||
+    // Zernio's account carries its own picture; Composio cannot read it.
+    getZernioAccountId(connection.composioConnectedAccountId)
   ) {
     return false;
   }
@@ -911,7 +1265,7 @@ export async function backfillLinkedInAccountProfile(connection: {
     const identity = await getConnectedSocialIdentity({
       provider: "linkedin",
       connectedAccountId: connection.composioConnectedAccountId,
-      executorUserId: projectExecutorUserId(connection.projectId),
+      executorUserId: connectionExecutorUserId(connection),
     });
     if (
       linkedInPersonKey(identity.id) !==
@@ -943,9 +1297,21 @@ export async function backfillLinkedInAccountProfile(connection: {
     }
     return true;
   } catch {
-    console.warn("[social-connections] LinkedIn profile backfill failed", {
-      connectionId: connection.id,
-    });
+    // Runs in the social account sync: its cron, or detached after a refresh.
+    emitCoreWarning(
+      {
+        operation: "linkedin_profile_backfill",
+        socialConnection: {
+          id: connection.id,
+          projectId: connection.projectId,
+        },
+      },
+      {
+        message: "Could not backfill a LinkedIn account's profile photo",
+        why: "Reading the LinkedIn identity or storing its photo failed",
+        fix: "Nothing to do: the next social account sync tries again while the account has no photo.",
+      },
+    );
     if (snapshot) {
       await deleteSocialAccountAvatarIfOwned(
         snapshot,

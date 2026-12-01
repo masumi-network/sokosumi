@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { socialPostQuotedPostSchema } from "@/schemas/social-post.schema";
 import {
+  cancelUnpublishedSocialPosts,
+  DisallowedMovedQuoteStatusError,
   flagSocialPostQuotes,
   isSocialPostWaitingForQuote,
   mapSocialPostQuote,
@@ -342,14 +344,21 @@ describe("quote publishing decisions", () => {
 
 describe("quote dependents", () => {
   function prepareQuotes(
-    records: { id: string; quotedPostId: string; scheduledAt: Date }[],
+    records: {
+      id: string;
+      quotedPostId: string;
+      scheduledAt: Date;
+      status?: string;
+    }[],
   ) {
     findMany.mockImplementation(async ({ where }) =>
-      records.filter(
-        (quote) =>
-          quote.quotedPostId === where.quotedPostId &&
-          quote.scheduledAt <= where.scheduledAt.lte,
-      ),
+      records
+        .filter(
+          (quote) =>
+            quote.quotedPostId === where.quotedPostId &&
+            quote.scheduledAt <= where.scheduledAt.lte,
+        )
+        .map((quote) => ({ status: "SCHEDULED", ...quote })),
     );
   }
 
@@ -425,6 +434,92 @@ describe("quote dependents", () => {
     ).toEqual([
       { id: "quote", scheduledAt: new Date(next.getTime() + 60_000) },
       { id: "chain", scheduledAt: new Date(next.getTime() + 180_000) },
+    ]);
+    expect(updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses before any write when a direct or chained quote is outside allowedStatuses", async () => {
+    const draftOnly = new Set<"DRAFT" | "NEEDS_APPROVAL">([
+      "DRAFT",
+      "NEEDS_APPROVAL",
+    ]);
+    const next = new Date(NOW.getTime() + 600_000);
+
+    // Direct SCHEDULED quote is refused with zero writes.
+    prepareQuotes([
+      {
+        id: "sched-quote",
+        quotedPostId: "target",
+        scheduledAt: new Date(NOW.getTime() + 60_000),
+        status: "SCHEDULED",
+      },
+    ]);
+    await expect(
+      moveSocialPostQuotes(
+        quoted,
+        { provider: "x", scheduledAt: next },
+        prisma,
+        { allowedStatuses: draftOnly },
+      ),
+    ).rejects.toThrow(DisallowedMovedQuoteStatusError);
+    expect(updateMany).not.toHaveBeenCalled();
+
+    // Chained DRAFT -> SCHEDULED quote refuses before mutating the intermediate DRAFT.
+    prepareQuotes([
+      {
+        id: "draft-quote",
+        quotedPostId: "target",
+        scheduledAt: new Date(NOW.getTime() + 60_000),
+        status: "DRAFT",
+      },
+      {
+        id: "sched-chain",
+        quotedPostId: "draft-quote",
+        scheduledAt: new Date(NOW.getTime() + 180_000),
+        status: "SCHEDULED",
+      },
+    ]);
+    await expect(
+      moveSocialPostQuotes(
+        quoted,
+        { provider: "x", scheduledAt: next },
+        prisma,
+        { allowedStatuses: draftOnly },
+      ),
+    ).rejects.toThrow(DisallowedMovedQuoteStatusError);
+    expect(updateMany).not.toHaveBeenCalled();
+
+    // Direct DRAFT + chained NEEDS_APPROVAL move cleanly while a later SCHEDULED quote stays untouched.
+    prepareQuotes([
+      {
+        id: "draft-quote",
+        quotedPostId: "target",
+        scheduledAt: new Date(NOW.getTime() + 60_000),
+        status: "DRAFT",
+      },
+      {
+        id: "approval-chain",
+        quotedPostId: "draft-quote",
+        scheduledAt: new Date(NOW.getTime() + 180_000),
+        status: "NEEDS_APPROVAL",
+      },
+      {
+        id: "later-sched",
+        quotedPostId: "target",
+        scheduledAt: new Date(next.getTime() + 300_000),
+        status: "SCHEDULED",
+      },
+    ]);
+    expect(
+      await moveSocialPostQuotes(
+        quoted,
+        { provider: "x", scheduledAt: next },
+        prisma,
+        { allowedStatuses: draftOnly },
+      ),
+    ).toEqual([
+      { id: "draft-quote", scheduledAt: new Date(next.getTime() + 60_000) },
+      { id: "approval-chain", scheduledAt: new Date(next.getTime() + 180_000) },
     ]);
     expect(updateMany).toHaveBeenCalledTimes(2);
   });
@@ -508,10 +603,65 @@ describe("quote dependents", () => {
   });
 });
 
+describe("canceling unpublished posts", () => {
+  it("cancels what the filter picks among unsent posts and flags their quotes", async () => {
+    findMany
+      .mockResolvedValueOnce([{ id: "post_1" }, { id: "post_2" }])
+      .mockResolvedValue([]);
+
+    const canceled = await cancelUnpublishedSocialPosts(prisma, {
+      creatorSokoBotId: "bot",
+    });
+
+    expect(canceled).toBe(2);
+    expect(findMany.mock.calls[0]?.[0]).toEqual({
+      where: {
+        creatorSokoBotId: "bot",
+        status: {
+          in: ["DRAFT", "NEEDS_APPROVAL", "SCHEDULED", "FAILED", "MISSED"],
+        },
+      },
+      select: { id: true },
+    });
+    expect(updateMany.mock.calls[0]?.[0]).toEqual({
+      where: { id: { in: ["post_1", "post_2"] } },
+      data: {
+        status: "CANCELED",
+        canceledAt: expect.any(Date),
+        revision: { increment: 1 },
+      },
+    });
+    // Each canceled post's quotes are looked up to be flagged.
+    expect(findMany.mock.calls.slice(1).map(([args]) => args.where)).toEqual([
+      expect.objectContaining({ quotedPostId: "post_1" }),
+      expect.objectContaining({ quotedPostId: "post_2" }),
+    ]);
+  });
+
+  it("takes only the statuses it is given, and writes nothing when none match", async () => {
+    findMany.mockResolvedValue([]);
+
+    const canceled = await cancelUnpublishedSocialPosts(
+      prisma,
+      { projectId: "project" },
+      ["SCHEDULED"],
+    );
+
+    expect(canceled).toBe(0);
+    expect(findMany.mock.calls[0]?.[0].where).toEqual({
+      projectId: "project",
+      status: { in: ["SCHEDULED"] },
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("quoted post response", () => {
   it("selects every account field the response schema requires", () => {
     const account = {
       id: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
+      provider: "x",
+      externalAccountId: "1384455565187891201",
       externalHandle: "sokosumi",
       displayName: null,
       avatarUrl: null,
@@ -545,5 +695,34 @@ describe("quoted post response", () => {
     );
 
     expect(result.error?.issues).toBeUndefined();
+    expect(result.data?.account).toMatchObject({ personalProfile: false });
+  });
+
+  it("never carries the provider's account id", () => {
+    const quote = mapSocialPostQuote({
+      id: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+      projectId: "project",
+      workspaceId: "workspace",
+      provider: "x",
+      status: "SCHEDULED",
+      scheduledAt: NOW,
+      timezone: null,
+      publishedExternalId: null,
+      publishedUrl: null,
+      text: "Quoted",
+      media: [],
+      quotedPostId: null,
+      socialConnection: {
+        id: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
+        provider: "x",
+        externalAccountId: "1384455565187891201",
+        externalHandle: "sokosumi",
+        displayName: null,
+        avatarUrl: null,
+        subscriptionType: null,
+        status: "active",
+      },
+    });
+    expect(JSON.stringify(quote)).not.toContain("1384455565187891201");
   });
 });

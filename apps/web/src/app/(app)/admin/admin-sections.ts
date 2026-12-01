@@ -1,17 +1,22 @@
 import {
+  Activity,
+  Award,
   Bot,
   BotMessageSquare,
   BrainCircuit,
   Building,
   Building2,
   Coins,
+  FlaskConical,
   LifeBuoy,
   ListTodo,
   type LucideIcon,
   MessagesSquare,
   Palette,
-  Sparkles,
+  PenLine,
+  Receipt,
   Store,
+  TrendingUp,
   Users,
   WalletCards,
 } from "lucide-react";
@@ -101,6 +106,18 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "catalog",
   },
   {
+    key: "seoAlerts",
+    href: "/admin/seo-alerts",
+    Icon: Activity,
+    group: "operations",
+  },
+  {
+    key: "seoImpact",
+    href: "/admin/seo-impact",
+    Icon: TrendingUp,
+    group: "operations",
+  },
+  {
     key: "tasks",
     href: "/admin/tasks",
     Icon: ListTodo,
@@ -125,9 +142,33 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "operations",
   },
   {
+    key: "evals",
+    href: "/admin/evals",
+    Icon: FlaskConical,
+    group: "operations",
+  },
+  {
+    key: "adEvals",
+    href: "/admin/ad-evals",
+    Icon: FlaskConical,
+    group: "operations",
+  },
+  {
+    key: "cmoSpend",
+    href: "/admin/cmo-spend",
+    Icon: Receipt,
+    group: "operations",
+  },
+  {
+    key: "writingSkills",
+    href: "/admin/writing-skills",
+    Icon: PenLine,
+    group: "operations",
+  },
+  {
     key: "badgeCampaigns",
     href: "/admin/badge-campaigns",
-    Icon: Sparkles,
+    Icon: Award,
     group: "operations",
   },
   {
@@ -137,3 +178,11 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "reference",
   },
 ];
+
+export function getVisibleAdminSections(
+  hasAdEvalsAccess: boolean,
+): AdminSection[] {
+  return ADMIN_SECTIONS.filter(
+    (section) => section.key !== "adEvals" || hasAdEvalsAccess,
+  );
+}

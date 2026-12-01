@@ -3,12 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { ChatCaughtUp } from "@/app/chat/components/chat-unread-view-header";
+import { ChatEmptyState } from "@/app/chat/components/chat-unread-view-header";
 import {
   CatchUpSummaryBody,
   isCatchUpSummaryEmpty,
 } from "@/components/chat/signals/catch-up-summary-body";
-import { fetchRoomSummary } from "@/components/chat/signals/fetch-room-summary";
+import { fetchCatchUpSummary } from "@/components/chat/signals/fetch-catch-up-summary";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -16,6 +16,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
+import { chatQueryKeys } from "@/queries/chat";
 
 interface RoomSummaryPopoverProps {
   roomId: string;
@@ -31,8 +32,8 @@ interface RoomSummaryPopoverProps {
  */
 export function useRoomSummary(roomId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ["chat-room-summary", roomId],
-    queryFn: () => fetchRoomSummary(roomId),
+    queryKey: chatQueryKeys.roomSummary(roomId),
+    queryFn: () => fetchCatchUpSummary(roomId),
     enabled,
     staleTime: Number.POSITIVE_INFINITY,
     // Kept for the visit only: the next visit has a different unread set.
@@ -72,7 +73,7 @@ export function RoomSummaryPopover({
       >
         {data ? (
           isCatchUpSummaryEmpty(data) ? (
-            <ChatCaughtUp
+            <ChatEmptyState
               title={t("caughtUpTitle")}
               description={t("caughtUpDescription")}
             />

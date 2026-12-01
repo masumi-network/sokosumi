@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { CUSO_FACE_URL } from "@/lib/cuso-face";
 import {
   projectSummaryFromLoadedRelation,
   sokoBotSummaryFromLoadedRelation,
@@ -52,44 +53,27 @@ describe("sokoBotSummaryFromLoadedRelation", () => {
     name: "Atlas",
     avatarSeed: null,
     avatarImageUrl: null,
-    avatar: null,
   };
-  const { avatar: _avatar, ...summary } = { ...bot, avatarStyleId: null };
 
   it("maps a personal bot with its owner", () => {
     expect(
       sokoBotSummaryFromLoadedRelation("Task tsk_1", BOT_ID, {
         ...bot,
+        versionId: null,
         userId: "user_1",
         user: { id: "user_1", name: "Ana", image: null },
       }),
     ).toEqual({
-      ...summary,
+      ...bot,
       owner: { id: "user_1", name: "Ana", image: null },
     });
-  });
-
-  it("names the style of the bot's claimed avatar, and none when it has none", () => {
-    const crafted = sokoBotSummaryFromLoadedRelation("Task tsk_1", BOT_ID, {
-      ...bot,
-      avatar: { styleId: "crafted-desk" },
-      userId: null,
-      user: null,
-    });
-    const bare = sokoBotSummaryFromLoadedRelation("Task tsk_1", BOT_ID, {
-      ...bot,
-      userId: null,
-      user: null,
-    });
-
-    expect(crafted?.avatarStyleId).toBe("crafted-desk");
-    expect(bare?.avatarStyleId).toBeNull();
   });
 
   it("still throws when a personal bot's owner was not loaded", () => {
     expect(() =>
       sokoBotSummaryFromLoadedRelation("Task tsk_1", BOT_ID, {
         ...bot,
+        versionId: null,
         userId: "user_1",
         user: null,
       }),
@@ -100,9 +84,22 @@ describe("sokoBotSummaryFromLoadedRelation", () => {
     expect(
       sokoBotSummaryFromLoadedRelation("Task tsk_1", BOT_ID, {
         ...bot,
+        versionId: null,
         userId: null,
         user: null,
       }),
-    ).toEqual({ ...summary, owner: null });
+    ).toEqual({ ...bot, owner: null });
+  });
+
+  it("shows Cuso with his fixed face", () => {
+    expect(
+      sokoBotSummaryFromLoadedRelation("Task tsk_1", BOT_ID, {
+        ...bot,
+        avatarImageUrl: "https://blob.example/owl.webp",
+        versionId: "cmo-v23",
+        userId: null,
+        user: null,
+      }),
+    ).toMatchObject({ avatarImageUrl: CUSO_FACE_URL });
   });
 });

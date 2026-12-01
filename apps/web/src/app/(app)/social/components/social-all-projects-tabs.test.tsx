@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import { describe, expect, it, vi } from "vitest";
 
 const { refreshMock } = vi.hoisted(() => ({ refreshMock: vi.fn() }));
@@ -35,11 +35,19 @@ vi.mock(
 
 import { SocialAllProjectsTabs } from "./social-all-projects-tabs";
 
-function renderTabs(searchParams = "", notice?: string, projectFailed = false) {
+function renderTabs(
+  searchParams = "",
+  notice?: string,
+  projectFailed = false,
+  attentionCount?: number | string,
+  onUrlUpdate?: (event: UrlUpdateEvent) => void,
+) {
   return render(
-    <NuqsTestingAdapter searchParams={searchParams}>
+    <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
       <SocialAllProjectsTabs
         actions={<button type="button">New post</button>}
+        attention={<p>Every project needs attention</p>}
+        attentionCount={attentionCount}
         calendar={<p>Calendar panel</p>}
         notice={notice}
         projectFailed={projectFailed}
@@ -64,7 +72,7 @@ describe("SocialAllProjectsTabs", () => {
     expect(screen.getByRole("button", { name: "New post" })).toBeVisible();
   });
 
-  it("asks for a project on Drafts, Needs attention and Accounts, and shows workspace Performance", async () => {
+  it("asks for a project on Drafts and Accounts, and shows every project's Needs attention and Performance", async () => {
     const user = userEvent.setup();
     renderTabs();
 
@@ -72,7 +80,10 @@ describe("SocialAllProjectsTabs", () => {
     expect(screen.getByText("choose a project for drafts")).toBeVisible();
 
     await user.click(screen.getByRole("tab", { name: "sections.attention" }));
-    expect(screen.getByText("choose a project for attention")).toBeVisible();
+    expect(screen.getByText("Every project needs attention")).toBeVisible();
+    expect(
+      screen.queryByText("choose a project for attention"),
+    ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "sections.statistics" }));
     expect(screen.getByText("workspace performance workspace-1")).toBeVisible();
@@ -82,6 +93,19 @@ describe("SocialAllProjectsTabs", () => {
 
     await user.click(screen.getByRole("tab", { name: "sections.accounts" }));
     expect(screen.getByText("choose a project for accounts")).toBeVisible();
+  });
+
+  it("asks the server for the selected tab while keeping the search term", async () => {
+    const user = userEvent.setup();
+    const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
+    renderTabs("?q=launch", undefined, false, undefined, onUrlUpdate);
+    await user.click(screen.getByRole("tab", { name: "sections.attention" }));
+    expect(onUrlUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        options: expect.objectContaining({ shallow: false }),
+        searchParams: new URLSearchParams("q=launch&tab=attention"),
+      }),
+    );
   });
 
   it("opens the tab the URL names", () => {
@@ -95,7 +119,15 @@ describe("SocialAllProjectsTabs", () => {
     expect(
       screen.getByRole("tab", { name: "sections.attention" }),
     ).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("choose a project for attention")).toBeVisible();
+    expect(screen.getByText("Every project needs attention")).toBeVisible();
+  });
+
+  it("counts every project's posts that need attention on the tab", () => {
+    renderTabs("", undefined, false, "50+");
+
+    expect(
+      screen.getByRole("tab", { name: "sections.attention 50+" }),
+    ).toBeVisible();
   });
 
   it("falls back to the calendar when the URL names an unknown tab", () => {
@@ -105,6 +137,30 @@ describe("SocialAllProjectsTabs", () => {
       screen.getByRole("tab", { name: "sections.calendar" }),
     ).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Calendar panel")).toBeVisible();
+  });
+
+  it("reaches every tab with the keyboard and keeps the new-post action reachable", async () => {
+    const user = userEvent.setup();
+    renderTabs("?tab=accounts");
+
+    await user.tab();
+    expect(
+      screen.getByRole("tab", { name: "sections.accounts" }),
+    ).toHaveFocus();
+    for (const name of [
+      "sections.calendar",
+      "sections.drafts",
+      "sections.attention",
+      "sections.statistics",
+      "sections.accounts",
+    ]) {
+      await user.keyboard("{ArrowRight}");
+      const tab = screen.getByRole("tab", { name });
+      expect(tab).toHaveFocus();
+      expect(tab).toHaveAttribute("aria-selected", "true");
+    }
+    await user.tab();
+    expect(screen.getByRole("button", { name: "New post" })).toHaveFocus();
   });
 
   it("shows every project's posts on the calendar without asking for a project", () => {
@@ -121,6 +177,9 @@ describe("SocialAllProjectsTabs", () => {
     expect(tablist).toHaveClass(
       "w-fit",
       "bg-card-background",
+      "max-md:h-auto",
+      "max-md:flex-wrap",
+      "max-md:justify-start",
       "@max-[42rem]:w-full",
     );
     // A narrow row fits every tab as an icon instead of scrolling sideways.
@@ -131,9 +190,16 @@ describe("SocialAllProjectsTabs", () => {
       "min-w-0",
       "flex-1",
     );
-    expect(tablist.parentElement?.parentElement).toHaveClass("justify-between");
+    expect(tablist.parentElement?.parentElement).toHaveClass(
+      "justify-between",
+      "max-md:items-start",
+    );
     for (const tab of screen.getAllByRole("tab")) {
       expect(tab).not.toHaveClass("min-h-11");
+      expect(tab).toHaveAttribute(
+        "data-testid",
+        `social-posts-tab-${tab.textContent?.replace("sections.", "")}`,
+      );
     }
     expect(screen.getByRole("button", { name: "New post" })).toBeVisible();
   });
@@ -165,8 +231,13 @@ describe("SocialAllProjectsTabs", () => {
     expect(screen.getByTestId("social-project-load-error")).toBeVisible();
     expect(screen.getByText("choose a project for accounts")).toBeVisible();
 
-    // Performance spans every project, so a failed project is not its news.
+    // Performance and Needs attention span every project, so a failed
+    // project is not their news.
     await user.click(screen.getByRole("tab", { name: "sections.statistics" }));
+    expect(
+      screen.queryByTestId("social-project-load-error"),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "sections.attention" }));
     expect(
       screen.queryByTestId("social-project-load-error"),
     ).not.toBeInTheDocument();

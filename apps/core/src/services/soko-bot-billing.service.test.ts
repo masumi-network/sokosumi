@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   balanceMock,
   botFindUniqueMock,
+  freeHiringMock,
+  subscribedMock,
+  hasSeatMock,
   getEnvMock,
   poolBalanceMock,
   postNoticeMock,
@@ -12,10 +15,13 @@ const {
   usageFindUniqueMock,
   turnFindFirstMock,
   turnFindManyMock,
-  transactionCreateMock,
+  recordSpendMock,
 } = vi.hoisted(() => ({
   balanceMock: vi.fn(),
   botFindUniqueMock: vi.fn(),
+  freeHiringMock: vi.fn(),
+  subscribedMock: vi.fn(),
+  hasSeatMock: vi.fn(),
   postNoticeMock: vi.fn(),
   getEnvMock: vi.fn(),
   poolBalanceMock: vi.fn(),
@@ -25,11 +31,19 @@ const {
   usageFindUniqueMock: vi.fn(),
   turnFindFirstMock: vi.fn(),
   turnFindManyMock: vi.fn(),
-  transactionCreateMock: vi.fn(),
+  recordSpendMock: vi.fn(),
 }));
+/** The transaction `serializableTransaction` last opened. */
+const opened = vi.hoisted(() => ({ tx: undefined as unknown }));
 
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
 vi.mock("@/lib/db/prisma", () => ({
+  networkPrisma: () => ({
+    sokoBotUsage: {
+      findMany: usageFindManyMock,
+      findUnique: usageFindUniqueMock,
+    },
+  }),
   default: {
     sokoBot: { findUnique: botFindUniqueMock },
     sokoBotUsage: {
@@ -42,21 +56,45 @@ vi.mock("@/lib/db/prisma", () => ({
     },
   },
 }));
+vi.mock("@/lib/db/transaction", () => ({
+  serializableTransaction: (run: (tx: unknown) => unknown) => {
+    opened.tx = transactionClient();
+    return run(opened.tx);
+  },
+}));
+vi.mock("@/services/cmo-billing.service", () => ({
+  isCusoInFreeHiring: freeHiringMock,
+  cmoSubscriptionAllowsWork: subscribedMock,
+}));
 vi.mock("@/services/soko-bot-chat.service", () => ({
   postSokoBotOwnerNotice: postNoticeMock,
 }));
-vi.mock("@sokosumi/database/repositories", () => ({
+vi.mock("@sokosumi/database/helpers", () => ({
+  hasAssignedOrganizationSeat: hasSeatMock,
+}));
+vi.mock("@sokosumi/database/repositories", async (importOriginal) => ({
+  InsufficientBalanceError: (
+    await importOriginal<typeof import("@sokosumi/database/repositories")>()
+  ).InsufficientBalanceError,
   creditBucketRepository: {
-    getBalance: balanceMock,
+    // The charge reads the balance of a named Network, through `spend`.
+    getNetworkBalance: (network: string, ...rest: unknown[]) =>
+      network === "mainnet"
+        ? balanceMock(network, ...rest)
+        : Promise.reject(new Error(`Not Mainnet: ${network}`)),
     getOrganizationPoolBalance: poolBalanceMock,
     prepareConsumption: prepareConsumptionMock,
+    recordSpend: recordSpendMock,
   },
 }));
 
+import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { convertCreditsToCents } from "@sokosumi/utils";
+import { createNetworkScope } from "@/lib/db/network-scope";
 
 import {
   notifySokoBotOutOfCredits,
+  recordSokoBotCheckUsage,
   recordSokoBotTurnUsage,
   requireSokoBotTurnFunding,
   SokoBotBillingAccessError,
@@ -67,14 +105,20 @@ import {
 
 const SOKO_BOT_ID = "01960001-0001-7001-8001-000000000001";
 
+/** The debit was written once, on `tx`: the caller's open transaction. */
+function expectDebitOn(tx: unknown) {
+  expect(recordSpendMock).toHaveBeenCalledTimes(1);
+  expect(recordSpendMock.mock.calls[0]?.[2]).toBe(tx);
+}
+
 function transactionClient() {
   return {
     sokoBot: { findUnique: botFindUniqueMock },
-    sokoBotUsage: {
-      create: usageCreateMock,
-      findUnique: usageFindUniqueMock,
+    $queryRaw: async () => {
+      const existing = await usageFindUniqueMock();
+      return existing ? [existing] : [];
     },
-    transaction: { create: transactionCreateMock },
+    $executeRaw: usageCreateMock,
   };
 }
 
@@ -174,8 +218,9 @@ describe("Soko Bot billing", () => {
     prepareConsumptionMock.mockResolvedValue([
       { bucketId: "bucket_1", amount: expected },
     ]);
-    transactionCreateMock.mockResolvedValue({ id: "transaction_1" });
+    recordSpendMock.mockResolvedValue("transaction_1");
     usageCreateMock.mockResolvedValue({ id: "usage_1" });
+    const tx = transactionClient();
 
     const result = await recordSokoBotTurnUsage(
       {
@@ -184,37 +229,47 @@ describe("Soko Bot billing", () => {
         userId: "user_1",
         costUsdMicros: 1_000_000n,
       },
-      transactionClient() as never,
+      tx as never,
+      createNetworkScope("mainnet"),
     );
 
     expect(result).toEqual({
       chargedCents: expected,
       expectedCents: expected,
       shortfall: false,
+      organizationId: null,
+      cusoProjectId: null,
     });
-    expect(transactionCreateMock).toHaveBeenCalledWith(
+    expect(recordSpendMock).toHaveBeenCalledWith(
+      "mainnet",
       expect.objectContaining({
-        data: expect.objectContaining({
-          amount: -expected,
-          organizationId: null,
-          userId: "user_1",
-        }),
+        cents: expected,
+        organizationId: null,
+        userId: "user_1",
       }),
+      expect.anything(),
     );
-    expect(usageCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          idempotencyKey: "soko-bot-turn:turn_1",
-          referenceId: "turn_1",
-          cents: expected,
-        }),
-      }),
-    );
+    expectDebitOn(tx);
+    expect(usageCreateMock.mock.calls[0]?.[3].values).toEqual([
+      expect.any(String),
+      expect.any(Date),
+      expect.any(Date),
+      "soko-bot-turn:turn_1",
+      "turn_1",
+      SOKO_BOT_ID,
+      "user_1",
+      null,
+      expected,
+      "transaction_1",
+    ]);
   });
 
   it("returns existing charge and reports a metering shortfall", async () => {
     const charged = convertCreditsToCents(5);
-    usageFindUniqueMock.mockResolvedValue({ cents: charged });
+    usageFindUniqueMock.mockResolvedValue({
+      cents: charged,
+      organizationId: "org_1",
+    });
 
     const result = await recordSokoBotTurnUsage(
       {
@@ -224,14 +279,52 @@ describe("Soko Bot billing", () => {
         costUsdMicros: 1_000_000n,
       },
       transactionClient() as never,
+      createNetworkScope("mainnet"),
     );
 
     expect(result).toEqual({
       chargedCents: charged,
       expectedCents: convertCreditsToCents(100),
       shortfall: true,
+      organizationId: "org_1",
+      cusoProjectId: null,
     });
-    expect(transactionCreateMock).not.toHaveBeenCalled();
+    expect(recordSpendMock).not.toHaveBeenCalled();
+  });
+
+  it("charges a check outside a turn its metered cost, without the turn minimum", async () => {
+    const expected = convertCreditsToCents(0.01);
+    botFindUniqueMock.mockResolvedValue({
+      userId: "user_1",
+      workspace: { organizationId: null },
+    });
+    usageFindUniqueMock.mockResolvedValue(null);
+    balanceMock.mockResolvedValue(convertCreditsToCents(100));
+    prepareConsumptionMock.mockResolvedValue([
+      { bucketId: "bucket_1", amount: expected },
+    ]);
+    recordSpendMock.mockResolvedValue("transaction_1");
+
+    const result = await recordSokoBotCheckUsage({
+      sokoBotId: SOKO_BOT_ID,
+      key: "cmo-pillars:v1:1",
+      costUsd: 0.0001,
+    });
+
+    expect(result.chargedCents).toBe(expected);
+    expectDebitOn(opened.tx);
+    expect(usageCreateMock.mock.calls[0]?.[3].values).toEqual([
+      expect.any(String),
+      expect.any(Date),
+      expect.any(Date),
+      "cmo-pillars:v1:1",
+      null,
+      SOKO_BOT_ID,
+      "user_1",
+      null,
+      expected,
+      "transaction_1",
+    ]);
   });
 
   describe("in an organization workspace", () => {
@@ -248,38 +341,45 @@ describe("Soko Bot billing", () => {
       prepareConsumptionMock.mockResolvedValue([
         { bucketId: "bucket_org", amount: expected },
       ]);
-      transactionCreateMock.mockResolvedValue({ id: "transaction_1" });
+      recordSpendMock.mockResolvedValue("transaction_1");
+      const tx = transactionClient();
 
-      await recordSokoBotTurnUsage(
+      const result = await recordSokoBotTurnUsage(
         {
           turnId: "turn_1",
           sokoBotId: SOKO_BOT_ID,
           userId: "user_1",
           costUsdMicros: 1_000_000n,
         },
-        transactionClient() as never,
+        tx as never,
+        createNetworkScope("mainnet"),
       );
 
+      // The wallet it drew on, so the low-balance check reads the same one.
+      expect(result.organizationId).toBe("org_1");
       expect(balanceMock).toHaveBeenCalledWith(
+        "mainnet",
         "user_1",
         "org_1",
         expect.anything(),
+        { projectId: null },
       );
       expect(prepareConsumptionMock).toHaveBeenCalledWith(
+        "mainnet",
         "user_1",
         "org_1",
         expected,
         expect.anything(),
+        { projectId: null },
       );
-      expect(transactionCreateMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ organizationId: "org_1" }),
-        }),
+      expect(recordSpendMock).toHaveBeenCalledWith(
+        "mainnet",
+        expect.objectContaining({ organizationId: "org_1" }),
+        expect.anything(),
       );
-      expect(usageCreateMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ organizationId: "org_1" }),
-        }),
+      expectDebitOn(tx);
+      expect(usageCreateMock.mock.calls[0]?.[3].values).toEqual(
+        expect.arrayContaining(["org_1"]),
       );
     });
 
@@ -292,8 +392,11 @@ describe("Soko Bot billing", () => {
         cents: convertCreditsToCents(5),
       });
       balanceMock.mockImplementation(
-        async (_userId: string, organizationId: string | null) =>
-          organizationId === "org_1" ? convertCreditsToCents(500) : 0n,
+        async (
+          _network: string,
+          _userId: string,
+          organizationId: string | null,
+        ) => (organizationId === "org_1" ? convertCreditsToCents(500) : 0n),
       );
 
       await expect(
@@ -363,12 +466,21 @@ describe("Soko Bot billing", () => {
 
       expect([...outOfCredits].sort()).toEqual(["shared_1", "shared_2"]);
       expect(poolBalanceMock).toHaveBeenCalledTimes(1);
-      expect(poolBalanceMock).toHaveBeenCalledWith("org_1", expect.anything());
+      expect(poolBalanceMock).toHaveBeenCalledWith(
+        "mainnet",
+        "org_1",
+        expect.anything(),
+        {
+          projectId: null,
+        },
+      );
       expect(balanceMock).toHaveBeenCalledTimes(1);
       expect(balanceMock).toHaveBeenCalledWith(
+        "mainnet",
         "user_1",
         "org_1",
         expect.anything(),
+        { projectId: null },
       );
 
       poolBalanceMock.mockResolvedValue(convertCreditsToCents(1));
@@ -414,9 +526,11 @@ describe("Soko Bot billing", () => {
         requireSokoBotTurnFunding("user_2", SOKO_BOT_ID),
       ).rejects.toThrow("Insufficient organization credits to start");
       expect(balanceMock).toHaveBeenCalledWith(
+        "mainnet",
         "user_2",
         "org_1",
         expect.anything(),
+        { projectId: null },
       );
       expect(poolBalanceMock).not.toHaveBeenCalled();
 
@@ -460,7 +574,7 @@ describe("Soko Bot billing", () => {
       prepareConsumptionMock.mockResolvedValue([
         { bucketId: "bucket_org", amount: expected },
       ]);
-      transactionCreateMock.mockResolvedValue({ id: "transaction_1" });
+      recordSpendMock.mockResolvedValue("transaction_1");
       const input = {
         turnId: "turn_1",
         sokoBotId: SOKO_BOT_ID,
@@ -468,34 +582,343 @@ describe("Soko Bot billing", () => {
         costUsdMicros: 1_000_000n,
       };
 
-      await recordSokoBotTurnUsage(input, transactionClient() as never);
+      const tx = transactionClient();
+      await recordSokoBotTurnUsage(
+        input,
+        tx as never,
+        createNetworkScope("mainnet"),
+      );
       expect(prepareConsumptionMock).toHaveBeenCalledWith(
+        "mainnet",
         "user_2",
         "org_1",
         expected,
         expect.anything(),
+        { projectId: null },
       );
-      expect(transactionCreateMock).toHaveBeenCalledWith(
+      expect(recordSpendMock).toHaveBeenCalledWith(
+        "mainnet",
         expect.objectContaining({
-          data: expect.objectContaining({
-            userId: "user_2",
-            organizationId: "org_1",
-          }),
+          userId: "user_2",
+          organizationId: "org_1",
         }),
+        expect.anything(),
       );
+      expectDebitOn(tx);
 
       vi.clearAllMocks();
       usageFindUniqueMock.mockResolvedValue(null);
       balanceMock.mockResolvedValue(0n);
       await expect(
-        recordSokoBotTurnUsage(input, transactionClient() as never),
+        recordSokoBotTurnUsage(
+          input,
+          transactionClient() as never,
+          createNetworkScope("mainnet"),
+        ),
       ).resolves.toEqual({
         chargedCents: 0n,
         expectedCents: expected,
         shortfall: true,
+        organizationId: "org_1",
+        cusoProjectId: null,
       });
-      expect(transactionCreateMock).not.toHaveBeenCalled();
+      expect(recordSpendMock).not.toHaveBeenCalled();
       expect(poolBalanceMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("for Cuso, a shared bot with a Project", () => {
+    const PROJECT_ID = "01960001-0001-7001-8001-0000000000aa";
+    const scope = { projectId: PROJECT_ID };
+
+    beforeEach(() => {
+      botFindUniqueMock.mockResolvedValue({
+        userId: null,
+        projectId: PROJECT_ID,
+        workspace: {
+          organizationId: "org_1",
+          organization: { name: "utxo AG" },
+        },
+      });
+      usageFindUniqueMock.mockResolvedValue(null);
+      recordSpendMock.mockResolvedValue("transaction_1");
+    });
+
+    it("charges a turn and caps it at the balance of his Project", async () => {
+      const balance = convertCreditsToCents(40);
+      balanceMock.mockResolvedValue(balance);
+      prepareConsumptionMock.mockResolvedValue([
+        { bucketId: "bucket_project", amount: balance },
+      ]);
+      const tx = transactionClient();
+
+      const result = await recordSokoBotTurnUsage(
+        {
+          turnId: "turn_1",
+          sokoBotId: SOKO_BOT_ID,
+          userId: null,
+          costUsdMicros: 1_000_000n,
+        },
+        tx as never,
+        createNetworkScope("mainnet"),
+      );
+
+      expect(result).toMatchObject({ chargedCents: balance, shortfall: true });
+      expectDebitOn(tx);
+      expect(balanceMock).toHaveBeenCalledWith(
+        "mainnet",
+        null,
+        "org_1",
+        expect.anything(),
+        scope,
+      );
+      expect(prepareConsumptionMock).toHaveBeenCalledWith(
+        "mainnet",
+        null,
+        "org_1",
+        balance,
+        expect.anything(),
+        scope,
+      );
+    });
+
+    it("charges his month review with his Project", async () => {
+      balanceMock.mockResolvedValue(convertCreditsToCents(100));
+      prepareConsumptionMock.mockResolvedValue([]);
+
+      await recordSokoBotCheckUsage({
+        sokoBotId: SOKO_BOT_ID,
+        key: "cmo-month-review:1",
+        costUsd: 0.01,
+      });
+
+      expect(balanceMock).toHaveBeenCalledWith(
+        "mainnet",
+        null,
+        "org_1",
+        expect.anything(),
+        scope,
+      );
+      expect(prepareConsumptionMock).toHaveBeenCalledWith(
+        "mainnet",
+        null,
+        "org_1",
+        convertCreditsToCents(1),
+        expect.anything(),
+        scope,
+      );
+      expectDebitOn(opened.tx);
+    });
+
+    it("gates his turn on the balance of his Project", async () => {
+      balanceMock.mockResolvedValue(convertCreditsToCents(1));
+
+      await expect(
+        requireSokoBotTurnFunding("user_2", SOKO_BOT_ID),
+      ).resolves.toBeUndefined();
+      expect(balanceMock).toHaveBeenCalledWith(
+        "mainnet",
+        "user_2",
+        "org_1",
+        expect.anything(),
+        scope,
+      );
+    });
+
+    it("reads his Project with the pool for the out-of-credits check and notice", async () => {
+      poolBalanceMock.mockResolvedValue(convertCreditsToCents(1));
+
+      const outOfCredits = await sokoBotIdsOutOfCredits([
+        {
+          id: "cuso",
+          userId: null,
+          organizationId: "org_1",
+          projectId: PROJECT_ID,
+        },
+        { id: "shared", userId: null, organizationId: "org_1" },
+      ]);
+
+      expect(outOfCredits).toEqual(new Set());
+      // Another Project's or the plain pool's balance is a different payer.
+      expect(poolBalanceMock).toHaveBeenCalledTimes(2);
+      expect(poolBalanceMock).toHaveBeenCalledWith(
+        "mainnet",
+        "org_1",
+        expect.anything(),
+        scope,
+      );
+      expect(poolBalanceMock).toHaveBeenCalledWith(
+        "mainnet",
+        "org_1",
+        expect.anything(),
+        {
+          projectId: null,
+        },
+      );
+
+      vi.clearAllMocks();
+      poolBalanceMock.mockResolvedValue(0n);
+      await notifySokoBotOutOfCredits(SOKO_BOT_ID);
+      expect(poolBalanceMock).toHaveBeenCalledWith(
+        "mainnet",
+        "org_1",
+        expect.anything(),
+        scope,
+      );
+      expect(postNoticeMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("for Cuso in free hiring (ADR 0068)", () => {
+    const PROJECT_ID = "01960001-0001-7001-8001-0000000000aa";
+
+    beforeEach(() => {
+      botFindUniqueMock.mockResolvedValue({
+        userId: null,
+        projectId: PROJECT_ID,
+        versionId: CMO_SOKO_BOT_VERSION_IDS[0],
+        workspace: { organizationId: "org_1" },
+      });
+      freeHiringMock.mockResolvedValue(true);
+      usageFindUniqueMock.mockResolvedValue(null);
+      balanceMock.mockResolvedValue(0n);
+    });
+
+    it("starts his turn with no credits, gated only on the member's Seat", async () => {
+      hasSeatMock.mockResolvedValue(true);
+      await expect(
+        requireSokoBotTurnFunding("user_2", SOKO_BOT_ID),
+      ).resolves.toBeUndefined();
+      await expect(
+        requireSokoBotTurnFunding(null, SOKO_BOT_ID),
+      ).resolves.toBeUndefined();
+
+      hasSeatMock.mockResolvedValue(false);
+      await expect(
+        requireSokoBotTurnFunding("user_2", SOKO_BOT_ID),
+      ).rejects.toMatchObject({ reason: "seat" });
+    });
+
+    it("charges nothing for his turn and records no shortfall", async () => {
+      const result = await recordSokoBotTurnUsage(
+        {
+          turnId: "turn_1",
+          sokoBotId: SOKO_BOT_ID,
+          userId: null,
+          costUsdMicros: 1_000_000n,
+        },
+        transactionClient() as never,
+        createNetworkScope("mainnet"),
+      );
+
+      // No wallet drawn on: the low-balance check after a charge stays quiet.
+      expect(result).toEqual({
+        chargedCents: 0n,
+        expectedCents: expect.any(BigInt),
+        shortfall: false,
+        organizationId: null,
+        cusoProjectId: PROJECT_ID,
+      });
+      expect(recordSpendMock).not.toHaveBeenCalled();
+      expect(usageCreateMock).not.toHaveBeenCalled();
+    });
+
+    it("pauses his turns without a paid CMO plan, pool credits or not", async () => {
+      freeHiringMock.mockResolvedValue(false);
+      subscribedMock.mockResolvedValue(false);
+      balanceMock.mockResolvedValue(convertCreditsToCents(1_000));
+
+      await expect(
+        requireSokoBotTurnFunding("user_2", SOKO_BOT_ID),
+      ).rejects.toMatchObject({ reason: "cmo_paused" });
+      expect(subscribedMock).toHaveBeenCalledWith(
+        expect.objectContaining({ network: "mainnet" }),
+        PROJECT_ID,
+        expect.any(Date),
+      );
+    });
+
+    it("names his Project on a charge, so the pool's low-credit notice skips it", async () => {
+      freeHiringMock.mockResolvedValue(false);
+      balanceMock.mockResolvedValue(convertCreditsToCents(1_000));
+
+      const result = await recordSokoBotTurnUsage(
+        {
+          turnId: "turn_1",
+          sokoBotId: SOKO_BOT_ID,
+          userId: null,
+          costUsdMicros: 1_000_000n,
+        },
+        transactionClient() as never,
+        createNetworkScope("mainnet"),
+      );
+
+      expect(result).toMatchObject({
+        organizationId: "org_1",
+        cusoProjectId: PROJECT_ID,
+      });
+      expect(result.chargedCents).toBeGreaterThan(0n);
+    });
+
+    it("names no Cuso Project for another bot of a Project, whose pool notice stays", async () => {
+      botFindUniqueMock.mockResolvedValue({
+        userId: null,
+        projectId: PROJECT_ID,
+        versionId: "v16",
+        workspace: { organizationId: "org_1" },
+      });
+      balanceMock.mockResolvedValue(convertCreditsToCents(1_000));
+
+      const result = await recordSokoBotTurnUsage(
+        {
+          turnId: "turn_1",
+          sokoBotId: SOKO_BOT_ID,
+          userId: null,
+          costUsdMicros: 1_000_000n,
+        },
+        transactionClient() as never,
+        createNetworkScope("mainnet"),
+      );
+
+      expect(result).toMatchObject({
+        organizationId: "org_1",
+        cusoProjectId: null,
+      });
+    });
+
+    it("charges and gates him as before once free hiring ended", async () => {
+      freeHiringMock.mockResolvedValue(false);
+      subscribedMock.mockResolvedValue(true);
+
+      await expect(
+        requireSokoBotTurnFunding(null, SOKO_BOT_ID),
+      ).rejects.toMatchObject({ reason: "credits" });
+      expect(
+        await recordSokoBotTurnUsage(
+          {
+            turnId: "turn_1",
+            sokoBotId: SOKO_BOT_ID,
+            userId: null,
+            costUsdMicros: 1_000_000n,
+          },
+          transactionClient() as never,
+          createNetworkScope("mainnet"),
+        ),
+      ).toMatchObject({ chargedCents: 0n, shortfall: true });
+    });
+
+    it("never asks about free hiring for a bot that is not on CMO's version", async () => {
+      botFindUniqueMock.mockResolvedValue({
+        userId: null,
+        projectId: PROJECT_ID,
+        versionId: null,
+        workspace: { organizationId: "org_1" },
+      });
+
+      await expect(
+        requireSokoBotTurnFunding(null, SOKO_BOT_ID),
+      ).rejects.toMatchObject({ reason: "credits" });
+      expect(freeHiringMock).not.toHaveBeenCalled();
     });
   });
 

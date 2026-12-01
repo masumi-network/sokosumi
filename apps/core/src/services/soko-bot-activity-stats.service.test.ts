@@ -16,7 +16,14 @@ const {
   usageAggregateMock: vi.fn(),
 }));
 
+// These doubles describe the shared layout's Prisma relation loads.
+vi.mock("@/lib/db/network-scope", async (load) => ({
+  ...(await load<typeof import("@/lib/db/network-scope")>()),
+  networkUsesSharedSchema: () => true,
+}));
+
 vi.mock("@/lib/db/prisma", () => ({
+  networkPrisma: () => ({ sokoBotUsage: { aggregate: usageAggregateMock } }),
   default: {
     task: { count: taskCountMock, findMany: taskFindManyMock },
     taskEvent: { findMany: eventFindManyMock },
@@ -54,15 +61,21 @@ beforeEach(() => {
     { owner: { name: "Keanu Klestil" } },
   ]);
   eventFindManyMock.mockImplementation(async ({ where }) => {
-    if (where.transaction) {
+    if (where.charge) {
       return [
         {
-          transaction: { amount: -10_000_000n },
+          charge: { transaction: { amount: -10_000_000n } },
           task: { assignee: { name: "Hannah" } },
         },
         {
-          transaction: { amount: -2_131_000n },
+          charge: { transaction: { amount: -2_131_000n } },
           task: { assignee: { name: "Hannah" } },
+        },
+        // A charge from before the link: its column alone is no charge.
+        {
+          transactionId: "txn_old",
+          charge: null,
+          task: { assignee: { name: "Unlinked" } },
         },
       ];
     }
@@ -88,6 +101,7 @@ describe("activityStats", () => {
     expect(stats.botTurns).toBe(120);
     expect(stats.botMessages).toBe(80);
     expect(stats.coworkerCredits[0]?.name).toBe("Hannah");
+    expect(stats.coworkerCredits).toHaveLength(1);
     expect(stats.team).toEqual([
       { name: "Albina", completed: 1, created: 2 },
       { name: "Keanu Klestil", completed: 0, created: 1 },

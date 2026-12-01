@@ -55,7 +55,7 @@ const NEWSLETTER: Newsletter = {
   updatedAt: new Date(),
 };
 
-function renderForm(newsletter: Newsletter | null = null) {
+function renderForm(newsletter: Newsletter | null = null, readOnly = false) {
   return render(
     <NextIntlClientProvider locale="en" messages={en}>
       <NewsletterSettingsForm
@@ -63,6 +63,7 @@ function renderForm(newsletter: Newsletter | null = null) {
         projectName="Launch"
         projectLogo="https://example.com/project.png"
         newsletter={newsletter}
+        readOnly={readOnly}
       />
     </NextIntlClientProvider>,
   );
@@ -74,6 +75,63 @@ beforeEach(() => {
 });
 
 describe("NewsletterSettingsForm", () => {
+  it("shows saved settings without editing controls on a CMO Project", () => {
+    renderForm(NEWSLETTER, true);
+
+    expect(screen.getAllByText(NEWSLETTER.senderName).length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      screen.getAllByText("Here is your weekly news.").length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Save settings" })).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("places the sending domain above Save and outside the settings form", async () => {
+    const user = userEvent.setup();
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <NewsletterSettingsForm
+          projectId="p1"
+          projectName="Launch"
+          projectLogo={null}
+          newsletter={NEWSLETTER}
+          sendingDomain={<form aria-label="Sending domain" />}
+        />
+      </NextIntlClientProvider>,
+    );
+    const sendingDomain = screen.getByRole("form", { name: "Sending domain" });
+    const save = screen.getByRole("button", { name: "Save settings" });
+    expect(
+      sendingDomain.compareDocumentPosition(save) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(sendingDomain.parentElement?.closest("form")).toBeNull();
+
+    await user.click(save);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+  });
+
+  it("preserves signup overrides when shared settings are saved", async () => {
+    const signupForm = {
+      accentColor: "#123456",
+      buttonShape: "pill" as const,
+      spacing: "compact" as const,
+    };
+    renderForm({ ...NEWSLETTER, brand: { ...NEWSLETTER.brand, signupForm } });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: expect.objectContaining({
+          signupForm: expect.objectContaining(signupForm),
+        }),
+      }),
+    );
+  });
+
   it("prefills the project name and logo and validates before saving", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -85,9 +143,7 @@ describe("NewsletterSettingsForm", () => {
     // The logo is an upload, not a URL field; the project logo is already set.
     expect(screen.queryByRole("textbox", { name: "Logo" })).toBeNull();
     expect(screen.getByRole("button", { name: "Replace" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Primary color")).toHaveTextContent(
-      "No color",
-    );
+    expect(screen.getByLabelText("Primary color")).toHaveTextContent("Default");
     expect(screen.getByText("From Launch")).toBeInTheDocument();
     expect(
       screen.queryByLabelText("Welcome email subject"),
@@ -104,7 +160,7 @@ describe("NewsletterSettingsForm", () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it("loads all saved fields and displays the signup card", () => {
+  it("loads all saved fields without signup controls", () => {
     renderForm(NEWSLETTER);
     for (const [label, value] of [
       ["Newsletter name", NEWSLETTER.name],
@@ -127,11 +183,11 @@ describe("NewsletterSettingsForm", () => {
       screen.getByRole("switch", { name: "Send a welcome email" }),
     ).toBeChecked();
     expect(
-      screen.getByRole("heading", { name: "Signup form" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Signup form" }),
+    ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Public archive" }),
-    ).toHaveAttribute("href", `/n/${NEWSLETTER.publicSlug}/archive`);
+      screen.queryByRole("link", { name: "Public archive" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: NEWSLETTER.publicSlug }),
     ).not.toBeInTheDocument();
@@ -178,9 +234,7 @@ describe("NewsletterSettingsForm", () => {
     await user.click(
       screen.getByRole("button", { name: "Clear primary color" }),
     );
-    expect(screen.getByLabelText("Primary color")).toHaveTextContent(
-      "No color",
-    );
+    expect(screen.getByLabelText("Primary color")).toHaveTextContent("Default");
 
     await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() =>
@@ -207,7 +261,7 @@ describe("NewsletterSettingsForm", () => {
     expect(preview).not.toHaveTextContent(NEWSLETTER.welcomeSubject ?? "");
   });
 
-  it("saves welcome content, shows a toast, and displays the new public address", async () => {
+  it("saves welcome content, shows a toast, and finishes setup", async () => {
     const user = userEvent.setup();
     renderForm();
     await user.type(
@@ -249,10 +303,13 @@ describe("NewsletterSettingsForm", () => {
       }),
     );
     expect(mocks.success).toHaveBeenCalledWith("Newsletter settings saved");
-    expect(mocks.refresh).toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("heading", { name: "Signup form" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Set up your newsletter" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Signup form" }),
+    ).not.toBeInTheDocument();
   });
 
   it("preserves welcome text when the welcome email is toggled off and on", async () => {

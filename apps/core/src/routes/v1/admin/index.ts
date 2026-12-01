@@ -2,13 +2,19 @@ import { createMiddleware } from "hono/factory";
 
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireAdminAuthContext } from "@/middleware/auth";
+import adEvalsRouter from "./ad-evals/index.js";
 import agentsRouter from "./agents/index.js";
 import badgeCampaignsRouter from "./badge-campaigns/index.js";
 import creditsRouter from "./credits/index.js";
+import evalsRouter from "./evals/index.js";
 import invoicesRouter from "./invoices/index.js";
 import matchedChannelsRouter from "./matched-channels/index.js";
+import networksRouter from "./networks/index.js";
 import organizationsRouter from "./organizations/index.js";
 import searchRouter from "./search/index.js";
+import mountSeoActionImpact from "./seo-action-impact/get.js";
+import mountSeoAlerts from "./seo-alerts/get.js";
+import mountSeoImpact from "./seo-impact/get.js";
 import sokoBotsRouter from "./soko-bots/index.js";
 import taskPaymentClaimsRouter from "./task-payment-claims/index.js";
 import taskX402PaymentsRouter from "./task-x402-payments/index.js";
@@ -25,18 +31,30 @@ const requireAdmin = createMiddleware(async (c, next) => {
 // router — `use("*")` flattens to `/admin/*` on the parent and would
 // 403 stop otherwise. See the mount comment in ../index.ts.
 
-const app = new OpenAPIHonoWithAuth();
+const app = new OpenAPIHonoWithAuth({
+  mainnetOnly: [
+    { path: "/soko-bots/cmo-spend", methods: ["GET"] },
+    "/invoices",
+    "/invoices/*",
+  ],
+});
 
 app.use("*", requireAdmin);
+mountSeoAlerts(app);
+mountSeoActionImpact(app);
+mountSeoImpact(app);
 app.route("/agents", agentsRouter);
 app.route("/badge-campaigns", badgeCampaignsRouter);
 app.route("/search", searchRouter);
 app.route("/soko-bots", sokoBotsRouter);
 app.route("/users", usersRouter);
 app.route("/matched-channels", matchedChannelsRouter);
+app.route("/networks", networksRouter);
 app.route("/organizations", organizationsRouter);
 app.route("/invoices", invoicesRouter);
 app.route("/credits", creditsRouter);
+app.route("/evals", evalsRouter);
+app.route("/ad-evals", adEvalsRouter);
 app.route("/tasks", tasksRouter);
 app.route("/task-payment-claims", taskPaymentClaimsRouter);
 app.route("/task-x402-payments", taskX402PaymentsRouter);

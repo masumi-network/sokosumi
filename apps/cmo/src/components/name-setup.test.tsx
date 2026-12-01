@@ -8,15 +8,6 @@ import { expect, it, vi } from "vitest";
 import type { NameFormState } from "../app/name-actions";
 import { NameSetup } from "./name-setup";
 
-// The mascot's separate suite covers WebGL. Keep asset downloads out of form tests.
-vi.mock("three/addons/loaders/GLTFLoader.js", () => ({
-  GLTFLoader: class {
-    async loadAsync() {
-      throw new Error("No WebGL in form tests");
-    }
-  },
-}));
-
 it("asks for the first and last name, with Sign out", () => {
   const html = renderToStaticMarkup(
     <NameSetup saveName={vi.fn()} signOut={vi.fn()} />,
@@ -36,7 +27,7 @@ it("asks for the first and last name, with Sign out", () => {
     /<button class="button" type="submit" formNoValidate/,
   );
   expect(html).toMatch(
-    /<button class="button button-secondary" type="submit" formNoValidate=""[^>]*><span class="button-label">Sign out<\/span><\/button>/,
+    /<button class="button button-ghost button-small" type="submit" formNoValidate=""[^>]*><span class="button-label">Not you\? Sign out<\/span><\/button>/,
   );
   expect(html).not.toContain('role="alert"');
 });
@@ -138,7 +129,7 @@ it("signs out from the empty form", async () => {
   });
   const signOutButton = [
     ...container.querySelectorAll<HTMLButtonElement>('button[type="submit"]'),
-  ].find((button) => button.textContent === "Sign out");
+  ].find((button) => button.textContent === "Not you? Sign out");
   await act(async () => signOutButton?.click());
 
   expect(signOut).toHaveBeenCalledOnce();

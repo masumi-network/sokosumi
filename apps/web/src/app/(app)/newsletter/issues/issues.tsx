@@ -7,15 +7,21 @@ import {
 } from "@sokosumi/core-client";
 import { Mail, Plus } from "lucide-react";
 import Link from "next/link";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useQueryStates } from "nuqs";
 import { useRef, useState, useTransition } from "react";
+import { useDebouncedCallback } from "use-debounce";
 import { EmptyState } from "@/components/common/empty-state";
+import { PageSearchActions } from "@/components/page-search-actions";
+import { PageSearchField } from "@/components/page-search-field";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
 } from "@/components/ui/holder-surface";
+import { getEnvPublicConfig } from "@/config/env.public";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useNewsletterSearchCancel } from "@/hooks/effects/use-newsletter-search-cancel";
 import { cn } from "@/lib/utils";
 import { newsletterHref } from "../newsletter-tabs";
 import { DraftIssueButton } from "./draft-issue-dialog";
@@ -23,32 +29,53 @@ import { IssueDeleteButton } from "./issue-delete-button";
 import {
   IssueDeliveryOutcome,
   IssueStatusBadge,
+  IssueWhen,
 } from "./issue-delivery-status";
 import { NewIssueDialog } from "./new-issue-dialog";
-import { issueSearchParams } from "./search-params";
+import { ISSUE_SEARCH_MAX_LENGTH, issueSearchParams } from "./search-params";
 
 export function Issues({
   projectId,
   issues,
   pagination,
   activeSubscribers,
+  readOnly = false,
 }: {
   projectId: string;
   issues: NewsletterIssue[];
   pagination: PaginationMetadata;
   activeSubscribers: number;
+  /** A CMO Project: CMO writes and sends its issues, so they are only read. */
+  readOnly?: boolean;
 }) {
   const t = useTranslations("App.Projects.Newsletter.Issues");
-  const format = useFormatter();
+  const tSearch = useTranslations("App.PageSearch");
   const [dialogOpen, setDialogOpen] = useState(false);
   const newButton = useRef<HTMLButtonElement>(null);
   const [pending, startTransition] = useTransition();
   const [pendingPage, setPendingPage] = useState<"first" | "next" | null>(null);
-  const [, setQuery] = useQueryStates(issueSearchParams, {
+  const [query, setQuery] = useQueryStates(issueSearchParams, {
     shallow: false,
     startTransition,
   });
-  const newIssue = (
+  const debouncedSearch = useDebouncedCallback((q: string) => {
+    setPendingPage(null);
+    void setQuery({ q, cursor: null });
+  }, getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME);
+  const navKey = `${projectId}\0${query.q}\0${query.cursor ?? ""}`;
+  const [prevNavKey, setPrevNavKey] = useState(navKey);
+  const [searchValue, setSearchValue] = useState(query.q);
+  if (prevNavKey !== navKey) {
+    setPrevNavKey(navKey);
+    setSearchValue(query.q);
+  }
+  useNewsletterSearchCancel({ navKey, debouncedSearch });
+  useEventListener("window", "popstate", () => {
+    debouncedSearch.cancel();
+    setSearchValue(query.q);
+  });
+  const searching = Boolean(searchValue.trim());
+  const newIssue = readOnly ? null : (
     <div className="flex flex-wrap justify-center gap-2">
       <DraftIssueButton projectId={projectId} />
       <Button
@@ -63,8 +90,8 @@ export function Issues({
   );
   return (
     <section className="min-w-0 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
+      <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1 sm:flex-1">
           <h3 className="text-base font-semibold">{t("title")}</h3>
           <Link
             className="text-muted-foreground inline-block py-1 text-sm underline underline-offset-4"
@@ -73,15 +100,35 @@ export function Issues({
             {t("Readiness.audienceCount", { count: activeSubscribers })}
           </Link>
         </div>
-        {issues.length ? newIssue : null}
+        <PageSearchActions>
+          <PageSearchField
+            inHeader
+            value={searchValue}
+            placeholder={tSearch("issues")}
+            maxLength={ISSUE_SEARCH_MAX_LENGTH}
+            onValueChange={(q) => {
+              setSearchValue(q);
+              if (!q) {
+                debouncedSearch.cancel();
+                setPendingPage(null);
+                void setQuery({ q: "", cursor: null });
+                return;
+              }
+              debouncedSearch(q);
+            }}
+          />
+          {issues.length || searching ? newIssue : null}
+        </PageSearchActions>
       </div>
       {!issues.length ? (
         <div className={HOLDER_CLASS}>
           <EmptyState
             icon={Mail}
-            title={t("emptyTitle")}
-            description={t("emptyDescription")}
-            action={newIssue}
+            title={searching ? undefined : t("emptyTitle")}
+            description={
+              searching ? tSearch("noMatches") : t("emptyDescription")
+            }
+            action={searching ? undefined : newIssue}
           />
         </div>
       ) : (
@@ -117,42 +164,27 @@ export function Issues({
                       </Link>
                     </h4>
                     <IssueStatusBadge issue={issue} />
-                    <p className="text-muted-foreground text-sm wrap-anywhere">
-                      {issue.sentAt
-                        ? t("sentAt", {
-                            date: format.dateTime(issue.sentAt, "dateTime"),
-                          })
-                        : issue.scheduledAt
-                          ? t("Lifecycle.scheduled", {
-                              date: format.dateTime(
-                                issue.scheduledAt,
-                                "dateTime",
-                                {
-                                  timeZone: issue.timezone ?? "UTC",
-                                },
-                              ),
-                              timezone: issue.timezone ?? "UTC",
-                            })
-                          : t("updated", {
-                              date: format.dateTime(
-                                issue.updatedAt,
-                                "dateTime",
-                              ),
-                            })}
-                    </p>
+                    <IssueWhen issue={issue} />
                   </div>
-                  <div className="flex min-w-0 flex-wrap items-center gap-2 md:justify-end">
-                    <Button
-                      asChild
-                      variant="outline"
-                      className="h-auto min-h-10 max-w-full py-2 whitespace-normal"
-                    >
-                      <Link href={href}>{t(`nextActions.${nextAction}`)}</Link>
-                    </Button>
-                    {issue.status === NewsletterIssueStatus.DRAFT ? (
-                      <IssueDeleteButton projectId={projectId} issue={issue} />
-                    ) : null}
-                  </div>
+                  {readOnly ? null : (
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 md:justify-end">
+                      <Button
+                        asChild
+                        variant="outline"
+                        className="h-auto min-h-10 max-w-full py-2 whitespace-normal"
+                      >
+                        <Link href={href}>
+                          {t(`nextActions.${nextAction}`)}
+                        </Link>
+                      </Button>
+                      {issue.status === NewsletterIssueStatus.DRAFT ? (
+                        <IssueDeleteButton
+                          projectId={projectId}
+                          issue={issue}
+                        />
+                      ) : null}
+                    </div>
+                  )}
                 </div>
                 <IssueDeliveryOutcome issue={issue} projectId={projectId} />
               </li>
@@ -171,6 +203,8 @@ export function Issues({
               disabled={!pagination.cursor || pending}
               loading={pending && pendingPage === "first"}
               onClick={() => {
+                debouncedSearch.cancel();
+                setSearchValue(query.q);
                 setPendingPage("first");
                 void setQuery({ cursor: null });
               }}
@@ -182,6 +216,8 @@ export function Issues({
               disabled={!pagination.nextCursor || pending}
               loading={pending && pendingPage === "next"}
               onClick={() => {
+                debouncedSearch.cancel();
+                setSearchValue(query.q);
                 setPendingPage("next");
                 void setQuery({ cursor: pagination.nextCursor });
               }}

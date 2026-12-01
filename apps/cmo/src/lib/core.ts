@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 
 import { coreClientFor, getAuth, getPageAccessToken } from "./auth";
@@ -32,6 +32,19 @@ export async function asSignedInPersonOrHome() {
 }
 
 /**
+ * The request's headers as a page render should read them. A server action
+ * that renews the access token sets new cookies, and Next re-renders the page
+ * in the same request: `cookies()` holds the new ones, but `headers()` keeps
+ * the old Cookie header, whose token has expired.
+ */
+export async function renderRequestHeaders(): Promise<Headers> {
+  const [incoming, jar] = await Promise.all([headers(), cookies()]);
+  const current = new Headers(incoming);
+  current.set("cookie", jar.toString());
+  return current;
+}
+
+/**
  * The same for a page render, which never refreshes the token. A render the
  * proxy skipped can find it expired; that fails into the error page, whose
  * Try again goes through the proxy and renews it.
@@ -42,4 +55,20 @@ export async function asSignedInPersonInPage(requestHeaders: Headers) {
     throw new Error("The Sokosumi access token must be renewed first");
   }
   return asPerson(accessToken);
+}
+
+/**
+ * A Core `/v1` client for the signed-in person in CMO's Cuso actions; null
+ * when there is no usable token.
+ */
+export async function coreForCurrentUser() {
+  try {
+    const { accessToken } = await getAuth().api.getAccessToken({
+      body: { useAccountCookie: true },
+      headers: await headers(),
+    });
+    return asPerson(accessToken);
+  } catch {
+    return null;
+  }
 }

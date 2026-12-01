@@ -2,12 +2,12 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { requireJobReadForRouteVars } from "@/helpers/access-control";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
-import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import {
+  CONTENT_TAG_GENERATION,
   contentDispositionFor,
   contentSecurityPolicyFor,
   openStoredFileContentStream,
@@ -39,8 +39,9 @@ const route = withCoworkerContextHeaderParameters(
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id, fileId } = c.req.valid("param");
-    await requireJobReadForRouteVars(c.var, id, prisma);
-    const blob = await prisma.blob.findFirst({
+    const { networkScope } = c.var;
+    await requireJobReadForRouteVars(c.var, id, networkScope);
+    const blob = await networkScope.networkDb.blob.findFirst({
       where: {
         id: fileId,
         event: { jobId: id },
@@ -54,7 +55,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       displayName: blob.name ?? "Output",
       mimeType: blob.mimeType,
       sizeBytes: blob.size == null ? null : Number(blob.size),
-      entityTag: `${blob.id}-${blob.updatedAt.getTime()}`,
+      entityTag: `${blob.id}-${blob.updatedAt.getTime()}${CONTENT_TAG_GENERATION}`,
       download: c.req.valid("query").download === "true",
     });
     return c.body(result.stream, 200, {

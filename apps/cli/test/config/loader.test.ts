@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import { test } from "vitest";
 
 import { resolveCliConfig, sanitizeApiUrl } from "../../src/auth/config.js";
 import { loadCliEnvironment } from "../../src/config/loader.js";
@@ -305,6 +305,31 @@ test("rejects malformed home config instead of silently using defaults", () => {
         }),
       /Could not parse CLI config file/,
     );
+  } finally {
+    rmSync(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test("a local env may set SOKOSUMI_NETWORK and the process environment wins over it", () => {
+  const fixture = createFixture();
+  try {
+    writeFileSync(join(fixture.cwd, ".env"), "SOKOSUMI_NETWORK=preprod\n");
+
+    const fromFile = loadCliEnvironment({
+      cwd: fixture.cwd,
+      homeDir: fixture.homeDir,
+      packageRoot: fixture.packageRoot,
+      environment: {},
+    });
+    assert.equal(fromFile.SOKOSUMI_NETWORK, "preprod");
+
+    const explicit = loadCliEnvironment({
+      cwd: fixture.cwd,
+      homeDir: fixture.homeDir,
+      packageRoot: fixture.packageRoot,
+      environment: { SOKOSUMI_NETWORK: "mainnet" },
+    });
+    assert.equal(explicit.SOKOSUMI_NETWORK, "mainnet");
   } finally {
     rmSync(fixture.root, { recursive: true, force: true });
   }

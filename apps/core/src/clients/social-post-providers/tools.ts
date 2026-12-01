@@ -3,41 +3,15 @@ import { ssrfSafeFetch } from "@sokosumi/net";
 
 import {
   ComposioApiError,
+  composioXImageUploadFailure,
   projectComposioFetch,
   projectComposioResponse,
   projectResponseError,
   record,
+  recordComposioResponseFailure,
+  sanitizeProviderMessage,
 } from "@/clients/composio.client";
 import type { SocialPostMediaBytes } from "@/clients/social-post-providers/types";
-
-// Long enough for a Google Ads failure, whose per-error message comes after
-// several hundred characters of envelope. User-facing texts cut it shorter.
-const TOOL_ERROR_MESSAGE_LIMIT = 2000;
-
-/** Redacts credentials and identifiers before a provider message is stored. */
-function sanitizeProviderMessage(value: string): string {
-  return value
-    .replace(/[\u0000-\u001f\u007f]+/g, " ")
-    .replace(/\s+/g, " ")
-    .replace(/\bhttps?:\/\/[^\s]+/gi, "[redacted-url]")
-    .replace(/\bsess_[a-z0-9_-]+\b/gi, "[redacted]")
-    .replace(/\bBearer\s+[^\s"',;}\]]+/gi, "Bearer [redacted]")
-    .replace(
-      /(\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|authorization|password|token|secret)\b["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
-      (_match, prefix: string, value: string) => {
-        const quote =
-          value.startsWith('"') || value.startsWith("'") ? value[0] : "";
-        return `${prefix}${quote}[redacted]${quote}`;
-      },
-    )
-    .replace(/\b[a-z0-9_-]{32,}\b/gi, (candidate) =>
-      /[a-z]/i.test(candidate) && /\d/.test(candidate)
-        ? "[redacted-id]"
-        : candidate,
-    )
-    .trim()
-    .slice(0, TOOL_ERROR_MESSAGE_LIMIT);
-}
 
 /**
  * A tool executed through Composio but the provider refused or returned no
@@ -159,12 +133,36 @@ export async function executeComposioTool(input: {
   }>(response, input.context);
   const toolResult = record(result.data);
   const providerResult = record(toolResult?.data) ?? toolResult;
-  const toolError = result.error ?? toolResult?.error;
-  if (toolError || result.successful === false) {
+  const providerError = input.toolSlug.startsWith("TIKTOK_")
+    ? providerResult?.error
+    : undefined;
+  const reportedError = result.error ?? toolResult?.error ?? providerError;
+  const toolError =
+    input.toolSlug.startsWith("TIKTOK_") && record(reportedError)?.code === "ok"
+      ? null
+      : reportedError;
+  const isXImageUpload = input.context === "upload X image";
+  if (
+    toolError ||
+    result.successful === false ||
+    (isXImageUpload && toolResult?.successful === false)
+  ) {
+    const providerStatus = toolErrorStatus(toolError);
+    const imageFailure = isXImageUpload
+      ? composioXImageUploadFailure(result, providerStatus)
+      : null;
+    if (imageFailure) {
+      recordComposioResponseFailure(
+        response,
+        input.context,
+        result,
+        "tool_error",
+      );
+    }
     throw new ComposioToolError({
-      message: input.refused,
-      providerMessage: toolErrorMessage(toolError),
-      providerStatus: toolErrorStatus(toolError),
+      message: imageFailure?.message ?? input.refused,
+      providerMessage: imageFailure?.reason ?? toolErrorMessage(toolError),
+      providerStatus: imageFailure?.status ?? providerStatus,
     });
   }
   return record(providerResult?.data) ?? providerResult;
@@ -209,7 +207,7 @@ export async function stageSocialPublishFile(input: {
   file: SocialPostMediaBytes;
   signal?: AbortSignal;
 }): Promise<string> {
-  const name = input.file.name ?? "attachment";
+  const name = input.file.name || "attachment";
   const stagingResponse = await projectComposioFetch(
     "/api/v3.1/files/upload/request",
     {

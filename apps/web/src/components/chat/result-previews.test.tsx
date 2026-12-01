@@ -1,14 +1,37 @@
 import type { ChatResultAvailable } from "@sokosumi/core-client";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cardHref,
   fileSize,
+  groupFileResults,
+  hasPendingStudioJob,
   ResultPreviewCard,
   ResultPreviews,
 } from "./result-previews";
 
-const { resultQuery } = vi.hoisted(() => ({ resultQuery: vi.fn() }));
+const {
+  resultQuery,
+  approveSocialPost,
+  rejectSocialPost,
+  toastSuccess,
+  toastError,
+} = vi.hoisted(() => ({
+  resultQuery: vi.fn(),
+  approveSocialPost: vi.fn(),
+  rejectSocialPost: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
+vi.mock("@/lib/actions/project/action", () => ({
+  approveProjectSocialPost: approveSocialPost,
+  rejectProjectSocialPost: rejectSocialPost,
+}));
+vi.mock("sonner", () => ({
+  toast: { success: toastSuccess, error: toastError },
+}));
 vi.mock("@tanstack/react-query", () => ({ useQuery: resultQuery }));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({ data: { user: { id: "owner" }, session: {} } }),
@@ -22,9 +45,11 @@ vi.mock("next-intl", () => ({
       (key: string, values?: { title?: string; name?: string }) =>
         key === "openLabel"
           ? `Open source: ${values?.title}`
-          : key === "downloadLabel"
-            ? `Download ${values?.name}`
-            : key,
+          : key === "openScheduleLabel"
+            ? `View ${values?.title} in schedules`
+            : key === "downloadLabel"
+              ? `Download ${values?.name}`
+              : key,
       { has: () => true },
     ),
   useFormatter: () => ({
@@ -62,6 +87,7 @@ const task: ChatResultAvailable = {
   outputs: [],
 };
 describe("chat result cards", () => {
+  beforeEach(() => vi.clearAllMocks());
   it("shows the recorded task, real question, timezone and source link", () => {
     const html = renderToStaticMarkup(
       <ResultPreviewCard result={task} onDecisionResolved={() => {}} />,
@@ -71,6 +97,55 @@ describe("chat result cards", () => {
     expect(html).toContain("Europe/Prague");
     expect(html).toContain('href="/tasks/task"');
     expect(html).toContain("recorded");
+  });
+  it("keeps the card title out of the transcript's heading outline", () => {
+    render(<ResultPreviewCard result={task} onDecisionResolved={() => {}} />);
+    expect(screen.getByText("Launch campaign")).toBeInTheDocument();
+    expect(screen.queryAllByRole("heading")).toHaveLength(0);
+  });
+  it("names a bot follow-up's recurrence and zone in words, not cron", () => {
+    const followUp = {
+      ...task,
+      kind: "bot_schedule" as const,
+      title: "Freelance invoice reminder",
+      status: "ACTIVE",
+      question: null,
+      timezone: "America/Los_Angeles",
+      recurrence: "0 9 * * 1",
+    };
+    const html = renderToStaticMarkup(
+      <ResultPreviewCard result={followUp} onDecisionResolved={() => {}} />,
+    );
+    expect(html).toContain("option.weeklyWithWeekdayTime");
+    expect(html).toContain(" · Los Angeles");
+    expect(html).not.toContain("0 9 * * 1");
+    expect(html).not.toContain("· America/Los_Angeles");
+
+    // A shape the labels cannot name stays readable as the rule itself.
+    const custom = renderToStaticMarkup(
+      <ResultPreviewCard
+        result={{ ...followUp, recurrence: "*/15 9-17 * * 1-5" }}
+        onDecisionResolved={() => {}}
+      />,
+    );
+    expect(custom).toContain("*/15 9-17 * * 1-5");
+    // The first Monday of each month must not read as every Monday.
+    const firstMonday = renderToStaticMarkup(
+      <ResultPreviewCard
+        result={{ ...followUp, recurrence: "0 10 * * 1#1" }}
+        onDecisionResolved={() => {}}
+      />,
+    );
+    expect(firstMonday).toContain("0 10 * * 1#1");
+    expect(firstMonday).not.toContain("option.weekly");
+    // A Task schedule's cron leaves out its every-N-days step: kept as is.
+    const taskSchedule = renderToStaticMarkup(
+      <ResultPreviewCard
+        result={{ ...followUp, kind: "task_schedule" }}
+        onDecisionResolved={() => {}}
+      />,
+    );
+    expect(taskSchedule).toContain("0 9 * * 1");
   });
   it("shows a hired Agent's Job as status, labelled input and a job link", () => {
     const html = renderToStaticMarkup(
@@ -166,7 +241,11 @@ describe("chat result cards", () => {
         />,
       );
       expect(html).toContain('data-testid="result-preview-source"');
-      expect(html).toContain('aria-label="Open source: Launch campaign"');
+      expect(html).toContain(
+        kind === "bot_schedule"
+          ? 'aria-label="View Launch campaign in schedules"'
+          : 'aria-label="Open source: Launch campaign"',
+      );
       expect(html).toContain("absolute inset-0");
       expect(html).toContain('aria-label="Download brief.docx"');
     },
@@ -274,6 +353,58 @@ describe("chat result cards", () => {
       expect(html).not.toContain('aria-label="Open source: Launch campaign"');
     },
   );
+  it("keeps the full social image and its platform notice in a chat result", () => {
+    const notice = "Instagram will pad this image to 4:5.";
+    render(
+      <ResultPreviewCard
+        result={{
+          ...task,
+          kind: "social_post",
+          status: "DRAFT",
+          summary: "Launch post",
+          social: {
+            provider: "instagram",
+            account: {
+              displayName: "Masumi",
+              handle: "masumi",
+              avatarUrl: null,
+            },
+            timestamp: null,
+          },
+          outputs: [
+            {
+              name: "tall.png",
+              contentType: "image/png",
+              sizeBytes: 100,
+              openHref: "/drive/files/image",
+              previewHref: "/api/drive/files/image/content",
+              transformation: {
+                provider: "instagram",
+                code: "pad_4_5",
+                notice,
+                original: {
+                  pathname: "drive/original.png",
+                  fileUrl: "https://example.com/original.png",
+                  name: "original.png",
+                  size: 100,
+                  mimeType: "image/png",
+                  kind: "image",
+                },
+              },
+            },
+          ],
+        }}
+        onDecisionResolved={() => {}}
+      />,
+    );
+
+    const image = screen.getByRole("img", { name: "tall.png" });
+    expect(image).toHaveClass("object-contain");
+    expect(image).toHaveAttribute("src", "/api/drive/files/image/content");
+    expect(screen.getAllByText("mediaNotice.pad_4_5")).toHaveLength(1);
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  });
+
   it("shows now on a draft social card with no publish time", () => {
     const html = renderToStaticMarkup(
       <ResultPreviewCard
@@ -300,6 +431,185 @@ describe("chat result cards", () => {
     expect(html).toContain("now");
     expect(html).not.toContain("2026-10-06");
   });
+  const pendingSocial = {
+    provider: "x" as const,
+    account: null,
+    timestamp: null,
+    projectId: "project",
+    postId: "post",
+    revision: 2,
+    canApprove: true,
+    canReject: true,
+  };
+  const pendingPost: ChatResultAvailable = {
+    ...task,
+    kind: "social_post",
+    status: "NEEDS_APPROVAL",
+    summary: "Our launch",
+    question: null,
+    social: pendingSocial,
+    outputs: [],
+  };
+  async function decide(decision: "approve" | "reject") {
+    await userEvent.click(screen.getByRole("button", { name: decision }));
+    if (decision === "reject") {
+      expect(rejectSocialPost).not.toHaveBeenCalled();
+      await userEvent.click(
+        within(screen.getByRole("alertdialog")).getByRole("button", {
+          name: "reject",
+        }),
+      );
+    }
+  }
+  it.each(["approve", "reject"] as const)(
+    "lets a person %s a pending post and refetches the card",
+    async (decision) => {
+      const action =
+        decision === "approve" ? approveSocialPost : rejectSocialPost;
+      action.mockResolvedValue({ ok: true, value: {} });
+      const refetch = vi.fn();
+      resultQuery.mockReturnValue({ data: [pendingPost], refetch });
+      render(
+        <ResultPreviews
+          descriptors={[
+            { id: pendingPost.id, capturedAt: pendingPost.capturedAt },
+          ]}
+          source={{ roomId: "room", messageId: "message" }}
+        />,
+      );
+      expect(
+        screen.getByTestId("social-post-status-NEEDS_APPROVAL"),
+      ).toHaveTextContent("label");
+      await decide(decision);
+      expect(action).toHaveBeenCalledWith({
+        projectId: "project",
+        postId: "post",
+        revision: 2,
+      });
+      await waitFor(() => expect(refetch).toHaveBeenCalledOnce());
+      expect(toastSuccess).toHaveBeenCalledWith(
+        decision === "approve" ? "approved" : "rejected",
+      );
+      expect(
+        decision === "approve" ? rejectSocialPost : approveSocialPost,
+      ).not.toHaveBeenCalled();
+    },
+  );
+  it("keeps the pending post when Reject confirmation is dismissed", async () => {
+    render(
+      <ResultPreviewCard result={pendingPost} onDecisionResolved={() => {}} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "reject" }));
+    await userEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "cancel",
+      }),
+    );
+    expect(rejectSocialPost).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "approve" })).toBeEnabled();
+  });
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+  ])(
+    "gates Approve (%s) and Reject (%s) by their own permissions",
+    (canApprove, canReject) => {
+      const html = renderToStaticMarkup(
+        <ResultPreviewCard
+          result={{
+            ...pendingPost,
+            social: { ...pendingSocial, canApprove, canReject },
+          }}
+          onDecisionResolved={() => {}}
+        />,
+      );
+      expect(html).toContain('data-testid="social-post-status-NEEDS_APPROVAL"');
+      expect(html.includes(">approve</")).toBe(canApprove);
+      expect(html.includes(">reject</")).toBe(canReject);
+    },
+  );
+  it.each(["DRAFT", "SCHEDULED", "CANCELED", "PUBLISHED"])(
+    "hides approval controls once status is %s",
+    (status) => {
+      const html = renderToStaticMarkup(
+        <ResultPreviewCard
+          result={{ ...pendingPost, status }}
+          onDecisionResolved={() => {}}
+        />,
+      );
+      expect(html).not.toContain(">approve</");
+      expect(html).not.toContain(">reject</");
+      expect(html).not.toContain(
+        'data-testid="social-post-status-NEEDS_APPROVAL"',
+      );
+    },
+  );
+  it("keeps old social snapshots read-only when mutation fields are absent", () => {
+    const html = renderToStaticMarkup(
+      <ResultPreviewCard
+        result={{
+          ...pendingPost,
+          social: { provider: "x", account: null, timestamp: null },
+        }}
+        onDecisionResolved={() => {}}
+      />,
+    );
+    expect(html).toContain('data-testid="social-post-status-NEEDS_APPROVAL"');
+    expect(html).not.toContain(">approve</");
+    expect(html).not.toContain(">reject</");
+  });
+  it.each(["approve", "reject"] as const)(
+    "keeps the card available when %s fails",
+    async (decision) => {
+      const action =
+        decision === "approve" ? approveSocialPost : rejectSocialPost;
+      action.mockResolvedValue({
+        ok: false,
+        error: { message: "Post changed. Reload and try again." },
+      });
+      const onSocialPostResolved = vi.fn();
+      render(
+        <ResultPreviewCard
+          result={pendingPost}
+          onDecisionResolved={() => {}}
+          onSocialPostResolved={onSocialPostResolved}
+        />,
+      );
+      await decide(decision);
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          "Post changed. Reload and try again.",
+        ),
+      );
+      expect(onSocialPostResolved).not.toHaveBeenCalled();
+      expect(toastSuccess).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["approve", "reject"] as const)(
+    "shows a fallback when %s throws",
+    async (decision) => {
+      const action =
+        decision === "approve" ? approveSocialPost : rejectSocialPost;
+      action.mockRejectedValue(new Error("Network unavailable"));
+      const onSocialPostResolved = vi.fn();
+      render(
+        <ResultPreviewCard
+          result={pendingPost}
+          onDecisionResolved={() => {}}
+          onSocialPostResolved={onSocialPostResolved}
+        />,
+      );
+      await decide(decision);
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          decision === "approve" ? "failed" : "rejectFailed",
+        ),
+      );
+      expect(onSocialPostResolved).not.toHaveBeenCalled();
+    },
+  );
   it("renders an unavailable card without a resource link", () => {
     const html = renderToStaticMarkup(
       <ResultPreviewCard
@@ -417,22 +727,38 @@ describe("result footer hydration", () => {
     );
     expect(footer).toHaveBeenCalledWith([task]);
   });
-  it.each([{ isFetching: true }, { isError: true }])(
-    "preserves fallback links when no card can be shown",
-    (state) => {
-      resultQuery.mockReturnValue({ ...state, data: [task] });
-      const footer = vi.fn(() => <span>fallback link</span>);
-      const html = renderToStaticMarkup(
-        <ResultPreviews
-          descriptors={[{ id: task.id, capturedAt: task.capturedAt }]}
-          source={{ roomId: "room", messageId: "message" }}
-          renderFooter={footer}
-        />,
-      );
-      expect(footer).toHaveBeenCalledWith([]);
-      expect(html).toContain("fallback link");
-    },
-  );
+  it("keeps the cards on screen while it asks again", () => {
+    resultQuery.mockReturnValue({
+      data: [task],
+      isFetching: true,
+      isError: false,
+    });
+    const footer = vi.fn(() => <span>footer</span>);
+    renderToStaticMarkup(
+      <ResultPreviews
+        descriptors={[{ id: task.id, capturedAt: task.capturedAt }]}
+        source={{ roomId: "room", messageId: "message" }}
+        renderFooter={footer}
+      />,
+    );
+    expect(footer).toHaveBeenCalledWith([task]);
+  });
+  it.each([
+    { isFetching: true, data: undefined },
+    { isError: true, data: [task] },
+  ])("preserves fallback links when no card can be shown", (state) => {
+    resultQuery.mockReturnValue(state);
+    const footer = vi.fn(() => <span>fallback link</span>);
+    const html = renderToStaticMarkup(
+      <ResultPreviews
+        descriptors={[{ id: task.id, capturedAt: task.capturedAt }]}
+        source={{ roomId: "room", messageId: "message" }}
+        renderFooter={footer}
+      />,
+    );
+    expect(footer).toHaveBeenCalledWith([]);
+    expect(html).toContain("fallback link");
+  });
 });
 
 describe("decision cards from a shared bot", () => {
@@ -563,7 +889,7 @@ describe("bot card links for a shared bot", () => {
     );
   });
 
-  it("links a schedule card in a shared bot's room to its console", async () => {
+  it("links a schedule card to its row on the bot's page, shared bot included", async () => {
     const { SokoBotTargetContext } = await import(
       "@/app/personal-assistant/components/soko-bot-target"
     );
@@ -571,13 +897,105 @@ describe("bot card links for a shared bot", () => {
       ...task,
       id: "schedule",
       kind: "bot_schedule",
-      sourceHref: "/personal-assistant",
+      title: "Monday invoices",
+      sourceHref: "/personal-assistant?schedule=s1",
     };
     const html = renderToStaticMarkup(
       <SokoBotTargetContext.Provider value="bot-1">
         <ResultPreviewCard result={schedule} onDecisionResolved={() => {}} />
       </SokoBotTargetContext.Provider>,
     );
-    expect(html).toContain('href="/soko-bots/bot-1"');
+    expect(html).toContain('href="/soko-bots/bot-1?schedule=s1"');
+    expect(html).toContain('aria-label="View Monday invoices in schedules"');
+    expect(html).toContain("openSchedule");
+    expect(html).not.toContain(">open<");
+  });
+});
+
+describe("files in one message", () => {
+  const file = (id: string, name: string): ChatResultAvailable => ({
+    ...task,
+    id,
+    kind: "file",
+    title: name,
+    status: null,
+    sourceHref: `/drive/files/${id}`,
+    outputs: [
+      {
+        name,
+        contentType: "application/pdf",
+        sizeBytes: 182_000,
+        openHref: `/drive/files/${id}`,
+        previewHref: `/api/drive/files/${id}/content`,
+        downloadHref: `/api/drive/files/${id}/content?download=1`,
+      },
+    ],
+  });
+  const invoice = file("invoice", "Invoice-QUTIOA-00028.pdf");
+  const receipt = file("receipt", "Receipt-QUTIOA-00028.pdf");
+
+  it("puts two or more files in one group, where the first one was", () => {
+    expect(groupFileResults([task, invoice, receipt])).toEqual([
+      task,
+      [invoice, receipt],
+    ]);
+    expect(groupFileResults([invoice, task, receipt])).toEqual([
+      [invoice, receipt],
+      task,
+    ]);
+  });
+
+  it("leaves a single file as its own card", () => {
+    expect(groupFileResults([task, invoice])).toEqual([task, invoice]);
+  });
+
+  it("shows the files as rows of one card, each opening and downloading its own file", () => {
+    resultQuery.mockReturnValue({
+      data: [invoice, receipt],
+      isFetching: false,
+      isError: false,
+    });
+    render(
+      <ResultPreviews
+        descriptors={[invoice, receipt].map((result) => ({
+          id: result.id,
+          capturedAt: result.capturedAt,
+        }))}
+        source={{ roomId: "room", messageId: "message" }}
+      />,
+    );
+    const card = screen.getByTestId("result-file-group");
+    expect(screen.getAllByTestId("result-file-group")).toHaveLength(1);
+    expect(
+      within(card).getByRole("link", {
+        name: "Open source: Receipt-QUTIOA-00028.pdf",
+      }),
+    ).toHaveAttribute("href", "/drive/files/receipt");
+    expect(
+      within(card).getByRole("link", {
+        name: "Download Invoice-QUTIOA-00028.pdf",
+      }),
+    ).toHaveAttribute("href", "/api/drive/files/invoice/content?download=1");
+    expect(screen.queryByTestId("result-preview-source")).toBeNull();
+  });
+});
+
+describe("hasPendingStudioJob", () => {
+  const studio = (status: string | null): ChatResultAvailable => ({
+    ...task,
+    kind: "studio_job",
+    status,
+  });
+
+  it("keeps asking while an image is queued or running", () => {
+    expect(hasPendingStudioJob([studio("QUEUED")])).toBe(true);
+    expect(hasPendingStudioJob([studio("RUNNING")])).toBe(true);
+  });
+
+  it("stops once it is done or failed, and ignores other cards", () => {
+    expect(hasPendingStudioJob([studio("SUCCEEDED")])).toBe(false);
+    expect(hasPendingStudioJob([studio("FAILED")])).toBe(false);
+    expect(hasPendingStudioJob([{ ...task, status: "RUNNING" }])).toBe(false);
+    expect(hasPendingStudioJob(undefined)).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { parseMentions } from "@/lib/utils/mention-parser";
+import { parseMentions, slugifyMentionValue } from "@/lib/utils/mention-parser";
 
 export interface MentionRecordEntry<TData = unknown> {
   value: string;
@@ -33,16 +33,6 @@ export interface TriggerPosition {
   width?: number;
 }
 
-export interface MentionDisplay {
-  displayName: string;
-  isKnown: boolean;
-}
-
-export type MentionDisplayResolver = (
-  mentionKey: string,
-  mentionSlug: string,
-) => MentionDisplay;
-
 export interface MentionSpanStyleOptions {
   mentionClassName?: string;
   unknownMentionClassName?: string;
@@ -58,6 +48,37 @@ export const MENTION_ANCHOR_SCROLL_MARGIN_TOP_PX =
 export const MENTION_CLASSNAME =
   "text-foreground cursor-pointer font-semibold hover:underline";
 export const UNKNOWN_MENTION_CLASSNAME = "opacity-80";
+
+export function resolveSelectedMentionKeys<TData = unknown>(
+  value: string,
+  mentions: Record<string, MentionRecordEntry<TData>>,
+): string[] {
+  const entries = Object.entries(mentions);
+  if (entries.length === 0) return [];
+
+  const validKeys = new Set<string>();
+  const slugToKey = new Map<string, string>();
+  for (const [key, mention] of entries) {
+    if (!mention.value) continue;
+    validKeys.add(key);
+    const slug = mention.slug ?? slugifyMentionValue(mention.value);
+    if (slug) slugToKey.set(slug, key);
+  }
+
+  const uniqueKeys: string[] = [];
+  const seenKeys = new Set<string>();
+  for (const mention of parseMentions(value)) {
+    const directKey = validKeys.has(mention.id) ? mention.id : null;
+    const slugKey =
+      slugToKey.get(mention.slug) ??
+      slugToKey.get(slugifyMentionValue(mention.id));
+    const resolvedKey = directKey ?? slugKey ?? null;
+    if (!resolvedKey || seenKeys.has(resolvedKey)) continue;
+    seenKeys.add(resolvedKey);
+    uniqueKeys.push(resolvedKey);
+  }
+  return uniqueKeys;
+}
 
 export function filterNormalizedMentions<TData = unknown>(
   items: readonly NormalizedMention<TData>[],
@@ -105,15 +126,6 @@ export function getMentionToken(
   mentionSlug: string,
 ): string {
   return mentionSlug ? `@${mentionKey}:${mentionSlug}` : `@${mentionKey}`;
-}
-
-export function buildMentionToken(
-  mentionKey: string,
-  mentionSlug: string,
-  nextChar: string | undefined,
-): string {
-  const token = getMentionToken(mentionKey, mentionSlug);
-  return `${token}${shouldAppendTrailingSpace(nextChar) ? " " : ""}`;
 }
 
 export function isMentionSpan(node: Node): node is HTMLSpanElement {
@@ -179,19 +191,6 @@ function serializeNode(node: Node): string {
   return "";
 }
 
-function appendTextWithNewlines(parent: Node, text: string): void {
-  if (text === "") return;
-  const parts = text.split("\n");
-  parts.forEach((part, index) => {
-    if (part !== "") {
-      parent.appendChild(document.createTextNode(part));
-    }
-    if (index < parts.length - 1) {
-      parent.appendChild(document.createElement("br"));
-    }
-  });
-}
-
 export function serializeEditorText(root: HTMLElement): string {
   let result = "";
   root.childNodes.forEach((child) => {
@@ -220,41 +219,6 @@ export function createMentionSpan(
       `${span.className} ${options.unknownMentionClassName}`.trim();
   }
   return span;
-}
-
-export function setEditorFromRaw(
-  root: HTMLElement,
-  raw: string,
-  resolveDisplay: MentionDisplayResolver,
-  options?: MentionSpanStyleOptions,
-): void {
-  const fragment = document.createDocumentFragment();
-  const matches = parseMentions(raw);
-  let lastIndex = 0;
-
-  for (const match of matches) {
-    if (match.start > lastIndex) {
-      appendTextWithNewlines(fragment, raw.slice(lastIndex, match.start));
-    }
-
-    const { displayName, isKnown } = resolveDisplay(match.id, match.slug);
-    const mentionSpan = createMentionSpan(
-      match.id,
-      match.hasLegacyFormat ? match.slug : "",
-      displayName,
-      isKnown,
-      options,
-    );
-    fragment.appendChild(mentionSpan);
-
-    lastIndex = match.end;
-  }
-
-  if (lastIndex < raw.length) {
-    appendTextWithNewlines(fragment, raw.slice(lastIndex));
-  }
-
-  root.replaceChildren(fragment);
 }
 
 export function deslugifyMentionSlug(slug: string): string {

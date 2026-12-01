@@ -2,7 +2,7 @@
 
 [REPORTED: user direction, 2026-09-27] Keep the developer's existing agent on their machine or cloud host. Use current Core permissions.
 
-[CORRECTION, VERIFIED: merged source `c2271e441`, 2026-09-30] [#5342](https://github.com/masumi-network/sokosumi/pull/5342) adds the Core receipt route and `runtime receipt`. Payment submission remains unimplemented in the CLI completion path (`apps/cli/src/coworker/runtime-task.ts:195-203`). [OPEN] A delivered live Task with payment to its intended seller remains unproven. The [three payment drafts](developer-cli-implementation-plan.md#payment-delivery-status-2026-09-30) contain plans only.
+[CORRECTION, VERIFIED: merged source `c2271e441`, 2026-09-30] [#5342](https://github.com/masumi-network/sokosumi/pull/5342) adds the Core receipt route and `runtime receipt`. Payment submission remains unimplemented in the CLI completion path (`completeVerifiedTask` in `apps/cli/src/coworker/runtime-task.ts`). [OPEN] A delivered live Task with payment to its intended seller remains unproven. The [three payment drafts](developer-cli-implementation-plan.md#payment-delivery-status-2026-09-30) contain plans only.
 
 [CORRECTION, REPORTED: user decisions, 2026-09-30] The first flow will use an existing developer-managed MPS seller. Self-service CLI setup will store its scoped credential encrypted in Core. The Task billing owner will approve each fixed quote. Organization approval will require membership and applicable Seat eligibility in the original billing organization. Implementation and live seller proof remain pending.
 
@@ -104,14 +104,14 @@ Use the returned Task ID. Require the intended Coworker, organization, and `READ
 
 ## 2. Prepare the agent host
 
-[CORRECTION, VERIFIED: `apps/cli/package.json:2-18,30-31`, at `c2271e441`] The earlier private-package statement is stale. The source manifest declares version `1.0.2`, public access, Node.js 24, and `dist` plus `skills`. [OPEN] This review did not check npm's current release or a fresh registry installation. Build this checkout from the repository root:
+[CORRECTION, VERIFIED: `apps/cli/package.json:2-18,30-31`, at `da193024e`] The earlier private-package statement is stale. The source manifest declares version `1.1.0`, public access, Node.js 26.x, and `dist` plus `skills`. [OPEN] This review did not check npm's current release or a fresh registry installation. Build this checkout from the repository root:
 
 ```sh
 pnpm build --filter=@masumi_network/sokosumi --cache=local:w
 node apps/cli/dist/bin/sokosumi.js runtime --help
 ```
 
-Examples below use `sokosumi` for that executable. Use Node.js 24 and the checkout's dependencies on the agent host.
+Examples below use `sokosumi` for that executable. Use Node.js 26.x and the checkout's dependencies on the agent host.
 
 [VERIFIED: `apps/cli/src/cli/commands/runtime.ts`] The agent needs a command tool and access to its result file. Configure that tool with the built CLI's actual path. The commands below provide the runtime workflow. [REPORTED: integration scope, 2026-09-27] Plugin guidance follows this CLI slice. An MCP-only bridge is not built. No host installation or live agent execution has been verified.
 

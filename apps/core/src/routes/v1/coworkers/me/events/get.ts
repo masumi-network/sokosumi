@@ -12,6 +12,10 @@ import {
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
 import { mapTaskEvent } from "@/helpers/task";
+import {
+  taskEventReadInclude,
+  withTaskEventTransactions,
+} from "@/helpers/task-event-transactions";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireCoworkerAuthContext } from "@/middleware/auth";
@@ -71,7 +75,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     await requireCoworkerCapability(authContext.coworkerId, "tasks");
     const queryParams = c.req.valid("query");
 
-    const { cursor, take, skip } = parseCursorPagination(queryParams);
+    const { cursor, take } = parseCursorPagination(queryParams);
     const takePlusOne = take + 1;
 
     const where = {
@@ -85,10 +89,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       prisma.taskEvent.findMany({
         where,
         take: takePlusOne,
-        skip,
-        cursor: cursor ? { id: cursor } : undefined,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        include: taskEventApiInclude,
+        include: taskEventReadInclude(taskEventApiInclude),
       }),
       prisma.taskEvent.count({ where }),
     ]);
@@ -108,7 +111,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       z
         .array(taskEventSchema)
         .parse(
-          pagedEvents.map((e) => mapTaskEvent(e, { onBehalfOfOwner: true })),
+          (await withTaskEventTransactions(prisma, pagedEvents)).map((e) =>
+            mapTaskEvent(e, { onBehalfOfOwner: true }),
+          ),
         ),
       paginationMeta,
     );

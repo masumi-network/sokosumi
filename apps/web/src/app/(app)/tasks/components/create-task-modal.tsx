@@ -1,23 +1,21 @@
 "use client";
 
+import { TaskStatus } from "@sokosumi/core-client";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useRef,
   useState,
 } from "react";
-import { toast } from "sonner";
-
-import { loadCreateTaskModalData } from "@/app/tasks/actions";
 import { taskHref } from "@/app/tasks/utils/task-href";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useCreateTaskModalData } from "@/hooks/effects/use-create-task-modal-data";
 import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
 import type { CoworkerOption } from "@/lib/types/coworker";
-
-import { AgentSpotlightSkeleton } from "./agent-spotlight";
 import { getTaskAttachmentUploadLabelTemplate } from "./task-attachment-upload-labels";
 import {
   TaskForm,
@@ -25,6 +23,7 @@ import {
   type TaskFormInitialDesignMdAttachment,
 } from "./task-form";
 import { TaskFormModal } from "./task-form-modal";
+import type { TaskFormTagPrefill } from "./task-form-types";
 import { storeTasksReturnPath } from "./task-navigation";
 
 // --- Context ---
@@ -35,6 +34,18 @@ export interface RunAtPrefill {
   timezone: string;
 }
 
+/** What a copy of an existing Task carries beyond prompt and project. Its
+ *  assignee keeps its kind, and none stays none. A copy always starts as a
+ *  Draft, so nothing runs before review. */
+export interface NewTaskCopyPrefill extends TaskFormTagPrefill {
+  taskId: string;
+  name: string;
+  visibility: "PUBLIC" | "PRIVATE";
+  assigneeId: string | null;
+  assigneeSokoBotId: string | null;
+  assigneeUserId: string | null;
+}
+
 interface CreateTaskModalContextType {
   open: boolean;
   assigneeOverrideId: string | null;
@@ -42,6 +53,7 @@ interface CreateTaskModalContextType {
   projectOverrideId: string | null | undefined;
   promptOverride: string | null;
   runAtOverride: RunAtPrefill | null;
+  copyOverride: NewTaskCopyPrefill | null;
   formInstanceKey: number;
   handleOpen: () => void;
   /** Open the modal with an assignee preselected (and optionally a prefilled
@@ -63,6 +75,7 @@ const CreateTaskModalContext = createContext<CreateTaskModalContextType>({
   projectOverrideId: null,
   promptOverride: null,
   runAtOverride: null,
+  copyOverride: null,
   formInstanceKey: 0,
   handleOpen: () => {},
   handleOpenWith: () => {},
@@ -83,6 +96,7 @@ interface CreateTaskModalProviderProps {
   initialAssigneeId?: string | null;
   initialProjectId?: string | null;
   initialPrompt?: string | null;
+  initialCopy?: NewTaskCopyPrefill | null;
   onTaskCreated?: (taskId: string) => void;
 }
 
@@ -93,6 +107,7 @@ export function CreateTaskModalProvider({
   initialAssigneeId = null,
   initialProjectId = null,
   initialPrompt = null,
+  initialCopy = null,
   onTaskCreated,
 }: CreateTaskModalProviderProps) {
   const [open, setOpen] = useState(initialOpen);
@@ -113,6 +128,9 @@ export function CreateTaskModalProvider({
     initialOpen && initialPrompt ? initialPrompt : null,
   );
   const [runAtOverride, setRunAtOverride] = useState<RunAtPrefill | null>(null);
+  const [copyOverride, setCopyOverride] = useState<NewTaskCopyPrefill | null>(
+    () => (initialOpen ? initialCopy : null),
+  );
   const [formInstanceKey, setFormInstanceKey] = useState(0);
 
   const handleOpen = useCallback(() => {
@@ -120,6 +138,7 @@ export function CreateTaskModalProvider({
     setProjectOverrideId(initialProjectId || null);
     setPromptOverride(null);
     setRunAtOverride(null);
+    setCopyOverride(null);
     setFormInstanceKey((key) => key + 1);
     setOpen(true);
   }, [initialProjectId]);
@@ -130,6 +149,7 @@ export function CreateTaskModalProvider({
       setProjectOverrideId(initialProjectId || null);
       setPromptOverride(prompt ?? null);
       setRunAtOverride(null);
+      setCopyOverride(null);
       setFormInstanceKey((key) => key + 1);
       setOpen(true);
     },
@@ -146,6 +166,7 @@ export function CreateTaskModalProvider({
       );
       setPromptOverride(null);
       setRunAtOverride(defaults.runAt ?? null);
+      setCopyOverride(null);
       setFormInstanceKey((key) => key + 1);
       setOpen(true);
     },
@@ -159,6 +180,7 @@ export function CreateTaskModalProvider({
 
   const clearPromptOverride = useCallback(() => {
     setPromptOverride(null);
+    setCopyOverride(null);
   }, []);
 
   return (
@@ -169,6 +191,7 @@ export function CreateTaskModalProvider({
         projectOverrideId,
         promptOverride,
         runAtOverride,
+        copyOverride,
         formInstanceKey,
         handleOpen,
         handleOpenWith,
@@ -191,12 +214,6 @@ function runAtPrefillToIso(runAt: RunAtPrefill | null): string | null {
     zonedDateTimeLocalToUtc(runAt.localIso, runAt.timezone)?.toISOString() ??
     null
   );
-}
-
-interface LoadedCreateData {
-  agentNameById: Map<string, string>;
-  designMdAttachment: TaskFormInitialDesignMdAttachment | null;
-  projectOptions: ProjectFilterOption[];
 }
 
 interface CreateTaskModalProps {
@@ -234,6 +251,7 @@ export function CreateTaskModal({
     projectOverrideId,
     promptOverride,
     runAtOverride,
+    copyOverride,
     formInstanceKey,
     clearPromptOverride,
     onTaskCreated,
@@ -248,9 +266,15 @@ export function CreateTaskModal({
   const [isCreated, setIsCreated] = useState(false);
   // Bumped to remount the form with a clean slate for "Create another task".
   const [resetKey, setResetKey] = useState(0);
+  const hasTypedTextRef = useRef(false);
   const ownsCreateData = agentNameByIdProp !== undefined;
-  const [loadedCreateData, setLoadedCreateData] =
-    useState<LoadedCreateData | null>(null);
+  const loadedCreateData = useCreateTaskModalData({
+    ownsCreateData,
+    isLoadingOptions,
+    open,
+    initialCreateTaskOpen,
+    tTasksErrors,
+  });
   const agentNameById = agentNameByIdProp ?? loadedCreateData?.agentNameById;
   const initialDesignMdAttachment =
     initialDesignMdAttachmentProp ??
@@ -260,38 +284,6 @@ export function CreateTaskModal({
     projectOptions ?? loadedCreateData?.projectOptions;
   const selectedProjectId =
     projectOverrideId !== undefined ? projectOverrideId : defaultProjectId;
-
-  useEffect(() => {
-    if (ownsCreateData || isLoadingOptions) return;
-    if (!open && !initialCreateTaskOpen) return;
-    if (loadedCreateData) return;
-
-    let cancelled = false;
-    void loadCreateTaskModalData()
-      .then((data) => {
-        if (cancelled) return;
-        setLoadedCreateData({
-          agentNameById: new Map(Object.entries(data.agentNameById)),
-          designMdAttachment: data.designMdAttachment,
-          projectOptions: data.projectOptions,
-        });
-      })
-      .catch(() => {
-        if (cancelled) return;
-        toast.error(tTasksErrors("loadCreateTask"));
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    initialCreateTaskOpen,
-    isLoadingOptions,
-    loadedCreateData,
-    open,
-    ownsCreateData,
-    tTasksErrors,
-  ]);
 
   const stripCreateTaskSearchParams = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -316,6 +308,7 @@ export function CreateTaskModal({
     // opened in place must leave the page's own URL alone.
     if (initialCreateTaskOpen) stripCreateTaskSearchParams();
     setIsCreated(false);
+    hasTypedTextRef.current = false;
     handleClose();
   }, [handleClose, initialCreateTaskOpen, stripCreateTaskSearchParams]);
 
@@ -330,6 +323,8 @@ export function CreateTaskModal({
       title={t("title")}
       cancelLabel={isCreated ? t("close") : t("cancel")}
       isDismissDisabled={isDismissDisabled}
+      variant="composer"
+      hasUnsavedText={() => !isCreated && hasTypedTextRef.current}
     >
       {isLoadingOptions ? (
         <NewTaskWizardLoading />
@@ -357,27 +352,6 @@ export function CreateTaskModal({
             unavailableAssignee: t("unavailableAssignee"),
             changeCoworker: t("changeCoworker"),
             noCoworkerMatches: t("noCoworkerMatches"),
-            defaultBadge: t("defaultBadge"),
-            modelLabel: t("modelLabel"),
-            hostingLabel: t("hostingLabel"),
-            taskStepTitle: t.raw("taskStepTitle") as string,
-            noResults: t("noAgentsFound"),
-            tasksTitle: t.has("tasksTitle")
-              ? t("tasksTitle")
-              : "Ready-To-Run Tasks",
-            startFromScratch: t.has("startFromScratch")
-              ? t("startFromScratch")
-              : "Start from scratch",
-            startFromScratchHint: t.has("startFromScratchHint")
-              ? t("startFromScratchHint")
-              : "Write your own instructions",
-            previewExample: t.has("previewExample")
-              ? t("previewExample")
-              : "Preview example",
-            previewUse: t.has("previewUse") ? t("previewUse") : "Use this task",
-            previewEmpty: t.has("previewEmpty")
-              ? t("previewEmpty")
-              : "No example output available yet.",
             status: t("status"),
             statusDescription: t("statusDescription"),
             statusDraft: t("statusDraft"),
@@ -387,7 +361,6 @@ export function CreateTaskModal({
             statusReady: t("statusReady"),
             untitledTask: t("untitledTask"),
             saveError: t("saveError"),
-            back: t("back"),
             uploadFile: t("uploadFile"),
             uploadFileError: t("uploadFileError"),
             uploadingFile: getTaskAttachmentUploadLabelTemplate(
@@ -406,11 +379,16 @@ export function CreateTaskModal({
             cancel: t("cancel"),
             ctrl: t("ctrl"),
             taskCreated: t("taskCreated"),
-            taskCreatedHint: t("taskCreatedHint"),
+            taskCreatedHint: {
+              DRAFT: t("taskCreatedHint", { status: "DRAFT" }),
+              QUEUED: t("taskCreatedHint", { status: "QUEUED" }),
+              READY: t("taskCreatedHint", { status: "READY" }),
+            },
             goToTask: t("goToTask"),
             createAnother: t("createAnother"),
             privateLabel: t("privateLabel"),
             privateDescription: t("privateDescription"),
+            privateOtherPeopleHint: t("privateOtherPeopleHint"),
           }}
           coworkerOptions={coworkerOptions}
           projectOptions={resolvedProjectOptions}
@@ -420,23 +398,42 @@ export function CreateTaskModal({
           initialValues={{
             ...(assigneeOverrideId ? { assigneeId: assigneeOverrideId } : {}),
             ...(promptOverride ? { description: promptOverride } : {}),
+            ...(copyOverride
+              ? {
+                  tags: copyOverride.tags,
+                  workspaceTags: copyOverride.workspaceTags,
+                  copyOfTaskId: copyOverride.taskId,
+                  name: copyOverride.name,
+                  visibility: copyOverride.visibility,
+                  status: TaskStatus.DRAFT,
+                  assigneeId: copyOverride.assigneeId,
+                  assigneeSokoBotId: copyOverride.assigneeSokoBotId,
+                  assigneeUserId: copyOverride.assigneeUserId,
+                }
+              : {}),
             projectId: selectedProjectId,
             runAt: runAtPrefillToIso(runAtOverride),
           }}
           onCreateTask={onCreateTask}
           onCancel={handleDismiss}
           onSubmittingChange={setIsDismissDisabled}
-          onCreatedChange={setIsCreated}
-          onCreated={(taskId) => {
-            onTaskCreated?.(taskId);
-            router.refresh();
+          onDirtyChange={(dirty) => {
+            hasTypedTextRef.current = dirty;
           }}
+          onCreatedChange={setIsCreated}
+          // No router.refresh() here: `createTask` calls revalidatePath, so its
+          // response already carries the current page. A refresh on top holds
+          // that render back until a second full page render ends. A custom
+          // `onCreateTask` must revalidate too, or the page never updates.
+          onCreated={onTaskCreated}
           onSuccess={(task) => {
             storeTasksReturnPath();
+            setIsCreated(false);
             handleClose();
             router.push(taskHref(task));
           }}
           onCreateAnother={() => {
+            hasTypedTextRef.current = false;
             clearPromptOverride();
             setIsCreated(false);
             setResetKey((key) => key + 1);
@@ -447,8 +444,7 @@ export function CreateTaskModal({
   );
 }
 
-// Same wrapper as the wizard's first step, so the skeleton sits exactly where
-// the spotlight will.
+// The composer's shape, so nothing jumps when the lists arrive.
 function NewTaskWizardLoading() {
   const tTasks = useTranslations("App.Tasks");
 
@@ -458,9 +454,24 @@ function NewTaskWizardLoading() {
       aria-busy="true"
       aria-label={tTasks("Actions.loading")}
       data-testid="new-task-wizard-loading"
-      className="flex min-h-0 flex-1 flex-col px-6 py-3 md:px-8 md:py-0"
+      className="flex min-h-0 flex-1 flex-col"
     >
-      <AgentSpotlightSkeleton />
+      <div className="flex-1 space-y-4 px-5 pt-2 pb-3 md:px-6">
+        <Skeleton className="h-7 w-2/5" />
+        <div className="space-y-2">
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-4 w-1/2" />
+        </div>
+      </div>
+      <div className="flex gap-1.5 px-5 pb-3 md:px-6">
+        <Skeleton className="h-7 w-20 rounded-full" />
+        <Skeleton className="h-7 w-24 rounded-full" />
+        <Skeleton className="h-7 w-20 rounded-full" />
+        <Skeleton className="h-7 w-24 rounded-full" />
+      </div>
+      <div className="flex items-center justify-end border-t px-5 py-3 md:px-6">
+        <Skeleton className="h-8 w-32" />
+      </div>
     </div>
   );
 }

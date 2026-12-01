@@ -14,7 +14,7 @@ export const workCreatorInclude = {
       name: true,
       avatarSeed: true,
       avatarImageUrl: true,
-      avatar: { select: { styleId: true } },
+      versionId: true,
       userId: true,
       user: personSummarySelect,
     },

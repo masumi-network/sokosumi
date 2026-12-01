@@ -58,6 +58,7 @@ const POST: SocialPost = {
   scheduledAt: null,
   timezone: null,
   socialConnection: {
+    personalProfile: false,
     id: "connection-1",
     externalHandle: "sokosumi",
     displayName: "Sokosumi",
@@ -238,6 +239,30 @@ describe("SocialPostPreviewDialog", () => {
           type: "conjunction",
         }).format(enabledProviders.map(socialPostProviderLabel))}.`,
       );
+    },
+  );
+
+  it.each(["instagram", "facebook"] as const)(
+    "does not show a stale Coming soon reason for released %s",
+    (provider) => {
+      render(
+        <SocialPostPreviewDialog
+          open
+          post={{
+            ...POST,
+            provider,
+            status: "FAILED",
+            publishedUrl: null,
+            lastError: `${socialPostProviderLabel(provider)} is coming soon. Available now: X, YouTube, and LinkedIn.`,
+          }}
+          onOpenChange={() => undefined}
+          onCompose={() => undefined}
+        />,
+      );
+      expect(
+        screen.getByTestId("social-post-preview-failure"),
+      ).toHaveTextContent("failures.generic");
+      expect(screen.queryByText(/is coming soon/)).not.toBeInTheDocument();
     },
   );
 

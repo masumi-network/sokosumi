@@ -6,6 +6,7 @@ import {
   FileSourceKind,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   driveFolderPathFromSourceId,
   normalizeFileResourceName,
@@ -306,6 +307,9 @@ export async function searchFiles(
        */
       catalogIncomplete: false,
       hasMore: page.hasMore,
+      // Selecting "all in this window" needs a cursor even when the window
+      // fits on one page and nextCursor is null (SOKD-486).
+      windowCursor: encodeSearchCursor({ v: 1, w: windowId, p: 0 }, secret),
       nextCursor: page.hasMore
         ? encodeSearchCursor(
             { v: 1, w: windowId, p: page.nextPosition },
@@ -410,8 +414,8 @@ async function loadWindowExtractionStates(input: {
   >(PrismaRaw.sql`
     SELECT fv."extractionState"
     FROM unnest(${input.resourceIds}::text[]) AS wanted(resource_id)
-    JOIN file_resource fr ON fr.id::text = wanted.resource_id
-    LEFT JOIN file_version fv
+    JOIN ${sharedTable("file_resource")} fr ON fr.id::text = wanted.resource_id
+    LEFT JOIN ${sharedTable("file_version")} fv
       ON fv."resourceId" = fr.id AND fv.revision = fr."contentRevision"
     WHERE ${authorized}
   `);
@@ -443,23 +447,26 @@ export interface LiveResource {
  * hit is never authorization: this runs before anything is hydrated, on
  * every page.
  */
-export async function loadLiveResources(input: {
-  workspaceId: string;
-  actor: FileActor;
-  resourceIds: string[];
-  /**
-   * The chunk that matched, per resource, aligned with `resourceIds`.
-   *
-   * Without it the snippet under every result is the document's opening,
-   * whatever the reader searched for: the query below took
-   * `ORDER BY fc.ordinal ASC LIMIT 1`, which is the first chunk, always.
-   * Optional and null-tolerant, because the browse, metadata and
-   * exact-name legs match a document rather than a passage, and because
-   * result windows written before this existed carry no chunk id.
-   */
-  chunkIds?: (string | null | undefined)[];
-  query?: string | null;
-}): Promise<LiveResource[]> {
+export async function loadLiveResources(
+  input: {
+    workspaceId: string;
+    actor: FileActor;
+    resourceIds: string[];
+    /**
+     * The chunk that matched, per resource, aligned with `resourceIds`.
+     *
+     * Without it the snippet under every result is the document's opening,
+     * whatever the reader searched for: the query below took
+     * `ORDER BY fc.ordinal ASC LIMIT 1`, which is the first chunk, always.
+     * Optional and null-tolerant, because the browse, metadata and
+     * exact-name legs match a document rather than a passage, and because
+     * result windows written before this existed carry no chunk id.
+     */
+    chunkIds?: (string | null | undefined)[];
+    query?: string | null;
+  },
+  db: Pick<typeof prisma, "$queryRaw"> = prisma,
+): Promise<LiveResource[]> {
   if (input.resourceIds.length === 0) return [];
 
   const wantedChunks = input.resourceIds.map(
@@ -471,7 +478,7 @@ export async function loadLiveResources(input: {
     actor: input.actor,
   });
 
-  return prisma.$queryRaw<LiveResource[]>(PrismaRaw.sql`
+  return db.$queryRaw<LiveResource[]>(PrismaRaw.sql`
     SELECT
       fr.id,
       fr."displayName",
@@ -491,7 +498,7 @@ export async function loadLiveResources(input: {
       (
         -- The chunk that matched, when one was named; otherwise the
         -- document's opening, which is what this always returned.
-        SELECT fc.text FROM file_chunk fc
+        SELECT fc.text FROM ${sharedTable("file_chunk")} fc
         WHERE fc."versionId" = fv.id
         ORDER BY (fc.id::text = wanted.chunk_id) DESC NULLS LAST,
                  fc.ordinal ASC
@@ -501,8 +508,8 @@ export async function loadLiveResources(input: {
       ${input.resourceIds}::text[],
       ${wantedChunks}::text[]
     ) AS wanted(resource_id, chunk_id)
-    JOIN file_resource fr ON fr.id::text = wanted.resource_id
-    LEFT JOIN file_version fv
+    JOIN ${sharedTable("file_resource")} fr ON fr.id::text = wanted.resource_id
+    LEFT JOIN ${sharedTable("file_version")} fv
       ON fv."resourceId" = fr.id AND fv.revision = fr."contentRevision"
     WHERE ${authorized}
   `);

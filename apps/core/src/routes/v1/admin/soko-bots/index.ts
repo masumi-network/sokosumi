@@ -1,16 +1,19 @@
 import { createNestedOpenAPIHono } from "@/lib/hono";
 import mountPerformAdminSokoBotAction from "./[sokoBotId]/actions/post.js";
-import mountSetAdminSokoBotAvatar from "./[sokoBotId]/avatar/post.js";
-import mountAdminSokoBotAvatarStudio from "./[sokoBotId]/avatar/studio.js";
+import mountSetAdminSokoBotAvatarCode from "./[sokoBotId]/avatar-code/put.js";
 import mountListAdminSokoBotChatMessages from "./[sokoBotId]/chats/[roomId]/messages/get.js";
 import mountListAdminSokoBotChats from "./[sokoBotId]/chats/get.js";
 import mountDeleteAdminSokoBot from "./[sokoBotId]/delete.js";
 import mountGetAdminSokoBot from "./[sokoBotId]/get.js";
 import mountGetAdminSokoBotAvailability from "./availability/get.js";
 import mountSetAdminSokoBotAvailability from "./availability/put.js";
+import mountGetAdminCmoSpend from "./cmo-spend/get.js";
+import mountGetAdminSokoBotFleetDays from "./daily/get.js";
 import mountGetAdminSokoBotModelEvaluations from "./evaluations/get.js";
 import mountListAdminSokoBots from "./get.js";
 import mountGetAdminSokoBotQuality from "./quality/get.js";
+import mountGetAdminSokoBotTurnConversation from "./turns/[turnId]/conversation/get.js";
+import mountGetAdminSokoBotTurn from "./turns/[turnId]/get.js";
 import mountArchiveAdminSokoBotVersion from "./versions/[slug]/delete.js";
 import mountUpdateAdminSokoBotVersion from "./versions/[slug]/patch.js";
 import mountPromoteAdminSokoBotVersion from "./versions/[slug]/promote/post.js";
@@ -19,6 +22,7 @@ import mountMigrateAdminSokoBotVersions from "./versions/migrate/post.js";
 import mountListAdminSokoBotGatewayModels from "./versions/models/get.js";
 import mountCreateAdminSokoBotVersion from "./versions/post.js";
 import mountGetAdminSokoBotVersionUsage from "./versions/usage/get.js";
+import mountGetAdminWritingSkills from "./writing-skills/get.js";
 
 const app = createNestedOpenAPIHono();
 
@@ -35,12 +39,16 @@ mountDeleteAdminSokoBot(app);
 mountArchiveAdminSokoBotVersion(app);
 mountPromoteAdminSokoBotVersion(app);
 mountGetAdminSokoBotVersionUsage(app);
+mountGetAdminCmoSpend(app);
+mountGetAdminWritingSkills(app);
+mountGetAdminSokoBotFleetDays(app);
 mountMigrateAdminSokoBotVersions(app);
 mountListAdminSokoBotChats(app);
 mountListAdminSokoBotChatMessages(app);
 mountGetAdminSokoBot(app);
+mountGetAdminSokoBotTurn(app);
+mountGetAdminSokoBotTurnConversation(app);
 mountPerformAdminSokoBotAction(app);
-mountSetAdminSokoBotAvatar(app);
-mountAdminSokoBotAvatarStudio(app);
+mountSetAdminSokoBotAvatarCode(app);
 
 export default app;

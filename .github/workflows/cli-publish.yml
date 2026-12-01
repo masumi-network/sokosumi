@@ -1,0 +1,70 @@
+name: CLI publish
+
+# Merging the CLI Release PR (release.yml) creates the cli-v<version> tag and
+# its GitHub release; that tag push starts this run. It builds and tests the
+# CLI, then attaches the npm tarball and SHA256SUMS to the release. install.sh
+# on sokosumi.com and `sokosumi update` install from those two files.
+#
+# A failed run is safe to rerun, or start it by hand for an existing tag:
+# scripts/attach-release.sh keeps a tarball that is already there.
+
+on:
+  push:
+    tags:
+      - "cli-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing CLI release tag to finish, e.g. cli-v2.0.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  assets:
+    name: Attach the release tarball
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach assets to the GitHub release
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout the tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The same tests as the CI workflow's Test CLI job.
+      - name: Test the CLI
+        run: pnpm exec turbo run test:ci --filter=@masumi_network/sokosumi
+
+      - name: Build the CLI
+        working-directory: apps/cli
+        run: |
+          pnpm build
+          node dist/bin/sokosumi.js --version
+
+      - name: Attach the tarball and SHA256SUMS to the release
+        working-directory: apps/cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/attach-release.sh "$TAG"

@@ -17,9 +17,14 @@ export interface ResetPasswordEmailProps extends LocalizedEmailProps {
   resetLink: string;
 }
 
+/** A product that signs people in through Sokosumi and mails under its own name. */
+export type EmailBrand = "cmo";
+
 export interface EmailCodeEmailProps extends LocalizedEmailProps {
   code: string;
   expiresInMinutes: number;
+  /** The product the code was asked for from, when it is not Sokosumi. */
+  brand?: EmailBrand | undefined;
 }
 
 export interface OrganizationInvitationEmailProps extends LocalizedEmailProps {
@@ -35,11 +40,31 @@ export interface ChatRoomInvitationEmailProps extends LocalizedEmailProps {
   channelName: string;
 }
 
+export interface DataRoomInvitationEmailProps extends LocalizedEmailProps {
+  invitationLink: string;
+  invitorUsername: string;
+  roomName: string;
+}
+
+export interface DataRoomCodeEmailProps extends LocalizedEmailProps {
+  code: string;
+  expiresInMinutes: number;
+  roomName: string;
+}
+
+export interface DataRoomFirstVisitEmailProps extends LocalizedEmailProps {
+  activityLink: string;
+  roomName: string;
+  /** Name and email, as the owner should read them. */
+  visitor: string;
+}
+
 export interface JobFailureNotificationEmailProps extends LocalizedEmailProps {
   agentBlockchainIdentifier: string;
   agentId: string;
   agentName: string;
   agentStatus: null | string;
+  isPreprodJob?: boolean;
   jobBlockchainIdentifier: null | string;
   jobId: string;
   network: string;
@@ -95,11 +120,24 @@ export interface TaskAttentionEmailProps extends TaskEmailProps {
 }
 
 /** Catalog keys for task updates, plus `updated` as the fallback for unknown keys. */
-export type TaskUpdateReason = "failed" | "canceled" | "updated";
+export type TaskUpdateReason =
+  | "failed"
+  | "canceled"
+  | "seoMonitorWorse"
+  | "seoMonitorClicksDrop"
+  | "updated";
 
 /** A task changed without asking anything of the reader (SOK-1090, SOK-1142). */
 export interface TaskUpdateEmailProps extends TaskEmailProps {
   reason: TaskUpdateReason;
+  /** `seoMonitorWorse`: the host the monitor checks, and what got worse since the Run before. */
+  site?: null | string;
+  newFailures?: null | number;
+  drops?: null | number;
+  lostCitations?: null | number;
+  /** `seoMonitorClicksDrop`: Search Console clicks in the earlier and in the current period. */
+  clicksFrom?: null | number;
+  clicksTo?: null | number;
 }
 
 export interface ProjectUpdateEmailProps extends NotificationEmailProps {
@@ -108,7 +146,9 @@ export interface ProjectUpdateEmailProps extends NotificationEmailProps {
 }
 
 /** A task that finished (SOK-1090). */
-export type TaskCompletedEmailProps = TaskEmailProps;
+export interface TaskCompletedEmailProps extends TaskEmailProps {
+  seoResult?: boolean;
+}
 
 /**
  * Unread messages wait in a room the reader is in (SOK-1142).
@@ -162,6 +202,15 @@ export interface TaskFollowUpEmailProps extends TaskEmailProps {
 /** A wallet that ran low. Stripe has no email for Sokosumi credits. */
 export interface BillingLowBalanceEmailProps extends NotificationEmailProps {
   credits: number;
+}
+
+/** A Cuso's Project credits ran low (SOKD-246); the action opens CMO. */
+export interface CusoLowCreditsEmailProps extends NotificationEmailProps {
+  businessName: string;
+  credits: number;
+  cusoName: string;
+  /** When his plan grants its next month; null when none is coming. */
+  nextGrantAt: Date | null;
 }
 
 /** Payment failures stay in-app; Stripe already mailed those. */

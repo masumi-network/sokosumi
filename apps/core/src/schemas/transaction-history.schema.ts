@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
 import { dateTimeSchema } from "@/helpers/datetime";
+import { NETWORKS } from "@/lib/network";
 
 /**
  * Transactions is the credit ledger, not an activity feed. One row is
@@ -16,6 +17,8 @@ export const transactionHistoryKinds = [
   "task",
   "coworker",
   "sokoBot",
+  "seoChat",
+  "contacts",
   "topUp",
   "unattributed",
 ] as const;
@@ -76,6 +79,14 @@ const transactionHistoryBaseItemSchema = z.object({
   }),
 });
 
+const ledgerFields = {
+  network: z.enum(NETWORKS),
+  affectsBalance: z.boolean().openapi({
+    description:
+      "true when this entry moved credits on a balance (a debit or a credit); false for a Preprod entry, which is recorded and not charged",
+  }),
+};
+
 const transactionHistoryJobItemSchema = transactionHistoryBaseItemSchema
   .extend({
     kind: z.literal("job"),
@@ -96,6 +107,7 @@ const transactionHistoryJobItemSchema = transactionHistoryBaseItemSchema
       example: "https://example.com/research.svg",
     }),
   })
+  .extend(ledgerFields)
   .openapi("TransactionHistoryJobItem");
 
 const transactionHistoryImageItemSchema = transactionHistoryBaseItemSchema
@@ -111,6 +123,7 @@ const transactionHistoryImageItemSchema = transactionHistoryBaseItemSchema
       example: "Gemini 3.1 Flash Image",
     }),
   })
+  .extend(ledgerFields)
   .openapi("TransactionHistoryImageItem");
 
 const transactionHistoryTaskItemSchema = transactionHistoryBaseItemSchema
@@ -130,6 +143,7 @@ const transactionHistoryTaskItemSchema = transactionHistoryBaseItemSchema
       example: false,
     }),
   })
+  .extend(ledgerFields)
   .openapi("TransactionHistoryTaskItem");
 
 const transactionHistoryCoworkerItemSchema = transactionHistoryBaseItemSchema
@@ -140,6 +154,7 @@ const transactionHistoryCoworkerItemSchema = transactionHistoryBaseItemSchema
       example: "cow_123",
     }),
   })
+  .extend(ledgerFields)
   .openapi("TransactionHistoryCoworkerItem");
 
 export const transactionHistorySokoBotItemSchema =
@@ -151,7 +166,25 @@ export const transactionHistorySokoBotItemSchema =
         example: "01960001-0001-7001-8001-000000000099",
       }),
     })
+    .extend(ledgerFields)
     .openapi("TransactionHistorySokoBotItem");
+
+const transactionHistorySeoChatItemSchema = transactionHistoryBaseItemSchema
+  .extend({ kind: z.literal("seoChat") })
+  .extend(ledgerFields)
+  .openapi("TransactionHistorySeoChatItem");
+
+const transactionHistoryContactsItemSchema = transactionHistoryBaseItemSchema
+  .extend({
+    kind: z.literal("contacts"),
+    contactListId: z.string().uuid().nullable().openapi({
+      description:
+        "Contact list a Find people run searched for. Null once the list is deleted.",
+      example: "01960001-0001-7001-8001-000000000077",
+    }),
+  })
+  .extend(ledgerFields)
+  .openapi("TransactionHistoryContactsItem");
 
 const transactionHistoryTopUpItemSchema = transactionHistoryBaseItemSchema
   .extend({
@@ -162,7 +195,7 @@ const transactionHistoryTopUpItemSchema = transactionHistoryBaseItemSchema
      */
     bucketSource: z.string().nullable().openapi({
       description:
-        "`CreditBucketReferenceType` of the bucket this top up created (STRIPE_TOPUP, STRIPE_FREE, STRIPE_SUBSCRIPTION_PERIOD, REFUND, ENTERPRISE_PERIOD, ENTERPRISE_TOP_UP, SIGNUP_BONUS, FREE). Null when no bucket records one.",
+        "`CreditBucketReferenceType` of the bucket this top up created (STRIPE_TOPUP, STRIPE_FREE, STRIPE_SUBSCRIPTION_PERIOD, REFUND, ENTERPRISE_PERIOD, ENTERPRISE_TOP_UP, SIGNUP_BONUS, FREE, POLAR_SUBSCRIPTION_MONTH, PROJECT_TOP_UP, CMO_TESTER_CREDITS). Null when no bucket records one.",
       example: "STRIPE_TOPUP",
     }),
     refundedJobId: z.string().nullable().openapi({
@@ -181,6 +214,7 @@ const transactionHistoryTopUpItemSchema = transactionHistoryBaseItemSchema
       example: "tsk_123",
     }),
   })
+  .extend(ledgerFields)
   .openapi("TransactionHistoryTopUpItem");
 
 const transactionHistoryUnattributedItemSchema =
@@ -198,6 +232,7 @@ const transactionHistoryUnattributedItemSchema =
         example: "STRIPE_SUBSCRIPTION_PERIOD",
       }),
     })
+    .extend(ledgerFields)
     .openapi("TransactionHistoryUnattributedItem");
 
 const transactionHistoryItemSchema = z
@@ -207,6 +242,8 @@ const transactionHistoryItemSchema = z
     transactionHistoryTaskItemSchema,
     transactionHistoryCoworkerItemSchema,
     transactionHistorySokoBotItemSchema,
+    transactionHistorySeoChatItemSchema,
+    transactionHistoryContactsItemSchema,
     transactionHistoryTopUpItemSchema,
     transactionHistoryUnattributedItemSchema,
   ])
@@ -235,6 +272,8 @@ export const transactionHistoryListResponseExample = {
         name: "Bob Smith",
         image: null,
       },
+      network: "mainnet",
+      affectsBalance: true,
     },
     {
       kind: "topUp",
@@ -253,6 +292,8 @@ export const transactionHistoryListResponseExample = {
         name: "Bob Smith",
         image: null,
       },
+      network: "mainnet",
+      affectsBalance: true,
     },
     {
       kind: "unattributed",
@@ -268,6 +309,8 @@ export const transactionHistoryListResponseExample = {
         name: "Bob Smith",
         image: null,
       },
+      network: "mainnet",
+      affectsBalance: true,
     },
   ],
   meta: {
@@ -287,6 +330,21 @@ export type TransactionHistoryItem = z.infer<
 >;
 export type TransactionHistoryKind = (typeof transactionHistoryKinds)[number];
 
+export const transactionTotalSchema = z
+  .object({
+    credits: z.number().openapi({
+      description:
+        "Net credits taken by the matching rows: spends minus refunds and other top ups.",
+      example: 12.5,
+    }),
+    count: z.number().int().openapi({
+      description: "Matching ledger rows.",
+      example: 3,
+    }),
+    network: z.enum(NETWORKS),
+  })
+  .openapi("TransactionTotal");
+
 export const transactionDailySpendListSchema = z
   .array(
     z.object({
@@ -298,6 +356,7 @@ export const transactionDailySpendListSchema = z
         description: "Credits spent that day. Top ups are not counted.",
         example: 12.5,
       }),
+      network: z.enum(NETWORKS),
     }),
   )
   .openapi("TransactionDailySpendList");

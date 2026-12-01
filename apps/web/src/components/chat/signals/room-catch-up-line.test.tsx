@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", () => ({
+  useNow: () => new Date(),
   useTranslations: () => (key: string) => key,
   useFormatter: () => ({
     relativeTime: () => "now",
@@ -30,10 +31,16 @@ function summaryEnvelope() {
       unreadTaggedCount: core.roomRead ? 0 : 1,
       counts: core.roomRead ? [] : [{ bucket: "needsYou", count: 1 }],
       headline: core.roomRead ? null : "Albina needs a call on the launch.",
-      rooms: [],
+      topics: [],
+      quietRooms: [],
+      unreadMessageCount: 0,
+      unreadRoomCount: 0,
+      awaySince: null,
       generatedAt: null,
       needsYou: [],
+      blockers: [],
       decisions: [],
+      announcements: [],
       openLoops: [],
       highlights: [],
     },
@@ -45,7 +52,16 @@ import { RoomCatchUpLine } from "./room-catch-up-line";
 
 function renderLine() {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={
+        new QueryClient({
+          defaultOptions: {
+            queries: { gcTime: Number.POSITIVE_INFINITY },
+            mutations: { gcTime: Number.POSITIVE_INFINITY },
+          },
+        })
+      }
+    >
       <RoomCatchUpLine
         roomId="room-1"
         unreadAtOpen={8}
@@ -67,7 +83,11 @@ describe("RoomCatchUpLine", () => {
 
   it("writes the summary of what was unread when the room opened, not after it was read", async () => {
     renderLine();
-    await screen.findByTestId("room-catch-up-line");
+    expect(await screen.findByTestId("room-catch-up-line")).toHaveClass(
+      "pointer-events-auto",
+      "rounded-lg",
+      "bg-background",
+    );
 
     core.roomRead = true;
     fireEvent.click(screen.getByTestId("room-summary-trigger"));

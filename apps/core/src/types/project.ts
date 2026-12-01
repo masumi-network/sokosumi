@@ -1,9 +1,12 @@
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { forbidden } from "@/helpers/error";
 import {
+  buildCoworkerJobParentTaskSql,
   buildCoworkerJobParentTaskWhere,
   buildCoworkerTaskAccessSql,
+  buildHumanJobParentVisibilitySql,
   buildHumanJobParentVisibilityWhere,
   buildHumanTaskVisibilitySql,
   buildHumanTaskVisibilityWhere,
@@ -25,6 +28,7 @@ export interface ProjectReaderVisibility {
 export interface ProjectReaderSqlVisibility {
   task: PrismaRaw.Sql;
   job: PrismaRaw.Sql;
+  scopedJob: { join: PrismaRaw.Sql; predicate: PrismaRaw.Sql };
 }
 
 export interface ProjectReaderAccess {
@@ -48,6 +52,10 @@ function humanProjectReaderSqlVisibility(
   return {
     task,
     job: PrismaRaw.sql`AND (j."taskId" IS NULL OR (TRUE ${task}))`,
+    scopedJob: {
+      join: PrismaRaw.empty,
+      predicate: buildHumanJobParentVisibilitySql(readerUserId),
+    },
   };
 }
 
@@ -74,12 +82,16 @@ function coworkerProjectReaderSqlVisibility(
 ): ProjectReaderSqlVisibility {
   return {
     task: buildCoworkerTaskAccessSql({ ...authContext, hasWorkspaceGrant }),
+    scopedJob: buildCoworkerJobParentTaskSql(
+      authContext.coworkerId,
+      authContext.vendorId,
+    ),
     // Same parent-task rule as buildCoworkerJobParentTaskWhere. A workspace
     // grant does not broaden the Job reader set.
     job: PrismaRaw.sql`AND (
       t."assigneeId" = ${authContext.coworkerId}
       OR (t.visibility = 'PRIVATE' AND EXISTS (
-        SELECT 1 FROM coworker c
+        SELECT 1 FROM ${sharedTable("coworker")} c
         WHERE c.id = t."assigneeId" AND c."vendorId" = ${authContext.vendorId}::uuid
       ))
     )`,
@@ -123,20 +135,10 @@ export async function resolveProjectReaderAccess(
   throw forbidden("Unsupported actor for project visibility");
 }
 
-export async function resolveProjectReaderVisibility(
-  authContext: AuthenticationContext,
-  workspaceId: string,
-): Promise<ProjectReaderVisibility> {
-  const { prismaWhere } = await resolveProjectReaderAccess(
-    authContext,
-    workspaceId,
-  );
-  return prismaWhere;
-}
-
 export function createProjectListCountsInclude(
   workspaceId: string,
   visibility: ProjectReaderVisibility,
+  includeJobs: boolean,
 ) {
   return {
     _count: {
@@ -148,12 +150,14 @@ export function createProjectListCountsInclude(
             ...visibility.taskWhere,
           },
         },
-        jobs: {
-          where: {
-            workspaceId,
-            ...visibility.jobWhere,
+        ...(includeJobs && {
+          jobs: {
+            where: {
+              workspaceId,
+              ...visibility.jobWhere,
+            },
           },
-        },
+        }),
       },
     },
   } satisfies Prisma.ProjectInclude;

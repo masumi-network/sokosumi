@@ -1,6 +1,8 @@
 import { runEnterpriseContractSchedulerPass } from "@sokosumi/database/helpers";
 import type { Hono } from "hono";
 
+import { grantEnterpriseCredits } from "@/lib/credits/grant";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import { serializableTransaction } from "@/lib/db/transaction";
 
 import { handleSyncRequest } from "../handler.js";
@@ -13,25 +15,35 @@ export default function mount(app: Hono) {
     return await handleSyncRequest(
       c,
       ENTERPRISE_CONTRACTS_RENEWAL_SYNC_LOCK_KEY,
-      async () => {
-        console.info(
-          "[sync/enterprise-contracts-renewal] Starting enterprise contract renewal",
-        );
-        const startedAt = Date.now();
+      async (context) => {
         // The period amount read here must serialize with admin credit edits.
         const result = await serializableTransaction(
-          (tx) => runEnterpriseContractSchedulerPass(tx),
+          (tx) =>
+            networkUsesSharedSchema()
+              ? runEnterpriseContractSchedulerPass(
+                  tx,
+                  grantEnterpriseCredits(context.scope, tx),
+                )
+              : runEnterpriseContractSchedulerPass(
+                  tx,
+                  grantEnterpriseCredits(context.scope, tx),
+                  undefined,
+                  { splitSql: true },
+                ),
           "Enterprise contract changed concurrently; retry renewal",
         );
 
-        console.info("[sync/enterprise-contracts-renewal] Completed sync", {
-          catchUpGranted: result.catchUpGranted,
-          completedContracts: result.completedContracts,
-          durationMs: Date.now() - startedAt,
-          expiredPeriods: result.expiredPeriods,
-          preCreated: result.preCreated,
+        context.log.set({
+          result: {
+            catchUpGranted: result.catchUpGranted,
+            completedContracts: result.completedContracts,
+            expiredPeriods: result.expiredPeriods,
+            preCreated: result.preCreated,
+          },
         });
       },
+      // Enterprise credits are Mainnet's.
+      { errorDetail: "cause", network: "mainnet" },
     );
   });
 }

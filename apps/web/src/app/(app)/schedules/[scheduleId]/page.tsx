@@ -1,15 +1,18 @@
 import {
   type TaskSchedule,
   TaskScheduleEndsMode,
+  type TaskScheduleRun,
   TaskScheduleState,
 } from "@sokosumi/core-client";
 import { ArrowLeft } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { ProjectScopeMarker } from "@/app/components/project-scope/project-scope-marker";
+import { seoMonitorPlanText } from "@/app/seo/components/seo-monitor-text";
 import TaskDetailLoading from "@/app/tasks/[taskId]/loading";
 import { TaskDescription } from "@/app/tasks/components/task-description";
 import { TaskScheduleActions } from "@/app/tasks/components/task-schedule-actions";
@@ -25,10 +28,13 @@ import { taskHref } from "@/app/tasks/utils/task-href";
 import { loadTaskScheduleAssigneeOptions } from "@/app/tasks/utils/task-schedule-assignee-options";
 import {
   formatTaskScheduleRule,
+  formatTaskScheduleTime,
   TASK_SCHEDULES_PATH,
   taskScheduleAssigneeLabel,
+  taskScheduleZoneName,
 } from "@/app/tasks/utils/task-schedule-view";
 import { buildTaskStatusLabels } from "@/app/tasks/utils/task-status-labels";
+import { BackLink } from "@/components/back-link";
 import { Badge } from "@/components/ui/badge";
 import {
   HOLDER_CLASS,
@@ -59,6 +65,18 @@ interface TaskScheduleDetailPageProps {
   params: Promise<{ scheduleId: string }>;
 }
 
+export async function generateMetadata({
+  params,
+}: TaskScheduleDetailPageProps): Promise<Metadata> {
+  const { scheduleId } = await params;
+  const [schedule, t] = await Promise.all([
+    taskScheduleService.getSchedule(scheduleId),
+    getTranslations("App.Tasks.Schedules.Page"),
+  ]);
+
+  return { title: schedule?.name ?? t("title") };
+}
+
 export default function TaskScheduleDetailPage({
   params,
 }: TaskScheduleDetailPageProps) {
@@ -83,6 +101,14 @@ async function TaskScheduleDetailContent({
   }
 
   const activeOrganizationId = session.session.activeOrganizationId ?? null;
+  const now = new Date();
+  // Releases run on a timer, so a run can be due a while before its Task exists.
+  const dueAt =
+    schedule.state === TaskScheduleState.ACTIVE &&
+    schedule.nextRunAt !== null &&
+    schedule.nextRunAt <= now
+      ? schedule.nextRunAt
+      : null;
   const [
     assigneeOptions,
     projectOptions,
@@ -94,11 +120,12 @@ async function TaskScheduleDetailContent({
     tStatus,
     tTaskDetail,
     formatter,
+    tSeo,
   ] = await Promise.all([
     loadTaskScheduleAssigneeOptions(activeOrganizationId),
     getProjectFilterOptions(schedule.projectId),
     taskScheduleService.listUpcomingRuns(schedule.id, {
-      from: new Date(),
+      from: dueAt ?? now,
       limit: UPCOMING_RUNS_FETCH_LIMIT,
     }),
     taskService.listTasks({
@@ -113,7 +140,15 @@ async function TaskScheduleDetailContent({
     getTranslations("App.Tasks.Filters.statusOptions"),
     getTranslations("App.Tasks.Detail"),
     getFormatter(),
+    getTranslations("App.Seo"),
   ]);
+  // An SEO monitor's plan sentence in the reader's language; Core's description is English.
+  const description = schedule.seoMonitor
+    ? seoMonitorPlanText(tSeo, formatter, {
+        ...schedule.seoMonitor,
+        rule: schedule.rule,
+      })
+    : schedule.description;
   const statusLabels = buildTaskStatusLabels((key) => tStatus(key));
   const project = projectOptions.find(
     (option) => option.id === schedule.projectId,
@@ -130,8 +165,25 @@ async function TaskScheduleDetailContent({
         });
   const manualTaskIds = new Set(manualRuns.map((run) => run.releasedTaskId));
   const upcomingRuns = runs
-    .filter((run) => run.state !== "CANCELED")
+    // A RELEASED row can only show here when its release lands mid-render.
+    .filter((run) => run.state !== "CANCELED" && run.state !== "RELEASED")
     .slice(0, UPCOMING_RUNS_LIMIT);
+  // Run times read on the schedule's own clock, as its rule does.
+  const timeZone = schedule.rule.timezone;
+  const nextRun = schedule.nextRunAt
+    ? formatTaskScheduleTime(schedule.nextRunAt, timeZone, formatter)
+    : null;
+  const isDue = (run: TaskScheduleRun) =>
+    dueAt !== null &&
+    run.state === "PLANNED" &&
+    run.effectiveScheduledAt <= now;
+  const followingRunAt = dueAt
+    ? upcomingRuns.find((run) => !isDue(run) && run.state !== "SKIPPED")
+        ?.effectiveScheduledAt
+    : undefined;
+  const followingRun = followingRunAt
+    ? formatTaskScheduleTime(followingRunAt, timeZone, formatter)
+    : null;
 
   return (
     <div className="min-h-full w-full">
@@ -141,13 +193,13 @@ async function TaskScheduleDetailContent({
           <div className={TASK_DETAIL_MAIN_CLASS}>
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <Link
+                <BackLink
                   href={TASK_SCHEDULES_PATH}
                   className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-sm transition-colors"
                 >
                   <ArrowLeft className="size-4" aria-hidden />
                   {t("Detail.back")}
-                </Link>
+                </BackLink>
                 {schedule.canWrite ? (
                   <TaskScheduleActions
                     schedule={schedule}
@@ -166,67 +218,23 @@ async function TaskScheduleDetailContent({
               </h1>
             </div>
 
-            {schedule.description ? (
+            {description ? (
               <TaskDescription
                 title={tTaskDetail("description")}
-                description={schedule.description}
+                description={description}
                 expandLabel={tTaskDetail("expand")}
                 collapseLabel={tTaskDetail("collapse")}
               />
             ) : null}
 
-            <section className="space-y-3">
-              <h2 className="text-muted-foreground text-xs font-medium">
-                {t("Detail.upcomingRuns")}
-              </h2>
-              {upcomingRuns.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                  {schedule.state === TaskScheduleState.ACTIVE
-                    ? t("Detail.noUpcomingRuns")
-                    : t("Detail.noUpcomingRunsInactive")}
-                </p>
-              ) : (
-                <ul className={cn(HOLDER_CLASS, "flex flex-col gap-1")}>
-                  {upcomingRuns.map((run) => {
-                    const isMoved =
-                      run.originalScheduledAt !== null &&
-                      run.originalScheduledAt.getTime() !==
-                        run.effectiveScheduledAt.getTime();
-                    return (
-                      <li
-                        key={run.id}
-                        className={cn(
-                          HOLDER_ITEM_CLASS,
-                          "flex items-center justify-between gap-3 px-4 py-2.5 text-sm",
-                        )}
-                      >
-                        <span
-                          className={
-                            run.state === "SKIPPED"
-                              ? "text-muted-foreground tabular-nums line-through"
-                              : "tabular-nums"
-                          }
-                        >
-                          {formatter.dateTime(
-                            run.effectiveScheduledAt,
-                            "dateTimeMedium",
-                          )}
-                        </span>
-                        {run.state === "SKIPPED" ? (
-                          <Badge variant="outline" className="rounded-sm">
-                            {t("Detail.runSkipped")}
-                          </Badge>
-                        ) : isMoved ? (
-                          <Badge variant="outline" className="rounded-sm">
-                            {t("Detail.runMoved")}
-                          </Badge>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
+            <UpcomingRuns
+              runs={upcomingRuns}
+              isActive={schedule.state === TaskScheduleState.ACTIVE}
+              isDue={isDue}
+              timeZone={timeZone}
+              formatter={formatter}
+              t={t}
+            />
 
             <section className="space-y-3">
               <h2 className="text-muted-foreground text-xs font-medium">
@@ -245,10 +253,11 @@ async function TaskScheduleDetailContent({
                         className={cn(
                           HOLDER_ITEM_CLASS,
                           HOLDER_ITEM_HOVER_CLASS,
-                          "flex items-center justify-between gap-3 px-4 py-2.5 transition-colors",
+                          "flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 transition-colors",
                         )}
                       >
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {/* Own line on a phone: the date and badges would squeeze the name to nothing. */}
+                        <span className="min-w-0 basis-full truncate text-sm font-medium sm:basis-0 sm:flex-1">
                           {task.name}
                         </span>
                         {manualTaskIds.has(task.id) ? (
@@ -286,18 +295,46 @@ async function TaskScheduleDetailContent({
                 </Property>
                 <Property label={t("Detail.rule")}>
                   {formatTaskScheduleRule(schedule.rule, formatter, tSchedule)}
-                </Property>
-                <Property label={t("Detail.timezone")}>
-                  {schedule.rule.timezone}
+                  <span className="text-muted-foreground block text-xs">
+                    {t("zoneTime", { zone: taskScheduleZoneName(timeZone) })}
+                  </span>
                 </Property>
                 <Property label={t("Detail.nextRun")}>
-                  {schedule.nextRunAt
-                    ? formatter.dateTime(schedule.nextRunAt, "dateTimeMedium")
-                    : t("noNextRun")}
+                  {dueAt ? (
+                    <>
+                      {t("Detail.dueNow")}
+                      <span className="text-muted-foreground block text-xs">
+                        {t("Detail.dueNowHint")}
+                      </span>
+                    </>
+                  ) : nextRun ? (
+                    <span className="tabular-nums">
+                      {nextRun.schedule}
+                      {nextRun.local ? (
+                        <span className="text-muted-foreground block text-xs">
+                          {t("localTime", { datetime: nextRun.local })}
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : (
+                    t("noNextRun")
+                  )}
                 </Property>
+                {followingRun ? (
+                  <Property label={t("Detail.thenRun")}>
+                    <span className="tabular-nums">
+                      {followingRun.schedule}
+                      {followingRun.local ? (
+                        <span className="text-muted-foreground block text-xs">
+                          {t("localTime", { datetime: followingRun.local })}
+                        </span>
+                      ) : null}
+                    </span>
+                  </Property>
+                ) : null}
                 <Property label={t("Detail.ends")}>
                   {formatEnds(schedule, t, (date) =>
-                    formatter.dateTime(date, { dateStyle: "medium" }),
+                    formatter.dateTime(date, { dateStyle: "medium", timeZone }),
                   )}
                 </Property>
                 <Property label={t("Detail.assignee")}>
@@ -336,6 +373,90 @@ async function TaskScheduleDetailContent({
   );
 }
 
+function UpcomingRuns({
+  runs,
+  isActive,
+  isDue,
+  timeZone,
+  formatter,
+  t,
+}: {
+  runs: TaskScheduleRun[];
+  isActive: boolean;
+  isDue: (run: TaskScheduleRun) => boolean;
+  timeZone: string;
+  formatter: Awaited<ReturnType<typeof getFormatter>>;
+  t: Awaited<ReturnType<typeof getTranslations<"App.Tasks.Schedules">>>;
+}) {
+  return (
+    <section className="space-y-3">
+      <h2 className="text-muted-foreground text-xs font-medium">
+        {t("Detail.upcomingRuns")}
+      </h2>
+      {runs.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {isActive
+            ? t("Detail.noUpcomingRuns")
+            : t("Detail.noUpcomingRunsInactive")}
+        </p>
+      ) : (
+        <ul className={cn(HOLDER_CLASS, "flex flex-col gap-1")}>
+          {runs.map((run) => {
+            const isMoved =
+              run.originalScheduledAt !== null &&
+              run.originalScheduledAt.getTime() !==
+                run.effectiveScheduledAt.getTime();
+            const runTime = formatTaskScheduleTime(
+              run.effectiveScheduledAt,
+              timeZone,
+              formatter,
+            );
+            return (
+              <li
+                key={run.id}
+                className={cn(
+                  HOLDER_ITEM_CLASS,
+                  "flex items-center justify-between gap-3 px-4 py-2.5 text-sm",
+                )}
+              >
+                <span className="flex min-w-0 flex-col tabular-nums">
+                  <span
+                    className={
+                      run.state === "SKIPPED"
+                        ? "text-muted-foreground line-through"
+                        : undefined
+                    }
+                  >
+                    {runTime.schedule}
+                  </span>
+                  {runTime.local ? (
+                    <span className="text-muted-foreground text-xs">
+                      {t("localTime", { datetime: runTime.local })}
+                    </span>
+                  ) : null}
+                </span>
+                {isDue(run) ? (
+                  <Badge variant="outline" className="rounded-sm">
+                    {t("Detail.dueNow")}
+                  </Badge>
+                ) : run.state === "SKIPPED" ? (
+                  <Badge variant="outline" className="rounded-sm">
+                    {t("Detail.runSkipped")}
+                  </Badge>
+                ) : isMoved ? (
+                  <Badge variant="outline" className="rounded-sm">
+                    {t("Detail.runMoved")}
+                  </Badge>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function Property({
   label,
   children,
@@ -356,6 +477,10 @@ function formatEnds(
   t: Awaited<ReturnType<typeof getTranslations<"App.Tasks.Schedules">>>,
   formatDate: (date: Date) => string,
 ): string {
+  // An ended schedule keeps its planned end in the rule; once ended, it no longer applies.
+  if (schedule.state === TaskScheduleState.ENDED) {
+    return t(`state.${TaskScheduleState.ENDED}`);
+  }
   const { endsMode, endsOn, targetRunCount } = schedule.rule;
   if (endsMode === TaskScheduleEndsMode.ON && endsOn) {
     return t("Detail.endsOn", { date: formatDate(endsOn) });

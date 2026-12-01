@@ -1,13 +1,14 @@
 "use client";
 
-import { Check, ListFilter, type LucideIcon } from "lucide-react";
-import { type ReactElement, useMemo, useState } from "react";
+import { Check, ListFilter, type LucideIcon, RotateCcw } from "lucide-react";
+import { type ReactElement, type ReactNode, useMemo, useState } from "react";
 import { AgentIcon } from "@/components/agents/agent-icon";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   Command,
   CommandEmpty,
+  CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
@@ -15,6 +16,8 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -33,16 +36,20 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { getInitials } from "@/lib/utils/text";
 
 export interface FilterDropdownMenuOption {
   value: string;
   label: string;
   /** Compact selected value; the full label wraps in the options and appears in a tooltip. */
   shortLabel?: string;
+  mark?: ReactNode;
   avatarLabel?: string;
   image?: string | null;
   useAgentIcon?: boolean;
   searchKeywords?: string[];
+  /** Heading for a run of options; searching its words finds them too. */
+  group?: string;
 }
 
 export interface FilterDropdownMenuSectionPagination {
@@ -68,7 +75,19 @@ interface FilterDropdownMenuProps {
   searchPlaceholder: string;
   emptyResultsLabel: string;
   sections: FilterDropdownMenuSection[];
+  /** Direct choices appear above the expandable filter sections. */
+  quickFilters?: { menu: ReactNode; sheet: ReactNode };
+  dropdownOpen?: boolean;
+  onDropdownOpenChange?: (open: boolean) => void;
+  showMobileLabel?: boolean;
   showActiveIndicator?: boolean;
+  /**
+   * The trigger edge the desktop menu lines up with. `start` for a trigger at
+   * the left of its toolbar, where `end` would open the menu over the sidebar.
+   */
+  align?: "start" | "end";
+  /** How many filters are set, shown on the trigger; `label` reads it out ("2 active"). */
+  activeCount?: { count: number; label: string };
   /**
    * Extra classes for the desktop and mobile triggers. Toolbars that set their
    * own control height need it: `size="sm"` is `h-8` at every width, which is
@@ -80,6 +99,8 @@ interface FilterDropdownMenuProps {
   hideMobileTrigger?: boolean;
   sheetOpen?: boolean;
   onSheetOpenChange?: (open: boolean) => void;
+  /** A last item that resets every filter in the menu; omit it when none is set. */
+  resetAction?: { label: string; onReset: () => void };
 }
 
 const ALL_FILTER_VALUE = "__all__";
@@ -91,13 +112,26 @@ export function FilterDropdownMenu({
   searchPlaceholder,
   emptyResultsLabel,
   sections,
+  quickFilters,
+  dropdownOpen: dropdownOpenProp,
+  onDropdownOpenChange,
+  showMobileLabel = false,
   showActiveIndicator = false,
+  align = "end",
+  activeCount,
   triggerClassName,
   hideMobileTrigger = false,
   sheetOpen: sheetOpenProp,
   onSheetOpenChange,
+  resetAction,
 }: FilterDropdownMenuProps) {
-  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [uncontrolledDropdownOpen, setUncontrolledDropdownOpen] =
+    useState(false);
+  const dropdownOpen = dropdownOpenProp ?? uncontrolledDropdownOpen;
+  function setDropdownOpen(open: boolean) {
+    if (dropdownOpenProp === undefined) setUncontrolledDropdownOpen(open);
+    onDropdownOpenChange?.(open);
+  }
   const [uncontrolledSheetOpen, setUncontrolledSheetOpen] = useState(false);
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
 
@@ -111,9 +145,21 @@ export function FilterDropdownMenu({
     onSheetOpenChange?.(open);
   }
 
-  if (sections.length === 0) {
+  if (sections.length === 0 && !quickFilters) {
     return null;
   }
+
+  const triggerLabel = activeCount
+    ? `${buttonLabel}, ${activeCount.label}`
+    : buttonLabel;
+  const countBadge = activeCount ? (
+    <span
+      aria-hidden
+      className="bg-foreground text-background inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-medium tabular-nums"
+    >
+      {activeCount.count}
+    </span>
+  ) : null;
 
   const handleClose = () => {
     setDropdownOpen(false);
@@ -123,17 +169,18 @@ export function FilterDropdownMenu({
 
   return (
     <>
-      {/* Desktop dropdown - hidden on mobile */}
       <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
         <DropdownMenuTrigger asChild className="hidden sm:flex">
           <Button
             variant="outline"
             size="sm"
             className={cn("relative gap-2", triggerClassName)}
+            aria-label={activeCount ? triggerLabel : undefined}
           >
             <ListFilter className="size-4" aria-hidden />
             <span>{buttonLabel}</span>
-            {showActiveIndicator ? (
+            {countBadge}
+            {showActiveIndicator && !activeCount ? (
               <span
                 aria-hidden
                 className="absolute top-1 right-1 size-1.5 rounded-full bg-foreground ring-2 ring-background"
@@ -141,7 +188,11 @@ export function FilterDropdownMenu({
             ) : null}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuContent align={align} className="w-64">
+          {quickFilters?.menu}
+          {quickFilters && sections.length > 0 ? (
+            <DropdownMenuSeparator />
+          ) : null}
           {sections.map((section) => (
             <FilterDropdownMenuSectionItem
               key={section.id}
@@ -151,6 +202,20 @@ export function FilterDropdownMenu({
               onSelect={handleClose}
             />
           ))}
+          {resetAction ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => {
+                  resetAction.onReset();
+                  handleClose();
+                }}
+              >
+                <RotateCcw aria-hidden />
+                {resetAction.label}
+              </DropdownMenuItem>
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -159,11 +224,13 @@ export function FilterDropdownMenu({
           variant="outline"
           size="sm"
           className={cn("relative gap-2 sm:hidden", triggerClassName)}
-          aria-label={buttonLabel}
+          aria-label={triggerLabel}
           onClick={() => setSheetOpen(true)}
         >
           <ListFilter className="size-4" aria-hidden />
-          {showActiveIndicator ? (
+          {showMobileLabel ? <span>{buttonLabel}</span> : null}
+          {countBadge}
+          {showActiveIndicator && !activeCount ? (
             <span
               aria-hidden
               className="absolute top-1 right-1 size-1.5 rounded-full bg-foreground ring-2 ring-background"
@@ -185,6 +252,7 @@ export function FilterDropdownMenu({
             className="h-[calc(80dvh-5rem)] min-w-0 w-full px-4"
           >
             <div className="mt-4 w-full min-w-0 space-y-4">
+              {quickFilters?.sheet}
               {sections.map((section) => (
                 <FilterDropdownMenuSectionMobile
                   key={section.id}
@@ -200,6 +268,19 @@ export function FilterDropdownMenu({
                   onSelect={handleClose}
                 />
               ))}
+              {resetAction ? (
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => {
+                    resetAction.onReset();
+                    handleClose();
+                  }}
+                >
+                  <RotateCcw aria-hidden />
+                  {resetAction.label}
+                </Button>
+              ) : null}
             </div>
           </ScrollArea>
         </SheetContent>
@@ -227,7 +308,8 @@ function FilterDropdownMenuSectionItem({
       section.options.find((option) => option.value === section.value) ?? null,
     [section.options, section.value],
   );
-  const optionItems = useMemo(() => {
+  const hasGroups = section.options.some((option) => option.group);
+  const optionItems = useMemo<FilterDropdownMenuOption[]>(() => {
     if (!section.allLabel) {
       return section.options;
     }
@@ -265,51 +347,63 @@ function FilterDropdownMenuSectionItem({
         </DropdownMenuSubTrigger>
       </FilterDropdownMenuSelectionTooltip>
       <DropdownMenuSubContent className="w-72 p-0">
-        <Command className="**:data-[slot=command-list]:max-h-72" shouldFilter>
+        <Command
+          className="**:data-[slot=command-list]:max-h-72"
+          shouldFilter
+          filter={hasGroups ? matchGroupedOption : undefined}
+          label={searchPlaceholder}
+        >
           <CommandInput autoFocus placeholder={searchPlaceholder} />
           <CommandList>
             <CommandEmpty>{emptyResultsLabel}</CommandEmpty>
-            {optionItems.map((option) => {
-              const isAllOption = option.value === ALL_FILTER_VALUE;
-              const isSelected = isAllOption
-                ? section.value === null
-                : option.value === section.value;
-              const filterKeywords = [
-                option.label,
-                ...(option.searchKeywords ?? []),
-              ];
+            {groupFilterOptions(optionItems).map(
+              ({ group, options }, index) => (
+                <FilterOptionGroup key={group ?? ""} heading={group}>
+                  {options.map((option) => {
+                    const isAllOption = option.value === ALL_FILTER_VALUE;
+                    const isSelected = isAllOption
+                      ? section.value === null
+                      : option.value === section.value;
+                    const filterKeywords = [
+                      option.label,
+                      ...(option.group ? [option.group] : []),
+                      ...(option.searchKeywords ?? []),
+                    ];
 
-              return (
-                <CommandItem
-                  key={option.value}
-                  value={option.value}
-                  keywords={filterKeywords}
-                  className="min-w-0"
-                  onSelect={() => {
-                    section.onChange(isAllOption ? null : option.value);
-                    onSelect();
-                  }}
-                >
-                  <FilterDropdownMenuOptionAvatar option={option} />
-                  <span
-                    className={
-                      option.shortLabel
-                        ? "min-w-0 flex-1 whitespace-normal break-words"
-                        : FILTER_DROPDOWN_OPTION_LABEL_CLASS
-                    }
-                  >
-                    {option.label}
-                  </span>
-                  <Check
-                    className={cn(
-                      "size-4 shrink-0",
-                      isSelected ? "opacity-100" : "opacity-0",
-                    )}
-                    aria-hidden
-                  />
-                </CommandItem>
-              );
-            })}
+                    return (
+                      <CommandItem
+                        key={option.value}
+                        value={option.value}
+                        keywords={filterKeywords}
+                        className="min-w-0"
+                        onSelect={() => {
+                          section.onChange(isAllOption ? null : option.value);
+                          onSelect();
+                        }}
+                      >
+                        <FilterDropdownMenuOptionAvatar option={option} />
+                        <span
+                          className={
+                            option.shortLabel
+                              ? "min-w-0 flex-1 whitespace-normal break-words"
+                              : FILTER_DROPDOWN_OPTION_LABEL_CLASS
+                          }
+                        >
+                          {option.label}
+                        </span>
+                        <Check
+                          className={cn(
+                            "size-4 shrink-0",
+                            isSelected ? "opacity-100" : "opacity-0",
+                          )}
+                          aria-hidden
+                        />
+                      </CommandItem>
+                    );
+                  })}
+                </FilterOptionGroup>
+              ),
+            )}
             {section.pagination?.nextCursor ? (
               <CommandItem
                 key={`${section.id}-load-more`}
@@ -328,6 +422,55 @@ function FilterDropdownMenuSectionItem({
         </Command>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
+  );
+}
+
+/**
+ * Grouped sections match each typed word anywhere in an option's label or
+ * group, so a group name finds its options. cmdk's default fuzzy score would
+ * also list stray letter matches first ("Done" hit "Authentication
+ * required"), because cmdk 1.1.1 never re-sorts groups by score.
+ */
+function matchGroupedOption(
+  _value: string,
+  search: string,
+  keywords: string[] = [],
+): number {
+  const text = keywords.join(" ").toLocaleLowerCase();
+  return search
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word))
+    ? 1
+    : 0;
+}
+
+/** Splits options into runs that share a `group`, keeping their order. */
+function groupFilterOptions(options: FilterDropdownMenuOption[]) {
+  const runs: { group?: string; options: FilterDropdownMenuOption[] }[] = [];
+  for (const option of options) {
+    const last = runs.at(-1);
+    if (last && last.group === option.group) {
+      last.options.push(option);
+    } else {
+      runs.push({ group: option.group, options: [option] });
+    }
+  }
+  return runs;
+}
+
+function FilterOptionGroup({
+  heading,
+  children,
+}: {
+  heading?: string;
+  children: ReactNode;
+}) {
+  if (!heading) return children;
+  return (
+    <CommandGroup heading={heading} className="p-0">
+      {children}
+    </CommandGroup>
   );
 }
 
@@ -352,9 +495,10 @@ function FilterDropdownMenuOptionAvatar({
 }: {
   option: Pick<
     FilterDropdownMenuOption,
-    "avatarLabel" | "image" | "useAgentIcon"
+    "avatarLabel" | "image" | "useAgentIcon" | "mark"
   >;
 }) {
+  if (option.mark) return option.mark;
   if (!option.avatarLabel) {
     return null;
   }
@@ -373,7 +517,7 @@ function FilterDropdownMenuOptionAvatar({
     );
   }
 
-  const fallback = option.avatarLabel.trim().charAt(0).toUpperCase() || "?";
+  const fallback = getInitials(option.avatarLabel);
 
   return (
     <Avatar className="size-5 shrink-0">
@@ -409,7 +553,8 @@ function FilterDropdownMenuSectionMobile({
       section.options.find((option) => option.value === section.value) ?? null,
     [section.options, section.value],
   );
-  const optionItems = useMemo(() => {
+  const hasGroups = section.options.some((option) => option.group);
+  const optionItems = useMemo<FilterDropdownMenuOption[]>(() => {
     if (!section.allLabel) {
       return section.options;
     }
@@ -450,51 +595,60 @@ function FilterDropdownMenuSectionMobile({
           <Command
             className="min-w-0 w-full overflow-hidden **:data-[slot=command-list]:max-h-[40dvh]"
             shouldFilter
+            filter={hasGroups ? matchGroupedOption : undefined}
+            label={searchPlaceholder}
           >
             <CommandInput autoFocus placeholder={searchPlaceholder} />
             <CommandList>
               <CommandEmpty>{emptyResultsLabel}</CommandEmpty>
-              {optionItems.map((option) => {
-                const isAllOption = option.value === ALL_FILTER_VALUE;
-                const isSelected = isAllOption
-                  ? section.value === null
-                  : option.value === section.value;
-                const filterKeywords = [
-                  option.label,
-                  ...(option.searchKeywords ?? []),
-                ];
+              {groupFilterOptions(optionItems).map(
+                ({ group, options }, index) => (
+                  <FilterOptionGroup key={group ?? ""} heading={group}>
+                    {options.map((option) => {
+                      const isAllOption = option.value === ALL_FILTER_VALUE;
+                      const isSelected = isAllOption
+                        ? section.value === null
+                        : option.value === section.value;
+                      const filterKeywords = [
+                        option.label,
+                        ...(option.group ? [option.group] : []),
+                        ...(option.searchKeywords ?? []),
+                      ];
 
-                return (
-                  <CommandItem
-                    key={option.value}
-                    value={option.value}
-                    keywords={filterKeywords}
-                    className="min-w-0 overflow-hidden"
-                    onSelect={() => {
-                      section.onChange(isAllOption ? null : option.value);
-                      onSelect();
-                    }}
-                  >
-                    <FilterDropdownMenuOptionAvatar option={option} />
-                    <span
-                      className={
-                        option.shortLabel
-                          ? "min-w-0 flex-1 whitespace-normal break-words"
-                          : FILTER_DROPDOWN_OPTION_LABEL_CLASS
-                      }
-                    >
-                      {option.label}
-                    </span>
-                    <Check
-                      className={cn(
-                        "size-4",
-                        isSelected ? "opacity-100" : "opacity-0",
-                      )}
-                      aria-hidden
-                    />
-                  </CommandItem>
-                );
-              })}
+                      return (
+                        <CommandItem
+                          key={option.value}
+                          value={option.value}
+                          keywords={filterKeywords}
+                          className="min-w-0 overflow-hidden"
+                          onSelect={() => {
+                            section.onChange(isAllOption ? null : option.value);
+                            onSelect();
+                          }}
+                        >
+                          <FilterDropdownMenuOptionAvatar option={option} />
+                          <span
+                            className={
+                              option.shortLabel
+                                ? "min-w-0 flex-1 whitespace-normal break-words"
+                                : FILTER_DROPDOWN_OPTION_LABEL_CLASS
+                            }
+                          >
+                            {option.label}
+                          </span>
+                          <Check
+                            className={cn(
+                              "size-4",
+                              isSelected ? "opacity-100" : "opacity-0",
+                            )}
+                            aria-hidden
+                          />
+                        </CommandItem>
+                      );
+                    })}
+                  </FilterOptionGroup>
+                ),
+              )}
               {section.pagination?.nextCursor ? (
                 <CommandItem
                   key={`${section.id}-load-more`}

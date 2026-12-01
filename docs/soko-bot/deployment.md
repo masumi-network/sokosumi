@@ -21,6 +21,23 @@ vercel env add SOKO_BOT_ENABLED preview --value true --project sokosumi-core-pre
 Nothing else is required. Model calls go through the AI Gateway using
 `AI_GATEWAY_API_KEY`, which Core already has.
 
+To split Gateway spend, set any of these optional keys; each falls back to
+`AI_GATEWAY_API_KEY` while unset, so nothing changes until you set one:
+
+- `SOKO_BOT_AI_GATEWAY_API_KEY` — bot turns, in-process and through the
+  sandbox model proxy. This is the default for any turn below that is not CMO
+  or eval.
+- `CMO_AI_GATEWAY_API_KEY` — Cuso turns: a CMO-profile version, or a turn id
+  starting `cmo-` or `cmo:`.
+- `EVALS_AI_GATEWAY_API_KEY` — eval bot turns (turn id `lab:`, or any turn in an eval lane workspace, including CMO and background turns; wins
+  over CMO) and the lab judge.
+- `PROJECT_MEMORY_AI_GATEWAY_API_KEY` — project memory refresh and the weekly
+  report; also what turns the memory feature on, with Blob storage.
+
+The tag classifier, Jev, chat signals, the brand profile and the model
+list always use `AI_GATEWAY_API_KEY`. Create the keys in the Gateway dashboard;
+Core only reads them.
+
 Optional, per network:
 
 - `SOKO_BOT_PROACTIVE_PAUSED=true` — platform-wide kill switch for everything
@@ -30,19 +47,8 @@ Optional, per network:
 - `COMPOSIO_API_KEY` — brokers OAuth for Gmail, Outlook and Calendar
   integrations. Without it, integrations are unavailable and the rest of the
   bot still works.
-- Avatars: the pool and the studio draw through `AI_GATEWAY_API_KEY` and store
-  to `BLOB_READ_WRITE_TOKEN`. Without either the pool stays empty, the picker
-  offers no pictures and the sidebar shows a plain icon.
-  `/sync/soko-bot-avatars` keeps the pool topped up every 30 minutes and is a
-  no-op while they are unset; `/sync/soko-bot-avatar-renders` renders kept looks
-  every minute.
-- `AVATAR_FFMPEG_URL` and `AVATAR_FFMPEG_SHA256` (set together) — where a
-  deployed instance fetches the ffmpeg that encodes avatar loops: a gzip of a
-  static linux-x64 build and its sha256. The function does not ship ffmpeg (80 MB
-  unzipped); each instance unpacks it into `/tmp` on first use and refuses a
-  download that does not match the hash. Unset, it uses the pinned ffmpeg-static
-  release on GitHub; point it at our own Blob store so runtime does not depend
-  on GitHub.
+- Avatars: stills of each bot's avatar code are written to
+  `BLOB_READ_WRITE_TOKEN`. Without it a new bot has no still and shows the orb.
 - `AI_GATEWAY_API_KEY` — also routes every turn. Jev (`typesafe-ai/jev`)
   picks the route through the Gateway evaluation API. It has no EU region, so
   this is an owner-approved exception to the EU-only model policy; requests set
@@ -65,11 +71,10 @@ Optional, per network:
   (`openai/gpt-6-luna`), has no EU region on the Gateway either, so it is a
   second owner-approved exception (2026-09-29), for the agent role only:
   owner prompts, Tasks and mail are processed by OpenAI outside the EU, with
-  zero data retention and no prompt training. One call is the exception: the
-  web search itself, which Perplexity runs through the Gateway, carries only
-  the search terms and keeps no prompt training but not zero retention, which
-  Perplexity does not offer. The search terms are written by the model and can
-  quote the owner's request. EU-pinned versions (v20, on
+  zero data retention and no prompt training. Web search is not a model call:
+  Core sends the search terms straight to Exa, as `search_exa` does. The
+  search terms are written by the model and can quote the owner's request.
+  EU-pinned versions (v20, on
   Gemini 3.8) stay available, and the lab judge and preview evaluation runs
   stay EU-only. The policy lives in `apps/core/src/lib/soko-bot/model-policy.ts`.
 - `SOKO_BOT_JUDGE_MODEL` — the behaviour lab's judge, Claude Opus 5.5 in the EU
@@ -80,46 +85,13 @@ Optional, per network:
   comparison with `pnpm --filter @sokosumi/core soko-bot:judge-eval`, and the
   route classifier's with `soko-bot:router-eval`; results appear under Admin →
   Soko Bots → Model evaluations.
+- `SOKO_BOT_JUDGE_RUNNER` — `gateway` (default) or `claude-code`. Leave it
+  unset on Vercel: `claude-code` runs the judge through the local `claude`
+  CLI for evals on a developer machine, and Core refuses it when `VERCEL_ENV`
+  is set. See [Evals](../agents/evals.md).
 
 Environment changes only apply to the _next_ build, so redeploy after setting
 them.
-
-## Move the avatar pool prefix
-
-**Status:** Prisma rewrite `20260904170000_rewrite_soko_bot_avatar_blob_urls`
-is in-tree and runs on Core deploy. New puts use `soko-bots/avatars/`. The
-copy/delete-legacy steps below are leftover Blob cleanup if objects still
-exist under `soko-bot-avatars/` — not a first-run step on every deploy.
-Confirm DB URLs and the Blob listing before deleting.
-
-The mascot pool in Vercel Blob is `soko-bots/avatars/{key}-{hash12}.png`.
-Older objects used `soko-bot-avatars/`. Chat files stay under
-`soko-bots/{uuid}/chats/`.
-
-`GET /v1/soko-bots/avatars` is the picker HTTP API. It is not the Blob folder.
-The cron that tops up the pool stays at `/sync/soko-bot-avatars`.
-
-If Blob still has objects under `soko-bot-avatars/`, copy them, then delete
-the old prefix after DB URLs are clean:
-
-1. Dry-run, then copy:
-
-   ```sh
-   pnpm --filter @sokosumi/core soko-bot:copy-avatars
-   pnpm --filter @sokosumi/core soko-bot:copy-avatars -- --copy
-   ```
-
-2. If any stored URLs still use the old prefix, Core deploy rewrites them
-   (idempotent migration `20260904170000_rewrite_soko_bot_avatar_blob_urls`).
-   `sourceUrl` stays the fal origin.
-
-3. After every Core instance writes the new prefix, confirm that
-   `soko_bot_avatar.imageUrl` and `soko_bot.avatarImageUrl` contain no
-   `/soko-bot-avatars/` strings. Then delete the old prefix:
-
-   ```sh
-   pnpm --filter @sokosumi/core soko-bot:copy-avatars -- --delete-legacy --confirm-delete-legacy
-   ```
 
 ## Runtime shape
 

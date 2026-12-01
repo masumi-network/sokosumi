@@ -24,11 +24,15 @@ import { encodeTableCsv } from "@sokosumi/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Bot,
   Clock,
   GripVertical,
+  ListFilter,
   MoreHorizontal,
   Plus,
-  Sparkles,
+  RotateCcw,
+  Table2,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
@@ -38,12 +42,13 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
-  useEffect,
   useId,
   useRef,
   useState,
 } from "react";
+import { toast } from "sonner";
 import { DRIVE_SURFACE_PANEL_CLASS } from "@/app/drive/components/drive-view-layout";
+import { EmptyState } from "@/components/common/empty-state";
 import { ColumnResizeHandle } from "@/components/data-grid/column-resize-handle";
 import {
   GRID_HEAD_CHROME,
@@ -76,6 +81,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -89,21 +95,28 @@ import {
   TableRow as TableRowShell,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
 import { useSession } from "@/lib/auth/auth.client";
 import { dataTableService } from "@/lib/services/data-table.client";
 import { cn } from "@/lib/utils";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
 import { moveIdToSlot } from "@/lib/utils/move-id";
+import { TableAppendCsv } from "./table-append-csv";
 import { TableCell, TableUpdatedCell } from "./table-cell";
 import { TableColumnDialog } from "./table-column-dialog";
+import { tableRows } from "./table-csv";
+import { TableFindReplace } from "./table-find-replace";
 import { cellWrap, columnWidth } from "./table-layout";
 import { createTableMutations, isTableRejection } from "./table-mutations";
+import { archivePatch, hideRows, saveArchive } from "./table-row-archive";
 import {
   parseTableInput,
   tableError,
   tableHistoryText,
   tableValueText,
 } from "./table-value";
+import { encodeTableXlsx } from "./table-xlsx";
 import { useColumnLayout } from "./use-column-layout";
 
 /**
@@ -216,23 +229,21 @@ function ReorderHandle({
 function TableDescription({ text }: { text: string }) {
   const t = useTranslations("App.Tables");
   const id = useId();
-  const ref = useRef<HTMLParagraphElement>(null);
+  const [element, setElement] = useState<HTMLParagraphElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || expanded) return;
-    const measure = () =>
+  useResizeObserver(
+    expanded ? null : element,
+    () => {
+      if (!element) return;
       setOverflows(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [expanded, text]);
+    },
+    { immediate: true, resetKey: text },
+  );
   return (
     <div className="mt-1 max-w-2xl text-sm">
       <p
-        ref={ref}
+        ref={setElement}
         id={id}
         className={cn("text-muted-foreground", !expanded && "line-clamp-1")}
       >
@@ -261,7 +272,12 @@ export function TableEditor({ id }: { id: string }) {
     enabled: !!session,
     queryKey: ["data-table", id, workspaceId],
     queryFn: () => dataTableService.get(id),
-    refetchInterval: 5000,
+    // A missing or forbidden table does not come back by asking again.
+    retry: (failures, error) => !isTableRejection(error) && failures < 3,
+    // Poll only a table that loaded. TanStack puts a query without data back
+    // to pending on every refetch, so polling a failed load kept the error
+    // hidden behind "Loading…" for as long as the page stayed open.
+    refetchInterval: (query) => (query.state.data ? 5000 : false),
   });
   const [viewId, setViewId] = useQueryState("view");
   if (!session || table.isPending)
@@ -272,10 +288,31 @@ export function TableEditor({ id }: { id: string }) {
     );
   if (!table.data)
     return (
-      <div role="alert" className="space-y-3 p-6">
-        <p>{tableError(table.error, t)}</p>
-        <Button onClick={() => void table.refetch()}>{t("retry")}</Button>
-      </div>
+      <EmptyState
+        messageRole="alert"
+        icon={Table2}
+        title={t("openFailed")}
+        description={tableError(table.error, t)}
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button asChild variant="outline" className="min-h-11 md:min-h-10">
+              <Link href="/drive?view=tables">
+                <ArrowLeft aria-hidden />
+                {t("backToFiles")}
+              </Link>
+            </Button>
+            {/* Only a failed request is worth repeating. */}
+            {!isTableRejection(table.error) && (
+              <Button
+                className="min-h-11 md:min-h-10"
+                onClick={() => void table.refetch()}
+              >
+                {t("retry")}
+              </Button>
+            )}
+          </div>
+        }
+      />
     );
   const view = table.data.views.find((view) => view.id === viewId);
   return (
@@ -335,9 +372,24 @@ function TableWorkspace({
   const [retrySlot, setRetrySlot] = useState<string>();
   const [pending, setPending] = useState(false);
   const [column, setColumn] = useState<TableColumn | "new" | null>(null);
+  const [findReplace, setFindReplace] = useState(false);
+  const [appendCsv, setAppendCsv] = useState(false);
+  const tableMenu = useRef<HTMLButtonElement>(null);
+  // The notice's Restore table, which opened the dialog without a Radix
+  // trigger. Focus returns to it, or to Table options once the restore
+  // removes the notice.
+  const restoreOpener = useRef<HTMLButtonElement | null>(null);
   const [dialog, setDialog] = useState<
     "views" | "history" | "enrich" | "rename" | "archive" | null
   >(null);
+  // What the archive dialog was opened to do. Polling can change
+  // `archivedAt` while the dialog is open; the dialog keeps its action.
+  const [archiving, setArchiving] = useState(true);
+  // The dialog last opened. It keeps the closing dialog's words while it
+  // animates out and the table refreshes, instead of flashing "Save".
+  const [shownDialog, setShownDialog] = useState(dialog);
+  if (dialog !== null && dialog !== shownDialog) setShownDialog(dialog);
+  const dialogKind = dialog ?? shownDialog;
   const [historyCursor, setHistoryCursor] = useState<string>();
   const [historyCell, setHistoryCell] = useState<{
     rowId?: string;
@@ -354,23 +406,30 @@ function TableWorkspace({
   const [enrichmentRequest, setEnrichmentRequest] =
     useState<Parameters<typeof dataTableService.enrich>[1]>();
   const [taskId, setTaskId] = useState<string | null>(null);
-  useEffect(() => {
-    // Read the pending state when a handler runs, not when the effect does.
-    // `mutate.hasPending()` is not React state, so a request that goes
-    // unresolved after the listeners are installed re-renders nothing, and a
-    // captured boolean would let a link navigate away from a write that may
-    // have committed. `allowNavigation` reads it live for the same reason.
-    const isUnresolved = () =>
-      pending ||
-      !!retryAction ||
-      mutate.hasPending() ||
-      (!!enrichmentRequest && !taskId);
-    if (!hasDrafts && !isUnresolved()) return;
-    function beforeUnload(event: BeforeUnloadEvent) {
+  // Read the pending state when a handler runs, not when the effect does.
+  // `mutate.hasPending()` is not React state, so a request that goes
+  // unresolved after the listeners are installed re-renders nothing, and a
+  // captured boolean would let a link navigate away from a write that may
+  // have committed. `allowNavigation` reads it live for the same reason.
+  const isUnresolved = () =>
+    pending ||
+    !!retryAction ||
+    mutate.hasPending() ||
+    (!!enrichmentRequest && !taskId);
+  const guardNavigation = hasDrafts || isUnresolved();
+
+  useEventListener(
+    guardNavigation ? "window" : null,
+    "beforeunload",
+    (event) => {
       event.preventDefault();
       event.returnValue = "";
-    }
-    function navigate(event: MouseEvent) {
+    },
+  );
+  useEventListener(
+    guardNavigation ? "document" : null,
+    "click",
+    (event) => {
       const anchor =
         event.target instanceof Element
           ? event.target.closest("a[href]")
@@ -384,16 +443,13 @@ function TableWorkspace({
         event.preventDefault();
         event.stopPropagation();
       }
-    }
-    window.addEventListener("beforeunload", beforeUnload);
-    document.addEventListener("click", navigate, true);
-    return () => {
-      window.removeEventListener("beforeunload", beforeUnload);
-      document.removeEventListener("click", navigate, true);
-    };
-  }, [enrichmentRequest, hasDrafts, mutate, pending, retryAction, t, taskId]);
+    },
+    true,
+  );
+  const moveInFlight = useRef(false);
+  const rowsKey = ["table-rows", table.id, definition, cursor, archivedRows];
   const rows = useQuery({
-    queryKey: ["table-rows", table.id, definition, cursor, archivedRows],
+    queryKey: rowsKey,
     queryFn: () =>
       dataTableService.query(table.id, {
         ...definition,
@@ -401,7 +457,8 @@ function TableWorkspace({
         limit: 50,
         archived: archivedRows,
       }),
-    refetchInterval: 3000,
+    // A poll during a move or archive would read the rows from before it.
+    refetchInterval: () => (moveInFlight.current ? false : 3000),
   });
   const displayedRows = [...(rows.data?.rows ?? [])];
   for (const { row } of Object.values(editingRows))
@@ -512,6 +569,51 @@ function TableWorkspace({
       setError(tableError(error, t));
     }
   }
+  const optionColumns = table.columns.filter(
+    (column) =>
+      column.type === "single_select" || column.type === "multiple_select",
+  );
+  const filters = definition.filters ?? [];
+  /** Options a quick filter has picked for this column. */
+  function pickedOptions(columnId: string): string[] {
+    const value = filters.find(
+      (filter) => filter.columnId === columnId && filter.operator !== "empty",
+    )?.value;
+    if (Array.isArray(value)) return value;
+    return typeof value === "string" && value ? [value] : [];
+  }
+  /** One filter per column, applied to the unsaved view like the dialog's. */
+  function setPickedOptions(column: TableColumn, options: string[]) {
+    const others = filters.filter((filter) => filter.columnId !== column.id);
+    const own: NonNullable<TableView["definition"]["filters"]> = !options.length
+      ? []
+      : column.type === "multiple_select"
+        ? [{ columnId: column.id, operator: "contains", value: options }]
+        : [{ columnId: column.id, operator: "equals", value: options[0] }];
+    setFilterDraft("");
+    handleDefinition({ ...definition, filters: [...others, ...own] });
+  }
+  function toggleOption(column: TableColumn, option: string) {
+    const picked = pickedOptions(column.id);
+    setPickedOptions(
+      column,
+      picked.includes(option)
+        ? picked.filter((item) => item !== option)
+        : column.type === "multiple_select"
+          ? [...picked, option]
+          : [option],
+    );
+  }
+  function handleTagClick(column: TableColumn, tag: string) {
+    if (!pickedOptions(column.id).includes(tag)) toggleOption(column, tag);
+  }
+  function filterText(filter: (typeof filters)[number]): string {
+    return filter.operator === "empty"
+      ? t("isEmpty")
+      : Array.isArray(filter.value)
+        ? filter.value.join(", ")
+        : tableValueText(filter.value ?? null);
+  }
   function handleDefinition(next: TableView["definition"]) {
     // Edited rows stay pinned; view changes must not hide their cells.
     if (
@@ -528,34 +630,20 @@ function TableWorkspace({
     void setCursor(null);
     setSelected([]);
   }
-  async function handleExport() {
-    const output: unknown[][] = [columns.map((column) => column.name)];
-    let next: string | undefined;
-    do {
-      const page = await dataTableService.query(table.id, {
-        ...definition,
-        limit: 100,
-        cursor: next,
-        archived: archivedRows,
-      });
-      output.push(
-        ...page.rows.map((row) =>
-          columns.map((column) =>
-            column.type === "last_updated"
-              ? new Date(row.updatedAt).toISOString()
-              : row.values[column.id],
-          ),
-        ),
-      );
-      next = page.nextCursor ?? undefined;
-      if (output.length > 10001) throw new Error(t("exportLimit"));
-    } while (next);
-    const url = URL.createObjectURL(
-      new Blob([encodeTableCsv(output)], { type: "text/csv;charset=utf-8" }),
-    );
+  async function handleExport(format: "csv" | "xlsx") {
+    const rows = await tableRows(table.id, columns, {
+      ...definition,
+      archived: archivedRows,
+    });
+    if (rows === null) throw new Error(t("exportLimit"));
+    const file =
+      format === "csv"
+        ? new Blob([encodeTableCsv(rows)], { type: "text/csv;charset=utf-8" })
+        : await encodeTableXlsx(table.title, columns, rows);
+    const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${table.title}.csv`;
+    link.download = `${table.title}.${format}`;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -569,7 +657,6 @@ function TableWorkspace({
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
   );
   const [dragLabel, setDragLabel] = useState<string | null>(null);
-  const moveInFlight = useRef(false);
   /**
    * One move at a time: the next one needs the versions this one returns, so
    * it waits for the refresh. A failed move refreshes, undoing its preview.
@@ -577,7 +664,7 @@ function TableWorkspace({
   async function runMove(
     slot: string,
     preview: () => void,
-    send: () => Promise<unknown>,
+    send: (slot: string) => Promise<unknown>,
   ) {
     if (moveInFlight.current || pending) return;
     if (retryAction) {
@@ -589,7 +676,7 @@ function TableWorkspace({
     try {
       await run(async () => {
         try {
-          await send();
+          await send(slot);
         } catch (error) {
           await refresh();
           throw error;
@@ -639,7 +726,7 @@ function TableWorkspace({
       "move-row",
       () =>
         cache.setQueryData<typeof rows.data>(
-          ["table-rows", table.id, definition, cursor, archivedRows],
+          rowsKey,
           (previous) =>
             previous && {
               ...previous,
@@ -751,6 +838,7 @@ function TableWorkspace({
               <Button
                 size="icon"
                 variant="ghost"
+                ref={tableMenu}
                 className={TOOLBAR_ICON_CONTROL}
                 aria-label={t("tableMenu")}
               >
@@ -767,8 +855,25 @@ function TableWorkspace({
               >
                 {t("rename")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => void run(handleExport)}>
+              {!table.archivedAt && (
+                <DropdownMenuItem onClick={() => setFindReplace(true)}>
+                  {t("findReplace.title")}
+                </DropdownMenuItem>
+              )}
+              {!table.archivedAt && (
+                <DropdownMenuItem onClick={() => setAppendCsv(true)}>
+                  {t("appendCsv.title")}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                onClick={() => void run(() => handleExport("csv"))}
+              >
                 {t("exportCsv")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => void run(() => handleExport("xlsx"))}
+              >
+                {t("exportXlsx")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               {/* A checkbox item, so assistive technology gets the mode too,
@@ -784,7 +889,12 @@ function TableWorkspace({
                 {t("showArchivedRows")}
               </DropdownMenuCheckboxItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => setDialog("archive")}>
+              <DropdownMenuItem
+                onClick={() => {
+                  setArchiving(!table.archivedAt);
+                  setDialog("archive");
+                }}
+              >
                 {table.archivedAt ? t("restore") : t("archive")}
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -792,9 +902,26 @@ function TableWorkspace({
         </div>
       </div>
       {table.archivedAt && (
-        <p role="status" className="bg-muted rounded-md p-3 text-sm">
-          {t("archivedNotice")}
-        </p>
+        // Restore sits in the notice that asks for it, not only in the menu.
+        // Same confirmation and save as the menu item.
+        <div className="bg-muted flex flex-wrap items-center justify-between gap-3 rounded-md p-3">
+          <p role="status" className="text-sm">
+            {t("archivedNotice")}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            className="min-h-11 gap-1.5 md:min-h-8"
+            onClick={(event) => {
+              restoreOpener.current = event.currentTarget;
+              setArchiving(false);
+              setDialog("archive");
+            }}
+          >
+            <RotateCcw className="size-4" aria-hidden />
+            {t("restore")}
+          </Button>
+        </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <select
@@ -825,6 +952,60 @@ function TableWorkspace({
         >
           {t("configureView")}
         </Button>
+        {optionColumns.map((column) => {
+          const picked = pickedOptions(column.id);
+          return (
+            <DropdownMenu key={column.id}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="sm"
+                  variant={picked.length ? "secondary" : "outline"}
+                  className={EDITOR_TOOLBAR_CONTROL}
+                  aria-label={t("quickFilter", {
+                    column: column.name,
+                    count: picked.length,
+                  })}
+                >
+                  <ListFilter aria-hidden className="size-4" />
+                  <span className="max-w-32 truncate">{column.name}</span>
+                  {picked.length > 0 && (
+                    <Badge variant="outline" className="px-1.5">
+                      {picked.length}
+                    </Badge>
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-h-80">
+                {column.type === "multiple_select" && (
+                  <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+                    {t("matchAllOptions")}
+                  </DropdownMenuLabel>
+                )}
+                {column.options?.map((option) => (
+                  <DropdownMenuCheckboxItem
+                    key={option}
+                    checked={picked.includes(option)}
+                    // Stays open, so several tags can be picked in a row.
+                    onSelect={(event) => event.preventDefault()}
+                    onCheckedChange={() => toggleOption(column, option)}
+                  >
+                    {option}
+                  </DropdownMenuCheckboxItem>
+                ))}
+                {picked.length > 0 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => setPickedOptions(column, [])}
+                    >
+                      {t("clearFilter")}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          );
+        })}
         <Button
           size="sm"
           className={EDITOR_TOOLBAR_CONTROL}
@@ -870,7 +1051,7 @@ function TableWorkspace({
                 setDialog("enrich");
               }}
             >
-              <Sparkles aria-hidden className="size-4" />
+              <Bot aria-hidden className="size-4" />
               {t("askAgent")}
             </Button>
             <Button
@@ -878,30 +1059,76 @@ function TableWorkspace({
               variant="outline"
               className={EDITOR_TOOLBAR_CONTROL}
               disabled={pending || !!table.archivedAt}
-              onClick={() =>
-                void run(async () => {
-                  await mutate(
-                    "archive-rows",
-                    {
-                      patch: (rows.data?.rows ?? [])
-                        .filter((row) => selected.includes(row.id))
-                        .map((row) => ({
-                          id: row.id,
-                          version: row.version,
-                          archived: !archivedRows,
-                        })),
-                    },
-                    (body) => dataTableService.batch(table.id, body),
-                  );
-                  setSelected([]);
-                }, "archive-rows")
-              }
+              onClick={() => {
+                const patch = archivePatch(rows.data, selected, !archivedRows);
+                if (!patch.length) return;
+                void runMove(
+                  "archive-rows",
+                  () => {
+                    hideRows(cache, rowsKey, selected);
+                    setSelected([]);
+                  },
+                  (slot) =>
+                    saveArchive(t, slot, patch, mutate, (body) =>
+                      dataTableService.batch(table.id, body),
+                    ),
+                );
+              }}
             >
               {archivedRows ? t("restoreRows") : t("archiveRows")}
             </Button>
           </div>
         )}
       </div>
+      {/* An active filter is a state, not a hidden setting: it names what
+      narrows the grid, how many rows match and how to undo it. */}
+      {filters.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span role="status" className="text-muted-foreground">
+            {t("matchingRows", { count: rows.data?.total ?? 0 })}
+          </span>
+          {filters.map((filter) => {
+            const column = table.columns.find(
+              (column) => column.id === filter.columnId,
+            );
+            const name = column?.name ?? t("unknown");
+            return (
+              <span
+                key={filter.columnId}
+                className="bg-secondary text-secondary-foreground inline-flex max-w-full items-center gap-1 rounded-full py-0.5 ps-2.5 pe-1 text-xs font-medium"
+              >
+                <span className="truncate">
+                  {name}: {filterText(filter)}
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("removeFilter", { column: name })}
+                  onClick={() => {
+                    setFilterDraft("");
+                    handleDefinition({
+                      ...definition,
+                      filters: filters.filter((item) => item !== filter),
+                    });
+                  }}
+                  className="hover:bg-muted focus-visible:ring-ring hit-area flex size-5 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2"
+                >
+                  <X aria-hidden className="size-3" />
+                </button>
+              </span>
+            );
+          })}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setFilterDraft("");
+              handleDefinition({ ...definition, filters: [] });
+            }}
+          >
+            {t("clearFilters")}
+          </Button>
+        </div>
+      )}
       {error && (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center gap-2">
@@ -1259,6 +1486,7 @@ function TableWorkspace({
                             onSave={(version, value) =>
                               handleCell(row, column, version, value)
                             }
+                            onTagClick={(tag) => handleTagClick(column, tag)}
                             onHistory={() => {
                               setHistoryCursor(undefined);
                               setHistoryCell({
@@ -1294,7 +1522,15 @@ function TableWorkspace({
         ) : (
           !displayedRows.length && (
             <p className="text-muted-foreground p-8 text-center text-sm">
-              {t("noRows")}
+              {/* A filter or archived-rows mode can hide rows; then the
+                  filter hint still applies, without the disabled Add row. */}
+              {t(
+                !table.archivedAt
+                  ? "noRows"
+                  : definition.filters?.length || archivedRows
+                    ? "noRowsArchivedFiltered"
+                    : "noRowsArchived",
+              )}
             </p>
           )
         )}
@@ -1340,34 +1576,72 @@ function TableWorkspace({
           onSaved={() => void refresh()}
         />
       )}
+      {appendCsv && (
+        <TableAppendCsv
+          table={table}
+          returnFocus={tableMenu}
+          onChanged={() => void refresh()}
+          onClose={() => setAppendCsv(false)}
+          onDone={(count) => toast.success(t("appendCsv.done", { count }))}
+        />
+      )}
+      {findReplace && (
+        <TableFindReplace
+          table={table}
+          returnFocus={tableMenu}
+          onClose={() => setFindReplace(false)}
+          onDone={(count) => {
+            void refresh();
+            toast.success(t("findReplace.done", { count }), {
+              action: {
+                label: t("history"),
+                onClick: () => {
+                  setHistoryCursor(undefined);
+                  setHistoryCell({});
+                  setDialog("history");
+                },
+              },
+            });
+          }}
+        />
+      )}
       <Dialog
         open={dialog !== null}
         onOpenChange={(open) => {
           if (!open) setDialog(null);
         }}
       >
-        <DialogContent className="app-scrollbar max-h-[85dvh] overflow-y-auto sm:max-w-xl">
+        <DialogContent
+          className="app-scrollbar max-h-[85dvh] overflow-y-auto sm:max-w-xl"
+          onCloseAutoFocus={(event) => {
+            const opener = restoreOpener.current;
+            if (!opener) return;
+            restoreOpener.current = null;
+            event.preventDefault();
+            (opener.isConnected ? opener : tableMenu.current)?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>
-              {dialog === "views"
+              {dialogKind === "views"
                 ? t("configureView")
-                : dialog === "history"
+                : dialogKind === "history"
                   ? t("history")
-                  : dialog === "enrich"
+                  : dialogKind === "enrich"
                     ? t("askAgent")
-                    : dialog === "rename"
+                    : dialogKind === "rename"
                       ? t("rename")
-                      : table.archivedAt
-                        ? t("restore")
-                        : t("archive")}
+                      : archiving
+                        ? t("archive")
+                        : t("restore")}
             </DialogTitle>
             <DialogDescription>
-              {dialog === "enrich"
+              {dialogKind === "enrich"
                 ? t("enrichDescription")
-                : dialog === "history"
+                : dialogKind === "history"
                   ? t("historyDescription")
-                  : dialog === "archive"
-                    ? t("archiveDescription")
+                  : dialogKind === "archive"
+                    ? t(archiving ? "archiveDescription" : "restoreDescription")
                     : t("tableSettings")}
             </DialogDescription>
           </DialogHeader>
@@ -1754,7 +2028,12 @@ function TableWorkspace({
           {dialog !== "history" && (
             <DialogFooter>
               <Button
-                disabled={dialog === "enrich" && !!taskId}
+                disabled={
+                  (dialog === "enrich" && !!taskId) ||
+                  // An unresolved archive or restore is only ever retried as
+                  // sent; polling must not turn it into the opposite action.
+                  (dialog === "archive" && retrySlot === "archive")
+                }
                 loading={pending}
                 onClick={() =>
                   void run(
@@ -1785,16 +2064,20 @@ function TableWorkspace({
                           { version: renameVersion, title },
                           (body) => dataTableService.update(table.id, body),
                         );
-                      else if (dialog === "archive")
+                      else if (dialog === "archive") {
                         await mutate(
                           "archive",
                           {
                             version: table.version,
-                            archived: !table.archivedAt,
+                            archived: archiving,
                           },
                           (body) => dataTableService.update(table.id, body),
                         );
-                      else if (dialog === "enrich") {
+                        // Saved: the notice goes once the table refreshes,
+                        // however long that takes, so focus Table options.
+                        if (restoreOpener.current)
+                          restoreOpener.current = tableMenu.current;
+                      } else if (dialog === "enrich") {
                         const [kind, id] = agent.split(":");
                         const request = enrichmentRequest ?? {
                           key: enrichmentKey,
@@ -1842,7 +2125,11 @@ function TableWorkspace({
                   )
                 }
               >
-                {dialog === "enrich" ? t("createTask") : t("save")}
+                {dialogKind === "enrich"
+                  ? t("createTask")
+                  : dialogKind === "archive"
+                    ? t(archiving ? "archive" : "restore")
+                    : t("save")}
               </Button>
             </DialogFooter>
           )}

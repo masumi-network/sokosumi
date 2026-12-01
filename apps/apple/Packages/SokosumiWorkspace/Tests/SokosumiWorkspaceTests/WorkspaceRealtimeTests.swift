@@ -127,8 +127,8 @@ private let acmeWorkspaceId = "22222222-2222-7222-8222-222222222222"
 /// One `UserWorkspace`: personal for nil, Acme for `org_1`.
 private func userWorkspaceJSON(_ organizationId: String?, preferred: Bool) -> String {
   organizationId == nil
-    ? #"{"id":"\#(personalWorkspaceId)","kind":"personal","name":"Me","organizationId":null,"slug":null,"logo":null,"websiteUrl":null,"preferred":\#(preferred)}"#
-    : #"{"id":"\#(acmeWorkspaceId)","kind":"organization","name":"Acme","organizationId":"org_1","slug":"acme","logo":null,"websiteUrl":null,"preferred":\#(preferred)}"#
+    ? #"{"id":"\#(personalWorkspaceId)","kind":"personal","name":"Me","organizationId":null,"slug":null,"logo":null,"websiteUrl":null,"role":null,"memberCount":null,"enabledSocialProviders":[],"preferred":\#(preferred)}"#
+    : #"{"id":"\#(acmeWorkspaceId)","kind":"organization","name":"Acme","organizationId":"org_1","slug":"acme","logo":null,"websiteUrl":null,"role":"member","memberCount":2,"enabledSocialProviders":[],"preferred":\#(preferred)}"#
 }
 
 /// `GET /users/me/workspaces`: personal and Acme, `preferring` the one a
@@ -222,7 +222,8 @@ private func realtimeState(
   _ responses: [(Int, String)],
   instanceId: String = "inst_test00000001",
   realtime: (@Sendable () -> any RealtimeConnection)? = nil,
-  presenter: (any ChatNotificationPresenting)? = nil
+  presenter: (any ChatNotificationPresenting)? = nil,
+  now: @escaping () -> Date = Date.init
 ) throws -> (WorkspaceState, AuthState, RealtimeScriptedTransport) { // swiftlint:disable:this large_tuple
   let transport = RealtimeScriptedTransport(responses)
   let client = try Client.core(baseURL: #require(URL(string: "https://core.example/v1")), transport: transport)
@@ -236,6 +237,7 @@ private func realtimeState(
     instanceStore: MemoryRealtimeClientInstanceIdStore(stored: instanceId),
     realtimeConnectionFactory: realtime,
     notificationPresenter: presenter,
+    now: now,
     sleep: recoveryTimersNeverFire
   )
   state.setWindowVisible(true, window: realtimeWindow)
@@ -1401,7 +1403,7 @@ struct WorkspaceRealtimeTests {
     // Personal workspace: nothing to enter, nothing to publish, DTO fallback wins.
     #expect(fake.presenceOrganizations.isEmpty)
     #expect(fake.publishedPresence.isEmpty)
-    #expect(state.presence(forUser: "alice", fallback: .afk) == .afk)
+    #expect(state.presence.presence(forUser: "alice", fallback: .afk) == .afk)
 
     let org = try #require(state.options.first { $0.id == "org_1" })
     await state.switchRooms(option: org)
@@ -1417,9 +1419,9 @@ struct WorkspaceRealtimeTests {
     for _ in 0 ..< 1000 where state.presence.byUserId.isEmpty {
       await Task.yield()
     }
-    #expect(state.presence(forUser: "alice", fallback: .offline) == .online)
-    #expect(state.presence(forUser: "bob", fallback: .offline) == .afk)
-    #expect(state.presence(forUser: "carol", fallback: .offline) == .offline)
+    #expect(state.presence.presence(forUser: "alice", fallback: .offline) == .online)
+    #expect(state.presence.presence(forUser: "bob", fallback: .offline) == .afk)
+    #expect(state.presence.presence(forUser: "carol", fallback: .offline) == .offline)
     let human = try #require(ChatParticipantProfile(sender: .case1(.init(_type: .user, user: .init(id: "carol", name: "Carol", email: "carol@example.com", presence: .afk)))))
     #expect(state.presence(for: human) == .afk)
     let coworker = try #require(ChatParticipantProfile(sender: .case2(.init(_type: .coworker, coworker: .init(id: "cw", name: "Helper", slug: "helper", presence: .offline)))))
@@ -1476,6 +1478,36 @@ struct WorkspaceRealtimeTests {
     #expect(state.presence.organizationId == nil)
     #expect(state.presence.selfPresence == .online)
     #expect(fake.publishedPresence.count == 3)
+  }
+
+  @Test func presenceAndTypingHonorTheInjectedClock() async throws {
+    let fixed = Date(timeIntervalSince1970: 1_700_000_000)
+    var clock = fixed
+    let fake = FakeRealtimeConnection()
+    let (state, _, _) = try realtimeState([
+      (200, workspacesBody(preferring: "org_1")), (200, realtimeUserBody),
+      (200, realtimeRoomsBody(ids: []))
+    ], realtime: { fake }, now: { clock })
+    await state.reload()
+    await waitForRealtimeIdle(state)
+    #expect(fake.publishedPresence.last?.lastActiveAt == fixed)
+
+    clock = fixed.addingTimeInterval(1)
+    state.recordPresenceActivity()
+    state.setWindowVisible(false, window: realtimeWindow)
+    #expect(fake.publishedPresence.last?.lastActiveAt == clock)
+    #expect(fake.publishedPresence.last?.visible == false)
+
+    // Pat's heartbeat expires on the injected clock one second after Kim's arrives. A sweep
+    // that reads the wall clock would drop Kim too: that clock is years past `fixed`.
+    state.watchRoom(roomA)
+    state.applyTyping(roomId: roomA, signal: .init(userId: "pat", state: .started), now: fixed.addingTimeInterval(-12))
+    state.applyTyping(roomId: roomA, signal: .init(userId: "kim", state: .started), now: fixed.addingTimeInterval(-1))
+    #expect(state.typing.typistIds == ["pat", "kim"])
+    for _ in 0 ..< 150 where state.typing.typistIds != ["kim"] {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(state.typing.typistIds == ["kim"])
   }
 
   @Test func notificationBannersFollowFocusPermissionAndReads() async throws {

@@ -1,26 +1,48 @@
 "use client";
 
+import type { SetStudioAssetFeedbackData } from "@sokosumi/core-client";
 import {
+  CalendarClock,
   Check,
+  Columns2,
   Dices,
   Download,
   Loader2,
+  MoreHorizontal,
   Play,
   Quote,
   Shuffle,
 } from "lucide-react";
-import { useFormatter } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
+import { useQueryState } from "nuqs";
+import { useState, useTransition } from "react";
+import {
+  usePageListSearch,
+  usePageSearchQuery,
+} from "@/components/page-list-search";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  type StudioSort,
+  studioSortParser,
+} from "@/hooks/effects/use-studio-sort-refresh";
 import { cn } from "@/lib/utils";
 
-import { resolveModel, supportsVariation } from "./catalog";
+import { imageRepeatRoute, resolveModel } from "./catalog";
+import { canCompareStudioAsset } from "./studio-batch";
 import { StudioImage } from "./studio-image";
+import { StudioAssetMenu, StudioRating } from "./studio-rating";
 import {
   assetContentUrl,
   assetFileExtension,
@@ -48,7 +70,13 @@ export function StudioGallery({
   catalog,
   labels,
   onCancelJob,
+  onCompare,
   onOpen,
+  onSchedule,
+  onRate,
+  onHide,
+  ratingBusyIds = [],
+  sort,
   onReroll,
   onReusePrompt,
   onToggleSelect,
@@ -62,50 +90,133 @@ export function StudioGallery({
   cancelRequestedJobIds: string[];
   catalog: StudioCatalog;
   labels: StudioLabels;
-  onCancelJob: (jobId: string) => void;
+  /** Omitted, with the draw actions below, in a read-only studio. */
+  onCancelJob?: (jobId: string) => void;
+  onCompare?: (asset: StudioAsset) => void;
+  onSchedule?: (asset: StudioAsset) => Promise<void>;
   onOpen: (assetId: string) => void;
+  onRate?: (
+    asset: StudioAsset,
+    input: SetStudioAssetFeedbackData["body"],
+  ) => void;
+  onHide?: (asset: StudioAsset) => void;
+  ratingBusyIds?: string[];
+  sort?: StudioSort;
   /** Same brief, same settings, no reference: another draw of the dice. */
-  onReroll: (asset: StudioAsset) => void;
+  onReroll?: (asset: StudioAsset) => void;
   /** Put this image's prompt back in the composer to edit. */
-  onReusePrompt: (asset: StudioAsset) => void;
+  onReusePrompt?: (asset: StudioAsset) => void;
   onToggleSelect: (assetId: string) => void;
   /** Same brief with this image as the reference. */
-  onVariation: (asset: StudioAsset) => void;
+  onVariation?: (asset: StudioAsset) => void;
   /** Requests still held in this page, not yet accepted by Core. */
   queued: QueuedGeneration[];
   selectedIds: string[];
 }) {
+  const [scheduling, startScheduling] = useTransition();
   const format = useFormatter();
+  const t = useTranslations("App.Studio");
+  const [groupByProduct, setGroupByProduct] = useState(true);
+  const hasProducts = assets.some((asset) => asset.product);
 
   // Chat order: oldest at the top, newest (and anything in flight) at the
   // bottom. Grouping is one pass: a new group starts whenever the calendar day
   // changes. Local day, because "yesterday" is the reader's.
-  const groups: { day: string; date: Date; assets: StudioAsset[] }[] = [];
-  for (const asset of [...assets].reverse()) {
+  // Product groups can span days. Put the group with the newest ad nearest
+  // the composer, and use that ad's saved name after a product is renamed.
+  const groups = new Map<
+    string,
+    { title: string; projectName?: string; assets: StudioAsset[] }
+  >();
+  const ordered =
+    sort === "best"
+      ? [...assets].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+      : [...assets].reverse();
+  const visibleAssets = usePageListSearch(ordered, (asset) => ({
+    primary: [asset.headline?.text, asset.prompt, asset.id],
+    secondary: [
+      asset.product?.name,
+      asset.projectName,
+      asset.model,
+      asset.mediaType,
+      ...asset.myReasons,
+    ],
+  }));
+  const searching = Boolean(usePageSearchQuery());
+  const visibleJobs = usePageListSearch(activeJobs, (job) => ({
+    primary: [job.prompt, job.id],
+    secondary: [job.model, job.status],
+  }));
+  const visibleQueue = usePageListSearch(queued, (request) => ({
+    primary: [request.prompt],
+    secondary: [request.modelId],
+  }));
+  for (const asset of visibleAssets) {
     const ms = epochMs(asset.createdAt);
-    const date = new Date(ms ?? 0);
-    const day = ms === null ? "" : date.toDateString();
-    const last = groups[groups.length - 1];
-    if (last && last.day === day) last.assets.push(asset);
-    else groups.push({ day, date, assets: [asset] });
+    const date = ms === null ? null : new Date(ms);
+    const product =
+      groupByProduct && sort !== "best" ? asset.product : undefined;
+    const key =
+      searching || sort === "best"
+        ? "ranked"
+        : product
+          ? `product:${asset.projectId}:${product.id}`
+          : `date:${date?.toDateString() ?? ""}`;
+    const group = groups.get(key);
+    if (group) {
+      group.assets.push(asset);
+      if (product) group.title = product.name;
+      groups.delete(key);
+      groups.set(key, group);
+      continue;
+    }
+    groups.set(key, {
+      title:
+        searching || sort === "best"
+          ? ""
+          : (product?.name ??
+            (date
+              ? format.dateTime(date, {
+                  weekday: "long",
+                  month: "long",
+                  day: "numeric",
+                })
+              : "")),
+      projectName: product ? asset.projectName : undefined,
+      assets: [asset],
+    });
   }
 
   return (
     // Named by the heading the studio renders above it, rather than by a
     // duplicate label nobody can see.
     <section aria-labelledby="studio-gallery-heading" className="min-w-0">
-      {groups.map((group) => (
-        <div className="mt-6 first:mt-0" key={group.day || "undated"}>
-          {group.day ? (
+      <h2 className="sr-only" id="studio-gallery-heading">
+        {t("adGallery")}
+      </h2>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {sort ? <GallerySort /> : null}
+        {hasProducts && sort !== "best" ? (
+          <Button
+            aria-pressed={groupByProduct}
+            onClick={() => setGroupByProduct((current) => !current)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("groupByProduct")}
+          </Button>
+        ) : null}
+      </div>
+      {[...groups].map(([key, group]) => (
+        <div className="mt-6 first-of-type:mt-0" key={key}>
+          {group.title ? (
             <h3
-              className="text-muted-foreground mb-3 text-xs font-medium"
+              className="text-muted-foreground mb-3 text-xs font-medium break-words"
               suppressHydrationWarning
             >
-              {format.dateTime(group.date, {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-              })}
+              {group.title}
+              {group.projectName ? ` · ${group.projectName}` : null}
             </h3>
           ) : null}
           <ul className={GRID_CLASS}>
@@ -113,6 +224,15 @@ export function StudioGallery({
               const selected = selectedIds.includes(asset.id);
               const model = resolveModel(catalog, asset.model);
               const video = isVideoAsset(asset);
+              const reroll =
+                !video && imageRepeatRoute(catalog, asset, 0)
+                  ? onReroll
+                  : undefined;
+              const variation =
+                !video && imageRepeatRoute(catalog, asset, 1)
+                  ? onVariation
+                  : undefined;
+              const downloadName = `v${asset.version}.${assetFileExtension(asset)}`;
 
               return (
                 <li
@@ -126,71 +246,102 @@ export function StudioGallery({
                     )}
                     data-asset-id={asset.id}
                   >
-                    <button
-                      aria-label={`${labels.openDetails} — ${labels.version} ${asset.version}, ${model.label}`}
-                      className="focus-visible:ring-ring block w-full cursor-pointer outline-none focus-visible:ring-2"
-                      onClick={() => onOpen(asset.id)}
-                      type="button"
+                    {/* The image's own ratio, so 1:1 and 16:9 tiles pack into
+                    the columns without cropping or letterboxing. */}
+                    <div
+                      className="bg-muted relative flex w-full items-center justify-center"
+                      style={{ aspectRatio: tileAspectRatio(asset) }}
                     >
-                      {/* The image's own ratio, so 1:1 and 16:9 tiles pack into
-                      the columns without cropping or letterboxing. */}
-                      <span
-                        className="bg-muted flex w-full items-center justify-center"
-                        style={{ aspectRatio: tileAspectRatio(asset) }}
-                      >
-                        <StudioImage asset={asset} labels={labels} />
+                      {/* Open-details covers the picture as an empty sibling
+                      rather than wrapping it, because an unreadable picture
+                      carries its own "Try again" button and a button may not
+                      sit inside another. The picture comes after it, so "Try
+                      again" (positioned) paints above it and follows it in the
+                      tab order. The ring is inset: the figure clips anything
+                      drawn outside the picture, so an outer ring never showed. */}
+                      <button
+                        aria-label={`${labels.openDetails} — ${labels.version} ${asset.version}, ${model.label}`}
+                        className="focus-visible:ring-ring absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset"
+                        onClick={() => onOpen(asset.id)}
+                        // The cover takes the pointer from the video beneath,
+                        // so it starts and stops the silent hover preview.
+                        onMouseEnter={(event) =>
+                          void event.currentTarget.parentElement
+                            ?.querySelector("video")
+                            ?.play()
+                            .catch(() => {})
+                        }
+                        onMouseLeave={(event) =>
+                          event.currentTarget.parentElement
+                            ?.querySelector("video")
+                            ?.pause()
+                        }
+                        type="button"
+                      />
+                      <StudioImage asset={asset} labels={labels} />
+                    </div>
+                    {video ? (
+                      <span className="bg-background text-foreground border-border pointer-events-none absolute bottom-2 left-2 flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs tabular-nums">
+                        <Play aria-hidden className="size-3" />
+                        {asset.video?.durationSeconds
+                          ? `${asset.video.durationSeconds}s`
+                          : null}
                       </span>
-                      {video ? (
-                        <span className="bg-background text-foreground border-border pointer-events-none absolute bottom-2 left-2 flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs tabular-nums">
-                          <Play aria-hidden className="size-3" />
-                          {asset.video?.durationSeconds
-                            ? `${asset.video.durationSeconds}s`
-                            : null}
-                        </span>
-                      ) : null}
-                    </button>
+                    ) : null}
 
                     {/* Actions live on the picture, on hover or focus, so the
                     grid stays a wall of images and the second draw is one
-                    click. Always shown where there is no hover to wait for. */}
+                    click. Where there is no hover to wait for, the row would
+                    sit on every picture at once, so it folds into the one
+                    menu below instead. */}
                     <div
                       className={cn(
                         // Four `size-10` actions do not fit a two-column tile.
                         // The figure is `overflow-hidden`, so a single row
                         // clips the ones that stick out.
                         "absolute inset-x-0 top-0 flex flex-wrap justify-end gap-1 p-2 pl-10",
-                        "opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100",
+                        "opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden",
                       )}
                     >
-                      {video ? null : (
+                      {onCompare && canCompareStudioAsset(asset, assets) ? (
+                        <HoverAction
+                          label={labels.compare}
+                          onClick={() => onCompare(asset)}
+                        >
+                          <Columns2 className="size-3.5" />
+                        </HoverAction>
+                      ) : null}
+                      {reroll ? (
                         <HoverAction
                           label={labels.reroll}
-                          onClick={() => onReroll(asset)}
+                          onClick={() => reroll(asset)}
                         >
                           <Dices aria-hidden className="size-3.5" />
                         </HoverAction>
-                      )}
-                      {!video && supportsVariation(catalog, asset.model) ? (
+                      ) : null}
+                      {variation ? (
                         <HoverAction
                           label={labels.regenerate}
-                          onClick={() => onVariation(asset)}
+                          onClick={() => variation(asset)}
                         >
                           <Shuffle aria-hidden className="size-3.5" />
                         </HoverAction>
                       ) : null}
-                      <HoverAction
-                        label={labels.reusePrompt}
-                        onClick={() => onReusePrompt(asset)}
-                      >
-                        <Quote aria-hidden className="size-3.5" />
-                      </HoverAction>
+                      {onReusePrompt ? (
+                        <HoverAction
+                          label={labels.reusePrompt}
+                          onClick={() => onReusePrompt(asset)}
+                        >
+                          <Quote aria-hidden className="size-3.5" />
+                        </HoverAction>
+                      ) : null}
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <a
                             aria-label={labels.download}
                             className={HOVER_ACTION_CLASS}
-                            download={`v${asset.version}.${assetFileExtension(asset)}`}
-                            href={assetContentUrl(asset)}
+                            download={downloadName}
+                            href={assetContentUrl(asset, { download: true })}
                           >
                             <Download aria-hidden className="size-3.5" />
                           </a>
@@ -200,6 +351,74 @@ export function StudioGallery({
                         </TooltipContent>
                       </Tooltip>
                     </div>
+
+                    {onRate || onHide ? (
+                      <div className="bg-background relative flex flex-wrap items-end justify-between gap-1 p-2 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 md:absolute md:inset-x-0 md:bottom-0 md:bg-transparent md:opacity-0 [@media(hover:none)]:opacity-100">
+                        {onRate ? (
+                          <StudioRating
+                            asset={asset}
+                            busy={ratingBusyIds.includes(asset.id)}
+                            onRate={onRate}
+                          />
+                        ) : (
+                          <span />
+                        )}
+                        {onHide ? (
+                          <StudioAssetMenu
+                            busy={ratingBusyIds.includes(asset.id)}
+                            onHide={() => onHide(asset)}
+                          />
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {/* Touch only: one button in the corner, so the picture
+                    stays visible and the same actions are a tap away. */}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          aria-label={labels.moreActions}
+                          className={cn(
+                            HOVER_ACTION_CLASS,
+                            "absolute top-2 right-2 hidden [@media(hover:none)]:flex",
+                          )}
+                          type="button"
+                        >
+                          <MoreHorizontal aria-hidden className="size-4" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {reroll ? (
+                          <DropdownMenuItem onSelect={() => reroll(asset)}>
+                            <Dices aria-hidden />
+                            {labels.reroll}
+                          </DropdownMenuItem>
+                        ) : null}
+                        {variation ? (
+                          <DropdownMenuItem onSelect={() => variation(asset)}>
+                            <Shuffle aria-hidden />
+                            {labels.regenerate}
+                          </DropdownMenuItem>
+                        ) : null}
+                        {onReusePrompt ? (
+                          <DropdownMenuItem
+                            onSelect={() => onReusePrompt(asset)}
+                          >
+                            <Quote aria-hidden />
+                            {labels.reusePrompt}
+                          </DropdownMenuItem>
+                        ) : null}
+                        <DropdownMenuItem asChild>
+                          <a
+                            download={downloadName}
+                            href={assetContentUrl(asset, { download: true })}
+                          >
+                            <Download aria-hidden />
+                            {labels.download}
+                          </a>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
 
                     {/* Selection is its own control, and always drawn: an
                     empty box that only appears on hover cannot be found on
@@ -234,6 +453,18 @@ export function StudioGallery({
                       </Tooltip>
                     )}
                   </figure>
+                  {onSchedule && !video ? (
+                    <Button
+                      className="mt-1"
+                      size="sm"
+                      variant="ghost"
+                      disabled={scheduling}
+                      onClick={() => startScheduling(() => onSchedule(asset))}
+                    >
+                      <CalendarClock aria-hidden />
+                      {labels.schedule}
+                    </Button>
+                  ) : null}
                 </li>
               );
             })}
@@ -241,8 +472,8 @@ export function StudioGallery({
         </div>
       ))}
 
-      <ul className={cn(GRID_CLASS, groups.length > 0 && "mt-6")}>
-        {queued.map((request) => (
+      <ul className={cn(GRID_CLASS, groups.size > 0 && "mt-6")}>
+        {visibleQueue.map((request) => (
           <li className="mb-3 break-inside-avoid" key={request.id}>
             <PendingTile
               label={labels.waitingForSlot}
@@ -253,7 +484,7 @@ export function StudioGallery({
           </li>
         ))}
 
-        {activeJobs.map((job) => {
+        {visibleJobs.map((job) => {
           const requested = cancelRequestedJobIds.includes(job.id);
           return (
             <li className="mb-3 break-inside-avoid" key={job.id}>
@@ -270,15 +501,17 @@ export function StudioGallery({
                 {/* Cancelling belongs on the thing being cancelled. As a row
                     of buttons above the gallery it was a second list of the
                     running jobs, in a different order, with no picture. */}
-                <Button
-                  className="mt-2"
-                  disabled={requested}
-                  onClick={() => onCancelJob(job.id)}
-                  size="sm"
-                  variant="ghost"
-                >
-                  {requested ? labels.cancelRequested : labels.cancel}
-                </Button>
+                {onCancelJob ? (
+                  <Button
+                    className="mt-2"
+                    disabled={requested}
+                    onClick={() => onCancelJob(job.id)}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    {requested ? labels.cancelRequested : labels.cancel}
+                  </Button>
+                ) : null}
               </PendingTile>
             </li>
           );
@@ -374,5 +607,24 @@ function PendingTile({
       <p className="text-muted-foreground line-clamp-2 text-xs">{prompt}</p>
       {children}
     </div>
+  );
+}
+
+function GallerySort() {
+  const t = useTranslations("App.Studio.Rating");
+  const [sort, setSort] = useQueryState("sort", studioSortParser);
+  return (
+    <select
+      aria-label={t("sort")}
+      className="border-input bg-background focus-visible:ring-ring h-10 rounded-md border px-2 text-sm focus-visible:ring-2 md:h-8"
+      onChange={(event) => {
+        const next = event.target.value === "best" ? "best" : "newest";
+        void setSort(next);
+      }}
+      value={sort}
+    >
+      <option value="newest">{t("newest")}</option>
+      <option value="best">{t("best")}</option>
+    </select>
   );
 }

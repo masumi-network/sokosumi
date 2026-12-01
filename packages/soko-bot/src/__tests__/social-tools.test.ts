@@ -1,7 +1,3 @@
-import {
-  SOCIAL_PUBLIC_PROVIDERS,
-  socialPostProviderLabel,
-} from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -35,6 +31,7 @@ const media = {
 };
 const reads = [
   "list_project_social_accounts",
+  "get_posting_instructions",
   "list_social_posts",
   "list_social_post_statistics",
   "refresh_social_post_statistics",
@@ -52,6 +49,7 @@ const writes = [
 const schemas = SOKO_BOT_TOOL_INPUT_SCHEMAS;
 const inputs = {
   list_project_social_accounts: { projectId },
+  get_posting_instructions: { projectId },
   list_social_posts: { projectId },
   list_social_post_statistics: { projectId },
   refresh_social_post_statistics: { projectId, postId },
@@ -192,7 +190,16 @@ describe("Social tool contracts", () => {
         "# Social performance",
       );
     }
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v31");
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v40");
+  });
+
+  it("tells the bot to read posting instructions before drafting", () => {
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_social_post).toMatch(
+      /^Before drafting, call get_posting_instructions/,
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.get_posting_instructions).toContain(
+      "separate from project memory and DESIGN.md",
+    );
   });
 
   it("describes available publishing platforms while retaining all-provider history", () => {
@@ -205,7 +212,7 @@ describe("Social tool contracts", () => {
       "publish_social_post",
     ] as const) {
       expect(descriptions[key]).toContain(
-        `Public publishing platforms: ${SOCIAL_PUBLIC_PROVIDERS.map(socialPostProviderLabel).join(", ")}.`,
+        "Public publishing platforms: X, YouTube, LinkedIn, Instagram, Facebook.",
       );
       expect(descriptions[key]).toContain("Coming soon");
       expect(descriptions[key]).toContain("enabledProviders");
@@ -215,7 +222,36 @@ describe("Social tool contracts", () => {
     expect(descriptions.create_social_post).toMatch(/video/);
     expect(descriptions.create_social_post).toMatch(/LinkedIn/);
     expect(descriptions.create_social_post).toMatch(/Needs approval/);
+    expect(descriptions.create_social_post).toContain(
+      "The post lands as Needs approval (NEEDS_APPROVAL)",
+    );
     expect(descriptions.publish_social_post).toMatch(/Needs approval/);
+  });
+
+  it("leaves approval to people and prepares the chat card after creation", () => {
+    const descriptions = SOKO_BOT_TOOL_DESCRIPTIONS;
+    expect(descriptions.create_social_post).toContain(
+      "Tell the owner it is waiting for approval",
+    );
+    expect(descriptions.create_social_post).toContain(
+      'preview_result with reference {kind:"social_post",id,projectId}',
+    );
+    expect(descriptions.create_social_post).toContain("Approve and Reject");
+    for (const capability of [
+      "create_social_post",
+      "schedule_social_post",
+      "publish_social_post",
+    ] as const) {
+      expect(descriptions[capability]).toContain(
+        "You never approve or reject posts",
+      );
+    }
+    expect(descriptions.publish_social_post).toContain(
+      "Never call it while status is Needs approval (NEEDS_APPROVAL)",
+    );
+    expect(descriptions.create_social_post).toContain(
+      "never call publish_social_post while approval is pending",
+    );
   });
 
   it("requires text or media for creation and preserves partial updates", () => {
@@ -248,7 +284,7 @@ describe("Social tool contracts", () => {
       schemas.create_social_post.safeParse({
         projectId,
         text: "",
-        media: Array.from({ length: 5 }, () => media),
+        media: Array.from({ length: 21 }, () => media),
       }).success,
     ).toBe(false);
     expect(
@@ -258,6 +294,35 @@ describe("Social tool contracts", () => {
         revision: 0,
         text: "",
         socialConnectionId: null,
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each(["create_social_post", "update_social_post"] as const)(
+    "%s accepts 20 media items for X posts",
+    (capability) => {
+      const input = {
+        ...inputs[capability],
+        socialConnectionId,
+        media: Array.from({ length: 20 }, () => media),
+      };
+      expect(schemas[capability].safeParse(input).success).toBe(true);
+      expect(
+        schemas[capability].safeParse({
+          ...input,
+          media: Array.from({ length: 21 }, () => media),
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it("accepts 20 media items when creating a scheduled X post", () => {
+    expect(
+      schemas.create_social_post.safeParse({
+        ...inputs.create_social_post,
+        socialConnectionId,
+        media: Array.from({ length: 20 }, () => media),
+        scheduledAt,
       }).success,
     ).toBe(true);
   });
@@ -463,15 +528,90 @@ describe("Social capability ceilings", () => {
     }
   });
 
+  it("accepts scheduledAt and timezone on update_social_post and update_social_posts for draft time moves", () => {
+    expect(
+      schemas.update_social_post.parse({
+        projectId,
+        postId,
+        revision: 0,
+        scheduledAt,
+        timezone: "Europe/Berlin",
+      }),
+    ).toEqual({
+      projectId,
+      postId,
+      revision: 0,
+      scheduledAt,
+      timezone: "Europe/Berlin",
+    });
+    expect(
+      schemas.update_social_posts.parse({
+        projectId,
+        posts: [{ postId, revision: 1, scheduledAt, timezone: "UTC" }],
+      }),
+    ).toEqual({
+      projectId,
+      posts: [{ postId, revision: 1, scheduledAt, timezone: "UTC" }],
+    });
+    for (const invalid of [
+      { scheduledAt: "2026-10-01T12:00:00" },
+      { scheduledAt: "not-a-date" },
+      { scheduledAt: null },
+      { timezone: "Mars/Olympus" },
+    ]) {
+      expect(
+        schemas.update_social_post.safeParse({
+          projectId,
+          postId,
+          revision: 0,
+          ...invalid,
+        }).success,
+      ).toBe(false);
+    }
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      "DRAFT or NEEDS_APPROVAL",
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      'Reserve "unscheduled" strictly for posts with scheduledAt: null',
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      "schedule_social_post",
+    );
+  });
+
   it("exposes social tools through the current version without widening ceilings", () => {
     const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
     const social = capabilitiesForClassification(classification("SOCIAL"));
-    expect(applyVersionCapabilities(version, social)).toEqual(social);
+    expect(applyVersionCapabilities(version, social)).toEqual([
+      ...social.filter(
+        (capability) =>
+          capability !== "post_chat" &&
+          capability !== "open_direct_chat" &&
+          capability !== "ask_coworker",
+      ),
+      "read_skill",
+    ]);
     expect(
       applyVersionCapabilities(
         { ...version, capabilities: [...reads, ...writes] },
         SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
       ),
-    ).toEqual([]);
+    ).toEqual(["read_skill"]);
+  });
+});
+
+describe("read_context", () => {
+  it("is offered only to a version that reads context on demand", () => {
+    const all = capabilitiesForClassification(classification("SOCIAL"));
+    expect(all).toContain("read_context");
+    expect(
+      applyVersionCapabilities(getSokoBotVersion("v36"), all),
+    ).not.toContain("read_context");
+    expect(applyVersionCapabilities(getSokoBotVersion("v38"), all)).toContain(
+      "read_context",
+    );
+    expect(
+      applyVersionCapabilities(getSokoBotVersion("cmo-v23"), all),
+    ).not.toContain("read_context");
   });
 });

@@ -13,7 +13,7 @@ import {
 } from "@/schemas/newsletter.schema";
 import { addNewsletterSubscriber } from "@/services/newsletter.service";
 
-import { newsletterScope } from "../context";
+import { newsletterScope, newsletterSubscriberAdder } from "../context";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -21,7 +21,7 @@ const route = withCoworkerContextHeaderParameters(
     path: "/{id}/newsletter/subscribers",
     tags: ["Projects"],
     description:
-      "Add a subscriber by hand. CONFIRMED records existing consent; ASK sends a double opt-in email. Existing emails return 409. Unsubscribed and bounced subscribers are never reactivated.",
+      "Add a subscriber by hand. CONFIRMED records existing consent; ASK sends a double opt-in email. Existing emails return 409. Owners cannot reactivate unsubscribed or bounced subscribers; someone who unsubscribed can re-subscribe themselves through the public signup form.",
     request: {
       params: newsletterProjectParamsSchema,
       body: {
@@ -50,8 +50,7 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">): void {
     const subscriber = await addNewsletterSubscriber(
       scope,
       c.req.valid("json"),
-      c.var.authContext,
-      c.req.raw,
+      await newsletterSubscriberAdder(c, scope),
     );
     return created(c, newsletterSubscriberSchema.parse(subscriber));
   });

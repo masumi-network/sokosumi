@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { NotificationKind } from "@sokosumi/database";
 
 import { dateTimeSchema } from "@/helpers/datetime";
+import { NETWORKS } from "@/lib/network";
 
 export const notificationKindSchema = z
   .enum([
@@ -65,6 +66,11 @@ export const notificationItemSchema = z
       description: "When the notification was created",
       example: "2026-06-16T15:00:00.000Z",
     }),
+    network: z.enum(NETWORKS).nullable().openapi({
+      description:
+        "Network of the Job the notification points at; null when it points at none",
+      example: null,
+    }),
   })
   .openapi("NotificationItem");
 
@@ -80,7 +86,7 @@ export const notificationCountsSchema = z
     }),
     needsAction: z.number().int().min(0).openapi({
       description:
-        "Number of feed notifications whose request still waits on the reader",
+        "Number of feed notifications whose request still waits on the reader, not counting a Task's ask for a Task the active workspace's GET /tasks/summary already counts",
       example: 2,
     }),
     mentions: z.number().int().min(0).openapi({

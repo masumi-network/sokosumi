@@ -1,7 +1,6 @@
 "use server";
 
 import type {
-  ChatCatchUpSummary,
   ChatRoomCatchUp,
   ChatRoomMessage,
   ChatSignalRoutingSuggestion,
@@ -40,12 +39,6 @@ export async function getChatRoomCatchUpAction(
   return run(() => chatSignalsService.getRoomCatchUp(roomId));
 }
 
-export async function getChatCatchUpSummaryAction(
-  roomId?: string,
-): Promise<SignalActionResult<ChatCatchUpSummary>> {
-  return run(() => chatSignalsService.getSummary(roomId));
-}
-
 export async function listChatRoomDecisionsAction(
   roomId: string,
   cursor?: string,
@@ -55,6 +48,14 @@ export async function listChatRoomDecisionsAction(
   return run(() =>
     chatSignalsService.listDecisions(roomId, { cursor, limit: 20 }),
   );
+}
+
+export async function listChatDecisionsAction(
+  cursor: string,
+): Promise<
+  SignalActionResult<{ messages: ChatRoomMessage[]; nextCursor: string | null }>
+> {
+  return run(() => chatSignalsService.listAllDecisions({ cursor }));
 }
 
 export async function correctChatSignalTagAction(

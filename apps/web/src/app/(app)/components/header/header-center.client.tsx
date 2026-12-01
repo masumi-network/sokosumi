@@ -1,12 +1,33 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { useChromePathname } from "@/app/chat/components/room-cache-provider";
 import { isChatRoomPathname } from "@/app/chat/utils/chat-route-base";
 import { cn } from "@/lib/utils";
 
 interface HeaderCenterProps {
   children: ReactNode;
+}
+
+/**
+ * The phone's global Search and New task. A chat room gives this row to its
+ * own title, room search and menu, so they are hidden there: at 375px they
+ * left the room's name two letters. Back to chats is one tap to both. Hidden,
+ * not unmounted: New task's Alt+N listener lives in its button.
+ */
+export function HeaderMobileActions({ children }: HeaderCenterProps) {
+  const pathname = useChromePathname();
+  return (
+    <div
+      data-testid="header-mobile-actions"
+      className={cn(
+        "flex items-center gap-1 md:hidden",
+        isChatRoomPathname(pathname) && "hidden",
+      )}
+    >
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -16,7 +37,7 @@ interface HeaderCenterProps {
  * beside the room slot.
  */
 export function HeaderCenter({ children }: HeaderCenterProps) {
-  const pathname = usePathname();
+  const pathname = useChromePathname();
   const isMobileRoom = isChatRoomPathname(pathname);
 
   return (

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,7 +12,13 @@ const {
   hideProjectActionMock,
   showProjectActionMock,
   pinProjectActionMock,
+  getProjectShareActionMock,
+  shareProjectActionMock,
+  stopProjectShareActionMock,
 } = vi.hoisted(() => ({
+  getProjectShareActionMock: vi.fn(),
+  shareProjectActionMock: vi.fn(),
+  stopProjectShareActionMock: vi.fn(),
   closeProjectMock: vi.fn(),
   refreshMock: vi.fn(),
   toastErrorMock: vi.fn(),
@@ -20,6 +26,10 @@ const {
   hideProjectActionMock: vi.fn(),
   showProjectActionMock: vi.fn(),
   pinProjectActionMock: vi.fn(),
+}));
+
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -44,6 +54,9 @@ vi.mock("@/app/projects/actions", () => ({
   hideProjectAction: hideProjectActionMock,
   showProjectAction: showProjectActionMock,
   pinProjectAction: pinProjectActionMock,
+  getProjectShareAction: getProjectShareActionMock,
+  shareProjectAction: shareProjectActionMock,
+  stopProjectShareAction: stopProjectShareActionMock,
 }));
 
 const LABELS = {
@@ -95,7 +108,8 @@ describe("ProjectDetailActions", () => {
     expect(hideProjectActionMock).toHaveBeenCalledWith({
       projectId: "project-1",
     });
-    expect(refreshMock).toHaveBeenCalled();
+    // The Hide action revalidates; a refresh on top is a second page render.
+    expect(refreshMock).not.toHaveBeenCalled();
     const [message, options] = toastSuccessMock.mock.calls[0];
     expect(message).toBe("Project hidden");
     expect(options.action.label).toBe("Undo");
@@ -163,7 +177,9 @@ describe("ProjectDetailActions", () => {
         projectId: "project-1",
       }),
     );
-    expect(refreshMock).toHaveBeenCalled();
+    // Let the answered write finish before looking for a refresh.
+    await act(async () => {});
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
   it("exposes project actions only inside the overflow menu", async () => {
@@ -189,6 +205,30 @@ describe("ProjectDetailActions", () => {
       screen.queryByRole("menuitem", { name: "Delete" }),
     ).not.toBeInTheDocument();
   });
+
+  it.each([
+    [false, ["Edit", "Hide project", "Close project"]],
+    [true, ["Hide project"]],
+  ])(
+    "offers Edit and Close only off a CMO Project (readOnly %s)",
+    async (readOnly, items) => {
+      const user = userEvent.setup();
+      render(
+        <ProjectDetailActions
+          projectId="project-1"
+          projectRevision={3}
+          readOnly={readOnly}
+          labels={LABELS}
+        />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+
+      expect(
+        screen.getAllByRole("menuitem").map((item) => item.textContent),
+      ).toEqual(items);
+    },
+  );
 
   it("starts a revision-safe close from a destructive confirmation", async () => {
     const user = userEvent.setup();
@@ -218,6 +258,29 @@ describe("ProjectDetailActions", () => {
       expectedProjectRevision: 3,
       reason: "Campaign complete",
     });
+  });
+
+  it("closes the menu behind the confirmation, so keeping the project open leaves no menu behind", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectDetailActions
+        projectId="project-1"
+        projectRevision={3}
+        labels={LABELS}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Close project" }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Keep project open" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
   });
 
   it("does not offer close after closing has started", async () => {
@@ -329,6 +392,89 @@ describe("ProjectDetailActions", () => {
     });
   });
 
+  it("keeps the replay operation ID across closing and reopening the dialog after a failure", async () => {
+    const user = userEvent.setup();
+    closeProjectMock.mockRejectedValue(new Error("close failed"));
+    render(
+      <ProjectDetailActions
+        projectId="project-1"
+        projectRevision={3}
+        labels={LABELS}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Close project" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "Reason (optional)" }),
+      "Campaign complete",
+    );
+    await user.click(screen.getByRole("button", { name: "Close project" }));
+    await vi.waitFor(() => expect(closeProjectMock).toHaveBeenCalledTimes(1));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Keep project open" }),
+      ).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Keep project open" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Close project" }));
+    await user.click(screen.getByRole("button", { name: "Close project" }));
+    await vi.waitFor(() => expect(closeProjectMock).toHaveBeenCalledTimes(2));
+
+    expect(closeProjectMock.mock.calls[1]?.[0].operationId).toBe(
+      closeProjectMock.mock.calls[0]?.[0].operationId,
+    );
+  });
+
+  it("clears the replay operation ID when the project transitions through closing or closed", async () => {
+    const user = userEvent.setup();
+    closeProjectMock.mockRejectedValue(new Error("close failed"));
+    const { rerender } = render(
+      <ProjectDetailActions
+        projectId="project-1"
+        projectRevision={3}
+        labels={LABELS}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Close project" }));
+    await user.click(screen.getByRole("button", { name: "Close project" }));
+    await vi.waitFor(() => expect(closeProjectMock).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <ProjectDetailActions
+        projectId="project-1"
+        projectRevision={4}
+        isClosingOrClosed
+        labels={LABELS}
+      />,
+    );
+    rerender(
+      <ProjectDetailActions
+        projectId="project-1"
+        projectRevision={5}
+        isClosingOrClosed={false}
+        labels={LABELS}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Close project" }));
+    await user.click(screen.getByRole("button", { name: "Close project" }));
+    await vi.waitFor(() => expect(closeProjectMock).toHaveBeenCalledTimes(2));
+
+    expect(closeProjectMock.mock.calls[1]?.[0].operationId).not.toBe(
+      closeProjectMock.mock.calls[0]?.[0].operationId,
+    );
+  });
+
   it("warns how many scheduled posts close will cancel", async () => {
     const user = userEvent.setup();
     render(
@@ -370,5 +516,116 @@ describe("ProjectDetailActions", () => {
     expect(
       screen.getByText("Scheduled work will be resolved before closing."),
     ).toBeInTheDocument();
+  });
+
+  describe("Share with client", () => {
+    const SHARE_LABELS = {
+      ...LABELS,
+      share: { label: "Share with client", readError: "Could not open" },
+    };
+    const SHARE = {
+      id: "share-1",
+      token: "token-1",
+      allowSearchIndexing: false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      projectId: "project-1",
+    };
+
+    async function openShare() {
+      const user = userEvent.setup();
+      render(
+        <ProjectDetailActions projectId="project-1" labels={SHARE_LABELS} />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(
+        screen.getByRole("menuitem", { name: "Share with client" }),
+      );
+      return user;
+    }
+
+    beforeEach(() => {
+      getProjectShareActionMock.mockReset();
+      shareProjectActionMock.mockReset();
+      stopProjectShareActionMock.mockReset();
+    });
+
+    it("says what the client sees before the link exists, then creates it", async () => {
+      getProjectShareActionMock.mockResolvedValue(null);
+      shareProjectActionMock.mockResolvedValue(SHARE);
+      const user = await openShare();
+
+      expect(screen.getByText("sees")).toBeInTheDocument();
+      expect(screen.getByText("neverSees")).toBeInTheDocument();
+      expect(screen.queryByLabelText("linkLabel")).not.toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: "create" }));
+
+      expect(shareProjectActionMock).toHaveBeenCalledWith({
+        projectId: "project-1",
+      });
+      expect(await screen.findByLabelText("linkLabel")).toHaveValue(
+        `${window.location.origin}/share/token-1`,
+      );
+      // Copy is the next step and takes focus, never Stop sharing.
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "copy" })).toHaveFocus(),
+      );
+    });
+
+    it("stops a link the project already has", async () => {
+      getProjectShareActionMock.mockResolvedValue(SHARE);
+      stopProjectShareActionMock.mockResolvedValue(undefined);
+      const user = await openShare();
+
+      await user.click(await screen.findByRole("button", { name: "stop" }));
+
+      expect(stopProjectShareActionMock).toHaveBeenCalledWith({
+        projectId: "project-1",
+      });
+      await waitFor(() =>
+        expect(screen.queryByLabelText("linkLabel")).not.toBeInTheDocument(),
+      );
+      expect(
+        screen.getByRole("button", { name: "create" }),
+      ).toBeInTheDocument();
+    });
+
+    it("still stops a link after the project closes", async () => {
+      getProjectShareActionMock.mockResolvedValue(SHARE);
+      stopProjectShareActionMock.mockResolvedValue(undefined);
+      const user = userEvent.setup();
+      render(
+        <ProjectDetailActions
+          projectId="project-1"
+          labels={SHARE_LABELS}
+          isClosingOrClosed
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(
+        screen.getByRole("menuitem", { name: "Share with client" }),
+      );
+      await user.click(await screen.findByRole("button", { name: "stop" }));
+
+      expect(stopProjectShareActionMock).toHaveBeenCalledWith({
+        projectId: "project-1",
+      });
+    });
+
+    it("is not offered on a CMO project", async () => {
+      const user = userEvent.setup();
+      render(
+        <ProjectDetailActions
+          projectId="project-1"
+          labels={SHARE_LABELS}
+          readOnly
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+
+      expect(
+        screen.queryByRole("menuitem", { name: "Share with client" }),
+      ).not.toBeInTheDocument();
+    });
   });
 });

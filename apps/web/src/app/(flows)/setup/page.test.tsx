@@ -1,3 +1,4 @@
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const readRouteSessionMock = vi.fn();
@@ -114,6 +115,13 @@ describe("WorkspaceGatePage", () => {
     getPendingOrganizationJoinTokenMock.mockResolvedValue(null);
   });
 
+  it("names the browser tab", async () => {
+    const { generateMetadata } = await import("./page");
+
+    await expect(generateMetadata()).resolves.toEqual({ title: "title" });
+    expect(getTranslationsMock).toHaveBeenCalledWith("WorkspaceGate");
+  });
+
   it("still sends a signed-out browser to sign-in", async () => {
     readRouteSessionMock.mockResolvedValue({ status: "signedOut" });
     // The real `redirect` throws NEXT_REDIRECT, which is what stops the page
@@ -166,6 +174,38 @@ describe("WorkspaceGatePage", () => {
     expect(serialized).toContain('"initialName":"Ada Lovelace"');
     expect(serialized).toContain('"workspaceReady":true');
     expect(serialized).not.toContain("pendingInvitesTitle");
+  });
+
+  it("keeps the identity form in place when the new workspace becomes ready", async () => {
+    // Creating the workspace refreshes this page. A different tree would
+    // remount the form, which then forgets this is a new account and skips
+    // the assistant step.
+    const { default: WorkspaceGatePage } = await import("./page");
+    getWorkspaceAccessMock.mockResolvedValue({
+      gate: "identity-onboarding",
+      hasPersonalWorkspace: false,
+      hasOrganizationMembership: false,
+    });
+    const before = (await WorkspaceGatePage(
+      pageProps(),
+    )) as React.ReactElement<{
+      children: React.ReactNode[];
+    }>;
+    getWorkspaceAccessMock.mockResolvedValue({
+      gate: "ready",
+      hasPersonalWorkspace: true,
+      hasOrganizationMembership: false,
+    });
+    const after = (await WorkspaceGatePage(pageProps())) as React.ReactElement<{
+      children: React.ReactNode[];
+    }>;
+
+    expect(after.type).toBe(before.type);
+    const formOf = (ui: typeof before) =>
+      (ui.props.children[1] as React.ReactElement<{ workspaceReady: boolean }>)
+        .props.workspaceReady;
+    expect(formOf(before)).toBe(false);
+    expect(formOf(after)).toBe(true);
   });
 
   it("does not swap a ready user onto the pending-invites queue", async () => {
@@ -451,6 +491,7 @@ describe("WorkspaceGatePage", () => {
   });
 
   it("renders unavailable surface when workspace access throws (not identity onboarding)", async () => {
+    expectConsole("error", "Failed to load workspace access for gate page");
     getWorkspaceAccessMock.mockRejectedValue(new Error("Core down"));
 
     const { default: WorkspaceGatePage } = await import("./page");
@@ -477,6 +518,7 @@ describe("WorkspaceGatePage", () => {
   });
 
   it("renders unavailable when pending-invites list fetch fails and there is no join link", async () => {
+    expectConsole("error", "Failed to load pending organization invitations");
     getWorkspaceAccessMock.mockResolvedValue({
       gate: "pending-invites",
       hasPersonalWorkspace: false,
@@ -496,6 +538,7 @@ describe("WorkspaceGatePage", () => {
   });
 
   it("does not clear a join cookie when resolve throws", async () => {
+    expectConsole("error", "Failed to resolve pending organization join token");
     getWorkspaceAccessMock.mockResolvedValue({
       gate: "identity-onboarding",
       hasPersonalWorkspace: false,

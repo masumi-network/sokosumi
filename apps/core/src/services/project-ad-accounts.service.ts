@@ -3,7 +3,6 @@ import type {
   ProjectAdAccount,
   ProjectAdConnection,
 } from "@sokosumi/database";
-
 import {
   ComposioConfigError,
   deleteProjectSocialConnectionIntent,
@@ -17,6 +16,7 @@ import {
   type ProjectAdProvider,
 } from "@/config/ads-providers";
 import { getEnv, getWebAppBaseUrl } from "@/config/env";
+import { composioHandoffUrl } from "@/helpers/composio-handoff";
 import { requireWorkspaceDriveFileUrl } from "@/helpers/drive-file-ref";
 import {
   badRequest,
@@ -149,7 +149,12 @@ function requireAdAuthConfigId(provider: ProjectAdProvider): string {
 
 // OAuth intents live in ProjectSocialConnectionIntent, shared with social.
 export async function initiateProjectAdConnection(
-  input: ProjectScope & { userId: string; provider: ProjectAdProvider },
+  input: ProjectScope & {
+    userId: string;
+    provider: ProjectAdProvider;
+    /** A first-party app's own page (CMO); defaults to Web's popup callback. */
+    callbackUrl?: string;
+  },
 ): Promise<{ connectionId: string; redirectUrl: string }> {
   await requireScopedProject(input, { requireOpen: true });
   const authConfigId = requireAdAuthConfigId(input.provider);
@@ -157,7 +162,7 @@ export async function initiateProjectAdConnection(
     authConfigId,
     connectorUserId: projectConnectorUserId(input.userId),
     executorUserId: projectExecutorUserId(input.projectId),
-    callbackUrl: `${getWebAppBaseUrl()}/composio/callback`,
+    callbackUrl: input.callbackUrl ?? `${getWebAppBaseUrl()}/composio/callback`,
   });
   try {
     await serializableTransaction(async (tx) => {
@@ -181,7 +186,14 @@ export async function initiateProjectAdConnection(
     });
     throw error;
   }
-  return connection;
+  return {
+    connectionId: connection.connectionId,
+    redirectUrl: composioHandoffUrl({
+      redirectUrl: connection.redirectUrl,
+      returnUrl: input.callbackUrl,
+      connectionId: connection.connectionId,
+    }),
+  };
 }
 
 /**
@@ -363,6 +375,18 @@ export async function attachProjectAdAccounts(
   }, "Ad connection changed. Please retry.");
 }
 
+/** The ad accounts one of the Project's connections can reach, to choose from. */
+export async function listProjectAdConnectionChoices(
+  input: ProjectScope & { adConnectionId: string },
+): Promise<AvailableAdAccount[]> {
+  await requireScopedProject(input);
+  const connection = await prisma.projectAdConnection.findFirst({
+    where: { id: input.adConnectionId, projectId: input.projectId },
+  });
+  if (!connection) throw notFound("Ad connection not found");
+  return listAvailableAccounts(connection);
+}
+
 export async function listProjectAdAccounts(
   input: ProjectScope,
 ): Promise<ProjectAdAccount[]> {
@@ -506,7 +530,8 @@ function requireBudgetPrecision(dailyBudget: number, currency: string): void {
 /**
  * Pauses, resumes and/or changes the daily budget of a campaign of an attached
  * ad account. The provider modules prove the campaign belongs to that account
- * before they write.
+ * before they write, and with `onlyWhilePaused` refuse one that is not paused
+ * (409).
  */
 export async function updateProjectAdCampaign(
   input: ProjectScope &
@@ -521,6 +546,7 @@ export async function updateProjectAdCampaign(
     campaignId: input.campaignId,
     status: input.status,
     dailyBudget: input.dailyBudget,
+    onlyWhilePaused: input.onlyWhilePaused,
   };
   if (account.provider === "google_ads") {
     await updateGoogleCampaign({
@@ -643,6 +669,7 @@ export async function editProjectAdCampaign(
     name: input.name,
     dailyBudget: input.dailyBudget,
     google: pinDisplayImagesToDrive(input, input.google),
+    onlyWhilePaused: input.onlyWhilePaused,
   });
 }
 

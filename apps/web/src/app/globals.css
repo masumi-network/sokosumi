@@ -2,6 +2,7 @@
 @plugin "@tailwindcss/typography";
 
 @import "tw-animate-css";
+@import "./native-checkbox.css";
 
 @custom-variant dark (&:is(.dark *));
 /* Set before paint while a returning reader's Unreads filter is not yet
@@ -125,6 +126,10 @@
   --color-status-working: var(--status-working);
   --color-status-external: var(--status-external);
   --color-status-done: var(--status-done);
+  --color-status-warning: var(--status-warning);
+  --color-status-info: var(--status-info);
+  --color-status-success: var(--status-success);
+  --color-status-destructive: var(--status-destructive);
 
   /* Custom Colors */
   /* Link/hashtag colors inside native-looking social post previews. */
@@ -142,6 +147,7 @@
   --animate-auth-logo-marquee: auth-logo-marquee 40s linear infinite;
   /* Same -50% loop as the auth logos; Social's empty Accounts row reuses it. */
   --animate-social-platform-marquee: auth-logo-marquee 40s linear infinite;
+  --animate-ads-backdrop-marquee: auth-logo-marquee 40s linear infinite;
   /* The drawn caret in an InputOTP slot. */
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
   /* A loading Button's bar: sweeps out past one edge, then back out past the other. */
@@ -264,7 +270,8 @@
    Each value is a guide step named in its comment; the chart tints say how
    they are derived. Iris Flower #FF51FF is the one primary and carries
    Neutral 950 text (7.33:1; white is 2.67:1). It is a fill, never text, an
-   edge or a thin mark on the page. Dark rests on Dark Iris #D141D1
+   edge or a thin mark on the page. The one exception is the navigation
+   progress bar (DESIGN.md, Motion). Dark rests on Dark Iris #D141D1
    (Proposed, 5:1 under Neutral 950) and hovers to Iris Flower.
 
    Two light and three dark values leave the guide's role table to meet its
@@ -301,6 +308,12 @@
   --scrim: rgb(0 0 0 / 0.5); /* Alpha 50 */
   --scrim-strong: rgb(0 0 0 / 0.8); /* Alpha 20 */
   --media-ground: #000000; /* Black */
+  /* The Home page's gradient (GradientBackground) and the workspace sweep:
+     four colours it loops through. */
+  --gradient-1: #d9c8ff; /* Lilac */
+  --gradient-2: #b9dcff; /* Sky */
+  --gradient-3: #ffd3ee; /* Pink */
+  --gradient-4: #ede6ff; /* Pearl */
   --on-media: hsla(0, 0%, 100%, 1);
   --on-media-muted: hsla(0, 0%, 100%, 0.85);
   --on-media-tertiary: hsla(0, 0%, 100%, 0.15);
@@ -378,6 +391,12 @@
   --status-working: #ff51ff; /* Iris Flower */
   --status-external: #0c0c0c; /* Neutral 950 */
   --status-done: #737373; /* Neutral 500 */
+  /* Social status ink: AA on neutral event and badge surfaces. These are
+     separate from the Task board's fill-only status colours above. */
+  --status-warning: hsla(38, 92%, 30%, 1);
+  --status-info: hsla(217, 70%, 40%, 1);
+  --status-success: hsla(142, 72%, 29%, 1);
+  --status-destructive: hsla(0, 72%, 42%, 1);
 }
 
 /* Dark values are Open in the guide; these follow its best-case role table.
@@ -397,6 +416,10 @@
   --scrim: rgb(0 0 0 / 0.5); /* Alpha 50 */
   --scrim-strong: rgb(0 0 0 / 0.8); /* Alpha 20 */
   --media-ground: #000000; /* Black */
+  --gradient-1: #2b2150; /* Deep lilac */
+  --gradient-2: #1b3150; /* Deep sky */
+  --gradient-3: #43203f; /* Deep pink */
+  --gradient-4: #221d33; /* Deep pearl */
   --on-media: hsla(0, 0%, 100%, 1);
   --on-media-muted: hsla(0, 0%, 100%, 0.85);
   --on-media-tertiary: hsla(0, 0%, 100%, 0.15);
@@ -469,6 +492,30 @@
   --status-working: #d141d1; /* Dark Iris */
   --status-external: #fafafa; /* Neutral 50 */
   --status-done: #a3a3a3; /* Neutral 400 */
+  --status-warning: hsla(43, 96%, 56%, 1);
+  --status-info: hsla(213, 94%, 68%, 1);
+  --status-success: hsla(142, 65%, 56%, 1);
+  --status-destructive: hsla(0, 90%, 74%, 1);
+}
+
+/* CMO.xyz's Log in and Register: its black and white look in place of the
+   Sokosumi blue. The accent is the text colour, so it flips with the theme. */
+[data-brand="cmo"] {
+  --primary: var(--foreground);
+  --primary-foreground: var(--background);
+  --primary-hover: hsla(0, 0%, 20%, 1);
+  --primary-variant: var(--foreground);
+  --primary-solid: var(--foreground);
+  --primary-solid-foreground: var(--background);
+  --primary-solid-hover: hsla(0, 0%, 20%, 1);
+  --ring: var(--foreground);
+  --ring-halo: hsla(0, 0%, 4%, 0.18);
+}
+
+.dark [data-brand="cmo"] {
+  --primary-hover: hsla(0, 0%, 83%, 1);
+  --primary-solid-hover: hsla(0, 0%, 83%, 1);
+  --ring-halo: hsla(0, 0%, 96%, 0.22);
 }
 
 @layer base {
@@ -580,6 +627,42 @@
 }
 
 /*
+ * Today's day number is a filled ink disc, as on the phone month
+ * (`social-calendar-day.tsx`). Targets FullCalendar's DOM: today's cell has
+ * `aria-current="date"`, its first presentation child holds the sr date and
+ * the visible number (`aria-hidden`); Social's "+" and week number are
+ * portalled into the cell, not this node. Recheck on a FullCalendar upgrade.
+ * 24px disc with 2px/4px margin keeps the 28px top row and the number's end edge.
+ * The cell keeps the panel fill (`--fc-classic-today` is `--muted`): a white
+ * tile merged with the page where today sits in the panel's edge column.
+ */
+.workspace-calendar-theme
+  [role="cell"][aria-current="date"]
+  > [role="presentation"]:first-child
+  > [aria-hidden="true"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  margin: 0.125rem 0.25rem;
+  border-radius: 9999px;
+  /* Ink, not Iris: Iris on the light panel is 2.45:1 and needed an outline
+     to pass 3:1 (WCAG 1.4.11). The text colour clears it on its own in
+     both themes and keeps Iris for the one primary action. */
+  background-color: var(--foreground);
+  color: var(--background);
+  font-weight: 600;
+}
+
+/* Week view has no day number in the cell: today's header label carries it. */
+.workspace-calendar-theme [role="columnheader"][aria-current="date"] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/*
  * Week chips must not grow past the day column. FullCalendar's event host
  * sizes to content; clip here so the thumb stays inside the chip.
  */
@@ -630,6 +713,25 @@ body[data-agent-fullbleed="true"] main[data-app-main] {
 
 body[data-agent-fullbleed="true"] main[data-app-main] [data-app-main-inner] {
   overflow: visible !important;
+}
+
+/* Soko Bot create flow (CreateState): no tab bar, as in the first-run setup. */
+body[data-soko-bot-creating="true"] [data-mobile-bottom-nav],
+body[data-soko-bot-creating="true"] [data-mobile-bottom-nav-spacer] {
+  display: none;
+}
+
+/* Vercel injects its preview toolbar outside the app; leave every page room to scroll past it. */
+body:has(vercel-live-feedback) main[data-app-main] {
+  scroll-padding-block-end: calc(5rem + env(safe-area-inset-bottom));
+}
+
+body:has(vercel-live-feedback) main[data-app-main]::after {
+  content: "";
+  flex: 0 0 calc(5rem + env(safe-area-inset-bottom));
+  /* WebKit stops the inner column at main's height, so a long page's rows
+     overflow onto this spacer and a tap there hit `main`, not the row. */
+  pointer-events: none;
 }
 
 @utility container {
@@ -789,6 +891,119 @@ body[data-agent-fullbleed="true"] main[data-app-main] [data-app-main-inner] {
   }
 }
 
+/* Staged entrance: each direct child rises in a step after the one before
+   it. From the ninth on, children come in with the eighth, so a long list
+   does not keep the reader waiting. The index inherits, so a mark inside a
+   child (a bar, a dot) can start with its row. A parent sets the step with
+   [--stagger-step:40ms]. Runs once on mount: a refetch does not replay it.
+   The new animations fill backwards only: each waits in its first frame
+   and leaves no transform or clip on the element when it ends. */
+@utility stagger {
+  & > * {
+    --stagger-index: 8;
+    animation: content-in-rise 240ms cubic-bezier(0.2, 0, 0, 1) backwards;
+    animation-delay: calc(var(--stagger-index) * var(--stagger-step, 60ms));
+  }
+  & > :nth-child(1) {
+    --stagger-index: 0;
+  }
+  & > :nth-child(2) {
+    --stagger-index: 1;
+  }
+  & > :nth-child(3) {
+    --stagger-index: 2;
+  }
+  & > :nth-child(4) {
+    --stagger-index: 3;
+  }
+  & > :nth-child(5) {
+    --stagger-index: 4;
+  }
+  & > :nth-child(6) {
+    --stagger-index: 5;
+  }
+  & > :nth-child(7) {
+    --stagger-index: 6;
+  }
+  & > :nth-child(8) {
+    --stagger-index: 7;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & > * {
+      animation-name: content-in;
+      animation-delay: 0ms;
+    }
+  }
+}
+
+/* The delay of a mark inside a staged row: it starts just after its row. */
+@utility stagger-delay {
+  animation-delay: calc(
+    var(--stagger-index, 0) *
+    var(--stagger-step, 60ms) +
+    80ms
+  );
+}
+
+@keyframes bar-grow {
+  from {
+    scale: 0 1;
+  }
+  to {
+    scale: 1 1;
+  }
+}
+
+/* A bar grows from its baseline on the left. */
+@utility bar-grow {
+  transform-origin: left;
+  animation: bar-grow 500ms cubic-bezier(0.2, 0, 0, 1) backwards;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes chart-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+/* A chart draws from the first day to the last. */
+@utility chart-wipe {
+  animation: chart-wipe 700ms cubic-bezier(0.2, 0, 0, 1) backwards;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: content-in 200ms ease-out both;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.25;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+/* A dot of a plot comes in from its centre. The scale property leaves the
+   transform of its position alone. */
+@utility pop-in {
+  animation: pop-in 300ms cubic-bezier(0.2, 0, 0, 1) backwards;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: content-in;
+  }
+}
+
 /* Dates and stamps keep their digits the same width, so a ticking
    "2 min ago" does not jitter the row. */
 time {
@@ -804,22 +1019,6 @@ time {
     --tw-enter-translate-y: 0;
     --tw-exit-translate-x: 0;
     --tw-exit-translate-y: 0;
-  }
-}
-
-@utility agent-card-roll-up {
-  animation: var(--animate-roll-down);
-
-  &:hover {
-    animation: var(--animate-roll-up);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-
-    &:hover {
-      animation: none;
-    }
   }
 }
 

@@ -1,6 +1,12 @@
 import { MemberRole } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cancelNotificationEmails } from "@/helpers/notification-email-dispatch";
+import { coreEvlogMiddleware } from "@/lib/evlog";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import {
+  expectBackgroundProbe,
+  probeBackgroundFailure,
+} from "@/test/background-probe";
 
 import mountDeleteChatRoom from "./delete";
 
@@ -20,6 +26,10 @@ const {
   organizationFindUniqueMock,
   memberFindUniqueMock,
   prismaTransactionMock,
+  notificationFindManyMock,
+  notificationUpdateManyMock,
+  cancelEmailMock,
+  background,
 } = vi.hoisted(() => ({
   roomFindFirstMock: vi.fn(),
   roomDeleteManyMock: vi.fn(),
@@ -28,10 +38,37 @@ const {
   organizationFindUniqueMock: vi.fn(),
   memberFindUniqueMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
+  notificationFindManyMock: vi.fn(),
+  notificationUpdateManyMock: vi.fn(),
+  cancelEmailMock: vi.fn(),
+  background: [] as Promise<unknown>[],
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
-  default: { $transaction: prismaTransactionMock },
+  default: {
+    $transaction: prismaTransactionMock,
+    notification: { updateMany: notificationUpdateManyMock },
+  },
+}));
+
+vi.mock("@/clients/email.client", () => ({
+  cancelEmail: cancelEmailMock,
+  sendEmail: vi.fn(),
+}));
+
+vi.mock("@/helpers/notification-email-dispatch", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/helpers/notification-email-dispatch")
+    >();
+  return {
+    ...actual,
+    cancelNotificationEmails: vi.fn(actual.cancelNotificationEmails),
+  };
+});
+
+vi.mock("@vercel/functions", () => ({
+  waitUntil: vi.fn((work: Promise<unknown>) => background.push(work)),
 }));
 
 const ROOM_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -43,6 +80,7 @@ const tx = {
   organization: { findUnique: organizationFindUniqueMock },
   member: { findUnique: memberFindUniqueMock },
   sokoBot: { findUnique: sokoBotFindUniqueMock },
+  notification: { findMany: notificationFindManyMock },
   $queryRaw: queryRawMock,
 };
 
@@ -60,8 +98,9 @@ function member(id: string, access: "member" | "guest" = "member") {
   };
 }
 
-function createApp(userId = SELF_ID) {
+function createApp(userId = SELF_ID, options: { evlog?: boolean } = {}) {
   const app = new OpenAPIHonoWithAuth();
+  if (options.evlog) app.use("*", coreEvlogMiddleware());
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
     c.set("authContext", {
@@ -119,6 +158,10 @@ beforeEach(() => {
   queryRawMock.mockResolvedValue([{ id: ROOM_ID }]);
   roomDeleteManyMock.mockResolvedValue({ count: 1 });
   sokoBotFindUniqueMock.mockResolvedValue(null);
+  notificationFindManyMock.mockResolvedValue([]);
+  notificationUpdateManyMock.mockResolvedValue({ count: 1 });
+  cancelEmailMock.mockResolvedValue(undefined);
+  background.length = 0;
 });
 
 describe("DELETE /chats/rooms/{id}", () => {
@@ -152,6 +195,70 @@ describe("DELETE /chats/rooms/{id}", () => {
     expect(roomDeleteManyMock).not.toHaveBeenCalled();
   });
 
+  it("cancels pending room mail committed while the message cascade waits", async () => {
+    roomFindFirstMock.mockResolvedValue(archivedRoom());
+    let committed = false;
+    const cancellationCommitStates: boolean[] = [];
+    const pendingEmailDelayMs = 10 * 60 * 1000;
+    let scheduledRows: {
+      id: string;
+      emailId: string;
+      emailScheduledAt: Date;
+    }[] = [];
+    const pending = {
+      id: "notification-1",
+      emailId: "scheduled-email-1",
+      emailScheduledAt: new Date(Date.now() + pendingEmailDelayMs),
+    };
+    prismaTransactionMock.mockImplementation(async (work) => {
+      const result = await work(tx);
+      committed = true;
+      return result;
+    });
+    roomDeleteManyMock.mockImplementation(async () => {
+      // The cascade waits for a sender holding the source-message lock.
+      // Its accepted email becomes visible before the delete can finish.
+      scheduledRows = [pending];
+      return { count: 1 };
+    });
+    notificationFindManyMock.mockImplementation(async () => scheduledRows);
+    cancelEmailMock.mockImplementation(async () => {
+      cancellationCommitStates.push(committed);
+    });
+
+    const response = await permanentlyDelete();
+    await Promise.all(background);
+
+    expect(response.status).toBe(204);
+    expect(cancelEmailMock).toHaveBeenCalledExactlyOnceWith(pending.emailId);
+    expect(cancellationCommitStates).toEqual([true]);
+    expect(notificationFindManyMock).toHaveBeenCalledWith({
+      where: {
+        kind: "CHAT",
+        referenceId: ROOM_ID,
+        emailId: { not: null },
+        emailScheduledAt: { gt: expect.any(Date) },
+      },
+      select: { id: true, emailId: true, emailScheduledAt: true },
+    });
+  });
+
+  it("cancels the room's mail as background work, so a failure inside it is not put on the request's event", async () => {
+    expectBackgroundProbe("cancelNotificationEmails");
+    vi.mocked(cancelNotificationEmails).mockImplementationOnce(async () =>
+      probeBackgroundFailure("cancelNotificationEmails"),
+    );
+    roomFindFirstMock.mockResolvedValue(archivedRoom());
+
+    const response = await createApp(SELF_ID, { evlog: true }).request(
+      `/${ROOM_ID}`,
+      { method: "DELETE" },
+    );
+    await Promise.all(background);
+
+    expect(response.status).toBe(204);
+  });
+
   it("rejects a plain member who is not the creator", async () => {
     roomFindFirstMock.mockResolvedValue(
       archivedRoom({ createdByUserId: OTHER_ID, memberIds: [SELF_ID] }),
@@ -179,9 +286,23 @@ describe("DELETE /chats/rooms/{id}", () => {
     expect(await response.text()).toMatch(/cannot be permanently deleted/);
     expect(sokoBotFindUniqueMock).toHaveBeenCalledWith({
       where: { sharedRoomId: ROOM_ID },
-      select: { id: true },
+      select: { id: true, deletedAt: true },
     });
     expect(roomDeleteManyMock).not.toHaveBeenCalled();
+  });
+
+  // SOKD-487: deleting the bot archives its room; the owner can then remove it.
+  it("deletes the archived room of a deleted shared Soko Bot", async () => {
+    roomFindFirstMock.mockResolvedValue(archivedRoom());
+    sokoBotFindUniqueMock.mockResolvedValue({
+      id: "shared-bot",
+      deletedAt: new Date("2026-11-26T14:00:00.000Z"),
+    });
+
+    const response = await permanentlyDelete();
+
+    expect(response.status).toBe(204);
+    expect(roomDeleteManyMock).toHaveBeenCalled();
   });
 
   it("refuses to delete a direct room", async () => {

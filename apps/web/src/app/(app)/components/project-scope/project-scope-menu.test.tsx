@@ -7,6 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   load: vi.fn(),
   loadPinned: vi.fn(),
+  push: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mocks.push }),
 }));
 
 vi.mock("next-intl", () => ({
@@ -59,7 +64,10 @@ function setup(
   const onCreate = vi.fn();
   const onDone = vi.fn();
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   render(
     <QueryClientProvider client={client}>
@@ -164,6 +172,38 @@ describe("ProjectScopeMenu", () => {
     expect(screen.queryByText("Closed One")).not.toBeInTheDocument();
   });
 
+  it("leaves CMO Projects out of a pick that creates inside a Project", async () => {
+    mocks.load.mockResolvedValue({
+      projects: [
+        project("active-1", "Active One"),
+        { ...project("cmo-1", "Cuso Business"), cmo: true },
+      ],
+      nextCursor: null,
+    });
+    mocks.loadPinned.mockResolvedValue([
+      { ...project("cmo-pinned", "Pinned Cuso"), cmo: true },
+    ]);
+    setup({ excludeCmo: true });
+
+    await screen.findByText("Active One");
+    expect(rowIds()).toEqual(["active-1"]);
+  });
+
+  it("lists CMO Projects when the pick only switches scope", async () => {
+    mocks.load.mockResolvedValue({
+      projects: [
+        project("active-1", "Active One"),
+        { ...project("cmo-1", "Cuso Business"), cmo: true },
+      ],
+      nextCursor: null,
+    });
+    mocks.loadPinned.mockResolvedValue([]);
+    setup();
+
+    await screen.findByText("Active One");
+    expect(rowIds()).toEqual(["active-1", "cmo-1"]);
+  });
+
   it("ends with Create project and offers no Manage projects row", async () => {
     setup();
 
@@ -171,18 +211,120 @@ describe("ProjectScopeMenu", () => {
     expect(screen.getByTestId("project-scope-create")).toBeInTheDocument();
     expect(screen.queryByTestId("project-scope-manage")).toBeNull();
     expect(screen.queryByText("manage")).toBeNull();
+    expect(screen.queryByRole("link", { name: "openProjectsPage" })).toBeNull();
   });
 
-  it("hands back the chosen project and offers no All projects row", async () => {
+  it("hands back the chosen project and offers no All projects row without onSelectAll", async () => {
     const user = userEvent.setup();
     const { onSelect, onDone } = setup({ selectedProjectId: "active-1" });
 
     await user.click(await screen.findByText("Active One"));
     expect(onSelect).toHaveBeenLastCalledWith("active-1");
     expect(onDone).toHaveBeenCalledTimes(1);
-    // The trigger's × returns to All projects, not a row here.
-    expect(screen.queryByTestId("project-scope-workspace")).toBeNull();
+    // A page asking for one project gets no way out to All projects.
+    expect(screen.queryByTestId("project-scope-all")).toBeNull();
     expect(screen.queryByText("allProjects")).toBeNull();
+  });
+
+  it("leads with All projects when offered, checked in the workspace view", async () => {
+    const user = userEvent.setup();
+    const onSelectAll = vi.fn();
+    const { onSelect, onDone } = setup({ onSelectAll });
+
+    await screen.findByText("Pinned One");
+    const all = screen.getByTestId("project-scope-all");
+    expect(screen.getAllByRole("option")[0]).toBe(all);
+    expect(all).toHaveTextContent("allProjects");
+    expect(within(all).getByText("current")).toBeInTheDocument();
+
+    await user.click(all);
+    expect(onSelectAll).toHaveBeenCalledOnce();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it("leads with the picked project's Overview, then All projects", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({ project: project("active-1", "Active One") }),
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    const { onSelect, onDone } = setup({
+      selectedProjectId: "active-1",
+      onSelectAll: vi.fn(),
+    });
+
+    await screen.findByText("Pinned One");
+    const overview = screen.getByTestId("project-scope-overview");
+    const [first, second] = screen.getAllByRole("option");
+    expect(first).toBe(overview);
+    expect(second).toBe(screen.getByTestId("project-scope-all"));
+    expect(overview).toHaveTextContent("overview");
+
+    await user.click(overview);
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/projects/active-1");
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it("offers no Overview for a project Core does not know", async () => {
+    setup({ selectedProjectId: "gone", onSelectAll: vi.fn() });
+
+    await screen.findByText("Pinned One");
+    await waitFor(() =>
+      expect(screen.queryByTestId("project-scope-overview")).toBeNull(),
+    );
+  });
+
+  it("offers no Overview when a page asks for a project", async () => {
+    setup({ selectedProjectId: "active-1" });
+
+    await screen.findByText("Pinned One");
+    expect(screen.queryByTestId("project-scope-overview")).toBeNull();
+  });
+
+  it("explains the Projects link on hover and keyboard focus, and opens it with Enter", async () => {
+    const user = userEvent.setup();
+    const onSelectAll = vi.fn();
+    const { onSelect } = setup({ onSelectAll });
+    await screen.findByText("Active One");
+
+    const link = screen.getByRole("link", { name: "openProjectsPage" });
+    expect(link).toHaveAttribute("href", "/projects");
+    expect(screen.getByRole("listbox")).not.toContainElement(link);
+    await user.hover(link);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "openProjectsPageHint",
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    await user.tab();
+    expect(link).toHaveFocus();
+    expect(link).toHaveAccessibleDescription("openProjectsPageHint");
+
+    const activate = vi.fn((event: Event) => event.preventDefault());
+    link.addEventListener("click", activate);
+    await user.keyboard("{Enter}");
+    expect(activate).toHaveBeenCalledOnce();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onSelectAll).not.toHaveBeenCalled();
+  });
+
+  it("drops All projects while searching", async () => {
+    const user = userEvent.setup();
+    setup({ onSelectAll: vi.fn(), selectedProjectId: "active-1" });
+
+    await screen.findByText("Pinned One");
+    expect(
+      within(screen.getByTestId("project-scope-all")).queryByText("current"),
+    ).toBeNull();
+    await user.type(screen.getByPlaceholderText("searchPlaceholder"), "x");
+    expect(screen.queryByTestId("project-scope-all")).toBeNull();
   });
 
   it("asks Core when searching and keeps the list's order and pins", async () => {
@@ -439,7 +581,7 @@ describe("ProjectScopeMenu", () => {
     expect(onCreate).toHaveBeenCalledWith(null);
   });
 
-  it("closes itself before opening Create project", async () => {
+  it("opens Create project before closing, so Create keeps a page's request", async () => {
     const user = userEvent.setup();
     const { onCreate, onDone } = setup();
 
@@ -447,8 +589,8 @@ describe("ProjectScopeMenu", () => {
 
     expect(onDone).toHaveBeenCalled();
     expect(onCreate).toHaveBeenCalled();
-    expect(onDone.mock.invocationCallOrder[0]).toBeLessThan(
-      onCreate.mock.invocationCallOrder[0] ?? 0,
+    expect(onCreate.mock.invocationCallOrder[0]).toBeLessThan(
+      onDone.mock.invocationCallOrder[0] ?? 0,
     );
   });
 });

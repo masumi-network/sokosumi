@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import { withoutElement } from "@/test/without-element";
+import SharePageLayout from "./(page)/layout";
 import ShareLayout, { ShareImpersonationBanner } from "./layout";
 
 vi.mock("next-intl/server", () => ({
@@ -32,11 +33,11 @@ vi.mock("@/components/impersonation/impersonation-banner", () => ({
   ),
 }));
 
-vi.mock("./components/header", () => ({
+vi.mock("./(page)/components/header", () => ({
   default: () => <div data-testid="share-header" />,
 }));
 
-vi.mock("./components/share-page-cta", () => ({
+vi.mock("./(page)/components/share-page-cta", () => ({
   default: () => <div data-testid="share-page-cta" />,
 }));
 
@@ -55,11 +56,25 @@ describe("ShareLayout", () => {
     expect(ShareLayout.constructor.name).toBe("Function");
   });
 
-  it("renders children with the share chrome", () => {
+  it("renders children without the share chrome, so data rooms stay clean", () => {
+    // The async banner cannot render in happy-dom; it is tested below.
     render(
-      <ShareLayout>
+      withoutElement(
+        ShareLayout({ children: <div data-testid="share-child" /> }),
+        ShareImpersonationBanner,
+      ),
+    );
+
+    expect(screen.getByTestId("share-child")).toBeInTheDocument();
+    expect(screen.queryByTestId("share-header")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("share-page-cta")).not.toBeInTheDocument();
+  });
+
+  it("gives shared Tasks and files the share chrome", () => {
+    render(
+      <SharePageLayout>
         <div data-testid="share-child" />
-      </ShareLayout>,
+      </SharePageLayout>,
     );
 
     expect(screen.getByTestId("share-child")).toBeInTheDocument();

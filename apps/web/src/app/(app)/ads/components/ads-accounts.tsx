@@ -10,8 +10,8 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-
 import { EmptyState } from "@/components/common/empty-state";
+import { usePageListSearch } from "@/components/page-list-search";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -49,6 +49,8 @@ interface PickerState {
 interface AdsAccountsProps {
   accounts: ProjectAdAccount[];
   projectId: string;
+  /** A CMO Project: CMO runs its ads, so they are only read (ADR 0066). */
+  readOnly?: boolean;
 }
 
 /**
@@ -57,8 +59,16 @@ interface AdsAccountsProps {
  * them again. The list itself comes from the server, so writes revalidate
  * `/ads` rather than patching local state.
  */
-export function AdsAccounts({ accounts, projectId }: AdsAccountsProps) {
+export function AdsAccounts({
+  accounts,
+  projectId,
+  readOnly = false,
+}: AdsAccountsProps) {
   const t = useTranslations("App.Ads.accounts");
+  const visibleAccounts = usePageListSearch(accounts, (account) => ({
+    primary: [account.name, account.externalAccountId],
+    secondary: [t(`providers.${account.provider}`), account.currency],
+  }));
   const { connect } = useComposioConnection();
   const sectionRef = useRef<HTMLElement | null>(null);
   const [connecting, setConnecting] = useState<ProjectAdProvider | null>(null);
@@ -201,7 +211,7 @@ export function AdsAccounts({ accounts, projectId }: AdsAccountsProps) {
     }
   }
 
-  const connectControls = (
+  const connectControls = readOnly ? null : (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start">
         {PROVIDERS.map((provider) => {
@@ -261,6 +271,8 @@ export function AdsAccounts({ accounts, projectId }: AdsAccountsProps) {
     >
       {accounts.length === 0 ? (
         <EmptyState
+          // The empty tab sits on a panel like the rest of the page (DESIGN.md, Page surfaces).
+          className="bg-card-background rounded-xl p-8"
           action={connectControls}
           description={t("emptyBody")}
           title={t("emptyTitle")}
@@ -269,7 +281,7 @@ export function AdsAccounts({ accounts, projectId }: AdsAccountsProps) {
         <>
           {connectControls}
           <ul aria-label={t("listLabel")} className="flex flex-col gap-4">
-            {accounts.map((account) => (
+            {visibleAccounts.map((account) => (
               <li
                 key={account.id}
                 className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-4"
@@ -281,17 +293,19 @@ export function AdsAccounts({ accounts, projectId }: AdsAccountsProps) {
                     {account.externalAccountId} · {account.currency}
                   </p>
                 </div>
-                <Button
-                  aria-label={t("disconnectLabel", { name: account.name })}
-                  className="self-start md:self-auto"
-                  disabled={disconnectingId === account.id}
-                  onClick={() => setDisconnectTarget(account)}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  {t("disconnect")}
-                </Button>
+                {readOnly ? null : (
+                  <Button
+                    aria-label={t("disconnectLabel", { name: account.name })}
+                    className="self-start md:self-auto"
+                    disabled={disconnectingId === account.id}
+                    onClick={() => setDisconnectTarget(account)}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    {t("disconnect")}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

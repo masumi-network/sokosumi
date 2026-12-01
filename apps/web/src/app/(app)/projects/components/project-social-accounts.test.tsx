@@ -52,9 +52,15 @@ const MESSAGES: Record<string, string> = {
   connectAccount: "Connect account",
   projectClosed: "This project is closed.",
   comingSoon: "Coming soon",
-  linkedinPersonalOnly:
-    "Personal profile only. Company pages aren't supported yet.",
   personalProfile: "Personal profile",
+  "choose.title": "Which account?",
+  "choose.description":
+    "Your {provider} sign-in reaches more than one account. Posts go out as the one you choose.",
+  "choose.listLabel": "Accounts",
+  "choose.page": "Company page",
+  "choose.profile": "Your personal profile",
+  "choose.cancel": "Cancel",
+  "choose.confirm": "Connect",
   connectComingSoon: "{provider} (coming soon)",
   empty: "No accounts yet.",
   emptyHint: "Connect one to post.",
@@ -102,7 +108,9 @@ const MESSAGES: Record<string, string> = {
     "Reconnect the same account that is already linked to this project.",
   "errors.finalize": "We could not finish connecting this account. Try again.",
   "errors.facebookPage":
-    "Facebook needs an account that manages exactly one Page.",
+    "That Facebook login manages no Page. Connect again with the login that manages your Page.",
+  "errors.youtubeChannel":
+    "That Google sign-in has no YouTube channel. Connect again and choose the channel's account on Google's screen.",
   "errors.disconnect": "We could not disconnect this account. Try again.",
   "errors.sync": "Couldn't start sync.",
 };
@@ -112,6 +120,7 @@ vi.mock("next-intl", () => ({
     (namespace: string) => (key: string, values?: Record<string, string>) =>
       (namespace === "App.Projects.SocialPosts"
         ? ({
+            loading: "Loading…",
             "reconnection.accounts": "Accounts needing attention",
             "reconnection.title": "{account} needs reconnecting",
             "reconnection.affected": "{count} posts affected",
@@ -164,6 +173,7 @@ function buildConnection(
   overrides: Partial<ProjectSocialConnection> = {},
 ): ProjectSocialConnection {
   return {
+    personalProfile: false,
     id: "connection-1",
     provider: "x",
     externalHandle: "sokosumi",
@@ -318,6 +328,69 @@ describe("ProjectSocialAccounts", () => {
     expect(screen.getByRole("list")).toBeVisible();
   });
 
+  it("shows skeletons instead of an empty result while an account connection is unresolved", async () => {
+    const request =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof initiateProjectSocialConnection>>
+      >();
+    vi.mocked(initiateProjectSocialConnection).mockReturnValueOnce(
+      request.promise,
+    );
+    render(<ProjectSocialAccounts projectId={PROJECT_ID} connections={[]} />);
+    await connectProvider(userEvent.setup());
+
+    expect(screen.queryByText("No accounts yet.")).not.toBeInTheDocument();
+    const loading = screen.getByRole("status", { name: "Loading…" });
+    expect(loading).toHaveAttribute("aria-busy", "true");
+    expect(loading.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+
+    await act(async () => {
+      request.resolve({
+        ok: false,
+        error: { code: "BAD_INPUT", message: "Connection unavailable" },
+      });
+    });
+    expect(screen.getByText("No accounts yet.")).toBeVisible();
+    expect(screen.queryByRole("status", { name: "Loading…" })).toBeNull();
+  });
+
+  it("keeps skeletons through the refresh after connecting the first account", async () => {
+    const request = Promise.withResolvers<void>();
+    refreshMock.mockImplementationOnce(() => request.promise);
+    const { rerender } = render(
+      <ProjectSocialAccounts projectId={PROJECT_ID} connections={[]} />,
+    );
+    await connectProvider(userEvent.setup());
+    await waitFor(() => expect(MockBroadcastChannel.instances).toHaveLength(1));
+    await act(async () => {
+      MockBroadcastChannel.instances[0]?.onmessage?.({
+        data: {
+          type: "sokosumi:composio:result",
+          status: "success",
+          connectionId: "ca_known",
+          sessionUri: "https://backend.composio.dev/session/single-use",
+          errorMessage: null,
+          nonce: "project-social-nonce",
+        },
+      } as MessageEvent);
+    });
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledOnce());
+    expect(screen.queryByText("No accounts yet.")).not.toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading…" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    rerender(
+      <ProjectSocialAccounts
+        projectId={PROJECT_ID}
+        connections={[buildConnection()]}
+      />,
+    );
+    await act(async () => request.resolve());
+    expect(screen.getByText("@sokosumi")).toBeVisible();
+    expect(screen.queryByRole("status", { name: "Loading…" })).toBeNull();
+    expect(screen.queryByText("No accounts yet.")).not.toBeInTheDocument();
+  });
   it.each(SOCIAL_POST_PROVIDERS)(
     "enables connecting %s when Core enables every provider",
     async (provider) => {
@@ -348,12 +421,16 @@ describe("ProjectSocialAccounts", () => {
           projectId: PROJECT_ID,
           action: "connect",
           provider,
+          accountChoice: true,
+          ...(provider === "tiktok" || provider === "linkedin"
+            ? { callbackUrl: window.location.origin + "/zernio/callback" }
+            : {}),
         }),
       );
     },
   );
 
-  it.each(["youtube", "linkedin"] as const)(
+  it.each(["youtube", "linkedin", "instagram", "facebook"] as const)(
     "keeps existing %s accounts usable in a public workspace",
     (provider) => {
       render(
@@ -372,11 +449,7 @@ describe("ProjectSocialAccounts", () => {
     },
   );
 
-  it.each([
-    ["tiktok", "TikTok"],
-    ["facebook", "Facebook"],
-    ["instagram", "Instagram"],
-  ])(
+  it.each([["tiktok", "TikTok"]])(
     "shows %s as coming soon and does not start a connection",
     async (_provider, name) => {
       const user = userEvent.setup();
@@ -416,11 +489,11 @@ describe("ProjectSocialAccounts", () => {
           .map((item) => item.getAttribute("aria-label")),
       ).toEqual([
         "Connect X account",
+        "Connect Instagram account",
         "Connect LinkedIn account",
+        "Connect Facebook account",
         "Connect YouTube account",
         "TikTok (coming soon)",
-        "Instagram (coming soon)",
-        "Facebook (coming soon)",
       ]);
     },
   );
@@ -446,9 +519,9 @@ describe("ProjectSocialAccounts", () => {
     );
   });
 
-  it("says LinkedIn connects a personal profile only, and only for LinkedIn", async () => {
+  it("connects LinkedIn without promising a profile, and labels only a profile connection", async () => {
     const user = userEvent.setup();
-    render(
+    const { rerender } = render(
       <SocialProviderAvailabilityProvider
         enabledProviders={SOCIAL_POST_PROVIDERS}
       >
@@ -456,23 +529,221 @@ describe("ProjectSocialAccounts", () => {
       </SocialProviderAvailabilityProvider>,
     );
     await user.click(screen.getByRole("button", { name: "Connect account" }));
-
-    const linkedIn = screen.getByRole("menuitem", {
-      name: "Connect LinkedIn account",
-    });
     expect(
-      within(linkedIn).getByText(
-        "Personal profile only. Company pages aren't supported yet.",
+      within(
+        screen.getByRole("menuitem", { name: "Connect LinkedIn account" }),
+      ).queryByText(/Personal profile/),
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    rerender(
+      <SocialProviderAvailabilityProvider
+        enabledProviders={SOCIAL_POST_PROVIDERS}
+      >
+        <ProjectSocialAccounts
+          projectId={PROJECT_ID}
+          connections={[
+            buildConnection({
+              id: "person",
+              provider: "linkedin",
+              personalProfile: true,
+            }),
+            buildConnection({
+              id: "page",
+              provider: "linkedin",
+              personalProfile: false,
+            }),
+          ]}
+        />
+      </SocialProviderAvailabilityProvider>,
+    );
+    expect(
+      within(screen.getByTestId("project-social-connection-person")).getByText(
+        "Personal profile",
       ),
     ).toBeVisible();
-    expect(screen.getAllByTestId("linkedin-personal-only")).toHaveLength(1);
-    for (const name of ["X", "YouTube"]) {
-      expect(
-        within(
-          screen.getByRole("menuitem", { name: `Connect ${name} account` }),
-        ).queryByText(/Personal profile/),
-      ).not.toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("project-social-connection-page")).queryByText(
+        "Personal profile",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  describe("a LinkedIn sign-in that reaches a company Page", () => {
+    const choices = [
+      {
+        id: "choice-profile",
+        name: "Alice Doe",
+        handle: null,
+        kind: "profile" as const,
+      },
+      {
+        id: "choice-page",
+        name: "Acme Rockets",
+        handle: "acme",
+        kind: "page" as const,
+      },
+    ];
+    const signIn = {
+      callbackProof: "proof",
+      pendingDataToken: "pending",
+      connectToken: "connect",
+    };
+
+    async function signInToLinkedIn(user: ReturnType<typeof userEvent.setup>) {
+      vi.mocked(initiateProjectSocialConnection).mockResolvedValue({
+        ok: true,
+        value: {
+          connectionId: "zernio:0123456789abcdef01234567",
+          redirectUrl: "https://www.linkedin.com/oauth/v2/authorization",
+        },
+      });
+      vi.mocked(finalizeProjectSocialConnection).mockResolvedValueOnce({
+        ok: true,
+        value: { choices },
+      });
+      render(
+        <SocialProviderAvailabilityProvider
+          enabledProviders={SOCIAL_POST_PROVIDERS}
+        >
+          <ProjectSocialAccounts projectId={PROJECT_ID} connections={[]} />
+        </SocialProviderAvailabilityProvider>,
+      );
+      await connectProvider(user, "LinkedIn");
+      await waitFor(() =>
+        expect(MockBroadcastChannel.instances).toHaveLength(1),
+      );
+      await act(async () => {
+        MockBroadcastChannel.instances[0]?.onmessage?.({
+          data: {
+            type: "sokosumi:composio:result",
+            status: "success",
+            connectionId: "zernio:0123456789abcdef01234567",
+            sessionUri: null,
+            errorMessage: null,
+            nonce: "project-social-nonce",
+            ...signIn,
+          },
+        } as MessageEvent);
+      });
+      return screen.findByRole("dialog", { name: "Which account?" });
     }
+
+    it("asks Core for a pick, then lists Pages before the profile with nothing chosen", async () => {
+      const user = userEvent.setup();
+      const dialog = await signInToLinkedIn(user);
+
+      expect(initiateProjectSocialConnection).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "linkedin",
+          accountChoice: true,
+          callbackUrl: `${window.location.origin}/zernio/callback`,
+        }),
+      );
+      expect(finalizeProjectSocialConnection).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        connectionId: "zernio:0123456789abcdef01234567",
+        ...signIn,
+        offerChoice: true,
+      });
+      const options = within(dialog).getAllByRole("radio");
+      expect(
+        options.map((option) => option.closest("label")?.textContent),
+      ).toEqual(["Acme RocketsCompany page", "Alice DoeYour personal profile"]);
+      expect(
+        options.every(
+          (option) =>
+            !option.hasAttribute("data-state") ||
+            option.getAttribute("data-state") === "unchecked",
+        ),
+      ).toBe(true);
+      expect(
+        within(dialog).getByRole("button", { name: "Connect" }),
+      ).toBeDisabled();
+      expect(toastSuccessMock).not.toHaveBeenCalled();
+    });
+
+    it("connects the picked Page with the same sign-in", async () => {
+      const user = userEvent.setup();
+      const dialog = await signInToLinkedIn(user);
+      vi.mocked(finalizeProjectSocialConnection).mockResolvedValueOnce({
+        ok: true,
+        value: buildConnection({
+          provider: "linkedin",
+          externalHandle: "acme",
+          displayName: "Acme Rockets",
+          personalProfile: false,
+        }),
+      });
+
+      await user.click(
+        within(dialog).getByRole("radio", { name: /Acme Rockets/ }),
+      );
+      await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+
+      await waitFor(() =>
+        expect(finalizeProjectSocialConnection).toHaveBeenLastCalledWith({
+          projectId: PROJECT_ID,
+          connectionId: "zernio:0123456789abcdef01234567",
+          ...signIn,
+          accountChoiceId: "choice-page",
+          offerChoice: true,
+        }),
+      );
+      expect(toastSuccessMock).toHaveBeenCalledWith("Acme Rockets connected.");
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: "Which account?" }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(refreshMock).toHaveBeenCalled();
+    });
+
+    it("keeps nothing when the person cancels", async () => {
+      const user = userEvent.setup();
+      const dialog = await signInToLinkedIn(user);
+
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+      expect(finalizeProjectSocialConnection).toHaveBeenCalledOnce();
+      expect(toastSuccessMock).not.toHaveBeenCalled();
+      expect(
+        screen.queryByRole("dialog", { name: "Which account?" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Connect account" }),
+      ).toBeEnabled();
+    });
+  });
+
+  it("names a Google sign-in without a YouTube channel", async () => {
+    vi.mocked(finalizeProjectSocialConnection).mockResolvedValue({
+      ok: false,
+      error: {
+        code: "BAD_INPUT",
+        kind: "social_youtube_channel_required",
+        message: "No channel",
+      },
+    });
+    const user = userEvent.setup();
+    render(<ProjectSocialAccounts projectId={PROJECT_ID} connections={[]} />);
+    await connectProvider(user, "YouTube");
+    await waitFor(() => expect(MockBroadcastChannel.instances).toHaveLength(1));
+    await act(async () => {
+      MockBroadcastChannel.instances[0]?.onmessage?.({
+        data: {
+          type: "sokosumi:composio:result",
+          status: "success",
+          connectionId: "ca_known",
+          sessionUri: "https://backend.composio.dev/session/single-use",
+          errorMessage: null,
+          nonce: "project-social-nonce",
+        },
+      } as MessageEvent);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That Google sign-in has no YouTube channel",
+    );
   });
 
   it("labels a connected LinkedIn account as a personal profile", () => {
@@ -487,6 +758,7 @@ describe("ProjectSocialAccounts", () => {
               id: "linkedin-1",
               provider: "linkedin",
               externalHandle: "alice",
+              personalProfile: true,
             }),
             buildConnection({ id: "x-1" }),
           ]}
@@ -506,22 +778,26 @@ describe("ProjectSocialAccounts", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("starts a connection for X", async () => {
-    vi.mocked(initiateProjectSocialConnection).mockResolvedValue({
-      ok: false,
-      error: { code: "BAD_INPUT", message: "Unavailable" },
-    });
-    const user = userEvent.setup();
-    render(<ProjectSocialAccounts projectId={PROJECT_ID} connections={[]} />);
-    await connectProvider(user, "X");
-    await waitFor(() =>
-      expect(initiateProjectSocialConnection).toHaveBeenCalledWith({
-        projectId: PROJECT_ID,
-        action: "connect",
-        provider: "x",
-      }),
-    );
-  });
+  it.each(["x", "instagram", "facebook"] as const)(
+    "starts a connection for public platform %s",
+    async (provider) => {
+      vi.mocked(initiateProjectSocialConnection).mockResolvedValue({
+        ok: false,
+        error: { code: "BAD_INPUT", message: "Unavailable" },
+      });
+      const user = userEvent.setup();
+      render(<ProjectSocialAccounts projectId={PROJECT_ID} connections={[]} />);
+      await connectProvider(user, socialPostProviderLabel(provider));
+      await waitFor(() =>
+        expect(initiateProjectSocialConnection).toHaveBeenCalledWith({
+          projectId: PROJECT_ID,
+          action: "connect",
+          provider,
+          accountChoice: true,
+        }),
+      );
+    },
+  );
 
   it("labels Facebook and YouTube display names without inventing handles", () => {
     render(
@@ -864,6 +1140,7 @@ describe("ProjectSocialAccounts", () => {
         projectId: PROJECT_ID,
         action: "connect",
         provider: "x",
+        accountChoice: true,
       });
     });
     expect(toastSuccessMock).not.toHaveBeenCalledWith("Account disconnected.");
@@ -969,6 +1246,7 @@ describe("ProjectSocialAccounts", () => {
       projectId: PROJECT_ID,
       action: "reconnect",
       socialConnectionId: connection.id,
+      accountChoice: true,
     });
     await waitFor(() => expect(MockBroadcastChannel.instances).toHaveLength(1));
     await act(async () => {
@@ -984,7 +1262,10 @@ describe("ProjectSocialAccounts", () => {
       } as MessageEvent);
     });
     await waitFor(() =>
-      expect(onReconnected).toHaveBeenCalledWith(buildConnection()),
+      expect(onReconnected).toHaveBeenCalledWith(
+        buildConnection(),
+        connection.id,
+      ),
     );
   });
 
@@ -1039,6 +1320,10 @@ describe("ProjectSocialAccounts", () => {
         expect(finalizeProjectSocialConnection).toHaveBeenCalledWith({
           projectId: PROJECT_ID,
           connectionId: "ca_known",
+          callbackProof: undefined,
+          pendingDataToken: undefined,
+          connectToken: undefined,
+          offerChoice: true,
         });
       });
       expect(calls).toEqual(["complete", "finalize"]);
@@ -1120,6 +1405,10 @@ describe("ProjectSocialAccounts", () => {
       expect(finalizeProjectSocialConnection).toHaveBeenCalledWith({
         projectId: PROJECT_ID,
         connectionId: "ca_known",
+        callbackProof: undefined,
+        pendingDataToken: undefined,
+        connectToken: undefined,
+        offerChoice: true,
       });
     });
   });
@@ -1279,7 +1568,7 @@ describe("ProjectSocialAccounts", () => {
     });
   });
 
-  it.each(["tiktok", "facebook", "instagram"] as const)(
+  it.each(["tiktok"] as const)(
     "keeps a connected %s account listed and disconnectable",
     async (provider) => {
       const user = userEvent.setup();
@@ -1322,7 +1611,7 @@ describe("ProjectSocialAccounts", () => {
     },
   );
 
-  it.each(["tiktok", "facebook", "instagram"] as const)(
+  it.each(["tiktok"] as const)(
     "blocks reconnect and Start over for existing %s accounts",
     async (provider) => {
       const user = userEvent.setup();
@@ -1356,7 +1645,7 @@ describe("ProjectSocialAccounts", () => {
   it("shows the Coming soon badge in a disabled account's attention row", async () => {
     const user = userEvent.setup();
     const connection = buildConnection({
-      provider: "instagram",
+      provider: "tiktok",
       status: "reauthorization_required",
     });
     render(
@@ -1569,6 +1858,7 @@ describe("ProjectSocialAccounts", () => {
         projectId: PROJECT_ID,
         action: "replace",
         socialConnectionId: "connection-1",
+        accountChoice: true,
       });
     });
 

@@ -1,5 +1,3 @@
-import { resolveBetterAuthCookiePrefix } from "@sokosumi/utils";
-import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
 
 import { APPLE_APP_SITE_ASSOCIATION_PATH } from "@/config/apple-app-site-association";
@@ -10,10 +8,18 @@ import {
   PUSH_WORKER_RENEWAL_PATH,
 } from "@/config/push-worker-assets";
 import { SENTRY_TUNNEL_PATH } from "@/config/sentry-tunnel";
+import { hasSessionCookie } from "@/lib/auth/session-cookie";
+import {
+  COMPOSIO_BOT_VERIFIER_PATH,
+  COMPOSIO_CALLBACK_PATH,
+  COMPOSIO_MANAGED_RETURN_PATH,
+  COMPOSIO_OWNER_VERIFICATION_PARAM,
+} from "@/lib/composio/oauth-popup-protocol";
 import {
   applyPendingOrganizationJoinCookie,
   joinTokenFromJoinPath,
 } from "@/lib/pending-organization-join-cookie";
+import { SOKO_BOT_ID_PARAM } from "@/lib/soko-bot/bot-id-param";
 
 const EXCLUDED_PATHS = [
   // Documents other systems fetch with no cookie: Apple's CDN reads the app
@@ -58,6 +64,17 @@ const EXCLUDED_PATHS = [
   "/maintenance",
 ];
 
+// Consent documents contain no workspace data. Their server actions still
+// require the authenticated initiating viewer and workspace. Match exactly so
+// callback credentials cannot enter a sign-in URL after a session expires.
+const OAUTH_CONNECTION_DOCUMENT_PATHS = new Set([
+  COMPOSIO_MANAGED_RETURN_PATH,
+  "/seo/connections/return",
+  "/composio/callback",
+  "/zernio/callback",
+  "/composio/handoff",
+]);
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const searchParams = request.nextUrl.search;
@@ -65,11 +82,6 @@ export async function proxy(request: NextRequest) {
   const securityHeaderOptions = {
     includeHsts: env.VERCEL_ENV === "production",
   };
-  const betterAuthCookiePrefix = resolveBetterAuthCookiePrefix({
-    network: env.NETWORK,
-    vercelEnv: env.VERCEL_ENV,
-    vercelGitCommitRef: env.VERCEL_GIT_COMMIT_REF,
-  });
 
   const isMaintenanceMode = env.MAINTENANCE_MODE;
   if (isMaintenanceMode) {
@@ -98,10 +110,11 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // Create response early so we can always set pathname + document headers
   const response = NextResponse.next();
   response.headers.set("x-pathname", pathname);
-  response.headers.set("x-search-params", searchParams);
+  if (pathname !== "/zernio/callback") {
+    response.headers.set("x-search-params", searchParams);
+  }
   applyDocumentSecurityHeaders(response, {
     ...securityHeaderOptions,
     pathname,
@@ -118,14 +131,34 @@ export async function proxy(request: NextRequest) {
   }
 
   // Skip session check for excluded paths (but still set headers above)
-  if (EXCLUDED_PATHS.some((path) => pathname.startsWith(path))) {
+  const sessionUris = request.nextUrl.searchParams.getAll("session_uri");
+  if (
+    request.method === "GET" &&
+    pathname === COMPOSIO_BOT_VERIFIER_PATH &&
+    sessionUris.length === 1 &&
+    sessionUris[0]?.trim() &&
+    !request.nextUrl.searchParams.has(SOKO_BOT_ID_PARAM) &&
+    !request.nextUrl.searchParams.has(COMPOSIO_OWNER_VERIFICATION_PARAM)
+  ) {
+    const callback = request.nextUrl.clone();
+    callback.pathname = COMPOSIO_CALLBACK_PATH;
+    const relay = NextResponse.rewrite(callback);
+    applyDocumentSecurityHeaders(relay, {
+      ...securityHeaderOptions,
+      pathname: COMPOSIO_CALLBACK_PATH,
+    });
+    relay.headers.set("Cache-Control", "no-store");
+    relay.headers.set("Referrer-Policy", "no-referrer");
+    return relay;
+  }
+  if (
+    OAUTH_CONNECTION_DOCUMENT_PATHS.has(pathname) ||
+    EXCLUDED_PATHS.some((path) => pathname.startsWith(path))
+  ) {
     return response;
   }
 
-  const sessionCookie = getSessionCookie(request, {
-    cookiePrefix: betterAuthCookiePrefix,
-  });
-  if (!sessionCookie) {
+  if (!hasSessionCookie(request)) {
     const currentUrl = pathname + searchParams;
     const returnUrl = encodeURIComponent(currentUrl);
     const signInRedirect = NextResponse.redirect(

@@ -4,7 +4,9 @@ import type {
   RuntimeJsonValue,
   SokoBotRuntime,
 } from "@sokosumi/soko-bot";
+import { createGateway } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { streamModelCall } from "@/lib/soko-bot/stream-model-call";
 import { jevRoute } from "@/test/jev-routes";
 
 const {
@@ -17,6 +19,7 @@ const {
   turnFindUniqueMock,
   turnFindFirstMock,
   turnUpdateManyMock,
+  turnUpdateMock,
 } = vi.hoisted(() => ({
   botUpdateManyMock: vi.fn(),
   eventCreateManyMock: vi.fn(),
@@ -27,6 +30,7 @@ const {
   turnFindUniqueMock: vi.fn(),
   turnFindFirstMock: vi.fn(),
   turnUpdateManyMock: vi.fn(),
+  turnUpdateMock: vi.fn(),
 }));
 
 const jevEvaluate = vi.hoisted(() => vi.fn());
@@ -46,6 +50,10 @@ vi.mock("@/services/soko-bot-availability.service", () => ({
     disabledAt: null,
     disabledReason: null,
   }),
+}));
+// PostgreSQL's clock is the test clock here.
+vi.mock("@/lib/db/database-now", () => ({
+  databaseNow: async () => new Date(),
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
@@ -73,7 +81,7 @@ vi.mock("@/services/soko-bot-billing.service", () => ({
 }));
 
 vi.mock("@/lib/soko-bot/action-response", () => ({
-  buildActionResponse: vi.fn(async (_tx, _turnId, answerText) => ({
+  buildActionResponse: vi.fn(async (_scope, _tx, _turnId, answerText) => ({
     answerText,
     appliedReceiptIds: [],
     observations: [],
@@ -112,6 +120,8 @@ function runtimeEvent(
 function activeTurn(overrides: Record<string, unknown> = {}) {
   return {
     id: TURN_ID,
+    network: "mainnet",
+    preprodGeneration: null,
     sokoBotId: "01960001-0001-7001-8001-000000000001",
     requestedByUserId: "user_1",
     workspaceId: "01960001-0001-7001-8001-000000000002",
@@ -122,7 +132,7 @@ function activeTurn(overrides: Record<string, unknown> = {}) {
     status: "RUNNING",
     deadlineAt: new Date("2099-08-18T12:00:00.000Z"),
     startedAt: new Date("2026-08-18T11:59:00.000Z"),
-    usage: null,
+    usage: null as unknown,
     costUsdMicros: 0n,
     errorKind: null,
     errorDetail: null,
@@ -163,7 +173,13 @@ describe("SokoBotControlPlane reconciliation", () => {
       return { count: 1 };
     });
     eventFindFirstMock.mockResolvedValue(null);
-    turnFindUniqueMock.mockResolvedValue(activeTurn());
+    // The locked row: usage is read back from what earlier steps wrote.
+    let row = activeTurn();
+    turnFindUniqueMock.mockImplementation(async () => row);
+    turnUpdateMock.mockImplementation(async ({ data }) => {
+      row = { ...row, ...data };
+      return row;
+    });
     turnFindFirstMock.mockResolvedValue(null);
     turnUpdateManyMock.mockResolvedValue({ count: 1 });
     botUpdateManyMock.mockResolvedValue({ count: 1 });
@@ -175,11 +191,16 @@ describe("SokoBotControlPlane reconciliation", () => {
     signRequestTokenMock.mockResolvedValue("request-token");
     const tx = {
       sokoBot: { updateMany: botUpdateManyMock },
-      sokoBotEvent: { createMany: eventCreateManyMock },
+      // No persisted settlement trigger unless a test adds one.
+      sokoBotEvent: {
+        createMany: eventCreateManyMock,
+        findMany: async () => [],
+      },
       sokoBotSchedule: { update: vi.fn() },
       sokoBotScheduleRun: { updateMany: vi.fn() },
       sokoBotTurn: {
         findUnique: turnFindUniqueMock,
+        update: turnUpdateMock,
         updateMany: turnUpdateManyMock,
       },
     };
@@ -216,13 +237,63 @@ describe("SokoBotControlPlane reconciliation", () => {
       undefined,
     ).reconcileTurn(TURN_ID, undefined, LEASE_TOKEN);
 
-    const usageWrites = turnUpdateManyMock.mock.calls
+    const usageWrites = turnUpdateMock.mock.calls
       .map(([input]) => input.data.usage)
       .filter(Boolean);
     expect(usageWrites).toHaveLength(2);
     expect(usageWrites.at(-1)).toMatchObject({
       inputTokens: 3,
       costUsd: expect.closeTo(0.3),
+    });
+  });
+
+  it("keeps the turn's spend split by source", async () => {
+    const events = [
+      {
+        startIndex: 0,
+        event: runtimeEvent("step.completed", "model_1", {
+          modelId: "openai/gpt",
+          usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.02 },
+        }),
+      },
+      {
+        startIndex: 1,
+        event: runtimeEvent("step.completed", "exa_1", {
+          modelId: "exa/search",
+          usage: { costUsd: 0.007 },
+        }),
+      },
+      {
+        startIndex: 2,
+        event: runtimeEvent("step.completed", "model_2", {
+          modelId: "openai/gpt",
+          usage: { inputTokens: 5, outputTokens: 1, costUsd: 0.01 },
+        }),
+      },
+      { startIndex: 3, event: runtimeEvent("turn.completed", "done_1") },
+    ];
+
+    await new SokoBotControlPlane(
+      runtimeFor(events),
+      undefined,
+      undefined,
+    ).reconcileTurn(TURN_ID, undefined, LEASE_TOKEN);
+
+    const usage = turnUpdateMock.mock.calls
+      .map(([input]) => input.data.usage)
+      .filter(Boolean)
+      .at(-1);
+    expect(usage).toMatchObject({
+      costUsd: expect.closeTo(0.037),
+      bySource: {
+        "openai/gpt": {
+          calls: 2,
+          inputTokens: 15,
+          outputTokens: 3,
+          costUsd: expect.closeTo(0.03),
+        },
+        "exa/search": { calls: 1, costUsd: expect.closeTo(0.007) },
+      },
     });
   });
 
@@ -311,6 +382,109 @@ describe("SokoBotControlPlane reconciliation", () => {
     );
   });
 
+  it.each([
+    [["API key budget exceeded. Limit: $400."], "ai_budget_exceeded"],
+    [["Team budget exceeded. Limit: $1000."], "ai_budget_exceeded"],
+    [["Temporary upstream failure"], "GatewayInternalServerError"],
+    [
+      ["Temporary upstream failure", "API key budget exceeded. Limit: $400."],
+      "ai_budget_exceeded",
+    ],
+    [
+      ["Team budget exceeded. Limit: $1000.", "Temporary upstream failure"],
+      "AI_RetryError",
+    ],
+  ])("settles a failed Gateway turn for %j", async (messages, errorKind) => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    for (const message of messages) {
+      fetch.mockResolvedValueOnce(
+        Response.json(
+          { error: { type: "internal_server_error", message } },
+          { status: 500, headers: { "retry-after-ms": "0" } },
+        ),
+      );
+    }
+    const gateway = createGateway({
+      apiKey: "test-key",
+      fetch,
+    });
+    const runtime = runtimeFor([]);
+    runtime.streamEvents = vi.fn(async function* () {
+      try {
+        await streamModelCall({
+          model: gateway("google/gemini-3.6-flash"),
+          prompt: "Plan the launch",
+          maxRetries: messages.length - 1,
+        });
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        yield {
+          startIndex: 0,
+          event: runtimeEvent("turn.failed", "failed_1", {
+            code: error.name,
+            message: error.message,
+          }),
+        };
+        yield {
+          startIndex: 1,
+          event: runtimeEvent("session.waiting", "wait_1"),
+        };
+      }
+    });
+
+    await new SokoBotControlPlane(runtime, undefined, undefined).reconcileTurn(
+      TURN_ID,
+      undefined,
+      LEASE_TOKEN,
+    );
+
+    expect(fetch).toHaveBeenCalledTimes(messages.length);
+    expect(turnUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "FAILED",
+          errorKind,
+          errorDetail:
+            errorKind === "ai_budget_exceeded"
+              ? "Your assistant has reached its usage limit. It can respond again when the limit is raised or resets."
+              : errorKind === "AI_RetryError"
+                ? "Failed after 2 attempts. Last error: GatewayInternalServerError: Temporary upstream failure"
+                : messages[0],
+        }),
+      }),
+    );
+  });
+
+  it("omits missing event metadata and failure detail when writing the drain", async () => {
+    const events = [
+      {
+        startIndex: 0,
+        event: runtimeEvent("turn.failed", "failed_1", {
+          code: "runtime_failed",
+        }),
+      },
+      { startIndex: 1, event: runtimeEvent("session.waiting", "wait_1") },
+    ];
+
+    await new SokoBotControlPlane(
+      runtimeFor(events),
+      undefined,
+      undefined,
+    ).reconcileTurn(TURN_ID, undefined, LEASE_TOKEN);
+
+    const storedWaiting = eventCreateManyMock.mock.calls
+      .flatMap(([input]) => input.data)
+      .find((event) => event.type === "session.waiting");
+    expect(storedWaiting).toMatchObject({ turnId: TURN_ID });
+    for (const key of ["payload", "toolName", "toolCallId", "toolStatus"]) {
+      expect(storedWaiting).not.toHaveProperty(key);
+    }
+    const failure = turnUpdateMock.mock.calls
+      .map(([input]) => input.data)
+      .find((data) => data.errorKind === "runtime_failed");
+    expect(failure).toStrictEqual({ errorKind: "runtime_failed" });
+  });
+
   it("redacts provider secrets before persisting failure events or turn errors", async () => {
     const events = [
       {
@@ -329,9 +503,18 @@ describe("SokoBotControlPlane reconciliation", () => {
       undefined,
     ).reconcileTurn(TURN_ID, undefined, LEASE_TOKEN);
 
+    // The failure event writes the turn's diagnostics while it is active.
+    const activeErrorWrite = turnUpdateMock.mock.calls
+      .map(([input]) => input.data)
+      .find((data) => data.errorKind !== undefined);
+    expect(activeErrorWrite?.errorKind).toContain("[Sensitive value removed]");
+    expect(activeErrorWrite?.errorDetail).toContain(
+      "[Sensitive value removed]",
+    );
     const persisted = JSON.stringify({
       events: eventCreateManyMock.mock.calls,
       turns: turnUpdateManyMock.mock.calls,
+      activeTurns: turnUpdateMock.mock.calls,
     });
     expect(persisted).not.toContain("provider-secret");
     expect(persisted).not.toContain("provider-token-123456789");
@@ -515,5 +698,197 @@ describe("SokoBotControlPlane reconciliation", () => {
         data: expect.objectContaining({ status: "COMPLETED" }),
       }),
     );
+  });
+});
+
+describe("reconciling a turn another reconciler already settled", () => {
+  // Two callers start the same clientTurnId: the duplicate gets the lease
+  // the first one holds, and the first settles the turn and clears it.
+  it("returns without touching the runtime", async () => {
+    vi.clearAllMocks();
+    turnFindUniqueMock.mockResolvedValue(
+      activeTurn({ status: "COMPLETED", leaseToken: null }),
+    );
+    const runtime = runtimeFor([]);
+
+    await new SokoBotControlPlane(runtime, undefined, undefined).reconcileTurn(
+      TURN_ID,
+      undefined,
+      LEASE_TOKEN,
+    );
+
+    expect(runtime.streamEvents).not.toHaveBeenCalled();
+    expect(turnUpdateManyMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("reconciling a turn whose first caller is still starting it", () => {
+  // The duplicate reads the turn before the first caller's runtime has
+  // acknowledged it: STARTING, lease held, no session yet.
+  function firstStart(overrides: Record<string, unknown> = {}) {
+    return activeTurn({
+      status: "STARTING",
+      eveSessionId: null,
+      eveTurnId: null,
+      createdAt: new Date(),
+      reconcilerHeartbeatAt: null,
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      ...overrides,
+    });
+  }
+
+  it("returns without touching the runtime", async () => {
+    vi.clearAllMocks();
+    turnFindUniqueMock.mockResolvedValue(firstStart());
+    const runtime = runtimeFor([]);
+
+    await new SokoBotControlPlane(runtime, undefined, undefined).reconcileTurn(
+      TURN_ID,
+      undefined,
+      LEASE_TOKEN,
+    );
+
+    expect(runtime.streamEvents).not.toHaveBeenCalled();
+    expect(turnUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  // Nobody reconciles these after the duplicate returns, so it must say so.
+  it.each([
+    [
+      "a recovery worker claimed",
+      {
+        reconcilerHeartbeatAt: new Date(),
+        errorKind: "runtime_start_ambiguous",
+      },
+    ],
+    ["whose lease expired", { leaseExpiresAt: new Date(Date.now() - 1_000) }],
+  ])("still throws for a start %s", async (_label, overrides) => {
+    vi.clearAllMocks();
+    turnFindUniqueMock.mockResolvedValue(firstStart(overrides));
+
+    await expect(
+      new SokoBotControlPlane(
+        runtimeFor([]),
+        undefined,
+        undefined,
+      ).reconcileTurn(TURN_ID, undefined, LEASE_TOKEN),
+    ).rejects.toThrow("Runtime turn not found");
+  });
+
+  it("still throws for a running turn that lost its session", async () => {
+    vi.clearAllMocks();
+    turnFindUniqueMock.mockResolvedValue(activeTurn({ eveSessionId: null }));
+
+    await expect(
+      new SokoBotControlPlane(
+        runtimeFor([]),
+        undefined,
+        undefined,
+      ).reconcileTurn(TURN_ID, undefined, LEASE_TOKEN),
+    ).rejects.toThrow("Runtime turn not found");
+  });
+});
+
+describe("reconciling beside another writer under the same lease", () => {
+  // The in-process loop's settle and an admin retry reconcile under the
+  // lease the row holds, beside whoever already drains it.
+  let row: ReturnType<typeof activeTurn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    row = activeTurn();
+    eventFindFirstMock.mockResolvedValue(null);
+    eventCreateManyMock.mockResolvedValue({ count: 1 });
+    turnFindUniqueMock.mockImplementation(async () => row);
+    turnUpdateMock.mockImplementation(async ({ data }) => {
+      row = { ...row, ...data };
+      return row;
+    });
+    // Applies each conditional write to the row, as PostgreSQL would.
+    turnUpdateManyMock.mockImplementation(async ({ where, data }) => {
+      const matches =
+        (where.leaseToken === undefined ||
+          where.leaseToken === row.leaseToken) &&
+        (where.eveStreamIndex === undefined ||
+          row.eveStreamIndex < where.eveStreamIndex.lt);
+      if (!matches) return { count: 0 };
+      row = { ...row, ...data };
+      return { count: 1 };
+    });
+    transactionMock.mockImplementation(async (callback) =>
+      callback({
+        sokoBotEvent: {
+          createMany: eventCreateManyMock,
+          findMany: async () => [],
+        },
+        sokoBotTurn: {
+          findUnique: turnFindUniqueMock,
+          update: turnUpdateMock,
+          updateMany: turnUpdateManyMock,
+        },
+      }),
+    );
+  });
+
+  it("adds its step to the totals the other writer committed", async () => {
+    const runtime = runtimeFor([]);
+    vi.mocked(runtime.streamEvents).mockImplementation(async function* () {
+      yield {
+        startIndex: 0,
+        event: runtimeEvent("step.completed", "step_a", {
+          usage: { inputTokens: 1, costUsd: 0.1 },
+        }),
+      };
+      // The other writer commits its own step before this one's next write.
+      row = {
+        ...row,
+        usage: { ...(row.usage as object), inputTokens: 3 },
+        costUsdMicros: (row.costUsdMicros ?? 0n) + 200_000n,
+      };
+      yield {
+        startIndex: 2,
+        event: runtimeEvent("step.completed", "step_c", {
+          usage: { inputTokens: 4, costUsd: 0.4 },
+        }),
+      };
+    });
+
+    await new SokoBotControlPlane(runtime, undefined, undefined).reconcileTurn(
+      TURN_ID,
+      undefined,
+      LEASE_TOKEN,
+    );
+
+    expect(row.costUsdMicros).toBe(700_000n);
+    expect(row.usage).toMatchObject({ inputTokens: 7 });
+  });
+
+  it("never moves the cursor back past what the other writer reached", async () => {
+    row = activeTurn({ eveStreamIndex: 5 });
+    const runtime = runtimeFor([
+      {
+        startIndex: 3,
+        event: runtimeEvent("message.completed", "msg_3", {
+          message: "replayed",
+        }),
+      },
+    ]);
+    eventCreateManyMock.mockResolvedValue({ count: 0 });
+
+    await new SokoBotControlPlane(runtime, undefined, undefined).reconcileTurn(
+      TURN_ID,
+      undefined,
+      LEASE_TOKEN,
+    );
+
+    // The replayed event was fenced, found already stored, and left the
+    // cursor where the other writer put it.
+    expect(eventCreateManyMock).toHaveBeenCalledTimes(1);
+    expect(turnUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: TURN_ID, eveStreamIndex: { lt: 3 } },
+      }),
+    );
+    expect(row.eveStreamIndex).toBe(5);
   });
 });

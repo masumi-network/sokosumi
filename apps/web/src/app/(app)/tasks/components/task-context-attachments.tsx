@@ -3,6 +3,7 @@
 import {
   buildAdHocDesignMdPrefix,
   parseTaskContextFromDescription,
+  taskContextSelectionResolvesAnything,
 } from "@sokosumi/utils";
 import { Check, ChevronDown, Globe, Info } from "lucide-react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
@@ -30,6 +31,12 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import type { TaskContextSelectionInput } from "@/lib/actions/task/action";
 import type { EffectiveDesignMdAttachment } from "@/lib/services/design-md.service";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +65,25 @@ interface TogglePillProps {
   onPressedChange: (pressed: boolean) => void;
 }
 
+function MenuItemText({
+  label,
+  detail,
+}: {
+  label: string;
+  detail: string | null;
+}) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block">{label}</span>
+      {detail ? (
+        <span className="text-muted-foreground block truncate text-xs">
+          {detail}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 function TogglePill({ label, pressed, onPressedChange }: TogglePillProps) {
   return (
     <button
@@ -66,7 +92,7 @@ function TogglePill({ label, pressed, onPressedChange }: TogglePillProps) {
       className={cn(
         "focus-visible:ring-ring inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2",
         pressed
-          ? "bg-secondary text-secondary-foreground border-transparent"
+          ? "bg-muted text-foreground border-transparent"
           : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
       )}
       onClick={() => onPressedChange(!pressed)}
@@ -132,6 +158,102 @@ export function getTaskContextSelectionFromDescription(
   };
 }
 
+/**
+ * A project change keeps the Context toggles, but the brand follows the new
+ * project: its DESIGN.md when it has one, else the workspace brand. A custom
+ * DESIGN.md also gives way to the new project's own, as in the edit form.
+ */
+export function withProjectBrandSource(
+  selection: TaskContextAttachmentsSelection,
+  project: ProjectFilterOption | undefined,
+): TaskContextAttachmentsSelection {
+  return {
+    ...selection,
+    brand: {
+      ...selection.brand,
+      source: project?.designMd
+        ? "project"
+        : selection.brand.source === "project"
+          ? "default"
+          : selection.brand.source,
+    },
+  };
+}
+
+/**
+ * Context for moving a saved Task to another project. Toggles read from the
+ * description carry over. A Task without a project had no Briefing or Memory
+ * link to keep, so both start on, as on a new Task.
+ */
+export function getTaskContextSelectionForProjectMove(
+  description: string,
+  options: {
+    from?: ProjectFilterOption;
+    to?: ProjectFilterOption;
+    defaultBrandUrl?: string | null;
+    userId?: string | null;
+  },
+): TaskContextAttachmentsSelection {
+  const { selection } = getTaskContextSelectionFromDescription(description, {
+    project: options.from,
+    defaultBrandUrl: options.defaultBrandUrl,
+    userId: options.userId,
+  });
+  const moved = withProjectBrandSource(selection, options.to);
+  if (options.from) return moved;
+  return { ...moved, briefingEnabled: true, contextMdEnabled: true };
+}
+
+/**
+ * Core refuses a Task left with no text and no Context file. A Task whose
+ * description is only Context links can move only where a link survives.
+ */
+export function canMoveTaskToProject(
+  description: string,
+  options: {
+    from?: ProjectFilterOption;
+    to?: ProjectFilterOption;
+    defaultBrandUrl?: string | null;
+    userId?: string | null;
+  },
+): boolean {
+  const { body } = getTaskContextSelectionFromDescription(description, {
+    project: options.from,
+    defaultBrandUrl: options.defaultBrandUrl,
+    userId: options.userId,
+  });
+  if (body.trim()) return true;
+
+  return taskContextSelectionResolvesAnything(
+    toTaskContextSelectionInput(
+      getTaskContextSelectionForProjectMove(description, options),
+    ),
+    {
+      projectDesignMdUrl: options.to?.designMd?.url ?? null,
+      workspaceDesignMdUrl: options.defaultBrandUrl ?? null,
+      projectBriefingUrl: options.to?.briefingUrl ?? null,
+      projectContextMdUrl: options.to?.contextMd?.url ?? null,
+    },
+  );
+}
+
+/** The wire shape the task actions take; drops the ad hoc upload metadata. */
+export function toTaskContextSelectionInput(
+  selection: TaskContextAttachmentsSelection,
+): TaskContextSelectionInput {
+  return {
+    brand: {
+      enabled: selection.brand.enabled,
+      source: selection.brand.source,
+      custom: selection.brand.custom
+        ? { url: selection.brand.custom.url }
+        : null,
+    },
+    briefingEnabled: selection.briefingEnabled,
+    contextMdEnabled: selection.contextMdEnabled,
+  };
+}
+
 export function TaskContextAttachmentsField({
   defaultBrand,
   project,
@@ -189,47 +311,51 @@ export function TaskContextAttachmentsField({
         className={cn(
           "inline-flex h-7 items-center overflow-hidden rounded-full border text-xs font-medium transition-colors",
           brandPressed
-            ? "bg-secondary text-secondary-foreground border-transparent"
+            ? "bg-muted text-foreground border-transparent"
             : "text-muted-foreground",
         )}
       >
-        <button
-          type="button"
-          aria-pressed={brandPressed}
-          aria-label={brandLabel}
-          className="focus-visible:ring-ring inline-flex h-full min-w-0 items-center gap-1.5 py-0 pr-1.5 pl-2 outline-none focus-visible:ring-2"
-          onClick={() => {
-            if (!brandAvailable) {
-              setIsAdHocDialogOpen(true);
-              return;
-            }
-            onSelectionChange({
-              ...selection,
-              brand: {
-                ...selection.brand,
-                enabled: !selection.brand.enabled,
-              },
-            });
-          }}
-        >
-          <PillMarker pressed={brandPressed} />
-          {brandAvatar}
-          <span className="max-w-36 truncate">{brandLabel}</span>
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-pressed={brandPressed}
+              aria-label={brandLabel}
+              className="focus-visible:ring-ring inline-flex h-full min-w-0 items-center gap-1.5 py-0 pr-1.5 pl-2 outline-none focus-visible:ring-2"
+              onClick={() => {
+                if (!brandAvailable) {
+                  setIsAdHocDialogOpen(true);
+                  return;
+                }
+                onSelectionChange({
+                  ...selection,
+                  brand: {
+                    ...selection.brand,
+                    enabled: !selection.brand.enabled,
+                  },
+                });
+              }}
+            >
+              <PillMarker pressed={brandPressed} />
+              {brandAvatar}
+              <span className="truncate">{t("brand")}</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={6} className="max-w-72">
+            {brandLabel}
+          </TooltipContent>
+        </Tooltip>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               aria-label={t("brandMenuAria")}
-              className={cn(
-                "focus-visible:ring-ring press hover:bg-senary inline-flex h-full items-center border-l px-1.5 outline-none focus-visible:ring-2",
-                brandPressed ? "border-current" : "border-border",
-              )}
+              className="focus-visible:ring-ring press hover:bg-senary border-border inline-flex h-full items-center border-l px-1.5 outline-none focus-visible:ring-2"
             >
               <ChevronDown className="size-3" aria-hidden />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="min-w-48">
+          <DropdownMenuContent align="start" className="max-w-72 min-w-48">
             {project?.designMd ? (
               <DropdownMenuItem
                 aria-label={t("projectBrand")}
@@ -240,7 +366,7 @@ export function TaskContextAttachmentsField({
                   logo={project.logo}
                   className="size-4 rounded-full"
                 />
-                <span className="flex-1">{t("projectBrand")}</span>
+                <MenuItemText label={t("projectBrand")} detail={project.name} />
                 {selection.brand.source === "project" ? (
                   <Check className="size-3.5" aria-hidden />
                 ) : null}
@@ -256,11 +382,18 @@ export function TaskContextAttachmentsField({
                 onSelect={() => selectBrandSource("default")}
               >
                 <DefaultBrandAvatar brand={defaultBrand} />
-                <span className="flex-1">
-                  {defaultBrand.owner.type === "organization"
-                    ? t("organizationBrand")
-                    : t("personalBrand")}
-                </span>
+                <MenuItemText
+                  label={
+                    defaultBrand.owner.type === "organization"
+                      ? t("organizationBrand")
+                      : t("personalBrand")
+                  }
+                  detail={
+                    defaultBrand.owner.type === "organization"
+                      ? defaultBrand.owner.name
+                      : null
+                  }
+                />
                 {selection.brand.source === "default" ? (
                   <Check className="size-3.5" aria-hidden />
                 ) : null}

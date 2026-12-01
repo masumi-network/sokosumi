@@ -6,7 +6,6 @@ import {
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
-  useEffect,
   useRef,
   useState,
 } from "react";
@@ -17,6 +16,7 @@ import {
   isFollowUpDue,
   nearestImportanceLevel,
   primaryEmail,
+  searchMatchRange,
   sortChannels,
 } from "@/app/contacts/contacts-view";
 import { ColumnResizeHandle } from "@/components/data-grid/column-resize-handle";
@@ -42,11 +42,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useContactsGridInfiniteScroll } from "@/hooks/effects/use-contacts-grid-infinite-scroll";
 import { cn } from "@/lib/utils";
 import { type CellEdit, ContactCell } from "./contact-cell";
 import {
   AvatarStack,
   ChannelIcon,
+  CONTACT_AVATAR_FILL_CLASS,
   ContactAvatar,
   Dot,
   ListChip,
@@ -61,6 +63,7 @@ type ColumnId =
   | "name"
   | "email"
   | "organization"
+  | "location"
   | "importance"
   | "familiarity"
   | "stage"
@@ -78,6 +81,7 @@ const COLUMNS: { id: ColumnId; width: number; sort?: ContactSort }[] = [
   { id: "name", width: 220, sort: "name" },
   { id: "email", width: 240 },
   { id: "organization", width: 170, sort: "organization" },
+  { id: "location", width: 150 },
   { id: "importance", width: 128, sort: "importance" },
   { id: "familiarity", width: 128, sort: "familiarity" },
   { id: "stage", width: 128, sort: "stage" },
@@ -148,6 +152,24 @@ interface Props {
   loadingMore: boolean;
   onLoadMore: () => void;
   footer: ReactNode;
+  /** The search typed in the toolbar; its match in a location is marked. */
+  search?: string;
+}
+
+/** `text` with the part `search` matched marked, so a row says why it is there. */
+function MarkedMatch({ text, search }: { text: string; search: string }) {
+  const range = searchMatchRange(text, search);
+  if (!range) return text;
+  const [start, end] = range;
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark className="bg-muted text-foreground rounded-sm">
+        {text.slice(start, end)}
+      </mark>
+      {text.slice(end)}
+    </>
+  );
 }
 
 export function ContactsGrid({
@@ -165,6 +187,7 @@ export function ContactsGrid({
   loadingMore,
   onLoadMore,
   footer,
+  search = "",
 }: Props) {
   const t = useTranslations("App.Contacts");
   const format = useFormatter();
@@ -202,15 +225,7 @@ export function ContactsGrid({
   }
 
   // Infinite scroll: the sentinel under the last row asks for the next page.
-  useEffect(() => {
-    const node = sentinel.current;
-    if (!node || !hasMore) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) onLoadMore();
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasMore, onLoadMore]);
+  useContactsGridInfiniteScroll(sentinel, hasMore, onLoadMore);
 
   function relative(date: Date | string | null) {
     if (!date) return "";
@@ -228,7 +243,7 @@ export function ContactsGrid({
 
   function textEdit(
     contact: Contact,
-    field: "name" | "organization" | "role",
+    field: "name" | "organization" | "role" | "location",
   ): CellEdit {
     return {
       kind: "text",
@@ -263,6 +278,7 @@ export function ContactsGrid({
                 src={contact.avatarUrl}
                 email={primaryEmail(contact.channels)}
                 kind={contact.kind}
+                className={CONTACT_AVATAR_FILL_CLASS}
               />
               <button
                 type="button"
@@ -363,11 +379,23 @@ export function ContactsGrid({
         };
       case "role":
         return {
-          text: contact[column] ?? "",
-          edit: textEdit(contact, column),
+          text: contact.role ?? "",
+          edit: textEdit(contact, "role"),
           node: (
             <span data-fit className="text-muted-foreground truncate">
-              {contact[column]}
+              {contact.role}
+            </span>
+          ),
+        };
+      case "location":
+        return {
+          text: contact.location ?? "",
+          edit: textEdit(contact, "location"),
+          node: (
+            <span data-fit className="text-muted-foreground truncate">
+              {contact.location ? (
+                <MarkedMatch text={contact.location} search={search} />
+              ) : null}
             </span>
           ),
         };
@@ -442,7 +470,8 @@ export function ContactsGrid({
         const types = [...new Set(channels.map((channel) => channel.type))];
         return {
           text: channels.map(channelLabel).join(", "),
-          node: (
+          // An image needs a name: with no other channels, show the dash.
+          node: types.length ? (
             <span
               data-fit
               role="img"
@@ -455,17 +484,17 @@ export function ContactsGrid({
                 <ChannelIcon key={type} type={type} />
               ))}
             </span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
           ),
         };
       }
       case "firstContact": {
-        const first = contact.firstContactAt
-          ? format.dateTime(new Date(contact.firstContactAt), {
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-            })
-          : "";
+        const first = format.dateTime(new Date(contact.firstContactAt), {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        });
         return {
           text: first,
           node: (

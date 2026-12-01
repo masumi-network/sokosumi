@@ -2,15 +2,15 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
-import { toast } from "sonner";
 
 import { loadNewTaskWizardOptions } from "@/app/tasks/actions";
 import {
   CreateTaskModal,
   CreateTaskModalProvider,
+  type NewTaskCopyPrefill,
   useCreateTaskModal,
 } from "@/app/tasks/components/create-task-modal";
+import { useNewTaskWizardLoadError } from "@/hooks/effects/use-new-task-wizard-load-error";
 
 type NewTaskWizardData = Awaited<ReturnType<typeof loadNewTaskWizardOptions>>;
 
@@ -28,6 +28,7 @@ interface NewTaskWizardProps {
   /** Prefilled description, for a task made from somewhere else. */
   initialPrompt?: string | null;
   initialAssigneeId?: string | null;
+  initialCopy?: NewTaskCopyPrefill | null;
   onTaskCreated?: (taskId: string) => void;
   /** Runs when the modal closes (dismiss, load error, or success). */
   onClose?: () => void;
@@ -44,6 +45,7 @@ export function NewTaskWizard({
   defaultProjectId = null,
   initialPrompt = null,
   initialAssigneeId = null,
+  initialCopy = null,
   onTaskCreated,
   onClose,
 }: NewTaskWizardProps) {
@@ -53,6 +55,7 @@ export function NewTaskWizard({
       initialProjectId={defaultProjectId}
       initialPrompt={initialPrompt}
       initialAssigneeId={initialAssigneeId}
+      initialCopy={initialCopy}
       onTaskCreated={onTaskCreated}
       onClose={onClose}
     >
@@ -80,11 +83,7 @@ function NewTaskWizardModal({
     retry: false,
   });
 
-  useEffect(() => {
-    if (!isError) return;
-    toast.error(tTasksErrors("loadCreateTask"));
-    handleClose();
-  }, [handleClose, isError, tTasksErrors]);
+  useNewTaskWizardLoadError(isError, handleClose, tTasksErrors);
 
   return (
     <CreateTaskModal

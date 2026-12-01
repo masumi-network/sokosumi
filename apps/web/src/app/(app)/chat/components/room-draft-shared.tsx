@@ -9,7 +9,6 @@ import { Bot } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ChatComposeSokoBot } from "@/app/chat/actions";
-import { AvatarFace } from "@/components/soko-bot/avatar-face";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +16,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { isCraftedStyle } from "@/lib/soko-bot/avatar";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/utils/text";
 
@@ -35,33 +33,6 @@ export function AiCoworkerIcon({
       className={cn("text-muted-foreground size-3.5 shrink-0", className)}
       aria-label={label ?? t("coworkerBadge")}
     />
-  );
-}
-
-interface AiCoworkerAvatarBadgeProps {
-  className?: string;
-}
-
-/** Discord-style bot chip for avatar corner (sibling of Avatar, not inside it). */
-export function AiCoworkerAvatarBadge({
-  className,
-}: AiCoworkerAvatarBadgeProps) {
-  const t = useTranslations("App.Channels");
-
-  return (
-    <span
-      role="img"
-      aria-label={t("coworkerBadge")}
-      data-testid="coworker-avatar-badge"
-      className={cn(
-        // bg-muted + foreground icon so chip reads on dark chat (bg-background was invisible)
-        "bg-muted text-foreground absolute -right-0.5 -bottom-0.5 z-10 flex size-3.5 items-center justify-center rounded-full ring-2 ring-background",
-        className,
-      )}
-    >
-      {/* Decorative — label lives on the chip so we avoid nested named graphics */}
-      <Bot className="size-2.5 shrink-0" aria-hidden />
-    </span>
   );
 }
 
@@ -117,13 +88,14 @@ export interface DirectDraftTarget {
   key: string;
   id: string;
   name: string;
+  /** Whose initials the avatar falls back to, when `name` is a label. */
+  initialsName?: string;
   detail: string;
   image: string | null;
   kind: "self" | "human" | "coworker" | "sokoBot";
   slug?: string;
   caption?: string | null;
   avatarSeed?: string | null;
-  avatarStyleId?: string | null;
   presence?: ChatRoomPresence;
 }
 
@@ -165,7 +137,6 @@ export function buildDirectDraftTargets(
       image: sokoBot.image,
       kind: "sokoBot" as const,
       avatarSeed: sokoBot.avatarSeed,
-      avatarStyleId: sokoBot.avatarStyleId,
       presence: "online" as const,
     })),
   ];
@@ -188,37 +159,6 @@ export function filterDraftTargets(
         .toLowerCase()
         .includes(normalizedQuery);
     });
-}
-
-/** A draft target's face; a crafted Soko Bot is cropped to its face. */
-export function DraftTargetFace({
-  target,
-  className,
-}: {
-  target: DirectDraftTarget;
-  className: string;
-}) {
-  if (
-    target.kind === "sokoBot" &&
-    target.image &&
-    isCraftedStyle(target.avatarStyleId)
-  ) {
-    return (
-      <AvatarFace
-        src={target.image}
-        crafted
-        className={cn("shrink-0", className)}
-      />
-    );
-  }
-  return (
-    <Avatar className={cn("shrink-0", className)}>
-      <AvatarImage src={target.image ?? undefined} alt="" />
-      <AvatarFallback className="text-2xs">
-        {getInitials(target.name)}
-      </AvatarFallback>
-    </Avatar>
-  );
 }
 
 export function DirectDraftTargetRow({
@@ -250,7 +190,12 @@ export function DirectDraftTargetRow({
       }}
       onClick={() => onSelect(target)}
     >
-      <DraftTargetFace target={target} className="size-7" />
+      <Avatar className="size-7 shrink-0">
+        <AvatarImage src={target.image ?? undefined} alt="" />
+        <AvatarFallback className="text-2xs">
+          {getInitials(target.initialsName ?? target.name)}
+        </AvatarFallback>
+      </Avatar>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm font-medium">{target.name}</span>

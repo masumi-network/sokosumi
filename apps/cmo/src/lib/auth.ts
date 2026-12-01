@@ -1,10 +1,6 @@
-import {
-  getUsersById,
-  type SignUpContext,
-  type User,
-} from "@sokosumi/core-client";
+import { getUsersById, type SignUpContext } from "@sokosumi/core-client";
 import { type Client, createClient } from "@sokosumi/core-client/client";
-import { joinFirstAndLastName, OAUTH_PROVIDER_SCOPES } from "@sokosumi/utils";
+import { OAUTH_PROVIDER_SCOPES } from "@sokosumi/utils";
 import type { AuthContext, BetterAuthPlugin } from "better-auth";
 import {
   APIError,
@@ -25,7 +21,9 @@ import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { unstable_rethrow } from "next/navigation";
 
 import { type CmoAuthConfig, readCmoAuthConfig } from "./auth-config";
+import { personName } from "./person-name";
 import { CMO_SIGN_IN_ERROR } from "./sign-in-errors";
+import { SIGNED_OUT_COOKIE } from "./signed-out";
 
 /**
  * The Better Auth generic OAuth provider id for Core. It names the callback
@@ -44,27 +42,31 @@ export interface SokosumiSignInOptions {
  * OpenID Connect `prompt=create`, which makes Core open Sokosumi's sign-up
  * page instead of its sign-in page, and any sign-up context as one JSON
  * `signup_context` parameter. Sign in sends neither, so a person still signed
- * in to Sokosumi goes straight back to CMO.
+ * in to Sokosumi goes straight back to CMO; after a sign out it sends
+ * `prompt=login`, and Sokosumi shows its sign-in page even to a person it
+ * still knows. Create account already asks which account to continue as.
  */
-function sokosumiSignInBody({
-  createAccount,
-  signUpContext = {},
-}: SokosumiSignInOptions) {
+function sokosumiSignInBody(
+  { createAccount, signUpContext = {} }: SokosumiSignInOptions,
+  signedOut: boolean,
+) {
   const hasContext = Object.keys(signUpContext).length > 0;
+  const additionalParams = createAccount
+    ? {
+        prompt: "create",
+        ...(hasContext
+          ? { signup_context: JSON.stringify(signUpContext) }
+          : {}),
+      }
+    : signedOut
+      ? { prompt: "login" }
+      : undefined;
   return {
     provider: SOKOSUMI_OAUTH_PROVIDER_ID,
-    callbackURL: "/",
+    // The app sends GA4 sign_up or login once it sees the marker.
+    callbackURL: "/?signed_in=1",
     errorCallbackURL: "/",
-    ...(createAccount
-      ? {
-          additionalParams: {
-            prompt: "create",
-            ...(hasContext
-              ? { signup_context: JSON.stringify(signUpContext) }
-              : {}),
-          },
-        }
-      : {}),
+    ...(additionalParams ? { additionalParams } : {}),
   };
 }
 
@@ -142,14 +144,6 @@ const recordUnansweredRefreshes = {
     };
   },
 } satisfies BetterAuthPlugin;
-
-/** The person's full name, or their display name when Sokosumi has no parts. */
-function personName(user: User): string {
-  return (
-    joinFirstAndLastName(user.firstName ?? "", user.lastName ?? "") ||
-    user.name.trim()
-  );
-}
 
 const coreClients = new Map<string, Client>();
 
@@ -419,8 +413,11 @@ export async function startSokosumiSignIn(
   options: SokosumiSignInOptions,
 ): Promise<{ url: string; setCookies: string[] }> {
   try {
+    const signedOut = parseCookies(headers.get("cookie") ?? "").has(
+      SIGNED_OUT_COOKIE,
+    );
     const { headers: responseHeaders, response } = await auth.api.signInSocial({
-      body: sokosumiSignInBody(options),
+      body: sokosumiSignInBody(options, signedOut),
       headers,
       returnHeaders: true,
     });
@@ -490,6 +487,8 @@ export async function sokosumiSignInRedirect(
     const signUpContext: Record<string, string> = {};
     if (options.createAccount) {
       for (const [key, value] of new URL(request.url).searchParams) {
+        // GA4's cross-domain linker (`_gl`) is not part of the sign-up.
+        if (key === "_gl") continue;
         // Own keys only: `constructor` is inherited from Object.prototype.
         if (!Object.hasOwn(signUpContext, key)) signUpContext[key] = value;
       }
@@ -529,6 +528,14 @@ const renewalsByAuth = new WeakMap<CmoAuth, Map<string, Promise<Response>>>();
  * Core cannot be reached or cannot check them, and 204 otherwise. A 503 is
  * replayed for a few seconds, so an outage does not send every page to Core.
  */
+/** Whether the request carries CMO's session cookie, valid or not. */
+export function hasSessionCookie(auth: CmoAuth, request: Request): boolean {
+  const { sessionToken } = getCookies(auth.options);
+  return parseCookies(request.headers.get("cookie") ?? "").has(
+    sessionToken.name,
+  );
+}
+
 export function renewSession(
   auth: CmoAuth,
   request: Request,

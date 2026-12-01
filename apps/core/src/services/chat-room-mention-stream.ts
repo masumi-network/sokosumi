@@ -1,9 +1,12 @@
-import type { Prisma } from "@sokosumi/database";
+import type { ChatRoomMention, Prisma } from "@sokosumi/database";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
 import { reasoningPartsToMetadata } from "@/helpers/persist-assistant-to-chat-room";
 import prisma from "@/lib/db/prisma";
+import { emitCoreError } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 import { markMentionFailed } from "./chat-room-mention-state";
 
@@ -178,10 +181,18 @@ export async function publishMentionThoughtPlaceholder(params: {
       publishChatRoomMessageRealtimeById(created.id, "create"),
     ]);
   } catch (publishError) {
-    console.error("Mention Thought placeholder Ably create failed:", {
-      mentionId: params.mentionId,
-      error: publishError,
-    });
+    emitCoreError(
+      {
+        failure: messageSafeErrorFields(publishError),
+        operation: "chat_room_mention_dispatch",
+        mention: { id: params.mentionId },
+      },
+      {
+        message: "Could not announce a thinking reply to the room",
+        why: "Invalidating readers or publishing over Ably threw",
+        fix: "The reply is saved; readers see it when they next load the room.",
+      },
+    );
   }
   return created.id;
 }
@@ -243,6 +254,39 @@ export async function failMentionThoughtPlaceholder(params: {
   await publishChatRoomMessageRealtimeById(params.placeholderId, "update");
 }
 
+/** A refusal may only finish the same Preprod attempt the dispatcher read. */
+export async function failStaleMention(
+  mention: Pick<
+    ChatRoomMention,
+    "id" | "messageId" | "responseMessageId" | "status" | "updatedAt"
+  >,
+): Promise<void> {
+  const failed = await prisma.chatRoomMention.updateMany({
+    where: {
+      id: mention.id,
+      network: "preprod",
+      status: mention.status,
+      updatedAt: mention.updatedAt,
+    },
+    data: {
+      status: "failed",
+      error: CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
+    },
+  });
+  if (failed.count === 1) {
+    await failMentionThoughtPlaceholder({
+      placeholderId: mention.responseMessageId,
+      sourceMessageId: mention.messageId,
+      mentionId: mention.id,
+      onlyWhenFailed: true,
+    });
+    await publishChatRoomMessageRealtimeById(
+      mention.messageId,
+      "mention_status",
+    );
+  }
+}
+
 /** Pre-claim fail still needs a coworker bubble; parent has no mention footer. */
 export async function failMentionWithCoworkerShell(params: {
   mentionId: string;
@@ -284,10 +328,18 @@ export async function failMentionWithCoworkerShell(params: {
       mentionId: params.mentionId,
     });
   } catch (publishError) {
-    console.error("Mention failed-shell create failed:", {
-      mentionId: params.mentionId,
-      error: publishError,
-    });
+    emitCoreError(
+      {
+        failure: messageSafeErrorFields(publishError),
+        operation: "chat_room_mention_dispatch",
+        mention: { id: params.mentionId },
+      },
+      {
+        message: "Could not show a failed reply for a chat mention",
+        why: "Writing the failed reply threw",
+        fix: "The mention is still marked failed, so the asker can retry it.",
+      },
+    );
   }
   await markMentionFailed(params.mentionId, params.error);
 }

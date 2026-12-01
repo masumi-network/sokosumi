@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const STEP_NAME = "Check migration folders against the base branch";
@@ -33,6 +33,7 @@ describe("the Test Packages migration step", () => {
         "        if: ${{ !cancelled() }}",
         "        env:",
         "          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}",
+        "          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}",
         "        run: |",
         '          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then',
         '            if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ] || ! git rev-parse --verify --quiet "HEAD^2" >/dev/null; then',
@@ -40,6 +41,9 @@ describe("the Test Packages migration step", () => {
         "              exit 1",
         "            fi",
         '            base="HEAD^1"',
+        '          elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then',
+        '            git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"',
+        '            base="$MERGE_GROUP_BASE_SHA"',
         "          else",
         '            git fetch --no-tags --depth=1 origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"',
         '            echo "::notice::Compared with origin/$DEFAULT_BRANCH. If this branch is behind it, its newer folders show as removed. Merge it first."',

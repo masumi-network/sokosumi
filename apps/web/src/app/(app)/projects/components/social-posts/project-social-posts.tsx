@@ -5,10 +5,15 @@ import {
   type ProjectSocialProvider as ProjectSocialProviderValue,
   type SocialPost,
   type SocialPostStatus,
+  type SocialQueueSlot,
 } from "@sokosumi/core-client";
-import { CORE_API_ERROR_KINDS, isValidTimezone } from "@sokosumi/utils";
+import {
+  isValidTimezone,
+  SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
+} from "@sokosumi/utils";
 import {
   AlertTriangle,
+  Check,
   ExternalLink,
   Eye,
   FileText,
@@ -20,13 +25,8 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTimeZone, useTranslations } from "next-intl";
-import {
-  parseAsString,
-  parseAsStringEnum,
-  parseAsStringLiteral,
-  useQueryState,
-} from "nuqs";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { parseAsString, parseAsStringEnum, useQueryState } from "nuqs";
+import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ProjectSocialAccounts } from "@/app/projects/components/project-social-accounts";
 import { SocialLoadError } from "@/app/projects/components/social-posts/social-load-error";
@@ -35,6 +35,8 @@ import { SocialPostComposerDialog } from "@/app/projects/components/social-posts
 import { SocialPostStatusBadge } from "@/app/projects/components/social-posts/social-post-status-badge";
 import { useSocialCompose } from "@/app/social/components/social-compose-context";
 import { EmptyState } from "@/components/common/empty-state";
+import { PageSearchActions } from "@/components/page-search-actions";
+import { SearchablePageContent } from "@/components/searchable-page-content";
 import {
   SOCIAL_POST_PROVIDERS,
   SocialPlatformFilter,
@@ -59,7 +61,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   SEGMENTED_TABS_LIST_CLASS_NAME,
   Tabs,
@@ -67,7 +68,9 @@ import {
   TabsList,
 } from "@/components/ui/tabs";
 import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
+import { useSocialMissingPostToast } from "@/hooks/effects/use-social-missing-post-toast";
 import { DEFAULT_TIME_ZONE } from "@/i18n/time-zone";
+import type { ActionResultDto } from "@/lib/actions/action-result";
 import {
   type ActionError,
   toActionRejectionError,
@@ -100,6 +103,21 @@ import {
   formatComposerHandle,
 } from "./social-post-account-chip-label";
 import { socialPostCreatorLabel } from "./social-post-creator-label";
+import {
+  calendarDateParam,
+  isBrowserOffline,
+  isRevisionConflict,
+  isTimeoutRejection,
+  postsInSection,
+  searchSocialPosts,
+  sectionOf,
+  upsertPost,
+  withoutActions,
+} from "./social-post-list";
+import {
+  SocialPostNoMatches,
+  SocialPostRowSkeleton,
+} from "./social-post-list-feedback";
 import { SocialPostMediaThumb } from "./social-post-media-thumb";
 import { SocialPostMetrics } from "./social-post-metrics";
 import { SocialPostPreview } from "./social-post-preview";
@@ -118,9 +136,14 @@ import {
   SOCIAL_TABS_LIST_CLASS_NAME,
   SOCIAL_TABS_ROW_CLASS_NAME,
   SocialTabTrigger,
+  useSocialTab,
 } from "./social-tab-trigger";
 
 interface ProjectSocialPostsProps {
+  sectionCounts?: Record<SectionKey, number>;
+  searchQuery?: string;
+  searchField?: ReactNode;
+  queueSlots?: SocialQueueSlot[];
   /** Social's calendar, shown as the first tab when given. */
   calendar?: ReactNode;
   /** The project's Social accounts, shown as the last tab when given. */
@@ -149,6 +172,11 @@ interface ProjectSocialPostsProps {
   projectId: string;
   /** Render only the post dialog and its actions for an unscoped calendar. */
   previewOnly?: boolean;
+  /**
+   * A CMO Project: CMO writes and schedules its posts, so they can be read
+   * and previewed here but not changed (ADR 0066).
+   */
+  readOnly?: boolean;
   returnFocus?: () => void;
   /**
    * The post a link names (`?postId=`), opened in a preview without changing tabs.
@@ -169,11 +197,24 @@ function retryLabel(post: SocialPost): string {
   return post.socialConnection?.externalHandle ?? post.provider;
 }
 
-interface BulkRetryResult {
+interface BulkResult {
   postId: string;
   label: string;
   ok: boolean;
+  /** What happened when it worked; Retry's reads "Published". */
+  done?: string;
   error?: string;
+}
+
+type BulkAction = "retry" | "approve";
+
+/** Core schedules an approved post whose time is still far enough ahead, and keeps any other as a draft. */
+function approvalSchedules(post: SocialPost): boolean {
+  return (
+    post.scheduledAt != null &&
+    new Date(post.scheduledAt).getTime() >=
+      Date.now() + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS
+  );
 }
 type LoadMoreErrorKind = "offline" | "timeout" | "failed";
 
@@ -183,45 +224,6 @@ const LOAD_MORE_ERROR_COPY = {
   failed: "loadMoreError",
 } as const;
 
-function timeOf(value: Date | null): number {
-  return value ? new Date(value).getTime() : 0;
-}
-
-function sectionOf(post: SocialPost): SectionKey | undefined {
-  return SECTION_ORDER.find((section) =>
-    SECTION_STATUSES[section].includes(post.status),
-  );
-}
-
-function sortSection(posts: SocialPost[], section: SectionKey): SocialPost[] {
-  if (section === "attention") {
-    return [...posts].sort(
-      (a, b) =>
-        timeOf(b.lastAttemptAt) - timeOf(a.lastAttemptAt) ||
-        timeOf(b.scheduledAt) - timeOf(a.scheduledAt) ||
-        b.id.localeCompare(a.id),
-    );
-  }
-  return [...posts].sort((a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt));
-}
-
-/** Same `yyyy-MM-dd` WorkspaceCalendar reads from `?date=`. */
-function calendarDateParam(date: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const values: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
-  for (const part of parts) {
-    if (part.type !== "literal") {
-      values[part.type] = part.value;
-    }
-  }
-  return `${values.year}-${values.month}-${values.day}`;
-}
-
 function actionSubject(post: SocialPost, untitled: string): string {
   const handle = formatComposerHandle(
     post.socialConnection?.externalHandle ?? null,
@@ -230,31 +232,6 @@ function actionSubject(post: SocialPost, untitled: string): string {
   const name = post.socialConnection?.displayName?.trim();
   if (name) return name;
   return untitled;
-}
-
-function isRevisionConflict(error: ActionError): boolean {
-  return error.kind === CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT;
-}
-
-function isBrowserOffline(): boolean {
-  return typeof navigator !== "undefined" && navigator.onLine === false;
-}
-
-function isTimeoutRejection(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const name = "name" in error ? error.name : undefined;
-  if (name === "AbortError" || name === "TimeoutError") return true;
-  const message =
-    "message" in error && typeof error.message === "string"
-      ? error.message.toLowerCase()
-      : "";
-  return message.includes("timed out") || message.includes("timeout");
-}
-
-function upsertPost(posts: SocialPost[], next: SocialPost): SocialPost[] {
-  const index = posts.findIndex((post) => post.id === next.id);
-  if (index === -1) return [next, ...posts];
-  return posts.map((post) => (post.id === next.id ? next : post));
 }
 
 function previewAccountFor(
@@ -272,26 +249,11 @@ function previewAccountFor(
   };
 }
 
-/** Same boxes as a list row so Load more does not jump the page. */
-function SocialPostRowSkeleton() {
-  return (
-    <li
-      aria-hidden
-      className="bg-background border-border flex items-start gap-3 rounded-lg border p-3"
-      data-testid="social-post-row-skeleton"
-    >
-      <Skeleton className="size-9 shrink-0 rounded-md" />
-      <div className="min-w-48 flex-1 space-y-1.5">
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-3 w-24" />
-      </div>
-    </li>
-  );
-}
-
 export function ProjectSocialPosts({
   accounts,
+  sectionCounts,
+  searchQuery = "",
+  searchField,
   accountCount,
   connectDisabled = false,
   managedConnections,
@@ -302,6 +264,7 @@ export function ProjectSocialPosts({
   calendarFailed = false,
   connections,
   posts: initialPosts,
+  queueSlots,
   failedSections = [],
   nextCursors,
   projectId,
@@ -309,12 +272,18 @@ export function ProjectSocialPosts({
   requestedPostId,
   selectedPostFailed = false,
   previewOnly = false,
+  readOnly = false,
   returnFocus,
 }: ProjectSocialPostsProps) {
   const { enabledProviders, isProviderEnabled } =
     useSocialProviderAvailability();
+  /** The one check for the approve checkbox, toolbar and submit; CMO Projects stay read-only. */
+  function canBulkApprove(post: SocialPost): boolean {
+    return !readOnly && post.canApprove && post.status === "NEEDS_APPROVAL";
+  }
   function canRetryPost(post: SocialPost): boolean {
     return (
+      !readOnly &&
       isProviderEnabled(post.provider) &&
       RETRY_STATUSES.includes(post.status) &&
       post.canPublishNow
@@ -335,10 +304,7 @@ export function ProjectSocialPosts({
     section: SectionKey;
     kind: LoadMoreErrorKind;
   } | null>(null);
-  const [tabParam, setTabParam] = useQueryState(
-    "tab",
-    parseAsStringLiteral(SOCIAL_TABS),
-  );
+  const [tabParam, setTabParam] = useSocialTab();
   const [provider, setProvider] = useQueryState(
     "provider",
     parseAsStringEnum<ProjectSocialProviderValue>(SOCIAL_POST_PROVIDERS),
@@ -347,26 +313,34 @@ export function ProjectSocialPosts({
   const [, setDate] = useQueryState("date", parseAsString);
   const sourceRef = useRef(initialPosts);
   sourceRef.current = initialPosts;
+  // Posts shown ahead of a write that has not answered. A fresh server list
+  // arrives with every answer and does not know them yet.
+  const [unanswered, setUnanswered] = useState<readonly SocialPost[]>([]);
   if (syncedPosts !== initialPosts) {
     setSyncedPosts(initialPosts);
-    setPosts(initialPosts);
+    setPosts(unanswered.reduce(upsertPost, initialPosts));
     setCursors(nextCursors ?? {});
     setLoadMoreError(null);
   }
   const [composer, setComposer] = useState<SocialPostComposerMode | null>(null);
   // Social's top-level New post menu opens a fresh composer through context.
   const compose = useSocialCompose();
-  const composerMode: SocialPostComposerMode | null =
-    composer ??
-    (compose?.open
-      ? ({
-          kind: "create",
-          ...peekSocialComposePrefill(projectId),
-          scheduledAt: compose.scheduledAt ?? undefined,
-        } satisfies SocialPostComposerMode)
-      : null);
+  const studioPrefill = compose?.open
+    ? peekSocialComposePrefill(projectId)
+    : null;
+  const composerMode: SocialPostComposerMode | null = readOnly
+    ? null
+    : (composer ??
+      (compose?.open
+        ? ({
+            kind: "create",
+            ...peekSocialComposePrefill(projectId),
+            scheduledAt: compose.scheduledAt ?? undefined,
+            ...studioPrefill,
+            source: studioPrefill ? "studio" : undefined,
+          } satisfies SocialPostComposerMode)
+        : null));
   const [cancelTarget, setCancelTarget] = useState<SocialPost | null>(null);
-  const [cancelPending, setCancelPending] = useState(false);
   const [publishTarget, setPublishTarget] = useState<SocialPost | null>(null);
   const [publishPending, setPublishPending] = useState(false);
   const [actionPendingPostId, setActionPendingPostId] = useState<string | null>(
@@ -376,11 +350,15 @@ export function ProjectSocialPosts({
   const [selectedRetryIds, setSelectedRetryIds] = useState<ReadonlySet<string>>(
     new Set(),
   );
-  const [bulkRetryOpen, setBulkRetryOpen] = useState(false);
-  const [bulkRetryPending, setBulkRetryPending] = useState(false);
-  const [bulkRetryResults, setBulkRetryResults] = useState<
-    BulkRetryResult[] | null
-  >(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  // Outlives `bulkOpen` so the dialog keeps its copy while it animates closed.
+  const [bulkKind, setBulkKind] = useState<BulkAction>("retry");
+  // Post id to the revision the person saw when they picked it.
+  const [selectedApprovals, setSelectedApprovals] = useState<
+    ReadonlyMap<string, number>
+  >(new Map());
+  const [bulkPending, setBulkPending] = useState(false);
+  const [bulkResults, setBulkResults] = useState<BulkResult[] | null>(null);
   // The target outlives `previewOpen` so the dialog keeps its content while it
   // animates closed.
   const [previewTarget, setPreviewTarget] = useState<SocialPost | null>(
@@ -396,27 +374,21 @@ export function ProjectSocialPosts({
     setPreviewOpen(Boolean(linkedPost));
   }
 
-  useEffect(() => {
-    // A failed load is not a missing post; the inline error says so instead.
-    if (!requestedPostId || selectedPostId || selectedPostFailed) return;
-    toast.error(t("toasts.missingPost"), {
-      duration: Infinity,
-      closeButton: true,
-    });
-  }, [requestedPostId, selectedPostId, selectedPostFailed, t]);
+  useSocialMissingPostToast({
+    requestedPostId,
+    selectedPostId,
+    selectedPostFailed,
+    t,
+  });
+
+  const bulkApproveBarRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
 
   function handleCloseAutoFocus(event: Event) {
     if (!returnFocus) return;
     event.preventDefault();
-    if (!composerMode && !cancelTarget && !publishTarget && !bulkRetryOpen)
+    if (!composerMode && !cancelTarget && !publishTarget && !bulkOpen)
       returnFocus();
-  }
-
-  function postsIn(section: SectionKey): SocialPost[] {
-    return sortSection(
-      posts.filter((post) => SECTION_STATUSES[section].includes(post.status)),
-      section,
-    );
   }
 
   const [reconnectedAccounts, setReconnectedAccounts] = useState<
@@ -430,7 +402,9 @@ export function ProjectSocialPosts({
       connection,
   );
   const allAffectedPosts = posts.reduce(upsertPost, affectedPosts);
-  const reconnections = getSocialReconnections(managed, allAffectedPosts);
+  const reconnections = readOnly
+    ? []
+    : getSocialReconnections(managed, allAffectedPosts);
 
   function handleReconnected(connection: ProjectSocialConnection): void {
     const failedPosts =
@@ -496,7 +470,9 @@ export function ProjectSocialPosts({
     if (candidate === "accounts") return accounts !== undefined;
     return (
       candidate !== "attention" ||
-      postsIn(candidate).length > 0 ||
+      (sectionCounts?.[candidate] ?? postsInSection(posts, candidate).length) >
+        0 ||
+      (Boolean(searchQuery) && tabParam === candidate) ||
       reconnections.length > 0 ||
       Boolean(cursors[candidate]) ||
       failedSections.includes(candidate)
@@ -506,7 +482,7 @@ export function ProjectSocialPosts({
     tabParam && tabs.includes(tabParam) ? tabParam : tabs[0];
   const listedAccountCount = accountCount ?? connections.length;
   const accountPrompt =
-    accounts === undefined || tab === "accounts" || accountsFailed
+    readOnly || accounts === undefined || tab === "accounts" || accountsFailed
       ? null
       : listedAccountCount === 0
         ? "connect"
@@ -514,7 +490,10 @@ export function ProjectSocialPosts({
             !(tab === "attention" && reconnections.length > 0)
           ? "reconnect"
           : null;
-  const retryablePosts = postsIn("attention").filter(
+  const retryablePosts = searchSocialPosts(
+    postsInSection(posts, "attention"),
+    searchQuery,
+  ).filter(
     (post) =>
       canRetryPost(post) && (provider === null || post.provider === provider),
   );
@@ -525,6 +504,18 @@ export function ProjectSocialPosts({
     retryablePosts.length > 0 &&
     selectedRetryablePosts.length === retryablePosts.length;
   const someRetryableSelected = selectedRetryablePosts.length > 0;
+  // No select-all: each approval is a choice made on a post the person saw.
+  const approvablePosts = searchSocialPosts(
+    postsInSection(posts, "drafts"),
+    searchQuery,
+  ).filter(
+    (post) =>
+      canBulkApprove(post) && (provider === null || post.provider === provider),
+  );
+  const selectedApprovablePosts = approvablePosts.filter((post) =>
+    selectedApprovals.has(post.id),
+  );
+  const approving = bulkKind === "approve";
 
   function showTab(next: SocialTab | null): void {
     void setTabParam(next);
@@ -592,14 +583,61 @@ export function ProjectSocialPosts({
     }
   }
 
-  function handleSaved(post: SocialPost): void {
+  function showPost(post: SocialPost): void {
     setPreviewTarget((current) => (current?.id === post.id ? post : current));
     setPosts((current) => upsertPost(current, post));
+  }
+
+  /**
+   * Shows `shown` the way a saved post shows, before Core answers. A failed
+   * write puts `post` and the tab back, and reports the error.
+   */
+  async function saveShowing(
+    post: SocialPost,
+    shown: SocialPost,
+    write: () => Promise<ActionResultDto<SocialPost, ActionError>>,
+  ): Promise<SocialPost | null> {
+    const tabBefore = tabParam;
+    shown = withoutActions(shown);
+    handleSaved(shown);
+    setUnanswered((current) => [...current, shown]);
+    function putBack(): void {
+      showPost(post);
+      void setTabParam(tabBefore);
+    }
+    try {
+      const result = await write();
+      if (!result.ok) {
+        putBack();
+        // The reader has moved on by now: a conflict here must not close a
+        // composer or dialog they opened since.
+        if (isRevisionConflict(result.error)) {
+          toast.error(t("toasts.conflict"));
+          router.refresh();
+        } else handleActionError(result.error);
+        return null;
+      }
+      // Core decides the status. Where it differs from the one shown, the
+      // post may belong on another tab.
+      if (result.value.status === shown.status) showPost(result.value);
+      else handleSaved(result.value);
+      return result.value;
+    } catch (error) {
+      putBack();
+      handleActionError(toActionRejectionError(error), error);
+      return null;
+    } finally {
+      setUnanswered((current) => current.filter((held) => held !== shown));
+    }
+  }
+
+  function handleSaved(post: SocialPost): void {
+    showPost(post);
     // Follow the post to the list that still shows it. A failed or missed
     // post that just left that list should not yank the page to the calendar
     // while other posts still need attention.
-    // Calendar entries are server-rendered, so refresh after every save.
-    router.refresh();
+    // Calendar entries are server-rendered. Every save is an action that
+    // revalidates, so its response carries them: no router.refresh() here.
     const nextSection = sectionOf(post);
     const previous = posts.find((candidate) => candidate.id === post.id);
     const attentionRemains = posts.some(
@@ -655,32 +693,26 @@ export function ProjectSocialPosts({
 
   async function handleConfirmCancel(): Promise<void> {
     const target = cancelTarget;
-    if (!target || cancelPending) return;
-    setCancelPending(true);
-    try {
-      const result = await cancelProjectSocialPost({
-        projectId,
-        postId: target.id,
-        revision: target.revision,
-      });
-      if (!result.ok) {
-        handleActionError(result.error);
-        return;
-      }
-      toast.success(
-        t(
-          RETRY_STATUSES.includes(target.status)
-            ? "toasts.dismissed"
-            : "toasts.canceled",
-        ),
-      );
-      handleSaved(result.value);
-    } catch (error) {
-      handleActionError(toActionRejectionError(error), error);
-    } finally {
-      setCancelPending(false);
-      setCancelTarget(null);
-    }
+    if (!target) return;
+    setCancelTarget(null);
+    const canceled = await saveShowing(
+      target,
+      { ...target, status: "CANCELED" },
+      () =>
+        cancelProjectSocialPost({
+          projectId,
+          postId: target.id,
+          revision: target.revision,
+        }),
+    );
+    if (!canceled) return;
+    toast.success(
+      t(
+        RETRY_STATUSES.includes(target.status)
+          ? "toasts.dismissed"
+          : "toasts.canceled",
+      ),
+    );
   }
 
   async function handleConfirmPublish(
@@ -741,9 +773,9 @@ export function ProjectSocialPosts({
 
   async function handleConfirmBulkRetry(): Promise<void> {
     const targets = selectedRetryablePosts;
-    if (targets.length === 0 || bulkRetryPending) return;
-    setBulkRetryPending(true);
-    const results: BulkRetryResult[] = [];
+    if (targets.length === 0 || bulkPending) return;
+    setBulkPending(true);
+    const results: BulkResult[] = [];
     const updated: SocialPost[] = [];
     let sawConflict = false;
     for (const post of targets) {
@@ -816,33 +848,148 @@ export function ProjectSocialPosts({
       setPosts((current) => updated.reduce(upsertPost, current));
     }
     setSelectedRetryIds(new Set());
-    setBulkRetryResults(results);
-    setBulkRetryPending(false);
+    setBulkResults(results);
+    setBulkPending(false);
     const movedQuotes = updated.flatMap((post) => post.movedQuotes ?? []);
     reportMovedQuotes({ movedQuotes });
     if (sawConflict || movedQuotes.length > 0) router.refresh();
   }
 
-  async function handleApprove(post: SocialPost): Promise<void> {
-    if (actionPendingPostId) return;
-    setActionPendingPostId(post.id);
-    try {
-      const result = await approveProjectSocialPost({
-        projectId,
-        postId: post.id,
-        revision: post.revision,
-      });
-      if (!result.ok) {
-        handleActionError(result.error);
-        return;
-      }
-      handleSaved(result.value);
-      toast.success(t("toasts.approved"));
-    } catch (error) {
-      handleActionError(toActionRejectionError(error), error);
-    } finally {
-      setActionPendingPostId(null);
+  function toggleApproveSelection(post: SocialPost, selected: boolean): void {
+    setSelectedApprovals((current) => {
+      const next = new Map(current);
+      if (selected) next.set(post.id, post.revision);
+      else next.delete(post.id);
+      return next;
+    });
+  }
+
+  /**
+   * Only the bulk approve dialog lands here. Its button may be disabled or
+   * gone once posts are approved, so focus goes to the approve bar, or to the
+   * open tab when no post is left waiting.
+   */
+  function handleBulkCloseAutoFocus(event: Event) {
+    if (bulkKind !== "approve") {
+      handleCloseAutoFocus(event);
+      return;
     }
+    const target = bulkApproveBarRef.current?.isConnected
+      ? bulkApproveBarRef.current
+      : sectionRef.current?.querySelector<HTMLElement>(
+          '[role="tab"][aria-selected="true"]',
+        );
+    if (!target) return;
+    event.preventDefault();
+    target.focus();
+  }
+
+  /** Core decides with its own clock, so any dated post reads as a condition. */
+  function approvalPlan(post: SocialPost): string {
+    return post.scheduledAt
+      ? t("bulkApprove.willSchedule", {
+          date: formatter.dateTime(post.scheduledAt, "dateTime"),
+        })
+      : t("bulkApprove.willDraft");
+  }
+
+  /** Approves each picked post at the revision on screen; a post changed since is left for another look. */
+  async function handleConfirmBulkApprove(): Promise<void> {
+    const targets = selectedApprovablePosts;
+    if (targets.length === 0 || bulkPending) return;
+    setBulkPending(true);
+    const results: BulkResult[] = [];
+    const updated: SocialPost[] = [];
+    // Picked again after sign-in: posts the session ended on or before.
+    const keep = new Map<string, number>();
+    let signedOut: ActionError | null = null;
+    let sawConflict = false;
+    // One at a time, like bulk Retry: a session that ends stops the rest.
+    for (const post of targets) {
+      const label = retryLabel(post);
+      const revision = selectedApprovals.get(post.id) ?? post.revision;
+      if (signedOut) {
+        keep.set(post.id, revision);
+        results.push({
+          postId: post.id,
+          label,
+          ok: false,
+          error: t("bulkApprove.skipped"),
+        });
+        continue;
+      }
+      let error: ActionError;
+      try {
+        const result = await approveProjectSocialPost({
+          projectId,
+          postId: post.id,
+          revision,
+        });
+        if (result.ok) {
+          const next = result.value;
+          updated.push(next);
+          results.push({
+            postId: post.id,
+            label,
+            ok: true,
+            done:
+              next.status === "SCHEDULED" && next.scheduledAt
+                ? t("bulkApprove.scheduled", {
+                    date: formatter.dateTime(next.scheduledAt, "dateTime"),
+                  })
+                : t("bulkApprove.drafted"),
+          });
+          continue;
+        }
+        error = result.error;
+      } catch (rejection) {
+        error = toActionRejectionError(rejection);
+      }
+      if (error.code === CommonErrorCode.UNAUTHENTICATED) {
+        signedOut = error;
+        keep.set(post.id, revision);
+        results.push({
+          postId: post.id,
+          label,
+          ok: false,
+          error: t("bulkApprove.signedOut"),
+        });
+        continue;
+      }
+      const conflict = isRevisionConflict(error);
+      sawConflict ||= conflict;
+      results.push({
+        postId: post.id,
+        label,
+        ok: false,
+        error: conflict
+          ? t("bulkApprove.conflict")
+          : error.message || t("toasts.failed"),
+      });
+    }
+    if (updated.length > 0) {
+      setPosts((current) => updated.reduce(upsertPost, current));
+    }
+    setSelectedApprovals(keep);
+    setBulkResults(results);
+    setBulkPending(false);
+    // Offers sign-in, after the results that show what did go through.
+    if (signedOut) handleActionError(signedOut);
+    if (sawConflict) router.refresh();
+  }
+
+  async function handleApprove(post: SocialPost): Promise<void> {
+    const approved = await saveShowing(
+      post,
+      { ...post, status: approvalSchedules(post) ? "SCHEDULED" : "DRAFT" },
+      () =>
+        approveProjectSocialPost({
+          projectId,
+          postId: post.id,
+          revision: post.revision,
+        }),
+    );
+    if (approved) toast.success(t("toasts.approved"));
   }
 
   async function handleResume(post: SocialPost): Promise<void> {
@@ -869,28 +1016,28 @@ export function ProjectSocialPosts({
   }
 
   async function handleRemoveQuote(post: SocialPost): Promise<void> {
-    setActionPendingPostId(post.id);
-    try {
-      const result = await updateProjectSocialPost({
-        projectId,
-        postId: post.id,
+    const updated = await saveShowing(
+      post,
+      {
+        ...post,
         quotedPostId: null,
-        revision: post.revision,
-      });
-      if (!result.ok) {
-        handleActionError(result.error);
-        return;
-      }
-      handleSaved(result.value);
-      toast.success(t("toasts.updated"));
-    } catch (error) {
-      handleActionError(toActionRejectionError(error), error);
-    } finally {
-      setActionPendingPostId(null);
-    }
+        quotedPost: null,
+        needsAttentionReason: null,
+        lastError: null,
+      },
+      () =>
+        updateProjectSocialPost({
+          projectId,
+          postId: post.id,
+          quotedPostId: null,
+          revision: post.revision,
+        }),
+    );
+    if (updated) toast.success(t("toasts.updated"));
   }
 
-  function renderPostActions(post: SocialPost, preview = false) {
+  function renderPostActions(target: SocialPost, preview = false) {
+    const post = readOnly ? withoutActions(target) : target;
     const providerEnabled = isProviderEnabled(post.provider);
     const isRetry = RETRY_STATUSES.includes(post.status);
     // A post that failed or missed its time has one thing left to do, so
@@ -931,7 +1078,6 @@ export function ProjectSocialPosts({
               variant="outline"
               className="min-h-11 md:min-h-10"
               disabled={Boolean(actionPendingPostId)}
-              loading={actionPendingPostId === post.id}
               onClick={() => void handleRemoveQuote(post)}
             >
               {t("quote.remove")}
@@ -960,13 +1106,13 @@ export function ProjectSocialPosts({
             variant="primary"
             className="min-h-11 md:min-h-10"
             disabled={Boolean(actionPendingPostId)}
-            loading={actionPendingPostId === post.id}
             onClick={() => void handleApprove(post)}
           >
             {t("actions.approve")}
           </Button>
         ) : null}
-        {preview &&
+        {!readOnly &&
+        preview &&
         post.status === "FAILED" &&
         post.publishingThreadPartPosition != null ? (
           <Button
@@ -1120,6 +1266,8 @@ export function ProjectSocialPosts({
       post.waitingForQuotedPost ||
       post.status === "PUBLISHING" ||
       post.status === "NEEDS_APPROVAL";
+    // The time a draft keeps until someone schedules it.
+    const plannedAt = post.status === "PUBLISHING" ? null : post.scheduledAt;
 
     function openPreview() {
       setPreviewTarget(post);
@@ -1136,15 +1284,62 @@ export function ProjectSocialPosts({
         <SocialPostPreview
           account={previewAccountFor(post, connections)}
           compact
+          edit={
+            !readOnly && post.canEdit
+              ? {
+                  label: t("editNamed", {
+                    handle: actionSubject(post, t("thisDraft")),
+                  }),
+                  onSelect: () => setComposer({ kind: "edit", post }),
+                }
+              : undefined
+          }
           media={post.media}
           quotedPost={post.quotedPost}
           onSeeMore={openPreview}
           provider={post.provider}
           text={post.text}
-          timestamp={null}
+          timestamp={plannedAt}
         />
+        {plannedAt ? (
+          <p
+            className="text-muted-foreground text-xs"
+            data-testid={`social-post-planned-${post.id}`}
+          >
+            <time dateTime={plannedAt.toISOString()}>
+              {t("plannedFor", {
+                date: formatter.dateTime(plannedAt, "dateTime"),
+              })}{" "}
+              <TimezoneLabel
+                timeZone={displayTimezone}
+                at={plannedAt}
+                variant="short"
+              />
+            </time>
+          </p>
+        ) : null}
         {post.threadPartCount > 1 || post.quotedPostId || showStatus ? (
           <div className="flex flex-wrap items-center gap-2">
+            {canBulkApprove(post) ? (
+              // A 24px box on phones and tablets; the label pads the tap area.
+              <label className="-m-1 flex min-h-11 cursor-pointer items-center p-1 lg:min-h-6">
+                <Checkbox
+                  // The position tells apart posts with the same text or account.
+                  aria-label={t("bulkApprove.selectPost", {
+                    post: retryLabel(post),
+                    position:
+                      approvablePosts.findIndex(({ id }) => id === post.id) + 1,
+                    count: approvablePosts.length,
+                  })}
+                  checked={selectedApprovals.has(post.id)}
+                  className="max-lg:size-6"
+                  data-testid={`social-post-select-${post.id}`}
+                  onCheckedChange={(value) =>
+                    toggleApproveSelection(post, value === true)
+                  }
+                />
+              </label>
+            ) : null}
             {showStatus ? (
               <SocialPostStatusBadge
                 label={t(
@@ -1329,7 +1524,11 @@ export function ProjectSocialPosts({
   }
 
   return (
-    <section className="space-y-4" data-testid="project-social-posts">
+    <section
+      ref={sectionRef}
+      className="space-y-4"
+      data-testid="project-social-posts"
+    >
       <AlertDialog
         open={retryPosts.length > 0}
         onOpenChange={(open) => {
@@ -1371,7 +1570,7 @@ export function ProjectSocialPosts({
             }
           }}
         >
-          <div className="flex flex-row items-center justify-between gap-3">
+          <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-3">
             <div
               className={cn(SOCIAL_TABS_ROW_CLASS_NAME, "items-center gap-3")}
             >
@@ -1385,7 +1584,8 @@ export function ProjectSocialPosts({
                 {tabs.map((candidate) => {
                   const count =
                     candidate === "drafts" || candidate === "attention"
-                      ? postsIn(candidate).length +
+                      ? (sectionCounts?.[candidate] ??
+                          postsInSection(posts, candidate).length) +
                         (candidate === "attention" ? reconnections.length : 0)
                       : candidate === "accounts"
                         ? listedAccountCount
@@ -1411,20 +1611,26 @@ export function ProjectSocialPosts({
                 })}
               </TabsList>
             </div>
-            {tab === "drafts" || tab === "attention" ? (
-              <SocialPlatformFilter
-                value={provider}
-                onChange={(next) => {
-                  void setProvider(next);
-                }}
-              />
-            ) : null}
-            {actions}
+            <PageSearchActions className={searchField ? undefined : "w-auto"}>
+              {tab === "calendar" ||
+              SECTION_ORDER.some((section) => section === tab)
+                ? searchField
+                : null}
+              {tab === "drafts" || tab === "attention" ? (
+                <SocialPlatformFilter
+                  value={provider}
+                  onChange={(next) => {
+                    void setProvider(next);
+                  }}
+                />
+              ) : null}
+              {actions}
+            </PageSearchActions>
           </div>
 
           {accountPrompt ? (
             <div
-              className="bg-card-background flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"
+              className="bg-card-background flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between"
               data-testid={
                 accountPrompt === "reconnect"
                   ? "social-reconnect-prompt"
@@ -1488,11 +1694,14 @@ export function ProjectSocialPosts({
 
           {SECTION_ORDER.filter((section) => tabs.includes(section)).map(
             (section) => {
-              const sectionPosts = postsIn(section).filter(
+              const sectionPosts = searchSocialPosts(
+                postsInSection(posts, section),
+                searchQuery,
+              ).filter(
                 (post) => provider === null || post.provider === provider,
               );
               const sectionReconnections =
-                section === "attention"
+                section === "attention" && !searchQuery
                   ? reconnections.filter(
                       ({ connection }) =>
                         provider === null || connection.provider === provider,
@@ -1542,19 +1751,50 @@ export function ProjectSocialPosts({
                       <Button
                         className="ms-auto"
                         disabled={
-                          selectedRetryablePosts.length === 0 ||
-                          bulkRetryPending
+                          selectedRetryablePosts.length === 0 || bulkPending
                         }
                         size="sm"
                         type="button"
                         variant="outline"
                         onClick={() => {
-                          setBulkRetryResults(null);
-                          setBulkRetryOpen(true);
+                          setBulkResults(null);
+                          setBulkKind("retry");
+                          setBulkOpen(true);
                         }}
                       >
                         <RotateCcw className="size-4" aria-hidden />
                         {t("bulkRetry.retrySelected")}
+                      </Button>
+                    </div>
+                  ) : null}
+                  {section === "drafts" && approvablePosts.length > 0 ? (
+                    <div
+                      ref={bulkApproveBarRef}
+                      className="flex flex-wrap items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                      data-testid="social-bulk-approve"
+                      tabIndex={-1}
+                    >
+                      <span className="text-muted-foreground text-sm tabular-nums">
+                        {t("bulkRetry.selected", {
+                          count: selectedApprovablePosts.length,
+                        })}
+                      </span>
+                      <Button
+                        className="ms-auto"
+                        disabled={
+                          selectedApprovablePosts.length === 0 || bulkPending
+                        }
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setBulkResults(null);
+                          setBulkKind("approve");
+                          setBulkOpen(true);
+                        }}
+                      >
+                        <Check className="size-4" aria-hidden />
+                        {t("bulkApprove.approveSelected")}
                       </Button>
                     </div>
                   ) : null}
@@ -1597,6 +1837,8 @@ export function ProjectSocialPosts({
                         </>
                       ) : null}
                     </ul>
+                  ) : searchQuery ? (
+                    <SocialPostNoMatches />
                   ) : cursor || sectionReconnections.length > 0 ? null : (
                     <EmptyState
                       description={t(`emptyHint.${section}`)}
@@ -1647,7 +1889,9 @@ export function ProjectSocialPosts({
             data-testid="social-posts-section-statistics"
           >
             {tab === "statistics" ? (
-              <SocialPostStatistics key={projectId} projectId={projectId} />
+              <SearchablePageContent>
+                <SocialPostStatistics key={projectId} projectId={projectId} />
+              </SearchablePageContent>
             ) : null}
           </TabsContent>
 
@@ -1671,7 +1915,9 @@ export function ProjectSocialPosts({
 
       {composerMode ? (
         <SocialPostComposerDialog
-          connections={connections}
+          connections={managed}
+          connectDisabled={connectDisabled}
+          queueSlots={queueSlots}
           mode={composerMode}
           onConnectAccount={() => {
             setComposer(null);
@@ -1700,7 +1946,7 @@ export function ProjectSocialPosts({
         post={
           previewTarget
             ? {
-                ...previewTarget,
+                ...(readOnly ? withoutActions(previewTarget) : previewTarget),
                 socialConnection: previewTarget.socialConnection
                   ? {
                       ...previewTarget.socialConnection,
@@ -1730,7 +1976,7 @@ export function ProjectSocialPosts({
       <AlertDialog
         open={cancelTarget !== null}
         onOpenChange={(open) => {
-          if (!open && !cancelPending) setCancelTarget(null);
+          if (!open) setCancelTarget(null);
         }}
       >
         <AlertDialogContent onCloseAutoFocus={handleCloseAutoFocus}>
@@ -1741,11 +1987,8 @@ export function ProjectSocialPosts({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={cancelPending}>
-              {t("composer.close")}
-            </AlertDialogCancel>
+            <AlertDialogCancel>{t("composer.close")}</AlertDialogCancel>
             <AlertDialogAction
-              loading={cancelPending}
               onClick={(event) => {
                 event.preventDefault();
                 void handleConfirmCancel();
@@ -1794,37 +2037,43 @@ export function ProjectSocialPosts({
       </AlertDialog>
 
       <AlertDialog
-        open={bulkRetryOpen}
+        open={bulkOpen}
         onOpenChange={(open) => {
-          if (!open && !bulkRetryPending) {
-            setBulkRetryOpen(false);
-            setBulkRetryResults(null);
+          if (!open && !bulkPending) {
+            setBulkOpen(false);
+            setBulkResults(null);
           }
         }}
       >
         <AlertDialogContent
           className="max-h-[min(40rem,calc(100dvh-2rem))] overflow-y-auto overscroll-contain"
-          onCloseAutoFocus={handleCloseAutoFocus}
+          onCloseAutoFocus={handleBulkCloseAutoFocus}
         >
-          {bulkRetryResults ? (
+          {bulkResults ? (
             <>
               <AlertDialogHeader>
                 <AlertDialogTitle>
-                  {t("bulkRetry.resultsTitle")}
+                  {t(
+                    approving
+                      ? "bulkApprove.resultsTitle"
+                      : "bulkRetry.resultsTitle",
+                  )}
                 </AlertDialogTitle>
                 <AlertDialogDescription>
-                  {t("bulkRetry.description")}
+                  {approving
+                    ? t("bulkApprove.description")
+                    : t("bulkRetry.description")}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <ul
-                className="grid gap-2 text-sm"
-                data-testid="social-bulk-retry-results"
+                className="grid min-w-0 grid-cols-1 gap-2 text-sm"
+                data-testid={`social-bulk-${bulkKind}-results`}
               >
-                {bulkRetryResults.map((result) => (
+                {bulkResults.map((result) => (
                   <li
                     key={result.postId}
                     className="flex flex-col gap-0.5"
-                    data-testid={`social-bulk-retry-result-${result.postId}`}
+                    data-testid={`social-bulk-${bulkKind}-result-${result.postId}`}
                   >
                     <span className="text-foreground min-w-0 truncate">
                       {result.label}
@@ -1835,7 +2084,7 @@ export function ProjectSocialPosts({
                       }
                     >
                       {result.ok
-                        ? t("bulkRetry.published")
+                        ? (result.done ?? t("bulkRetry.published"))
                         : (result.error ?? t("toasts.failed"))}
                     </span>
                   </li>
@@ -1848,23 +2097,53 @@ export function ProjectSocialPosts({
           ) : (
             <>
               <AlertDialogHeader>
-                <AlertDialogTitle>{t("bulkRetry.title")}</AlertDialogTitle>
+                <AlertDialogTitle>
+                  {approving
+                    ? t("bulkApprove.title", {
+                        count: selectedApprovablePosts.length,
+                      })
+                    : t("bulkRetry.title")}
+                </AlertDialogTitle>
                 <AlertDialogDescription>
-                  {t("bulkRetry.description")}
+                  {approving
+                    ? t("bulkApprove.description")
+                    : t("bulkRetry.description")}
                 </AlertDialogDescription>
               </AlertDialogHeader>
+              {approving ? (
+                <ul className="grid min-w-0 grid-cols-1 gap-2 text-sm">
+                  {selectedApprovablePosts.map((post) => (
+                    <li
+                      key={post.id}
+                      className="flex flex-col gap-0.5"
+                      data-testid={`social-bulk-approve-plan-${post.id}`}
+                    >
+                      <span className="text-foreground min-w-0 truncate">
+                        {retryLabel(post)}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {approvalPlan(post)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <AlertDialogFooter>
-                <AlertDialogCancel disabled={bulkRetryPending}>
+                <AlertDialogCancel disabled={bulkPending}>
                   {t("composer.close")}
                 </AlertDialogCancel>
                 <AlertDialogAction
-                  loading={bulkRetryPending}
+                  loading={bulkPending}
                   onClick={(event) => {
                     event.preventDefault();
-                    void handleConfirmBulkRetry();
+                    void (approving
+                      ? handleConfirmBulkApprove()
+                      : handleConfirmBulkRetry());
                   }}
                 >
-                  {t("bulkRetry.confirm")}
+                  {approving
+                    ? t("bulkApprove.approveSelected")
+                    : t("bulkRetry.confirm")}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </>

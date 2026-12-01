@@ -1,5 +1,10 @@
 import type { Prisma } from "@sokosumi/database";
 import { TaskStatus } from "@sokosumi/database";
+import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
+import {
+  requireSeoTaskReactivation,
+  SEO_INACTIVE_TASK_STATUSES,
+} from "@/services/project-seo-analysis-concurrency";
 
 import { conflict } from "./error.js";
 import {
@@ -43,6 +48,11 @@ export async function applyGuardedTaskStatusUpdate(params: {
   expectedStatus: TaskStatus;
   eventStatus: TaskStatus;
 }): Promise<void> {
+  if (
+    SEO_INACTIVE_TASK_STATUSES.includes(params.expectedStatus) &&
+    !SEO_INACTIVE_TASK_STATUSES.includes(params.eventStatus)
+  )
+    await requireSeoTaskReactivation(params.tx, params.taskId);
   const updateResult = await params.tx.task.updateMany({
     where: { id: params.taskId, status: params.expectedStatus },
     data: {
@@ -62,14 +72,17 @@ export async function applyGuardedTaskStatusUpdate(params: {
 /**
  * Charges a Task to its Owner (ADR 0057): their balance in the Task's
  * Organization, or their personal credits. `userId` null is work without an
- * Owner, charged to the Organization pool with no member.
+ * Owner, charged to the Organization pool with no member. The Task's Project
+ * credits are spent first (ADR 0067).
  */
 export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
   userId: string | null;
   organizationId: string | null;
+  projectId: string | null;
   cents: bigint;
   currentStatus: TaskStatus;
-  tx: Prisma.TransactionClient;
+  scope: NetworkScope;
+  tx: SharedDb;
 }): Promise<{
   transactionId: string | null;
   /** When set, the billed status was rejected for balance and replaced. */
@@ -79,7 +92,9 @@ export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
     const transactionId = await createTaskEventTransaction({
       userId: params.userId,
       organizationId: params.organizationId,
+      projectId: params.projectId,
       cents: params.cents,
+      scope: params.scope,
       tx: params.tx,
     });
     return { transactionId, eventStatus: null };
@@ -96,4 +111,21 @@ export async function chargeTaskCreditsOrMarkOutOfCredits(params: {
     // outcome — the billed action did not land).
     return { transactionId: null, eventStatus: TaskStatus.OUT_OF_CREDITS };
   }
+}
+
+/**
+ * Links a charged Task event to its debit, in the Network that holds the
+ * debit, on the charge's open transaction: one insert, directly after the
+ * event's. The event already carries the scope's Network as its tag; the
+ * link's key to it refuses any other. A refusal by the database is a defect,
+ * so nothing is caught and the charge rolls back.
+ */
+export async function linkTaskEventCharge(params: {
+  scope: NetworkScope;
+  tx: SharedDb;
+  taskEventId: string;
+  transactionId: string;
+}): Promise<void> {
+  const { scope, tx, taskEventId, transactionId } = params;
+  await tx.$executeRaw`INSERT INTO ${scope.networkTable("task_event_charge")} ("taskEventId", "network", "transactionId") VALUES (${taskEventId}, ${scope.network}, ${transactionId})`;
 }

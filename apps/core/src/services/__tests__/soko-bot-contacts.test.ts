@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { conflict } from "@/helpers/error";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 import type { AuthorizedSokoBotRuntime } from "../soko-bot-runtime.service";
 
 const mocks = vi.hoisted(() => ({
@@ -54,6 +55,8 @@ const contactId = randomUUID();
 const listId = randomUUID();
 const actor = { workspaceId, userId, sokoBotId };
 const authorized: AuthorizedSokoBotRuntime = {
+  provenance: { network: "mainnet" },
+  scope: testNetworkScope(),
   toolCallLimit: 64,
   turn: {
     id: turnId,
@@ -116,17 +119,61 @@ beforeEach(() => {
 
 describe("Soko Bot contacts tools", () => {
   it("search as the turn's member without a receipt", async () => {
+    const found = {
+      ...contact,
+      kind: "PERSON",
+      organization: "Acme",
+      role: null,
+      location: null,
+      stage: "LEAD",
+      replyState: null,
+      lastContactAt: null,
+      interactionCount: 0,
+      summary: "Runs partnerships.",
+      channels: [
+        { type: "EMAIL", value: "nina@acme.com", followers: null },
+        { type: "X", value: "ninak", followers: 300 },
+      ],
+      lists: [{ id: contactId, name: "Leads" }],
+    };
     mocks.listContacts.mockResolvedValue({
-      items: [contact],
+      items: [found],
       total: 1,
       nextCursor: null,
     });
     const { run, authority } = runtime();
+    // Compact: what tells people apart and reaches them, list names only.
     expect(
       await run("search_contacts", { search: "nina", stages: ["LEAD"] }),
-    ).toEqual({ contacts: [contact], total: 1, nextCursor: null });
+    ).toEqual({
+      contacts: [
+        {
+          id: contactId,
+          name: "Nina Keller",
+          link: `/contacts?contact=${contactId}&workspace=${workspaceId}`,
+          kind: "PERSON",
+          organization: "Acme",
+          role: null,
+          location: null,
+          stage: "LEAD",
+          replyState: null,
+          lastContactAt: null,
+          interactionCount: 0,
+          version: 2,
+          channels: [
+            { type: "EMAIL", value: "nina@acme.com" },
+            { type: "X", value: "ninak", followers: 300 },
+          ],
+          lists: ["Leads"],
+        },
+      ],
+      total: 1,
+      nextCursor: null,
+    });
     expect(mocks.listContacts).toHaveBeenCalledWith(actor, {
       filter: { search: "nina", stages: ["LEAD"] },
+      query: undefined,
+      mode: "both",
       listId: undefined,
       archived: undefined,
       sort: "lastContactAt",
@@ -136,6 +183,14 @@ describe("Soko Bot contacts tools", () => {
     });
     expect(authority).not.toHaveBeenCalled();
     expect(mocks.receipt).not.toHaveBeenCalled();
+  });
+
+  it("returns the detail link for the contact the member read", async () => {
+    mocks.getContactDetail.mockResolvedValue(contact);
+    expect(await runtime().run("get_contact", { contactId })).toEqual({
+      ...contact,
+      link: `/contacts?contact=${contactId}&workspace=${workspaceId}`,
+    });
   });
 
   it("refuses a turn whose member lost the workspace", async () => {

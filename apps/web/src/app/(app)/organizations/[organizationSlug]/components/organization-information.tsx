@@ -1,13 +1,8 @@
-import type {
-  MemberRecord,
-  OrganizationDeletionEvaluation,
-  OrganizationRecord,
-} from "@sokosumi/core-client";
+import type { MemberRecord, OrganizationRecord } from "@sokosumi/core-client";
 import { MemberRole } from "@sokosumi/core-client";
 import { getOrganizationMetadata } from "@sokosumi/utils";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
 import { CopyableValue } from "@/components/copyable-value";
 import { OrganizationLogo } from "@/components/organizations/organization-logo";
 import { Avatar } from "@/components/ui/avatar";
@@ -23,27 +18,23 @@ import { designMdService } from "@/lib/services/design-md.service";
 import { OrganizationDesignMdSection } from "./organization-design-md-section";
 import OrganizationEditButton from "./organization-edit-button";
 import { OrganizationMetadataProvider } from "./organization-metadata-context";
-import OrganizationRemoveButton from "./organization-remove-button";
 
 interface OrganizationInformationProps {
   organization: OrganizationRecord;
-  member: MemberRecord;
-  deletionBlockers?: OrganizationDeletionEvaluation["blockers"];
-  deletionPreflightFailed?: boolean;
-  deletionPreflightLoadError?: ReactNode;
+  member: Pick<MemberRecord, "role">;
 }
 
+/**
+ * The workspace's name, logo, slug, website and DESIGN.md, on the Company
+ * profile. Deleting the organization stays on the organization page.
+ */
 export default async function OrganizationInformation({
   organization,
   member,
-  deletionBlockers = [],
-  deletionPreflightFailed = false,
-  deletionPreflightLoadError,
 }: OrganizationInformationProps) {
   const t = await getTranslations("App.Organizations.OrganizationDetail");
   const { role } = member;
-  const isOwner = role === MemberRole.OWNER;
-  const isOwnerOrAdmin = isOwner || role === MemberRole.ADMIN;
+  const isOwnerOrAdmin = role === MemberRole.OWNER || role === MemberRole.ADMIN;
   const organizationMetadata = getOrganizationMetadata(organization.metadata);
   const { url: websiteUrl } = organizationMetadata;
   const designMdValue = toDesignMdProfileValue(
@@ -66,24 +57,12 @@ export default async function OrganizationInformation({
           ),
         }
       : null,
-    organization.stripeCustomerId
-      ? {
-          label: t("stripeCustomerIdLabel"),
-          value: (
-            <CopyableValue
-              value={organization.stripeCustomerId}
-              copiedFeedback
-              presentation="inline-code"
-            />
-          ),
-        }
-      : null,
   ].filter((card) => card !== null);
 
   return (
     <OrganizationMetadataProvider organization={organization}>
       <Card className="shadow-none">
-        <CardHeader className="gap-6">
+        <CardHeader className="gap-6 max-sm:gap-x-0">
           <div className="flex items-center gap-4 sm:gap-5">
             <Avatar className="bg-muted size-16 items-center justify-center rounded-2xl">
               <OrganizationLogo organization={organization} size={28} />
@@ -91,9 +70,9 @@ export default async function OrganizationInformation({
             <div className="min-w-0 space-y-2">
               <div className="space-y-1">
                 <CardTitle>
-                  <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+                  <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
                     {organization.name}
-                  </h1>
+                  </h2>
                 </CardTitle>
                 <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
                   <span className="text-muted-foreground">
@@ -112,21 +91,13 @@ export default async function OrganizationInformation({
             </div>
           </div>
           {isOwnerOrAdmin && (
-            <CardAction>
-              <div className="flex items-center gap-1.5">
-                <OrganizationEditButton
-                  organization={organization}
-                  className="h-7 gap-1.5 px-2 text-xs"
-                />
-                {isOwner ? (
-                  <OrganizationRemoveButton
-                    organization={organization}
-                    className="h-7 gap-1.5 px-2 text-xs"
-                    blockers={deletionBlockers}
-                    preflightFailed={deletionPreflightFailed}
-                  />
-                ) : null}
-              </div>
+            // On a phone the name leaves no room beside it, so Edit goes on
+            // its own row instead of past the screen edge.
+            <CardAction className="max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:justify-self-start">
+              <OrganizationEditButton
+                organization={organization}
+                className="h-7 gap-1.5 px-2 text-xs"
+              />
             </CardAction>
           )}
         </CardHeader>
@@ -149,7 +120,6 @@ export default async function OrganizationInformation({
           </CardContent>
         ) : null}
       </Card>
-      {deletionPreflightLoadError}
       <OrganizationDesignMdSection
         owner={{ type: "organization", organizationId: organization.id }}
         canManage={isOwnerOrAdmin}

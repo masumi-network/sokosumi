@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, vi } from "vitest";
 
 import {
   type CoreHttpClient,
@@ -42,7 +42,8 @@ function fixtureClient(
         request({ method: "PUT", path, body, signal }),
       patch: (path, body, signal) =>
         request({ method: "PATCH", path, body, signal }),
-      delete: (path, signal) => request({ method: "DELETE", path, signal }),
+      delete: (path, body, signal) =>
+        request({ method: "DELETE", path, body, signal }),
     },
   };
 }
@@ -298,16 +299,14 @@ test("admin pagination stops on cursor cycles and the 100-page limit", async () 
   assert.equal(limit.requests.length, 100);
 });
 
-test("admin pagination applies one 30-second timeout across all pages", async (t) => {
+test("admin pagination applies one 30-second timeout across all pages", async () => {
   const timeout = new AbortController();
-  const timeoutMock = t.mock.method(
-    AbortSignal,
-    "timeout",
-    (duration: number) => {
+  const timeoutMock = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockImplementation((duration: number) => {
       assert.equal(duration, 30_000);
       return timeout.signal;
-    },
-  );
+    });
   let calls = 0;
   const { client, requests } = fixtureClient(() => {
     if (calls++ === 1) timeout.abort();
@@ -318,7 +317,7 @@ test("admin pagination applies one 30-second timeout across all pages", async (t
   });
   assert.equal(requests.length, 2);
   assert.equal(requests[0]?.signal, requests[1]?.signal);
-  assert.equal(timeoutMock.mock.callCount(), 1);
+  assert.equal(timeoutMock.mock.calls.length, 1);
 });
 
 test("admin calls stop on caller cancellation before any request", async () => {

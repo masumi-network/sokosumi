@@ -443,6 +443,36 @@ describe("CMO auth handler", () => {
     expect(url.searchParams.has("prompt")).toBe(false);
   });
 
+  it("asks Sokosumi for a fresh sign-in after a sign out, from the button and the link", async () => {
+    jar.store(
+      new Response(null, { headers: { "set-cookie": "cmo-signed-out=1" } }),
+    );
+
+    const fromButton = new URL(await startSignIn(auth, jar));
+    const fromLink = await followLink(jar, "/signin");
+
+    expect(fromButton.searchParams.get("prompt")).toBe("login");
+    expect(
+      new URL(fromLink.headers.get("location") ?? "").searchParams.get(
+        "prompt",
+      ),
+    ).toBe("login");
+  });
+
+  it("keeps Create account's own prompt after a sign out", async () => {
+    jar.store(
+      new Response(null, { headers: { "set-cookie": "cmo-signed-out=1" } }),
+    );
+
+    const response = await followLink(jar, "/signup");
+
+    expect(
+      new URL(response.headers.get("location") ?? "").searchParams.get(
+        "prompt",
+      ),
+    ).toBe("create");
+  });
+
   it("starts Create account from a link and signs in on the callback", async () => {
     const response = await followLink(jar, "/signup");
 
@@ -471,7 +501,7 @@ describe("CMO auth handler", () => {
     const response = await followLink(
       jar,
       "/signup",
-      "?url=nmkr.io&ref=a&ref=b&seats=3",
+      "?url=nmkr.io&ref=a&ref=b&seats=3&_gl=1*abc*_ga*MTIz",
     );
 
     const authorize = new URL(response.headers.get("location") ?? "");
@@ -624,7 +654,7 @@ describe("CMO auth handler", () => {
     const response = await signIn(auth, jar, core);
 
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/");
+    expect(response.headers.get("location")).toBe("/?signed_in=1");
     for (const header of response.headers.getSetCookie()) {
       expect(header).toMatch(/HttpOnly/i);
     }
@@ -1127,7 +1157,7 @@ describe("CMO auth handler", () => {
         "/api/auth/sign-in/social",
         {
           method: "POST",
-          body: { provider: "sokosumi", callbackURL: "/" },
+          body: { provider: "sokosumi", callbackURL: "/?signed_in=1" },
         },
       );
       request.headers.set("x-vercel-forwarded-for", ip);

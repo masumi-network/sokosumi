@@ -12,12 +12,18 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   );
   return { ...actual, authMiddleware: stubAuthMiddleware };
 });
-vi.mock("@/lib/db/prisma", () => ({ default: { $queryRaw: queryRawMock } }));
+vi.mock("@/lib/db/prisma", () => ({
+  default: {
+    $queryRaw: queryRawMock,
+    dataRoom: { findMany: vi.fn(async () => []) },
+  },
+}));
 vi.mock("@/helpers/file-workspace", () => ({
   resolveFileRequestContext: vi.fn().mockResolvedValue({
     workspaceId: "ws_1",
     scope: "organization",
     ownerId: "org_1",
+    actor: { userId: "u1", organizationId: "org_1", kind: "interactive" },
   }),
 }));
 vi.mock("@/config/env", async (importOriginal) => {
@@ -29,6 +35,7 @@ vi.mock("@/config/env", async (importOriginal) => {
 });
 
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { expectCoreLogWhys } from "@/test/core-log";
 import mountGet from "./get.js";
 
 function app() {
@@ -74,6 +81,12 @@ describe("GET /v1/drive/folders", () => {
   });
 
   it("keeps the catalog's folders when storage is unavailable", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Listed drive folders without the empty ones",
+      ["Blob storage could not list the folder markers"],
+      ["down"],
+    );
     queryRawMock.mockResolvedValue([{ folder: "Media" }]);
     listMock.mockRejectedValue(new Error("down"));
     const response = await app().request("/?scope=org&organizationId=org_1");

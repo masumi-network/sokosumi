@@ -8,6 +8,8 @@ import {
   sokoBotCreateTaskInputSchema as taskCreateInputSchema,
   sokoBotUpdateTaskInputSchema as taskUpdateInputSchema,
 } from "@sokosumi/soko-bot";
+import { nameOf } from "@/lib/agent-catalog/bot";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { SokoBotWriteTargets } from "@/lib/soko-bot/write-scope";
 
@@ -76,6 +78,7 @@ function decisionReason(
  * the plain id otherwise. Names are display data, never authorization.
  */
 export async function describeDecision(
+  scope: NetworkScope,
   toolName: SokoBotDecisionTarget,
   proposal: unknown,
 ): Promise<string> {
@@ -116,11 +119,8 @@ export async function describeDecision(
       }
       case "hire_agent": {
         const input = parseHireAgentInput(proposal);
-        const agent = await prisma.agent.findUnique({
-          where: { id: input.agentId },
-          select: { name: true },
-        });
-        return `Hire Agent ${quote(agent?.name, input.agentId)} with a maximum of ${input.maxCredits} credits`;
+        const name = await nameOf(scope, input.agentId);
+        return `Hire Agent ${quote(name, input.agentId)} with a maximum of ${input.maxCredits} credits`;
       }
       default:
         return decisionReason(toolName, proposal);
@@ -132,8 +132,9 @@ export async function describeDecision(
 
 /**
  * The Tasks, Projects and Job a decision proposal writes to. `create_task`
- * without a Project files the Task outside every Project; `update_task`
- * without one leaves the Task's Project as it is.
+ * without a Project files the Task outside every Project, unless it is a
+ * sub-task: that takes its parent's Project, so the parent is the target.
+ * `update_task` without one leaves the Task's Project as it is.
  */
 export function decisionProposalTargets(
   toolName: SokoBotDecisionTarget,
@@ -143,8 +144,12 @@ export function decisionProposalTargets(
     case "create_task": {
       const input = taskCreateInputSchema.parse(proposal);
       return {
-        taskIds: [input.triggeringTaskId],
-        projectIds: [input.projectId ?? null],
+        taskIds: [
+          input.triggeringTaskId,
+          input.parentTaskId,
+          input.afterTaskId,
+        ],
+        projectIds: input.parentTaskId ? [] : [input.projectId ?? null],
       };
     }
     case "update_task": {

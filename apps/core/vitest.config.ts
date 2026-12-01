@@ -1,11 +1,22 @@
+import { globSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { configDefaults, defineConfig } from "vitest/config";
 
 /**
+ * Every Core test runs in UTC, as CI's runner does: set here, before Vitest
+ * starts a worker, so no test file sees another zone. `pg` sends a JavaScript
+ * Date in the process's zone and a `timestamp` column drops the offset, so a
+ * run in Europe/Berlin records other times than CI. `PGOPTIONS` gives each
+ * `pg` session CI's server zone too, for SQL that reads the clock.
+ */
+process.env.TZ = "UTC";
+process.env.PGOPTIONS ??= "-c TimeZone=UTC";
+
+/**
  * Opt-in Postgres / DB files skip in the unit run. Keep them out of collect
  * so Vitest does not load them. `admin.integration.test.ts` is a mocked
- * router test and stays in the unit suite.
+ * router test and is always collected, by the isolated `integration` project.
  *
  * Vitest applies `exclude` before the filename filter, so a CLI filter only
  * sees files that survived exclude. A filter that names one of these files
@@ -13,8 +24,12 @@ import { configDefaults, defineConfig } from "vitest/config";
  * exclude; the filter then narrows the run. Directory filters do not.
  */
 const optInPostgresFiles = [
+  "src/services/admin-seo-alerts.postgres.test.ts",
+  "src/services/project-seo.postgres.test.ts",
+  "src/services/project-seo-page-changes.postgres.test.ts",
   "src/services/image-studio-recovery.postgres.test.ts",
   "src/helpers/calendar-erasure.postgres.test.ts",
+  "src/helpers/calendar-feature-invalidation.postgres.test.ts",
   "src/helpers/project-activity.postgres.test.ts",
   "src/routes/v1/projects/get.postgres.test.ts",
   "src/services/soko-bot-integrations.service.postgres.test.ts",
@@ -31,6 +46,20 @@ const optInPostgresFiles = [
   "src/helpers/transaction-history.postgres.test.ts",
   "src/helpers/history-sort-at.postgres.test.ts",
   "src/helpers/soko-bot-owner-scope.postgres.test.ts",
+  "src/helpers/cuso-project-credits.postgres.test.ts",
+  "src/routes/v1/webhooks/polar.postgres.test.ts",
+  "src/routes/v1/webhooks/polar-refund.postgres.test.ts",
+  "src/routes/v1/webhooks/polar.renewals.postgres.test.ts",
+  "src/routes/v1/webhooks/polar-top-up.postgres.test.ts",
+  "src/services/polar-credit-grant.postgres.test.ts",
+  "src/services/cmo-free-hiring.postgres.test.ts",
+  "src/services/cmo-month-calendar.postgres.test.ts",
+  "src/services/cmo-tester-credits.postgres.test.ts",
+  "src/services/cmo-test-copy.postgres.test.ts",
+  "src/services/polar-plan-change.postgres.test.ts",
+  "src/services/polar-subscription-end.postgres.test.ts",
+  "src/services/polar-yearly-grant-sync.postgres.test.ts",
+  "src/services/sync-lock.service.postgres.test.ts",
 ];
 
 const optInIntegrationFiles = [
@@ -104,10 +133,60 @@ export function cliSelectsOptInDbFile(
   });
 }
 
+/**
+ * A run that selects an opt-in PostgreSQL or integration file keeps
+ * per-file isolation, as before.
+ */
+const optInDbRun = cliSelectsOptInDbFile(process.argv);
+
+/**
+ * Integration files open real databases when their env is set (most skip
+ * without it), so their project keeps per-file isolation in every run.
+ * `admin.integration.test.ts` is a mocked router test; it rides along.
+ */
+const integrationFiles = ["src/**/*.integration.test.ts"];
+
+/**
+ * File order is shuffled across projects or not at all (Vitest has no
+ * per-project file shuffle), so a run that selects an integration file
+ * keeps the default order too.
+ */
+const shuffleFiles =
+  !optInDbRun &&
+  !cliSelectsOptInDbFile(
+    process.argv,
+    globSync(integrationFiles, {
+      cwd: fileURLToPath(new URL(".", import.meta.url)),
+    }),
+  );
+
+/**
+ * CI's split-layout job runs the PostgreSQL files in two parts: `must-pass`
+ * runs every file not in `src/test/split-layout-pending.txt` and Vitest's exit
+ * code decides, `pending` runs only the listed ones, which
+ * `scripts/split-layout-pending.mts` checks still fail. Both refuse to start
+ * off the split layout, so a Preprod test cannot skip there.
+ */
+const splitLayoutRun = process.env.SPLIT_LAYOUT_RUN;
+// Loaded only in that job and by URL, so an ordinary run imports no local
+// module, as before (Vite's native config loader needs file extensions).
+const pendingFiles: string[] =
+  splitLayoutRun === undefined
+    ? []
+    : (
+        (await import(
+          new URL("./src/test/split-layout-pending.ts", import.meta.url).href
+        )) as typeof import("./src/test/split-layout-pending")
+      ).splitLayoutPendingGlobs(splitLayoutRun, process.env);
+
 export default defineConfig({
   resolve: {
     tsconfigPaths: true,
     alias: {
+      // Before the package root: a string alias also matches its subpaths.
+      "@sokosumi/utils/test-console": fileURLToPath(
+        new URL("../../packages/utils/src/test-console.ts", import.meta.url),
+      ),
       "@sokosumi/utils": fileURLToPath(
         new URL("../../packages/utils/src/index.ts", import.meta.url),
       ),
@@ -115,22 +194,51 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
     exclude: [
       ...configDefaults.exclude,
       // Unconditional: a CLI filter naming this file must not resurrect
       // it, because it throws rather than skipping. See above.
       ...unprovisionedDbFiles,
-      ...(cliSelectsOptInDbFile(process.argv) ? [] : optInDbExclude),
+      ...(optInDbRun ? [] : optInDbExclude),
+      ...(splitLayoutRun === "must-pass" ? pendingFiles : []),
     ],
-    setupFiles: ["src/test/setup.ts"],
     // One database per worker for the parallel PostgreSQL run in CI. See
-    // `src/test/postgres-worker-databases.ts`.
+    // `src/test/postgres-worker-databases.ts`. At the root, so it runs once
+    // for whichever projects the run selects.
     globalSetup:
       process.env.POSTGRES_TEST_DATABASE_PER_WORKER === "true"
         ? ["src/test/postgres-worker-databases.ts"]
         : [],
+    // The log prints the seed; `--sequence.seed=<seed>` replays the order.
+    sequence: { shuffle: { files: shuffleFiles, tests: false } },
     /** Same cap as web, for the same reason — see `apps/web/vitest.config.mts`. */
     maxWorkers: process.env.CI ? undefined : "50%",
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          include:
+            splitLayoutRun === "pending" ? pendingFiles : ["src/**/*.test.ts"],
+          exclude: integrationFiles,
+          // Reuses workers across files, so each file must clean up after
+          // itself: `src/test/reset-per-file.ts`. Shuffled file order makes
+          // a file that leans on another's leftovers fail.
+          isolate: optInDbRun,
+          setupFiles: [
+            ...(optInDbRun ? [] : ["src/test/reset-per-file.ts"]),
+            "src/test/setup.ts",
+          ],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "integration",
+          include: integrationFiles,
+          setupFiles: ["src/test/setup.ts"],
+        },
+      },
+    ],
   },
 });

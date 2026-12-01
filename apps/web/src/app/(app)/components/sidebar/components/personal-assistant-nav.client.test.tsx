@@ -1,23 +1,19 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { cloneElement, isValidElement, type ReactNode } from "react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { Activity, cloneElement, isValidElement, type ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { pathnameRef, relativeTime, reduceMotion } = vi.hoisted(() => ({
+const { pathnameRef, relativeTime, dateTime } = vi.hoisted(() => ({
   pathnameRef: { current: "/" },
   relativeTime: vi.fn(() => "2h ago"),
-  reduceMotion: { current: false },
-}));
-
-vi.mock("motion/react", () => ({
-  useReducedMotion: () => reduceMotion.current,
+  dateTime: vi.fn(() => "10:00 AM"),
 }));
 
 // Values show up in the text, so a test can tell "Active {time}" got its time.
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, string>) =>
     values ? `${key}(${Object.values(values).join(",")})` : key,
-  useFormatter: () => ({ relativeTime }),
-  useNow: () => NOW,
+  useFormatter: () => ({ relativeTime, dateTime }),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -53,9 +49,17 @@ vi.mock("@/components/ui/sheet", () => ({
     isValidElement(children) ? cloneElement(children, props) : <>{children}</>,
 }));
 
-vi.mock("@/components/chat/personal-assistant-chrome-store", () => ({
-  publishPersonalAssistantChromeVisible: vi.fn(),
-}));
+// The real failed-bot store, so the row and the chat list are checked
+// against each other; only the Instant `/chat` flag is stubbed.
+vi.mock(
+  "@/components/chat/personal-assistant-chrome-store",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/components/chat/personal-assistant-chrome-store")
+    >()),
+    publishPersonalAssistantChromeVisible: vi.fn(),
+  }),
+);
 
 vi.mock("@/components/aurora-orb", () => ({
   AuroraOrb: ({ className }: { className?: string }) => (
@@ -63,15 +67,15 @@ vi.mock("@/components/aurora-orb", () => ({
   ),
 }));
 
-import { type SokoBotAvatarView, SokoBotStatus } from "@sokosumi/core-client";
+import { type ChatRoom, SokoBotStatus } from "@sokosumi/core-client";
+import { DirectRoomAvatarStack } from "@/components/chat/direct-room-avatar-stack";
+import { LastActive } from "@/components/soko-bot/soko-bot-status-line";
 import { SidebarProvider } from "@/components/ui/sidebar";
-import { SOKO_BOT_ROUTE, SOKO_BOTS_ROUTE } from "@/lib/soko-bot/constants";
-
+import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
 import PersonalAssistantNav, {
   type SidebarSokoBotLive,
 } from "./personal-assistant-nav.client";
-
-const NOW = new Date("2026-10-27T12:00:00Z");
+import { AGENTS_ROUTE, sidebarSection } from "./sidebar-sections";
 
 const bot: SidebarSokoBotLive = {
   id: "bot-1",
@@ -80,8 +84,6 @@ const bot: SidebarSokoBotLive = {
   name: "Mo",
   status: SokoBotStatus.IDLE,
   lastActivityAt: null,
-  avatarState: "idle",
-  avatar: null,
 };
 
 function tokens(className: string): string[] {
@@ -138,12 +140,31 @@ describe("PersonalAssistantNav as an ordinary Sidebar row", () => {
     expect(slot?.querySelector("svg")).not.toBeNull();
   });
 
-  it("links the named row to the team's Soko Bots", () => {
+  it("links the named row directly to Agents for the team's bots", () => {
     renderNav();
     expect(screen.getByRole("link", { name: "sokoBot" })).toHaveAttribute(
       "href",
-      SOKO_BOTS_ROUTE,
+      AGENTS_ROUTE,
     );
+  });
+
+  // Under Direct messages the chat list's own group already pads the rows;
+  // a second group put this row 8px in from the Direct rows above it.
+  it("adds no group padding of its own when nested in the chat list", () => {
+    const { container } = renderNav({ bot, nested: true });
+
+    expect(container.querySelector('[data-slot="sidebar-group"]')).toBeNull();
+    expect(container.querySelector('[data-slot="sidebar-row-slot"]')).not.toBe(
+      null,
+    );
+  });
+
+  it("keeps its group where it stands alone", () => {
+    const { container } = renderNav({ bot });
+
+    expect(
+      container.querySelector('[data-slot="sidebar-group"]'),
+    ).not.toBeNull();
   });
 });
 
@@ -157,8 +178,8 @@ describe("PersonalAssistantNav static entry current destination", () => {
     return screen.getByRole("link", { name: "sokoBot" });
   }
 
-  it("marks the row when the reader is on Soko Bots", () => {
-    pathnameRef.current = SOKO_BOTS_ROUTE;
+  it("marks the row when the reader is on Agents", () => {
+    pathnameRef.current = AGENTS_ROUTE;
     renderNav();
     expect(link()).toHaveAttribute("aria-current", "page");
   });
@@ -167,6 +188,15 @@ describe("PersonalAssistantNav static entry current destination", () => {
     pathnameRef.current = `${SOKO_BOT_ROUTE}/bot-1`;
     renderNav();
     expect(link()).toHaveAttribute("aria-current", "page");
+  });
+
+  it("leaves a shared bot's console inactive here and assigns it to Work, beside Agents", () => {
+    pathnameRef.current = "/soko-bots/bot-1";
+    renderNav();
+    expect(link()).not.toHaveAttribute("aria-current");
+    expect(sidebarSection("/soko-bots/bot-1")).toBe("work");
+    expect(sidebarSection(AGENTS_ROUTE)).toBe("work");
+    expect(sidebarSection(SOKO_BOT_ROUTE)).toBe("chats");
   });
 
   it("marks nothing on a route it does not own", () => {
@@ -199,51 +229,51 @@ describe("PersonalAssistantNav live Soko Bot row", () => {
     expect(row(/fallbackName/)).toBeInTheDocument();
   });
 
-  // The pill sweep is the only persistent busy signal: the row never pulses.
-  it("does not pulse a working bot's face", () => {
-    const { container } = renderNav({
-      bot: { ...bot, status: SokoBotStatus.RUNNING, avatarState: "working" },
-    });
-    expect(container.querySelector('[class*="animate-ping"]')).toBeNull();
+  it("says a running bot is working now, with a pulsing ring", () => {
+    renderNav({ bot: { ...bot, status: SokoBotStatus.RUNNING } });
+    expect(row()).toHaveAccessibleName(/workingNow/);
+    expect(screen.getByTestId("soko-bot-pulse")).toBeInTheDocument();
   });
 
-  // Colour lives on the dot; the line is plain text except for idle/offline
-  // (neutral → muted), matching StatusBadge after the design-system pass.
+  it("holds the pulse still under reduced motion", () => {
+    renderNav({ bot: { ...bot, status: SokoBotStatus.RUNNING } });
+    const tokens = screen.getByTestId("soko-bot-pulse").className.split(/\s+/);
+    // Animated only with motion allowed; no unconditional animation.
+    expect(tokens).toContain("motion-safe:animate-ping");
+    expect(tokens).not.toContain("animate-ping");
+  });
+
   it.each([
-    ["thinking", /label\.thinking/, "status-working", "foreground"],
-    ["working", /label\.working/, "status-working", "foreground"],
-    ["done", /label\.done/, "semantic-success", "foreground"],
-    ["needs_you", /label\.needs_you/, "semantic-warning", "foreground"],
-    ["offline", /label\.offline/, "muted-foreground", "muted-foreground"],
-    ["idle", /ready/, "muted-foreground", "muted-foreground"],
-  ] as const)(
-    "says a %s bot's state in its line and paints the dot to match",
-    (avatarState, line, hue, text) => {
-      const { container } = renderNav({ bot: { ...bot, avatarState } });
+    // "Paused" is the status badge's own word, so it is the badge's string.
+    [SokoBotStatus.PAUSED, /PAUSED/],
+    // The badge's own word, so the row, the bot's page and its Direct agree.
+    [SokoBotStatus.ERROR, /ERROR/],
+    [SokoBotStatus.IDLE, /ready/],
+  ])("gives a %s bot its status line and no pulse", (status, line) => {
+    renderNav({ bot: { ...bot, status } });
+    expect(row()).toHaveAccessibleName(line);
+    expect(screen.queryByTestId("soko-bot-pulse")).toBeNull();
+  });
 
-      expect(row()).toHaveAccessibleName(line);
-      expect(
-        container.querySelector('[data-slot="soko-bot-status-dot"]'),
-      ).toHaveClass(`bg-${hue}`);
-      expect(
-        container.querySelector('[data-slot="soko-bot-status-line"]')
-          ?.className,
-      ).toMatch(new RegExp(`(^|\\s)text-${text}(\\s|$)`));
-    },
-  );
+  // The tones the Soko Bot status badge paints, so a bot reads the same in
+  // the sidebar as on its console: paused waits on someone (warning), not
+  // muted. An idle bot's words stay muted, but its dot is presence green: a
+  // bot is always online (ADR-0003), and a grey dot beside "Active just now"
+  // read as away.
+  it.each([
+    [SokoBotStatus.RUNNING, "status-working", "foreground"],
+    [SokoBotStatus.PAUSED, "semantic-warning", "foreground"],
+    [SokoBotStatus.ERROR, "semantic-destructive", "foreground"],
+    [SokoBotStatus.IDLE, "semantic-success", "muted-foreground"],
+  ])("paints a %s bot's dot in its tone", (status, hue, text) => {
+    const { container } = renderNav({ bot: { ...bot, status } });
 
-  it("keeps a failed idle bot's error in the row", () => {
-    const { container } = renderNav({
-      bot: { ...bot, status: SokoBotStatus.ERROR },
-    });
-
-    expect(row()).toHaveAccessibleName(/needsAttention/);
     expect(
       container.querySelector('[data-slot="soko-bot-status-dot"]'),
-    ).toHaveClass("bg-semantic-destructive");
+    ).toHaveClass(`bg-${hue}`);
     expect(
       container.querySelector('[data-slot="soko-bot-status-line"]')?.className,
-    ).toMatch(/(^|\s)text-foreground(\s|$)/);
+    ).toMatch(new RegExp(`(^|\\s)text-${text}(\\s|$)`));
   });
 
   it("says when an idle bot was last active, in the reader's locale", () => {
@@ -252,9 +282,25 @@ describe("PersonalAssistantNav live Soko Bot row", () => {
 
     expect(row()).toHaveAccessibleName(/activeAgo\(2h ago\)/);
     expect(relativeTime).toHaveBeenCalledWith(lastActivityAt, {
-      now: NOW,
+      // The clock Home's rows count from, not one of its own.
+      now: expect.any(Number),
       style: "narrow",
     });
+  });
+
+  // The server's clock and the browser's differ by the time the page takes to
+  // load, so "Active 27s ago" from the server hydrated as "Active 18s ago"
+  // (React #418). The server sends the clock time alone, short enough for
+  // the row; the browser counts.
+  it("sends the time of day from the server, never a clock-relative one", () => {
+    const lastActivityAt = new Date("2026-10-27T10:00:00Z");
+
+    const html = renderToString(<LastActive at={lastActivityAt} />);
+
+    expect(html).toContain("activeAgo(10:00 AM)");
+    expect(html).not.toContain("2h ago");
+    expect(relativeTime).not.toHaveBeenCalled();
+    expect(dateTime).toHaveBeenCalledWith(lastActivityAt, "time");
   });
 
   it("opens your own bot", () => {
@@ -268,8 +314,8 @@ describe("PersonalAssistantNav live Soko Bot row", () => {
     expect(row()).toHaveAttribute("aria-current", "page");
   });
 
-  it("does not mark your bot's row on the team page", () => {
-    pathnameRef.current = SOKO_BOTS_ROUTE;
+  it("marks only the team link on Agents", () => {
+    pathnameRef.current = AGENTS_ROUTE;
     renderNav({ bot });
     expect(row()).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("link", { name: "team" })).toHaveAttribute(
@@ -278,11 +324,11 @@ describe("PersonalAssistantNav live Soko Bot row", () => {
     );
   });
 
-  it("offers the team's Soko Bots from a people icon at the end", () => {
+  it("opens Agents from the team people icon", () => {
     renderNav({ bot });
     expect(screen.getByRole("link", { name: "team" })).toHaveAttribute(
       "href",
-      SOKO_BOTS_ROUTE,
+      AGENTS_ROUTE,
     );
   });
 
@@ -299,362 +345,248 @@ describe("PersonalAssistantNav live Soko Bot row", () => {
   });
 });
 
-const NO_STATES = {
-  idle: null,
-  thinking: null,
-  working: null,
-  done: null,
-  needs_you: null,
-  offline: null,
-};
-
-function stateAssets(name: string) {
-  return {
-    stillUrl: `https://blob/${name}.png`,
-    loopUrl: `https://blob/${name}-480.mp4`,
-    loopLargeUrl: `https://blob/${name}-960.mp4`,
-  };
-}
-
-const CRAFTED: SokoBotAvatarView = {
-  styleId: "crafted-desk",
-  styleVersion: 1,
-  stillUrl: "https://blob/idle.png",
-  states: {
-    ...NO_STATES,
-    idle: stateAssets("idle"),
-    working: stateAssets("working"),
-    done: stateAssets("done"),
-  },
-};
-
-const craftedBot: SidebarSokoBotLive = {
-  ...bot,
-  imageUrl: CRAFTED.stillUrl,
-  avatar: CRAFTED,
-};
-
-function reducedMotion(matches: boolean) {
-  reduceMotion.current = matches;
-}
-
-function rowFace(container: HTMLElement) {
-  return container.querySelector('[data-slot="sidebar-row-slot"] img');
-}
-
-function rowLoop(container: HTMLElement) {
-  return container.querySelector('[data-slot="sidebar-row-slot"] video');
-}
-
-describe("PersonalAssistantNav crafted avatar", () => {
+describe("PersonalAssistantNav live status", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers();
     pathnameRef.current = "/";
-    reducedMotion(false);
-    // No media playback in the test DOM: a loop is a video that never plays.
-    Object.defineProperty(HTMLMediaElement.prototype, "play", {
-      configurable: true,
-      value: vi.fn(() => Promise.resolve()),
-    });
   });
+
   afterEach(() => {
-    vi.useRealTimers();
-    reduceMotion.current = false;
+    vi.unstubAllGlobals();
   });
 
-  it("crops a crafted avatar to the creature's face", () => {
-    const { container } = renderNav({ bot: craftedBot });
-    const face = rowFace(container);
-
-    expect(face).toHaveAttribute("src", "https://blob/idle.png");
-    expect(tokens(face?.className ?? "")).toEqual(
-      expect.arrayContaining(["-left-[89%]", "-top-[51%]", "size-[240%]"]),
-    );
-    expect(face?.parentElement?.className).toContain("overflow-hidden");
-  });
-
-  it("rests on the still on mount and plays once when the state changes", () => {
-    const view = renderNav({ bot: craftedBot });
-    expect(rowLoop(view.container)).toBeNull();
-    expect(rowFace(view.container)).toHaveAttribute(
-      "src",
-      "https://blob/idle.png",
-    );
-
-    view.rerender(
-      <SidebarProvider defaultOpen>
-        <PersonalAssistantNav bot={{ ...craftedBot, avatarState: "working" }} />
-      </SidebarProvider>,
-    );
-    const video = rowLoop(view.container);
-    expect(video).toHaveAttribute("src", "https://blob/working-480.mp4");
-    expect(video).toHaveAttribute("poster", "https://blob/working.png");
-    expect(video).not.toHaveAttribute("loop");
-    // The same face crop as the still.
-    expect(tokens(video?.className ?? "")).toEqual(
-      expect.arrayContaining(["-left-[89%]", "-top-[51%]", "size-[240%]"]),
-    );
-
-    fireEvent.ended(video as HTMLVideoElement);
-    expect(rowLoop(view.container)).toBeNull();
-    expect(rowFace(view.container)).toHaveAttribute(
-      "src",
-      "https://blob/working.png",
-    );
-  });
-
-  it("keeps the row on the still under reduced motion", () => {
-    reducedMotion(true);
-    const view = renderNav({ bot: craftedBot });
-    view.rerender(
-      <SidebarProvider defaultOpen>
-        <PersonalAssistantNav bot={{ ...craftedBot, avatarState: "working" }} />
-      </SidebarProvider>,
-    );
-    expect(rowLoop(view.container)).toBeNull();
-    expect(rowFace(view.container)).toHaveAttribute(
-      "src",
-      "https://blob/working.png",
-    );
-  });
-
-  it("leaves a legacy mascot uncropped and still", () => {
-    const mascot: SidebarSokoBotLive = {
-      ...bot,
-      avatarState: "working",
-      avatar: {
-        styleId: "mascot",
-        styleVersion: 1,
-        stillUrl: bot.imageUrl ?? "",
-        states: NO_STATES,
-      },
-    };
-    const { container } = renderNav({ bot: mascot });
-    const face = rowFace(container);
-
-    expect(face).toHaveAttribute("src", "https://example.com/1.png");
-    expect(tokens(face?.className ?? "")).not.toContain("size-[240%]");
-  });
-
-  describe("hover card", () => {
-    const working: SidebarSokoBotLive = {
-      ...craftedBot,
-      avatarState: "working",
-    };
-
-    function cardImage() {
-      return screen.queryByRole("img", { name: "alt(Mo,label.working)" });
-    }
-
-    function cardVideo() {
-      return document.querySelector(
-        '[data-slot="hover-card-content"] video',
-      ) as HTMLVideoElement | null;
-    }
-
-    function openCard() {
-      fireEvent.focus(screen.getByRole("link", { name: /Mo/ }));
-      act(() => {
-        vi.advanceTimersByTime(300);
-      });
-    }
-
-    it("is closed until the row is hovered or focused", () => {
-      renderNav({ bot: working });
-      expect(cardImage()).toBeNull();
-    });
-
-    it("opens on keyboard focus with the loop, name, state and line", () => {
-      renderNav({ bot: working });
-      openCard();
-
-      const video = cardVideo();
-      expect(video).toHaveAttribute("src", "https://blob/working-480.mp4");
-      expect(video).toHaveAttribute("poster", "https://blob/working.png");
-      expect(cardImage()).not.toBeNull();
-      expect(
-        screen.getByText("label.working", {
-          selector: '[data-slot="avatar-state-pill"]',
-        }),
-      ).toBeInTheDocument();
-      expect(screen.getByText("line.working")).toBeInTheDocument();
-    });
-
-    it("opens on hover too", () => {
-      renderNav({ bot: working });
-      fireEvent.pointerEnter(screen.getByRole("link", { name: /Mo/ }), {
-        pointerType: "mouse",
-      });
-      act(() => {
-        vi.advanceTimersByTime(300);
-      });
-      expect(cardImage()).not.toBeNull();
-    });
-
-    it("loops while open, and closing it removes the loop", () => {
-      renderNav({ bot: working });
-      openCard();
-      expect(cardVideo()?.loop).toBe(true);
-
-      fireEvent.blur(screen.getByRole("link", { name: /Mo/ }));
-      act(() => {
-        vi.advanceTimersByTime(300);
-      });
-      expect(cardVideo()).toBeNull();
-      expect(cardImage()).toBeNull();
-    });
-
-    it("shows the still under reduced motion", () => {
-      reducedMotion(true);
-      renderNav({ bot: working });
-      openCard();
-      expect(cardVideo()).toBeNull();
-      expect(cardImage()).toHaveAttribute("src", "https://blob/working.png");
-    });
-  });
-});
-
-describe("PersonalAssistantNav live status", () => {
-  const activity = (
-    avatarState: string,
-    status: string = SokoBotStatus.RUNNING,
-  ) =>
-    vi.fn(async () => ({
+  function answer(activity: Record<string, unknown>) {
+    return vi.fn(async () => ({
       ok: true,
-      json: async () => ({ activity: { status, avatarState } }),
+      json: async () => ({ activity }),
     }));
-
-  function setVisibility(state: "visible" | "hidden") {
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      value: state,
-    });
   }
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-    setVisibility("visible");
-    pathnameRef.current = "/";
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-    setVisibility("visible");
-  });
-
-  const flush = (ms = 0) =>
-    act(async () => {
-      await vi.advanceTimersByTimeAsync(ms);
-    });
-
-  it("picks up the bot's state as soon as it is on screen, then keeps asking", async () => {
-    const fetchMock = activity("working");
-    vi.stubGlobal("fetch", fetchMock);
+  it("says the bot is working now once it starts, without a reload", async () => {
+    vi.stubGlobal("fetch", answer({ status: SokoBotStatus.RUNNING }));
     renderNav({ bot });
 
-    await flush();
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/personal-assistant/activity",
-      expect.objectContaining({ cache: "no-store" }),
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: /Mo/ })).toHaveAccessibleName(
+        /workingNow/,
+      ),
     );
-    expect(screen.getByText("label.working")).toBeInTheDocument();
-
-    fetchMock.mockImplementation(async () => ({
-      ok: true,
-      json: async () => ({
-        activity: { status: SokoBotStatus.IDLE, avatarState: "done" },
-      }),
-    }));
-    await flush(5_000);
-    expect(screen.getByText("label.done")).toBeInTheDocument();
-  });
-
-  it("plays the new state once when it changes", async () => {
-    vi.stubGlobal("fetch", activity("working"));
-    renderNav({
-      bot: {
-        ...bot,
-        avatar: {
-          styleId: "crafted-desk",
-          styleVersion: 1,
-          stillUrl: "https://blob/idle.png",
-          states: {
-            idle: null,
-            thinking: null,
-            working: {
-              stillUrl: "https://blob/working.png",
-              loopUrl: "https://blob/working-480.mp4",
-              loopLargeUrl: "https://blob/working-960.mp4",
-            },
-            done: null,
-            needs_you: null,
-            offline: null,
-          },
-        },
-      },
-    });
+    expect(screen.getByTestId("soko-bot-pulse")).toBeInTheDocument();
+    // The face stays the bot's one picture whatever it is doing.
     expect(document.querySelector("video")).toBeNull();
+  });
 
-    await flush();
+  it("counts 'Active … ago' from the latest activity, without a reload", async () => {
+    const latest = new Date("2026-10-27T11:55:00.000Z");
+    vi.stubGlobal(
+      "fetch",
+      answer({
+        status: SokoBotStatus.IDLE,
+        lastActivityAt: latest.toISOString(),
+      }),
+    );
+    renderNav({
+      bot: { ...bot, lastActivityAt: new Date("2026-10-27T05:00:00.000Z") },
+    });
 
-    expect(document.querySelector("video")).toHaveAttribute(
-      "src",
-      "https://blob/working-480.mp4",
+    await waitFor(() =>
+      expect(relativeTime).toHaveBeenLastCalledWith(latest, expect.anything()),
     );
   });
 
-  it("does not ask while the tab is hidden, and asks on coming back", async () => {
-    setVisibility("hidden");
-    const fetchMock = activity("working");
-    vi.stubGlobal("fetch", fetchMock);
-    renderNav({ bot });
+  function makeDirectRoomWithBot(botId: string): ChatRoom {
+    return {
+      id: "dm-1",
+      kind: "direct",
+      isSelfDirect: false,
+      isGroupDirect: false,
+      isReadOnly: false,
+      userMembers: [
+        {
+          id: "me",
+          name: "Me",
+          email: "me@example.com",
+          image: null,
+          presence: "online",
+        },
+      ],
+      coworkerMembers: [],
+      formerUserMembers: [],
+      sokoBotMembers: [
+        {
+          id: botId,
+          name: "Mo",
+          caption: null,
+          image: null,
+          avatarSeed: null,
+          ownerUserId: "me",
+          scope: "personal",
+          sharedRoomId: null,
+          presence: "offline",
+        },
+      ],
+    } as unknown as ChatRoom;
+  }
 
-    await flush(20_000);
-    expect(fetchMock).not.toHaveBeenCalled();
+  /** Your Direct with the bot, as the chat list draws it. */
+  function renderNavWithDirect(rendered: SidebarSokoBotLive) {
+    return render(
+      <SidebarProvider defaultOpen>
+        <PersonalAssistantNav bot={rendered} />
+        <DirectRoomAvatarStack
+          room={makeDirectRoomWithBot(rendered.id)}
+          currentUserId="me"
+        />
+      </SidebarProvider>,
+    );
+  }
 
-    setVisibility("visible");
-    document.dispatchEvent(new Event("visibilitychange"));
-    await flush();
-    expect(fetchMock).toHaveBeenCalledOnce();
+  it("agrees with the chat list from the server's status when polling fails, then on recovery", async () => {
+    let recovered = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        if (!recovered) throw new Error("offline");
+        return {
+          ok: true,
+          json: async () => ({ activity: { status: SokoBotStatus.IDLE } }),
+        };
+      }),
+    );
+    renderNavWithDirect({ ...bot, status: SokoBotStatus.ERROR });
+    const direct = screen.getByTestId(`dm-sidebar-avatar-${bot.id}`);
+
+    const directDot = () => screen.getByTestId("dm-sidebar-bot-status");
+    await waitFor(() =>
+      expect(directDot()).toHaveClass("bg-semantic-destructive"),
+    );
+    expect(screen.getByRole("link", { name: /Mo/ })).toHaveAccessibleName(
+      /ERROR/,
+    );
+    expect(direct).not.toHaveTextContent("Presence.online");
+
+    recovered = true;
+    const row = screen.getByRole("link", { name: /Mo/ });
+    // Observe mutations so a passive-effect lag between the sidebar row and
+    // the Direct avatar fails deterministically instead of racing `waitFor`.
+    const directTextsWhenReady: string[] = [];
+    const observer = new MutationObserver(() => {
+      if (/ready/.test(row.textContent ?? "")) {
+        directTextsWhenReady.push(directDot().className);
+      }
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(row).toHaveAccessibleName(/ready/));
+    } finally {
+      observer.disconnect();
+    }
+    expect(directTextsWhenReady.length).toBeGreaterThan(0);
+    expect(directTextsWhenReady).not.toContainEqual(
+      expect.stringContaining("bg-semantic-destructive"),
+    );
+    // The row's tone, from the row's poll.
+    expect(directDot()).toHaveClass("bg-semantic-success");
   });
 
-  it("stays on what it knows when an answer is bad or the request fails", async () => {
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({ activity: { avatarState: "dancing" } }),
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    renderNav({ bot: { ...bot, avatarState: "working" } });
+  it("gives the chat list's Direct the same dot and words as the row", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false })),
+    );
+    renderNavWithDirect({
+      ...bot,
+      lastActivityAt: new Date("2026-10-27T08:00:00.000Z"),
+    });
+    const direct = screen.getByTestId(`dm-sidebar-avatar-${bot.id}`);
+    const rowDot = document.querySelector('[data-slot="soko-bot-status-dot"]');
+    const directDot = screen.getByTestId("dm-sidebar-bot-status");
+    const [rowWords, ...otherWords] = document.querySelectorAll(
+      '[data-slot="soko-bot-status-line"]',
+    );
 
-    await flush();
-    expect(screen.getByText("label.working")).toBeInTheDocument();
-
-    fetchMock.mockRejectedValue(new Error("offline"));
-    await flush(5_000);
-    expect(screen.getByText("label.working")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(rowWords).toHaveTextContent("activeAgo(2h ago)"),
+    );
+    // The face says nothing: the row says the words once, after the name.
+    expect(otherWords).toHaveLength(0);
+    expect(direct).not.toHaveTextContent("activeAgo");
+    // Same tone as the row's dot.
+    const tone = (el: Element | null) =>
+      tokens(el?.className ?? "").filter((token) => token.startsWith("bg-"));
+    expect(tone(directDot)).toEqual(tone(rowDot));
   });
 
-  it("stops asking when it goes away", async () => {
-    const fetchMock = activity("working");
-    vi.stubGlobal("fetch", fetchMock);
-    const { unmount } = renderNav({ bot });
-    await flush();
-    fetchMock.mockClear();
+  it("keeps the chat list in ERROR when one of two live rows hides in Activity or unmounts", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false })),
+    );
+    const failedBot: SidebarSokoBotLive = {
+      ...bot,
+      status: SokoBotStatus.ERROR,
+    };
+    const room = makeDirectRoomWithBot(failedBot.id);
 
-    unmount();
-    await flush(20_000);
+    function Harness({
+      showFirst,
+      showSecond,
+      secondMode,
+    }: {
+      showFirst: boolean;
+      showSecond: boolean;
+      secondMode: "visible" | "hidden";
+    }) {
+      return (
+        <SidebarProvider defaultOpen>
+          {showFirst ? <PersonalAssistantNav bot={failedBot} /> : null}
+          {showSecond ? (
+            <Activity mode={secondMode}>
+              <PersonalAssistantNav bot={failedBot} />
+            </Activity>
+          ) : null}
+          <DirectRoomAvatarStack room={room} currentUserId="me" />
+        </SidebarProvider>
+      );
+    }
 
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
+    const { rerender } = render(
+      <Harness showFirst showSecond secondMode="visible" />,
+    );
 
-  it("does not ask without a bot", async () => {
-    const fetchMock = activity("working");
-    vi.stubGlobal("fetch", fetchMock);
-    renderNav();
+    const direct = screen.getByTestId(`dm-sidebar-avatar-${failedBot.id}`);
+    const failed = () =>
+      screen.queryByTestId("dm-sidebar-bot-status")?.className ?? "";
+    expect(failed()).toContain("bg-semantic-destructive");
+    expect(direct).not.toHaveTextContent("Presence.online");
 
-    await flush(5_000);
+    // Hiding the second row in <Activity> runs its layout-effect cleanup while
+    // the first row is still mounted and in ERROR.
+    rerender(<Harness showFirst showSecond secondMode="hidden" />);
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(failed()).toContain("bg-semantic-destructive");
+    expect(direct).not.toHaveTextContent("Presence.online");
+
+    // Revealing the second row and unmounting the first still leaves the second
+    // row publishing ERROR.
+    rerender(<Harness showFirst showSecond secondMode="visible" />);
+    rerender(<Harness showFirst={false} showSecond secondMode="visible" />);
+
+    expect(failed()).toContain("bg-semantic-destructive");
+    expect(direct).not.toHaveTextContent("Presence.online");
+
+    // Clearing the last live row restores the default online presence.
+    rerender(
+      <Harness showFirst={false} showSecond={false} secondMode="visible" />,
+    );
+
+    expect(direct).toHaveTextContent("Presence.online");
+    expect(failed()).toBe("");
   });
 });

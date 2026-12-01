@@ -1,6 +1,6 @@
 import type { ChatRoomMessage } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
-
+import { markFailedCoworkerTurn } from "../hooks/use-coworker-direct-room-stream";
 import {
   applyFullChatRoomMessageEvent,
   applyThreadUnreadReplyCounts,
@@ -103,6 +103,90 @@ describe("applyFullChatRoomMessageEvent", () => {
     });
 
     expect(next.map((row) => row.id)).toEqual(["m1"]);
+  });
+
+  describe("a Soko Bot reply's delayed copies", () => {
+    const reply = (metadata: Record<string, unknown>) => ({
+      ...sokoBotMessage("reply_1", "2026-07-01T10:00:01.000Z", ""),
+      metadata: { mention_id: "mention_1", ...metadata },
+    });
+    const thinking = (attemptAt: number) =>
+      reply({
+        streaming: true,
+        reasoning: [],
+        soko_bot: { attempt_at: attemptAt },
+      });
+    const failed = (attemptAt: number) =>
+      reply({ mention_failed: true, soko_bot: { attempt_at: attemptAt } });
+    const answered = (attemptAt: number) => ({
+      ...reply({ soko_bot: { attempt_at: attemptAt } }),
+      content: "Three invoices are due.",
+    });
+    const update = (current: ChatRoomMessage, message: ChatRoomMessage) =>
+      applyFullChatRoomMessageEvent([current], {
+        eventType: "update",
+        message,
+      })[0];
+
+    it("keeps the failed card when Thinking read before the failure lands after it", () => {
+      expect(update(failed(1000), thinking(1000))?.metadata).toEqual(
+        failed(1000).metadata,
+      );
+    });
+    it("keeps a fresh Retry's answer when the old failed card lands after it", () => {
+      const shown = update(answered(2000), failed(1000));
+      expect(shown?.content).toBe("Three invoices are due.");
+    });
+    it("keeps a fresh Retry's Thinking when the old failed card lands after it", () => {
+      expect(update(thinking(2000), failed(1000))?.metadata).toEqual(
+        thinking(2000).metadata,
+      );
+    });
+    it("lets a fresh Retry's Thinking replace the failed card", () => {
+      expect(update(failed(1000), thinking(2000))?.metadata).toEqual(
+        thinking(2000).metadata,
+      );
+    });
+    it("lets the attempt's answer replace its Thinking", () => {
+      expect(update(thinking(2000), answered(2000))?.content).toBe(
+        "Three invoices are due.",
+      );
+    });
+    it("shows a fresh Retry's answer through every delayed old copy", () => {
+      // Review 6's ordering, as the room receives it: the old turn's progress
+      // and failed card arrive late, around the fresh attempt's copies.
+      const oldProgress = {
+        ...thinking(1000),
+        metadata: {
+          ...thinking(1000).metadata,
+          reasoning: [{ type: "reasoning", text: "Checking invoices" }],
+        },
+      };
+      let shown: ChatRoomMessage[] = [failed(1000)];
+      for (const copy of [
+        thinking(2000),
+        oldProgress,
+        failed(1000),
+        answered(2000),
+        oldProgress,
+        failed(1000),
+      ]) {
+        shown = applyFullChatRoomMessageEvent(shown, {
+          eventType: "update",
+          message: copy,
+        });
+      }
+      expect(shown).toHaveLength(1);
+      expect(shown[0]?.content).toBe("Three invoices are due.");
+      // A poll page read before the answer cannot take it back either.
+      shown = mergeRoomMessages(shown, [thinking(2000)]);
+      expect(shown[0]?.content).toBe("Three invoices are due.");
+    });
+    it("orders nothing it cannot place", () => {
+      // Replies written before Core carried the attempt keep last-wins.
+      const legacy = reply({ streaming: true });
+      expect(update(failed(1000), legacy)?.metadata).toEqual(legacy.metadata);
+    });
   });
 
   it("keeps the viewer's unread reply count when a broadcast event replaces the parent", () => {
@@ -380,7 +464,7 @@ describe("mergeRoomMessages", () => {
         roomId: "source-room",
         authorName: "Alice",
         snippet: "Ship the launch notes",
-        attachment: null,
+        attachments: [],
       },
     };
 
@@ -714,5 +798,89 @@ describe("mergeMessagesWithStreamOverlay", () => {
       "stream:user",
       "stream:assistant",
     ]);
+  });
+});
+
+describe("mergeMessagesWithStreamOverlay with a failed coworker turn", () => {
+  const BILLING = "Provider account needs billing setup.";
+  const quote = {
+    messageId: "quoted-1",
+    authorName: "Ada",
+    snippet: "Launch on Friday",
+  };
+
+  /** Core's saved copy of UI message `u1`, with its quote snapshot. */
+  function savedTurn(): ChatRoomMessage {
+    return {
+      ...message("saved-u1", "2026-07-01T12:00:00.000Z", "Hi"),
+      quote,
+      metadata: { [CLIENT_MESSAGE_ID_METADATA_KEY]: "u1" },
+    };
+  }
+
+  function failedOverlay(): ChatRoomMessage[] {
+    return markFailedCoworkerTurn(
+      [message("stream:u1", "2026-07-01T12:00:01.000Z", "Hi")],
+      BILLING,
+    );
+  }
+
+  it("marks the saved row with the same client id and keeps its quote", () => {
+    const earlier = message("m0", "2026-07-01T11:00:00.000Z", "earlier");
+    const merged = mergeMessagesWithStreamOverlay(
+      [earlier, savedTurn()],
+      failedOverlay(),
+    );
+
+    expect(merged).toHaveLength(2);
+    expect(merged[0]?.id).toBe("m0");
+    expect(merged[1]).toMatchObject({
+      id: "pending:u1",
+      content: "Hi",
+      quote,
+      metadata: {
+        client_message_id: "u1",
+        outbound_delivery_status: "failed",
+        outbound_error: BILLING,
+      },
+    });
+  });
+
+  it("keeps an older same-text message with another client id", () => {
+    const older = {
+      ...message("saved-old", "2026-07-01T09:00:00.000Z", "Hi"),
+      metadata: { [CLIENT_MESSAGE_ID_METADATA_KEY]: "u0" },
+    };
+    const noClientId = message(
+      "saved-legacy",
+      "2026-07-01T10:00:00.000Z",
+      "Hi",
+    );
+
+    // Not saved by Core (e.g. 409 or offline): failed row is appended.
+    const merged = mergeMessagesWithStreamOverlay(
+      [older, noClientId],
+      failedOverlay(),
+    );
+
+    expect(merged.map((row) => row.id)).toEqual([
+      "saved-old",
+      "saved-legacy",
+      "pending:u1",
+    ]);
+    expect(merged[2]?.quote).toBeNull();
+  });
+
+  it("shows the saved turn once during Retry and after it settles", () => {
+    const older = message("saved-old", "2026-07-01T09:00:00.000Z", "Hi");
+    const retrying = mergeMessagesWithStreamOverlay(
+      [older, savedTurn()],
+      [message("stream:u1", "2026-07-01T12:00:01.000Z", "Hi")],
+    );
+    expect(retrying.map((row) => row.id)).toEqual(["saved-old", "stream:u1"]);
+
+    const settled = mergeMessagesWithStreamOverlay([older, savedTurn()], []);
+    expect(settled.map((row) => row.id)).toEqual(["saved-old", "saved-u1"]);
+    expect(settled[1]?.quote).toEqual(quote);
   });
 });

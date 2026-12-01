@@ -3,6 +3,8 @@ import { inspect } from "node:util";
 import { MemberRole } from "@sokosumi/database";
 import { ENTERPRISE_SUBSCRIPTION_EXCLUSIVITY_MESSAGE } from "@sokosumi/database/helpers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CMO_MCP_API_KEY_CONFIG_ID } from "@/lib/cmo-mcp/token-prefix";
+import { expectCoreLog } from "@/test/core-log";
 
 interface AuthorizeReferenceConfig {
   subscription: {
@@ -37,7 +39,6 @@ const {
   oAuthProxyPluginMock,
   openAPIPluginMock,
   emailOTPPluginMock,
-  markOutOfCreditsTasksAsToppedUpMock,
   getMemberByUserIdAndOrganizationIdMock,
   resolveActiveSubscriptionByReferenceIdMock,
   passkeyPluginMock,
@@ -86,10 +87,14 @@ const {
   const prismaTaskX402PaymentFindFirstMock = vi.fn();
   const prismaSubscriptionFindFirstMock = vi.fn();
   const prismaEnterpriseContractFindFirstMock = vi.fn();
+  const prismaApikeyUpdateManyMock = vi.fn();
   const prismaMock = {
     __prisma: true,
     $transaction: (callback: (tx: unknown) => unknown) =>
       prismaTransactionMock(callback),
+    apikey: {
+      updateMany: prismaApikeyUpdateManyMock,
+    },
     user: {
       updateMany: prismaUserUpdateManyMock,
       findUnique: prismaUserFindUniqueMock,
@@ -144,7 +149,6 @@ const {
     oAuthProxyPluginMock: vi.fn(),
     openAPIPluginMock: vi.fn(),
     emailOTPPluginMock: vi.fn(),
-    markOutOfCreditsTasksAsToppedUpMock: vi.fn(),
     getMemberByUserIdAndOrganizationIdMock: vi.fn(),
     resolveActiveSubscriptionByReferenceIdMock: vi.fn(),
     passkeyPluginMock: vi.fn(),
@@ -280,7 +284,7 @@ vi.mock("@sentry/node", () => ({
 }));
 
 vi.mock("@vercel/functions", () => ({
-  waitUntil: (promise: Promise<unknown>) => waitUntilMock(promise),
+  waitUntil: vi.fn((promise: Promise<unknown>) => waitUntilMock(promise)),
 }));
 
 vi.mock("@sokosumi/database/helpers", async (importOriginal) => {
@@ -327,6 +331,8 @@ vi.mock("@/config/env", async (importOriginal) => ({
   getBetterAuthProductionUrl: () => getBetterAuthProductionUrlMock(),
   getBetterAuthPublicBaseUrl: () => getBetterAuthPublicBaseUrlMock(),
   getWebAppBaseUrl: () => getWebAppBaseUrlMock(),
+  isExplicitPreprod: (await importOriginal<typeof import("@/config/env")>())
+    .isExplicitPreprod,
   isProductionEnvironment: (
     await importOriginal<typeof import("@/config/env")>()
   ).isProductionEnvironment,
@@ -352,11 +358,6 @@ vi.mock("@/services/webhook.service", () => ({
 vi.mock("@/services/subscription-catalog.service", () => ({
   getBetterAuthSubscriptionPlans: (...args: unknown[]) =>
     getBetterAuthSubscriptionPlansMock(...args),
-}));
-
-vi.mock("@/services/task-topup.service", () => ({
-  markOutOfCreditsTasksAsToppedUp: (...args: unknown[]) =>
-    markOutOfCreditsTasksAsToppedUpMock(...args),
 }));
 
 vi.mock("@/services/stripe-backed-subscription.service", () => ({
@@ -472,6 +473,7 @@ describe("core auth config", () => {
     prismaMock.taskX402Payment.findFirst.mockResolvedValue(null);
     prismaMock.subscription.findFirst.mockResolvedValue(null);
     prismaMock.enterpriseContract.findFirst.mockResolvedValue(null);
+    prismaMock.apikey.updateMany.mockResolvedValue({ count: 0 });
     deleteStripeCustomerBestEffortMock.mockResolvedValue(undefined);
     prismaTransactionMock.mockImplementation(async (callback) =>
       callback({
@@ -491,7 +493,6 @@ describe("core auth config", () => {
     prepareStripeEmailSyncForUserUpdateMock.mockResolvedValue(undefined);
     handleUserUpdateStripeEmailSyncMock.mockResolvedValue(undefined);
     syncUserEmailWithStripeMock.mockResolvedValue(undefined);
-    grantSignupBonusCreditsMock.mockResolvedValue({ created: true });
     waitUntilCapturedPromises.length = 0;
     waitUntilMock.mockClear();
   });
@@ -1000,7 +1001,8 @@ describe("core auth config", () => {
     >;
 
     expect(config.basePath).toBe("/auth");
-    expect(prismaAdapterMock).toHaveBeenCalledWith(expect.anything(), {
+    // The default export of `@/lib/db/prisma` is the `shared` client.
+    expect(prismaAdapterMock).toHaveBeenCalledWith(prismaMock, {
       provider: "postgresql",
       transaction: true,
     });
@@ -1058,6 +1060,32 @@ describe("core auth config", () => {
       maxRequests: 100,
     });
   });
+
+  it.each([
+    ["Mainnet", "Mainnet", "soko_mainnet_", 19],
+    ["Preprod", "Preprod", undefined, 6],
+    [undefined, "Preprod", "soko_mainnet_", 19],
+  ] as const)(
+    "configures User key minting with NETWORK=%s",
+    async (deployment, parsedNetwork, defaultPrefix, charactersLength) => {
+      vi.stubEnv("NETWORK", deployment);
+      getEnvMock.mockReturnValue({
+        ...getDefaultEnv(),
+        NETWORK: parsedNetwork,
+      });
+      try {
+        await import("./auth");
+        expect(apiKeyPluginMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            defaultPrefix,
+            startingCharactersConfig: { charactersLength },
+          }),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("keeps branch previews out of production trustedOrigins", async () => {
     getEnvMock.mockReturnValue({
@@ -1148,7 +1176,7 @@ describe("core auth config", () => {
     );
   });
 
-  it("uses uuid database ids and database-backed rate limits", async () => {
+  it("uses UUID database IDs and joins and keeps sessions and verification in PostgreSQL", async () => {
     await import("./auth");
 
     const [[config]] = betterAuthMock.mock.calls as Array<
@@ -1163,9 +1191,9 @@ describe("core auth config", () => {
           experimental?: {
             joins: boolean;
           };
-          rateLimit: {
-            storage: string;
-          };
+          rateLimit: { storage: string };
+          session: { storeSessionInDatabase: boolean };
+          verification: { storeInDatabase: boolean };
         },
       ]
     >;
@@ -1173,7 +1201,9 @@ describe("core auth config", () => {
     expect(config.advanced.database.generateId).toBe("uuid");
     expect(config.advanced.database.joins).toBe(true);
     expect(config.experimental).toBeUndefined();
-    expect(config.rateLimit.storage).toBe("database");
+    expect(config.rateLimit.storage).toBe("secondary-storage");
+    expect(config.session.storeSessionInDatabase).toBe(true);
+    expect(config.verification.storeInDatabase).toBe(true);
   });
 
   it("defines user additional fields for auth parity", async () => {
@@ -1265,6 +1295,8 @@ describe("core auth config", () => {
         "/email-otp/reset-password",
         "/email-otp/request-email-change",
         "/email-otp/change-email",
+        // Replaced by the cancellable link in `auth-pending-email-change`.
+        "/change-email",
       ]),
     );
     expect(config.disabledPaths).not.toContain("/sign-in/email-otp");
@@ -1283,6 +1315,17 @@ describe("core auth config", () => {
     >;
 
     expect(config.disabledPaths).toContain("/sign-up/email");
+  });
+
+  // It deletes the User row without Core's blockers, sweeps or Stripe clean-up.
+  it("closes the admin user removal", async () => {
+    await import("./auth");
+
+    const [[config]] = betterAuthMock.mock.calls as Array<
+      [{ disabledPaths: string[] }]
+    >;
+
+    expect(config.disabledPaths).toContain("/admin/remove-user");
   });
 
   it("uses the canonical production URL for the OAuth proxy", async () => {
@@ -1362,6 +1405,17 @@ describe("core auth config", () => {
         model: "oauthRefreshToken",
         where,
         update: { revoked: now },
+      });
+      expect(prismaMock.apikey.updateMany).toHaveBeenCalledWith({
+        where: {
+          referenceId: userId,
+          configId: CMO_MCP_API_KEY_CONFIG_ID,
+          enabled: true,
+        },
+        data: {
+          enabled: false,
+          updatedAt: now,
+        },
       });
     }
 
@@ -1482,6 +1536,7 @@ describe("core auth config", () => {
       await runAfterHook({ path: "/sign-out", returned: { success: true } });
 
       expect(updateMany).not.toHaveBeenCalled();
+      expect(prismaMock.apikey.updateMany).not.toHaveBeenCalled();
     });
 
     it("keeps app tokens when the current password is wrong", async () => {
@@ -1494,6 +1549,7 @@ describe("core auth config", () => {
       });
 
       expect(updateMany).not.toHaveBeenCalled();
+      expect(prismaMock.apikey.updateMany).not.toHaveBeenCalled();
     });
   });
 
@@ -1758,24 +1814,22 @@ describe("core auth config", () => {
         statusCode: null,
       });
       sendEmailMock.mockRejectedValueOnce(failure);
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const warn = expectCoreLog(
+        "warn",
+        "Kept a transient external failure out of Sentry",
+      );
 
-      try {
-        await expectCodeLine(true);
-        await expect(flushWaitUntil()).resolves.toBeUndefined();
-        expect(warn).toHaveBeenCalledWith(
-          "[email_code_email] suppressed external failure",
-          {
-            error: "Email code delivery failed",
-          },
-        );
-        expect(JSON.stringify(warn.mock.calls)).not.toContain("042917");
-        expect(JSON.stringify(warn.mock.calls)).not.toContain(
-          "andreas@example.com",
-        );
-      } finally {
-        warn.mockRestore();
-      }
+      await expectCodeLine(true);
+      await expect(flushWaitUntil()).resolves.toBeUndefined();
+      expect(warn[0]?.event).toMatchObject({
+        suppressedFailure: { label: "email_code_email" },
+        failure: { errorName: "Error" },
+      });
+      expect(warn[0]?.cause).toBeUndefined();
+      expect(JSON.stringify(warn[0]?.event)).not.toContain("042917");
+      expect(JSON.stringify(warn[0]?.event)).not.toContain(
+        "andreas@example.com",
+      );
     });
 
     it.each(["production", "staging"])(
@@ -1820,7 +1874,14 @@ describe("core auth config", () => {
         },
       );
       sendEmailMock.mockRejectedValueOnce(failure);
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      // Only a 503 counts as transient and is suppressed with a warning.
+      const warn =
+        statusCode === 503
+          ? expectCoreLog(
+              "warn",
+              "Kept a transient external failure out of Sentry",
+            )
+          : [];
       await import("./auth");
 
       const [[config]] = emailOTPPluginMock.mock.calls as Array<
@@ -1845,19 +1906,20 @@ describe("core auth config", () => {
       expect(sentryCaptureExceptionMock).toHaveBeenCalledTimes(
         statusCode === 503 ? 0 : 1,
       );
-      expect(warn).toHaveBeenCalledTimes(statusCode === 503 ? 1 : 0);
+      expect(warn).toHaveLength(statusCode === 503 ? 1 : 0);
       const reported = inspect(
         [
           sentryCaptureExceptionMock.mock.calls,
           sentrySetExtrasMock.mock.calls,
-          warn.mock.calls,
+          warn.map((entry) => entry.event),
         ],
         { depth: null },
       );
       expect(reported).not.toContain("andreas@example.com");
       expect(reported).not.toContain("042917");
-      expect(reported).toContain("Email code delivery failed");
-      warn.mockRestore();
+      expect(reported).toContain(
+        statusCode === 503 ? "email_code_email" : "Email code delivery failed",
+      );
     },
   );
 
@@ -1963,24 +2025,11 @@ describe("core auth config", () => {
     await config.databaseHooks.user.create.after(normalizedCreate.data);
 
     expect(workspaceUpsertMock).not.toHaveBeenCalled();
-    expect(waitUntilMock).toHaveBeenCalledTimes(3);
+    expect(waitUntilMock).toHaveBeenCalledTimes(2);
     await flushWaitUntil();
     expect(stripeCreateUserCustomerMock).toHaveBeenCalledWith({
       email: " magic@example.com ",
       name: "",
-      userId: "user_123",
-    });
-    expect(prismaTransactionMock).toHaveBeenCalled();
-    expect(grantSignupBonusCreditsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        credits: 3000,
-        userId: "user_123",
-      }),
-      expect.anything(),
-    );
-    expect(markOutOfCreditsTasksAsToppedUpMock).toHaveBeenCalledWith({
-      organizationId: null,
-      tx: expect.anything(),
       userId: "user_123",
     });
   });
@@ -2055,20 +2104,15 @@ describe("core auth config", () => {
     });
 
     expect(workspaceUpsertMock).not.toHaveBeenCalled();
-    expect(waitUntilMock).toHaveBeenCalledTimes(3);
+    expect(waitUntilMock).toHaveBeenCalledTimes(2);
     await flushWaitUntil();
     expect(stripeCreateUserCustomerMock).toHaveBeenCalledWith({
       email: "andreas@example.com",
       name: "Andreas",
       userId: "user_123",
     });
-    expect(grantSignupBonusCreditsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        credits: 3000,
-        userId: "user_123",
-      }),
-      expect.anything(),
-    );
+    // The bonus waits for the personal workspace (createPersonalWorkspace).
+    expect(grantSignupBonusCreditsMock).not.toHaveBeenCalled();
   });
 
   it("records a social sign-up before the provider callback answers", async () => {
@@ -2144,14 +2188,11 @@ describe("core auth config", () => {
   });
 
   it("registers signup side effects with waitUntil without awaiting them in the after hook", async () => {
-    let releaseTransaction!: () => void;
-    const transactionGate = new Promise<void>((resolve) => {
-      releaseTransaction = resolve;
+    let releaseStripe!: () => void;
+    const stripeGate = new Promise<void>((resolve) => {
+      releaseStripe = resolve;
     });
-    prismaTransactionMock.mockImplementation(async (callback) => {
-      await transactionGate;
-      return callback({});
-    });
+    stripeCreateUserCustomerMock.mockImplementationOnce(() => stripeGate);
 
     await import("./auth");
 
@@ -2179,103 +2220,16 @@ describe("core auth config", () => {
       name: "Andreas",
     });
 
-    expect(waitUntilMock).toHaveBeenCalledTimes(3);
-    expect(grantSignupBonusCreditsMock).not.toHaveBeenCalled();
+    expect(waitUntilMock).toHaveBeenCalledTimes(2);
 
-    releaseTransaction();
+    releaseStripe();
     await flushWaitUntil();
 
-    expect(grantSignupBonusCreditsMock).toHaveBeenCalled();
     expect(stripeCreateUserCustomerMock).toHaveBeenCalled();
     expect(webhookCallUserWebhookMock).toHaveBeenCalledWith(
       "userCreated",
       expect.anything(),
     );
-  });
-
-  it("does not mark tasks as topped up when the signup bonus already exists", async () => {
-    grantSignupBonusCreditsMock.mockResolvedValueOnce({
-      bucketId: "bucket-existing",
-      created: false,
-    });
-
-    await import("./auth");
-
-    const [[config]] = betterAuthMock.mock.calls as Array<
-      [
-        {
-          databaseHooks: {
-            user: {
-              create: {
-                after: (user: {
-                  email: string;
-                  id: string;
-                  name: string;
-                }) => Promise<void>;
-              };
-            };
-          };
-        },
-      ]
-    >;
-
-    await config.databaseHooks.user.create.after({
-      email: "andreas@example.com",
-      id: "user_123",
-      name: "Andreas",
-    });
-
-    await flushWaitUntil();
-    expect(grantSignupBonusCreditsMock).toHaveBeenCalled();
-    expect(markOutOfCreditsTasksAsToppedUpMock).not.toHaveBeenCalled();
-  });
-
-  it("reports signup bonus grant failures to Sentry without blocking user creation", async () => {
-    grantSignupBonusCreditsMock.mockRejectedValueOnce(
-      new Error("bonus failed"),
-    );
-
-    await import("./auth");
-
-    const [[config]] = betterAuthMock.mock.calls as Array<
-      [
-        {
-          databaseHooks: {
-            user: {
-              create: {
-                after: (user: {
-                  email: string;
-                  id: string;
-                  name: string;
-                }) => Promise<void>;
-              };
-            };
-          };
-        },
-      ]
-    >;
-
-    await config.databaseHooks.user.create.after({
-      email: "andreas@example.com",
-      id: "user_123",
-      name: "Andreas",
-    });
-
-    expect(waitUntilMock).toHaveBeenCalledTimes(3);
-    await flushWaitUntil();
-    expect(stripeCreateUserCustomerMock).toHaveBeenCalledWith({
-      email: "andreas@example.com",
-      name: "Andreas",
-      userId: "user_123",
-    });
-    expect(sentryCaptureExceptionMock).toHaveBeenCalledWith(expect.any(Error), {
-      extra: {
-        userId: "user_123",
-      },
-      tags: {
-        context: "signup_bonus_grant",
-      },
-    });
   });
 
   it("does not create a personal workspace on user create", async () => {

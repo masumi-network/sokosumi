@@ -1,9 +1,10 @@
 import type { SokosumiProviderCallOptions } from "@sokosumi/ai-provider";
 import { coworkerTextLooksLikeAgentError } from "@sokosumi/ai-provider";
+import { readSokoBotAttemptAt } from "@sokosumi/utils";
 import { streamText } from "ai";
 import { findUsableCoworkerByCapabilityInWorkspace } from "@/helpers/access-control";
 import {
-  emitChatHumanMentionNotifications,
+  emitChatMessageNotifications,
   persistChatHumanMentions,
 } from "@/helpers/chat-human-mentions";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
@@ -12,10 +13,25 @@ import {
   reasoningPartsToMetadata,
   thoughtMetadataFields,
 } from "@/helpers/persist-assistant-to-chat-room";
+import { reportPreprodControlUnavailableOnce } from "@/helpers/preprod-control";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
 import { sokoBotMessageMemberId } from "@/helpers/soko-bot-message-member";
+import { getCoworkerAuthorizationHeader } from "@/lib/coworker-request-auth";
 import prisma from "@/lib/db/prisma";
-import { createCoreLogger } from "@/lib/evlog";
+import { isEvalWorkspace } from "@/lib/evals/eval-guard";
+import {
+  EMPTY_COWORKER_RESPONSE,
+  isEvalCoworkerBaseUrl,
+  scriptedReplyModel,
+  takeEvalCoworkerReply,
+} from "@/lib/evals/fake-coworker";
+import {
+  createCoreLogger,
+  emitCoreError,
+  runAsBackgroundWork,
+} from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
 import { getSokosumiProvider } from "@/lib/sokosumi-ai-provider";
 import {
   readQuoteFromMetadata,
@@ -32,25 +48,43 @@ import {
 import {
   claimMentionForDispatch,
   markMentionFailed,
+  mentionTurnProvenance,
   ROOM_COWORKER_STREAM_TIMEOUT,
   ROOM_MENTION_GIVE_UP_MS,
+  ROOM_SENT_STALE_MS,
 } from "./chat-room-mention-state";
 import {
   consumeMentionProviderStream,
   discardMentionThoughtPlaceholder,
   failMentionThoughtPlaceholder,
   failMentionWithCoworkerShell,
+  failStaleMention,
   publishMentionThoughtPlaceholder,
 } from "./chat-room-mention-stream";
-import { runSokoBotMentionDispatch } from "./chat-room-soko-bot-dispatch.service";
+import {
+  failUnclaimedSokoBotMention,
+  runSokoBotMentionDispatch,
+} from "./chat-room-soko-bot-dispatch.service";
 
 /** Cap Ably thought updates; first beat always publishes. */
 const MENTION_THOUGHT_PUBLISH_MIN_INTERVAL_MS = 250;
+
+export function dispatchReclaimedChatRoomMentions(
+  mentionIds: string[],
+): Promise<void>[] {
+  return reportPreprodControlUnavailableOnce(() =>
+    mentionIds.map((mentionId) =>
+      // Background work: its events never land on this request's event.
+      runAsBackgroundWork(() => dispatchChatRoomMention(mentionId)),
+    ),
+  );
+}
 
 /**
  * Clients poll a mention until it reaches a terminal state, so any escape from
  * the dispatch flow without marking the row pins them to an unbounded poll.
  * This is the single funnel that guarantees termination.
+ * A temporary Network refusal leaves the attempt for stale reclaim.
  */
 export async function dispatchChatRoomMention(
   mentionId: string,
@@ -58,7 +92,19 @@ export async function dispatchChatRoomMention(
   try {
     await runChatRoomMentionDispatch(mentionId);
   } catch (error) {
-    console.error("Room coworker dispatch failed:", { mentionId, error });
+    // Runs in waitUntil (or the effect outbox), so its own event.
+    emitCoreError(
+      {
+        failure: messageSafeErrorFields(error),
+        operation: "chat_room_mention_dispatch",
+        mention: { id: mentionId },
+      },
+      {
+        message: "Could not answer a chat mention",
+        why: "The dispatch threw before the mention was answered",
+        fix: "The mention is marked failed, so the asker can retry it. If this repeats, look up the error name and code under failure.",
+      },
+    );
     // Marking the row failed unpins the poller but says nothing to the person
     // watching the bubble. Anything that escaped after a placeholder was
     // opened — a thread lookup, a provider update, a room read — would leave
@@ -66,16 +112,38 @@ export async function dispatchChatRoomMention(
     const linked = await prisma.chatRoomMention
       .findUnique({
         where: { id: mentionId },
-        select: { responseMessageId: true, message: { select: { id: true } } },
+        select: {
+          responseMessageId: true,
+          sokoBotId: true,
+          message: { select: { id: true } },
+        },
       })
       .catch(() => null);
-    if (linked?.responseMessageId) {
+    // A Soko Bot mention may belong to a newer attempt by now (Retry), and
+    // its dispatch fails its own reply under that check
+    // (`failSokoBotReplyIfOwned`). An unchecked write here could fail the
+    // newer attempt and discard its answer, so write nothing and leave the
+    // mention to stale reclaim; likewise when the mention could not be read.
+    if (!linked || linked.sokoBotId) return;
+    if (linked.responseMessageId) {
       await failMentionThoughtPlaceholder({
         placeholderId: linked.responseMessageId,
         sourceMessageId: linked.message.id,
         mentionId,
       }).catch((cleanupError) => {
-        console.error("Failed to end the assistant bubble:", cleanupError);
+        emitCoreError(
+          {
+            failure: messageSafeErrorFields(cleanupError),
+            operation: "chat_room_mention_dispatch",
+            mention: { id: mentionId },
+          },
+          {
+            message:
+              "Could not end the thinking reply of a failed chat mention",
+            why: "Writing the failed state of the reply threw",
+            fix: "The reply may keep showing as thinking until the room is reloaded; the mention is still marked failed.",
+          },
+        );
       });
     }
     await markMentionFailed(mentionId, error);
@@ -86,6 +154,7 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
   const mention = await prisma.chatRoomMention.findUnique({
     where: { id: mentionId },
     include: {
+      responseMessage: { select: { metadata: true } },
       coworker: {
         select: {
           id: true,
@@ -166,6 +235,22 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
   }
 
   try {
+    const provenance = await mentionTurnProvenance(mention).catch(
+      async (error: unknown) => {
+        if (!(error instanceof DetachedNetworkRefusal)) throw error;
+        if (
+          error.final &&
+          (mention.status === "pending" ||
+            (mention.status === "sent" &&
+              mention.updatedAt.getTime() < Date.now() - ROOM_SENT_STALE_MS))
+        ) {
+          await failStaleMention(mention);
+        }
+        return null;
+      },
+    );
+    if (!provenance) return;
+
     // Soft-delete wipes content and cancels pending/sent mentions, but a
     // waitUntil already in flight may still reach here — fail closed before
     // claiming so we do not burn credits or post under a tombstone.
@@ -176,21 +261,40 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
 
     // Fail closed when the human sender row was deleted (SetNull): billing /
     // provider auth as the room creator would attribute cost to the wrong user.
+    // A Soko Bot mention fails only under a claim this worker acquires first
+    // (`failUnclaimedSokoBotMention`): the row read here may already belong to
+    // another worker setting it up, and its stamp is that worker's, not ours.
     const failWithShell = (error: unknown) =>
-      failMentionWithCoworkerShell({
-        mentionId,
-        sourceMessageId: mention.message.id,
-        roomId: mention.message.roomId,
-        parentMessageId: mention.message.parentMessageId,
-        coworkerId: mention.coworkerId,
-        sokoBotId: mention.sokoBotId,
-        existingPlaceholderId: mention.responseMessageId,
-        error,
-      });
+      mention.sokoBotId
+        ? failUnclaimedSokoBotMention(mentionId, error)
+        : failMentionWithCoworkerShell({
+            mentionId,
+            sourceMessageId: mention.message.id,
+            roomId: mention.message.roomId,
+            parentMessageId: mention.message.parentMessageId,
+            coworkerId: mention.coworkerId,
+            sokoBotId: mention.sokoBotId,
+            existingPlaceholderId: mention.responseMessageId,
+            error,
+          });
 
     // `instanceof` because unit fixtures build partial mention rows; the real
     // query selects every scalar, so this is always a Date in production.
-    const askedAt = mention.createdAt;
+    // Measured from the current attempt, not the original ask: a `pending`
+    // mention was written now or by an explicit Retry, and a reclaimed one
+    // carries its attempt's start on the reply (`readSokoBotAttemptAt`). An
+    // old failure retried today gets a fresh budget; stale reclaim of one
+    // attempt stays bounded.
+    const attemptAt =
+      mention.status === "pending"
+        ? mention.updatedAt instanceof Date
+          ? mention.updatedAt.getTime()
+          : undefined
+        : readSokoBotAttemptAt(mention.responseMessage?.metadata);
+    const askedAt =
+      mention.createdAt instanceof Date
+        ? new Date(Math.max(mention.createdAt.getTime(), attemptAt ?? 0))
+        : mention.createdAt;
     if (
       askedAt instanceof Date &&
       Date.now() - askedAt.getTime() > ROOM_MENTION_GIVE_UP_MS &&
@@ -203,10 +307,19 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
     // A bot may summon another bot, but only in an organization room: a personal
     // room has no shared workspace to run in, and every bot conversation stays
     // somewhere a person can see it.
+    // Messages posted by an external MCP agent carry `metadata.source === "mcp"`
+    // and must keep delegated assistant authority (`askedByBot: true`) rather
+    // than impersonating a direct human owner message (ADR 0077 / ADR 0088).
     const senderBot = mention.message.senderSokoBot ?? null;
-    const askedByBot =
+    const askedBySokoBot =
       mention.message.senderUserId == null && senderBot != null;
-    if (askedByBot && !mention.message.room.organizationId) {
+    const delegatedByMcp =
+      typeof mention.message.metadata === "object" &&
+      mention.message.metadata !== null &&
+      !Array.isArray(mention.message.metadata) &&
+      (mention.message.metadata as Record<string, unknown>).source === "mcp";
+    const askedByBot = askedBySokoBot || delegatedByMcp;
+    if (askedBySokoBot && !mention.message.room.organizationId) {
       await failWithShell("Soko Bots can only talk to each other in a channel");
       return;
     }
@@ -222,7 +335,7 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
       await failWithShell("Mention sender is no longer available");
       return;
     }
-    if (askedByBot && senderBot?.archivedAt) {
+    if (askedBySokoBot && senderBot?.archivedAt) {
       await failWithShell("The Soko Bot that asked is no longer active");
       return;
     }
@@ -243,6 +356,7 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
       await runSokoBotMentionDispatch({
         mentionId,
         mention,
+        provenance,
         userId,
         failWithShell,
         askedByBot,
@@ -332,10 +446,18 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
         thoughtStartedAtMs: generationStartedAtMs,
       });
     } catch (publishError) {
-      console.error("Mention Thought placeholder create failed:", {
-        mentionId,
-        error: publishError,
-      });
+      emitCoreError(
+        {
+          failure: messageSafeErrorFields(publishError),
+          operation: "chat_room_mention_dispatch",
+          mention: { id: mentionId },
+        },
+        {
+          message: "Could not open the thinking reply for a chat mention",
+          why: "Writing or publishing the reply placeholder threw",
+          fix: "The Coworker still answers; the room shows the reply once it is written.",
+        },
+      );
     }
 
     // A Soko Bot asking is named as one, so the Coworker knows who it answers.
@@ -368,17 +490,23 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
         priorThreadMention?.providerConversationId ?? null;
     }
 
+    const evalReply =
+      isEvalCoworkerBaseUrl(baseURL) && (await isEvalWorkspace(workspaceId))
+        ? ((await takeEvalCoworkerReply(coworker.id)) ?? "")
+        : null;
     let providerConversation: { id: string };
     try {
       providerConversation = existingProviderConversationId
         ? { id: existingProviderConversationId }
-        : await createCoworkerConversation({
-            responsesApiBaseUrl: baseURL,
-            sokosumiUserId: userId,
-            sokosumiOrganizationId: mention.message.room.organizationId,
-            coworkerSlug: coworker.slug,
-            sokosumiConversationId: mention.message.id,
-          });
+        : evalReply !== null
+          ? { id: `eval:${mention.message.id}` }
+          : await createCoworkerConversation({
+              responsesApiBaseUrl: baseURL,
+              sokosumiUserId: userId,
+              sokosumiOrganizationId: mention.message.room.organizationId,
+              coworkerSlug: coworker.slug,
+              sokosumiConversationId: mention.message.id,
+            });
     } catch (error) {
       await failMentionThoughtPlaceholder({
         placeholderId,
@@ -418,6 +546,13 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
       sokosumiUserId: userId,
       sokosumiOrganizationId: mention.message.room.organizationId,
       providerConversationId: providerConversation.id,
+      getAuthorization: () =>
+        getCoworkerAuthorizationHeader({
+          coworkerBaseUrl: baseURL,
+          userId,
+          organizationId: mention.message.room.organizationId,
+          coworkerSlug: coworker.slug,
+        }),
       onResponseStarted: (responseId: string) => {
         providerResponseId = responseId;
       },
@@ -448,7 +583,11 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
     });
 
     const result = streamText({
-      model: getSokosumiProvider()(null),
+      telemetry: { functionId: "coworker-chat-reply" },
+      model:
+        evalReply !== null
+          ? scriptedReplyModel(evalReply)
+          : getSokosumiProvider()(null),
       messages: [{ role: "user", content: prompt }],
       maxRetries: 0,
       timeout: ROOM_COWORKER_STREAM_TIMEOUT,
@@ -488,10 +627,19 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
               });
             })
             .catch((publishError) => {
-              console.error("Mention Thought placeholder publish failed:", {
-                mentionId,
-                error: publishError,
-              });
+              emitCoreError(
+                {
+                  failure: messageSafeErrorFields(publishError),
+                  operation: "chat_room_mention_dispatch",
+                  mention: { id: mentionId },
+                },
+                {
+                  message:
+                    "Could not update the thinking reply of a chat mention",
+                  why: "Publishing the reply update threw",
+                  fix: "The next update or the final answer replaces it.",
+                },
+              );
             });
         });
       await thoughtPublishQueue;
@@ -508,7 +656,7 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
       if (!responseText || coworkerTextLooksLikeAgentError(responseText)) {
         await markMentionFailed(
           mentionId,
-          responseText || "Coworker returned an empty response",
+          responseText || EMPTY_COWORKER_RESPONSE,
         );
         keepFailedPlaceholder = true;
         return;
@@ -661,12 +809,10 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
         publishedMessageIds.sourceMessageId,
         "mention_status",
       );
-      if (publishedMessageIds.mentionedUserIds.length > 0) {
-        await emitChatHumanMentionNotifications({
-          messageId: publishedMessageIds.responseMessageId,
-          mentionedUserIds: publishedMessageIds.mentionedUserIds,
-        });
-      }
+      await emitChatMessageNotifications({
+        messageId: publishedMessageIds.responseMessageId,
+        mentionedUserIds: publishedMessageIds.mentionedUserIds,
+      });
     } catch (error) {
       keepFailedPlaceholder = true;
       throw error;

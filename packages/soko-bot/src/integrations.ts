@@ -77,6 +77,18 @@ export const SOKO_BOT_SLACK_CAPTURE_TOOLS = {
   userInfo: "SLACK_RETRIEVE_DETAILED_USER_INFORMATION",
 } as const;
 
+/**
+ * X the same way: whom the owner writes with in direct messages, who follows
+ * them and whom they follow.
+ */
+export const SOKO_BOT_X_CAPTURE_TOOLS = {
+  provider: "twitter",
+  me: "TWITTER_USER_LOOKUP_ME",
+  dmEvents: "TWITTER_GET_RECENT_DM_EVENTS",
+  followers: "TWITTER_FOLLOWERS_BY_USER_ID",
+  following: "TWITTER_FOLLOWING_BY_USER_ID",
+} as const;
+
 /** Toolkits whose mail is ingested and read through the dedicated inbox tools only. */
 export function isSokoBotEmailProvider(id: string): boolean {
   return getSokoBotIntegrationProvider(id)?.kinds.includes("email") ?? false;
@@ -138,6 +150,8 @@ export interface SokoBotInboxMessage {
   receivedAt: string;
   unread: boolean;
   labels: string[];
+  /** When the owner answered in this thread after it arrived, from their sent mail. */
+  repliedAt?: string;
 }
 
 export interface SokoBotInboxAttachment {
@@ -163,7 +177,11 @@ export interface SokoBotCalendarEvent {
   allDay: boolean;
   location: string | null;
   attendees: string[];
+  /** The provider omitted invitees or the list was shortened for this response. */
+  attendeesIncomplete?: boolean;
   organizer: string | null;
+  /** Authorized chat tool evidence. The link identifies a saved mailbox. A name requires agreement with the invite. */
+  contactReferences?: { email: string; link: string; name?: string }[];
   description: string | null;
   link: string | null;
 }

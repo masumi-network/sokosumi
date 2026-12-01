@@ -2,10 +2,18 @@
 
 import { Download, ExternalLink, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
 
+import { GoogleSheetBar } from "@/app/drive/components/google-sheet-bar";
+import { MarkdownDownloadMenu } from "@/app/drive/components/markdown-download-menu";
+import { CapTableFileView } from "@/components/cap-table/cap-table-view";
 import Markdown from "@/components/markdown";
+import { SpreadsheetFileView } from "@/components/spreadsheet/spreadsheet-view";
+import { TeamFileView } from "@/components/team/team-view";
 import { Button } from "@/components/ui/button";
+import { useDriveFilePreviewText } from "@/hooks/effects/use-drive-file-preview-text";
+import { isCapTableFileName } from "@/lib/cap-table-file";
+import { spreadsheetKind } from "@/lib/spreadsheet-file";
+import { isTeamFileName } from "@/lib/team-file";
 import { classifyFilePreview } from "@/lib/utils/file-preview";
 import type { FileStore } from "@/lib/utils/file-search.client";
 
@@ -21,12 +29,20 @@ import type { FileStore } from "@/lib/utils/file-search.client";
  * has already had once.
  */
 
-/** Rendered in place. Everything else is offered as a download instead. */
+/**
+ * Rendered in place. Everything else is offered as a download instead.
+ *
+ * SVG is safe here only because it is shown through `<img>`: the browser then
+ * runs it in secure static mode (no script, no external fetches, no
+ * navigation). Never inline it, embed it in `<object>`/`<iframe>`, or serve it
+ * `inline` from the content route; Core keeps it an attachment.
+ */
 const IMAGE_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/gif",
   "image/webp",
+  "image/svg+xml",
 ]);
 const TEXT_TYPES = new Set([
   "text/plain",
@@ -67,8 +83,13 @@ export function rendersAsMarkdown(type: string): boolean {
   return type === MARKDOWN_TYPE;
 }
 
+/** Whether the detail view shows this type through an `<img>`. */
+export function rendersAsImage(type: string): boolean {
+  return IMAGE_TYPES.has(type);
+}
+
 /** Text is read into the page, so it needs a ceiling of its own. */
-const MAX_TEXT_PREVIEW_BYTES = 512 * 1024;
+export const MAX_TEXT_PREVIEW_BYTES = 512 * 1024;
 
 export function contentUrl(input: {
   resourceId: string;
@@ -104,8 +125,10 @@ const EXTENSION_TYPES: Record<string, string> = {
   md: "text/markdown",
   pdf: "application/pdf",
   png: "image/png",
+  svg: "image/svg+xml",
   txt: "text/plain",
   webp: "image/webp",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 };
 
 export function effectiveType(
@@ -123,11 +146,6 @@ export function effectiveType(
   return EXTENSION_TYPES[extension] ?? declared;
 }
 
-type TextState =
-  | { kind: "loading" }
-  | { kind: "ready"; text: string }
-  | { kind: "failed" };
-
 export function DriveFilePreview({
   resourceId,
   store,
@@ -144,36 +162,20 @@ export function DriveFilePreview({
   const t = useTranslations("App.Drive.Files");
   const type = effectiveType(mimeType, displayName);
   const source = contentUrl({ resourceId, store });
+  const isTeam = isTeamFileName(displayName);
+  const isCapTable = isCapTableFileName(displayName);
+  const sheet = spreadsheetKind(type, displayName);
   const isText =
+    !isTeam &&
+    !isCapTable &&
+    !sheet &&
     TEXT_TYPES.has(type) &&
     (sizeBytes === null || sizeBytes <= MAX_TEXT_PREVIEW_BYTES);
   // Played from the same authorized route, so nothing public is handed out.
   const { isVideo, isAudio } = classifyFilePreview(source, displayName, type);
 
-  const [text, setText] = useState<TextState>({ kind: "loading" });
-
-  useEffect(() => {
-    if (!isText) return;
-    let cancelled = false;
-
-    void (async () => {
-      setText({ kind: "loading" });
-      try {
-        const response = await fetch(source);
-        if (!response.ok) throw new Error(String(response.status));
-        const body = await response.text();
-        if (!cancelled) setText({ kind: "ready", text: body });
-      } catch {
-        // A preview that cannot load is not an error screen: the download
-        // below still works, and that is what the reader came for.
-        if (!cancelled) setText({ kind: "failed" });
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isText, source]);
+  const text = useDriveFilePreviewText(isText, source);
+  const downloadUrl = contentUrl({ resourceId, store, download: true });
 
   const actions = (
     <div className="flex flex-wrap gap-2">
@@ -183,15 +185,21 @@ export function DriveFilePreview({
           {t("previewOpen")}
         </a>
       </Button>
-      <Button asChild variant="outline" size="sm">
-        <a
-          href={contentUrl({ resourceId, store, download: true })}
-          download={displayName}
-        >
-          <Download className="size-4" />
-          {t("previewDownload")}
-        </a>
-      </Button>
+      {rendersAsMarkdown(type) ? (
+        <MarkdownDownloadMenu
+          url={source}
+          downloadUrl={downloadUrl}
+          fileName={displayName}
+          sizeBytes={sizeBytes}
+        />
+      ) : (
+        <Button asChild variant="outline" size="sm">
+          <a href={downloadUrl} download={displayName}>
+            <Download className="size-4" />
+            {t("previewDownload")}
+          </a>
+        </Button>
+      )}
     </div>
   );
 
@@ -205,10 +213,17 @@ export function DriveFilePreview({
         {actions}
       </div>
 
-      {IMAGE_TYPES.has(type) ? (
+      <GoogleSheetBar resourceId={resourceId} store={store} />
+
+      {isTeam ? (
+        <TeamFileView url={source} />
+      ) : isCapTable ? (
+        <CapTableFileView url={source} />
+      ) : sheet ? (
+        <SpreadsheetFileView url={source} kind={sheet} />
+      ) : rendersAsImage(type) ? (
         // Not `next/image`: the bytes come from an authorized route with a
         // per-request check, not from an optimizable public asset.
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={source}
           alt={displayName}

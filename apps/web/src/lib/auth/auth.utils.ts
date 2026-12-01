@@ -1,6 +1,7 @@
+import { isCmoMcpOnlyOAuthScope } from "@sokosumi/utils";
+
 import type { AuthMethodId } from "@/lib/schemas/auth";
 
-const AUTH_SESSION_INITIAL_WAIT_MS = 200;
 const AUTH_SESSION_RETRY_WAIT_MS = 500;
 const AUTH_SESSION_GET_TIMEOUT_MS = 5_000;
 // `error` and `error_description` are what a failed sign-in brings back to the
@@ -24,6 +25,7 @@ interface AuthSessionResponse<TSession = unknown> {
   data?: {
     session?: TSession | null;
   } | null;
+  error?: unknown;
 }
 
 function waitForMs(ms: number): Promise<void> {
@@ -58,8 +60,26 @@ export function createAuthSessionGetter<TSession>(
 ): () => Promise<TSession | null> {
   return async () => {
     const sessionResponse = await getSessionResponse();
+    if (sessionResponse?.error) {
+      // A refused session is a signed-out reader, not an outage: the caller
+      // sends them to sign in. Anything else is an answer nobody gave. 403
+      // stays an outage, as on the server: on `/auth/get-session` it is the
+      // trusted-origin check or a WAF rule, and reading it as signed out
+      // would hide that misconfiguration behind a sign-in page.
+      if (isSignedOutStatus(sessionResponse.error)) return null;
+      throw sessionResponse.error;
+    }
     return sessionResponse?.data?.session ?? null;
   };
+}
+
+function isSignedOutStatus(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    error.status === 401
+  );
 }
 
 /**
@@ -101,8 +121,8 @@ export async function waitForAuthSession<TSession = unknown>({
 }: WaitForAuthSessionOptions<TSession>): Promise<TSession | null> {
   discardRetiredAblyRealtimeClientAfterSignIn();
 
-  await waitForMs(AUTH_SESSION_INITIAL_WAIT_MS);
-
+  // The cookie is usually in place once the sign-in response resolves, so the
+  // first check runs at once; the retry below covers one still settling.
   const session = await getSessionOrNull(getSession);
   if (session) {
     return session;
@@ -502,6 +522,41 @@ function hasOAuthPrompt(oauthQuery: string, prompt: string): boolean {
  */
 export function oauthRequestAsksForNewAccount(oauthQuery: string): boolean {
   return hasOAuthPrompt(oauthQuery, "create");
+}
+
+/** A product whose Log in and Register wear its own look. */
+export type OAuthRequestBrand = "cmo";
+
+const CMO_CALLBACK_PATH = "/api/auth/callback/sokosumi";
+
+/**
+ * The look the signed request's product gets: CMO.xyz for CMO web sign-ins
+ * (whose callback lives on cmo.xyz or local CMO) and for third-party CMO.xyz
+ * MCP OAuth clients requesting only `cmo:mcp` without Sokosumi scopes.
+ */
+export function oauthRequestBrand(
+  oauthQuery: string,
+): OAuthRequestBrand | undefined {
+  const params = new URLSearchParams(oauthQuery);
+  if (isCmoMcpOnlyOAuthScope(params.get("scope"))) {
+    return "cmo";
+  }
+  const redirect = URL.parse(params.get("redirect_uri") ?? "");
+  if (redirect?.pathname !== CMO_CALLBACK_PATH) {
+    return undefined;
+  }
+  const host = redirect.hostname;
+  return host === "cmo.xyz" || host.endsWith(".cmo.xyz") || host === "localhost"
+    ? "cmo"
+    : undefined;
+}
+
+/**
+ * The product a sign-in page names in its tab title and cookie notice: the
+ * one the person is signing in to.
+ */
+export function authProductName(brand: OAuthRequestBrand | undefined): string {
+  return brand === "cmo" ? "CMO.XYZ" : "Sokosumi";
 }
 
 /**

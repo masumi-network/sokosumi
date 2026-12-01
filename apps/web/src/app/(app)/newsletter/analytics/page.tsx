@@ -17,6 +17,8 @@ import { loadAnalyticsSearchParams } from "./search-params";
 
 export const instant = false;
 
+export { generateNewsletterMetadata as generateMetadata } from "@/app/newsletter/newsletter-project";
+
 interface NewsletterAnalyticsPageProps {
   searchParams: Promise<SearchParams>;
 }
@@ -29,11 +31,7 @@ export default async function NewsletterAnalyticsPage({
 
   const scope = await loadNewsletterProject(searchParams);
   if (!scope.project) {
-    return newsletterWorkspacePage({
-      path: "/newsletter/analytics",
-      searchParams,
-      unavailable: scope.unavailable,
-    });
+    return newsletterWorkspacePage({ unavailable: scope.unavailable });
   }
   const { project } = scope;
   if (!(await newsletterService.getSettings(project.id)))
@@ -60,10 +58,9 @@ export default async function NewsletterAnalyticsPage({
 
   return (
     <NewsletterPageShell
-      description={t("Analytics.description")}
-      heading={page("projectTitle", { project: project.name })}
+      cmoProjectId={project.cmo ? project.id : undefined}
       navigationLabel={t("navigation")}
-      tabs={getNewsletterTabs(project.id, true, t)}
+      tabs={getNewsletterTabs(project.id, true, t, project.cmo)}
       title={page("title")}
     >
       <NewsletterAnalyticsView projectId={project.id} analytics={analytics} />

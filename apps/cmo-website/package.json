@@ -1,0 +1,16 @@
+{
+  "name": "cmo-website",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "26.x"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
+    "test:ci": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}

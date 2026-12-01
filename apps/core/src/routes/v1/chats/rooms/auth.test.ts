@@ -63,7 +63,7 @@ const {
         findMany: vi.fn().mockResolvedValue([]),
       },
       notification: {
-        groupBy: vi.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       chatRoomPinnedMessage: {
         groupBy: vi.fn().mockResolvedValue([]),
@@ -82,9 +82,18 @@ vi.mock("@vercel/functions", () => ({
 
 vi.mock("@/services/chat-room-coworker-dispatch.service", () => ({
   dispatchChatRoomMention: vi.fn(),
+  dispatchReclaimedChatRoomMentions: vi.fn().mockReturnValue([]),
 }));
 vi.mock("@/services/chat-room-mention-state", () => ({
   listStaleSentChatRoomMentionIds: vi.fn().mockResolvedValue([]),
+}));
+// A posted message's after-commit effects: realtime publish, link unfurls,
+// and reader invalidation. Not what an auth gate test is about.
+vi.mock("@/helpers/chat-room-message-realtime", () => ({
+  publishChatRoomMessageRealtime: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("@/services/chat-room-message-unfurl.service", () => ({
+  scheduleChatRoomMessageUnfurls: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Stream routes: auth/membership only — keep heavy stream deps inert.

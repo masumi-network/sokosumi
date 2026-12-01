@@ -1,10 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useChatRefreshScheduler } from "@/hooks/effects/use-chat-refresh-scheduler";
 import { resetChatReadThrottleForTests } from "@/lib/chat/chat-read-throttle";
 
 import { fetchBackgroundJson } from "./fetch-background-json";
-import { useChatRefreshScheduler } from "./use-chat-refresh-scheduler";
 
 const TIMEOUT_MS = 20_000;
 
@@ -97,6 +97,28 @@ describe("fetchBackgroundJson", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("lets a read answer that Core's 12s cold start kept waiting", async () => {
+    fetchMock.mockImplementationOnce(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((resolve, reject) => {
+          const timer = setTimeout(
+            () => resolve(response(200, { data: ["room-1"] })),
+            12_500,
+          );
+          init.signal.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    );
+
+    const result = fetchBackgroundJson("/api/chat/rooms", TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(12_500);
+
+    await expect(result).resolves.toEqual({ data: ["room-1"] });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("aborts an attempt that never answers and retries it", async () => {
     // The route has no timeout of its own around the Core read, so it can hang
     // forever. Without a per-attempt ceiling that one request would spend the
@@ -113,7 +135,7 @@ describe("fetchBackgroundJson", () => {
       .mockResolvedValueOnce(response(200, { data: ["room-1"] }));
 
     const result = fetchBackgroundJson("/api/chat/rooms", TIMEOUT_MS);
-    await vi.advanceTimersByTimeAsync(9_000 + 1_000);
+    await vi.advanceTimersByTimeAsync(13_000 + 1_000);
 
     await expect(result).resolves.toEqual({ data: ["room-1"] });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -331,5 +353,25 @@ describe("fetchBackgroundJson", () => {
     expect(refresh).not.toHaveBeenCalled();
 
     unmount();
+  });
+
+  it("clears deadline and attempt timers synchronously when the caller signal aborts", async () => {
+    const stalled = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValue(stalled.promise);
+    const caller = new AbortController();
+
+    const read = fetchBackgroundJson(
+      "/api/chat/rooms",
+      TIMEOUT_MS,
+      undefined,
+      caller.signal,
+    );
+    expect(vi.getTimerCount()).toBe(2);
+
+    caller.abort();
+    expect(vi.getTimerCount()).toBe(0);
+
+    stalled.reject(new DOMException("Aborted", "AbortError"));
+    await expect(read).resolves.toBeNull();
   });
 });

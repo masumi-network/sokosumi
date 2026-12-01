@@ -14,10 +14,12 @@ import { emitChatRoomMessageCreatedEffects } from "@/helpers/chat-room-message-c
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
+import { networkStamp } from "@/helpers/preprod-control";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { created } from "@/helpers/response";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
 import prisma from "@/lib/db/prisma";
+import { runAsBackgroundWork } from "@/lib/evlog";
 import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
@@ -32,12 +34,12 @@ import {
   chatRoomMessageSchema,
   createChatRoomMessageRequestSchema,
 } from "@/schemas/chat-room.schema";
-import { enqueueChatMessageSignal } from "@/services/chat-message-signals.service";
 import {
   resolveAttachedSkills,
   skillMetadata,
 } from "@/services/chat-message-skills.service";
 import { dispatchChatRoomMention } from "@/services/chat-room-coworker-dispatch.service";
+import type { NewChatRoomMention } from "@/services/chat-room-mention-state";
 import { scheduleChatRoomMessageUnfurls } from "@/services/chat-room-message-unfurl.service";
 
 import {
@@ -55,6 +57,7 @@ import {
   resolveThreadParentMessageId,
   withChatRoomReplyCount,
 } from "../../helpers";
+import { emitHumanRoomMessageEffects } from "../../human-message-effects";
 import { markChatRoomThreadRead } from "../../room-unread";
 import { requireWritableChatRoom } from "../../writable-chat-room";
 
@@ -162,16 +165,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       if (mentionedUserIds.length > 0) {
         waitUntil(
-          emitChatHumanMentionNotifications({
-            messageId: message.id,
-            mentionedUserIds,
-          }),
+          runAsBackgroundWork(() =>
+            emitChatHumanMentionNotifications({
+              messageId: message.id,
+              mentionedUserIds,
+            }),
+          ),
         );
       }
 
       await publishChatRoomMessageRealtime(message, "create");
 
-      waitUntil(scheduleChatRoomMessageUnfurls(message.id));
+      waitUntil(
+        runAsBackgroundWork(() => scheduleChatRoomMessageUnfurls(message.id)),
+      );
 
       // Only a direct room needs the roster here, to count the humans in it.
       // A channel leaves the read to the emitter, which runs after the
@@ -200,43 +207,46 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         })
       ) {
         // A member the message named was sent a mention of their own.
-        const mentionedUserIdSet = new Set(mentionedUserIds);
-        const recipientUserIds = memberUserIds.filter(
-          (userId) => !mentionedUserIdSet.has(userId),
-        );
+        // Direct delivery keeps only the channels that mention did not cover.
+        const recipientUserIds = memberUserIds;
         if (recipientUserIds.length > 0) {
           waitUntil(
-            emitChatDirectMessageNotifications({
-              roomId: room.id,
-              roomName: room.name,
-              organizationId: room.organizationId,
-              messageId: message.id,
-              parentMessageId: message.parentMessageId,
-              content: message.content,
-              authorUserId: null,
-              authorName,
-              recipientUserIds,
-            }),
+            runAsBackgroundWork(() =>
+              emitChatDirectMessageNotifications({
+                roomId: room.id,
+                roomName: room.name,
+                organizationId: room.organizationId,
+                messageId: message.id,
+                parentMessageId: message.parentMessageId,
+                content: message.content,
+                authorUserId: null,
+                authorName,
+                recipientUserIds,
+                mentionedUserIds,
+              }),
+            ),
           );
         }
       }
 
       waitUntil(
-        emitChatRoomMessageCreatedEffects({
-          roomId: room.id,
-          roomName: room.name,
-          roomKind: room.kind,
-          organizationId: room.organizationId,
-          messageId: message.id,
-          parentMessageId: message.parentMessageId,
-          content: message.content,
-          authorUserId: null,
-          authorName,
-          // Already read for the direct-message decision, so the emitter is
-          // not asked to read the same roster again.
-          memberUserIds,
-          mentionedUserIds,
-        }),
+        runAsBackgroundWork(() =>
+          emitChatRoomMessageCreatedEffects({
+            roomId: room.id,
+            roomName: room.name,
+            roomKind: room.kind,
+            organizationId: room.organizationId,
+            messageId: message.id,
+            parentMessageId: message.parentMessageId,
+            content: message.content,
+            authorUserId: null,
+            authorName,
+            // Already read for the direct-message decision, so the emitter is
+            // not asked to read the same roster again.
+            memberUserIds,
+            mentionedUserIds,
+          }),
+        ),
       );
 
       return created(
@@ -343,42 +353,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           quote,
         );
 
-        // A thread reply goes to every coworker already part of the thread —
-        // as a sender or a mention target — without requiring a fresh @mention.
-        let threadCoworkerIds: string[] = [];
-        let threadSokoBotIds: string[] = [];
-        if (parentMessageId) {
-          const threadMessages = await tx.chatRoomMessage.findMany({
-            where: {
-              roomId: room.id,
-              OR: [{ id: parentMessageId }, { parentMessageId }],
-            },
-            select: {
-              senderCoworkerId: true,
-              senderSokoBotId: true,
-              mentionsAsSource: {
-                select: { coworkerId: true, sokoBotId: true },
-              },
-            },
-          });
-          threadCoworkerIds = threadMessages.flatMap((threadMessage) => [
-            ...(threadMessage.senderCoworkerId
-              ? [threadMessage.senderCoworkerId]
-              : []),
-            ...threadMessage.mentionsAsSource.flatMap((mention) =>
-              mention.coworkerId ? [mention.coworkerId] : [],
-            ),
-          ]);
-          threadSokoBotIds = threadMessages.flatMap((threadMessage) => [
-            ...(threadMessage.senderSokoBotId
-              ? [threadMessage.senderSokoBotId]
-              : []),
-            ...threadMessage.mentionsAsSource.flatMap((mention) =>
-              mention.sokoBotId ? [mention.sokoBotId] : [],
-            ),
-          ]);
-        }
-
+        // A thread reply reaches a coworker or assistant only when it names
+        // them: one that was part of the thread answered questions meant for
+        // someone else.
         const mentionedCoworkerIds = skipCoworkerMentions
           ? []
           : resolveMentionedCoworkerIds({
@@ -386,7 +363,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
               explicitCoworkerIds: [
                 ...(body.mentionedCoworkerIds ?? []),
                 ...directCoworkerIds,
-                ...threadCoworkerIds,
               ],
               roomCoworkers: room.coworkerMembers.map(({ coworker }) => ({
                 id: coworker.id,
@@ -399,7 +375,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           explicitSokoBotIds: [
             ...(body.mentionedSokoBotIds ?? []),
             ...directSokoBotIds,
-            ...threadSokoBotIds,
           ],
           roomSokoBots: room.sokoBotMembers.map(({ sokoBot }) => ({
             id: sokoBot.id,
@@ -417,6 +392,24 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           excludeUserId: userContext.userId,
         });
 
+        // Read only for a message that mentions someone: a Preprod post
+        // without mentions writes no Network row.
+        let mentions: NewChatRoomMention[] = [];
+        if (mentionedCoworkerIds.length + mentionedSokoBotIds.length > 0) {
+          const stamp = await networkStamp(c.var.networkScope.network, tx);
+          mentions = [
+            ...mentionedCoworkerIds.map((coworkerId) => ({
+              ...stamp,
+              coworkerId,
+              sokoBotId: null,
+            })),
+            ...mentionedSokoBotIds.map((sokoBotId) => ({
+              ...stamp,
+              coworkerId: null,
+              sokoBotId,
+            })),
+          ];
+        }
         const message = await tx.chatRoomMessage.create({
           data: {
             roomId: room.id,
@@ -426,16 +419,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             ...(clientId ? { clientMessageId: clientId } : {}),
             ...(metadata ? { metadata } : {}),
             mentionsAsSource: {
-              create: [
-                ...mentionedCoworkerIds.map((coworkerId) => ({
-                  coworkerId,
-                  sokoBotId: null,
-                })),
-                ...mentionedSokoBotIds.map((sokoBotId) => ({
-                  coworkerId: null,
-                  sokoBotId: sokoBotId,
-                })),
-              ],
+              create: mentions,
             },
             userMentionsAsSource: {
               create: mentionedUserIds.map((mentionedUserId) => ({
@@ -538,80 +522,40 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     if (didCreate) {
       for (const mentionId of mentionIds) {
-        waitUntil(dispatchChatRoomMention(mentionId));
+        // Background work: its events never land on this request's event.
+        waitUntil(
+          runAsBackgroundWork(() => dispatchChatRoomMention(mentionId)),
+        );
       }
 
-      // The same rule the direct-message row is written by, so a mention and
-      // a message in the same room cannot disagree about whether that room is
-      // a pair.
-      const isDirectPair = shouldEmitChatDirectMessageNotifications({
-        kind: room.kind,
-        memberUserIds: room.memberUserIds,
-      });
       if (mentionedUserIds.length > 0) {
         waitUntil(
-          emitChatMentionNotifications({
-            roomId: room.id,
-            roomName: room.name,
-            roomShape: chatMentionRoomShape({
-              kind: room.kind,
-              memberUserIds: room.memberUserIds,
-              nonHumanMemberCount: room.nonHumanMemberCount,
-            }),
-            organizationId: room.organizationId,
-            messageId: message.id,
-            content: message.content,
-            authorUserId: userContext.userId,
-            authorName: message.senderUser?.name ?? "Someone",
-            mentionedUserIds,
-          }),
-        );
-      }
-
-      if (isDirectPair) {
-        const mentionedUserIdSet = new Set(mentionedUserIds);
-        const recipientUserIds = room.memberUserIds.filter(
-          (userId) =>
-            userId !== userContext.userId && !mentionedUserIdSet.has(userId),
-        );
-        if (recipientUserIds.length > 0) {
-          waitUntil(
-            emitChatDirectMessageNotifications({
+          runAsBackgroundWork(() =>
+            emitChatMentionNotifications({
               roomId: room.id,
               roomName: room.name,
+              roomShape: chatMentionRoomShape({
+                kind: room.kind,
+                memberUserIds: room.memberUserIds,
+                nonHumanMemberCount: room.nonHumanMemberCount,
+              }),
               organizationId: room.organizationId,
               messageId: message.id,
-              parentMessageId: message.parentMessageId,
               content: message.content,
               authorUserId: userContext.userId,
               authorName: message.senderUser?.name ?? "Someone",
-              recipientUserIds,
+              mentionedUserIds,
             }),
-          );
-        }
+          ),
+        );
       }
 
-      waitUntil(
-        emitChatRoomMessageCreatedEffects({
-          roomId: room.id,
-          roomName: room.name,
-          roomKind: room.kind,
-          organizationId: room.organizationId,
-          messageId: message.id,
-          parentMessageId: message.parentMessageId,
-          content: message.content,
-          authorUserId: userContext.userId,
-          authorName: message.senderUser?.name ?? "Someone",
-          // Read inside the write transaction, so the roster is the one the
-          // message was posted against.
-          memberUserIds: room.memberUserIds,
-          mentionedUserIds,
-        }),
-      );
-
-      waitUntil(scheduleChatRoomMessageUnfurls(message.id));
-      // Jev reads it once the room goes quiet; never in front of the send.
-      waitUntil(enqueueChatMessageSignal(message.id));
+      emitHumanRoomMessageEffects({
+        message,
+        room,
+        authorUserId: userContext.userId,
+        mentionedUserIds,
+      });
     }
 
     await publishChatRoomMessageRealtime(message, "create");

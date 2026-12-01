@@ -1,11 +1,9 @@
-import type { NewsletterIssue } from "@sokosumi/core-client";
-import { isValidTimezone } from "@sokosumi/utils";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import type { SearchParams } from "nuqs/server";
-import { Temporal } from "temporal-polyfill";
 
+import { CoreApiRequestError } from "@/lib/clients/core.client";
 import { newsletterService } from "@/lib/services/newsletter.service";
 
 import { NewsletterPageShell } from "../components/newsletter-page-shell";
@@ -14,18 +12,14 @@ import {
   newsletterWorkspacePage,
 } from "../newsletter-project";
 import { getNewsletterTabs, newsletterHref } from "../newsletter-tabs";
-import { NewsletterCalendar } from "./calendar";
-import {
-  CALENDAR_ISSUE_STATUSES,
-  getMonthGridRange,
-  resolveMonth,
-} from "./month";
-import { loadCalendarSearchParams } from "./search-params";
+import { NewsletterCalendar } from "./newsletter-calendar";
 
 export const instant = false;
 
-/** A month holds a handful of issues; stop well before an unbounded loop. */
-const MAX_PAGES = 5;
+export { generateNewsletterMetadata as generateMetadata } from "@/app/newsletter/newsletter-project";
+
+/** Core's page limit. ponytail: newest 100 only; the full Calendar has the rest. */
+const CALENDAR_ISSUE_LIMIT = 100;
 
 export default async function NewsletterCalendarPage({
   searchParams,
@@ -37,55 +31,35 @@ export default async function NewsletterCalendarPage({
 
   const scope = await loadNewsletterProject(searchParams);
   if (!scope.project) {
-    return newsletterWorkspacePage({
-      path: "/newsletter/calendar",
-      searchParams,
-      unavailable: scope.unavailable,
-    });
+    return newsletterWorkspacePage({ unavailable: scope.unavailable });
   }
   const { project } = scope;
   const newsletter = await newsletterService.getSettings(project.id);
   if (!newsletter) redirect(newsletterHref("/newsletter/settings", project.id));
 
-  const query = await loadCalendarSearchParams(searchParams);
-  // Until the browser reports its zone the grid renders in UTC, as Calendar does.
-  const timeZone = isValidTimezone(query.timezone) ? query.timezone : "UTC";
-  const month = resolveMonth(query.month, timeZone);
-  const range = getMonthGridRange(month, timeZone);
-  const issues: NewsletterIssue[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const response = await newsletterService.listIssues(project.id, {
-      limit: 100,
-      ...range,
-      ...(cursor ? { cursor } : {}),
-    });
-    issues.push(...response.data);
-    cursor = response.meta.pagination.nextCursor ?? undefined;
-    if (!cursor) break;
-  }
-
-  const [page, t] = await Promise.all([
+  const [response, page, t] = await Promise.all([
+    newsletterService
+      .listIssues(project.id, { limit: CALENDAR_ISSUE_LIMIT })
+      .catch((error: unknown) => {
+        if (error instanceof CoreApiRequestError && error.status === 404)
+          notFound();
+        throw error;
+      }),
     getTranslations("App.Newsletter"),
     getTranslations("App.Projects.Newsletter"),
   ]);
 
   return (
     <NewsletterPageShell
-      description={t("Calendar.description")}
-      heading={page("projectTitle", { project: project.name })}
+      cmoProjectId={project.cmo ? project.id : undefined}
       navigationLabel={t("navigation")}
-      tabs={getNewsletterTabs(project.id, true, t)}
+      tabs={getNewsletterTabs(project.id, true, t, project.cmo)}
       title={page("title")}
     >
       <NewsletterCalendar
         projectId={project.id}
-        month={month}
-        timeZone={timeZone}
-        today={Temporal.Now.plainDateISO(timeZone).toString()}
-        issues={issues.filter((issue) =>
-          CALENDAR_ISSUE_STATUSES.some((status) => status === issue.status),
-        )}
+        issues={response.data}
+        total={response.meta.pagination.total}
       />
     </NewsletterPageShell>
   );

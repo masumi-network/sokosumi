@@ -1,14 +1,14 @@
 import type { Prisma } from "@sokosumi/database";
 import { waitUntil } from "@vercel/functions";
-
 import {
-  emitChatHumanMentionNotifications,
+  emitChatMessageNotifications,
   persistChatHumanMentions,
 } from "@/helpers/chat-human-mentions";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
+import { runAsBackgroundWork } from "@/lib/evlog";
 import type { PersistedChatUiPart } from "./message-content";
 
 export function reasoningPartsToMetadata(
@@ -173,7 +173,7 @@ export async function persistAssistantToChatRoom(params: {
           senderCoworkerId,
           senderUserId: null,
           content: contentText,
-          metadata,
+          ...(metadata !== undefined && { metadata }),
           responsesApiResponseId: responseId,
           parentMessageId: parentMessageId ?? null,
         },
@@ -195,14 +195,14 @@ export async function persistAssistantToChatRoom(params: {
       invalidateChatRoomMessageReaders({ roomId }),
       publishChatRoomMessageRealtimeById(created.id, "create"),
     ]);
-    if (created.mentionedUserIds.length > 0) {
-      waitUntil(
-        emitChatHumanMentionNotifications({
+    waitUntil(
+      runAsBackgroundWork(() =>
+        emitChatMessageNotifications({
           messageId: created.id,
           mentionedUserIds: created.mentionedUserIds,
         }),
-      );
-    }
+      ),
+    );
     return { id: created.id };
   } catch (error) {
     if (!responseId || !isPrismaUniqueViolation(error)) {
@@ -270,8 +270,6 @@ export async function persistUserMessageToChatRoom(params: {
     ...(metadata ?? {}),
     ...(clientId ? { client_message_id: clientId } : {}),
   };
-  const metadataToStore =
-    Object.keys(mergedMetadata).length > 0 ? mergedMetadata : undefined;
 
   try {
     const created = await prisma.$transaction(async (tx) => {
@@ -281,7 +279,9 @@ export async function persistUserMessageToChatRoom(params: {
           senderUserId,
           senderCoworkerId: null,
           content: contentText,
-          metadata: metadataToStore,
+          ...(Object.keys(mergedMetadata).length > 0 && {
+            metadata: mergedMetadata,
+          }),
           clientMessageId: clientId,
           parentMessageId: parentMessageId ?? null,
         },

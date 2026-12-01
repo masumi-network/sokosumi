@@ -1,6 +1,6 @@
 {
   "name": "@masumi_network/sokosumi",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Developer CLI for Sokosumi Coworker builders",
   "type": "module",
   "license": "MIT",
@@ -24,11 +24,12 @@
     "build": "tsc -p tsconfig.build.json",
     "sokosumi": "pnpm build && node dist/bin/sokosumi.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test \"test/**/*.test.ts\"",
-    "test:ci": "tsx --test --test-force-exit \"test/**/*.test.ts\""
+    "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
+    "test:ci": "vitest run"
   },
   "engines": {
-    "node": "24.x"
+    "node": "26.x"
   },
   "dependencies": {
     "@napi-rs/keyring": "2.1.2",
@@ -36,9 +37,10 @@
     "react": "19.3.1"
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
     "tsx": "4.23.15",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }

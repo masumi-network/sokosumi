@@ -1,17 +1,19 @@
-import {
-  type SokoBot,
-  SokoBotAvatarState,
-  type SokoBotAvatarView,
-  type SokoBotDelegation,
-  type SokoBotEvent,
-  type SokoBotPendingDecision,
-  type SokoBotSchedule,
+import type {
+  SokoBot,
+  SokoBotDelegation,
+  SokoBotEvent,
+  SokoBotPendingDecision,
+  SokoBotSchedule,
   SokoBotStatus,
-  type SokoBotToolCall,
-  type SokoBotTurn,
-  type SokoBotTurnRoute,
-  type SokoBotTurnStatus,
+  SokoBotToolCall,
+  SokoBotTurn,
+  SokoBotTurnRoute,
+  SokoBotTurnStatus,
 } from "@sokosumi/core-client";
+
+import { findMarkdownLinks } from "@sokosumi/utils";
+
+import { parseMentions } from "@/lib/utils/mention-parser";
 
 /**
  * JSON-safe projection of the Soko Bot chat surface. The server page renders
@@ -98,6 +100,14 @@ export interface ChatTurn {
   requestedBy: { id: string; name: string | null; image: string | null } | null;
   /** Room a chat-started turn came from. */
   chatRoom: { id: string; name: string | null; kind: string } | null;
+  /**
+   * What the person typed, kept by Core at dispatch; `userMessage` is the
+   * prompt built around it. Null for turns no chat message started and for
+   * turns from before Core kept it.
+   */
+  question?: string | null;
+  /** Schedule a scheduled turn ran for; null otherwise or once deleted. */
+  schedule: { name: string; systemKey: string | null } | null;
   /** Judge model's 1–5 overall score, once graded. */
   qualityScore: number | null;
 }
@@ -149,14 +159,13 @@ export interface ChatBot {
   viewerCanManage: boolean;
   name: string | null;
   avatarSeed: string | null;
-  /** Picked mascot image; null → generative orb. */
+  /** Picked Soko Bot avatar image; null → generative orb. */
   avatarImageUrl: string | null;
-  /** What the face is doing, derived in Core. */
-  avatarState: SokoBotAvatarState;
-  /** Stills and loops of a crafted avatar; null without an image. */
-  avatar: SokoBotAvatarView | null;
+  /** Feature code of the live SVG avatar; null until the bot has one. */
+  avatarCode?: string | null;
   versionId: string | null;
   followWholeBoard: boolean;
+  joinsTeamStandup: boolean;
   mailAutoRead: boolean;
   ingestTimezone: string;
   proactivePaused: boolean;
@@ -179,18 +188,23 @@ function iso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
 }
 
-function toEvent(event: SokoBotEvent): ChatTurnEvent {
+/**
+ * Lists read only an event's type and tool; its text (reasoning, model
+ * output) and raw payload are for Explain, which loads the turn in full.
+ */
+function toEvent(event: SokoBotEvent, withDetail = false): ChatTurnEvent {
   return {
     id: event.id,
     sequence: event.sequence,
     type: event.type,
-    summary: event.summary,
+    summary: withDetail ? event.summary : null,
     toolName: event.toolName,
     toolStatus: event.toolStatus,
     durationMs: event.durationMs,
     createdAt: event.createdAt.toISOString(),
-    payload:
-      (event.payload as Record<string, unknown> | null | undefined) ?? null,
+    payload: withDetail
+      ? ((event.payload as Record<string, unknown> | null | undefined) ?? null)
+      : null,
   };
 }
 
@@ -234,6 +248,38 @@ function toDelegation(delegation: SokoBotDelegation): ChatDelegation {
   };
 }
 
+/**
+ * What the person asked, as they wrote it: a mention token
+ * (`@<id>:<handle>`) reads as `@handle`, a file or link as its name. Falls
+ * back to the stored prompt.
+ */
+export function turnQuestion(
+  turn: Pick<ChatTurn, "question" | "userMessage">,
+): string {
+  const question = turn.question;
+  if (!question) return turn.userMessage;
+  let text = "";
+  let last = 0;
+  for (const mention of parseMentions(question)) {
+    if (!mention.hasLegacyFormat) continue;
+    text += `${question.slice(last, mention.start)}@${mention.slug}`;
+    last = mention.end;
+  }
+  return linksAsNames(text + question.slice(last));
+}
+
+/** A file or link reads as its name, as the chat shows it. */
+function linksAsNames(text: string): string {
+  let named = "";
+  let last = 0;
+  for (const link of findMarkdownLinks(text)) {
+    const start = text[link.index - 1] === "!" ? link.index - 1 : link.index;
+    named += text.slice(last, start) + link.text;
+    last = link.index + link.match.length;
+  }
+  return named + text.slice(last);
+}
+
 function toChatTurn(turn: SokoBotTurn): ChatTurn {
   return {
     id: turn.id,
@@ -250,12 +296,14 @@ function toChatTurn(turn: SokoBotTurn): ChatTurn {
     durationMs: turn.durationMs,
     createdAt: turn.createdAt.toISOString(),
     events: (turn.events ?? [])
-      .map(toEvent)
+      .map((event) => toEvent(event))
       .sort((a, b) => a.sequence - b.sequence),
     delegations: (turn.delegations ?? []).map(toDelegation),
     decisions: (turn.pendingDecisions ?? []).map(toDecision),
     requestedBy: turn.requestedBy ?? null,
     chatRoom: turn.chatRoom ?? null,
+    question: turn.question ?? null,
+    schedule: turn.schedule ?? null,
     qualityScore: turn.qualityScore ?? null,
   };
 }
@@ -263,6 +311,9 @@ function toChatTurn(turn: SokoBotTurn): ChatTurn {
 export function toChatTurnDetail(turn: SokoBotTurn): ChatTurnDetail {
   return {
     ...toChatTurn(turn),
+    events: (turn.events ?? [])
+      .map((event) => toEvent(event, true))
+      .sort((a, b) => a.sequence - b.sequence),
     classification: turn.classification,
     classifierModel: turn.classifierModel,
     classifierLatencyMs: turn.classifierLatencyMs,
@@ -307,10 +358,10 @@ function toChatBot(bot: SokoBot): ChatBot {
     name: bot.name,
     avatarSeed: bot.avatarSeed,
     avatarImageUrl: bot.avatarImageUrl ?? null,
-    avatarState: bot.avatarState ?? SokoBotAvatarState.IDLE,
-    avatar: bot.avatar ?? null,
+    avatarCode: bot.avatarCode ?? null,
     versionId: bot.versionId ?? null,
     followWholeBoard: bot.followWholeBoard ?? false,
+    joinsTeamStandup: bot.joinsTeamStandup ?? true,
     mailAutoRead: bot.mailAutoRead ?? false,
     ingestTimezone: bot.ingestTimezone ?? "Europe/Berlin",
     proactivePaused: bot.proactivePaused ?? false,

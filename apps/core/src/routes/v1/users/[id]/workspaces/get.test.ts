@@ -139,10 +139,17 @@ describe("GET /users/{id}/workspaces", () => {
           slug: null,
           role: null,
           memberCount: null,
-          enabledSocialProviders: ["x", "youtube", "linkedin"],
+          enabledSocialProviders: [
+            "x",
+            "youtube",
+            "linkedin",
+            "instagram",
+            "facebook",
+          ],
           logo: null,
           websiteUrl: null,
           preferred: false,
+          canUsePreprod: false,
         },
         {
           id: ORG_WORKSPACE_ID,
@@ -154,8 +161,15 @@ describe("GET /users/{id}/workspaces", () => {
           memberCount: 3,
           logo: "https://cdn.example/acme.png",
           websiteUrl: "https://acme.com",
-          enabledSocialProviders: ["x", "youtube", "linkedin"],
+          enabledSocialProviders: [
+            "x",
+            "youtube",
+            "linkedin",
+            "instagram",
+            "facebook",
+          ],
           preferred: true,
+          canUsePreprod: false,
         },
       ],
       pendingInvitationCount: 0,
@@ -190,16 +204,22 @@ describe("GET /users/{id}/workspaces", () => {
       "x",
       "youtube",
       "linkedin",
+      "instagram",
+      "facebook",
     ]);
     expect(data.workspaces[1].enabledSocialProviders).toEqual([
       "x",
       "youtube",
       "linkedin",
+      "instagram",
+      "facebook",
     ]);
     expect(data.workspaces[2].enabledSocialProviders).toEqual([
       "x",
       "youtube",
       "linkedin",
+      "instagram",
+      "facebook",
     ]);
   });
 
@@ -366,6 +386,7 @@ describe("GET /users/{id}/workspaces", () => {
         logo: null,
         websiteUrl: null,
         preferred: true,
+        canUsePreprod: false,
       }),
     ]);
   });

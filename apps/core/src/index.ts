@@ -7,14 +7,11 @@ import { createMarkdownFromOpenApi } from "@scalar/openapi-to-markdown";
 import { Hono } from "hono";
 import type { RequestIdVariables } from "hono/request-id";
 import { requestId } from "hono/request-id";
-import { getBetterAuthPublicBaseUrl, getEnv, validateEnv } from "@/config/env";
+import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
 import { notFound } from "@/helpers/error";
 import { errorHandler } from "@/helpers/error-handler";
-import {
-  bindCoreRequestContext,
-  coreEvlogMiddleware,
-  initCoreLogger,
-} from "@/lib/evlog";
+import { isCmoMcpHost, resolveCmoMcpHostHeader } from "@/lib/cmo-mcp/resource";
+import { bindCoreRequestContext, coreEvlogMiddleware } from "@/lib/evlog";
 import { betterAuthEvlogMiddleware } from "@/lib/evlog-better-auth";
 import { withPublicScheme } from "@/lib/request-scheme";
 import { initSentry } from "@/lib/sentry";
@@ -24,18 +21,19 @@ import { sentryMiddleware } from "@/middleware/sentry";
 import authRouter from "@/routes/auth/index";
 import healthRouter from "@/routes/health/index";
 import imageStudioAgentRouter from "@/routes/image-studio-agent/index";
+import cmoMcpRouter from "@/routes/mcp/cmo";
+import mcpRouter from "@/routes/mcp/index";
 import syncRouter from "@/routes/sync/index";
 import apiV1 from "@/routes/v1/index";
+import { getV1OpenApiDocument } from "@/routes/v1/openapi-document";
 import falWebhooksRouter from "@/routes/webhooks/fal/image-jobs";
 import wellKnownRouter from "@/routes/well-known/index";
 
-validateEnv();
+getEnv();
 initSentry();
-initCoreLogger();
 
 const faviconUrl = `${getBetterAuthPublicBaseUrl()}/favicon.ico`;
 
-// Main app is exported at the end to combine OpenAPI and auth routes
 const mainApp = new Hono();
 
 const app = new OpenAPIHono<{
@@ -57,10 +55,48 @@ app.use("/v1/*", appleClientMinimumBuildMiddleware());
 
 app.onError(errorHandler);
 
+const CMO_MCP_WELL_KNOWN_PATHS = new Set([
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp/cmo",
+  "/.well-known/oauth-authorization-server/auth",
+]);
+
+const CMO_MCP_AUTH_PATHS = new Set([
+  "/auth/oauth2/register",
+  "/auth/oauth2/token",
+]);
+
+// Custom host routing for `https://mcp.cmo.xyz` (ADR 0088): serves the CMO.xyz
+// MCP server at `/` and zero-website callbacks at `/callbacks/*` while letting
+// only CMO MCP well-known discovery and stateless OAuth registration/token
+// endpoints pass through.
+app.use("*", async (c, next) => {
+  if (!isCmoMcpHost(resolveCmoMcpHostHeader(c.req.raw.headers))) {
+    return next();
+  }
+  const url = new URL(c.req.url);
+  if (url.pathname === "/" || url.pathname.startsWith("/callbacks/")) {
+    return cmoMcpRouter.fetch(c.req.raw, c.env);
+  }
+  if (
+    CMO_MCP_WELL_KNOWN_PATHS.has(url.pathname) ||
+    CMO_MCP_AUTH_PATHS.has(url.pathname)
+  ) {
+    return next();
+  }
+  throw notFound("Not Found", { kind: "route_not_found" });
+});
+
 app.route("/", wellKnownRouter);
 app.route("/health", healthRouter);
 app.route("/auth", authRouter);
 app.route("/v1", apiV1);
+// Dedicated CMO.xyz (Cuso) MCP server (ADR 0088). Mounted before `/mcp` so
+// `/mcp/cmo` and `/mcp/cmo/callbacks/*` stay strictly isolated from `/mcp`.
+app.route("/mcp/cmo", cmoMcpRouter);
+// MCP server (ADR 0076). Verifies its own audience-bound tokens, then runs
+// each tool call through `/v1` in process.
+app.route("/mcp", mcpRouter);
 app.route("/sync", syncRouter);
 // Signature-authenticated provider callback; deliberately outside /v1, which
 // is the session-authenticated surface.
@@ -86,16 +122,6 @@ app.get(
   }),
 );
 
-// Markdown documentation
-const content = apiV1.getOpenAPI31Document({
-  openapi: "3.1.0",
-  info: {
-    title: "Sokosumi API",
-    version: "1.0.0",
-    description: "Sokosumi API documentation",
-  },
-});
-
 let llmsMarkdown: string | null = null;
 let llmsMarkdownPromise: Promise<string> | null = null;
 
@@ -105,7 +131,9 @@ async function getLlmsMarkdown(): Promise<string> {
   }
 
   if (!llmsMarkdownPromise) {
-    llmsMarkdownPromise = createMarkdownFromOpenApi(JSON.stringify(content))
+    llmsMarkdownPromise = createMarkdownFromOpenApi(
+      JSON.stringify(getV1OpenApiDocument()),
+    )
       .then((markdown) => {
         llmsMarkdown = markdown;
         return markdown;
@@ -131,7 +159,6 @@ app.get("/llms.txt", async (c) => {
   return c.text(await getLlmsMarkdown());
 });
 
-// Mount OpenAPI router at root - THIS IS IMPORTANT SO YOU CAN HAVE BOTH
 // robots.txt lives on mainApp so crawlers still get Disallow during maintenance.
 mainApp.get("/robots.txt", (c) => c.text("User-Agent: *\nDisallow: /\n"));
 mainApp.route("/", app);
@@ -151,6 +178,7 @@ serve(
   },
   (info) => {
     const host = getEnv().HOST || "localhost";
+    // biome-ignore lint/suspicious/noConsole: the local development banner, printed once at startup before any request; evlog is for request and background events.
     console.log(`Server is running on http://${host}:${info.port}`);
   },
 );

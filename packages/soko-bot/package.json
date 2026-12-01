@@ -15,6 +15,7 @@
       "default": "./dist/index.js"
     }
   },
+  "sideEffects": false,
   "files": [
     "dist"
   ],
@@ -27,6 +28,7 @@
     "typecheck": "tsc --noEmit",
     "format": "biome format --write .",
     "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
     "test:ci": "vitest run"
   },
   "dependencies": {
@@ -34,9 +36,9 @@
     "@sokosumi/utils": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "@typescript/typescript6": "6.0.2",
     "typescript": "7.0.2",
-    "vitest": "5.0.5"
+    "vitest": "5.1.2"
   }
 }

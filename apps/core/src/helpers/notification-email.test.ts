@@ -160,6 +160,24 @@ describe("buildNotificationEmail", () => {
     expect(textIn(email?.html ?? "")).toContain("Launch");
   });
 
+  it("links an SEO completion email to the result for the signed-in reader", async () => {
+    const email = await buildNotificationEmail(
+      input({
+        kind: NotificationKind.TASK,
+        referenceId: "audit/task",
+        messageKey: "Notifications.Task.completed",
+        messageParams: {
+          coworkerName: "Atlas",
+          taskName: "SEO audit",
+          seoResult: true,
+        },
+        metadata: { seoResult: true },
+      }),
+    );
+    expect(linkIn(email?.html ?? "")).toBe(`${BASE}/tasks/audit%2Ftask/result`);
+    expect(textIn(email?.html ?? "")).toContain("Open SEO results");
+  });
+
   it("tells the reader a task finished", async () => {
     const email = await buildNotificationEmail(
       input({
@@ -167,7 +185,7 @@ describe("buildNotificationEmail", () => {
         referenceId: "task-1",
         messageKey: "Notifications.Task.completed",
         messageParams: { coworkerName: "Atlas", taskName: "Pricing review" },
-        metadata: null,
+        metadata: { seoResult: false },
       }),
     );
 
@@ -281,6 +299,54 @@ describe("buildNotificationEmail", () => {
     expect(email?.subject).toBe("Sokosumi - Pricing review was canceled");
     expect(linkIn(email?.html ?? "")).toBe(`${BASE}/tasks/task-1`);
     expect(textIn(email?.html ?? "")).toContain("Launch");
+  });
+
+  it("names the site and the counts in an SEO monitor email, and opens the result", async () => {
+    const email = await buildNotificationEmail(
+      input({
+        kind: NotificationKind.TASK,
+        referenceId: "task-1",
+        messageKey: "Notifications.Task.seoMonitorWorse",
+        messageParams: {
+          taskName: "Weekly SEO check",
+          site: "shop.example",
+          newFailures: 3,
+          drops: 2,
+          lostCitations: 4,
+        },
+        metadata: null,
+      }),
+    );
+
+    expect(email?.subject).toBe(
+      "Sokosumi - SEO results for shop.example got worse",
+    );
+    expect(linkIn(email?.html ?? "")).toBe(`${BASE}/tasks/task-1/result`);
+    expect(textIn(email?.html ?? "")).toContain(
+      "New failing checks: 3. Ranking drops: 2. Lost AI Overview citations: 4.",
+    );
+  });
+
+  it("gives both click counts in a Search Console clicks email", async () => {
+    const email = await buildNotificationEmail(
+      input({
+        kind: NotificationKind.TASK,
+        referenceId: "task-1",
+        messageKey: "Notifications.Task.seoMonitorClicksDrop",
+        messageParams: {
+          taskName: "Weekly SEO check",
+          site: "shop.example",
+          clicksFrom: 120,
+          clicksTo: 60,
+        },
+        metadata: null,
+      }),
+    );
+
+    expect(linkIn(email?.html ?? "")).toBe(`${BASE}/tasks/task-1/result`);
+    expect(textIn(email?.html ?? "")).toContain(
+      "Search Console clicks for shop.example fell from 120 to 60",
+    );
   });
 
   /**

@@ -7,7 +7,9 @@ import {
   buildFalInput,
   downloadMedia,
   falModelForKind,
+  falModelForLettering,
   fetchQueueStatus,
+  IDEOGRAM_REMIX_STRENGTH,
   isAllowedMediaUrl,
   parseMedia,
   queueRequestModel,
@@ -15,13 +17,15 @@ import {
 } from "@/lib/image-studio/fal-client";
 
 /**
- * The default model's endpoints, taken from the catalog rather than written out.
+ * Gemini Flash's endpoints, taken from the catalog rather than written out.
  *
- * The studio has a hundred and fifty models now, so a literal here would be a
- * second opinion about which one is the default.
+ * Named rather than the default: these cases lean on a model with a seed, three
+ * resolutions and a two-part endpoint id, and the default (Muse) has none of
+ * them.
  */
-const DEFAULT_IMAGE_ENDPOINT_GENERATE = imageModel().generateEndpoint;
-const DEFAULT_IMAGE_ENDPOINT_EDIT = imageModel().editEndpoint!;
+const DEFAULT_IMAGE_ENDPOINT_GENERATE =
+  imageModel("gemini-flash").generateEndpoint;
+const DEFAULT_IMAGE_ENDPOINT_EDIT = imageModel("gemini-flash").editEndpoint!;
 
 describe("queueRequestModel", () => {
   it("drops a variant sub-path, because the queue's request routes ignore it", () => {
@@ -55,14 +59,17 @@ describe("buildFalInput", () => {
   });
 
   it("carries references and a seed when they are given", () => {
-    const input = buildFalInput({
-      prompt: "a cup",
-      aspectRatio: "16:9",
-      resolution: "2K",
-      outputFormat: "jpeg",
-      seed: 7,
-      imageUrls: ["https://v3b.fal.media/files/a.png"],
-    });
+    const input = buildFalInput(
+      {
+        prompt: "a cup",
+        aspectRatio: "16:9",
+        resolution: "2K",
+        outputFormat: "jpeg",
+        seed: 7,
+        imageUrls: ["https://v3b.fal.media/files/a.png"],
+      },
+      DEFAULT_IMAGE_ENDPOINT_EDIT,
+    );
     expect(input).toMatchObject({
       prompt: "a cup",
       aspect_ratio: "16:9",
@@ -104,6 +111,77 @@ describe("model-specific payloads", () => {
     expect(queueRequestModel(edit)).toBe(endpoint);
   });
 
+  it("sends Ideogram Refine to /remix with image_url and strength, not image_urls", () => {
+    const model = imageModel("ideogram-v3");
+    expect(model.editEndpoint).toBe("fal-ai/ideogram/v3/remix");
+    expect(model.inpaintEndpoint).toBe("fal-ai/ideogram/v3/edit");
+    expect(model.maxReferences).toBe(4);
+    expect(falModelForKind("EDIT", model.id)).toBe("fal-ai/ideogram/v3/remix");
+    expect(
+      buildFalInput(
+        { ...settings, imageUrls: ["https://v3.fal.media/ad.png"] },
+        falModelForKind("EDIT", model.id),
+      ),
+    ).toEqual({
+      prompt: settings.prompt,
+      image_size: { width: 2048, height: 1152 },
+      num_images: 1,
+      seed: 42,
+      image_url: "https://v3.fal.media/ad.png",
+      strength: IDEOGRAM_REMIX_STRENGTH,
+    });
+  });
+
+  it("puts extra Ideogram Refine references in image_urls as style refs", () => {
+    expect(
+      buildFalInput(
+        {
+          ...settings,
+          imageUrls: [
+            "https://v3.fal.media/ad.png",
+            "https://v3.fal.media/style.png",
+          ],
+        },
+        falModelForKind("EDIT", "ideogram-v3"),
+      ),
+    ).toMatchObject({
+      image_url: "https://v3.fal.media/ad.png",
+      image_urls: ["https://v3.fal.media/style.png"],
+      strength: IDEOGRAM_REMIX_STRENGTH,
+    });
+  });
+
+  it("sends Ideogram lettering to /edit with image_url and mask_url, not image_urls", () => {
+    const endpoint = falModelForLettering("ideogram-v3");
+    expect(endpoint).toBe("fal-ai/ideogram/v3/edit");
+    expect(
+      buildFalInput(
+        {
+          ...settings,
+          imageUrls: ["https://v3.fal.media/ad.png"],
+          maskUrl: "https://v3.fal.media/headline-mask.png",
+        },
+        endpoint,
+      ),
+    ).toEqual({
+      prompt: settings.prompt,
+      num_images: 1,
+      seed: 42,
+      image_url: "https://v3.fal.media/ad.png",
+      mask_url: "https://v3.fal.media/headline-mask.png",
+      enable_prompt_expansion: false,
+    });
+  });
+
+  it("refuses to submit Ideogram lettering without a mask", () => {
+    expect(() =>
+      buildFalInput(
+        { ...settings, imageUrls: ["https://v3.fal.media/ad.png"] },
+        falModelForLettering("ideogram-v3"),
+      ),
+    ).toThrow(/mask/);
+  });
+
   it("uses Gemini Pro settings and bounds generated image count", () => {
     expect(
       buildFalInput(settings, falModelForKind("GENERATE", "gemini-pro")),
@@ -113,6 +191,86 @@ describe("model-specific payloads", () => {
       num_images: 1,
       limit_generations: true,
     });
+  });
+
+  it("sends Recraft vector brand colors as RGB and reserves prompt space for the brief", () => {
+    const brief = "An icon.\n\nBrief:\nA red fox.";
+    const prompt = `${brief}\n\nFollow this project's brand.\n\n${"x".repeat(10000)}`;
+    const input = buildFalInput(
+      {
+        ...settings,
+        prompt,
+        seed: null,
+        brandColors: ["#aBc", "#0011ff", "invalid"],
+      },
+      "fal-ai/recraft/v4.1/text-to-vector",
+    );
+    expect(input).toEqual({
+      prompt: expect.stringContaining(brief),
+      image_size: { width: 2048, height: 1152 },
+      colors: [
+        { r: 170, g: 187, b: 204 },
+        { r: 0, g: 17, b: 255 },
+      ],
+    });
+    expect(input.prompt).toHaveLength(10000);
+  });
+
+  it("fits Recraft V3's 1000-character prompt limit without losing the branded brief", () => {
+    const brief = "A red ceramic mug on a linen tablecloth.";
+    const brand = `Follow this project's brand.\n\nPalette: red, cream.\n\n${"Brand context. ".repeat(100)}`;
+    const input = buildFalInput(
+      { ...settings, seed: null, prompt: `${brand}\n\nBrief:\n${brief}` },
+      "fal-ai/recraft/v3/text-to-image",
+    );
+    expect(input).toEqual({
+      prompt: expect.any(String),
+      image_size: { width: 2048, height: 1152 },
+    });
+    expect(input.prompt).toHaveLength(1000);
+    expect(input.prompt).toContain("Palette: red, cream.");
+    expect(input.prompt).toContain(`\n\nBrief:\n${brief}`);
+  });
+
+  it("bounds long Recraft V3 briefs without splitting Unicode characters", () => {
+    const brief = "🪴".repeat(1001);
+    for (const prompt of [
+      brief,
+      `Follow this project's brand.\n\nBrand context.\n\nBrief:\n${brief}`,
+    ]) {
+      expect(
+        buildFalInput(
+          { ...settings, seed: null, prompt },
+          "fal-ai/recraft/v3/text-to-image",
+        ).prompt,
+      ).toBe("🪴".repeat(1000));
+    }
+  });
+
+  it("keeps the start of an unbranded Recraft prompt containing a Brief heading", () => {
+    const prompt = `${"A scene with ceramic mugs. ".repeat(40)}\n\nBrief:\nAdd soft lighting.`;
+    expect(
+      buildFalInput(
+        { ...settings, seed: null, prompt },
+        "fal-ai/recraft/v3/text-to-image",
+      ).prompt,
+    ).toBe(prompt.slice(0, 1000));
+  });
+
+  it("leaves short Recraft prompts and other models' long prompts intact", () => {
+    expect(
+      buildFalInput(
+        { ...settings, seed: null },
+        "fal-ai/recraft/v3/text-to-image",
+      ).prompt,
+    ).toBe(settings.prompt);
+    const prompt = "A long creative brief. ".repeat(100);
+    expect(
+      buildFalInput(
+        { ...settings, prompt },
+        falModelForKind("GENERATE", "gemini-pro"),
+      ).prompt,
+    ).toBe(prompt);
   });
 
   it("rejects references on a generation endpoint rather than silently dropping them", () => {
@@ -130,8 +288,11 @@ describe("model-specific payloads", () => {
 
 describe("falModelForKind", () => {
   it("sends a refinement to the endpoint that accepts a reference", () => {
-    expect(falModelForKind("EDIT")).toBe(DEFAULT_IMAGE_ENDPOINT_EDIT);
-    expect(falModelForKind("GENERATE")).toBe(DEFAULT_IMAGE_ENDPOINT_GENERATE);
+    expect(falModelForKind("EDIT")).toBe("meta/muse-image/edit");
+    expect(falModelForKind("GENERATE")).toBe("meta/muse-image/text-to-image");
+    expect(falModelForKind("EDIT", "gemini-flash")).toBe(
+      DEFAULT_IMAGE_ENDPOINT_EDIT,
+    );
   });
 });
 
@@ -244,6 +405,20 @@ describe("fetchQueueStatus", () => {
 });
 
 describe("parseMedia", () => {
+  it("reads a cut-out's two videos, colour then alpha", () => {
+    expect(
+      parseMedia({
+        video: [
+          { url: "https://v3b.fal.media/files/a_color.mp4" },
+          { url: "https://v3b.fal.media/files/a_alpha.mp4" },
+        ],
+      }).map((file) => file.url),
+    ).toEqual([
+      "https://v3b.fal.media/files/a_color.mp4",
+      "https://v3b.fal.media/files/a_alpha.mp4",
+    ]);
+  });
+
   it("reads the payload shape the provider actually returns", () => {
     expect(
       parseMedia({

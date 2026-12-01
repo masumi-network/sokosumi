@@ -7,9 +7,11 @@ const { serviceMock, assertAdminSessionMock, revalidatePathMock } = vi.hoisted(
     serviceMock: {
       archiveVersion: vi.fn(),
       createVersion: vi.fn(),
+      deleteBot: vi.fn(),
       list: vi.fn(),
       performAction: vi.fn(),
       promoteVersion: vi.fn(),
+      setAvatarCode: vi.fn(),
       updateVersion: vi.fn(),
     },
     assertAdminSessionMock: vi.fn(),
@@ -42,9 +44,11 @@ import { AdminAccessRequiredError } from "@/lib/auth/errors";
 import {
   archiveAdminSokoBotVersionAction,
   createAdminSokoBotVersionAction,
+  deleteAllAdminCusosAction,
   listAdminSokoBotsAction,
   performAdminSokoBotAction,
   promoteAdminSokoBotVersionAction,
+  setAdminSokoBotAvatarCodeAction,
   updateAdminSokoBotVersionAction,
 } from "../action";
 
@@ -226,5 +230,84 @@ describe("admin soko-bot actions", () => {
     expect(revalidatePathMock).toHaveBeenCalledWith(
       "/admin/soko-bots/versions",
     );
+  });
+});
+
+describe("deleteAllAdminCusosAction", () => {
+  const cuso = (id: string) => ({ id });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("deletes nothing when the typed count is not the fleet's", async () => {
+    serviceMock.list.mockResolvedValue({
+      total: 3,
+      items: [cuso("a"), cuso("b"), cuso("c")],
+    });
+    const result = await deleteAllAdminCusosAction({ input: { count: 2 } });
+    expect(result.ok).toBe(false);
+    expect(serviceMock.deleteBot).not.toHaveBeenCalled();
+  });
+
+  it("deletes every Cuso page by page and counts the ones it could not", async () => {
+    serviceMock.list
+      .mockResolvedValueOnce({ total: 3, items: [cuso("a"), cuso("b")] })
+      .mockResolvedValueOnce({ total: 2, items: [cuso("b"), cuso("c")] })
+      .mockResolvedValueOnce({ total: 1, items: [cuso("b")] });
+    serviceMock.deleteBot.mockImplementation(async (id: string) => {
+      if (id === "b") throw new Error("busy");
+      return { outcome: "deleted" };
+    });
+
+    const result = await deleteAllAdminCusosAction({ input: { count: 3 } });
+    expect(result).toEqual({ ok: true, value: { deleted: 2, failed: 1 } });
+    expect(serviceMock.list).toHaveBeenCalledWith({ kind: "cmo", limit: 100 });
+    expect(serviceMock.deleteBot.mock.calls.map(([id]) => id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+});
+
+describe("setAdminSokoBotAvatarCodeAction", () => {
+  const BOT = "01960001-0001-7001-8001-00000000aaaa";
+  const CODE = "v1.owl.golden.peach.crimson.l.M.original.original.none.none";
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("saves a look on another user's bot", async () => {
+    serviceMock.setAvatarCode.mockResolvedValue({
+      avatarCode: CODE,
+      avatarImageUrl: "https://blob.test/owl.webp",
+    });
+    const result = await setAdminSokoBotAvatarCodeAction({
+      input: { sokoBotId: BOT, code: CODE },
+    });
+    expect(result.ok).toBe(true);
+    expect(serviceMock.setAvatarCode).toHaveBeenCalledWith(BOT, CODE);
+    expect(revalidatePathMock).toHaveBeenCalled();
+  });
+
+  it("refuses an unreadable code without calling Core", async () => {
+    const result = await setAdminSokoBotAvatarCodeAction({
+      input: { sokoBotId: BOT, code: "v1.owl" },
+    });
+    expect(result.ok).toBe(false);
+    expect(serviceMock.setAvatarCode).not.toHaveBeenCalled();
+  });
+
+  it("is admin only", async () => {
+    assertAdminSessionMock.mockImplementationOnce(() => {
+      throw new AdminAccessRequiredError();
+    });
+    const result = await setAdminSokoBotAvatarCodeAction({
+      input: { sokoBotId: BOT, code: CODE },
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok)
+      expect(result.error.code).toBe(CommonErrorCode.UNAUTHORIZED);
+    expect(serviceMock.setAvatarCode).not.toHaveBeenCalled();
   });
 });

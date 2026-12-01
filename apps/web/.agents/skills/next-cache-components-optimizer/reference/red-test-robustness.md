@@ -8,6 +8,7 @@ spend a few minutes verifying the RED is trustworthy first.
 ## The deciding question
 
 > **Does the marker render WITHOUT the lock, as the test user?**
+
 - **No**: the test is red because the marker or page is not there for that user or environment. A
   marker bug, not an instant-navigation bug. Fix the marker. (This is the most common case.)
 - **Yes**: the marker exists and is reachable; a red under the lock is a genuine "not instant".
@@ -96,7 +97,7 @@ sees the differential knows the test measures the property.
 
 ## `instant()` is not a stopwatch
 
-See: [`instant()`](https://nextjs.org/docs/app/guides/instant-navigation#prevent-regressions-with-e2e-tests).
+See: [`instant()`](https://nextjs.org/docs/app/guides/testing/playwright#testing-instant-navigations).
 
 The test does not measure how fast a navigation is. `instant()` gates dynamic data so the content
 of the static shell can be asserted; the signal is presence, not speed. Under the lock, an instant

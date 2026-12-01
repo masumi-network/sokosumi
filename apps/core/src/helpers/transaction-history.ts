@@ -1,400 +1,7 @@
-import type {
-  OnChainJobStatus,
-  TaskX402PaymentRefundKind,
-} from "@sokosumi/database";
-import { PrismaRaw } from "@sokosumi/database/client";
 import { convertCentsToCredits } from "@sokosumi/utils";
 import type { AgentPreview, UserPreview } from "@/helpers/history";
-import type prisma from "@/lib/db/prisma";
+import type { TransactionHistoryRow } from "@/lib/credits/history";
 import { findImageModelForEndpoint } from "@/lib/image-studio/catalog";
-import type { UserContext } from "@/middleware/auth";
-import type { WorkspaceContext } from "@/middleware/workspace";
-import type {
-  TransactionHistoryItem,
-  TransactionHistoryKind,
-} from "@/schemas/transaction-history.schema";
-
-/**
- * A `Transaction` row — a spend or a top up — already resolved against every
- * relation that can explain it. Shaped by {@link buildLedgerSql}.
- */
-export interface TransactionHistoryRow {
-  id: string;
-  consumedAt: Date;
-  amount: bigint;
-  kind: TransactionHistoryKind;
-  userId: string | null;
-  projectId: string | null;
-  jobId: string | null;
-  jobName: string | null;
-  agentId: string | null;
-  imageJobId: string | null;
-  imageModel: string | null;
-  imagePrompt: string | null;
-  taskId: string | null;
-  taskName: string | null;
-  taskArchived: boolean | null;
-  taskEventId: string | null;
-  taskEventComment: string | null;
-  coworkerId: string | null;
-  coworkerName: string | null;
-  sokoBotId: string | null;
-  sokoBotName: string | null;
-  sokoBotTurnSource: string | null;
-  sokoBotScheduleName: string | null;
-  sokoBotScheduleKey: string | null;
-  bucketSource: string | null;
-  topUpSource: string | null;
-  topUpNote: string | null;
-  refundedJobId: string | null;
-  refundedJobName: string | null;
-  refundedAgentId: string | null;
-  refundedJobOnChainStatus: OnChainJobStatus | null;
-  refundedTaskId: string | null;
-  refundedTaskName: string | null;
-  refundedTaskArchived: boolean | null;
-  /** Prompt of a legacy studio image job this refund undid. Column is dead for new writes. */
-  refundedImagePrompt: string | null;
-  refundSource: "job" | "taskPaymentClaim" | "taskX402" | "projectImage" | null;
-  refundX402Kind: TaskX402PaymentRefundKind | null;
-}
-
-export interface BuildTransactionHistoryParams {
-  /** Inclusive lower bound on `consumedAt`. */
-  from?: Date;
-  /** Exclusive upper bound on `consumedAt`. */
-  to?: Date;
-  kinds?: TransactionHistoryKind[];
-  projectId?: string | null;
-  q?: string;
-  scope: "owned" | "workspace";
-  userContext: UserContext;
-  workspaceContext: WorkspaceContext;
-}
-
-export type TransactionHistoryPrismaClient = Pick<typeof prisma, "$queryRaw">;
-
-/**
- * Attribution is resolved in priority order. A positive amount is always a top
- * up (`Transaction.amount` is signed), and it is tested first because a refund
- * links back to its job through `refundTransactionId`, never `transactionId`,
- * so no entity join can claim it.
- *
- * `task_payment_claim` and
- * `task_x402_payment` are deliberately absent: on mainnet every transaction
- * they reference also carries the `taskEvent` that charged it, so listing them
- * here would only shadow a better label.
- */
-const KIND_CASE = PrismaRaw.sql`
-  CASE
-    WHEN t."amount" > 0 THEN 'topUp'
-    WHEN j."id" IS NOT NULL THEN 'job'
-    WHEN pij."id" IS NOT NULL THEN 'image'
-    WHEN te."id" IS NOT NULL THEN 'task'
-    WHEN cu."id" IS NOT NULL THEN 'coworker'
-    WHEN sbu."id" IS NOT NULL THEN 'sokoBot'
-    ELSE 'unattributed'
-  END
-`;
-
-/**
- * Scopes the ledger to the active workspace. `Transaction` has no
- * `workspaceId`, but `Workspace.userId` and `Workspace.organizationId` are both
- * unique, so a workspace is either one organization's or one user's and the
- * mapping is exact in both directions.
- */
-function buildScopeSql({
-  scope,
-  userContext,
-  workspaceContext,
-}: BuildTransactionHistoryParams): PrismaRaw.Sql {
-  if (workspaceContext.organizationId) {
-    const organizationScope = PrismaRaw.sql`t."organizationId" = ${workspaceContext.organizationId}`;
-
-    // An organization workspace holds consumptions with no user at all (a
-    // seat-level charge), so "owned" narrows to this user rather than
-    // partitioning the workspace.
-    return scope === "owned"
-      ? PrismaRaw.sql`${organizationScope} AND t."userId" = ${userContext.userId}`
-      : organizationScope;
-  }
-
-  return PrismaRaw.sql`t."userId" = ${userContext.userId} AND t."organizationId" IS NULL`;
-}
-
-function buildFilterSql(
-  params: BuildTransactionHistoryParams,
-): PrismaRaw.Sql[] {
-  const filters: PrismaRaw.Sql[] = [];
-
-  if (params.kinds && params.kinds.length > 0) {
-    filters.push(PrismaRaw.sql`ledger."kind" = ANY(${params.kinds}::text[])`);
-  }
-
-  if (params.projectId !== undefined) {
-    filters.push(
-      PrismaRaw.sql`ledger."projectId" IS NOT DISTINCT FROM ${params.projectId}::uuid`,
-    );
-  }
-
-  if (params.from) {
-    filters.push(PrismaRaw.sql`ledger."consumedAt" >= ${params.from}`);
-  }
-
-  if (params.to) {
-    filters.push(PrismaRaw.sql`ledger."consumedAt" < ${params.to}`);
-  }
-
-  if (params.q) {
-    filters.push(PrismaRaw.sql`ledger."searchText" ILIKE ${`%${params.q}%`}`);
-  }
-
-  return filters;
-}
-
-/**
- * The ledger projection: one row per transaction, labelled by whatever links to
- * it. Selected as a subquery so the computed `kind`, `projectId` and
- * `searchText` are filterable without repeating their expressions.
- */
-function buildLedgerSql(params: BuildTransactionHistoryParams): PrismaRaw.Sql {
-  return PrismaRaw.sql`
-    SELECT
-      t."id",
-      t."createdAt" AS "consumedAt",
-      t."amount",
-      t."userId",
-      ${KIND_CASE} AS "kind",
-      COALESCE(
-        j."projectId",
-        pij."projectId",
-        tk."projectId",
-        rj."projectId",
-        rpij."projectId",
-        rtk."projectId"
-      ) AS "projectId",
-      j."id" AS "jobId",
-      j."name" AS "jobName",
-      j."agentId" AS "agentId",
-      pij."id"::TEXT AS "imageJobId",
-      pij."model" AS "imageModel",
-      pij."prompt" AS "imagePrompt",
-      te."taskId" AS "taskId",
-      tk."name" AS "taskName",
-      tk."archivedAt" IS NOT NULL AS "taskArchived",
-      te."id" AS "taskEventId",
-      te."comment" AS "taskEventComment",
-      cu."coworkerId" AS "coworkerId",
-      cw."name" AS "coworkerName",
-      sbu."sokoBotId"::TEXT AS "sokoBotId",
-      sb."name" AS "sokoBotName",
-      sbt."source"::TEXT AS "sokoBotTurnSource",
-      sbs."name" AS "sokoBotScheduleName",
-      sbs."systemKey" AS "sokoBotScheduleKey",
-      bucket."referenceType" AS "bucketSource",
-      topup."referenceType"::TEXT AS "topUpSource",
-      topup."referenceNote" AS "topUpNote",
-      rj."id" AS "refundedJobId",
-      rj."name" AS "refundedJobName",
-      rj."agentId" AS "refundedAgentId",
-      rjp."onChainStatus"::TEXT AS "refundedJobOnChainStatus",
-      rtk."id" AS "refundedTaskId",
-      rtk."name" AS "refundedTaskName",
-      rtk."archivedAt" IS NOT NULL AS "refundedTaskArchived",
-      rpij."prompt" AS "refundedImagePrompt",
-      CASE
-        WHEN rj."id" IS NOT NULL THEN 'job'
-        WHEN rpc."id" IS NOT NULL THEN 'taskPaymentClaim'
-        WHEN rx."id" IS NOT NULL THEN 'taskX402'
-        WHEN rpij."id" IS NOT NULL THEN 'projectImage'
-      END AS "refundSource",
-      rx."refundKind"::TEXT AS "refundX402Kind",
-      CONCAT_WS(
-        ' ',
-        j."name",
-        a."name",
-        pij."model",
-        pij."prompt",
-        tk."name",
-        te."comment",
-        cw."name",
-        sb."name",
-        topup."referenceType"::TEXT,
-        topup."referenceNote",
-        rj."name",
-        rtk."name",
-        rpij."prompt"
-      ) AS "searchText"
-    FROM "Transaction" AS t
-    LEFT JOIN "Job" AS j ON j."transactionId" = t."id"
-    LEFT JOIN "Agent" AS a ON a."id" = j."agentId"
-    LEFT JOIN "project_image_job" AS pij ON pij."transactionId" = t."id"
-    -- TaskEvent is one-to-many on the schema even though mainnet has exactly
-    -- one per charging transaction, so pick a stable single row.
-    LEFT JOIN LATERAL (
-      SELECT e."id", e."taskId", e."comment"
-      FROM "taskEvent" AS e
-      WHERE e."transactionId" = t."id"
-      ORDER BY e."createdAt" ASC, e."id" ASC
-      LIMIT 1
-    ) AS te ON TRUE
-    LEFT JOIN "task" AS tk ON tk."id" = te."taskId"
-    LEFT JOIN "coworker_usage" AS cu ON cu."transactionId" = t."id"
-    LEFT JOIN "coworker" AS cw ON cw."id" = cu."coworkerId"
-    LEFT JOIN "soko_bot_usage" AS sbu ON sbu."transactionId" = t."id"
-    LEFT JOIN "soko_bot" AS sb ON sb."id" = sbu."sokoBotId"
-    -- A usage row's reference is the turn it billed.
-    LEFT JOIN "soko_bot_turn" AS sbt ON sbt."id"::TEXT = sbu."referenceId"
-    LEFT JOIN "soko_bot_schedule_run" AS sbr ON sbr."turnId" = sbt."id"
-    LEFT JOIN "soko_bot_schedule" AS sbs ON sbs."id" = sbr."scheduleId"
-    -- A spend can draw from several buckets. One is enough to name a source.
-    LEFT JOIN LATERAL (
-      SELECT b."referenceType"::TEXT AS "referenceType"
-      FROM "credit_consumption" AS cc
-      JOIN "credit_bucket" AS b ON b."id" = cc."bucketId"
-      WHERE cc."transactionId" = t."id"
-      ORDER BY cc."createdAt" ASC, cc."id" ASC
-      LIMIT 1
-    ) AS bucket ON TRUE
-    -- The bucket a top up created. One-to-one with the transaction that paid
-    -- for it, so this is a plain join rather than a lateral pick.
-    LEFT JOIN "credit_bucket" AS topup ON topup."sourceTransactionId" = t."id"
-    -- What a refund top up refunded. Each source stores a unique back-reference
-    -- to its refund transaction, so these are plain joins. A refund comes from
-    -- exactly one of them. project_image_job.refundTransactionId is legacy
-    -- (studio no longer writes refunds); keep the join so old rows still name
-    -- and link.
-    LEFT JOIN "Job" AS rj ON rj."refundedTransactionId" = t."id"
-    LEFT JOIN "jobPurchase" AS rjp ON rjp."jobId" = rj."id"
-    LEFT JOIN "task_payment_claim" AS rpc ON rpc."refundTransactionId" = t."id"
-    LEFT JOIN "taskEvent" AS rpce ON rpce."id" = rpc."taskEventId"
-    LEFT JOIN "task_x402_payment" AS rx ON rx."refundTransactionId" = t."id"
-    LEFT JOIN "task" AS rtk ON rtk."id" = COALESCE(rpce."taskId", rx."taskId")
-    LEFT JOIN "project_image_job" AS rpij ON rpij."refundTransactionId" = t."id"
-    WHERE ${buildScopeSql(params)}
-  `;
-}
-
-function buildWhereSql(filters: PrismaRaw.Sql[]): PrismaRaw.Sql {
-  if (filters.length === 0) {
-    return PrismaRaw.empty;
-  }
-
-  return PrismaRaw.sql`WHERE ${PrismaRaw.join(filters, " AND ")}`;
-}
-
-/**
- * Keyset pagination on `(consumedAt, id)`, the same pair the list orders by.
- * Both are immutable once the ledger row exists, so a page boundary cannot
- * move under a client and "Load more" can neither duplicate nor skip a row.
- */
-export async function findTransactionHistoryPage(
-  params: BuildTransactionHistoryParams,
-  pagination: { cursor?: string; take: number },
-  prismaClient: TransactionHistoryPrismaClient,
-): Promise<{ rows: TransactionHistoryRow[]; hasMore: boolean }> {
-  const filters = buildFilterSql(params);
-
-  if (pagination.cursor) {
-    filters.push(PrismaRaw.sql`
-      (ledger."consumedAt", ledger."id") < (
-        SELECT c."createdAt", c."id"
-        FROM "Transaction" AS c
-        WHERE c."id" = ${pagination.cursor}
-      )
-    `);
-  }
-
-  const takePlusOne = pagination.take + 1;
-  const rows = await prismaClient.$queryRaw<TransactionHistoryRow[]>`
-    SELECT
-      ledger."id",
-      ledger."consumedAt",
-      ledger."amount",
-      ledger."kind",
-      ledger."userId",
-      ledger."projectId",
-      ledger."jobId",
-      ledger."jobName",
-      ledger."agentId",
-      ledger."imageJobId",
-      ledger."imageModel",
-      ledger."imagePrompt",
-      ledger."taskId",
-      ledger."taskName",
-      ledger."taskArchived",
-      ledger."taskEventId",
-      ledger."taskEventComment",
-      ledger."coworkerId",
-      ledger."coworkerName",
-      ledger."sokoBotId",
-      ledger."sokoBotName",
-      ledger."sokoBotTurnSource",
-      ledger."sokoBotScheduleName",
-      ledger."sokoBotScheduleKey",
-      ledger."bucketSource",
-      ledger."topUpSource",
-      ledger."topUpNote",
-      ledger."refundedJobId",
-      ledger."refundedJobName",
-      ledger."refundedAgentId",
-      ledger."refundedJobOnChainStatus",
-      ledger."refundedTaskId",
-      ledger."refundedTaskName",
-      ledger."refundedTaskArchived",
-      ledger."refundedImagePrompt",
-      ledger."refundSource",
-      ledger."refundX402Kind"
-    FROM (${buildLedgerSql(params)}) AS ledger
-    ${buildWhereSql(filters)}
-    ORDER BY ledger."consumedAt" DESC, ledger."id" DESC
-    LIMIT ${takePlusOne}
-  `;
-
-  return {
-    rows: rows.slice(0, pagination.take),
-    hasMore: rows.length === takePlusOne,
-  };
-}
-
-export async function countTransactionHistory(
-  params: BuildTransactionHistoryParams,
-  prismaClient: TransactionHistoryPrismaClient,
-): Promise<number> {
-  const rows = await prismaClient.$queryRaw<Array<{ count: bigint }>>`
-    SELECT COUNT(*)::BIGINT AS "count"
-    FROM (${buildLedgerSql(params)}) AS ledger
-    ${buildWhereSql(buildFilterSql(params))}
-  `;
-
-  return Number(rows[0]?.count ?? 0n);
-}
-
-/**
- * Credits spent per UTC day. Top ups are not spend and are left out. Days with
- * no spend are absent; the caller fills the gaps for the range it asked for.
- */
-export async function findTransactionDailySpend(
-  params: BuildTransactionHistoryParams,
-  prismaClient: TransactionHistoryPrismaClient,
-): Promise<Array<{ date: string; credits: number }>> {
-  const rows = await prismaClient.$queryRaw<
-    Array<{ day: string; spent: bigint }>
-  >`
-    SELECT
-      TO_CHAR(ledger."consumedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS "day",
-      SUM(-ledger."amount")::BIGINT AS "spent"
-    FROM (${buildLedgerSql(params)}) AS ledger
-    ${buildWhereSql([...buildFilterSql(params), PrismaRaw.sql`ledger."amount" < 0`])}
-    GROUP BY 1
-    ORDER BY 1
-  `;
-
-  return rows.map((row) => ({
-    date: row.day,
-    credits: convertCentsToCredits(row.spent),
-  }));
-}
 
 export interface MapTransactionHistoryRowOptions {
   agentPreviewById?: Map<string, AgentPreview>;
@@ -415,6 +22,9 @@ const TOP_UP_TITLE_BY_SOURCE: Record<string, string> = {
   ENTERPRISE_TOP_UP: "Enterprise top up",
   SIGNUP_BONUS: "Signup bonus",
   FREE: "Free credits",
+  POLAR_SUBSCRIPTION_MONTH: "CMO plan credits",
+  PROJECT_TOP_UP: "Project top-up",
+  CMO_TESTER_CREDITS: "CMO tester credits",
 };
 
 /**
@@ -488,6 +98,7 @@ const SOKO_BOT_SYSTEM_SCHEDULE_LABELS: Record<string, string> = {
   "monday-plan": "Monday plan",
   "monthly-review": "Monthly review",
   "memory-cleanup": "Memory cleanup",
+  dreaming: "Dreaming",
 };
 
 const SOKO_BOT_SOURCE_LABELS: Record<string, string> = {
@@ -512,7 +123,7 @@ function sokoBotTurnLabel(row: TransactionHistoryRow): string | null {
 export function mapTransactionHistoryRow(
   row: TransactionHistoryRow,
   options?: MapTransactionHistoryRowOptions,
-): TransactionHistoryItem {
+) {
   const userPreview = row.userId
     ? options?.userPreviewById?.get(row.userId)
     : undefined;
@@ -540,7 +151,7 @@ export function mapTransactionHistoryRow(
         : undefined;
       return {
         ...base,
-        kind: "job",
+        kind: row.kind,
         title: row.jobName ?? agentPreview?.name ?? "Agent job",
         description: agentPreview?.name ?? null,
         jobId: row.jobId ?? "",
@@ -561,7 +172,7 @@ export function mapTransactionHistoryRow(
         (endpoint.replace(/^[^/]+\//, "") || "Unknown model");
       return {
         ...base,
-        kind: "image",
+        kind: row.kind,
         title: row.imagePrompt ? truncate(row.imagePrompt) : modelLabel,
         description: modelLabel,
         imageJobId: row.imageJobId ?? "",
@@ -571,7 +182,7 @@ export function mapTransactionHistoryRow(
     case "task":
       return {
         ...base,
-        kind: "task",
+        kind: row.kind,
         title: row.taskName ?? "Task",
         description: row.taskEventComment
           ? truncate(row.taskEventComment)
@@ -583,7 +194,7 @@ export function mapTransactionHistoryRow(
     case "coworker":
       return {
         ...base,
-        kind: "coworker",
+        kind: row.kind,
         title: row.coworkerName ?? "Coworker usage",
         description: null,
         coworkerId: row.coworkerId ?? "",
@@ -591,15 +202,30 @@ export function mapTransactionHistoryRow(
     case "sokoBot":
       return {
         ...base,
-        kind: "sokoBot",
+        kind: row.kind,
         title: `Soko Bot · ${row.sokoBotName?.trim() || "Unnamed"}`,
         description: sokoBotTurnLabel(row),
         sokoBotId: row.sokoBotId ?? "",
       };
+    case "seoChat":
+      return { ...base, kind: row.kind, title: "SEO chat", description: null };
+    case "contacts":
+      return {
+        ...base,
+        kind: row.kind,
+        title: row.contactName
+          ? `Enrich · ${row.contactName}`
+          : `Find people · ${row.contactListName ?? "Deleted list"}`,
+        description:
+          row.contactFound === null || row.contactName
+            ? null
+            : `${row.contactFound} ${row.contactFound === 1 ? "person" : "people"} found`,
+        contactListId: row.contactListId,
+      };
     case "topUp":
       return {
         ...base,
-        kind: "topUp",
+        kind: row.kind,
         title: TOP_UP_TITLE_BY_SOURCE[row.topUpSource ?? ""] ?? "Top up",
         // Refund what/why wins over a free-text note so a REFUND row always
         // says what it refunded when the ledger knows. Notes still fill gaps
@@ -619,7 +245,7 @@ export function mapTransactionHistoryRow(
       // inventing a source would be worse than an honest blank.
       return {
         ...base,
-        kind: "unattributed",
+        kind: row.kind,
         title: "Credit consumption",
         description: null,
         bucketSource: row.bucketSource,

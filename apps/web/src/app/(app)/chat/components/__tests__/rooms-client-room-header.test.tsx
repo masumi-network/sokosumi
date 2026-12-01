@@ -2,6 +2,7 @@ import "./rooms-client-harness";
 import type { ChatRoom, ChatRoomMessage } from "@sokosumi/core-client";
 import {
   act,
+  cleanup,
   fireEvent,
   screen,
   waitFor,
@@ -26,9 +27,26 @@ import {
   sampleMessage,
 } from "./rooms-client-harness";
 
+// The decisions entry loads through a server action; a DOM test has no server
+// to run it on. The room has none to list.
+vi.mock("@/app/chat/signal-actions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/app/chat/signal-actions")>()),
+  listChatRoomDecisionsAction: async () => ({
+    ok: true as const,
+    value: { messages: [], nextCursor: null },
+  }),
+}));
+
 vi.mock("@/app/chat/components/room-search-panel", () => ({
-  RoomSearchPanel: () => (
-    <button type="button" data-testid="room-search-trigger" />
+  RoomSearchPanel: ({
+    mobileTrigger,
+  }: Parameters<
+    typeof import("@/app/chat/components/room-search-panel").RoomSearchPanel
+  >[0]) => (
+    <>
+      <button type="button" data-testid="room-search-trigger" />
+      <div className="md:hidden">{mobileTrigger?.(() => undefined, null)}</div>
+    </>
   ),
 }));
 
@@ -59,9 +77,11 @@ vi.mock("../room-session-composer", () => ({
   RoomSessionComposer: ({
     ref,
     focusOnMount,
+    placeholder,
   }: {
     ref?: Ref<RoomComposerHandle>;
     focusOnMount?: boolean;
+    placeholder?: string;
   }) => {
     useImperativeHandle(ref, () => ({
       attachFiles: () => undefined,
@@ -71,6 +91,7 @@ vi.mock("../room-session-composer", () => ({
       <div
         data-testid="room-session-composer"
         data-focus-on-mount={String(Boolean(focusOnMount))}
+        data-placeholder={placeholder}
       />
     );
   },
@@ -119,7 +140,12 @@ vi.mock("../thread-panel", () => ({
 }));
 
 vi.mock("../thread-list-panel", () => ({
-  ThreadListPanel: () => <aside data-testid="thread-list-panel" />,
+  ThreadListPanel: ({ labels }: { labels: { emptyHint?: string } }) => (
+    <aside
+      data-testid="thread-list-panel"
+      data-empty-hint={labels.emptyHint ?? ""}
+    />
+  ),
 }));
 
 vi.mock("../edit-channel-dialog", () => ({
@@ -247,11 +273,14 @@ function rowFor(content: string) {
 }
 
 describe("RoomsClient read-only Direct updates", () => {
-  afterEach(() => clearMembershipVisibleRoomsSnapshot());
+  afterEach(() => {
+    cleanup();
+    clearMembershipVisibleRoomsSnapshot();
+  });
 
   it("replaces the composer when the sidebar refresh learns the peer left", async () => {
     const room = humanDirectRoom();
-    renderRoom(room);
+    await act(async () => renderRoom(room));
     expect(screen.getByTestId("room-session-composer")).toBeInTheDocument();
 
     act(() => {
@@ -285,14 +314,16 @@ describe("RoomsClient read-only Direct updates", () => {
 
   it("restores the composer when a later room fetch includes the returning peer", async () => {
     const room = humanDirectRoom();
-    renderRoom({
-      ...room,
-      isReadOnly: true,
-      userMembers: [participant("user-1", "Ada")],
-      formerUserMembers: [
-        { id: "user-2", name: "Bob", email: "bob@example.com", image: null },
-      ],
-    });
+    await act(async () =>
+      renderRoom({
+        ...room,
+        isReadOnly: true,
+        userMembers: [participant("user-1", "Ada")],
+        formerUserMembers: [
+          { id: "user-2", name: "Bob", email: "bob@example.com", image: null },
+        ],
+      }),
+    );
     expect(screen.queryByTestId("room-session-composer")).toBeNull();
 
     act(() => {
@@ -305,7 +336,7 @@ describe("RoomsClient read-only Direct updates", () => {
     });
   });
 
-  it("uses a refreshed page roster ahead of a stale read-only sidebar snapshot", () => {
+  it("uses a refreshed page roster ahead of a stale read-only sidebar snapshot", async () => {
     const room = humanDirectRoom();
     const readOnlyRoom = {
       ...room,
@@ -315,27 +346,31 @@ describe("RoomsClient read-only Direct updates", () => {
         { id: "user-2", name: "Bob", email: "bob@example.com", image: null },
       ],
     };
-    const view = renderRoom(readOnlyRoom);
+    const view = await act(async () => renderRoom(readOnlyRoom));
     act(() => {
       publishMembershipVisibleRooms([readOnlyRoom], organization.id, "user-1");
     });
-    view.rerender(<RoomsClient {...roomClientProps(room)} />);
+    await act(async () =>
+      view.rerender(<RoomsClient {...roomClientProps(room)} />),
+    );
 
     expect(screen.getByTestId("room-session-composer")).toBeInTheDocument();
     expect(screen.queryByText("readOnlyDirectNotice")).toBeNull();
   });
 
-  it("ignores attention-only updates to the sidebar's older roster", () => {
+  it("ignores attention-only updates to the sidebar's older roster", async () => {
     const room = humanDirectRoom();
     publishMembershipVisibleRooms([room], organization.id, "user-1");
-    renderRoom({
-      ...room,
-      isReadOnly: true,
-      userMembers: [participant("user-1", "Ada")],
-      formerUserMembers: [
-        { id: "user-2", name: "Bob", email: "bob@example.com", image: null },
-      ],
-    });
+    await act(async () =>
+      renderRoom({
+        ...room,
+        isReadOnly: true,
+        userMembers: [participant("user-1", "Ada")],
+        formerUserMembers: [
+          { id: "user-2", name: "Bob", email: "bob@example.com", image: null },
+        ],
+      }),
+    );
 
     act(() => {
       publishMembershipVisibleRooms(
@@ -349,42 +384,51 @@ describe("RoomsClient read-only Direct updates", () => {
     expect(screen.getByText("readOnlyDirectNotice")).toBeInTheDocument();
   });
 
-  it("keeps a fresh read-only page disabled when the sidebar still has the old roster", () => {
+  it("keeps a fresh read-only page disabled when the sidebar still has the old roster", async () => {
     const room = humanDirectRoom();
     publishMembershipVisibleRooms([room], organization.id, "user-1");
-    renderRoom({
-      ...room,
-      isReadOnly: true,
-      userMembers: [participant("user-1", "Ada")],
-      formerUserMembers: [
-        { id: "user-2", name: "Bob", email: "bob@example.com", image: null },
-      ],
-    });
-
-    expect(screen.queryByTestId("room-session-composer")).toBeNull();
-    expect(screen.getByText("readOnlyDirectNotice")).toBeInTheDocument();
-    expect(screen.getByTestId("room-open-title")).toHaveTextContent("Bob");
-  });
-  it("offers no Quote, Reaction or new Thread on a read-only Direct", () => {
-    renderRoom(
-      {
-        ...humanDirectRoom(),
+    await act(async () =>
+      renderRoom({
+        ...room,
         isReadOnly: true,
         userMembers: [participant("user-1", "Ada")],
         formerUserMembers: [
           { id: "user-2", name: "Bob", email: "bob@example.com", image: null },
         ],
-      },
-      {
-        messages: [
-          { ...sampleMessage("no replies", "msg-1"), roomId: "room-direct" },
-          {
-            ...sampleMessage("has replies", "msg-2"),
-            roomId: "room-direct",
-            threadReplyCount: 2,
-          },
-        ],
-      },
+      }),
+    );
+
+    expect(screen.queryByTestId("room-session-composer")).toBeNull();
+    expect(screen.getByText("readOnlyDirectNotice")).toBeInTheDocument();
+    expect(screen.getByTestId("room-open-title")).toHaveTextContent("Bob");
+  });
+  it("offers no Quote, Reaction or new Thread on a read-only Direct", async () => {
+    await act(async () =>
+      renderRoom(
+        {
+          ...humanDirectRoom(),
+          isReadOnly: true,
+          userMembers: [participant("user-1", "Ada")],
+          formerUserMembers: [
+            {
+              id: "user-2",
+              name: "Bob",
+              email: "bob@example.com",
+              image: null,
+            },
+          ],
+        },
+        {
+          messages: [
+            { ...sampleMessage("no replies", "msg-1"), roomId: "room-direct" },
+            {
+              ...sampleMessage("has replies", "msg-2"),
+              roomId: "room-direct",
+              threadReplyCount: 2,
+            },
+          ],
+        },
+      ),
     );
 
     const plain = rowFor("no replies");
@@ -400,25 +444,62 @@ describe("RoomsClient read-only Direct updates", () => {
     expect(withReplies).toHaveAttribute("data-can-open-thread", "true");
     expect(withReplies).toHaveAttribute("data-can-quote", "false");
     expect(withReplies).toHaveAttribute("data-can-react", "false");
-    fireEvent.click(screen.getByLabelText("open thread msg-2"));
+    await act(async () =>
+      fireEvent.click(screen.getByLabelText("open thread msg-2")),
+    );
     expect(screen.getByTestId("thread-panel")).toHaveAttribute(
       "data-can-quote",
       "false",
     );
   });
 
-  it("keeps Quote, Reactions and Threads on a writable Direct", () => {
-    renderRoom(humanDirectRoom(), {
-      messages: [
-        { ...sampleMessage("no replies", "msg-1"), roomId: "room-direct" },
-      ],
-    });
+  it("gives a read-only Direct's empty Threads no hint to start one", async () => {
+    const user = userEvent.setup();
+    await act(async () =>
+      renderRoom({
+        ...humanDirectRoom(),
+        isReadOnly: true,
+        userMembers: [participant("user-1", "Ada")],
+        formerUserMembers: [
+          { id: "user-2", name: "Bob", email: "bob@example.com", image: null },
+        ],
+      }),
+    );
+
+    await user.click(screen.getByTestId("unread-threads-trigger"));
+    expect(screen.getByTestId("thread-list-panel")).toHaveAttribute(
+      "data-empty-hint",
+      "",
+    );
+  });
+
+  it("tells a writable Direct's empty Threads how one starts", async () => {
+    const user = userEvent.setup();
+    await act(async () => renderRoom(humanDirectRoom()));
+
+    await user.click(screen.getByTestId("unread-threads-trigger"));
+    expect(screen.getByTestId("thread-list-panel")).toHaveAttribute(
+      "data-empty-hint",
+      "UnreadThreads.emptyHint",
+    );
+  });
+
+  it("keeps Quote, Reactions and Threads on a writable Direct", async () => {
+    await act(async () =>
+      renderRoom(humanDirectRoom(), {
+        messages: [
+          { ...sampleMessage("no replies", "msg-1"), roomId: "room-direct" },
+        ],
+      }),
+    );
 
     const row = rowFor("no replies");
     expect(row).toHaveAttribute("data-can-quote", "true");
     expect(row).toHaveAttribute("data-can-react", "true");
     expect(row).toHaveAttribute("data-can-open-thread", "true");
-    fireEvent.click(screen.getByLabelText("open thread msg-1"));
+    await act(async () =>
+      fireEvent.click(screen.getByLabelText("open thread msg-1")),
+    );
     expect(screen.getByTestId("thread-panel")).toHaveAttribute(
       "data-can-quote",
       "true",
@@ -525,6 +606,36 @@ describe("RoomsClient room header chrome", () => {
     expect(screen.getByTestId("edit-channel-dialog-probe")).toBeTruthy();
   });
 
+  // Screen readers list headings and the route announcer reads the first
+  // one; without it a room was "Sokosumi - Chat" like every other room.
+  it("makes the room name the page's heading", () => {
+    renderRoom(channelRoom());
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "general",
+    );
+
+    cleanup();
+    renderRoom(humanDirectRoom());
+    const direct = screen.getByRole("heading", { level: 1 });
+    expect(direct).toHaveTextContent("Bob");
+    // A heading holds phrasing content only.
+    expect(direct.querySelector("div, p")).toBeNull();
+
+    // The self Direct's face is decoration: its initials stay out of the name.
+    cleanup();
+    renderRoom({
+      ...humanDirectRoom(),
+      isSelfDirect: true,
+      isGroupDirect: false,
+      groupName: null,
+      userMembers: [participant("user-1", "Ada")],
+      organizationId: null,
+    });
+    const self = screen.getByRole("heading", { level: 1 });
+    expect(self).toHaveAccessibleName("SelfDirect.youNamed");
+    expect(self.querySelector("div, p")).toBeNull();
+  });
+
   it("opens the members panel from a plain member's channel title", async () => {
     const user = userEvent.setup();
     renderRoom(channelRoom());
@@ -552,7 +663,10 @@ describe("RoomsClient room header chrome", () => {
     expect(title).toHaveAccessibleName("general");
     expect(title).toHaveAttribute("title", "editChannel");
     expect(subtitle).toHaveAttribute("title", "Weekly launch planning");
-    expect(title.parentElement).toContainElement(subtitle);
+    // Beside the heading, not in it: the topic is not part of the room's name.
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).not.toContainElement(subtitle);
+    expect(heading.parentElement).toContainElement(subtitle);
     expect(subtitle.tagName).not.toBe("BUTTON");
     expect(
       screen.queryByRole("button", { name: "Weekly launch planning" }),
@@ -604,6 +718,29 @@ describe("RoomsClient room header chrome", () => {
     expect(screen.getByTestId("room-open-title").tagName).not.toBe("BUTTON");
   });
 
+  it("shows a 1:1 Direct's face beside its name at every width, not in the heading's name", () => {
+    renderRoom(humanDirectRoom());
+
+    const heading = screen.getByRole("heading", { level: 1 });
+    const face = screen.getByTestId("room-title-face");
+    expect(heading).toContainElement(face);
+    // Tablet hides the sidebar, so the header is the room's identity there
+    // too: no width swaps the face for the generic Direct icon.
+    expect(face.className).not.toMatch(/(^|\s)\w+:hidden/);
+    expect(heading.querySelector("svg")).toBeNull();
+    // The face fills its mark box: 24 px on a phone, the 20 px box from md.
+    expect(face.querySelector("[data-slot=avatar]")).toHaveClass(
+      "size-6",
+      "md:size-5",
+    );
+    expect(face).toHaveAttribute("aria-hidden", "true");
+    expect(heading).toHaveAccessibleName("Bob");
+    // Only the face: presence or a bot's status hidden here would be seen
+    // but never heard, so none of it is drawn.
+    expect(face.querySelector("[data-testid^='dm-sidebar-']")).toBeNull();
+    expect(face.textContent).toBe("BO");
+  });
+
   it("names a self Direct on the second line", () => {
     renderRoom({
       ...humanDirectRoom(),
@@ -613,6 +750,28 @@ describe("RoomsClient room header chrome", () => {
 
     expect(screen.getByTestId("room-open-subtitle")).toHaveTextContent(
       "headerSelfDirect",
+    );
+  });
+
+  it("asks for a note in a self Direct's composer", () => {
+    renderRoom({
+      ...humanDirectRoom(),
+      isSelfDirect: true,
+      userMembers: [participant("user-1", "Ada")],
+    });
+
+    expect(screen.getByTestId("room-session-composer")).toHaveAttribute(
+      "data-placeholder",
+      "SelfDirect.composerPlaceholder",
+    );
+  });
+
+  it("names the other person in a 1:1 Direct's composer", () => {
+    renderRoom(humanDirectRoom());
+
+    expect(screen.getByTestId("room-session-composer")).toHaveAttribute(
+      "data-placeholder",
+      "directComposerPlaceholder",
     );
   });
 
@@ -697,6 +856,90 @@ describe("RoomsClient room header chrome", () => {
       expect(screen.queryByTestId("room-roster-panel")).toBeNull();
       expect(screen.queryByTestId("room-roster-trigger")).toBeNull();
     });
+  });
+
+  it("gathers search, pinned, decisions, threads and members into one mobile menu", async () => {
+    const user = userEvent.setup();
+    renderRoom(channelRoom());
+
+    const menu = screen.getByTestId("room-header-menu-trigger");
+    expect(menu).toHaveAccessibleName("headerMore");
+    // Desktop keeps its own buttons; CSS shows one set per breakpoint.
+    expect(menu.closest(".md\\:hidden")).not.toBeNull();
+    expect(
+      screen.getByTestId("pinned-messages-trigger").parentElement,
+    ).toHaveClass("hidden", "md:contents");
+
+    await user.click(menu);
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual([
+      "RoomSearch.open",
+      "PinnedMessages.open",
+      "Signals.Decisions.open",
+      "UnreadThreads.open",
+      "RoomRoster.open",
+    ]);
+
+    await user.click(
+      screen.getByRole("menuitem", { name: "UnreadThreads.open" }),
+    );
+    expect(screen.getByTestId("thread-list-panel")).toBeTruthy();
+
+    await user.click(menu);
+    await user.click(screen.getByRole("menuitem", { name: "RoomRoster.open" }));
+    expect(screen.getByTestId("room-roster-panel")).toBeTruthy();
+
+    await user.click(menu);
+    await user.keyboard("{ArrowDown}");
+    await user.click(
+      screen.getByRole("menuitem", { name: "Signals.Decisions.open" }),
+    );
+    expect(await screen.findByTestId("room-decisions-panel")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByTestId("room-decisions-panel")).toBeNull(),
+    );
+    expect(menu).toHaveFocus();
+  });
+
+  it("opens the decisions log only once the mobile menu has closed", async () => {
+    const user = userEvent.setup();
+    renderRoom(channelRoom());
+
+    await user.click(screen.getByTestId("room-header-menu-trigger"));
+    // The menu animates out, as in the browser, so it lingers after the pick.
+    screen.getByRole("menu").style.animationName = "menu-exit";
+    await user.click(
+      screen.getByRole("menuitem", { name: "Signals.Decisions.open" }),
+    );
+    // A mouse leaving the picked item hands focus back to the closing menu.
+    // A log already open then takes that as focus outside and closes.
+    const menu = screen.getByRole("menu", { hidden: true });
+    expect(screen.queryByTestId("room-decisions-panel")).toBeNull();
+
+    fireEvent.animationEnd(menu, { animationName: "menu-exit" });
+    expect(await screen.findByTestId("room-decisions-panel")).toBeTruthy();
+  });
+
+  it("keeps the fix-a-tag note out of an empty decisions log", async () => {
+    const user = userEvent.setup();
+    renderRoom(channelRoom());
+
+    await user.click(await screen.findByTestId("room-decisions-trigger"));
+    const panel = await screen.findByTestId("room-decisions-panel");
+    expect(await within(panel).findByText(/Decisions\.empty$/)).toBeTruthy();
+    expect(within(panel).queryByText(/Decisions\.note$/)).toBeNull();
+  });
+
+  it("offers search and threads in a 1:1 Direct's mobile menu", async () => {
+    const user = userEvent.setup();
+    renderRoom(humanDirectRoom());
+
+    await user.click(screen.getByTestId("room-header-menu-trigger"));
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["RoomSearch.open", "UnreadThreads.open"]);
   });
 
   it("shows the roster control on group directs without channel settings", async () => {

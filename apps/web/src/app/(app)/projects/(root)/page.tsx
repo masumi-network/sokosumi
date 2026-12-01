@@ -1,21 +1,20 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 
 import { ProjectsPageSkeleton } from "@/app/projects/components/projects-loading-view";
 import { ProjectsView } from "@/app/projects/components/projects-view";
 import {
-  panelFeed,
+  requestPanelFeed,
   WorkspaceColumn,
 } from "@/app/projects/components/workspace-column";
 import {
-  PROJECTS_PAGE_LIMIT,
   PROJECTS_PAGE_SHELL_CLASS,
-  projectsListStateQuery,
   WORKSPACE_COLUMN_ROWS,
 } from "@/app/projects/constants";
+import { loadProjectsPageData } from "@/app/projects/projects-page-data";
 import { loadProjectsSearchParams } from "@/app/projects/projects-query";
+import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
 import { projectService } from "@/lib/services/project.service";
 
 interface ProjectsPageProps {
@@ -34,56 +33,43 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-/**
- * Async hole for Instant Nav. `await connection()` first so PPR shell probing
- * does not soft-reject cookies()/headers()-bound work while filling Suspense.
- */
+/** Async hole for Instant Nav. */
 export async function ProjectsPageContent({ searchParams }: ProjectsPageProps) {
-  await connection();
-
   const params = await searchParams;
   const { create, q } = params;
   const query = q?.trim() ?? "";
   const { state } = loadProjectsSearchParams(params);
-  const projectsPagePromise = projectService.listProjects({
-    limit: PROJECTS_PAGE_LIMIT,
-    query,
-    ...projectsListStateQuery(state),
-  });
+  const projectsPageDataPromise = loadProjectsPageData({ query, state });
   const translationsPromise = getTranslations("App.Projects");
   // Started beside the grid's request, awaited inside their own boundaries.
   // Needs you lives on Home, so the list's column is Recent activity alone.
   const column =
     state === "open"
       ? {
-          activity: panelFeed(
+          activity: requestPanelFeed(() =>
             projectService.listRecentActivity(WORKSPACE_COLUMN_ROWS),
           ),
         }
       : null;
 
-  const [projectsPage, t] = await Promise.all([
-    projectsPagePromise,
-    translationsPromise,
-  ]);
-  // An empty Open view reads "No projects yet" only when there is truly
-  // nothing; one Closed project is enough to say "all closed" instead.
-  const hasClosedProjects =
-    state === "open" &&
-    !query &&
-    projectsPage.projects.length === 0 &&
-    (await projectService.listProjects({ limit: 1, state: "closed" })).projects
-      .length > 0;
+  const [{ projectsPage, otherViews, otherMatches }, t, tCmo] =
+    await Promise.all([
+      projectsPageDataPromise,
+      translationsPromise,
+      getTranslations("Components.CmoProject"),
+    ]);
   const initialCreateProjectOpen = create === "true";
 
   return (
     <div className={PROJECTS_PAGE_SHELL_CLASS}>
+      <RefreshPrefetchedPage />
       <ProjectsView
         projects={projectsPage.projects}
         nextCursor={projectsPage.pagination?.nextCursor ?? null}
         query={query}
         state={state}
-        hasClosedProjects={hasClosedProjects}
+        otherViews={otherViews}
+        otherMatches={otherMatches}
         initialCreateProjectOpen={initialCreateProjectOpen}
         createProjectModalResetKey={String(initialCreateProjectOpen)}
         column={
@@ -113,6 +99,10 @@ export async function ProjectsPageContent({ searchParams }: ProjectsPageProps) {
             title: t("list.emptyHidden.title"),
             description: t("list.emptyHidden.description"),
           },
+          noOpen: {
+            title: t("list.noOpen.title"),
+            description: t("list.noOpen.description"),
+          },
           onlyClosed: {
             title: t("list.onlyClosed.title"),
             description: t("list.onlyClosed.description"),
@@ -128,6 +118,7 @@ export async function ProjectsPageContent({ searchParams }: ProjectsPageProps) {
           created: t("list.created"),
           pinned: t("list.pinned"),
           closed: t("list.closed"),
+          cmo: tCmo("badge"),
           // No scheduled-posts warning: the list does not count a card's
           // scheduled posts, so the dialog keeps its general description.
           actions: {
@@ -168,6 +159,17 @@ export async function ProjectsPageContent({ searchParams }: ProjectsPageProps) {
             clear: t("list.filter.clear"),
           },
           noMatches: t("list.filter.noMatches", { query }),
+          noMatchesIn: {
+            open: t("list.filter.noMatchesIn.open", { query }),
+            hidden: t("list.filter.noMatchesIn.hidden", { query }),
+            closed: t("list.filter.noMatchesIn.closed", { query }),
+          },
+          elsewhere: t("list.filter.elsewhere"),
+          showIn: {
+            open: t("list.filter.showIn.open"),
+            hidden: t("list.filter.showIn.hidden"),
+            closed: t("list.filter.showIn.closed"),
+          },
         }}
       />
     </div>

@@ -36,12 +36,16 @@ function newChannel(type: ContactChannelType = "EMAIL"): ChannelDraft {
 /**
  * A name and/or any ways to reach someone. A channel the team already has
  * is never duplicated: Core answers 409 with that contact, offered here.
+ * Added from an open list, the new person joins that list.
  */
 export function AddContactDialog({
+  listId,
   onClose,
   onCreated,
   onOpenExisting,
 }: {
+  /** The manual list on screen, if any. */
+  listId?: string;
   onClose: () => void;
   onCreated: (id: string) => void;
   onOpenExisting: (id: string) => void;
@@ -51,11 +55,14 @@ export function AddContactDialog({
   const [name, setName] = useState("");
   const [organization, setOrganization] = useState("");
   const [role, setRole] = useState("");
+  const [location, setLocation] = useState("");
   const [channels, setChannels] = useState<ChannelDraft[]>([newChannel()]);
   const [prospect, setProspect] = useState(false);
   const [whyInteresting, setWhyInteresting] = useState("");
   const [error, setError] = useState("");
   const [existingId, setExistingId] = useState<string | null>(null);
+  /** Saved already: a retry only adds them to the list, never creates twice. */
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   function updateChannel(key: string, change: Partial<ChannelDraft>) {
@@ -76,26 +83,38 @@ export function AddContactDialog({
     setPending(true);
     setError("");
     setExistingId(null);
+    let id = createdId;
     try {
-      const result = await contactsService.create({
-        name: name.trim() || undefined,
-        organization: organization.trim() || null,
-        role: role.trim() || null,
-        stage: prospect ? "PROSPECT" : undefined,
-        whyInteresting: prospect ? whyInteresting.trim() || null : undefined,
-        channels: filled.map((channel, index) => ({
-          type: channel.type,
-          value: channel.value.trim(),
-          isPrimary: index === 0,
-          source: "MANUAL",
-        })),
-        upsert: false,
-      });
+      if (!id) {
+        const result = await contactsService.create({
+          name: name.trim() || undefined,
+          organization: organization.trim() || null,
+          role: role.trim() || null,
+          location: location.trim() || null,
+          stage: prospect ? "PROSPECT" : undefined,
+          whyInteresting: prospect ? whyInteresting.trim() || null : undefined,
+          channels: filled.map((channel, index) => ({
+            type: channel.type,
+            value: channel.value.trim(),
+            isPrimary: index === 0,
+            source: "MANUAL",
+          })),
+          upsert: false,
+        });
+        id = result.contact.id;
+        setCreatedId(id);
+      }
+      if (listId) await contactsService.changeMembers(listId, { add: [id] });
       await refreshContacts(cache);
-      onCreated(result.contact.id);
+      onCreated(id);
     } catch (caught) {
       const failure = coreErrorOf(caught);
-      if (
+      if (id) {
+        // Saved, only the list failed: show them and offer the contact.
+        await refreshContacts(cache);
+        setExistingId(id);
+        setError(t("listFailed"));
+      } else if (
         failure.kind === "contact_channel_taken" &&
         failure.existingContactId
       ) {
@@ -149,6 +168,17 @@ export function AddContactDialog({
                 onChange={(event) => setRole(event.target.value)}
               />
             </div>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="add-contact-location">{t("location")}</Label>
+            <Input
+              id="add-contact-location"
+              value={location}
+              maxLength={200}
+              autoComplete="off"
+              placeholder={t("locationPlaceholder")}
+              onChange={(event) => setLocation(event.target.value)}
+            />
           </div>
           <fieldset className="grid gap-2">
             <legend className="mb-2 text-sm font-medium">

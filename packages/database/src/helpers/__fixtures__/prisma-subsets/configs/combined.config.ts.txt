@@ -1,0 +1,12 @@
+export default {
+  schema: "__SCHEMA_PATH__",
+  migrations: {
+    path: "__MIGRATIONS_PATH__",
+  },
+  datasource: {
+    url:
+      process.env.FIXTURE_DATABASE_URL ||
+      "postgresql://user:password@127.0.0.1:5432/placeholder?schema=public",
+    shadowDatabaseUrl: process.env.FIXTURE_SHADOW_DATABASE_URL,
+  },
+};

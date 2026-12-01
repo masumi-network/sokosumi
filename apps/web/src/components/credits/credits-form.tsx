@@ -8,6 +8,7 @@ import {
   selectCreditTopUpTier,
 } from "@sokosumi/utils";
 import { Building2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback } from "react";
@@ -32,7 +33,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { useMountEffect } from "@/hooks/use-mount-effect";
+import { useTrackView } from "@/hooks/effects/use-track-view";
 import { purchaseCredits } from "@/lib/actions/credits/action";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { CreditsErrorCode } from "@/lib/actions/errors/error-codes/credits";
@@ -122,9 +123,7 @@ export default function CreditsForm({
     },
   });
 
-  useMountEffect(() => {
-    fireGTMEvent.viewCredits();
-  });
+  useTrackView("view_credits");
 
   const { setValue } = form;
   const credits = useWatch({
@@ -384,9 +383,15 @@ export default function CreditsForm({
                 />
               </>
             ) : (
-              <p className="text-muted-foreground text-sm">
-                {t("paidSubscriptionRequiredHint")}
-              </p>
+              <>
+                <p className="text-muted-foreground text-sm">
+                  {t("paidSubscriptionRequiredHint")}
+                </p>
+                {/* Billing's tabs read `tab` from the URL, so this opens Subscription. */}
+                <Button asChild variant="outline">
+                  <Link href="?tab=subscription">{t("seePlans")}</Link>
+                </Button>
+              </>
             )}
           </CardContent>
           {isPurchaseEnabled ? (

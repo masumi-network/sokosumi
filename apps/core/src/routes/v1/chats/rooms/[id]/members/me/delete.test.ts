@@ -1,5 +1,7 @@
+import { PrismaRaw } from "@sokosumi/database/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { expectCoreLogWhys } from "@/test/core-log";
 
 import mountLeaveChatRoom from "./delete";
 
@@ -232,10 +234,10 @@ describe("DELETE /chats/rooms/{id}/members/me", () => {
       remainingUserMemberCount: 1,
     });
 
-    const sqlParts = queryRawMock.mock.calls[0]?.[0] as TemplateStringsArray;
-    const sql = sqlParts.join(" ");
+    const [strings, ...values] = queryRawMock.mock.calls[0];
+    const { sql } = PrismaRaw.sql(strings as TemplateStringsArray, ...values);
     expect(sql).toContain("FOR UPDATE");
-    expect(sql).toContain("chat_room");
+    expect(sql).toContain('FROM "public"."chat_room"');
     expect(sql).toContain("archivedAt");
     expect(userMemberCountMock).toHaveBeenCalledWith({
       where: { roomId: ROOM_ID, userId: { not: SELF_ID } },
@@ -369,6 +371,27 @@ describe("DELETE /chats/rooms/{id}/members/me", () => {
       roomId: ROOM_ID,
       reason: "left",
     });
+  });
+
+  it("still leaves when the status publish fails, without the status text", async () => {
+    const errors = expectCoreLogWhys(
+      "error",
+      "Could not publish every effect of a channel membership change",
+      ["A realtime publish failed after the membership change was saved"],
+    );
+    roomFindFirstMock.mockResolvedValue(room());
+    publishChatRoomMembershipStatusMessagesBestEffortMock.mockRejectedValueOnce(
+      new Error('Payload "user_self left" rejected'),
+    );
+
+    const response = await leave();
+
+    expect(response.status).toBe(200);
+    expect(errors[0]?.event.failures).toEqual([
+      { effect: "status_messages", failure: { errorName: "Error" } },
+    ]);
+    expect(errors[0]?.cause).toBeUndefined();
+    expect(JSON.stringify(errors[0]?.event)).not.toContain("user_self left");
   });
 
   it("does not emit membership status when refusing a direct leave", async () => {

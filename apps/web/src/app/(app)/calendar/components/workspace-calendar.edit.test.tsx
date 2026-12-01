@@ -21,6 +21,7 @@ interface FullCalendarProps {
   borderless?: boolean;
   dateClick?: (info: { date: Date }) => void;
   dayCellClass?: string;
+  defaultTimedEventDuration?: number;
   editable?: boolean;
   eventAllow?: (
     span: Record<string, never>,
@@ -354,7 +355,7 @@ describe("WorkspaceCalendar editing", () => {
     vi.clearAllMocks();
     changeTaskScheduleRunMock.mockResolvedValue({
       ok: true,
-      value: { scheduleId: "schedule-1", runId: "run-1" },
+      value: { scheduleId: "schedule-1", runId: "run-1", revision: 4 },
     });
     getWorkspaceCalendarMock.mockResolvedValue({
       data: [],
@@ -380,6 +381,13 @@ describe("WorkspaceCalendar editing", () => {
     expect(props.plugins).toContain(interactionPluginMock);
   });
 
+  it("keeps a late entry inside its own day cell", () => {
+    renderCalendar();
+
+    const props = fullCalendarMock.mock.calls[0]?.[0] as FullCalendarProps;
+    expect(props.defaultTimedEventDuration).toBe(0);
+  });
+
   it("colors the actual day cell on hover without an overlay", () => {
     renderCalendar();
 
@@ -390,24 +398,26 @@ describe("WorkspaceCalendar editing", () => {
     expect(props.dayCellClass).toContain("motion-safe:ease-out");
   });
 
-  it("shows a source filter only on the top-level Calendar and includes Projects in pagination", async () => {
-    render(
-      <NuqsTestingAdapter searchParams="?timezone=UTC&projectId=project-1">
-        <WorkspaceCalendar
-          initialDate="2030-01-02"
-          items={[ITEM]}
-          sources={SOURCES}
-          {...CALENDAR_PAGE}
-        />
-      </NuqsTestingAdapter>,
+  it("follows the Project scope in pagination and has no project filter of its own", async () => {
+    await act(async () =>
+      render(
+        <NuqsTestingAdapter searchParams="?timezone=UTC&projectId=project-1">
+          <WorkspaceCalendar
+            initialDate="2030-01-02"
+            items={[ITEM]}
+            sources={SOURCES}
+            {...CALENDAR_PAGE}
+          />
+        </NuqsTestingAdapter>,
+      ),
     );
 
     const topLevelSections = filterDropdownMenuMock.mock.calls.at(-1)?.[0] as {
       sections: Array<{ id: string }>;
     };
-    expect(topLevelSections.sections.map((section) => section.id)).toContain(
-      "source",
-    );
+    expect(
+      topLevelSections.sections.map((section) => section.id),
+    ).not.toContain("source");
 
     await waitFor(() =>
       expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
@@ -415,10 +425,12 @@ describe("WorkspaceCalendar editing", () => {
       ),
     );
 
-    renderCalendar({
-      ...CALENDAR_PAGE,
-      lockedProjectId: "project-1",
-    });
+    await act(async () =>
+      renderCalendar({
+        ...CALENDAR_PAGE,
+        lockedProjectId: "project-1",
+      }),
+    );
     const projectSections = filterDropdownMenuMock.mock.calls.at(-1)?.[0] as {
       sections: Array<{ id: string }>;
     };
@@ -539,80 +551,10 @@ describe("WorkspaceCalendar editing", () => {
     });
   });
 
-  it("prefills the active Workspace source on the workspace Calendar", async () => {
-    const user = userEvent.setup();
-    render(
-      <NuqsTestingAdapter searchParams="?timezone=UTC&sourceId=workspace%3Aworkspace-1">
-        <WorkspaceCalendar
-          coworkers={[{ id: "coworker-1", name: "Ada" }]}
-          initialDate="2030-01-02"
-          items={[ITEM]}
-          sources={SOURCES}
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    await user.click(
-      screen.getAllByRole("button", { name: "empty calendar slot" })[0],
-    );
-
-    expect(openCreateTaskModalMock).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: null }),
-    );
-  });
-
-  it("does not prefill an unschedulable Workspace source", async () => {
-    const user = userEvent.setup();
-    render(
-      <NuqsTestingAdapter searchParams="?timezone=UTC&sourceId=workspace%3Aworkspace-1">
-        <WorkspaceCalendar
-          coworkers={[{ id: "coworker-1", name: "Ada" }]}
-          initialDate="2030-01-02"
-          items={[ITEM]}
-          sources={SOURCES.map((source) =>
-            source.sourceType === "WORKSPACE"
-              ? { ...source, isSchedulable: false }
-              : source,
-          )}
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    await user.click(
-      screen.getAllByRole("button", { name: "empty calendar slot" })[0],
-    );
-
-    expect(openCreateTaskModalMock).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: undefined }),
-    );
-  });
-
   it("prefills the active Project source on the workspace Calendar", async () => {
     const user = userEvent.setup();
     render(
       <NuqsTestingAdapter searchParams="?timezone=UTC&projectId=project-1">
-        <WorkspaceCalendar
-          coworkers={[{ id: "coworker-1", name: "Ada" }]}
-          initialDate="2030-01-02"
-          items={[ITEM]}
-          sources={SOURCES}
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    await user.click(
-      screen.getAllByRole("button", { name: "empty calendar slot" })[0],
-    );
-
-    expect(openCreateTaskModalMock).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: "project-1" }),
-    );
-  });
-
-  it("prefills a Project source supplied through the source filter", async () => {
-    const user = userEvent.setup();
-    render(
-      <NuqsTestingAdapter searchParams="?timezone=UTC&sourceId=project%3Aproject-1">
         <WorkspaceCalendar
           coworkers={[{ id: "coworker-1", name: "Ada" }]}
           initialDate="2030-01-02"
@@ -861,7 +803,7 @@ describe("WorkspaceCalendar editing", () => {
       });
       await request.promise;
     });
-    await waitFor(() => expect(refreshMock).toHaveBeenCalledOnce());
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
   it("rolls a refused drop back and says why", async () => {
@@ -947,7 +889,31 @@ describe("WorkspaceCalendar editing", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(refreshMock).not.toHaveBeenCalled();
+  });
+
+  it("closes the move dialog before Core answers the move", async () => {
+    let answer: (result: unknown) => void = () => {};
+    changeTaskScheduleRunMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderCalendar();
+
+    await openEventMenu(user);
+    await user.click(screen.getByRole("menuitem", { name: "event.moveRun" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "runMove.confirm" }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(changeTaskScheduleRunMock).toHaveBeenCalledOnce();
+    await act(async () => answer({ ok: true, value: { revision: 4 } }));
   });
 
   it("closes the move dialog and refreshes when the Run changed meanwhile", async () => {
@@ -968,10 +934,32 @@ describe("WorkspaceCalendar editing", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    expect(toastErrorMock).toHaveBeenCalledWith("event.runStale", {
-      duration: Infinity,
-    });
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith("event.runStale", {
+        duration: Infinity,
+      }),
+    );
     expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the move dialog open on a past time and sends nothing", async () => {
+    const user = userEvent.setup();
+    renderCalendar();
+
+    await openEventMenu(user);
+    await user.click(screen.getByRole("menuitem", { name: "event.moveRun" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("runMove.label"), {
+      target: { value: "2001-01-04T08:15" },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "runMove.confirm" }),
+    );
+
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "event.runInvalidTime",
+    );
+    expect(changeTaskScheduleRunMock).not.toHaveBeenCalled();
   });
 
   it("skips a planned Run from its event menu", async () => {
@@ -989,8 +977,69 @@ describe("WorkspaceCalendar editing", () => {
         action: "skip",
       }),
     );
-    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(refreshMock).not.toHaveBeenCalled();
   });
+
+  it("takes a skipped Run off the Calendar before the answer and puts it back when Core refuses", async () => {
+    let refuse: (result: unknown) => void = () => {};
+    changeTaskScheduleRunMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        refuse = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderCalendar();
+    const eventName = { name: "Prepare release notes, Release planning" };
+
+    await openEventMenu(user);
+    await user.click(screen.getByRole("menuitem", { name: "event.skipRun" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", eventName)).not.toBeInTheDocument(),
+    );
+
+    await act(async () =>
+      refuse({ ok: false, error: { kind: "failed", message: "refused" } }),
+    );
+    expect(screen.getAllByRole("button", eventName).length).toBeGreaterThan(0);
+    expect(toastErrorMock).toHaveBeenCalled();
+    // A refused skip offers no Undo.
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a planned Run", ITEM],
+    ["a moved Run, keeping its move", MOVED_ITEM],
+  ])(
+    "offers Undo after skipping %s, back at its time before the skip",
+    async (_name, item) => {
+      const user = userEvent.setup();
+      renderCalendar({ items: [item] });
+
+      await openEventMenu(user);
+      await user.click(screen.getByRole("menuitem", { name: "event.skipRun" }));
+
+      await waitFor(() => expect(toastSuccessMock).toHaveBeenCalledOnce());
+      const [message, options] = toastSuccessMock.mock.calls[0] as [
+        string,
+        { action: { label: string; onClick: () => void } },
+      ];
+      expect(message).toBe("event.runSkipped");
+      expect(options.action.label).toBe("event.undo");
+
+      options.action.onClick();
+
+      await waitFor(() =>
+        expect(changeTaskScheduleRunMock).toHaveBeenLastCalledWith({
+          scheduleId: "schedule-1",
+          runId: item.id,
+          expectedRevision: 4,
+          action: "move",
+          scheduledAt: item.scheduledAt,
+        }),
+      );
+    },
+  );
 
   it("restores a moved Run to the rule's time", async () => {
     const user = userEvent.setup();
@@ -1009,7 +1058,7 @@ describe("WorkspaceCalendar editing", () => {
         action: "restore",
       }),
     );
-    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
   it("offers restore only on a moved Run", async () => {
@@ -1039,9 +1088,10 @@ describe("WorkspaceCalendar editing", () => {
       id: "social:failed",
       status: "FAILED" as const,
     };
-    renderCalendar({
-      items: [SOCIAL_POST, failed, published, canceled],
-    });
+    renderCalendar(
+      { items: [SOCIAL_POST, failed, published, canceled] },
+      "?timezone=UTC&showCanceled=true",
+    );
 
     const props = fullCalendarMock.mock.calls.at(-1)?.[0] as FullCalendarProps;
     function event(id: string) {
@@ -1111,10 +1161,10 @@ describe("WorkspaceCalendar editing", () => {
       request.resolve({ ok: true, value: { id: "post-1" } });
       await request.promise;
     });
-    await waitFor(() => expect(refreshMock).toHaveBeenCalledOnce());
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
-  it("reports quotes moved by a drag and refreshes the calendar", async () => {
+  it("reports quotes moved by a drag without a second page render", async () => {
     const request = createDeferred<{
       ok: true;
       value: { id: string; movedQuotes: { id: string; scheduledAt: Date }[] };
@@ -1160,8 +1210,10 @@ describe("WorkspaceCalendar editing", () => {
       });
       await request.promise;
     });
-    await waitFor(() => expect(refreshMock).toHaveBeenCalledOnce());
-    expect(toastSuccessMock).toHaveBeenCalledWith("movedQuotes");
+    await waitFor(() =>
+      expect(toastSuccessMock).toHaveBeenCalledWith("movedQuotes"),
+    );
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
   it("retires a confirmed social move when fresh server items arrive", async () => {
@@ -1210,7 +1262,7 @@ describe("WorkspaceCalendar editing", () => {
       request.resolve({ ok: true, value: { id: "post-1" } });
       await request.promise;
     });
-    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(refreshMock).not.toHaveBeenCalled();
     expect(renderedStart()).toBe(droppedAt.toISOString());
 
     rerender(calendar({ ...SOCIAL_POST }));

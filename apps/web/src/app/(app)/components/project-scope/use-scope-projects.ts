@@ -21,6 +21,8 @@ export interface ScopeProject {
   id: string;
   name: string;
   logo: string | null;
+  /** A CMO Project; a pick that creates inside a Project leaves it out. */
+  cmo?: boolean;
 }
 
 interface MaybeClosed extends ScopeProject {
@@ -36,15 +38,15 @@ function isOpen(project: MaybeClosed): boolean {
   return project.closedAt == null;
 }
 
-function toRow({ id, name, logo }: ScopeProject): ScopeProject {
-  return { id, name, logo };
+function toRow({ id, name, logo, cmo }: ScopeProject): ScopeProject {
+  return { id, name, logo, cmo };
 }
 
 function toSelected(project: MaybeClosed): SelectedScopeProject {
   return { ...toRow(project), closed: !isOpen(project) };
 }
 
-function useWorkspaceScope(): RecentProjectsScope | null {
+export function useWorkspaceScope(): RecentProjectsScope | null {
   const { data: session, isPending, error } = useSession();
   if (!session || isPending || error) return null;
   return {
@@ -87,6 +89,19 @@ function pageQueryOptions(scope: RecentProjectsScope | null, query: string) {
     retry: false,
     refetchOnWindowFocus: false,
   };
+}
+
+export function useHasAnyScopeProject() {
+  const scope = useWorkspaceScope();
+  const firstPage = useQuery(pageQueryOptions(scope, ""));
+  const pinned = usePinnedProjects(scope);
+  const hasProjects =
+    (firstPage.data?.projects ?? []).some(isOpen) ||
+    (pinned.data ?? []).some(isOpen);
+  const isPending =
+    scope == null || firstPage.isPending || (!hasProjects && pinned.isPending);
+
+  return { isPending, hasProjects: !isPending && hasProjects };
 }
 
 /**

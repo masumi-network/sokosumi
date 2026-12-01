@@ -28,7 +28,7 @@ export interface SokoBotSystemSchedule {
     | "follow-ups"
     | "monday-plan"
     | "monthly-review"
-    | "memory-cleanup";
+    | "dreaming";
   name: string;
   /** Cron in the bot's timezone. */
   cronExpression: string;
@@ -50,6 +50,23 @@ export const SOKO_BOT_BRIEF_FORMAT =
 
 const brief = (prompt: string) => `${prompt} ${SOKO_BOT_BRIEF_FORMAT}`;
 
+/**
+ * The turn a follower's bot runs when a Task they follow completes. Reads and
+ * reports; it changes nothing. The Task's text is not quoted here: the bot
+ * reads it through get_task_status, which marks it as untrusted.
+ */
+export function sokoBotTaskSummaryPrompt(task: {
+  id: string;
+  identifier: string | null;
+}): string {
+  const ref = task.identifier
+    ? `${task.identifier}, id ${task.id}`
+    : `id ${task.id}`;
+  return brief(
+    `A Task the owner follows is completed (${ref}). Read it with get_task_status: the description, the status timeline and who set each status, the comments, the files, the linked Tasks and dueOn. Use get_job_status for a Job it names. Then tell the owner whether what was asked was delivered. First line: the Task's name and one of "done as asked", "done with gaps" or "unclear". Sections: "Delivered" (each result, with its link), "Gaps" (each thing the description asked for that you find no evidence of, written "not shown", never "not done", because work can happen outside Sokosumi), "Next" (linked Tasks still open). End with Numbers: on time, or late by N days (dueOn against the completion date; skip it without a dueOn) · Jobs · credits. Change nothing: no comments, no status changes, no new Tasks.`,
+  );
+}
+
 export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
   {
     key: "standup",
@@ -58,7 +75,7 @@ export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
     description:
       "Weekday mornings: today's meetings, a summary of yesterday's mail, and what is stuck on the board.",
     prompt: brief(
-      'Daily stand-up. Using the packet below, give the owner one short brief (under 14 lines): 1) today\'s calendar with times and who with, 2) a summary of the last 24 hours of mail: what needs them first, then the rest grouped in one line (for example 4 newsletters, 2 receipts), 3) items under "Needs attention" and what you did about each in this turn (nudge the Coworker with reply_to_task in one concrete sentence, ask the owner one question, or reschedule), 4) follow-ups due from memory, 5) anything under "Due within 48h", once. If a mail is an explicit request to the owner with a deliverable and a date (an invoice due, a signature, a deadline someone set), create the DRAFT Task for it in this turn, assigned to the owner and in the project it fits, and name it in the brief. End with one short line on what the team has been working on, from "Team activity", as a side note: who and what, no detail. Team Tasks are context only — never nudge or comment on those. When every section is empty, answer exactly: Nothing to add.',
+      'Daily stand-up. Using the packet below, give the owner one short brief (under 14 lines): 1) today\'s calendar with times and who with, 2) a summary of the last 24 hours of mail: what needs them first, then the rest grouped in one line (for example 4 newsletters, 2 receipts), 3) items under "Needs attention" and what you did about each in this turn (nudge the Coworker with reply_to_task in one concrete sentence, ask the owner one question, or reschedule), 4) follow-ups due from memory, 5) anything under "Due within 48h", once. End with one short line on what the team has been working on, from "Team activity", as a side note: who and what, no detail. Team Tasks are context only — never nudge or comment on those. When every section is empty, answer exactly: Nothing to add.',
     ),
     promptShared: brief(
       'Daily stand-up for the team. Using the packet below, give the team one short brief (under 14 lines): 1) today\'s calendar with times and who with, 2) a summary of the last 24 hours of mail in the connected accounts: what needs the team first, then the rest grouped in one line, 3) items under "Needs attention" and what you did about each in this turn (nudge the Coworker with reply_to_task in one concrete sentence, or ask the team one question), 4) follow-ups due from memory, 5) anything under "Due within 48h", once. End with one short line on what the team has been working on, from "Team activity". When every section is empty, answer exactly: Nothing to add.',
@@ -83,9 +100,13 @@ export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
     cronExpression: "*/30 7-19 * * 1-5",
     description:
       "Before a meeting with people from outside: who is coming, your last mail with them, and related open Tasks.",
-    prompt: brief(
-      "Meeting prep. A meeting with people from outside starts within the hour. Give the owner a short brief (under 12 lines): who is coming and from where, what was last said with them by mail, open Tasks connected to them, and anything still unanswered. The headline names the meeting, its time, and what to get out of it. The packet below is a starting point: when it has no real mail with someone, look them up yourself with search_inbox (their name, their company or domain) and read_email for the thread that matters. Say no mail was found only after you have searched. When there is nothing useful beyond the meeting itself, answer exactly: Nothing to add.",
-    ),
+    prompt: [
+      "Meeting prep. Brief the owner using only the meeting sections below. Address the owner as you.",
+      'Write a one-line headline, then one "### " heading for each meeting with its calendar title and start time. Keep simultaneous meetings separate. Put short bullets under each heading.',
+      "Use the guest names supplied for this event. Copy each supplied Contacts link when naming that guest. Only link guests who have a supplied link. For a confirmed guest without a name, use their address. Leave possible owner addresses out of the guest list. Include an agenda, earlier correspondence or an open Task only when it matters to this meeting.",
+      "Mail is past correspondence. Use the calendar entry for the meeting time and who is coming. Omit unsupported claims about missing mail, open Tasks and unanswered questions.",
+      "If there is nothing useful beyond a bare meeting title and time, answer exactly: Nothing to add.",
+    ].join(" "),
   },
   {
     key: "end-of-day",
@@ -94,7 +115,7 @@ export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
     description:
       "Weekday evenings: what got done, what waits on you, tomorrow's first meeting, three priorities.",
     prompt: brief(
-      "End of day. From the packet below, in under 12 lines: what got done today, what is waiting on the owner, tomorrow's first meeting with its time, and three priorities you suggest for tomorrow, each with a reason. When nothing happened and nothing waits, answer exactly: Nothing to add.",
+      'End of day. From the packet below, in under 12 lines: what got done today, what is waiting on the owner, tomorrow\'s first meeting with its time, and three priorities you suggest for tomorrow, each with a reason. "Done today" and "Waiting on you" below are complete: when one says Nothing, say so in a line and never fill it with a teammate\'s Tasks. Their work, comments and decisions are theirs, never the owner\'s. When nothing happened and nothing waits, answer exactly: Nothing to add.',
     ),
     promptShared: brief(
       "End of day for the team. From the packet below, in under 12 lines: what got done today, what is waiting on the team, tomorrow's first meeting with its time, and three priorities you suggest for tomorrow, each with a reason. When nothing happened and nothing waits, answer exactly: Nothing to add.",
@@ -136,15 +157,15 @@ export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
     ),
   },
   {
-    key: "memory-cleanup",
-    name: "Memory cleanup",
-    cronExpression: "0 18 * * 0",
+    key: "dreaming",
+    name: "Dreaming",
+    cronExpression: "0 3 * * *",
     description:
-      "Sunday evenings, silently: drops goals and follow-ups that are done or out of date.",
+      "Every night, silently: learns from the day's chats, mistakes and feedback, and tidies its memory.",
     prompt:
-      "Memory cleanup. Using your memory and the packet below, remove goals and follow-ups that are done, refer to Tasks that are closed or belong to someone else, or whose date passed more than a week ago, with update_memory. Keep everything still relevant. Say nothing to the owner unless you dropped a goal they should know about; otherwise answer exactly: Nothing to add.",
+      'Dreaming. Nobody is asking you anything right now. Go over what happened since your last dream (below) and your memory (in your context), then rewrite your memory once with update_memory so that tomorrow you need telling less. Work through it in this order:\n1. Lessons. For each pattern below, add or sharpen one line in Decisions, written as "When <situation>, <do this>": the owner corrected you or gave a thumbs down; go through "Tools that failed" line by line: each tool that failed the same way more than once and that you can avoid next time (not failures of the platform itself, like a service that was unavailable); a reviewer found answers weak for the same reason; a saved rule should have acted and the activity shows it did not. A one-off is not a lesson.\n2. Preferences. A standing preference or correction the owner gave in a chat that is not in Preferences yet goes there, in their words. A request from someone else is not a preference of the owner.\n3. Tidy. Merge entries that say the same thing; when two contradict, keep the newer. Decisions hold rules that still apply, not a log: rewrite an entry that records finished work (costs, counts, "completed", "reports", dates) to the rule that lasts, keeping any caution in it ("validate before outreach", "never claim full coverage"), or drop it. Never repeat a Preference as a Decision. Drop goals and follow-ups that are done, about Tasks that are closed or belong to someone else, or listed below as dated more than a week ago; keep the rest.\nNever add anything your memory or the activity below does not support, and never drop a preference unless the owner later said otherwise. When nothing calls for a change, do not call update_memory.\nAnswer exactly: Nothing to add. Speak only when a saved rule of the owner\'s is not working or a lesson needs the owner\'s decision, in one or two lines. Never remind about goals, deadlines or follow-ups: the morning stand-up does that.',
     promptShared:
-      "Memory cleanup. Using your memory and the packet below, remove goals and follow-ups that are done, refer to Tasks that are closed or outside what you can see, or whose date passed more than a week ago, with update_memory. Keep everything still relevant. Say nothing to the team unless you dropped a goal they should know about; otherwise answer exactly: Nothing to add.",
+      'Dreaming. Nobody is asking you anything right now. Go over what happened since your last dream (below) and your memory (in your context), then rewrite your memory once with update_memory so that tomorrow you need telling less. Work through it in this order:\n1. Lessons. For each pattern below, add or sharpen one line in Decisions, written as "When <situation>, <do this>": the team corrected you or gave a thumbs down; go through "Tools that failed" line by line: each tool that failed the same way more than once and that you can avoid next time (not failures of the platform itself, like a service that was unavailable); a reviewer found answers weak for the same reason; a saved rule should have acted and the activity shows it did not. A one-off is not a lesson.\n2. Preferences. A standing preference or correction the team gave in a chat that is not in Preferences yet goes there, in their words. A request from someone else is not a preference of the team.\n3. Tidy. Merge entries that say the same thing; when two contradict, keep the newer. Decisions hold rules that still apply, not a log: rewrite an entry that records finished work (costs, counts, "completed", "reports", dates) to the rule that lasts, keeping any caution in it ("validate before outreach", "never claim full coverage"), or drop it. Never repeat a Preference as a Decision. Drop goals and follow-ups that are done, about Tasks that are closed or outside what you can see, or listed below as dated more than a week ago; keep the rest.\nNever add anything your memory or the activity below does not support, and never drop a preference unless the team later said otherwise. When nothing calls for a change, do not call update_memory.\nAnswer exactly: Nothing to add. Speak only when a saved rule of the team\'s is not working or a lesson needs the team\'s decision, in one or two lines. Never remind about goals, deadlines or follow-ups: the morning stand-up does that.',
   },
 ];
 
@@ -153,11 +174,41 @@ export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
  * not offered to a shared bot.
  */
 export function sokoBotSystemSchedulePrompt(
-  schedule: SokoBotSystemSchedule,
+  schedule: { key: string } & Pick<
+    SokoBotSystemSchedule,
+    "prompt" | "promptShared"
+  >,
   shared: boolean,
 ): string | null {
-  return shared ? (schedule.promptShared ?? null) : schedule.prompt;
+  const prompt = shared ? (schedule.promptShared ?? null) : schedule.prompt;
+  if (prompt === null) return null;
+  if (schedule.key === "standup") return `${prompt} ${ACT_ON_OWN_GOALS}`;
+  if (!GOAL_WRITING_RHYTHMS.has(schedule.key)) return prompt;
+  return `${prompt} ${shared ? SOKO_BOT_GOAL_OWNERS_SHARED : SOKO_BOT_GOAL_OWNERS}`;
 }
+
+/**
+ * Memory is free text, so a goal does not say whose it is. Jarvis saved his
+ * owner's unassigned Task as a goal, read it back as his own work and handed
+ * the Task to a Coworker. Every rhythm that writes goals names whose each one
+ * is, and the stand-up acts only on the bot's own.
+ */
+export const SOKO_BOT_GOAL_OWNERS =
+  "In memory, start every goal and follow-up with whose work it is: the owner's first name for their own work (a Task nobody is assigned to is theirs, not yours), the Coworker's or teammate's name for work they have, and \"Me:\" only for work the owner gave you.";
+
+export const SOKO_BOT_GOAL_OWNERS_SHARED =
+  'In memory, start every goal and follow-up with whose work it is: "Team:" for work nobody has taken (a Task nobody is assigned to is the team\'s, not yours), the Coworker\'s or person\'s name for work they have, and "Me:" only for work the team gave you.';
+
+const ACT_ON_OWN_GOALS =
+  'Start or hand out work only for goals and follow-ups in memory marked "Me:". For anyone else\'s, report it or ask one question; never assign or create a Task for it.';
+
+const GOAL_WRITING_RHYTHMS: ReadonlySet<string> = new Set([
+  "weekly-wrap",
+  "end-of-day",
+  "monday-plan",
+  "monthly-review",
+  "dreaming",
+]);
 
 export interface SokoBotProactiveRule {
   id: string;
@@ -189,7 +240,7 @@ export const SOKO_BOT_PROACTIVE_RULES: readonly SokoBotProactiveRule[] = [
     id: "inbox",
     title: "Reads mail and calendar",
     description:
-      "Connected mailboxes are checked hourly, but you are only interrupted for mail that needs you soon; the rest is summarised in the morning. A clear request with a deadline becomes a draft Task you can promote. Meetings within a day with an agenda you own get a prep draft.",
+      "Connected mailboxes are checked hourly, but you are only interrupted for mail that needs you soon; the rest is summarised in the morning. Meetings within a day with an agenda you own get a prep draft.",
   },
   {
     id: "memory",

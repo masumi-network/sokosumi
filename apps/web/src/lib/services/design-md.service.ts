@@ -8,7 +8,11 @@ import {
   type DesignMdDonePayload,
   type DesignMdJobPayload,
 } from "@sokosumi/masumi/tools";
-import { type Session } from "@sokosumi/utils";
+import {
+  type DesignMdBrandLook,
+  designMdBrandLook,
+  type Session,
+} from "@sokosumi/utils";
 import { cache } from "react";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { getEnvSecrets } from "@/config/env.secrets";
@@ -42,6 +46,8 @@ export class DesignMdServiceError extends Error {
 
 export interface PersistedDesignMd {
   extractionId: string | null;
+  /** What a freshly generated DESIGN.md says about the brand. */
+  look?: DesignMdBrandLook;
   previewUrl: string | null;
   url: string;
 }
@@ -278,15 +284,18 @@ async function persistDonePayload(
   owner: DesignMdOwnerSchemaType,
   donePayload: DesignMdDonePayload,
 ): Promise<PersistedDesignMd> {
+  // Heuristic results carry no extraction id; "null" must not become one.
+  const extractionId =
+    donePayload.extractionId === null ? null : String(donePayload.extractionId);
   if (owner.type === "adhoc") {
     return storeAdHocDesignMd({
-      extractionId: String(donePayload.extractionId),
+      extractionId,
       content: donePayload.designMd,
     });
   }
 
   const persisted = await persistDesignMdToProfile(owner, {
-    extractionId: String(donePayload.extractionId),
+    extractionId,
     content: donePayload.designMd,
   });
 
@@ -297,7 +306,7 @@ async function persistDonePayload(
     );
   }
 
-  return persisted;
+  return { ...persisted, look: designMdBrandLook(donePayload.designMd) };
 }
 
 export function getDesignMdPreviewUrl(extractionId: string | number): string {
@@ -413,6 +422,21 @@ export const designMdService = (() => {
     });
   }
 
+  /**
+   * Core copies the workspace organization's DESIGN.md into a Project that
+   * has none; it refuses (409 `project_design_md_exists`) rather than replace.
+   */
+  async function copyOrganizationDesignMdToProject(
+    projectId: string,
+  ): Promise<PersistedDesignMd> {
+    const { data } =
+      await coreClient.postProjectsByIdDesignMdFromOrganization(projectId);
+    if (!data.designMd) {
+      throw new DesignMdServiceError("internal", "DESIGN.md was not copied");
+    }
+    return toPersistedDesignMd(data.designMd);
+  }
+
   const resolveEffectiveDesignMd = cache(
     async (): Promise<EffectiveDesignMdAttachment | null> => {
       const { data } = await coreClient.getWorkspaceDesignMd();
@@ -422,6 +446,7 @@ export const designMdService = (() => {
   );
 
   return {
+    copyOrganizationDesignMdToProject,
     finalizeAndPersistDesignMd,
     getDesignMdPreviewUrl,
     persistUploadedDesignMd,
