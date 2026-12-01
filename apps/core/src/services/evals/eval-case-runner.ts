@@ -3,6 +3,8 @@ import {
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
   cmoReadsPlaybooks,
   cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
+  cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   evaluateScenario,
   getSokoBotVersion,
@@ -246,7 +248,12 @@ export function versionLacksPlaybooks(
   readsSkills: readonly string[] | undefined,
   version: Pick<
     SokoBotVersion,
-    "profile" | "skills" | "gtmChannelWeighting" | "weeklyMetricsAdaptation"
+    | "profile"
+    | "skills"
+    | "gtmChannelWeighting"
+    | "weeklyMetricsAdaptation"
+    | "trendRadar"
+    | "launchVideoStorytelling"
   >,
 ): boolean {
   if (!readsSkills?.length) return false;
@@ -264,6 +271,8 @@ export function versionLacksPlaybooks(
   const optIns = {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
   };
   return requestedPlaybooks.some((skill) =>
     skill.optInFlag ? !isWritingSkillEnabled(skill, optIns) : !hasPlaybooks,

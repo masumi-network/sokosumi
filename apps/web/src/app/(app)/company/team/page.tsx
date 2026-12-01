@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { PersonalWorkspaceNotice } from "../components/company-page";
+import { TeamMembers } from "../components/team-members";
 import { TeamPanel } from "../components/team-panel";
 import { loadCompanyPage } from "../load-company";
 
@@ -16,6 +17,14 @@ export default async function CompanyTeamPage() {
     loadCompanyPage(),
     getTranslations("App.Company"),
   ]);
-  if (!company) return <PersonalWorkspaceNotice title={t("tabs.team")} />;
-  return <TeamPanel company={company} viewerUserId={session.user.id} />;
+  const organizationId = session.session.activeOrganizationId;
+  if (!company || !organizationId)
+    return <PersonalWorkspaceNotice title={t("tabs.team")} />;
+  return (
+    <TeamPanel
+      company={company}
+      viewerUserId={session.user.id}
+      members={<TeamMembers organizationId={organizationId} />}
+    />
+  );
 }

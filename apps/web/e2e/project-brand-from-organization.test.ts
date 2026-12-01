@@ -56,7 +56,7 @@ for (const { name: size, isMobile, ...viewport } of SIZES) {
       await signUpWithOrganization(page, BASE_URL);
 
       // Setup generates the Organization's DESIGN.md in the background.
-      await page.goto(`${BASE_URL}/organization`);
+      await page.goto(`${BASE_URL}/company/profile`);
       const attached = page
         .getByText("DESIGN.md attached to this profile")
         .first();

@@ -529,4 +529,126 @@ describe("deferred tools runtime (E17 / R7-B)", () => {
       expect.any(Object),
     );
   });
+
+  it("exposes trend-adaptation in read_writing_skill schema and call_tool only when trendRadar is true", async () => {
+    const executeCapability = vi.fn(async () => ({ ok: true }));
+    const offFound = findDeferredTools({
+      names: ["read_writing_skill"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_writing_skill"],
+      granted: new Set(["list_tasks", "read_writing_skill"]),
+    });
+    expect(JSON.stringify(offFound.matches[0]?.inputSchema)).not.toContain(
+      "trend-adaptation",
+    );
+
+    const onFound = findDeferredTools({
+      names: ["read_writing_skill"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_writing_skill"],
+      granted: new Set(["list_tasks", "read_writing_skill"]),
+      trendRadar: true,
+    });
+    expect(JSON.stringify(onFound.matches[0]?.inputSchema)).toContain(
+      "trend-adaptation",
+    );
+
+    const { tools: offTools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_writing_skill"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_writing_skill"],
+        granted: ["list_tasks", "read_writing_skill"],
+      },
+      executeCapability,
+    });
+    await expect(
+      invokeTool(offTools, CALL_TOOL_NAME, {
+        name: "read_writing_skill",
+        input: { skill: "trend-adaptation" },
+      }),
+    ).rejects.toThrow(/Invalid input for read_writing_skill/);
+    expect(executeCapability).not.toHaveBeenCalled();
+
+    const { tools: onTools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_writing_skill"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_writing_skill"],
+        granted: ["list_tasks", "read_writing_skill"],
+      },
+      trendRadar: true,
+      executeCapability,
+    });
+    await invokeTool(onTools, CALL_TOOL_NAME, {
+      name: "read_writing_skill",
+      input: { skill: "trend-adaptation" },
+    });
+    expect(executeCapability).toHaveBeenCalledExactlyOnceWith(
+      "read_writing_skill",
+      { skill: "trend-adaptation" },
+      expect.any(Object),
+    );
+  });
+
+  it("exposes viral-storytelling in read_writing_skill schema and call_tool only when launchVideoStorytelling is true", async () => {
+    const executeCapability = vi.fn(async () => ({ ok: true }));
+    const offFound = findDeferredTools({
+      names: ["read_writing_skill"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_writing_skill"],
+      granted: new Set(["list_tasks", "read_writing_skill"]),
+    });
+    expect(JSON.stringify(offFound.matches[0]?.inputSchema)).not.toContain(
+      "viral-storytelling",
+    );
+
+    const onFound = findDeferredTools({
+      names: ["read_writing_skill"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_writing_skill"],
+      granted: new Set(["list_tasks", "read_writing_skill"]),
+      launchVideoStorytelling: true,
+    });
+    expect(JSON.stringify(onFound.matches[0]?.inputSchema)).toContain(
+      "viral-storytelling",
+    );
+
+    const { tools: offTools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_writing_skill"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_writing_skill"],
+        granted: ["list_tasks", "read_writing_skill"],
+      },
+      executeCapability,
+    });
+    await expect(
+      invokeTool(offTools, CALL_TOOL_NAME, {
+        name: "read_writing_skill",
+        input: { skill: "viral-storytelling" },
+      }),
+    ).rejects.toThrow(/Invalid input for read_writing_skill/);
+    expect(executeCapability).not.toHaveBeenCalled();
+
+    const { tools: onTools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_writing_skill"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_writing_skill"],
+        granted: ["list_tasks", "read_writing_skill"],
+      },
+      launchVideoStorytelling: true,
+      executeCapability,
+    });
+    await invokeTool(onTools, CALL_TOOL_NAME, {
+      name: "read_writing_skill",
+      input: { skill: "viral-storytelling" },
+    });
+    expect(executeCapability).toHaveBeenCalledExactlyOnceWith(
+      "read_writing_skill",
+      { skill: "viral-storytelling" },
+      expect.any(Object),
+    );
+  });
 });

@@ -151,6 +151,7 @@
       "account": "Cuenta",
       "notifications": "Notificaciones",
       "notificationSettings": "Ajustes de notificaciones",
+      "organization": "Organización",
       "billing": "Facturación",
       "connections": "Conexiones",
       "developer": "Desarrollador",
@@ -176,8 +177,7 @@
       "creditsExpiresInDays": "Los créditos se restablecen en {days, plural, =1 {1 día} other {# días}}",
       "creditsExpiresToday": "Los créditos se restablecen hoy",
       "creditsExpired": "El período de créditos terminó",
-      "organizations": "Organizaciones",
-      "organization": "Organización"
+      "organizations": "Organizaciones"
     },
     "OrganizationSwitcher": {
       "switchWorkspace": "Cambiar espacio de trabajo",
@@ -189,7 +189,7 @@
       "userAvatarAlt": "Avatar del usuario",
       "inviteMembers": "Invitar miembros",
       "organizationSettings": "Ajustes",
-      "membersAndSettings": "Miembros y ajustes",
+      "membersAndSettings": "Miembros",
       "roleAndMemberCount": "{role, select, owner {Propietario} admin {Admin} other {Miembro}} · {count, plural, =1 {1 miembro} other {# miembros}}",
       "justYou": "Solo tú"
     },
@@ -9550,6 +9550,10 @@
             "cancel": "Cancelar",
             "confirm": "Revocar enlace"
           }
+        },
+        "Deletion": {
+          "title": "Eliminar organización",
+          "description": "Elimina este espacio de trabajo para todos sus integrantes. Otros miembros, una suscripción activa y trabajo pendiente lo bloquean hasta que desaparezcan."
         }
       }
     },
@@ -10840,6 +10844,10 @@
         "empty": "Sube un sticker para empezar tu colección.",
         "collection": "Stickers guardados",
         "select": "Seleccionar {name}"
+      },
+      "SokoBotMentionHint": {
+        "answersWhenMentioned": "{name} responde cuando lo mencionas.",
+        "mention": "Mencionar a {name}"
       }
     },
     "Drive": {

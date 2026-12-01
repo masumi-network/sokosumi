@@ -1,3 +1,4 @@
+import type { SokoBotVersion } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   connectionFindMany,
@@ -14,6 +15,17 @@ import {
 } from "@/test-fixtures/cmo-service";
 
 const readDesignMd = vi.hoisted(() => vi.fn());
+const versionOverride = vi.hoisted(() => ({
+  current: null as SokoBotVersion | null,
+}));
+vi.mock("@sokosumi/soko-bot", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@sokosumi/soko-bot")>();
+  return {
+    ...actual,
+    getSokoBotVersion: (id?: string | null) =>
+      versionOverride.current ?? actual.getSokoBotVersion(id),
+  };
+});
 const recentCompetitorMoves = vi.hoisted(() =>
   vi.fn(async () => [] as unknown[]),
 );
@@ -145,6 +157,83 @@ describe("loadCmoMarketingContext", () => {
     expect(projectFindUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "project-1" } }),
     );
+  });
+
+  it("includes trend-adaptation in writingSkills only when version.trendRadar is enabled", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      brandBrain: null,
+      mockPlan: null,
+      updates: [],
+    });
+    subscriptionFindFirst.mockResolvedValue(null);
+    connectionFindMany.mockResolvedValue([]);
+    projectFindUnique.mockResolvedValue({ logo: null, designMdUrl: null });
+    fileLinkFindMany.mockResolvedValue([]);
+
+    const baseVersion = getSokoBotVersion("cmo-v29");
+    try {
+      versionOverride.current = { ...baseVersion };
+      const withoutFlag = await loadCmoMarketingContext("bot-1");
+      expect(JSON.stringify(withoutFlag?.writingSkills)).not.toContain(
+        "trend-adaptation",
+      );
+
+      versionOverride.current = { ...baseVersion, trendRadar: true };
+      const withFlag = await loadCmoMarketingContext("bot-1");
+      expect(withFlag?.writingSkills).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "trend-adaptation",
+            name: "Adapting breakout trends",
+          }),
+        ]),
+      );
+    } finally {
+      versionOverride.current = null;
+    }
+  });
+
+  it("includes viral-storytelling in writingSkills only when version.launchVideoStorytelling is enabled", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      brandBrain: null,
+      mockPlan: null,
+      updates: [],
+    });
+    subscriptionFindFirst.mockResolvedValue(null);
+    connectionFindMany.mockResolvedValue([]);
+    projectFindUnique.mockResolvedValue({ logo: null, designMdUrl: null });
+    fileLinkFindMany.mockResolvedValue([]);
+
+    const baseVersion = getSokoBotVersion("cmo-v29");
+    try {
+      versionOverride.current = { ...baseVersion };
+      const withoutFlag = await loadCmoMarketingContext("bot-1");
+      expect(JSON.stringify(withoutFlag?.writingSkills)).not.toContain(
+        "viral-storytelling",
+      );
+
+      versionOverride.current = {
+        ...baseVersion,
+        launchVideoStorytelling: true,
+      };
+      const withFlag = await loadCmoMarketingContext("bot-1");
+      expect(withFlag?.writingSkills).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "viral-storytelling",
+            name: "Short-form video storytelling",
+          }),
+        ]),
+      );
+    } finally {
+      versionOverride.current = null;
+    }
   });
 });
 
