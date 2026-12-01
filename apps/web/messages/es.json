@@ -4635,6 +4635,14 @@
             "square": "Cuadrado",
             "rounded": "Redondeado",
             "pill": "Píldora"
+          },
+          "company": {
+            "use": "Usar datos de la empresa",
+            "filled": "Pie rellenado con el perfil de la empresa",
+            "undo": "Deshacer",
+            "missing": "Añade el nombre legal y la dirección de tu empresa en <link>Empresa</link> para rellenar este pie con un clic.",
+            "registration": "Registro: {value}",
+            "vat": "NIF-IVA: {value}"
           }
         }
       }

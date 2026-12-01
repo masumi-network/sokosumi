@@ -4635,6 +4635,14 @@
             "square": "Eckig",
             "rounded": "Abgerundet",
             "pill": "Pille"
+          },
+          "company": {
+            "use": "Unternehmensdaten übernehmen",
+            "filled": "Fußzeile aus dem Unternehmensprofil übernommen",
+            "undo": "Rückgängig",
+            "missing": "Trage Firmierung und Anschrift unter <link>Unternehmen</link> ein, um diese Fußzeile mit einem Klick zu füllen.",
+            "registration": "Registrierung: {value}",
+            "vat": "USt-IdNr.: {value}"
           }
         }
       }

@@ -3173,6 +3173,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "The organization's Company tab in one read: profile (legal details, trading name, headcount), team (name, role, start date, manager, holiday allowance and days left), holidays, financing rounds with what investors committed, and raise documents. Cut to what the caller may see; 404 in a personal workspace.",
   },
   {
+    name: "company_get_profile",
+    operation: "GET /company/profile",
+    description:
+      "The company profile alone: legal details (legal name, registration, addresses, tax), trading name, headcount and description, without the team or rounds. When none is stored, a draft from the newest data room (`source: room`). Owner and admins; a member gets `source: none` and `manage: false`. 404 in a personal workspace.",
+  },
+  {
     name: "company_set_profile",
     operation: "PUT /company/profile",
     description:

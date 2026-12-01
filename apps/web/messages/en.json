@@ -4635,6 +4635,14 @@
             "square": "Square",
             "rounded": "Rounded",
             "pill": "Pill"
+          },
+          "company": {
+            "use": "Use company details",
+            "filled": "Footer filled from your company profile",
+            "undo": "Undo",
+            "missing": "Add your company’s legal name and address in <link>Company</link> to fill this footer in one click.",
+            "registration": "Registration: {value}",
+            "vat": "VAT ID: {value}"
           }
         }
       }

@@ -6710,6 +6710,10 @@ export const CompanyRoundStatus = {
 
 export type CompanyRoundStatus = typeof CompanyRoundStatus[keyof typeof CompanyRoundStatus];
 
+export type CompanyProfileAccess = CompanyProfileRead & {
+    manage: boolean;
+};
+
 export type PutCompanyProfileRequest = {
     legal: DataRoomCompany;
     tradingName?: string | null;
@@ -55317,6 +55321,79 @@ export type GetCompanyResponses = {
 };
 
 export type GetCompanyResponse = GetCompanyResponses[keyof GetCompanyResponses];
+
+export type GetCompanyProfileData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/company/profile';
+};
+
+export type GetCompanyProfileErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCompanyProfileError = GetCompanyProfileErrors[keyof GetCompanyProfileErrors];
+
+export type GetCompanyProfileResponses = {
+    /**
+     * Profile
+     */
+    200: {
+        data: CompanyProfileAccess;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCompanyProfileResponse = GetCompanyProfileResponses[keyof GetCompanyProfileResponses];
 
 export type PutCompanyProfileData = {
     body: PutCompanyProfileRequest;

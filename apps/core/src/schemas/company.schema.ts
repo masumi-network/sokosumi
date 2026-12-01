@@ -52,6 +52,14 @@ export const companyProfileReadSchema = z
   })
   .openapi("CompanyProfileRead");
 
+/** `GET /company/profile`: the profile read, and whether the caller may edit it. */
+export const companyProfileAccessSchema = companyProfileReadSchema
+  .extend({
+    /** Owner or admin: may read and edit the profile. A member always gets `source: none`. */
+    manage: z.boolean(),
+  })
+  .openapi("CompanyProfileAccess");
+
 export const putCompanyProfileRequestSchema = z
   .object(profileFields)
   .openapi("PutCompanyProfileRequest");

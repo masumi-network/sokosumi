@@ -3587,6 +3587,7 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   },
   // Company tab (docs/adr/0088-company-tab.md).
   "GET /company": { argv: [...API, "company", "get"] },
+  "GET /company/profile": { argv: [...API, "company", "get-profile"] },
   "PUT /company/profile": {
     argv: [
       ...API,

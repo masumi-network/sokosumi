@@ -1309,6 +1309,7 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   soko_bots_set_team_standup: { sokoBotId: "bot-1", body: { enabled: false } },
   // Company tab (docs/adr/0088-company-tab.md).
   company_get: { workspace: "acme" },
+  company_get_profile: { workspace: "acme" },
   company_set_profile: {
     workspace: "acme",
     body: { legal: { legalName: "utxo AG" }, headcount: 12 },

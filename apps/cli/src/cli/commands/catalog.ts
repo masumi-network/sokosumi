@@ -2700,6 +2700,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "GET /company",
   },
   {
+    command: "company get-profile",
+    usage: "",
+    operation: "GET /company/profile",
+  },
+  {
     command: "company set-profile",
     usage: "--input-json JSON",
     operation: "PUT /company/profile",
