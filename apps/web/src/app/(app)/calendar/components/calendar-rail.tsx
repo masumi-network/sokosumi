@@ -98,7 +98,12 @@ export function CalendarRail({
     date.setUTCMonth(date.getUTCMonth() + delta);
     return date.toISOString().slice(0, 7);
   };
-  const listed = allPeople ? people : people.slice(0, PEOPLE_SHOWN);
+  // The viewer first, so they are never behind "Show all".
+  const ordered = [
+    ...people.filter((person) => person.id === currentUserId),
+    ...people.filter((person) => person.id !== currentUserId),
+  ];
+  const listed = allPeople ? ordered : ordered.slice(0, PEOPLE_SHOWN);
 
   return (
     <div

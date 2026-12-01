@@ -97,17 +97,7 @@ function EntryMark({ entry }: { entry: WorkspaceCalendarEntry }) {
       </>
     );
   }
-  if (entry.kind === "meeting") {
-    if (entry.busy) return null;
-    return (
-      <span
-        aria-hidden
-        className="rounded-sm border border-current px-0.5 text-2xs leading-3 font-semibold opacity-80"
-      >
-        {entry.provider === "googlecalendar" ? "G" : "O"}
-      </span>
-    );
-  }
+  if (entry.kind === "meeting") return null;
   return <StatusDot status={entryStatus(entry)} />;
 }
 
