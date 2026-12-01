@@ -1,8 +1,11 @@
 import {
   applyAutoResultCardsSkill,
+  applyLaunchVideoStorytellingSkill,
   availableWritingSkills,
   cmoRevisedWritingSkills,
   cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
+  cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   isWritingSkillEnabled,
   renderWritingSkill,
@@ -78,6 +81,8 @@ export async function readSkillAgain(
   const optIns: WritingSkillOptInOptions = {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
   };
   const { skill: id } = parseReadWritingSkillInput(input, optIns);
   const skill = readWritingSkill(
@@ -99,7 +104,10 @@ export async function readSkill(authorized: SkillReadContext, input: unknown) {
   if (version.skills.includes(id)) {
     const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
     if (skill) {
-      const resolved = applyAutoResultCardsSkill(skill, version);
+      const resolved = applyLaunchVideoStorytellingSkill(
+        applyAutoResultCardsSkill(skill, version),
+        version,
+      );
       return {
         skill: resolved.id,
         name: resolved.name,
@@ -112,6 +120,8 @@ export async function readSkill(authorized: SkillReadContext, input: unknown) {
   const optIns: WritingSkillOptInOptions = {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
   };
   const visibleWritingSkills = availableWritingSkills(optIns);
   const writing =

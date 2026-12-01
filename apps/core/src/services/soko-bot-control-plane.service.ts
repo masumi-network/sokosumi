@@ -85,6 +85,7 @@ import {
 import {
   AI_BUDGET_EXCEEDED,
   AI_BUDGET_EXCEEDED_MESSAGE,
+  AiGatewayBudgetError,
 } from "@/lib/ai-gateway-budget";
 import {
   aiGatewayBudgetScope,
@@ -3470,6 +3471,14 @@ export class SokoBotControlPlane {
       input.ownerSchedule && (source === "SCHEDULE" || source === "ADMIN_RETRY")
         ? input.ownerSchedule
         : null;
+    const ownerSchedule =
+      input.userId !== null &&
+      !askedByTeammate &&
+      !input.chat?.askedByBot &&
+      (input.chat?.chainDepth ?? 0) === 0 &&
+      input.background === undefined &&
+      !isSystemTurnRoute(input.presetRoute) &&
+      ownerSchedulePolicy !== null;
     const budgetClass: SokoBotTurnBudgetClass = input.background
       ? "background"
       : personAsked || input.personStarted
@@ -3539,6 +3548,47 @@ export class SokoBotControlPlane {
               pendingIntents: classifierPendingIntents,
             }),
         );
+    let scheduleProbeFailed = false;
+    if (
+      input.presetRoute &&
+      version.strongOwnerFollowUps === true &&
+      version.selectiveOwnerWakes === true &&
+      ownerSchedule
+    ) {
+      try {
+        const complexityProbe = await withEvaluationActor(
+          { userId: input.userId, sokoBotId: bot.id, clientTurnId, source },
+          () =>
+            this.classifier.classify(message, {
+              ...classifierContext,
+              ...(version.profile === "cmo" && version.cmoRouting
+                ? { cmoRouting: true }
+                : {}),
+              previousReply: null,
+              pendingIntents: [],
+            }),
+        );
+        scheduleProbeFailed = complexityProbe.failed;
+        if (
+          !complexityProbe.failed &&
+          complexityProbe.classification.complexity
+        ) {
+          classification.classification = {
+            ...classification.classification,
+            complexity: complexityProbe.classification.complexity,
+          };
+        }
+        if (complexityProbe.usage) {
+          classification.usage = complexityProbe.usage;
+        }
+        if (complexityProbe.model) {
+          classification.model = complexityProbe.model;
+          classification.latencyMs = complexityProbe.latencyMs;
+        }
+      } catch (error) {
+        if (error instanceof AiGatewayBudgetError) throw error;
+      }
+    }
     // Every Task the name matches is a candidate. Several matches used to
     // force CLARIFY, which turned "archive all my [TEST] tasks" into a
     // question; the bot sees the candidates and asks only when the owner
@@ -3959,14 +4009,10 @@ export class SokoBotControlPlane {
             clientTurnId.startsWith(DELEGATION_EVENT_TURN_PREFIX) &&
             input.ownerOriginatedFollowUp === true) ||
             (isWatchClientTurnId(clientTurnId) && source === "CHAT"));
-        const ownerSchedule =
-          input.userId !== null &&
-          !askedByTeammate &&
-          !input.chat?.askedByBot &&
-          (input.chat?.chainDepth ?? 0) === 0 &&
-          input.background === undefined &&
-          !isSystemTurnRoute(input.presetRoute) &&
-          ownerSchedulePolicy !== null;
+        const ownerCompletedFollowUp =
+          ownerFollowUp &&
+          source === "EVENT" &&
+          input.delegationCompletedWithFollowUp === true;
         const turnModel = chooseTurnModel({
           version,
           clientTurnId,
@@ -3978,6 +4024,7 @@ export class SokoBotControlPlane {
             input.userId !== null &&
             input.background === undefined,
           ownerFollowUp,
+          ownerCompletedFollowUp,
           ownerSchedule,
           classification: classification.classification,
           previous: previousTurn,
@@ -4008,6 +4055,7 @@ export class SokoBotControlPlane {
           modelReason: turnModel.reason,
           createdAt: reservedAt,
           userMessage: message,
+          question: input.chat?.question ?? null,
           destinationRoomId: destinationRoom?.id ?? null,
           ...(destinationAudience
             ? {
@@ -4323,7 +4371,7 @@ export class SokoBotControlPlane {
           providerMetadata: classification.usage?.providerMetadata,
           usage: classification.usage ?? undefined,
           costUsd: classification.usage?.costUsd ?? 0,
-          failed: classification.failed,
+          failed: classification.failed || scheduleProbeFailed,
         });
     } catch (error) {
       if (error instanceof DetachedNetworkRefusal || reserved) throw error;

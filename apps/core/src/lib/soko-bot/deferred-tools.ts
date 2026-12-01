@@ -127,6 +127,8 @@ function jsonSchemaFor(
     planLoop?: boolean;
     gtmChannelWeighting?: boolean;
     weeklyMetricsAdaptation?: boolean;
+    trendRadar?: boolean;
+    launchVideoStorytelling?: boolean;
   },
 ): Record<string, unknown> {
   return z.toJSONSchema(sokoBotToolInputSchema(capability, options), {
@@ -156,6 +158,8 @@ export function findDeferredTools(options: {
   planLoop?: boolean;
   gtmChannelWeighting?: boolean;
   weeklyMetricsAdaptation?: boolean;
+  trendRadar?: boolean;
+  launchVideoStorytelling?: boolean;
 }): FindDeferredToolsResult {
   const {
     query,
@@ -167,11 +171,15 @@ export function findDeferredTools(options: {
     planLoop,
     gtmChannelWeighting,
     weeklyMetricsAdaptation,
+    trendRadar,
+    launchVideoStorytelling,
   } = options;
   const schemaOptions = {
     planLoop,
     gtmChannelWeighting,
     weeklyMetricsAdaptation,
+    trendRadar,
+    launchVideoStorytelling,
   };
   const trimmedQuery = query?.trim() ?? "";
   const requestedNames = (names ?? [])
@@ -340,6 +348,10 @@ export interface BuildTurnToolSetOptions {
   gtmChannelWeighting?: boolean;
   /** Opt-in CMO weekly metrics adaptation flag (extends `read_writing_skill` enum). */
   weeklyMetricsAdaptation?: boolean;
+  /** Opt-in CMO Trend Radar flag (extends `read_writing_skill` enum). */
+  trendRadar?: boolean;
+  /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
+  launchVideoStorytelling?: boolean;
   /** Wrap pre-dispatch call_tool validation/availability rejections in TypedToolError. */
   typedToolErrors?: boolean;
   executeCapability: (
@@ -366,6 +378,8 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
     planLoop,
     gtmChannelWeighting,
     weeklyMetricsAdaptation,
+    trendRadar,
+    launchVideoStorytelling,
     typedToolErrors,
     executeCapability,
   } = options;
@@ -373,6 +387,8 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
     planLoop,
     gtmChannelWeighting,
     weeklyMetricsAdaptation,
+    trendRadar,
+    launchVideoStorytelling,
   };
   const makeDirectTool = (capability: SokoBotCapability) =>
     tool({
@@ -435,6 +451,8 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
         planLoop,
         gtmChannelWeighting,
         weeklyMetricsAdaptation,
+        trendRadar,
+        launchVideoStorytelling,
       });
     },
   });

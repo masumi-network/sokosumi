@@ -4099,4 +4099,141 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
       was: existing,
     });
   });
+
+  it("deep-merges nested measurement, offer, and ads fields on patch without wiping omitted sub-fields", () => {
+    const base = marketingStrategyPlanSchema.parse({
+      ...strategy,
+      offer: {
+        what: "Team workflow plan",
+        why: "Remove manual handoffs",
+        proof: ["Starts at $15 per user monthly", "Rated 4.7 on G2"],
+        action: "See pricing",
+      },
+      ads: {
+        monthly: 500,
+        currency: "USD",
+        expect: "Measure high-intent search visits.",
+        without: "Focus on organic social and SEO.",
+        setByOwner: false,
+        suggest: { channel: "google_ads", monthly: 500 },
+      },
+      measurement: {
+        primary: "Team plan visits",
+        supporting: ["Search ad clicks", "Pricing page visits"],
+        tracking: ["Tag all social and search links"],
+        rules: [
+          {
+            when: "Clicks rise but pricing visits lag",
+            then: "Tighten landing headline",
+          },
+        ],
+        sourceOfTruth:
+          "Google Analytics key events; no connected sales source is available.",
+        experiment: {
+          change: "Baseline test",
+          expect: "More visits",
+          judge: "After two weeks",
+        },
+      },
+    });
+
+    const patchedMeasurement = patchPlan(
+      base,
+      {
+        calendar: [],
+        measurement: {
+          primary: "Team plan visits",
+          supporting: [],
+          tracking: [],
+          rules: [],
+          experiment: {
+            change: "Open one post with a verified customer result.",
+            expect: "Higher link clicks than a walkthrough opening.",
+            judge: "Compare clicks over each post's first 48 hours.",
+          },
+        },
+      },
+      [],
+    );
+    expect(patchedMeasurement.measurement).toEqual({
+      primary: "Team plan visits",
+      supporting: ["Search ad clicks", "Pricing page visits"],
+      tracking: ["Tag all social and search links"],
+      rules: [
+        {
+          when: "Clicks rise but pricing visits lag",
+          then: "Tighten landing headline",
+        },
+      ],
+      sourceOfTruth:
+        "Google Analytics key events; no connected sales source is available.",
+      experiment: {
+        change: "Open one post with a verified customer result.",
+        expect: "Higher link clicks than a walkthrough opening.",
+        judge: "Compare clicks over each post's first 48 hours.",
+      },
+    });
+
+    const patchedOfferAndAds = patchPlan(
+      base,
+      {
+        calendar: [],
+        offer: {
+          what: "Team workflow pricing",
+          why: "Remove manual handoffs",
+          proof: [],
+          action: "View pricing",
+        },
+        ads: {
+          monthly: 0,
+          currency: "USD",
+          expect: "No recurring ad spend.",
+          without: "Focus on organic social and SEO.",
+          setByOwner: true,
+        },
+      },
+      [],
+    );
+    expect(patchedOfferAndAds.offer?.proof).toEqual(base.offer?.proof);
+    expect(patchedOfferAndAds.offer?.what).toBe("Team workflow pricing");
+    expect(patchedOfferAndAds.ads?.monthly).toBe(0);
+    expect(patchedOfferAndAds.ads?.setByOwner).toBe(true);
+    expect(patchedOfferAndAds.ads?.suggest).toEqual(base.ads?.suggest);
+
+    // Explicit clear allows emptying offer.proof or measurement.rules intentionally,
+    // and Zod-defaulted setByOwner: false on partial ads must never downgrade true.
+    const clearedAndPreserved = patchPlan(
+      patchedOfferAndAds,
+      {
+        calendar: [],
+        offer: {
+          what: "Team workflow pricing",
+          why: "Remove manual handoffs",
+          proof: [],
+          action: "View pricing",
+        },
+        measurement: {
+          primary: "Team plan visits",
+          supporting: [],
+          tracking: [],
+          rules: [],
+        },
+        ads: {
+          monthly: 100,
+          currency: "USD",
+          expect: "Targeted search clicks.",
+          without: "Organic only.",
+          setByOwner: false,
+        },
+      },
+      [],
+      { clear: ["offer.proof", "measurement.rules"] },
+    );
+    expect(clearedAndPreserved.offer?.proof).toEqual([]);
+    expect(clearedAndPreserved.measurement?.rules).toEqual([]);
+    expect(clearedAndPreserved.measurement?.supporting).toEqual(
+      base.measurement?.supporting,
+    );
+    expect(clearedAndPreserved.ads?.setByOwner).toBe(true);
+  });
 });

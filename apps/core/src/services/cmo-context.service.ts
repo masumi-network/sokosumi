@@ -6,6 +6,8 @@ import {
   cmoReadsOnDemand,
   cmoRoutineSkipReason,
   cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
+  cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritesStrategyStep,
   cmoWritingSkills,
@@ -241,6 +243,8 @@ export function fullCmoMarketingContext(
       return cmoWritingSkills(version.skills, {
         gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
         weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+        trendRadar: cmoUsesTrendRadar(version),
+        launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
       }).map((skill) => ({
         id: skill.id,
         name: skill.name,
