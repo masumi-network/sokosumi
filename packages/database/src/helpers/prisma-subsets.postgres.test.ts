@@ -47,6 +47,65 @@ interface RecordedStatement {
   values: unknown[];
 }
 
+interface RecordedErrorIdentity {
+  name: string;
+  code: string | null;
+  modelName: string | null;
+  driverErrorKind: string | null;
+  originalCode: string | null;
+  constraint: string | null;
+}
+
+const FIXTURE_SHARED_TABLES = new Set([
+  "workspace",
+  "taskEvent",
+  "competitor_check",
+  "soko_bot_delegation",
+]);
+const FIXTURE_NETWORK_TABLES = new Set([
+  "Job",
+  "Transaction",
+  "task_event_charge",
+  "soko_bot_delegation_job",
+]);
+
+function fixtureTableSide(table: string): "shared" | "network" | "unknown" {
+  if (FIXTURE_SHARED_TABLES.has(table)) return "shared";
+  if (FIXTURE_NETWORK_TABLES.has(table)) return "network";
+  return "unknown";
+}
+
+function extractPrismaErrorIdentity(error: unknown): RecordedErrorIdentity {
+  const err = error as {
+    name?: unknown;
+    code?: unknown;
+    meta?: {
+      modelName?: unknown;
+      driverAdapterError?: {
+        cause?: {
+          kind?: unknown;
+          originalCode?: unknown;
+          constraint?: { index?: unknown };
+        };
+      };
+    };
+  };
+  const cause = err?.meta?.driverAdapterError?.cause;
+  return {
+    name: typeof err?.name === "string" ? err.name : String(err?.name ?? ""),
+    code: typeof err?.code === "string" ? err.code : null,
+    modelName:
+      typeof err?.meta?.modelName === "string" ? err.meta.modelName : null,
+    driverErrorKind: typeof cause?.kind === "string" ? cause.kind : null,
+    originalCode:
+      typeof cause?.originalCode === "string" ? cause.originalCode : null,
+    constraint:
+      typeof cause?.constraint?.index === "string"
+        ? cause.constraint.index
+        : null,
+  };
+}
+
 function runPrisma(
   args: string[],
   cwd: string,
@@ -259,13 +318,6 @@ function createRecordingPool(connectionString: string): {
   });
 
   return { pool, statements };
-}
-
-function normalizeStatement(stmt: RecordedStatement): RecordedStatement {
-  return {
-    text: stmt.text.trim(),
-    values: stmt.values.map((v) => (typeof v === "bigint" ? `${v}n` : v)),
-  };
 }
 
 // Run with PRISMA_SUBSETS_TEST_DATABASE_URL pointing at a disposable PostgreSQL
@@ -626,7 +678,9 @@ describe.skipIf(!baseDatabaseUrl)(
         const client = new pg.Client({ connectionString: dbUrl });
         await client.connect();
         try {
-          // 1. Inspect native FK tuples and column nullability directly from pg_catalog.
+          // 1. Assert the COMPLETE expected crossing FK set (source/target
+          //    column orders, nullabilities, onDelete, onUpdate, validated)
+          //    and internal FK actions directly from pg_catalog.
           const catalog = await readCatalog(client, ["public"]);
           const fks = catalog
             .filter((row) => row.kind === "foreign key")
@@ -645,6 +699,103 @@ describe.skipIf(!baseDatabaseUrl)(
             }
           }
 
+          const actualCrossingFks = fks
+            .filter(
+              (fk) =>
+                fk.ref &&
+                fixtureTableSide(fk.table) !== fixtureTableSide(fk.ref.table),
+            )
+            .map((fk) => ({
+              table: fk.table,
+              sourceColumns: fk.ref?.sourceColumns ?? [],
+              notNull: (fk.ref?.sourceColumns ?? []).map((col) =>
+                columnNotNull.get(`${fk.table}.${col}`),
+              ),
+              targetTable: fk.ref?.table,
+              targetColumns: fk.ref?.columns ?? [],
+              onDelete: fk.ref?.onDelete,
+              onUpdate: fk.ref?.onUpdate,
+              validated: fk.ref?.validated,
+            }))
+            .sort((a, b) =>
+              `${a.table}:${a.sourceColumns.join(",")}`.localeCompare(
+                `${b.table}:${b.sourceColumns.join(",")}`,
+              ),
+            );
+
+          const expectedCrossingFks = [
+            {
+              table: "Job",
+              sourceColumns: ["workspaceId"],
+              notNull: [true],
+              targetTable: "workspace",
+              targetColumns: ["id"],
+              onDelete: "RESTRICT",
+              onUpdate: "CASCADE",
+              validated: true,
+            },
+            {
+              table: "competitor_check",
+              sourceColumns: ["transactionId"],
+              notNull: [false],
+              targetTable: "Transaction",
+              targetColumns: ["id"],
+              onDelete: "SET NULL",
+              onUpdate: "CASCADE",
+              validated: true,
+            },
+            {
+              table: "soko_bot_delegation_job",
+              sourceColumns: ["delegationId", "network"],
+              notNull: [true, true],
+              targetTable: "soko_bot_delegation",
+              targetColumns: ["id", "network"],
+              onDelete: "CASCADE",
+              onUpdate: "NO ACTION",
+              validated: true,
+            },
+            {
+              table: "task_event_charge",
+              sourceColumns: ["taskEventId", "network"],
+              notNull: [true, true],
+              targetTable: "taskEvent",
+              targetColumns: ["id", "network"],
+              onDelete: "CASCADE",
+              onUpdate: "NO ACTION",
+              validated: true,
+            },
+            ...(phase === "current"
+              ? [
+                  {
+                    table: "soko_bot_delegation",
+                    sourceColumns: ["jobId"],
+                    notNull: [false],
+                    targetTable: "Job",
+                    targetColumns: ["id"],
+                    onDelete: "SET NULL",
+                    onUpdate: "CASCADE",
+                    validated: true,
+                  },
+                  {
+                    table: "taskEvent",
+                    sourceColumns: ["transactionId"],
+                    notNull: [false],
+                    targetTable: "Transaction",
+                    targetColumns: ["id"],
+                    onDelete: "SET NULL",
+                    onUpdate: "CASCADE",
+                    validated: true,
+                  },
+                ]
+              : []),
+          ].sort((a, b) =>
+            `${a.table}:${a.sourceColumns.join(",")}`.localeCompare(
+              `${b.table}:${b.sourceColumns.join(",")}`,
+            ),
+          );
+
+          expect(actualCrossingFks).toEqual(expectedCrossingFks);
+
           const findFk = (table: string, sourceColumns: string[]) =>
             fks.find(
               (fk) =>
@@ -653,44 +804,7 @@ describe.skipIf(!baseDatabaseUrl)(
                   JSON.stringify(sourceColumns),
             );
 
-          // Kept crossing & internal FKs present in BOTH phases:
-          const jobWsFk = findFk("Job", ["workspaceId"]);
-          expect(jobWsFk?.ref).toMatchObject({
-            table: "workspace",
-            columns: ["id"],
-            sourceColumns: ["workspaceId"],
-            onDelete: "RESTRICT",
-            validated: true,
-          });
-          expect(columnNotNull.get("Job.workspaceId")).toBe(true);
-
-          const compTxFk = findFk("competitor_check", ["transactionId"]);
-          expect(compTxFk?.ref).toMatchObject({
-            table: "Transaction",
-            columns: ["id"],
-            sourceColumns: ["transactionId"],
-            onDelete: "SET NULL",
-            validated: true,
-          });
-          expect(columnNotNull.get("competitor_check.transactionId")).toBe(
-            false,
-          );
-
-          const chargeEventFk = findFk("task_event_charge", [
-            "taskEventId",
-            "network",
-          ]);
-          expect(chargeEventFk?.ref).toMatchObject({
-            table: "taskEvent",
-            columns: ["id", "network"],
-            sourceColumns: ["taskEventId", "network"],
-            onDelete: "CASCADE",
-            onUpdate: "NO ACTION",
-            validated: true,
-          });
-          expect(columnNotNull.get("task_event_charge.taskEventId")).toBe(true);
-          expect(columnNotNull.get("task_event_charge.network")).toBe(true);
-
+          // Internal Network FKs kept in both phases with both actions checked:
           const chargeTxFk = findFk("task_event_charge", ["transactionId"]);
           expect(chargeTxFk?.ref).toMatchObject({
             table: "Transaction",
@@ -701,25 +815,6 @@ describe.skipIf(!baseDatabaseUrl)(
             validated: true,
           });
 
-          const delegJobDelegFk = findFk("soko_bot_delegation_job", [
-            "delegationId",
-            "network",
-          ]);
-          expect(delegJobDelegFk?.ref).toMatchObject({
-            table: "soko_bot_delegation",
-            columns: ["id", "network"],
-            sourceColumns: ["delegationId", "network"],
-            onDelete: "CASCADE",
-            onUpdate: "NO ACTION",
-            validated: true,
-          });
-          expect(
-            columnNotNull.get("soko_bot_delegation_job.delegationId"),
-          ).toBe(true);
-          expect(columnNotNull.get("soko_bot_delegation_job.network")).toBe(
-            true,
-          );
-
           const delegJobJobFk = findFk("soko_bot_delegation_job", ["jobId"]);
           expect(delegJobJobFk?.ref).toMatchObject({
             table: "Job",
@@ -729,17 +824,6 @@ describe.skipIf(!baseDatabaseUrl)(
             onUpdate: "CASCADE",
             validated: true,
           });
-
-          // Old scalar FKs distinguish current vs retired phase.
-          const oldEventTxFk = findFk("taskEvent", ["transactionId"]);
-          const oldDelegJobFk = findFk("soko_bot_delegation", ["jobId"]);
-          if (phase === "current") {
-            expect(oldEventTxFk?.ref?.onDelete).toBe("SET NULL");
-            expect(oldDelegJobFk?.ref?.onDelete).toBe("SET NULL");
-          } else {
-            expect(oldEventTxFk).toBeUndefined();
-            expect(oldDelegJobFk).toBeUndefined();
-          }
 
           // 2. Behavioral native-FK enforcement on public layout.
           const wsId = uuidv7();
@@ -889,31 +973,110 @@ describe.skipIf(!baseDatabaseUrl)(
           );
 
           const splitCatalog = await readSplitCatalog(splitClient);
-          const preprodFks = splitCatalog.filter(
-            (row) => row.kind === "foreign key" && row.schema === "preprod",
-          );
-          const mainnetFks = splitCatalog.filter(
-            (row) => row.kind === "foreign key" && row.schema === "mainnet",
-          );
-          expect(
-            preprodFks.some(
-              (fk) =>
-                fk.table === "Job" &&
-                fk.details.reference?.schema === "shared" &&
-                fk.details.reference?.table === "workspace" &&
-                fk.details.reference?.onDelete === "RESTRICT",
+          const actualSplitCrossingFks = splitCatalog
+            .filter(
+              (row) =>
+                row.kind === "foreign key" &&
+                row.details.reference &&
+                row.schema !== row.details.reference.schema,
+            )
+            .map((row) => ({
+              schema: row.schema,
+              table: row.table,
+              sourceColumns: row.details.reference?.sourceColumns ?? [],
+              targetSchema: row.details.reference?.schema,
+              targetTable: row.details.reference?.table,
+              targetColumns: row.details.reference?.columns ?? [],
+              onDelete: row.details.reference?.onDelete,
+              onUpdate: row.details.reference?.onUpdate,
+              validated: row.details.reference?.validated,
+            }))
+            .sort((a, b) =>
+              `${a.schema}.${a.table}:${a.sourceColumns.join(",")}`.localeCompare(
+                `${b.schema}.${b.table}:${b.sourceColumns.join(",")}`,
+              ),
+            );
+
+          const expectedSplitCrossingFks = [
+            ...(["mainnet", "preprod"] as const).flatMap((net) => [
+              {
+                schema: net,
+                table: "Job",
+                sourceColumns: ["workspaceId"],
+                targetSchema: "shared",
+                targetTable: "workspace",
+                targetColumns: ["id"],
+                onDelete: "RESTRICT",
+                onUpdate: "CASCADE",
+                validated: true,
+              },
+              {
+                schema: net,
+                table: "soko_bot_delegation_job",
+                sourceColumns: ["delegationId", "network"],
+                targetSchema: "shared",
+                targetTable: "soko_bot_delegation",
+                targetColumns: ["id", "network"],
+                onDelete: "CASCADE",
+                onUpdate: "NO ACTION",
+                validated: true,
+              },
+              {
+                schema: net,
+                table: "task_event_charge",
+                sourceColumns: ["taskEventId", "network"],
+                targetSchema: "shared",
+                targetTable: "taskEvent",
+                targetColumns: ["id", "network"],
+                onDelete: "CASCADE",
+                onUpdate: "NO ACTION",
+                validated: true,
+              },
+            ]),
+            {
+              schema: "shared",
+              table: "competitor_check",
+              sourceColumns: ["transactionId"],
+              targetSchema: "mainnet",
+              targetTable: "Transaction",
+              targetColumns: ["id"],
+              onDelete: "SET NULL",
+              onUpdate: "CASCADE",
+              validated: true,
+            },
+            ...(phase === "current"
+              ? [
+                  {
+                    schema: "shared",
+                    table: "soko_bot_delegation",
+                    sourceColumns: ["jobId"],
+                    targetSchema: "mainnet",
+                    targetTable: "Job",
+                    targetColumns: ["id"],
+                    onDelete: "SET NULL",
+                    onUpdate: "CASCADE",
+                    validated: true,
+                  },
+                  {
+                    schema: "shared",
+                    table: "taskEvent",
+                    sourceColumns: ["transactionId"],
+                    targetSchema: "mainnet",
+                    targetTable: "Transaction",
+                    targetColumns: ["id"],
+                    onDelete: "SET NULL",
+                    onUpdate: "CASCADE",
+                    validated: true,
+                  },
+                ]
+              : []),
+          ].sort((a, b) =>
+            `${a.schema}.${a.table}:${a.sourceColumns.join(",")}`.localeCompare(
+              `${b.schema}.${b.table}:${b.sourceColumns.join(",")}`,
             ),
-          ).toBe(true);
-          expect(
-            mainnetFks.some(
-              (fk) =>
-                fk.table === "task_event_charge" &&
-                fk.details.reference?.schema === "shared" &&
-                fk.details.reference?.table === "taskEvent" &&
-                fk.details.reference?.onDelete === "CASCADE" &&
-                fk.details.reference?.onUpdate === "NO ACTION",
-            ),
-          ).toBe(true);
+          );
+
+          expect(actualSplitCrossingFks).toEqual(expectedSplitCrossingFks);
 
           const wsId = uuidv7();
           const equalJobId = uuidv7();
@@ -1109,7 +1272,7 @@ describe.skipIf(!baseDatabaseUrl)(
         workspaceWithTasks: unknown;
         summaryRows: unknown;
         jobsByWorkspace: unknown;
-        invalidJobFailed: boolean;
+        invalidJobError: RecordedErrorIdentity | null;
         rollbackPersistedCount: number;
       }
 
@@ -1176,7 +1339,7 @@ describe.skipIf(!baseDatabaseUrl)(
           });
 
           // Scalar-id write with missing shared parent must fail via PostgreSQL FK.
-          let invalidJobFailed = false;
+          let invalidJobError: RecordedErrorIdentity | null = null;
           try {
             await networkDb.job.create({
               data: {
@@ -1185,8 +1348,8 @@ describe.skipIf(!baseDatabaseUrl)(
                 kind: "FREE",
               },
             });
-          } catch {
-            invalidJobFailed = true;
+          } catch (error) {
+            invalidJobError = extractPrismaErrorIdentity(error);
           }
 
           // Transaction rollback leaves zero persisted rows.
@@ -1207,11 +1370,11 @@ describe.skipIf(!baseDatabaseUrl)(
           });
 
           return {
-            statements: statements.map(normalizeStatement),
+            statements,
             workspaceWithTasks,
             summaryRows,
             jobsByWorkspace,
-            invalidJobFailed,
+            invalidJobError,
             rollbackPersistedCount,
           };
         } finally {
@@ -1241,7 +1404,14 @@ describe.skipIf(!baseDatabaseUrl)(
       expect(legacyTrace.statements.some((s) => s.text === "ROLLBACK")).toBe(
         true,
       );
-      expect(legacyTrace.invalidJobFailed).toBe(true);
+      expect(legacyTrace.invalidJobError).toEqual({
+        name: "PrismaClientKnownRequestError",
+        code: "P2003",
+        modelName: "Job",
+        driverErrorKind: "ForeignKeyConstraintViolation",
+        originalCode: "23503",
+        constraint: "Job_workspaceId_fkey",
+      });
       expect(legacyTrace.rollbackPersistedCount).toBe(0);
       expect(c1Trace).toEqual(legacyTrace);
       expect(c2Trace).toEqual(legacyTrace);
