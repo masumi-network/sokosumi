@@ -27,6 +27,7 @@ export const CLI_COMMAND_CATALOG = [
     command: "skills install",
     usage: "[--agent NAME] [--skill NAME|all] [--global|--project] [--yes]",
   },
+  { command: "status", usage: "" },
   { command: "version", usage: "" },
   { command: "update", usage: "[--check] [--version X]" },
   { command: "config set", usage: "auto-update on|off" },
