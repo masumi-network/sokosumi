@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PRESET_VERSION, presetClassificationResult } from "./classifier";
 import {
   COMPLETION_DECIDER_EVENT,
   UNSENT_DRAFT_REPLY_REMINDER,
 } from "./completion-decider";
+import {
+  inheritedScheduleRoute,
+  SYSTEM_TURN_ROUTES,
+  systemScheduleRoute,
+} from "./system-routes";
 
 const mocks = vi.hoisted(() => ({
   findTurn: vi.fn(),
@@ -1981,5 +1987,116 @@ describe("receiptsDisagree and done-check hardening (P1/P2)", () => {
     expect(prompt).toBeNull();
     expect(mocks.evaluateWithJev).not.toHaveBeenCalled();
     expect(mocks.appendUnless).not.toHaveBeenCalled();
+  });
+
+  it("keeps personal bot built-in system rhythms out of completionDecider even when requestedByUserId is the owner", async () => {
+    mocks.resolveVersion.mockResolvedValue({ completionDecider: true });
+    for (const [label, preset] of [
+      [
+        "monthly-review via systemScheduleRoute",
+        systemScheduleRoute("monthly-review")!,
+      ],
+      ["standup via systemScheduleRoute", systemScheduleRoute("standup")!],
+      [
+        "legacy monthly-review without systemKey",
+        SYSTEM_TURN_ROUTES["monthly-review"],
+      ],
+    ] as const) {
+      mocks.evaluateWithJev.mockClear();
+      mocks.findTurn.mockResolvedValue({
+        ...baseTurn(),
+        source: "SCHEDULE",
+        requestedByUserId: "owner-1",
+        askedByUserId: null,
+        classifierVersion: PRESET_VERSION,
+        classification: presetClassificationResult(label, preset)
+          .classification,
+      });
+
+      const prompt = await evaluateTurnDoneCheck({
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        draft: "Monthly review draft from packet.",
+      });
+
+      expect(prompt).toBeNull();
+      expect(mocks.evaluateWithJev).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps EVENT follow-up wakes whose root turn was a built-in system rhythm out of completionDecider", async () => {
+    mocks.resolveVersion.mockResolvedValue({ completionDecider: true });
+    mocks.resolveRequestId.mockResolvedValue("turn-root-standup");
+    mocks.findTurn
+      .mockResolvedValueOnce({
+        ...baseTurn(),
+        id: "turn-wake",
+        source: "EVENT",
+        requestedByUserId: "owner-1",
+        askedByUserId: null,
+      })
+      .mockResolvedValueOnce({
+        ...baseTurn(),
+        id: "turn-root-standup",
+        source: "SCHEDULE",
+        requestedByUserId: "owner-1",
+        askedByUserId: null,
+        classifierVersion: PRESET_VERSION,
+        classification: presetClassificationResult(
+          "Daily stand-up",
+          systemScheduleRoute("standup")!,
+        ).classification,
+      });
+
+    const prompt = await evaluateTurnDoneCheck({
+      turnId: "turn-wake",
+      sessionId: "sess-1",
+      draft: "Stand-up follow-up summary.",
+    });
+
+    expect(prompt).toBeNull();
+    expect(mocks.evaluateWithJev).not.toHaveBeenCalled();
+  });
+
+  it("keeps custom user schedules (systemKey null) eligible for completionDecider", async () => {
+    mocks.resolveVersion.mockResolvedValue({ completionDecider: true });
+    mocks.findTurn.mockResolvedValue({
+      ...baseTurn(),
+      source: "SCHEDULE",
+      requestedByUserId: "owner-1",
+      askedByUserId: null,
+      classifierVersion: PRESET_VERSION,
+      classification: presetClassificationResult(
+        "Check merged PRs and draft a summary",
+        inheritedScheduleRoute(["read_integration_tool"]),
+      ).classification,
+    });
+    mocks.evaluateWithJev.mockResolvedValue({
+      answers: new Map([
+        [
+          "decision",
+          {
+            type: "choice",
+            choice: "finish",
+            probabilities: {
+              finish: 0.92,
+              continue: 0.04,
+              ask_owner: 0.02,
+              abstain: 0.02,
+            },
+          },
+        ],
+      ]),
+      costUsd: 0.00004,
+    });
+
+    const prompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "Here is your daily PR roundup.",
+    });
+
+    expect(prompt).toBeNull();
+    expect(mocks.evaluateWithJev).toHaveBeenCalledTimes(1);
   });
 });
