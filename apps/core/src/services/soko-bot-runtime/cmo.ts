@@ -910,7 +910,11 @@ export async function saveCmoRecord(
           });
         });
         if (save.brandBrain) scheduleCmoBrandMedia(authorized.turn.sokoBotId);
-        if (save.brandBrain || save.reveal)
+        if (
+          save.brandBrain?.competitors !== undefined ||
+          save.brandBrain?.reveal !== undefined ||
+          save.reveal
+        )
           await syncTrackedCompetitorsFromBrandBrain(saved.projectId).catch(
             (error) =>
               recordCoreWarning(
