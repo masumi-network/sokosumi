@@ -18,6 +18,7 @@ const {
   patchConnectionMock,
   postEventMock,
   deleteEventMock,
+  patchEventMock,
 } = vi.hoisted(() => ({
   isMobileMock: vi.fn(() => false),
   urlUpdates: [] as URLSearchParams[],
@@ -25,6 +26,7 @@ const {
   patchConnectionMock: vi.fn(),
   postEventMock: vi.fn(),
   deleteEventMock: vi.fn(),
+  patchEventMock: vi.fn(),
 }));
 
 vi.mock("next-intl", async () => {
@@ -62,7 +64,7 @@ vi.mock("@sokosumi/core-client", async (importOriginal) => ({
     patchConnectionMock(args),
   postWorkspacesCalendarConnectionsByIdHide: vi.fn(),
   postWorkspacesCalendarEvents: (args: unknown) => postEventMock(args),
-  patchWorkspacesCalendarEventsById: vi.fn(),
+  patchWorkspacesCalendarEventsById: (args: unknown) => patchEventMock(args),
   deleteWorkspacesCalendarEventsById: (args: unknown) => deleteEventMock(args),
 }));
 vi.mock("@/lib/actions/task-schedule/action", () => ({
@@ -452,8 +454,42 @@ describe("WorkspaceCalendar", () => {
     });
   });
 
+  it("moves an own meeting by dragging it, 15 minutes at a time, and writes the new time", async () => {
+    patchEventMock.mockResolvedValue({ data: {} });
+    renderCalendar("?view=week&timezone=UTC");
+    const block = screen
+      .getAllByTestId("calendar-entry")
+      .find((entry) => entry.textContent?.includes("Board call"))!;
+    fireEvent.pointerDown(block, { button: 0, clientX: 10, clientY: 100 });
+    // 44px an hour: 55px is an hour and a quarter, snapped to 1h15.
+    fireEvent.pointerMove(document, { clientX: 10, clientY: 155 });
+    fireEvent.pointerUp(document, { clientX: 10, clientY: 155 });
+    await waitFor(() => expect(patchEventMock).toHaveBeenCalled());
+    const body = patchEventMock.mock.calls[0]![0].body;
+    expect(patchEventMock.mock.calls[0]![0].path).toEqual({ id: "e2" });
+    expect(body.startsAt.toISOString()).toBe("2026-12-01T15:15:00.000Z");
+    expect(body.endsAt.toISOString()).toBe("2026-12-01T16:15:00.000Z");
+    // A drag is not a click: the panel stays closed.
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
+  });
+
+  it("cancels a drag on Escape and writes nothing", () => {
+    patchEventMock.mockClear();
+    renderCalendar("?view=week&timezone=UTC");
+    const block = screen
+      .getAllByTestId("calendar-entry")
+      .find((entry) => entry.textContent?.includes("Board call"))!;
+    fireEvent.pointerDown(block, { button: 0, clientX: 10, clientY: 100 });
+    fireEvent.pointerMove(document, { clientX: 10, clientY: 160 });
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.pointerUp(document, { clientX: 10, clientY: 160 });
+    expect(patchEventMock).not.toHaveBeenCalled();
+  });
+
   it("opens the event form on C, fills it from a sentence and writes the event", async () => {
-    postEventMock.mockResolvedValue({ data: { eventId: "e9", link: null } });
+    postEventMock.mockResolvedValue({
+      data: { data: { eventId: "e9", link: null } },
+    });
     renderCalendar("?view=week&timezone=UTC");
     fireEvent.keyDown(document, { key: "c" });
     const title = screen.getByTestId("calendar-event-title");

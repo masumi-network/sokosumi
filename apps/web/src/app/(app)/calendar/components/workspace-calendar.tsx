@@ -144,6 +144,9 @@ type Panel =
       initial: EventFormValues;
     };
 
+/** The address in "Name <a@b.c>" or a bare address: Core takes only addresses. */
+const addressOf = (guest: string) => guest.match(/<([^>]+)>/)?.[1] ?? guest;
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (hour: number) =>
   `${pad(Math.min(23, Math.floor(hour)))}:${pad(Math.round((hour % 1) * 60) % 60)}`;
@@ -238,6 +241,11 @@ function WorkspaceCalendarView({
   const [helpOpen, setHelpOpen] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [formBusy, setFormBusy] = useState(false);
+  const [draft, setDraft] = useState<{
+    date: string;
+    start: string;
+    end: string;
+  } | null>(null);
   const [scopeError, setScopeError] = useState(false);
   const [deleting, setDeleting] = useState<MeetingCalendarItem | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -252,13 +260,21 @@ function WorkspaceCalendarView({
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [shownItems, changeShownRun] = useRunChanges(items);
   // A moved meeting shows at its new time at once; the refresh confirms it.
+  const [createdMeetings, setCreatedMeetings] = useState<MeetingCalendarItem[]>(
+    [],
+  );
   const [movedMeetings, setMovedMeetings] = useState<
     Record<string, { startsAt: Date; endsAt: Date }>
   >({});
   const { moveBotRun, restoreBotRun, skipBotRun } = useBotRunChanges();
 
   const needle = query.trim().toLowerCase();
-  const visible = shownItems
+  const visible = [
+    ...shownItems,
+    ...createdMeetings.filter(
+      (created) => !items.some((item) => item.id === created.id),
+    ),
+  ]
     .map((entry) => {
       const to = entry.kind === "meeting" ? movedMeetings[entry.id] : undefined;
       return to
@@ -387,6 +403,7 @@ function WorkspaceCalendarView({
   ) {
     if (embed === "social") return;
     setScopeError(false);
+    setDraft(null);
     if (editing) {
       const start = utcToDateTimeLocalInTimezone(editing.scheduledAt, timeZone);
       const end = editing.endsAt
@@ -401,7 +418,7 @@ function WorkspaceCalendarView({
           start: start.slice(11, 16),
           end: end ? end.slice(11, 16) : clock(Number(start.slice(11, 13)) + 1),
           connectionId: editing.connectionId,
-          guests: editing.guests,
+          guests: editing.guests.map(addressOf),
           location: editing.location ?? "",
           description: editing.description ?? "",
         },
@@ -524,7 +541,7 @@ function WorkspaceCalendarView({
           startsAt,
           endsAt,
           timeZone,
-          guests: item.guests,
+          guests: item.guests.map(addressOf),
           location: item.location,
           description: item.description,
         },
@@ -573,6 +590,9 @@ function WorkspaceCalendarView({
         path: { id: item.eventId },
         query: { connectionId: item.connectionId },
       });
+      setCreatedMeetings((current) =>
+        current.filter((created) => created.id !== item.id),
+      );
       toast.success(
         t("form.deleted", {
           provider: item.provider === "outlook" ? "Outlook" : "Google",
@@ -760,11 +780,45 @@ function WorkspaceCalendarView({
           });
           toast.success(t("form.saved", { provider: providerName }));
         } else {
-          await postWorkspacesCalendarEvents({
+          const created = await postWorkspacesCalendarEvents({
             client: getBrowserCoreClient(),
             throwOnError: true,
             body: { ...body, conference: true },
           });
+          // Core's cache can lag a few seconds; show the event now.
+          const eventId = created.data?.data?.eventId;
+          if (eventId) {
+            setCreatedMeetings((current) => [
+              ...current,
+              {
+                id: `meeting:${connection.id}:${eventId}`,
+                kind: "meeting",
+                scheduledAt: startsAt,
+                endsAt,
+                allDay: false,
+                connectionId: connection.id,
+                provider: connection.provider,
+                eventId,
+                busy: false,
+                eventType: "meeting",
+                workingLocation: null,
+                title,
+                own: true,
+                visibility: connection.calendarVisibility,
+                location: body.location,
+                guests: body.guests,
+                description: body.description,
+                link: created.data?.data?.link ?? null,
+                joinUrl: null,
+                person:
+                  people.find((person) => person.id === currentUserId) ?? null,
+                sourceId: `workspace:${workspaceId}`,
+                sourceWorkspaceId: workspaceId,
+                sourceType: "WORKSPACE",
+                sourceProjectId: null,
+              } as MeetingCalendarItem,
+            ]);
+          }
           toast.success(
             t(
               values.guests.length > 0 ? "form.createdInvited" : "form.created",
@@ -820,15 +874,16 @@ function WorkspaceCalendarView({
 
   const draftRange =
     panel?.type === "form" && !panel.editing
-      ? {
-          day: panel.initial.date,
-          start:
-            Number(panel.initial.start.slice(0, 2)) +
-            Number(panel.initial.start.slice(3)) / 60,
-          end:
-            Number(panel.initial.end.slice(0, 2)) +
-            Number(panel.initial.end.slice(3)) / 60,
-        }
+      ? (() => {
+          const at = draft ?? {
+            date: panel.initial.date,
+            start: panel.initial.start,
+            end: panel.initial.end,
+          };
+          const hours = (clockText: string) =>
+            Number(clockText.slice(0, 2)) + Number(clockText.slice(3)) / 60;
+          return { day: at.date, start: hours(at.start), end: hours(at.end) };
+        })()
       : null;
 
   const select = (entry: WorkspaceCalendarEntry) =>
@@ -907,6 +962,7 @@ function WorkspaceCalendarView({
         input={{ today: todayKey, people, viewerId: currentUserId }}
         key={`${panel.editing?.eventId ?? "new"}:${panel.initial.date}:${panel.initial.start}`}
         onClose={() => setPanel(null)}
+        onDraftChange={setDraft}
         onSubmit={submitForm}
         people={people}
         scopeError={scopeError}
@@ -1027,7 +1083,7 @@ function WorkspaceCalendarView({
               </Button>
             </>
           ) : null}
-          <h1 className="ms-1.5 me-auto min-w-0 text-base font-semibold tracking-tight whitespace-nowrap max-md:truncate">
+          <h1 className="ms-1.5 min-w-0 text-base font-semibold tracking-tight whitespace-nowrap max-md:truncate">
             {title}
             {viewingAs ? (
               <span className="text-muted-foreground ms-2 text-sm font-normal">
@@ -1035,6 +1091,7 @@ function WorkspaceCalendarView({
               </span>
             ) : null}
           </h1>
+          <div aria-hidden className="min-w-2 flex-1" />
           {searchOpen ? (
             <label className="bg-muted text-muted-foreground flex h-8 shrink-0 items-center gap-1.5 rounded-md ps-2.5 pe-1 max-md:hidden">
               <Search aria-hidden className="size-4 shrink-0" />

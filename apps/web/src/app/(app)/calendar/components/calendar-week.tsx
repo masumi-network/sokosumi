@@ -195,12 +195,12 @@ export function CalendarWeek({
     if (!moving) return;
     // Snap the pointer's travel to the quarter hour.
     const dy = Math.round((event.clientY - moving.y0) / SNAP_PX) * SNAP_PX;
-    const column = document
-      .elementsFromPoint(event.clientX, event.clientY)
-      .find(
-        (node): node is HTMLElement =>
-          node instanceof HTMLElement && node.dataset.grid !== undefined,
-      );
+    const column = (
+      document.elementsFromPoint?.(event.clientX, event.clientY) ?? []
+    ).find(
+      (node): node is HTMLElement =>
+        node instanceof HTMLElement && node.dataset.grid !== undefined,
+    );
     const resize = moving.mode === "resize";
     const day = resize ? moving.day : (column?.dataset.day ?? moving.day);
     setMoving({
@@ -234,7 +234,8 @@ export function CalendarWeek({
       done.entry,
       done.day,
       from + done.top / HOUR_PX,
-      from + (done.top + done.height) / HOUR_PX,
+      // A block is drawn 2px short of its hour so neighbours do not touch.
+      from + (done.top + done.height + 2) / HOUR_PX,
     );
   });
   useEventListener("document", "keydown", (event) => {
@@ -399,7 +400,15 @@ export function CalendarWeek({
                 key={hour}
                 style={{ top: (hour - from) * HOUR_PX }}
               >
-                {hour === from ? "" : `${String(hour).padStart(2, "0")}:00`}
+                {hour === from
+                  ? ""
+                  : format.dateTime(
+                      new Date(Date.UTC(2000, 0, 1, hour)),
+                      "time",
+                      {
+                        timeZone: "UTC",
+                      },
+                    )}
               </div>
             ),
           )}

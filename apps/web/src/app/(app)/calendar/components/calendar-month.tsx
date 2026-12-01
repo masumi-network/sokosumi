@@ -9,6 +9,7 @@ import {
   isFolded,
   isMarker,
   isOutOfOffice,
+  isWeekend,
   recurringMeetingIds,
 } from "@/app/calendar/calendar-model";
 import {
@@ -105,6 +106,7 @@ export function CalendarMonth({
                 "border-border hover:bg-muted flex min-h-16 min-w-0 cursor-pointer flex-col gap-0.5 border-b p-1 md:min-h-24 md:p-1.5",
                 !day.startsWith(month) && "text-muted-foreground",
                 today && "bg-calendar-today",
+                isWeekend(day) && !today && "bg-muted/40",
               )}
               data-day={day}
               key={day}

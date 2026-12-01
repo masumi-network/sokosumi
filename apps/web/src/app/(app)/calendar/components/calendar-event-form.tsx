@@ -51,6 +51,10 @@ export interface EventFormValues {
 }
 
 export interface EventFormProps {
+  /** Where the event sits as the fields change, for the provisional block on the grid. */
+  onDraftChange?: (
+    draft: { date: string; start: string; end: string } | null,
+  ) => void;
   /** The event being edited; null for a new one. */
   editingId: string | null;
   initial: EventFormValues;
@@ -91,10 +95,13 @@ export function CalendarEventForm({
   busy,
   onSubmit,
   onClose,
+  onDraftChange,
   className,
 }: EventFormProps) {
   const t = useTranslations("App.Calendar");
   const [values, setValues] = useState(initial);
+  const report = (next: EventFormValues) =>
+    onDraftChange?.({ date: next.date, start: next.start, end: next.end });
   const [email, setEmail] = useState("");
   // What the sentence filled last, so a changed sentence may fill again and
   // a hand-set field is kept.
@@ -131,7 +138,9 @@ export function CalendarEventForm({
     key: K,
     value: EventFormValues[K],
   ) {
-    setValues((current) => ({ ...current, [key]: value }));
+    const next = { ...values, [key]: value };
+    setValues(next);
+    report(next);
   }
 
   function onTitle(title: string) {
@@ -165,6 +174,7 @@ export function CalendarEventForm({
     }
     setFilled(fill);
     setValues(next);
+    report(next);
   }
 
   function addEmail() {
