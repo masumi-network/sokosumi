@@ -4,6 +4,7 @@ import {
 } from "@sokosumi/core-client";
 import {
   parseAsArrayOf,
+  parseAsBoolean,
   parseAsString,
   parseAsStringEnum,
   parseAsStringLiteral,
@@ -38,4 +39,8 @@ export const calendarParsers = {
   preset: parseAsStringLiteral(CALENDAR_PRESETS),
   /** The foldable layers folded; absent means the preset's own. */
   fold: parseAsArrayOf(parseAsStringLiteral(FOLDABLE_TYPES)),
+  /** Automation on the calendar; absent means off in Mine, on elsewhere. */
+  auto: parseAsBoolean,
+  /** Connected calendars (ids) switched off in the sidebar. */
+  hideCal: parseAsArrayOf(parseAsString),
 };

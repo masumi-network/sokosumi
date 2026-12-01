@@ -16,6 +16,8 @@ describe("calendarUrl", () => {
       timezone: "UTC",
       preset: "mine",
       fold: "tasks",
+      auto: "true",
+      hideCal: "c1",
     };
 
     const query = new URL(calendarUrl(all), "http://x").searchParams;

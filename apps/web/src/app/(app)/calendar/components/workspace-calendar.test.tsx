@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
 import { WorkspaceCalendar } from "./workspace-calendar";
 
 const {
@@ -106,6 +107,7 @@ function run(
   return {
     id,
     kind: "RUN",
+    automation: true,
     scheduleId,
     scheduleRevision: 1,
     canChangeRun: true,
@@ -241,6 +243,7 @@ function renderCalendar(
       onUrlUpdate={({ searchParams }) => urlUpdates.push(searchParams)}
       searchParams={search}
     >
+      <CalendarSidebarSlot />
       <WorkspaceCalendar
         activeOrganizationId="org"
         canViewAs
@@ -276,27 +279,27 @@ describe("WorkspaceCalendar", () => {
     vi.stubGlobal("Intl", Intl);
   });
 
-  it("opens on Mine: the viewer's own time, loops folded into a pill, the working location beside the day", () => {
+  it("opens on Mine: the viewer's own time, no automation, the working location beside the day", () => {
     renderCalendar("?view=week&timezone=UTC");
     const week = screen.getByTestId("calendar-week");
     const entries = within(week).getAllByTestId("calendar-entry");
-    // Albina's busy block and her days away are not Mine; the single run and the own meeting are.
+    // Albina's busy block and her days away are not Mine; the single plan and the own meeting are.
     expect(entries.map((entry) => entry.getAttribute("data-kind"))).toEqual([
       "meeting",
       "RUN",
     ]);
     expect(entries[0]).toHaveTextContent("Board call");
-    expect(within(week).getByTestId("calendar-fold-pill")).toHaveTextContent(
-      'fold.runs {"count":3}',
-    );
+    expect(within(week).queryByTestId("calendar-fold-pill")).toBeNull();
     expect(
       within(week).getByTestId("calendar-working-location"),
     ).toHaveTextContent("header.home");
     expect(screen.queryByTestId("calendar-away")).toBeNull();
+    // No all-day lane to fill: nothing in it.
+    expect(within(week).queryByText("week.allDay")).toBeNull();
   });
 
-  it("shows everyone on Everything, the teammate's meeting as a hatched busy block", async () => {
-    renderCalendar("?view=week&timezone=UTC&preset=all");
+  it("shows everyone's time with automation folded, the teammate's meeting as a hatched busy block", () => {
+    renderCalendar("?view=week&timezone=UTC&people=user-1,user-2");
     const week = screen.getByTestId("calendar-week");
     const entries = within(week).getAllByTestId("calendar-entry");
     const busy = entries.find(
@@ -308,19 +311,28 @@ describe("WorkspaceCalendar", () => {
     expect(within(week).getByTestId("calendar-away")).toHaveTextContent(
       "Albina",
     );
-    // Everything spreads the runs: three thin rows, no pill.
-    expect(within(week).queryByTestId("calendar-fold-pill")).toBeNull();
+    // Automation is one pill a day; the single plan stays on the grid.
+    expect(within(week).getByTestId("calendar-fold-pill")).toHaveTextContent(
+      'fold.runs {"count":3}',
+    );
     expect(
       entries.filter((entry) => entry.getAttribute("data-kind") === "RUN"),
+    ).toHaveLength(1);
+  });
+
+  it("spreads a layer's automation on the grid when the URL says so", () => {
+    renderCalendar("?view=week&timezone=UTC&auto=true&fold=sokoBot,social");
+    const week = screen.getByTestId("calendar-week");
+    expect(within(week).queryByTestId("calendar-fold-pill")).toBeNull();
+    expect(
+      within(week)
+        .getAllByTestId("calendar-entry")
+        .filter((entry) => entry.getAttribute("data-kind") === "RUN"),
     ).toHaveLength(4);
-    // Team from the rail opens the Team view.
-    fireEvent.click(screen.getByRole("radio", { name: "preset.team" }));
-    await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("team"));
-    expect(urlUpdates.at(-1)?.get("preset")).toBe("team");
   });
 
   it("opens the fold panel from a pill and spreads the layer from there", async () => {
-    renderCalendar("?view=week&timezone=UTC");
+    renderCalendar("?view=week&timezone=UTC&auto=true");
     fireEvent.click(screen.getByTestId("calendar-fold-pill"));
     const panel = screen.getByTestId("calendar-fold-panel");
     expect(panel).toHaveTextContent("Daily loop hygiene");
@@ -328,6 +340,15 @@ describe("WorkspaceCalendar", () => {
     await waitFor(() =>
       expect(urlUpdates.at(-1)?.get("fold")).toBe("sokoBot,social"),
     );
+  });
+
+  it("turns automation on from the Show popover", async () => {
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.click(screen.getByTestId("calendar-show"));
+    fireEvent.click(
+      await screen.findByRole("switch", { name: /show.automation/ }),
+    );
+    await waitFor(() => expect(urlUpdates.at(-1)?.get("auto")).toBe("true"));
   });
 
   it("switches views from the toolbar and the keyboard, through the URL", async () => {
@@ -356,24 +377,19 @@ describe("WorkspaceCalendar", () => {
     );
   });
 
-  it("names a hidden layer and chosen people in chips that clear", async () => {
-    renderCalendar(
-      "?view=week&timezone=UTC&preset=all&types=tasks,leave&people=user-2",
-    );
-    const chips = screen.getByTestId("calendar-chips");
-    expect(chips).toHaveTextContent("chips.hidden");
-    expect(chips).toHaveTextContent("chips.people");
+  it("lists people in the sidebar and filters the grid by them", async () => {
+    renderCalendar("?view=week&timezone=UTC&types=tasks,leave&people=user-2");
     // Hidden meetings and a people filter leave only Albina's days away.
     expect(screen.getByTestId("calendar-away")).toHaveTextContent("Albina");
     expect(screen.queryAllByTestId("calendar-entry")).toHaveLength(0);
-    fireEvent.click(
-      within(chips).getAllByRole("button", { name: "chips.clear" })[0],
+    const rail = screen.getByTestId("calendar-rail");
+    fireEvent.click(within(rail).getByRole("checkbox", { name: /Patrick/ }));
+    await waitFor(() =>
+      expect(urlUpdates.at(-1)?.get("people")).toBe("user-2,user-1"),
     );
-    await waitFor(() => expect(urlUpdates.length).toBeGreaterThan(0));
-    expect(urlUpdates.at(-1)?.has("types")).toBe(false);
   });
 
-  it("opens the detail panel on a click, closes it on Escape, and walks the rail keys", () => {
+  it("opens the detail panel on a click, closes it on Escape, and walks the keys", () => {
     renderCalendar("?view=week&timezone=UTC");
     fireEvent.click(
       screen
@@ -387,13 +403,11 @@ describe("WorkspaceCalendar", () => {
     ).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByTestId("calendar-detail")).toBeNull();
-    fireEvent.keyDown(document, { key: "[" });
-    expect(screen.queryByTestId("calendar-rail")).toBeNull();
     fireEvent.keyDown(document, { key: "?" });
     expect(screen.getByTestId("calendar-keys")).toBeInTheDocument();
   });
 
-  it("shows an own meeting with Join, Edit, Duplicate, Delete and the three visibility buttons", async () => {
+  it("shows an own meeting with Join, Edit, a menu with Delete and the three visibility buttons", async () => {
     deleteEventMock.mockResolvedValue({ data: { ok: true } });
     renderCalendar("?view=week&timezone=UTC");
     fireEvent.click(
@@ -421,10 +435,14 @@ describe("WorkspaceCalendar", () => {
         .getAllByTestId("calendar-entry")
         .find((entry) => entry.textContent?.includes("Board call"))!,
     );
-    fireEvent.click(
+    fireEvent.pointerDown(
       within(screen.getByTestId("calendar-detail")).getByRole("button", {
-        name: "detail.delete",
+        name: "detail.more",
       }),
+      { button: 0, ctrlKey: false },
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "detail.delete" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "remove" }));
     await waitFor(() => expect(deleteEventMock).toHaveBeenCalled());
@@ -488,9 +506,9 @@ describe("WorkspaceCalendar", () => {
   });
 
   it("puts the Team view's people in rows with hour bars and days away hatched", async () => {
-    renderCalendar("?view=team&timezone=UTC&date=2026-12-01&preset=team");
+    renderCalendar("?view=team&timezone=UTC&date=2026-12-01");
     const team = screen.getByTestId("calendar-team");
-    expect(within(team).getAllByRole("row")).toHaveLength(4); // header, two people, summary
+    expect(within(team).getAllByRole("row")).toHaveLength(3); // header, two people
     const away = within(team).getByRole("button", {
       name: "leaveKind.HOLIDAY",
     });
@@ -498,7 +516,6 @@ describe("WorkspaceCalendar", () => {
     expect(
       within(team).getAllByTestId("calendar-team-bar").length,
     ).toBeGreaterThan(0);
-    expect(team).toHaveTextContent("team.inOffice");
     fireEvent.click(
       team.querySelector('[data-day="2026-12-03"][data-person="user-2"]')!,
     );
@@ -507,7 +524,7 @@ describe("WorkspaceCalendar", () => {
   });
 
   it("lists plans and meetings in Agenda, never loops or busy rows, with a Join button", () => {
-    renderCalendar("?view=agenda&timezone=UTC&preset=all");
+    renderCalendar("?view=agenda&timezone=UTC&people=user-1,user-2");
     const agenda = screen.getByTestId("calendar-agenda");
     const rows = within(agenda).getAllByTestId("calendar-agenda-row");
     expect(rows.map((row) => row.textContent)).not.toContain(
@@ -538,14 +555,18 @@ describe("WorkspaceCalendar", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("detail.label");
   });
 
-  it("changes a calendar's visibility from the rail", async () => {
-    patchConnectionMock.mockResolvedValue({ data: {} });
+  it("lists connected calendars in the sidebar, each with a checkbox and a visibility menu", async () => {
     renderCalendar("?view=week&timezone=UTC");
     const rail = screen.getByTestId("calendar-rail");
     expect(rail).toHaveTextContent("Google Calendar");
     expect(
-      within(rail).getByRole("combobox", { name: "visibility.title" }),
-    ).toHaveTextContent("visibility.BUSY");
-    expect(within(rail).getAllByTestId("calendar-fold-toggle")).toHaveLength(3);
+      within(rail).getByRole("button", { name: "visibility.title" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(rail).getByRole("checkbox", { name: "Google Calendar" }),
+    );
+    await waitFor(() =>
+      expect(urlUpdates.at(-1)?.get("hideCal")).toBe(CONNECTION),
+    );
   });
 });

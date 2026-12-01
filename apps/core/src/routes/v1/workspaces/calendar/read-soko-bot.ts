@@ -117,6 +117,7 @@ export const readSokoBot: CalendarReader = async (ctx) => {
       CMO_SOKO_BOT_VERSION_IDS.includes(bot.versionId);
     return sokoBotRunCalendarItemSchema.parse({
       kind: "sokoBotRun",
+      automation: true,
       id: `sokobot:${schedule.id}:${at.toISOString()}`,
       scheduledAt: at.toISOString(),
       scheduleId: schedule.id,

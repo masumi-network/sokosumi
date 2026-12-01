@@ -613,6 +613,7 @@ describe("GET /workspaces/calendar types", () => {
     const { body } = await get("types=sokoBot");
     expect(body.data[0]).toEqual({
       kind: "sokoBotRun",
+      automation: true,
       id: `sokobot:${BOT_SCHEDULE_ID}:2026-06-02T07:00:00.000Z`,
       scheduleId: BOT_SCHEDULE_ID,
       name: "Morning brief",

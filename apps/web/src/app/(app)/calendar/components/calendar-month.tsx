@@ -1,7 +1,7 @@
 "use client";
 
 import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter } from "next-intl";
 import {
   awayOn,
   dayKeyOf,
@@ -15,11 +15,11 @@ import { cn } from "@/lib/utils";
 import { EntryBlock } from "./calendar-entry-block";
 import type { GridViewProps } from "./calendar-week";
 
-const CHIPS_PER_DAY = 3;
+const CHIPS_PER_DAY = 2;
 
 /**
- * Seven columns, three chips a day and "+n more", a muted fold-line under
- * them for the loops folded that day. A click on a day opens it.
+ * Seven columns, two title-only chips a day and "+n", one small dot at the
+ * foot of a day with folded automation. A click on a day opens it.
  */
 export function CalendarMonth({
   entries,
@@ -41,7 +41,6 @@ export function CalendarMonth({
   /** The phone: a 5px bar per entry, no words. */
   compact: boolean;
 }) {
-  const t = useTranslations("App.Calendar");
   const format = useFormatter();
   const byDay = new Map<string, WorkspaceCalendarEntry[]>();
   for (const entry of entries) {
@@ -66,7 +65,7 @@ export function CalendarMonth({
       <div className="grid min-h-full grid-cols-7 grid-rows-[auto] auto-rows-fr">
         {weekdays.map((day) => (
           <div
-            className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-2 pt-2 pb-1 text-2xs font-medium tracking-wide uppercase"
+            className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-2 pt-2 pb-1 text-2xs font-medium"
             key={day}
           >
             {format.dateTime(new Date(`${day}T12:00:00Z`), {
@@ -84,17 +83,12 @@ export function CalendarMonth({
           const visible = compact
             ? dayEntries
             : dayEntries.slice(0, CHIPS_PER_DAY);
-          const foldLine = foldCounts(entries, loops, folded, day, timeZone)
-            .map((pill) =>
-              t(pill.type === "social" ? "fold.posts" : "fold.runs", {
-                count: pill.count,
-              }),
-            )
-            .join(" · ");
+          const hasAutomation =
+            foldCounts(entries, loops, folded, day, timeZone).length > 0;
           return (
             <div
               className={cn(
-                "border-border hover:bg-muted flex min-h-16 min-w-0 cursor-pointer flex-col gap-0.5 border-e border-b p-1 [&:nth-child(7n+7)]:border-e-0 md:min-h-28 md:p-1.5",
+                "border-border hover:bg-muted flex min-h-16 min-w-0 cursor-pointer flex-col gap-0.5 border-b p-1 md:min-h-24 md:p-1.5",
                 !day.startsWith(month) && "text-muted-foreground",
                 today && "bg-calendar-today",
               )}
@@ -138,18 +132,15 @@ export function CalendarMonth({
               ))}
               {!compact && dayEntries.length > CHIPS_PER_DAY ? (
                 <span className="text-muted-foreground ps-1.5 text-2xs">
-                  {t("month.more", {
-                    count: dayEntries.length - CHIPS_PER_DAY,
-                  })}
+                  +{dayEntries.length - CHIPS_PER_DAY}
                 </span>
               ) : null}
-              {!compact && foldLine ? (
-                <span
-                  className="text-muted-foreground mt-auto truncate ps-1.5 pt-0.5 text-2xs"
-                  data-testid="calendar-fold-line"
-                >
-                  {foldLine}
-                </span>
+              {hasAutomation ? (
+                <i
+                  aria-hidden
+                  className="bg-muted-foreground/60 mt-auto ms-1.5 size-1 rounded-full"
+                  data-testid="calendar-fold-dot"
+                />
               ) : null}
             </div>
           );

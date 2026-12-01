@@ -22,7 +22,6 @@ import {
   workingLocationOn,
 } from "@/app/calendar/calendar-model";
 import type { FoldableType } from "@/app/calendar/calendar-types";
-import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { cn } from "@/lib/utils";
 import { EntryBlock } from "./calendar-entry-block";
@@ -37,12 +36,16 @@ function useHydrated() {
   );
 }
 
+/** The grid shows 07:00 to 20:00; the rest folds behind a strip unless an entry lives there. */
+const WORK_FROM = 7;
+const WORK_TO = 20;
+
 /** A drag snaps to the quarter hour. */
 const SNAP_PX = HOUR_PX / 4;
-const snap = (y: number) =>
-  Math.max(0, Math.min(24 * HOUR_PX, Math.round(y / SNAP_PX) * SNAP_PX));
-const hourLabel = (y: number) =>
-  `${String(Math.floor(y / HOUR_PX)).padStart(2, "0")}:${String(Math.round(((y % HOUR_PX) / HOUR_PX) * 60)).padStart(2, "0")}`;
+const snap = (y: number, max: number) =>
+  Math.max(0, Math.min(max, Math.round(y / SNAP_PX) * SNAP_PX));
+const hourLabel = (y: number, from: number) =>
+  `${String(Math.floor(y / HOUR_PX) + from).padStart(2, "0")}:${String(Math.round(((y % HOUR_PX) / HOUR_PX) * 60)).padStart(2, "0")}`;
 
 export interface GridViewProps {
   entries: readonly WorkspaceCalendarEntry[];
@@ -70,17 +73,10 @@ interface Drag {
   moved: boolean;
 }
 
-/** Scroll the grid to 07:00 the first time it mounts; later renders keep the reader's place. */
-function scrollToMorning(node: HTMLDivElement | null) {
-  if (node && node.dataset.scrolled === undefined) {
-    node.dataset.scrolled = "";
-    node.scrollTop = 7 * HOUR_PX;
-  }
-}
-
 /**
- * The hour grid, one column a day or seven: 48px an hour, an all-day lane
- * above for days away, out of office and folded loops, overlapping entries
+ * The hour grid, one column a day or seven: 44px an hour from 07:00 to 20:00,
+ * an all-day lane (only when something is in it) for days away, out of
+ * office and folded automation, overlapping entries
  * side by side, the working location beside the day number, a drag on
  * empty time to make an event.
  */
@@ -103,6 +99,8 @@ export function CalendarWeek({
   const now = hydrated ? new Date() : null;
   const nowDay = now ? dayKeyOf(now, timeZone) : null;
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [showEarly, setShowEarly] = useState(false);
+  const [showLate, setShowLate] = useState(false);
   const columns = `48px repeat(${days.length}, minmax(0, 1fr))`;
   const byDay = new Map<string, WorkspaceCalendarEntry[]>();
   for (const entry of entries) {
@@ -113,6 +111,28 @@ export function CalendarWeek({
     const key = dayKeyOf(entry.scheduledAt, timeZone);
     byDay.set(key, [...(byDay.get(key) ?? []), entry]);
   }
+  const timedAll = [...byDay.values()]
+    .flat()
+    .filter((entry) => !isAllDay(entry));
+  const firstHour = Math.min(
+    24,
+    ...timedAll.map((entry) => Math.floor(hourOf(entry.scheduledAt, timeZone))),
+  );
+  const lastHour = Math.max(
+    0,
+    ...timedAll.map((entry) =>
+      Math.min(24, Math.ceil(hourOf(entryEnd(entry), timeZone)) || 24),
+    ),
+  );
+  const from = showEarly ? 0 : Math.min(WORK_FROM, firstHour);
+  const to = showLate ? 24 : Math.max(WORK_TO, lastHour);
+  const gridHeight = (to - from) * HOUR_PX;
+  const hasLane = days.some(
+    (day) =>
+      awayOn(entries, day, timeZone).length > 0 ||
+      (byDay.get(day) ?? []).some(isAllDay) ||
+      foldCounts(entries, loops, folded, day, timeZone).length > 0,
+  );
   const weekday = (day: string) =>
     format.dateTime(new Date(`${day}T12:00:00Z`), {
       weekday: days.length === 1 ? "long" : "short",
@@ -121,7 +141,7 @@ export function CalendarWeek({
 
   function columnY(event: { clientY: number; currentTarget: Element }) {
     const rect = event.currentTarget.getBoundingClientRect();
-    return snap(event.clientY - rect.top);
+    return snap(event.clientY - rect.top, gridHeight);
   }
   useEventListener("document", "pointermove", (event) => {
     if (!drag) return;
@@ -129,7 +149,10 @@ export function CalendarWeek({
       `[data-day="${drag.day}"][data-grid]`,
     );
     if (!column) return;
-    const y = snap(event.clientY - column.getBoundingClientRect().top);
+    const y = snap(
+      event.clientY - column.getBoundingClientRect().top,
+      gridHeight,
+    );
     setDrag({
       ...drag,
       moved: drag.moved || Math.abs(y - drag.y0) > SNAP_PX / 2,
@@ -140,24 +163,26 @@ export function CalendarWeek({
     if (!drag) return;
     const end = drag.moved ? drag.y1 : drag.y0 + HOUR_PX;
     setDrag(null);
-    onCreateRange(drag.day, drag.y0 / HOUR_PX, Math.min(24, end / HOUR_PX));
+    onCreateRange(
+      drag.day,
+      from + drag.y0 / HOUR_PX,
+      Math.min(24, from + end / HOUR_PX),
+    );
   });
 
   return (
     <div
       className="app-scrollbar relative flex-1 overflow-auto"
       data-testid="calendar-week"
-      ref={scrollToMorning}
     >
       <div className="grid min-w-0" style={{ gridTemplateColumns: columns }}>
         <div className="bg-background sticky top-0 z-10" />
         {days.map((day) => {
-          const away = awayOn(entries, day, timeZone);
           const today = day === todayKey;
           const location = workingLocationOn(entries, day, timeZone);
           return (
             <div
-              className="bg-background border-border sticky top-0 z-10 border-s px-2 pt-2 pb-1"
+              className="bg-background border-border sticky top-0 z-10 h-16 border-s px-2 pt-2"
               key={day}
             >
               <div
@@ -167,12 +192,6 @@ export function CalendarWeek({
                 )}
               >
                 {weekday(day)}
-                {today ? (
-                  <span
-                    aria-hidden
-                    className="bg-primary ms-1 inline-block size-1.5 rounded-full align-middle"
-                  />
-                ) : null}
               </div>
               <div className="mt-0.5 flex items-center gap-2">
                 <span
@@ -204,27 +223,19 @@ export function CalendarWeek({
                   </span>
                 ) : null}
               </div>
-              <div className="mt-1 flex min-h-4 gap-0.5">
-                {away.map((item) => (
-                  <UserProfileAvatar
-                    className="size-4"
-                    image={item.person?.image ?? undefined}
-                    key={item.entry.id}
-                    name={item.name}
-                  />
-                ))}
-              </div>
             </div>
           );
         })}
-        <div className="bg-background border-border text-muted-foreground sticky top-[68px] z-10 border-b pe-2 pt-1 text-end text-2xs">
-          {t("week.allDay")}
-        </div>
-        {days.map((day) => {
+        {hasLane ? (
+          <div className="bg-background border-border text-muted-foreground sticky top-16 z-10 border-b pe-2 pt-1 text-end text-2xs">
+            {t("week.allDay")}
+          </div>
+        ) : null}
+        {(hasLane ? days : []).map((day) => {
           const pills = foldCounts(entries, loops, folded, day, timeZone);
           return (
             <div
-              className="bg-background border-border sticky top-[68px] z-10 flex min-h-6 flex-col gap-0.5 border-s border-b px-0.5 py-0.5"
+              className="bg-background border-border sticky top-16 z-10 flex min-h-6 flex-col gap-0.5 border-s border-b px-0.5 py-0.5"
               key={day}
             >
               {awayOn(entries, day, timeZone).map((item) => (
@@ -263,17 +274,12 @@ export function CalendarWeek({
                 <div className="flex flex-wrap gap-1 py-0.5">
                   {pills.map((pill) => (
                     <button
-                      className="bg-muted text-muted-foreground hover:text-foreground border-border inline-flex h-5 items-center gap-1 rounded-full border px-2 text-2xs font-medium whitespace-nowrap"
+                      className="bg-muted text-muted-foreground hover:text-foreground inline-flex h-5 items-center rounded-full px-2 text-2xs whitespace-nowrap"
                       data-testid="calendar-fold-pill"
                       key={pill.type}
                       onClick={() => onOpenFold(day, pill.type)}
-                      style={layerStyle(pill.type)}
                       type="button"
                     >
-                      <i
-                        aria-hidden
-                        className="calendar-pill-dot inline-block size-1.5 rounded-xs"
-                      />
                       {t(pill.type === "social" ? "fold.posts" : "fold.runs", {
                         count: pill.count,
                       })}
@@ -284,19 +290,31 @@ export function CalendarWeek({
             </div>
           );
         })}
+        {from > 0 ? (
+          <button
+            className="text-muted-foreground hover:text-foreground hover:bg-quinary col-span-full h-5 text-2xs"
+            data-testid="calendar-earlier"
+            onClick={() => setShowEarly(true)}
+            type="button"
+          >
+            {t("week.earlier")}
+          </button>
+        ) : null}
         <div
           className="text-muted-foreground relative text-2xs tabular-nums"
-          style={{ height: 24 * HOUR_PX }}
+          style={{ height: gridHeight }}
         >
-          {Array.from({ length: 24 }, (_, hour) => (
-            <div
-              className="absolute end-2 -translate-y-1/2"
-              key={hour}
-              style={{ top: hour * HOUR_PX }}
-            >
-              {hour === 0 ? "" : `${String(hour).padStart(2, "0")}:00`}
-            </div>
-          ))}
+          {Array.from({ length: to - from }, (_, index) => from + index).map(
+            (hour) => (
+              <div
+                className="absolute end-2 -translate-y-1/2"
+                key={hour}
+                style={{ top: (hour - from) * HOUR_PX }}
+              >
+                {hour === from ? "" : `${String(hour).padStart(2, "0")}:00`}
+              </div>
+            ),
+          )}
         </div>
         {days.map((day) => {
           const timed = (byDay.get(day) ?? []).filter(
@@ -338,18 +356,19 @@ export function CalendarWeek({
                 const y0 = columnY(event);
                 setDrag({ day, y0, y1: y0 + SNAP_PX, moved: false });
               }}
-              style={{ height: 24 * HOUR_PX }}
+              style={{ height: gridHeight }}
             >
               {now && nowDay === day ? (
                 <div
                   aria-hidden
                   className="bg-primary pointer-events-none absolute inset-x-0 z-[2] h-0.5 before:absolute before:-start-1 before:-top-0.75 before:size-2 before:rounded-full before:bg-primary"
                   data-testid="calendar-now"
-                  style={{ top: hourOf(now, timeZone) * HOUR_PX }}
+                  style={{ top: (hourOf(now, timeZone) - from) * HOUR_PX }}
                 />
               ) : null}
               {placed.map(({ entry, lane, lanes: count }) => {
-                const top = hourOf(entry.scheduledAt, timeZone) * HOUR_PX;
+                const top =
+                  (hourOf(entry.scheduledAt, timeZone) - from) * HOUR_PX;
                 const height = Math.max(
                   18,
                   ((entryEnd(entry).getTime() - entry.scheduledAt.getTime()) /
@@ -385,13 +404,23 @@ export function CalendarWeek({
                 >
                   <span className="font-medium">{t("form.newEvent")}</span>
                   <span className="ms-1 opacity-75">
-                    {hourLabel(ghost.y0)} – {hourLabel(ghost.y1)}
+                    {hourLabel(ghost.y0, from)} – {hourLabel(ghost.y1, from)}
                   </span>
                 </div>
               ) : null}
             </div>
           );
         })}
+        {to < 24 ? (
+          <button
+            className="text-muted-foreground hover:text-foreground hover:bg-quinary col-span-full h-5 text-2xs"
+            data-testid="calendar-later"
+            onClick={() => setShowLate(true)}
+            type="button"
+          >
+            {t("week.later")}
+          </button>
+        ) : null}
       </div>
     </div>
   );

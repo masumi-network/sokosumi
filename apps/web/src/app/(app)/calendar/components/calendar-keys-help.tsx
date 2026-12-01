@@ -9,7 +9,6 @@ const KEYS: [string, string[]][] = [
   ["views", ["D", "W", "M", "T", "A"]],
   ["new", ["C"]],
   ["search", ["/"]],
-  ["rail", ["["]],
   ["close", ["Esc"]],
   ["help", ["?"]],
 ];

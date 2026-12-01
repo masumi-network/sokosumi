@@ -58,6 +58,8 @@ export interface CalendarPageSearchParams {
   timezone?: string;
   preset?: string;
   fold?: string;
+  auto?: string;
+  hideCal?: string;
 }
 
 export interface LoadedWorkspaceCalendarPage {

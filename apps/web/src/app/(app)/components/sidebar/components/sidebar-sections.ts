@@ -13,9 +13,7 @@ import {
   ImagePlus,
   Landmark,
   LayoutDashboard,
-  LayoutGrid,
   Link2,
-  ListOrdered,
   ListTodo,
   LockKeyhole,
   Mail,
@@ -67,11 +65,7 @@ interface NavDestination extends MenuItemConfig {
   requiresNewsletter?: true;
   /** For the organization's owner and admins; a member has no business there. */
   requiresCompanyManage?: true;
-  /**
-   * A query the row adds to `href`: the Calendar's views are one page. The
-   * row is current when the page's `view` matches, or none is set and this
-   * is the default.
-   */
+  /** A query the row adds to `href`; current only when the page's own matches. */
   query?: Readonly<Record<string, string>>;
   /** The row that is current on `href` without a query. */
   defaultForHref?: true;
@@ -108,40 +102,15 @@ export const NAV_DESTINATIONS = [
     prefetchContent: true,
   },
   // One calendar with layers (docs/adr/0089-one-calendar-with-layers.md):
-  // the four views are one page, each row a `view`.
+  // the views are a switch in its toolbar, its filters sit under this row.
   {
-    key: "calendar-week",
+    key: "calendar",
     href: "/calendar",
-    query: { view: "week" },
-    defaultForHref: true,
-    labelKey: "calendarWeek",
+    labelKey: "calendarPage",
     Icon: CalendarRange,
     group: "calendar",
+    exact: true,
     prefetchContent: true,
-  },
-  {
-    key: "calendar-month",
-    href: "/calendar",
-    query: { view: "month" },
-    labelKey: "calendarMonth",
-    Icon: LayoutGrid,
-    group: "calendar",
-  },
-  {
-    key: "calendar-team",
-    href: "/calendar",
-    query: { view: "team" },
-    labelKey: "calendarTeam",
-    Icon: Users,
-    group: "calendar",
-  },
-  {
-    key: "calendar-agenda",
-    href: "/calendar",
-    query: { view: "agenda" },
-    labelKey: "calendarAgenda",
-    Icon: ListOrdered,
-    group: "calendar",
   },
   {
     key: "calendar-connections",

@@ -201,6 +201,12 @@ const countField = z.number().int().min(1).optional().openapi({
     "Runs of this schedule on this day folded into this entry; present with `collapse=day`",
 });
 
+/** True for work a schedule, a Soko Bot or a post feed fires on its own; a plan a person made leaves it out. */
+const automationField = z.boolean().optional().openapi({
+  description:
+    "Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person",
+});
+
 export const workspaceCalendarItemSchema = z
   .object({
     id: z.string().openapi({
@@ -279,6 +285,7 @@ export const workspaceCalendarItemSchema = z
     }),
     person: personField,
     count: countField,
+    automation: automationField,
   })
   .openapi("WorkspaceCalendarItem");
 
@@ -394,6 +401,7 @@ export const socialPostCalendarItemSchema = z
     sourceWorkspaceId: z.uuid(),
     sourceType: z.literal("PROJECT"),
     person: personField,
+    automation: automationField,
   })
   .openapi("SocialPostCalendarItem");
 
@@ -491,6 +499,7 @@ export const sokoBotRunCalendarItemSchema = z
     sourceType: z.enum(["WORKSPACE", "PROJECT"]),
     person: personField,
     count: countField,
+    automation: automationField,
   })
   .openapi("SokoBotRunCalendarItem");
 

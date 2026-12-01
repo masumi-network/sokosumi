@@ -42378,6 +42378,10 @@ export const WorkspaceCalendarItemSchema = {
             type: 'integer',
             minimum: 1,
             description: 'Runs of this schedule on this day folded into this entry; present with `collapse=day`'
+        },
+        automation: {
+            type: 'boolean',
+            description: 'Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person'
         }
     },
     required: [
@@ -42626,6 +42630,10 @@ export const SocialPostCalendarItemSchema = {
                 }
             ],
             description: 'The person behind the entry; null when nobody is'
+        },
+        automation: {
+            type: 'boolean',
+            description: 'Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person'
         }
     },
     required: [
@@ -43045,6 +43053,10 @@ export const SokoBotRunCalendarItemSchema = {
             type: 'integer',
             minimum: 1,
             description: 'Runs of this schedule on this day folded into this entry; present with `collapse=day`'
+        },
+        automation: {
+            type: 'boolean',
+            description: 'Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person'
         }
     },
     required: [

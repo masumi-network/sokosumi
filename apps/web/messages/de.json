@@ -6159,10 +6159,7 @@
           "companyHolidays": "Abwesenheiten",
           "companyFundraising": "Fundraising",
           "companyProfile": "Profil",
-          "calendarWeek": "Woche",
-          "calendarMonth": "Monat",
-          "calendarTeam": "Team",
-          "calendarAgenda": "Agenda",
+          "calendarPage": "Kalender",
           "calendarConnections": "Verbundene Kalender"
         },
         "ChatLists": {
@@ -12173,26 +12170,20 @@
       "toolbar": {
         "search": "Search",
         "nextTwoWeeks": "Next two weeks",
-        "newEvent": "Neuer Termin"
+        "newEvent": "Neuer Termin",
+        "clearSearch": "Suche leeren"
       },
       "rail": {
-        "label": "Calendar rail",
-        "myCalendars": "My calendars",
-        "noCalendar": "No calendar connected. Your meetings would show here, and teammates would see only what you allow.",
-        "manageCalendars": "Connected calendars",
         "people": "People",
         "you": "you",
-        "away": "away",
         "viewAs": "View as",
-        "toggle": "Toggle rail",
         "previousMonth": "Previous month",
         "nextMonth": "Next month",
-        "whereThingsLive": "Wo die Dinge leben: Termine in deinem Google- oder Outlook-Kalender (von hier aus angelegt und bearbeitet), Läufe in Zeitplänen, Posts in Social, Follow-ups in Kontakten, freie Tage in Company. Alles andere wird hier gelesen und dort bearbeitet, wo es lebt.",
-        "layers": "Ebenen",
-        "folded": "gefaltet",
-        "spread": "ausgebreitet",
-        "foldLayer": "{layer} zu einer Pille pro Tag falten",
-        "spreadLayer": "{layer} im Raster ausbreiten"
+        "calendars": "Kalender",
+        "connect": "Kalender verbinden",
+        "manage": "Verwalten",
+        "showAll": "Alle {count} zeigen",
+        "showFewer": "Weniger zeigen"
       },
       "layer": {
         "tasks": "Task runs",
@@ -12223,24 +12214,16 @@
         "runs": "{count, plural, one {# run} other {# runs}}"
       },
       "chips": {
-        "hidden": "Hidden: {layers}",
-        "people": "People: {names}",
-        "viewingAs": "Viewing as {name}",
-        "clear": "Clear"
+        "viewingAs": "Viewing as {name}"
       },
       "week": {
-        "allDay": "all day"
+        "allDay": "all day",
+        "earlier": "Früher",
+        "later": "Später"
       },
-      "month": {
-        "more": "+{count} more"
-      },
+      "month": {},
       "team": {
-        "person": "Person",
-        "meetings": "{count, plural, one {# Termin} other {# Termine}}",
-        "plans": "{count, plural, one {# Plan} other {# Pläne}}",
-        "free": "frei",
-        "inOffice": "Im Büro oder online",
-        "ofN": "{count} von {total}"
+        "person": "Person"
       },
       "detail": {
         "label": "Entry details",
@@ -12268,16 +12251,16 @@
         "reschedule": "Reschedule",
         "hideOne": "Hide this one",
         "hidden": "Hidden from teammates.",
-        "ownMeetingNote": "Beidseitig mit {provider}. Änderungen und neue Termine hier werden über dieselbe Verbindung in deinen Kalender geschrieben, die dein Soko Bot nutzt; nichts anderes in Sokosumi kann dort schreiben. Die Einstellung oben gilt pro Kalender; „Nur diesen verbergen“ überschreibt sie für einen einzelnen Termin.",
-        "busyNote": "{name} shares busy time only. You see the time so you can plan around it; the title and guests stay private.",
-        "sharedNote": "{name} shares this calendar. You see the title and time; guests and notes stay with them.",
-        "loopNote": "A schedule that fires more than once a day is folded to one entry here. Week shows every run; the actions apply to the schedule.",
+        "ownMeetingNote": "Mit {provider} synchronisiert.",
+        "busyNote": "{name} teilt nur belegte Zeit.",
+        "sharedNote": "{name} teilt Titel und Zeit.",
         "where": "Wo",
         "calendar": "Kalender",
         "join": "Beitreten",
         "edit": "Bearbeiten",
         "duplicate": "Duplizieren",
-        "delete": "Löschen"
+        "delete": "Löschen",
+        "more": "Mehr"
       },
       "quickAdd": {
         "label": "New entry",
@@ -12342,15 +12325,6 @@
         "hiddenCount": "{count, plural, =0 {No hidden events} one {# hidden event} other {# hidden events}}",
         "note": "Hide a single event from its detail panel on the Calendar. Roles never override these settings: what teammates see is your choice."
       },
-      "preset": {
-        "label": "Wer und wie viel",
-        "mine": "Meins",
-        "team": "Team",
-        "all": "Alles",
-        "mineNote": "Deine Termine, deine Pläne, deine freien Tage. Läufe und Posts falten sich zu einer Pille pro Tag.",
-        "teamNote": "Alle, in Zeilen. Klick auf einen Tag zeigt den Tag dieser Person.",
-        "allNote": "Jede Ebene, alle. Posts bleiben gefaltet; eine Ebene ausbreiten zeigt sie im Raster."
-      },
       "fold": {
         "label": "Gefaltete Läufe",
         "runs": "{count, plural, one {# Lauf} other {# Läufe}}",
@@ -12396,6 +12370,17 @@
         "deleted": "Aus deinem Kalender gelöscht. Gäste werden von {provider} informiert.",
         "deleteTitle": "„{title}“ löschen?",
         "deleteBody": "Der Termin wird aus deinem {provider}-Kalender entfernt und Gäste werden informiert. Das lässt sich nicht rückgängig machen."
+      },
+      "show": {
+        "title": "Anzeigen",
+        "automation": "Automatisierung",
+        "spreadHint": "Im Raster ausbreiten",
+        "spread": "{layer} im Raster ausbreiten"
+      },
+      "automation": {
+        "tasks": "Aufgabenläufe",
+        "sokoBot": "Bot-Läufe",
+        "social": "Social-Posts"
       }
     },
     "You": {

@@ -18,7 +18,7 @@ export type CalendarView = (typeof CALENDAR_VIEWS)[number];
 export const CALENDAR_PRESETS = ["mine", "team", "all"] as const;
 export type CalendarPreset = (typeof CALENDAR_PRESETS)[number];
 
-/** The layers that fire more than once a day and fold into one pill per day. */
+/** The layers automation comes from; each folds into one pill per day unless spread. */
 export const FOLDABLE_TYPES = ["tasks", "sokoBot", "social"] as const;
 export type FoldableType = (typeof FOLDABLE_TYPES)[number];
 
@@ -26,10 +26,8 @@ export function isFoldable(type: CalendarType): type is FoldableType {
   return (FOLDABLE_TYPES as readonly CalendarType[]).includes(type);
 }
 
-/** The layers a preset folds when the URL says nothing. */
-export function defaultFold(preset: CalendarPreset): FoldableType[] {
-  return preset === "all" ? ["social"] : [...FOLDABLE_TYPES];
-}
+/** Automation folds everywhere unless the URL spreads a layer. */
+export const DEFAULT_FOLD: readonly FoldableType[] = FOLDABLE_TYPES;
 
 /** The layers the Calendar shows. Each one is a switch in the rail. */
 export const CALENDAR_TYPES = [

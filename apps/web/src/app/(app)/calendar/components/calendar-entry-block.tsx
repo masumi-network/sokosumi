@@ -12,10 +12,8 @@ import {
   entryEnd,
   entryStatus,
   entryTitle,
-  firstName,
   isBusy,
   isLoop,
-  isOthers,
   isRun,
   personOf,
   runCount,
@@ -23,10 +21,11 @@ import {
 import { socialPostStatusTone } from "@/app/projects/components/social-posts/social-post-status-badge";
 import { SocialPostProviderIcon } from "@/components/social-post-provider-icon";
 import { getToneStyle } from "@/components/ui/status-marker";
+import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
 
 /** A block under this height says everything on one line. */
-export const SHORT_BLOCK_PX = 34;
+export const SHORT_BLOCK_PX = 40;
 
 /**
  * A post's status as a small mark in its hue. A post that waits on the
@@ -156,6 +155,15 @@ export function EntryBlock({
   const title = isBusy(entry) ? t("meeting.busy") : entryTitle(entry);
   const person = personOf(entry);
   const own = !person || person.id === viewerId;
+  // A teammate's block is neutral; their avatar is the only identity.
+  const who =
+    !own && person ? (
+      <UserProfileAvatar
+        className="ms-auto size-4 shrink-0"
+        image={person.image ?? undefined}
+        name={person.name}
+      />
+    ) : null;
   const status = entryStatus(entry);
   const done =
     status === "done" ||
@@ -165,7 +173,7 @@ export function EntryBlock({
   const loop = isLoop(entry);
   const label = [
     title,
-    person ? firstName(person.name) : null,
+    person?.name ?? null,
     loop ? t("entry.runs", { count: runCount(entry) }) : null,
   ]
     .filter(Boolean)
@@ -179,8 +187,7 @@ export function EntryBlock({
   }
 
   const base = cn(
-    "calendar-block cursor-pointer overflow-hidden rounded text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
-    isOthers(entry, viewerId) && !isBusy(entry) && "calendar-block-other",
+    "calendar-block cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
     isBusy(entry) && "calendar-block-busy",
     entry.kind === "companyLeave" && "calendar-block-busy",
     done && "opacity-60",
@@ -213,16 +220,7 @@ export function EntryBlock({
   }
 
   if (variant === "chip" || variant === "strip") {
-    const lead =
-      variant === "chip" &&
-      !loop &&
-      entry.kind !== "contactFollowUp" &&
-      entry.kind !== "companyLeave" &&
-      !(entry.kind === "meeting" && entry.allDay)
-        ? time(entry.scheduledAt)
-        : loop
-          ? `×${runCount(entry)}`
-          : null;
+    const lead = loop ? `×${runCount(entry)}` : null;
     return (
       <div
         {...common}
@@ -230,22 +228,19 @@ export function EntryBlock({
           base,
           "flex h-5 min-w-0 items-center gap-1 ps-2 pe-1 text-2xs leading-none font-medium whitespace-nowrap",
         )}
+        title={`${time(entry.scheduledAt)} ${title}`}
       >
         <EntryMark entry={entry} />
         {lead ? (
           <span className="shrink-0 tabular-nums opacity-70">{lead}</span>
         ) : null}
         <span className="min-w-0 truncate">{title}</span>
-        {!own && person ? (
-          <span className="min-w-0 truncate opacity-70">
-            · {firstName(person.name)}
-          </span>
-        ) : null}
         {variant === "strip" && entry.kind === "companyLeave" ? (
           <span className="min-w-0 truncate opacity-70">
             · {t(`leaveKind.${entry.leaveKind}`)}
           </span>
         ) : null}
+        {who}
       </div>
     );
   }
@@ -254,9 +249,7 @@ export function EntryBlock({
     entry.kind === "meeting" && entry.endsAt
       ? `${time(entry.scheduledAt)}–${time(entryEnd(entry))}`
       : time(entry.scheduledAt);
-  const meta = [span, !own && person ? firstName(person.name) : null]
-    .filter(Boolean)
-    .join(" · ");
+  const meta = span;
   const short = (height ?? Number.POSITIVE_INFINITY) < SHORT_BLOCK_PX;
   const detail = !isBusy(entry) && !isRun(entry) ? entryDetail(entry) : null;
 
@@ -266,7 +259,7 @@ export function EntryBlock({
         {...common}
         className={cn(
           base,
-          "absolute flex items-center gap-1 px-1.5 ps-2 text-2xs leading-4 whitespace-nowrap",
+          "absolute flex items-center gap-1 px-1.5 text-2xs leading-4 whitespace-nowrap",
         )}
       >
         <EntryMark entry={entry} />
@@ -274,6 +267,7 @@ export function EntryBlock({
           <span className="font-medium">{title}</span>
           <span className="opacity-75"> · {meta}</span>
         </span>
+        {who}
       </div>
     );
   }
@@ -282,10 +276,13 @@ export function EntryBlock({
       {...common}
       className={cn(
         base,
-        "absolute flex flex-col px-1.5 ps-2 py-0.5 text-2xs leading-4",
+        "absolute flex flex-col px-1.5 py-1 text-2xs leading-4",
       )}
     >
-      <span className="truncate font-medium">{title}</span>
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="truncate font-medium">{title}</span>
+        {who}
+      </span>
       <span className="flex min-w-0 items-center gap-1 truncate opacity-75">
         <EntryMark entry={entry} />
         <span className="truncate">

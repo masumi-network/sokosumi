@@ -6,7 +6,7 @@ import type {
   SocialPostCalendarItem,
   WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
-import { X } from "lucide-react";
+import { Ellipsis, X } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -19,13 +19,20 @@ import {
   isAllDay,
   isBusy,
   isLoop,
-  isRun,
   joinLink,
   layerStyle,
   runCount,
 } from "@/app/calendar/calendar-model";
 import { calendarTypeOf } from "@/app/calendar/calendar-types";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
 import { StatusDot } from "./calendar-entry-block";
@@ -252,20 +259,32 @@ export function CalendarDetail({
           >
             {t("detail.edit")}
           </Button>
-          <Button
-            onClick={() => actions.onDuplicateMeeting(ownMeeting)}
-            size="sm"
-            variant="secondary"
-          >
-            {t("detail.duplicate")}
-          </Button>
-          <Button
-            onClick={() => actions.onDeleteMeeting(ownMeeting)}
-            size="sm"
-            variant="secondary"
-          >
-            {t("detail.delete")}
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button aria-label={t("detail.more")} size="icon" variant="ghost">
+                <Ellipsis aria-hidden className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem
+                onSelect={() => actions.onDuplicateMeeting(ownMeeting)}
+              >
+                {t("detail.duplicate")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => actions.onHideMeeting(ownMeeting)}
+              >
+                {t("detail.hideOne")}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => actions.onDeleteMeeting(ownMeeting)}
+                variant="destructive"
+              >
+                {t("detail.delete")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       ) : null}
 
@@ -274,33 +293,28 @@ export function CalendarDetail({
           <p className="text-muted-foreground mb-1.5 text-2xs font-medium tracking-wide uppercase">
             {t("visibility.title")}
           </p>
-          <div
-            className="flex gap-1"
-            data-testid="calendar-visibility"
-            role="radiogroup"
+          <ToggleGroup
             aria-label={t("visibility.title")}
+            className="w-full"
+            data-testid="calendar-visibility"
+            onValueChange={(value) => {
+              if (value === "PRIVATE" || value === "BUSY" || value === "SHARED")
+                actions.onConnectionVisibility(ownMeeting.connectionId, value);
+            }}
+            type="single"
+            value={ownMeeting.visibility}
           >
             {(["PRIVATE", "BUSY", "SHARED"] as const).map((value) => (
-              <button
-                aria-checked={ownMeeting.visibility === value}
-                className={cn(
-                  "border-border h-7 flex-1 rounded-md border text-2xs",
-                  ownMeeting.visibility === value
-                    ? "border-foreground text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
+              <ToggleGroupItem
+                className="flex-1"
                 key={value}
-                onClick={() =>
-                  actions.onConnectionVisibility(ownMeeting.connectionId, value)
-                }
-                role="radio"
                 title={t(`visibility.${value}_hint`)}
-                type="button"
+                value={value}
               >
                 {t(`visibility.${value}`)}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         </div>
       ) : null}
 
@@ -368,15 +382,6 @@ export function CalendarDetail({
             {t("detail.reschedule")}
           </Button>
         ) : null}
-        {ownMeeting ? (
-          <Button
-            onClick={() => actions.onHideMeeting(ownMeeting)}
-            size="sm"
-            variant="secondary"
-          >
-            {t("detail.hideOne")}
-          </Button>
-        ) : null}
         {href ? (
           <Button
             asChild
@@ -395,7 +400,7 @@ export function CalendarDetail({
       </div>
 
       {entry.kind === "meeting" ? (
-        <p className="bg-muted text-muted-foreground mx-3.5 mb-3.5 rounded-lg p-2.5 text-2xs leading-4">
+        <p className="text-muted-foreground px-3.5 pb-3.5 text-xs">
           {entry.own
             ? t("detail.ownMeetingNote", {
                 provider: entry.provider === "outlook" ? "Outlook" : "Google",
@@ -403,10 +408,6 @@ export function CalendarDetail({
             : entry.busy
               ? t("detail.busyNote", { name: person?.name ?? "" })
               : t("detail.sharedNote", { name: person?.name ?? "" })}
-        </p>
-      ) : isRun(entry) && isLoop(entry) ? (
-        <p className="bg-muted text-muted-foreground mx-3.5 mb-3.5 rounded-lg p-2.5 text-2xs leading-4">
-          {t("detail.loopNote")}
         </p>
       ) : null}
     </aside>

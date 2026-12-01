@@ -10866,6 +10866,10 @@ export type WorkspaceCalendarItem = {
      * Runs of this schedule on this day folded into this entry; present with `collapse=day`
      */
     count?: number;
+    /**
+     * Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person
+     */
+    automation?: boolean;
 };
 
 export type CalendarPerson = {
@@ -10936,6 +10940,10 @@ export type SocialPostCalendarItem = {
      * The person behind the entry; null when nobody is
      */
     person: CalendarPerson | null;
+    /**
+     * Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person
+     */
+    automation?: boolean;
 };
 
 export type NewsletterIssueCalendarItem = {
@@ -11042,6 +11050,10 @@ export type SokoBotRunCalendarItem = {
      * Runs of this schedule on this day folded into this entry; present with `collapse=day`
      */
     count?: number;
+    /**
+     * Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person
+     */
+    automation?: boolean;
 };
 
 export type CompanyLeaveCalendarItem = {

@@ -100,6 +100,8 @@ export const readSocial: CalendarReader = async ({
     const media = parseSocialPostMedia(post.media, post.id);
     return socialPostCalendarItemSchema.parse({
       kind: "socialPost",
+      // A post nobody scheduled came off a project's feed.
+      automation: !post.scheduledByUser,
       id: `social:${post.id}`,
       postId: post.id,
       quotedPostId: post.quotedPostId,

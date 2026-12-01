@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/sidebar-section";
 import { cn } from "@/lib/utils";
 import { isPathActive } from "@/lib/utils/is-path-active";
+import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
 import { useMarkFeatureSeen } from "./feature-badges";
 import { useSidebarPanel } from "./sidebar-context-panel";
 import {
@@ -170,6 +171,7 @@ function ScopedMenuItems({
               .map(renderItem)}
           </MenuGroup>
         ) : null}
+        {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
       </SidebarGroupContent>
     </SidebarGroup>
   );

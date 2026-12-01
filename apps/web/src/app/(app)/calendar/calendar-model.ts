@@ -32,47 +32,25 @@ export function layerStyle(type: CalendarType) {
   return { "--k": LAYER_COLOR[type] } as React.CSSProperties;
 }
 
-const PERSON_COLORS = 6;
-
-/** One of six `globals.css` hues, the same for a person every time. */
-export function personColor(personId: string): string {
-  let hash = 0;
-  for (const char of personId) hash = (hash * 31 + char.charCodeAt(0)) % 9973;
-  return `var(--calendar-person-${hash % PERSON_COLORS})`;
-}
-
 /**
- * The colour a block is drawn in: the layer's, or a teammate's own hue for
- * their shared meetings so a week of other people's time reads by person.
+ * Two colours only: your own meetings in the meeting blue, everything else
+ * (plans, a teammate's time) in neutral. The layer hues live in the Show
+ * popover's dots and the panel's kind label.
  */
 export function blockStyle(
   entry: WorkspaceCalendarEntry,
   viewerId: string | null,
 ) {
-  const other =
+  const mine =
     entry.kind === "meeting" &&
-    !entry.own &&
     !entry.busy &&
-    entry.person &&
-    entry.person.id !== viewerId;
+    (entry.own || entry.person?.id === viewerId);
   return {
-    "--k": other
-      ? personColor(entry.person!.id)
-      : LAYER_COLOR[calendarTypeOf(entry)],
+    "--k": mine ? LAYER_COLOR.meetings : "var(--calendar-contact)",
   } as React.CSSProperties;
 }
 
-/** A teammate's event: drawn lighter than the viewer's own. */
-export function isOthers(
-  entry: WorkspaceCalendarEntry,
-  viewerId: string | null,
-): boolean {
-  return (
-    entry.kind === "meeting" && !entry.own && entry.person?.id !== viewerId
-  );
-}
-
-export const HOUR_PX = 48;
+export const HOUR_PX = 44;
 /** Agenda and Team look two weeks ahead. */
 export const AGENDA_DAYS = 14;
 /** A run has no duration; it is drawn as a thin row of 20 minutes. */
@@ -154,44 +132,15 @@ export function isLoop(entry: WorkspaceCalendarEntry): boolean {
   return runCount(entry) > 1;
 }
 
-/** What a foldable entry repeats under: its schedule, or its project's feed. */
-function loopGroup(entry: WorkspaceCalendarEntry): string | null {
-  switch (entry.kind) {
-    case "RUN":
-      return entry.scheduleId ? `RUN:${entry.scheduleId}` : null;
-    case "sokoBotRun":
-      return `bot:${entry.scheduleId}`;
-    case "socialPost":
-      return `post:${entry.sourceProjectId}`;
-    default:
-      return null;
-  }
-}
-
-/**
- * The ids of entries that are loops: a schedule or a post feed that fires
- * more than once a day. Core's `count` says so for a folded read; a raw
- * read (Day, Week) counts the day's entries per group here.
- */
+/** The ids of automation: what a schedule, a Soko Bot run or a post feed fires. Core flags it. */
 export function loopIds(
   entries: readonly WorkspaceCalendarEntry[],
-  timeZone: string,
 ): Set<string> {
-  const groups = new Map<string, string[]>();
-  const loops = new Set<string>();
-  for (const entry of entries) {
-    const group = loopGroup(entry);
-    if (!group) continue;
-    if (isLoop(entry)) {
-      loops.add(entry.id);
-      continue;
-    }
-    const key = `${group}:${dayKeyOf(entry.scheduledAt, timeZone)}`;
-    groups.set(key, [...(groups.get(key) ?? []), entry.id]);
-  }
-  for (const ids of groups.values())
-    if (ids.length > 1) for (const id of ids) loops.add(id);
-  return loops;
+  return new Set(
+    entries
+      .filter((entry) => "automation" in entry && entry.automation === true)
+      .map((entry) => entry.id),
+  );
 }
 
 /** Loops per foldable layer on one day, for the pills and the Month fold-line. */

@@ -6159,10 +6159,7 @@
           "companyHolidays": "Holidays",
           "companyFundraising": "Fundraising",
           "companyProfile": "Profile",
-          "calendarWeek": "Week",
-          "calendarMonth": "Month",
-          "calendarTeam": "Team",
-          "calendarAgenda": "Agenda",
+          "calendarPage": "Calendar",
           "calendarConnections": "Connected calendars"
         },
         "ChatLists": {
@@ -12173,29 +12170,23 @@
       "toolbar": {
         "search": "Search",
         "nextTwoWeeks": "Next two weeks",
-        "newEvent": "New event"
+        "newEvent": "New event",
+        "clearSearch": "Clear search"
       },
       "rail": {
-        "label": "Calendar rail",
-        "myCalendars": "My calendars",
-        "noCalendar": "No calendar connected. Your meetings would show here, and teammates would see only what you allow.",
-        "manageCalendars": "Connected calendars",
         "people": "People",
         "you": "you",
-        "away": "away",
         "viewAs": "View as",
-        "toggle": "Toggle rail",
         "previousMonth": "Previous month",
         "nextMonth": "Next month",
-        "whereThingsLive": "Where things live: meetings in your Google or Outlook calendar (created and edited from here), runs in Schedules, posts in Social, follow-ups in Contacts, days away in Company. Everything else is read here and edited where it lives.",
-        "layers": "Layers",
-        "folded": "folded",
-        "spread": "spread",
-        "foldLayer": "Fold {layer} into one pill per day",
-        "spreadLayer": "Spread {layer} on the grid"
+        "calendars": "Calendars",
+        "connect": "Connect a calendar",
+        "manage": "Manage",
+        "showAll": "Show all {count}",
+        "showFewer": "Show fewer"
       },
       "layer": {
-        "tasks": "Task runs",
+        "tasks": "Tasks",
         "sokoBot": "Soko Bot runs",
         "social": "Social posts",
         "newsletter": "Newsletter",
@@ -12223,24 +12214,16 @@
         "runs": "{count, plural, one {# run} other {# runs}}"
       },
       "chips": {
-        "hidden": "Hidden: {layers}",
-        "people": "People: {names}",
-        "viewingAs": "Viewing as {name}",
-        "clear": "Clear"
+        "viewingAs": "Viewing as {name}"
       },
       "week": {
-        "allDay": "all day"
+        "allDay": "all day",
+        "earlier": "Earlier",
+        "later": "Later"
       },
-      "month": {
-        "more": "+{count} more"
-      },
+      "month": {},
       "team": {
-        "person": "Person",
-        "meetings": "{count, plural, one {# meeting} other {# meetings}}",
-        "plans": "{count, plural, one {# plan} other {# plans}}",
-        "free": "free",
-        "inOffice": "In the office or online",
-        "ofN": "{count} of {total}"
+        "person": "Person"
       },
       "detail": {
         "label": "Entry details",
@@ -12268,16 +12251,16 @@
         "reschedule": "Reschedule",
         "hideOne": "Hide this one",
         "hidden": "Hidden from teammates.",
-        "ownMeetingNote": "Two-way with {provider}. Edits and new events here are written to your connected calendar through the same connection your Soko Bot uses; nothing else in Sokosumi can write there. The setting above is per calendar; “Hide this one” overrides it for a single event.",
-        "busyNote": "{name} shares busy time only. You see the time so you can plan around it; the title and guests stay private.",
-        "sharedNote": "{name} shares this calendar. You see the title and time; guests and notes stay with them.",
-        "loopNote": "A schedule that fires more than once a day is folded to one entry here. Week shows every run; the actions apply to the schedule.",
+        "ownMeetingNote": "Synced with {provider}.",
+        "busyNote": "{name} shares busy time only.",
+        "sharedNote": "{name} shares title and time.",
         "where": "Where",
         "calendar": "Calendar",
         "join": "Join",
         "edit": "Edit",
         "duplicate": "Duplicate",
-        "delete": "Delete"
+        "delete": "Delete",
+        "more": "More"
       },
       "quickAdd": {
         "label": "New entry",
@@ -12342,15 +12325,6 @@
         "hiddenCount": "{count, plural, =0 {No hidden events} one {# hidden event} other {# hidden events}}",
         "note": "Hide a single event from its detail panel on the Calendar. Roles never override these settings: what teammates see is your choice."
       },
-      "preset": {
-        "label": "Who and how much",
-        "mine": "Mine",
-        "team": "Team",
-        "all": "Everything",
-        "mineNote": "Your meetings, your plans, your days away. Runs and posts fold into one pill per day.",
-        "teamNote": "Everyone, in rows. Click a day to see that person’s Day.",
-        "allNote": "Every layer, everyone. Posts still fold; spread a layer to see it on the grid."
-      },
       "fold": {
         "label": "Folded runs",
         "runs": "{count, plural, one {# run} other {# runs}}",
@@ -12396,6 +12370,17 @@
         "deleted": "Deleted from your calendar. Guests are told by {provider}.",
         "deleteTitle": "Delete “{title}”?",
         "deleteBody": "The event is removed from your {provider} calendar and guests are told. This cannot be undone."
+      },
+      "show": {
+        "title": "Show",
+        "automation": "Automation",
+        "spreadHint": "Spread on the grid",
+        "spread": "Spread {layer} on the grid"
+      },
+      "automation": {
+        "tasks": "Task runs",
+        "sokoBot": "Bot runs",
+        "social": "Social posts"
       }
     },
     "You": {

@@ -5,65 +5,44 @@ import type {
   CalendarTeamPerson,
   WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
-import { ChevronLeft, ChevronRight, Eye, EyeOff, Lock } from "lucide-react";
+import { ChevronLeft, ChevronRight, Ellipsis, Plus } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
+import { useState } from "react";
 import {
   addDays,
-  awayOn,
   dayKeyOf,
   isMarker,
-  layerStyle,
   weekStartOf,
 } from "@/app/calendar/calendar-model";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
-  CALENDAR_PRESETS,
-  type CalendarPreset,
-  type CalendarType,
-  calendarTypeOf,
-  type FoldableType,
-  isFoldable,
-} from "@/app/calendar/calendar-types";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
 
-const VISIBILITY_ICON = {
-  PRIVATE: Lock,
-  BUSY: EyeOff,
-  SHARED: Eye,
-} as const;
+/** People shown before "Show all". */
+const PEOPLE_SHOWN = 6;
 
 export interface CalendarRailProps {
-  /** The entries of the days in view, for the small counts and the dots. */
+  /** The entries of the days in view, for the busy dots. */
   entries: readonly WorkspaceCalendarEntry[];
-  /** The ids of entries that are loops; they never count. */
-  loops: ReadonlySet<string>;
-  preset: CalendarPreset;
-  onPreset: (preset: CalendarPreset) => void;
-  availableTypes: readonly CalendarType[];
-  shownTypes: readonly CalendarType[];
-  onTypesChange: (types: CalendarType[]) => void;
-  folded: readonly FoldableType[];
-  onFoldChange: (folded: FoldableType[]) => void;
   people: readonly CalendarTeamPerson[];
   shownPeople: readonly string[];
   onPeopleChange: (ids: string[]) => void;
   connections: readonly CalendarConnection[];
+  hiddenCalendars: readonly string[];
+  onHiddenCalendarsChange: (ids: string[]) => void;
   onConnectionVisibility: (
     connection: CalendarConnection,
     visibility: CalendarConnection["calendarVisibility"],
   ) => void;
   currentUserId: string | null;
-  canViewAs: boolean;
-  viewAs: string | null;
-  onViewAs: (userId: string | null) => void;
   cursorDay: string;
   todayKey: string;
   timeZone: string;
@@ -72,26 +51,30 @@ export interface CalendarRailProps {
   onPickDay: (day: string) => void;
 }
 
-/** The rail: the three presets, a mini month, the viewer's calendars, the layers with their fold, the people. */
+const toggle = <T,>(list: readonly T[], item: T) =>
+  list.includes(item)
+    ? list.filter((other) => other !== item)
+    : [...list, item];
+
+function Heading({ children }: { children: string }) {
+  return (
+    <h3 className="text-muted-foreground px-2 pb-1 text-xs font-medium">
+      {children}
+    </h3>
+  );
+}
+
+/** What the sidebar shows under the Calendar row: a mini month, the viewer's calendars, the people. */
 export function CalendarRail({
   entries,
-  loops,
-  preset,
-  onPreset,
-  availableTypes,
-  shownTypes,
-  onTypesChange,
-  folded,
-  onFoldChange,
   people,
   shownPeople,
   onPeopleChange,
   connections,
+  hiddenCalendars,
+  onHiddenCalendarsChange,
   onConnectionVisibility,
   currentUserId,
-  canViewAs,
-  viewAs,
-  onViewAs,
   cursorDay,
   todayKey,
   timeZone,
@@ -101,13 +84,10 @@ export function CalendarRail({
 }: CalendarRailProps) {
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
-  const counts: Partial<Record<CalendarType, number>> = {};
+  const [allPeople, setAllPeople] = useState(false);
   const busyDays = new Set<string>();
   for (const entry of entries) {
-    if (loops.has(entry.id) || isMarker(entry)) continue;
-    const type = calendarTypeOf(entry);
-    counts[type] = (counts[type] ?? 0) + 1;
-    busyDays.add(dayKeyOf(entry.scheduledAt, timeZone));
+    if (!isMarker(entry)) busyDays.add(dayKeyOf(entry.scheduledAt, timeZone));
   }
   const first = `${miniMonth}-01`;
   const miniDays = Array.from({ length: 42 }, (_, index) =>
@@ -118,50 +98,15 @@ export function CalendarRail({
     date.setUTCMonth(date.getUTCMonth() + delta);
     return date.toISOString().slice(0, 7);
   };
-  const awayToday = awayOn(entries, cursorDay, timeZone);
-  const toggle = <T,>(list: readonly T[], item: T) =>
-    list.includes(item)
-      ? list.filter((other) => other !== item)
-      : [...list, item];
+  const listed = allPeople ? people : people.slice(0, PEOPLE_SHOWN);
 
   return (
-    <aside
-      aria-label={t("rail.label")}
-      className="bg-sidebar border-border flex w-56 shrink-0 flex-col gap-5 overflow-y-auto border-e px-2.5 pt-3 pb-5"
+    <div
+      className="flex flex-col gap-4 px-2 pt-3 pb-2"
       data-testid="calendar-rail"
     >
       <div>
-        <div
-          className="bg-muted grid grid-cols-3 gap-0.5 rounded-lg p-0.5"
-          data-testid="calendar-presets"
-          role="radiogroup"
-          aria-label={t("preset.label")}
-        >
-          {CALENDAR_PRESETS.map((candidate) => (
-            <button
-              aria-checked={candidate === preset}
-              className={cn(
-                "h-7 rounded-md text-xs font-medium",
-                candidate === preset
-                  ? "bg-background text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-              key={candidate}
-              onClick={() => onPreset(candidate)}
-              role="radio"
-              type="button"
-            >
-              {t(`preset.${candidate}`)}
-            </button>
-          ))}
-        </div>
-        <p className="text-muted-foreground px-1.5 pt-1.5 text-2xs leading-4">
-          {t(`preset.${preset}Note`)}
-        </p>
-      </div>
-
-      <div>
-        <div className="flex items-center justify-between px-1.5 pb-1.5 text-xs font-medium">
+        <div className="flex items-center justify-between px-2 pb-1.5 text-xs font-medium">
           <span>
             {format.dateTime(new Date(`${first}T12:00:00Z`), {
               month: "long",
@@ -228,30 +173,35 @@ export function CalendarRail({
       </div>
 
       <div>
-        <h3 className="text-muted-foreground px-1.5 pb-1 text-2xs font-medium tracking-wide uppercase">
-          {t("rail.myCalendars")}
-        </h3>
-        {connections.length === 0 ? (
-          <p className="text-muted-foreground px-1.5 py-1 text-2xs leading-4">
-            {t("rail.noCalendar")}
-          </p>
-        ) : (
-          connections.map((connection) => {
-            const Icon = VISIBILITY_ICON[connection.calendarVisibility];
-            return (
-              <div
-                className="flex min-h-7 items-center gap-2 rounded-md px-1.5 text-xs"
-                key={connection.id}
-                style={layerStyle("meetings")}
-              >
-                <span
-                  aria-hidden
-                  className="calendar-swatch size-2.5 shrink-0 rounded-xs"
-                />
-                <span className="min-w-0 flex-1 truncate">
-                  {connection.name}
-                </span>
-                <Select
+        <Heading>{t("rail.calendars")}</Heading>
+        {connections.map((connection) => (
+          <div
+            className="hover:bg-quinary group flex min-h-8 items-center gap-2 rounded-md px-2 text-sm"
+            key={connection.id}
+          >
+            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+              <Checkbox
+                checked={!hiddenCalendars.includes(connection.id)}
+                onCheckedChange={() =>
+                  onHiddenCalendarsChange(
+                    toggle(hiddenCalendars, connection.id),
+                  )
+                }
+              />
+              <span className="min-w-0 truncate">{connection.name}</span>
+            </label>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  aria-label={t("visibility.title")}
+                  className="text-muted-foreground hover:text-foreground rounded-sm p-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                  type="button"
+                >
+                  <Ellipsis aria-hidden className="size-4" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuRadioGroup
                   onValueChange={(value) =>
                     onConnectionVisibility(
                       connection,
@@ -260,166 +210,64 @@ export function CalendarRail({
                   }
                   value={connection.calendarVisibility}
                 >
-                  <SelectTrigger
-                    aria-label={t("visibility.title")}
-                    className="h-5 gap-1 px-1.5 py-0 text-2xs"
-                    size="sm"
-                  >
-                    <Icon aria-hidden className="size-3" />
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="end">
-                    {(["PRIVATE", "BUSY", "SHARED"] as const).map((value) => (
-                      <SelectItem key={value} value={value}>
-                        {t(`visibility.${value}`)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            );
-          })
-        )}
+                  {(["PRIVATE", "BUSY", "SHARED"] as const).map((value) => (
+                    <DropdownMenuRadioItem key={value} value={value}>
+                      {t(`visibility.${value}`)}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        ))}
         <Link
-          className="text-muted-foreground hover:text-foreground block px-1.5 py-1 text-2xs"
+          className="text-muted-foreground hover:text-foreground hover:bg-quinary flex min-h-8 items-center gap-2 rounded-md px-2 text-sm"
           href="/calendar/connections"
         >
-          {t("rail.manageCalendars")}
+          <Plus aria-hidden className="size-4" />
+          {connections.length === 0 ? t("rail.connect") : t("rail.manage")}
         </Link>
       </div>
 
       <div>
-        <h3 className="text-muted-foreground px-1.5 pb-1 text-2xs font-medium tracking-wide uppercase">
-          {t("rail.layers")}
-        </h3>
-        {availableTypes.map((type) => {
-          const on = shownTypes.includes(type);
-          const foldable = isFoldable(type);
-          const isFoldedType = foldable && folded.includes(type);
-          return (
-            <label
-              className="hover:bg-quinary flex min-h-7 cursor-pointer items-center gap-2 rounded-md px-1.5 text-xs select-none"
-              key={type}
-              style={layerStyle(type)}
-            >
-              <input
-                checked={on}
-                className="sr-only"
-                onChange={() => onTypesChange(toggle(shownTypes, type))}
-                type="checkbox"
-              />
-              <span
-                aria-hidden
-                className={cn(
-                  "size-2.5 shrink-0 rounded-xs",
-                  on ? "calendar-swatch" : "calendar-swatch-off",
-                )}
-              />
-              <span
-                className={cn(
-                  "min-w-0 flex-1 truncate",
-                  !on && "text-muted-foreground",
-                )}
-              >
-                {t(`layer.${type}`)}
-              </span>
-              {foldable ? (
-                <button
-                  aria-label={t(
-                    isFoldedType ? "rail.spreadLayer" : "rail.foldLayer",
-                    { layer: t(`layer.${type}`) },
-                  )}
-                  aria-pressed={isFoldedType}
-                  className="bg-background border-border text-muted-foreground hover:text-foreground inline-flex h-4.5 items-center rounded border px-1 text-2xs leading-none"
-                  data-testid="calendar-fold-toggle"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    onFoldChange(toggle(folded, type));
-                  }}
-                  type="button"
-                >
-                  {isFoldedType ? t("rail.folded") : t("rail.spread")}
-                </button>
-              ) : counts[type] ? (
-                <span className="text-muted-foreground text-2xs tabular-nums">
-                  {counts[type]}
-                </span>
-              ) : null}
-            </label>
-          );
-        })}
-      </div>
-
-      <div>
-        <h3 className="text-muted-foreground px-1.5 pb-1 text-2xs font-medium tracking-wide uppercase">
-          {t("rail.people")}
-        </h3>
-        {people.map((person) => {
-          const on = shownPeople.includes(person.id);
-          const away = awayToday.some((item) => item.person?.id === person.id);
-          return (
-            <label
-              className={cn(
-                "hover:bg-quinary flex min-h-7 cursor-pointer items-center gap-2 rounded-md px-1.5 text-xs select-none",
-                !on && "opacity-45",
-              )}
-              key={person.id}
-            >
-              <input
-                checked={on}
-                className="sr-only"
-                onChange={() => onPeopleChange(toggle(shownPeople, person.id))}
-                type="checkbox"
-              />
-              <UserProfileAvatar
-                image={person.image ?? undefined}
-                name={person.name}
-              />
-              <span className="min-w-0 flex-1 truncate">
-                {person.name}
-                {person.id === currentUserId ? (
-                  <span className="text-muted-foreground ms-1 text-2xs">
-                    {t("rail.you")}
-                  </span>
-                ) : null}
-              </span>
-              {away ? (
-                <span className="text-muted-foreground text-2xs">
-                  {t("rail.away")}
-                </span>
-              ) : null}
-            </label>
-          );
-        })}
-        {canViewAs && people.length > 1 ? (
-          <div className="text-muted-foreground flex items-center gap-2 px-1.5 pt-2 text-2xs">
-            <span className="shrink-0">{t("rail.viewAs")}</span>
-            <Select
-              onValueChange={(value) =>
-                onViewAs(value === currentUserId ? null : value)
+        <Heading>{t("rail.people")}</Heading>
+        {listed.map((person) => (
+          <label
+            className="hover:bg-quinary flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm"
+            key={person.id}
+          >
+            <Checkbox
+              checked={shownPeople.includes(person.id)}
+              onCheckedChange={() =>
+                onPeopleChange(toggle(shownPeople, person.id))
               }
-              value={viewAs ?? currentUserId ?? undefined}
-            >
-              <SelectTrigger className="h-6 flex-1 text-2xs" size="sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {people
-                  .filter((person) => !person.id.startsWith("person:"))
-                  .map((person) => (
-                    <SelectItem key={person.id} value={person.id}>
-                      {person.name}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-          </div>
+            />
+            <UserProfileAvatar
+              image={person.image ?? undefined}
+              name={person.name}
+            />
+            <span className="min-w-0 truncate">
+              {person.name}
+              {person.id === currentUserId ? (
+                <span className="text-muted-foreground ms-1 text-xs">
+                  {t("rail.you")}
+                </span>
+              ) : null}
+            </span>
+          </label>
+        ))}
+        {people.length > PEOPLE_SHOWN ? (
+          <button
+            className="text-muted-foreground hover:text-foreground px-2 py-1 text-xs"
+            onClick={() => setAllPeople((open) => !open)}
+            type="button"
+          >
+            {allPeople
+              ? t("rail.showFewer")
+              : t("rail.showAll", { count: people.length })}
+          </button>
         ) : null}
       </div>
-
-      <p className="text-muted-foreground border-border mt-auto border-t px-1.5 pt-3 text-2xs leading-4">
-        {t("rail.whereThingsLive")}
-      </p>
-    </aside>
+    </div>
   );
 }

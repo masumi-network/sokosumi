@@ -233,6 +233,7 @@ export const readTasks: CalendarReader = async ({
       workspaceCalendarItemSchema.parse({
         id: run.id,
         kind: "RUN",
+        automation: true,
         scheduleId: schedule.id,
         scheduleRevision: schedule.revision,
         // The same Runs PATCH /runs/{runId} accepts from this caller.
