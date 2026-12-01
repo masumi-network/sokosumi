@@ -1,9 +1,15 @@
 import type {
   JobWithListSummaryRelations,
   JobWithSokosumiStatus,
+  SharedDb,
 } from "@sokosumi/database";
 import { describe, expect, it } from "vitest";
 
+import {
+  readWorkspaceMoveTaskResponse,
+  withTaskResponseJobs,
+} from "@/helpers/task-job-projection";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import { jobSchema, jobSummarySchema } from "@/schemas/job.schema";
 import { flattenJob, serializeJobDetails } from "./job";
 
@@ -139,3 +145,24 @@ describe.each([jobSchema, jobSummarySchema])(
     });
   },
 );
+
+it("preserves a Task row without loaded Jobs", async () => {
+  const task = {
+    id: "task_without_jobs",
+    workspaceId: workspace.id,
+    projectId: null,
+    archivedAt: null,
+  };
+  const scope = { network: "mainnet" } as NetworkScope;
+
+  expect(await withTaskResponseJobs(task, scope)).toBe(task);
+  expect(
+    await readWorkspaceMoveTaskResponse(
+      scope,
+      {} as SharedDb,
+      task.id,
+      async () => task,
+    ),
+  ).toBe(task);
+  expect(task).not.toHaveProperty("jobs");
+});

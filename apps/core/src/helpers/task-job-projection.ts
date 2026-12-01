@@ -172,6 +172,7 @@ export async function withTaskResponseJobs<
 >(task: T, scope: NetworkScope | null, tx?: SharedDb): Promise<WithJobs<T>> {
   // Prisma infers bare Job rows when a relation include can also be false.
   if (usesSharedMainnetJobs(scope)) {
+    if (!task.jobs) return task as T & JobProjection;
     const jobs = task.jobs as JobWithListSummaryRelations[];
     return {
       ...task,
@@ -195,6 +196,7 @@ export async function readWorkspaceMoveTaskResponse<
 ): Promise<WithJobs<T>> {
   if (usesSharedMainnetJobs(scope)) {
     const task = await read();
+    if (!task.jobs) return task as T & JobProjection;
     const jobs = task.jobs as JobWithListSummaryRelations[];
     return {
       ...task,
