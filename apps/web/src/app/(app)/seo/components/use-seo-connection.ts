@@ -221,13 +221,17 @@ export function useSeoConnection(
       if (!result.ok) {
         const key = seoConnectionErrorKey(result.error);
         // Google ended this approval: Core closes it, and the control offers a new connection.
-        if (key === "consentFailed") closed = true;
-        else
-          setError(
-            t(key === "activationPending" ? "notReadyYet" : key, {
-              provider: status.data?.name ?? provider,
-            }),
-          );
+        closed = key === "consentFailed";
+        setError(
+          t(
+            closed
+              ? "approvalEnded"
+              : key === "activationPending"
+                ? "notReadyYet"
+                : key,
+            { provider: status.data?.name ?? provider },
+          ),
+        );
         // The attempt can have expired, or another window can have finished it.
         refresh = true;
         return;
@@ -257,8 +261,16 @@ export function useSeoConnection(
             : current,
         );
       if (refresh)
-        void status.refetch().then((next) => {
-          if (alive.current && next.data?.status === "connected")
+        void status.refetch().then(({ data }) => {
+          // An account in view, or an attempt that can no longer resume, ends the retry's error.
+          // An ended approval keeps its error: the control alone does not say what happened.
+          const resumable =
+            data?.canResume && data.pendingConnectionId === connectionId;
+          if (
+            alive.current &&
+            !closed &&
+            (data?.status === "connected" || !resumable)
+          )
             setError(null);
         });
     }

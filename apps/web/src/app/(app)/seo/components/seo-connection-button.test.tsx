@@ -185,7 +185,10 @@ describe("native SEO connection consent", () => {
         name: "Retry Search Console verification",
       }),
     ).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
+    // The new button alone does not say why the retry left.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This Google approval can no longer finish. Start a new connection.",
+    );
     await waitFor(() => expect(restart).toHaveFocus());
   });
 
@@ -277,6 +280,25 @@ describe("native SEO connection consent", () => {
     expect(
       screen.getByRole("button", { name: "Retry Search Console verification" }),
     ).toBeVisible();
+  });
+
+  it("drops the wait message once the attempt can no longer resume", async () => {
+    m.status = "pending";
+    m.resumable = true;
+    // The attempt timed out while Google still activated it.
+    m.finalize.mockImplementation(async () => {
+      m.status = "not_connected";
+      m.resumable = false;
+      return { ok: false, error: { code: "CONFLICT", status: 409 } };
+    });
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Retry Search Console verification",
+      }),
+    );
+    await screen.findByRole("button", { name: "Connect Search Console" });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("shows the account once another window finished the approval", async () => {

@@ -187,8 +187,12 @@ function SeoConnectionControl({
   // The button then starts over.
   const restart = data?.status === "pending" || model.waiting || switching;
   // A pending approval offers one action: its retry while it can resume, else a new connection.
+  // A new connection that starts keeps its pressed button, so focus stays on it.
   const resumable =
-    data?.canResume && data.pendingConnectionId && !model.waiting;
+    data?.canResume &&
+    data.pendingConnectionId &&
+    !model.waiting &&
+    model.busy !== "connect";
   // One note at a time: the window that waits says more than the saved state.
   const note = model.waiting
     ? "connections.waiting"
