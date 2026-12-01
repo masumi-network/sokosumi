@@ -584,7 +584,7 @@ describe("selectiveOwnerWakes and wakeModel routing", () => {
     selectiveOwnerWakes: true as const,
   };
 
-  it("upgrades completed owner event follow-ups and complex owner schedules to wakeModel", () => {
+  it("upgrades wake-eligible owner event follow-ups (completed+followUp or declined/failed) and complex owner schedules to wakeModel", () => {
     expect(
       chooseTurnModel(
         input({
@@ -592,7 +592,20 @@ describe("selectiveOwnerWakes and wakeModel routing", () => {
           clientTurnId: "event:completed-plan-1",
           preset: true,
           ownerFollowUp: true,
-          ownerCompletedFollowUp: true,
+          ownerWakeEligibleFollowUp: true,
+          classification: { route: "DELEGATE_TASK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.1-terra", reason: "owner_followup" });
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: selectiveWithTerra,
+          clientTurnId: "event:declined-1",
+          preset: true,
+          ownerFollowUp: true,
+          ownerWakeEligibleFollowUp: true,
           classification: { route: "DELEGATE_TASK" },
         }),
       ),
@@ -614,20 +627,20 @@ describe("selectiveOwnerWakes and wakeModel routing", () => {
     ).toEqual({ model: "openai/gpt-6.1-terra", reason: "owner_schedule" });
   });
 
-  it("keeps declined or no-followUp events and simple or normal owner schedules on default model", () => {
+  it("keeps non-eligible events (status pings, cancellations, no-followUp completions) and simple or normal owner schedules on default model", () => {
     for (const [label, overrides] of [
       [
-        "declined / failed event (ownerCompletedFollowUp: false)",
+        "canceled / no-followUp completed event (ownerWakeEligibleFollowUp: false)",
         {
-          clientTurnId: "event:declined-1",
+          clientTurnId: "event:canceled-1",
           preset: true,
           ownerFollowUp: true,
-          ownerCompletedFollowUp: false,
+          ownerWakeEligibleFollowUp: false,
           classification: { route: "DELEGATE_TASK" as const },
         },
       ],
       [
-        "status-only event without completed followUp flag",
+        "status-only event without wake-eligible flag",
         {
           clientTurnId: "event:status-ping-1",
           preset: true,
@@ -669,12 +682,12 @@ describe("selectiveOwnerWakes and wakeModel routing", () => {
         },
       ],
       [
-        "non-owner completed event fails closed",
+        "non-owner wake-eligible event fails closed",
         {
           clientTurnId: "event:teammate-1",
           preset: true,
           ownerFollowUp: false,
-          ownerCompletedFollowUp: true,
+          ownerWakeEligibleFollowUp: true,
           classification: { route: "DELEGATE_TASK" as const },
         },
       ],
@@ -738,7 +751,7 @@ describe("selectiveOwnerWakes and wakeModel routing", () => {
           clientTurnId: "event:completed-plan-2",
           preset: true,
           ownerFollowUp: true,
-          ownerCompletedFollowUp: true,
+          ownerWakeEligibleFollowUp: true,
           classification: { route: "DELEGATE_TASK" },
         }),
       ),
@@ -773,7 +786,7 @@ describe("selectiveOwnerWakes and wakeModel routing", () => {
           clientTurnId: "event:declined-legacy",
           preset: true,
           ownerFollowUp: true,
-          ownerCompletedFollowUp: false,
+          ownerWakeEligibleFollowUp: false,
           classification: { route: "DELEGATE_TASK" },
         }),
       ),

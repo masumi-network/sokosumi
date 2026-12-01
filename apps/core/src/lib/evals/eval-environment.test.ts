@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const env = vi.hoisted(() => ({ NETWORK: "Preprod" }));
 vi.mock("@/config/env", () => ({ getEnv: () => env }));
 
+import { DEPLOYMENT_MATRIX } from "@/test-fixtures/deployment-matrix";
 import {
   dailyEvalsEnabled,
   evalCommit,
@@ -28,19 +29,22 @@ describe("prNumberFromCommitMessage", () => {
 });
 
 describe("evalEnvironment", () => {
-  it("runs the daily evals on mainnet's production deploy only", () => {
-    vi.stubEnv("VERCEL_ENV", "production");
-    env.NETWORK = "Mainnet";
-    expect(evalEnvironment()).toBe("mainnet");
-    expect(dailyEvalsEnabled()).toBe(true);
-    env.NETWORK = "Preprod";
-    expect(evalEnvironment()).toBe("preprod");
-    expect(dailyEvalsEnabled()).toBe(false);
-    vi.stubEnv("VERCEL_ENV", "preview");
-    expect(evalEnvironment()).toBe("preview");
-    vi.stubEnv("VERCEL_ENV", "");
-    expect(evalEnvironment()).toBe("local");
-  });
+  it.each(DEPLOYMENT_MATRIX)(
+    "the daily evals run on the production deployment only: %s / %s",
+    (deployment, network) => {
+      vi.stubEnv("VERCEL_ENV", deployment);
+      vi.stubEnv("NETWORK", network);
+      env.NETWORK = network ?? "Preprod";
+      const expected =
+        deployment === "production"
+          ? "mainnet"
+          : deployment === "preview"
+            ? "preview"
+            : "local";
+      expect(evalEnvironment()).toBe(expected);
+      expect(dailyEvalsEnabled()).toBe(deployment === "production");
+    },
+  );
 });
 
 describe("evalCommit", () => {

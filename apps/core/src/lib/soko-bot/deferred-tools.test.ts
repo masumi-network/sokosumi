@@ -651,4 +651,48 @@ describe("deferred tools runtime (E17 / R7-B)", () => {
       expect.any(Object),
     );
   });
+
+  it("exposes and dispatches read_trend_breakouts and read_trend_post through find_tool and call_tool", async () => {
+    const executeCapability = vi.fn(async () => ({ ok: true }));
+    const found = findDeferredTools({
+      names: ["read_trend_breakouts", "read_trend_post"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_trend_breakouts", "read_trend_post"],
+      granted: new Set([
+        "list_tasks",
+        "read_trend_breakouts",
+        "read_trend_post",
+      ]),
+      trendRadar: true,
+    });
+    expect(found.matches.map((match) => match.name)).toEqual([
+      "read_trend_breakouts",
+      "read_trend_post",
+    ]);
+
+    const { tools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_trend_breakouts", "read_trend_post"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_trend_breakouts", "read_trend_post"],
+        granted: ["list_tasks", "read_trend_breakouts", "read_trend_post"],
+      },
+      trendRadar: true,
+      executeCapability,
+    });
+    await invokeTool(tools, CALL_TOOL_NAME, {
+      name: "read_trend_breakouts",
+      input: { platform: "tiktok" },
+    });
+    expect(executeCapability).toHaveBeenCalledWith(
+      "read_trend_breakouts",
+      {
+        platform: "tiktok",
+        windowDays: 14,
+        includeNichePeers: true,
+        limit: 10,
+      },
+      expect.any(Object),
+    );
+  });
 });

@@ -2162,13 +2162,13 @@ describe("SokoBotControlPlane lifecycle", () => {
       };
     };
 
-    // 1. Completed owner EVENT with followUp -> upgrades to wakeModel without calling classifier.
+    // 1. Wake-eligible owner EVENT (completed+followUp or declined/failed) -> upgrades to wakeModel without calling classifier.
     const completedEvent = await startWithClassifier(selectiveSoko, {
       source: "EVENT",
       clientTurnId: "event:completed-1",
       presetRoute: SYSTEM_TURN_ROUTES.events,
       ownerOriginatedFollowUp: true,
-      delegationCompletedWithFollowUp: true,
+      delegationRequiresWakeModel: true,
     });
     expect(completedEvent.data).toMatchObject({
       modelId: "openai/gpt-6.1-terra",
@@ -2176,19 +2176,33 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
     expect(completedEvent.classifyCalls).toBe(0);
 
-    // 2. Declined / failed / no-followUp owner EVENT -> stays on default model.
-    const declinedEvent = await startWithClassifier(selectiveSoko, {
+    // 2. Non-eligible owner EVENT (canceled / status ping / no-followUp completion) -> stays on default model.
+    const routineEvent = await startWithClassifier(selectiveSoko, {
       source: "EVENT",
-      clientTurnId: "event:declined-1",
+      clientTurnId: "event:routine-1",
       presetRoute: SYSTEM_TURN_ROUTES.events,
       ownerOriginatedFollowUp: true,
-      delegationCompletedWithFollowUp: false,
+      delegationRequiresWakeModel: false,
     });
-    expect(declinedEvent.data).toMatchObject({
+    expect(routineEvent.data).toMatchObject({
       modelId: selectiveSoko.model,
       modelReason: "default",
     });
-    expect(declinedEvent.classifyCalls).toBe(0);
+    expect(routineEvent.classifyCalls).toBe(0);
+
+    // 2b. Non-owner / revoked EVENT fails closed even if delegationRequiresWakeModel is true.
+    const nonOwnerEvent = await startWithClassifier(selectiveSoko, {
+      source: "EVENT",
+      clientTurnId: "event:teammate-declined-1",
+      presetRoute: SYSTEM_TURN_ROUTES.events,
+      ownerOriginatedFollowUp: false,
+      delegationRequiresWakeModel: true,
+    });
+    expect(nonOwnerEvent.data).toMatchObject({
+      modelId: selectiveSoko.model,
+      modelReason: "default",
+    });
+    expect(nonOwnerEvent.classifyCalls).toBe(0);
 
     // 3. COMPLEX owner SCHEDULE -> probes Jev once, preserves presetRoute, upgrades to wakeModel.
     const complexSchedule = await startWithClassifier(

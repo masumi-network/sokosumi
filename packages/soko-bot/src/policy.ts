@@ -177,6 +177,8 @@ export const SOKO_BOT_CAPABILITIES = [
   "read_brand_brain",
   "read_report",
   "read_competitor_moves",
+  "read_trend_breakouts",
+  "read_trend_post",
   "list_social_comments",
   "handle_social_comment",
   "read_seo",
@@ -234,6 +236,22 @@ export const SOKO_BOT_CMO_READ_CAPABILITIES = [
 
 export function isSokoBotCmoReadCapability(value: string): boolean {
   return (SOKO_BOT_CMO_READ_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
+ * Opt-in CMO Trend Radar read tools. Offered only on CMO versions with
+ * `trendRadar: true`, keeping frozen `cmo-v1..cmo-v29` and all non-CMO
+ * versions untouched.
+ */
+export const SOKO_BOT_CMO_TREND_CAPABILITIES = [
+  "read_trend_breakouts",
+  "read_trend_post",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotCmoTrendCapability(
+  value: string,
+): value is (typeof SOKO_BOT_CMO_TREND_CAPABILITIES)[number] {
+  return (SOKO_BOT_CMO_TREND_CAPABILITIES as readonly string[]).includes(value);
 }
 
 /**

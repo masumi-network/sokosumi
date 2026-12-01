@@ -1292,6 +1292,38 @@ export const CLI_COMMAND_CATALOG = [
     noBody: true,
   },
   {
+    command: "trends watchlist",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/trends/watchlist",
+  },
+  {
+    command: "trends add-source",
+    usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/trends/watchlist",
+  },
+  {
+    command: "trends remove-source",
+    usage: "PROJECT_ID SOURCE_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "DELETE /projects/{id}/trends/watchlist/{sourceId}",
+  },
+  {
+    command: "trends breakouts",
+    usage:
+      "PROJECT_ID [--query KEY=VALUE] [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/trends/breakouts",
+  },
+  {
+    command: "trends post",
+    usage: "PROJECT_ID POST_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/trends/posts/{postId}",
+  },
+  {
+    command: "trends refresh",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/trends/refresh",
+    noBody: true,
+  },
+  {
     command: "projects strategies",
     usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
     operation: "GET /projects/{id}/marketing-strategies",

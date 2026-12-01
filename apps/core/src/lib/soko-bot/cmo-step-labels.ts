@@ -26,6 +26,8 @@ const CMO_STEP_LABELS: Record<string, string> = {
   read_brand_brain: "Reading your Brand Brain",
   read_report: "Reading a report",
   read_competitor_moves: "Checking your competitors",
+  read_trend_breakouts: "Checking what's breaking out",
+  read_trend_post: "Looking at a breakout post",
   list_project_social_accounts: "Checking your accounts",
   get_posting_instructions: "Checking how to post",
   create_social_post: "Writing a post",

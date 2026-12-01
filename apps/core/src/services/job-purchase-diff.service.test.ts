@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { networkSyncLease, SyncLeaseLost } from "@/services/network-sync-lease";
+import type { AcquiredSyncLock } from "@/services/sync-lock.service";
 import {
   coreLogEvents,
   expectCoreLog,
@@ -145,12 +147,19 @@ function createOptions(
   applyPurchase: ApplyPurchase,
   overrides: Partial<PurchaseDiffSyncOptions> = {},
 ): PurchaseDiffSyncOptions {
+  const scope = {
+    network: "mainnet",
+    networkDb: prisma,
+    sharedDb: prisma,
+  } as unknown as NetworkScope;
   return {
-    scope: {
-      network: "mainnet",
-      networkDb: prisma,
-      sharedDb: prisma,
-    } as unknown as NetworkScope,
+    scope,
+    // Mainnet's real lease: its cursor writes are the bare statements below.
+    lease: networkSyncLease(
+      scope,
+      { key: "jobs-sync", ownerToken: "owner" } as AcquiredSyncLock,
+      null,
+    ),
     abortSignal: new AbortController().signal,
     applyPurchase,
     deadlineMs: Date.now() + 60_000,
@@ -967,6 +976,62 @@ describe("syncPurchasesFromDiff", () => {
     expect(errors[0]?.event).toMatchObject({
       purchase: { id: "purchase_2" },
       job: { id: "job_2" },
+    });
+  });
+
+  describe("on Preprod, behind the tick's lease", () => {
+    const lost = new SyncLeaseLost("lease lost");
+    function preprodOptions(
+      applyPurchase: ApplyPurchase,
+      check: () => Promise<void> | undefined = () => undefined,
+    ): PurchaseDiffSyncOptions {
+      return createOptions(applyPurchase, {
+        scope: {
+          network: "preprod",
+          networkDb: prisma,
+          sharedDb: prisma,
+        } as unknown as NetworkScope,
+        lease: { writeShared: (work) => work(prisma), check },
+      });
+    }
+
+    it("rethrows a refusal of a changed purchase's write instead of parking, and writes no cursor after it", async () => {
+      getPurchasesDiffMock.mockResolvedValueOnce(ok([createDiffPurchase()]));
+      jobPurchaseFindManyMock.mockResolvedValue([createJobPurchaseRow()]);
+      const applyPurchase = vi.fn<ApplyPurchase>().mockRejectedValueOnce(lost);
+
+      await expect(
+        syncPurchasesFromDiff(preprodOptions(applyPurchase)),
+      ).rejects.toBe(lost);
+
+      // The first run's checkpoint only.
+      expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+      expect(syncMetadataUpdateManyMock).not.toHaveBeenCalled();
+      expect(captureExceptionMock).not.toHaveBeenCalled();
+    });
+
+    it("asks the node for no further page once the lease's check refuses", async () => {
+      getPurchasesDiffMock.mockResolvedValueOnce(
+        ok(
+          Array.from({ length: PURCHASE_DIFF_PAGE_SIZE }, (_row, index) =>
+            createDiffPurchase({
+              id: `purchase_page_${index}`,
+              blockchainIdentifier: `chain-page-${index}`,
+            }),
+          ),
+        ),
+      );
+      const check = vi
+        .fn<() => Promise<void> | undefined>()
+        .mockReturnValueOnce(undefined)
+        .mockRejectedValueOnce(lost);
+
+      await expect(
+        syncPurchasesFromDiff(preprodOptions(vi.fn<ApplyPurchase>(), check)),
+      ).rejects.toBe(lost);
+
+      expect(check).toHaveBeenCalledTimes(2);
+      expect(getPurchasesDiffMock).toHaveBeenCalledTimes(1);
     });
   });
 
