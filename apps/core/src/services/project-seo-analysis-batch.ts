@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { seoAuditPlan } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
-import { badRequest, conflict } from "@/helpers/error";
+import {
+  badRequest,
+  conflict,
+  type HTTPExceptionMetadata,
+} from "@/helpers/error";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { storedSeoAnalysisBatch } from "@/lib/seo/analysis-batch";
 import {
@@ -72,6 +76,7 @@ export function seoAnalysisBatchChildren(
       : undefined;
   const {
     primaryPageIds: _focus,
+    focusSearchConsoleProperties: _properties,
     scopeId: _scope,
     expectedScopeVersion: _version,
     ...audit
@@ -81,7 +86,10 @@ export function seoAnalysisBatchChildren(
     const shared = input.sharedBrief?.pageIds.filter((id) =>
       pageIds.includes(id),
     );
-    const property = input.searchConsolePropertyId;
+    const sharedProperty = input.searchConsolePropertyId;
+    const chosen = input.focusSearchConsoleProperties?.find(
+      (entry) => entry.pageId === focusPageId,
+    )?.propertyId;
     return {
       focusPageId,
       pages,
@@ -97,15 +105,17 @@ export function seoAnalysisBatchChildren(
             ? { revision: input.sharedBrief.revision, pageIds: shared }
             : undefined,
         setupGoal: goalFor(pageIds),
-        // One property rarely covers two sites: an audit it does not cover takes the property of its own site.
+        // One property rarely covers two sites: an audit with no property of its own takes the shared one when it
+        // covers the audit, else the property of its own site that Core can choose alone.
         searchConsolePropertyId:
-          property &&
+          chosen ??
+          (sharedProperty &&
           gscPropertyCovers(
-            property,
+            sharedProperty,
             pages.map((page) => page.url),
           )
-            ? property
-            : undefined,
+            ? sharedProperty
+            : undefined),
       },
     };
   });
@@ -174,13 +184,25 @@ async function auditSearchConsole(
       ...(input.includeSitemaps && { includeSitemaps: true }),
     };
   } catch (error) {
-    const site = child.pages[0] && new URL(child.pages[0].url).host;
-    if (!(error instanceof HTTPException) || !site) throw error;
-    throw new HTTPException(error.status, {
-      message: `${error.message} Site: ${site}.`,
-      cause: error.cause,
-    });
+    throw seoBatchChildError(error, child);
   }
+}
+
+/** A child's Search Console error names its site, and its focus page so the caller can choose a property for that audit. */
+export function seoBatchChildError(error: unknown, child: BatchChild) {
+  const site = child.pages[0] && new URL(child.pages[0].url).host;
+  if (!(error instanceof HTTPException) || !site) return error;
+  const cause = (error.cause ?? {}) as HTTPExceptionMetadata;
+  return new HTTPException(error.status, {
+    message: `${error.message} Site: ${site}.`,
+    cause: {
+      ...cause,
+      extensions: {
+        ...cause.extensions,
+        ...(child.focusPageId && { focusPageId: child.focusPageId }),
+      },
+    },
+  });
 }
 
 /**

@@ -14862,6 +14862,13 @@ export type RequestProjectSeoAnalysisRequest = {
      * Focus pages of a full audit, 1 to 3. Each focus page gets its own full audit with the other selected pages on its host. Selected pages with no focus page on their host get one free page check. Each full audit costs at least the full-audit minimum.
      */
     primaryPageIds?: Array<string>;
+    /**
+     * The Search Console property of a focus page's full audit. A focus page without an entry uses searchConsolePropertyId when that property covers its audit, else the one property Core can choose alone. A 409 with kind seo_gsc_property names the focusPageId that needs an entry and the searchConsolePropertyIds that cover its audit.
+     */
+    focusSearchConsoleProperties?: Array<{
+        pageId: string;
+        propertyId: string;
+    }>;
     setupGoal?: {
         pageId: string;
         expectedRevision: number;

@@ -1,0 +1,87 @@
+import { randomUUID } from "node:crypto";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { describe, expect, it } from "vitest";
+import { conflict } from "@/helpers/error";
+import type { RequestSeoAnalysis } from "@/schemas/project-seo.schema";
+import {
+  seoAnalysisBatchChildren,
+  seoBatchChildError,
+} from "./project-seo-analysis-batch";
+
+const [aHome, aPricing, bHome] = [randomUUID(), randomUUID(), randomUUID()];
+const pages = [
+  { id: aHome, url: "https://a.example.test/" },
+  { id: aPricing, url: "https://a.example.test/pricing" },
+  { id: bHome, url: "https://b.example.test/" },
+];
+const request = (extra: Partial<RequestSeoAnalysis>) =>
+  ({
+    kind: "audit_full",
+    pageIds: pages.map((page) => page.id),
+    primaryPageIds: [aHome, bHome],
+    countryCode: "US",
+    languageCode: "en",
+    idempotencyKey: "focus-property-batch",
+    ...extra,
+  }) as RequestSeoAnalysis;
+const propertyOf = (children: ReturnType<typeof seoAnalysisBatchChildren>) =>
+  Object.fromEntries(
+    children.map((child) => [
+      child.focusPageId,
+      child.input.searchConsolePropertyId,
+    ]),
+  );
+
+describe("Search Console property of each focus page audit", () => {
+  it("uses the property chosen for a focus page, else the shared property where it covers the audit", () => {
+    const children = seoAnalysisBatchChildren(
+      request({
+        searchConsolePropertyId: "sc-domain:a.example.test",
+        focusSearchConsoleProperties: [
+          { pageId: bHome, propertyId: "https://b.example.test/" },
+        ],
+      }),
+      pages,
+    );
+    expect(propertyOf(children)).toEqual({
+      [aHome]: "sc-domain:a.example.test",
+      [bHome]: "https://b.example.test/",
+    });
+    expect(children[0]?.input).not.toHaveProperty(
+      "focusSearchConsoleProperties",
+    );
+  });
+
+  it("leaves an audit the shared property does not cover to the property Core can choose alone", () => {
+    expect(
+      propertyOf(
+        seoAnalysisBatchChildren(
+          request({ searchConsolePropertyId: "sc-domain:a.example.test" }),
+          pages,
+        ),
+      ),
+    ).toEqual({ [aHome]: "sc-domain:a.example.test", [bHome]: undefined });
+  });
+
+  it("names the focus page and its site when its audit needs a property choice", () => {
+    const [, b] = seoAnalysisBatchChildren(request({}), pages);
+    const error = seoBatchChildError(
+      conflict("Choose a Search Console property.", {
+        kind: CORE_API_ERROR_KINDS.SEO_GSC_PROPERTY,
+        extensions: { searchConsolePropertyIds: ["https://b.example.test/"] },
+      }),
+      b!,
+    );
+    expect(error).toMatchObject({
+      status: 409,
+      message: "Choose a Search Console property. Site: b.example.test.",
+      cause: {
+        kind: CORE_API_ERROR_KINDS.SEO_GSC_PROPERTY,
+        extensions: {
+          focusPageId: bHome,
+          searchConsolePropertyIds: ["https://b.example.test/"],
+        },
+      },
+    });
+  });
+});

@@ -39,6 +39,42 @@ describe("SEO analysis request", () => {
   });
 });
 
+describe("SEO focus page properties", () => {
+  it("accepts one property for each focus page only", () => {
+    const [a, b] = [randomUUID(), randomUUID()];
+    const issues = (extra: Record<string, unknown>) =>
+      requestSeoAnalysisSchema
+        .safeParse({
+          kind: "audit_full",
+          pageIds: [a, b],
+          countryCode: "US",
+          languageCode: "en",
+          idempotencyKey: "focus-property-test",
+          ...extra,
+        })
+        .error?.issues.map((issue) => issue.path);
+    const entry = (pageId: string) => ({
+      pageId,
+      propertyId: "sc-domain:a.test",
+    });
+    expect(
+      issues({
+        primaryPageIds: [a, b],
+        focusSearchConsoleProperties: [entry(b)],
+      }),
+    ).toBeUndefined();
+    for (const extra of [
+      { focusSearchConsoleProperties: [entry(a)] },
+      { primaryPageIds: [a], focusSearchConsoleProperties: [entry(b)] },
+      {
+        primaryPageIds: [a, b],
+        focusSearchConsoleProperties: [entry(a), entry(a)],
+      },
+    ])
+      expect(issues(extra)).toEqual([["focusSearchConsoleProperties"]]);
+  });
+});
+
 describe("SEO monitor request", () => {
   it("refuses focus pages, which only a one-off full audit uses", () => {
     const pageId = randomUUID();
