@@ -12341,7 +12341,8 @@
         "hint": "Selecciona celdas para ver suma y promedio",
         "shownOf": "{shown} de {total} filas",
         "offline": "Sin conexión, reintentando",
-        "addColumn": "Añadir columna"
+        "addColumn": "Añadir columna",
+        "renameColumn": "Renombrar columna"
       },
       "sheetCutRows": "Esta hoja tiene {count, number} filas de datos. Solo se importarán las primeras {limit, number}.",
       "sheetCutColumns": "Esta hoja tiene {count, number} columnas. Solo se importarán las primeras {limit, number}.",

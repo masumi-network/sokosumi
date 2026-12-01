@@ -12341,7 +12341,8 @@
         "hint": "Zellen auswählen für Summe und Durchschnitt",
         "shownOf": "{shown} von {total} Zeilen",
         "offline": "Offline, neuer Versuch",
-        "addColumn": "Spalte hinzufügen"
+        "addColumn": "Spalte hinzufügen",
+        "renameColumn": "Spalte umbenennen"
       },
       "sheetCutRows": "Dieses Blatt hat {count, number} Datenzeilen. Nur die ersten {limit, number} werden importiert.",
       "sheetCutColumns": "Dieses Blatt hat {count, number} Spalten. Nur die ersten {limit, number} werden importiert.",

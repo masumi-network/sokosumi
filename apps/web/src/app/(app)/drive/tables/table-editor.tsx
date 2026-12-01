@@ -1113,7 +1113,7 @@ function TableWorkspace({
                   {!table.archivedAt && (
                     <>
                       <DropdownMenuItem onSelect={() => setRenaming(col.id)}>
-                        {t("rename")}
+                        {t("sheet.renameColumn")}
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         onSelect={() =>

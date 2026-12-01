@@ -469,7 +469,7 @@ export function useSheet({
       );
     } else if (mod && lower === "a") {
       handled();
-      select(selectAll(size));
+      setSel(selectAll(size));
     } else if (k === "Escape") {
       if (multi) {
         handled();
