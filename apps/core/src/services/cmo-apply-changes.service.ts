@@ -27,6 +27,7 @@ import { truncateUtf8 } from "@/lib/soko-bot/persisted-value";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
 import {
   beginCmoChangeApply,
+  beginCmoChangeUndo,
   candidatePlanDigest,
   cmoApplyLogOf,
   cmoPostDestinationKey,
@@ -1011,6 +1012,12 @@ function planningApplyOpId(planning: unknown): string | null {
   return socialPostPlanningSchema.safeParse(planning).data?.applyOpId ?? null;
 }
 
+const UNDO_LOCKED_STATUSES = ["PUBLISHING", "PUBLISHED"] as const;
+
+function isUndoLockedStatus(status: string): boolean {
+  return status === "PUBLISHING" || status === "PUBLISHED";
+}
+
 async function restoreCopyState(
   tx: Prisma.TransactionClient,
   postId: string,
@@ -1030,14 +1037,24 @@ async function restoreCopyState(
 ): Promise<number | null> {
   const current = await tx.socialPost.findUnique({
     where: { id: postId },
-    select: { revision: true, planning: true },
+    select: { revision: true, status: true, planning: true },
   });
-  if (!current || current.revision !== expectedRevision) return null;
+  if (
+    !current ||
+    current.revision !== expectedRevision ||
+    isUndoLockedStatus(current.status)
+  ) {
+    return null;
+  }
   if (requireOpId && planningApplyOpId(current.planning) !== requireOpId) {
     return null;
   }
   const updated = await tx.socialPost.updateMany({
-    where: { id: postId, revision: current.revision },
+    where: {
+      id: postId,
+      revision: current.revision,
+      status: { notIn: [...UNDO_LOCKED_STATUSES] },
+    },
     data: {
       status: priorState.status as
         | "DRAFT"
@@ -1081,9 +1098,15 @@ async function restoreQuoteState(
 ): Promise<number | null> {
   const current = await tx.socialPost.findUnique({
     where: { id: postId },
-    select: { revision: true, scheduledAt: true },
+    select: { revision: true, status: true, scheduledAt: true },
   });
-  if (!current || current.revision !== expectedRevision) return null;
+  if (
+    !current ||
+    current.revision !== expectedRevision ||
+    isUndoLockedStatus(current.status)
+  ) {
+    return null;
+  }
   if (
     requireTargetTime &&
     current.scheduledAt?.toISOString() !== priorState.targetScheduledAt
@@ -1091,7 +1114,11 @@ async function restoreQuoteState(
     return null;
   }
   const updated = await tx.socialPost.updateMany({
-    where: { id: postId, revision: current.revision },
+    where: {
+      id: postId,
+      revision: current.revision,
+      status: { notIn: [...UNDO_LOCKED_STATUSES] },
+    },
     data: {
       scheduledAt: priorState.scheduledAt
         ? new Date(priorState.scheduledAt)
@@ -1120,9 +1147,15 @@ async function restoreFlaggedQuoteState(
 ): Promise<number | null> {
   const current = await tx.socialPost.findUnique({
     where: { id: postId },
-    select: { revision: true, needsAttentionReason: true },
+    select: { revision: true, status: true, needsAttentionReason: true },
   });
-  if (!current || current.revision !== expectedRevision) return null;
+  if (
+    !current ||
+    current.revision !== expectedRevision ||
+    isUndoLockedStatus(current.status)
+  ) {
+    return null;
+  }
   if (
     requireCancelledWarning &&
     current.needsAttentionReason !== QUOTED_POST_CANCELLED
@@ -1132,7 +1165,11 @@ async function restoreFlaggedQuoteState(
   const restoredStatus =
     priorState.status === "PUBLISHING" ? "SCHEDULED" : priorState.status;
   const updated = await tx.socialPost.updateMany({
-    where: { id: postId, revision: current.revision },
+    where: {
+      id: postId,
+      revision: current.revision,
+      status: { notIn: [...UNDO_LOCKED_STATUSES] },
+    },
     data: {
       status: restoredStatus as
         | "DRAFT"
@@ -1194,6 +1231,7 @@ async function undoOp(
     if (
       madePost &&
       madePost.status !== "CANCELED" &&
+      !isUndoLockedStatus(madePost.status) &&
       madePost.revision === expectedCreatedRev
     ) {
       // Another writer may have attached a quote after creation without
@@ -1214,7 +1252,11 @@ async function undoOp(
           );
         } else {
           await tx.socialPost.updateMany({
-            where: { id: madePost.id, revision: expectedCreatedRev },
+            where: {
+              id: madePost.id,
+              revision: expectedCreatedRev,
+              status: { notIn: ["CANCELED", ...UNDO_LOCKED_STATUSES] },
+            },
             data: {
               status: "CANCELED",
               canceledAt: new Date(),
@@ -1348,6 +1390,10 @@ async function undoOp(
     },
   });
   if (!current || current.revision === op.prior.revision) {
+    return buildUndone(null);
+  }
+  if (isUndoLockedStatus(current.status)) {
+    await restoreMovedQuotes(current.scheduledAt);
     return buildUndone(null);
   }
 
@@ -1555,7 +1601,11 @@ async function undoOp(
       }
     } else {
       const updated = await tx.socialPost.updateMany({
-        where: { id: op.postId, revision: current.revision },
+        where: {
+          id: op.postId,
+          revision: current.revision,
+          status: { notIn: [...UNDO_LOCKED_STATUSES] },
+        },
         data: {
           status: op.prior.status as "DRAFT" | "NEEDS_APPROVAL" | "SCHEDULED",
           canceledAt: null,
@@ -1613,7 +1663,11 @@ async function undoOp(
       revision: { increment: 1 },
     };
     const updated = await tx.socialPost.updateMany({
-      where: { id: op.postId, revision: current.revision },
+      where: {
+        id: op.postId,
+        revision: current.revision,
+        status: { notIn: [...UNDO_LOCKED_STATUSES] },
+      },
       data,
     });
     if (updated.count === 1) restoredRevision = current.revision + 1;
@@ -1702,8 +1756,6 @@ export async function undoAppliedCmoChange(input: {
     where: { id: input.candidateId },
     select: {
       projectId: true,
-      approvedAt: true,
-      plan: true,
       project: {
         select: {
           workspace: {
@@ -1718,23 +1770,12 @@ export async function undoAppliedCmoChange(input: {
   if (!(await mayApproveMarketingStrategy(input.userId, workspace))) {
     return { undone: false, reason: "only an owner or admin approves" };
   }
-  const initialLog = cmoApplyLogOf(version.plan);
-  if (
-    !initialLog ||
-    (initialLog.state !== "applied" && initialLog.state !== "undoing")
-  ) {
-    return { undone: false, reason: "no applied change log to undo" };
-  }
-  if (!version.approvedAt) {
-    return { undone: false, reason: "version is no longer approved" };
-  }
-  if (initialLog.state === "applied") {
-    const opened = await setCmoApplyState(input.candidateId, "undoing", now);
-    if (!opened) {
-      throw conflict(
-        "Another change is currently being applied to this strategy",
-      );
-    }
+  const started = await beginCmoChangeUndo({
+    candidateId: input.candidateId,
+    now,
+  });
+  if (!started.started) {
+    return { undone: false, reason: started.reason };
   }
   await runUndoOps(
     {
@@ -1753,7 +1794,7 @@ export async function undoAppliedCmoChange(input: {
   if (committed !== "undone") {
     return { undone: false, reason: `undo not committed: ${committed}` };
   }
-  return { undone: true, baseVersionId: initialLog.baseVersionId };
+  return { undone: true, baseVersionId: started.baseVersionId };
 }
 
 function plannedOpKey(op: CmoPlannedOp): string {
@@ -1894,27 +1935,210 @@ function isPaidAdChannel(channel: string): boolean {
   return PAID_AD_CHANNELS.has(channel.trim().toLowerCase());
 }
 
-const BUDGET_CURRENCY_RE =
-  /([$€£¥])\s*(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB])(?=\b|[^A-Za-z]))?(?:\s*(?:USD|EUR|GBP|CHF|CAD|AUD|JPY|dollars?|euros?|pounds?|cents?)\b)?|\b(USD|EUR|GBP|CHF|CAD|AUD|JPY)\s*(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB])(?=\b|[^A-Za-z]))?\b|\b(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB]))?\s*(USD|EUR|GBP|CHF|CAD|AUD|JPY|dollars?|euros?|pounds?|cents?)\b/gi;
-const BARE_BUDGET_AMOUNT_RE =
-  /(?:^|[^\w.-])(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB])(?=\b|[^A-Za-z]))?(?!\s*(?:%|percent\b|-))/gi;
+const PREFIXED_CURRENCY_SYMBOL_TO_CODE: Readonly<Record<string, string>> = {
+  us$: "USD",
+  ca$: "CAD",
+  c$: "CAD",
+  au$: "AUD",
+  a$: "AUD",
+  nz$: "NZD",
+  hk$: "HKD",
+  sg$: "SGD",
+  s$: "SGD",
+  mx$: "MXN",
+  r$: "BRL",
+  $: "USD",
+  "€": "EUR",
+  "£": "GBP",
+  "¥": "JPY",
+  "₹": "INR",
+};
 
-/**
- * Extracts positive currency totals keyed by ISO currency code from free-text
- * budget strings (e.g. "$500 USD + €300" -> { USD: 500, EUR: 300 }). Ignores
- * zero spend and avoids double-counting symbol+code pairs like "$500 USD".
- */
-function extractCurrencyTotals(
+const BUDGET_ISO_CODES = [
+  "USD",
+  "EUR",
+  "GBP",
+  "CHF",
+  "CAD",
+  "AUD",
+  "JPY",
+  "SEK",
+  "NOK",
+  "DKK",
+  "PLN",
+  "CZK",
+  "HUF",
+  "RON",
+  "BGN",
+  "NZD",
+  "SGD",
+  "HKD",
+  "INR",
+  "BRL",
+  "MXN",
+  "CNY",
+  "RMB",
+  "KRW",
+  "TWD",
+  "ZAR",
+  "AED",
+  "SAR",
+  "ILS",
+  "TRY",
+  "THB",
+  "MYR",
+  "IDR",
+  "PHP",
+  "VND",
+  "COP",
+  "CLP",
+  "ARS",
+  "PEN",
+] as const;
+
+const BUDGET_CURRENCY_UNIT_TO_CODE: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(
+    BUDGET_ISO_CODES.map((code) => [
+      code.toLowerCase(),
+      code === "RMB" ? "CNY" : code,
+    ]),
+  ),
+  dollar: "USD",
+  dollars: "USD",
+  euro: "EUR",
+  euros: "EUR",
+  pound: "GBP",
+  pounds: "GBP",
+  cent: "CENT",
+  cents: "CENT",
+};
+
+const BUDGET_SYM_SRC =
+  "(?:(?<![A-Za-z])(?:US|CA|AU|NZ|HK|SG|MX|C|A|S|R)\\$|[$€£¥₹])";
+const BUDGET_ISO_SRC = BUDGET_ISO_CODES.join("|");
+const BUDGET_UNIT_SRC = `(?:${BUDGET_ISO_SRC}|dollars?|euros?|pounds?|cents?)`;
+const BUDGET_NUM_SRC =
+  "(\\d[\\d,]*(?:\\.\\d+)?)(?![\\d.,])(?:\\s*([kKmMbB])(?=\\b|[^A-Za-z]))?";
+const BUDGET_RANGE_SEP_SRC = "(?:\\s*[-–—]\\s*|\\s+to\\s+)";
+
+const BUDGET_PERCENT_SPAN_RE =
+  /(?<![\w.,-])\d[\d,]*(?:\.\d+)?(?![\d.,])(?:\s*(?:[-–—]|\bto\b)\s*\d[\d,]*(?:\.\d+)?(?![\d.,]))?\s*(?:%|percent\b)/gi;
+const BUDGET_ISO_DATE_SPAN_RE = /\b\d{4}-\d{2}-\d{2}\b/g;
+const BUDGET_DURATION_SPAN_RE =
+  /\b\d[\d,]*(?:\.\d+)?(?![\d.,])\s*(?:days?|weeks?|wks?|months?|mos?|years?|yrs?|hours?|hrs?|posts?|pieces?|ads?|campaigns?|clicks?|leads?|impressions?)\b|\bQ[1-4]\b/gi;
+
+const BUDGET_SYMBOL_RANGE_RE = new RegExp(
+  `(${BUDGET_SYM_SRC})\\s*${BUDGET_NUM_SRC}(?:\\s*(${BUDGET_UNIT_SRC})\\b)?${BUDGET_RANGE_SEP_SRC}(?:(${BUDGET_SYM_SRC})\\s*|\\b(${BUDGET_ISO_SRC})\\s*(?:[$€£¥₹]\\s*)?)?${BUDGET_NUM_SRC}(?:\\s*(${BUDGET_UNIT_SRC})\\b)?`,
+  "gi",
+);
+const BUDGET_CODE_RANGE_RE = new RegExp(
+  `\\b(${BUDGET_ISO_SRC})\\s*(?:[$€£¥₹]\\s*)?${BUDGET_NUM_SRC}${BUDGET_RANGE_SEP_SRC}(?:\\b(${BUDGET_ISO_SRC})\\s*)?(?:(${BUDGET_SYM_SRC})\\s*)?${BUDGET_NUM_SRC}(?:\\s*(${BUDGET_UNIT_SRC})\\b)?`,
+  "gi",
+);
+const BUDGET_SUFFIX_RANGE_RE = new RegExp(
+  `(?<![\\w.,-])${BUDGET_NUM_SRC}${BUDGET_RANGE_SEP_SRC}${BUDGET_NUM_SRC}\\s*(${BUDGET_UNIT_SRC})\\b`,
+  "gi",
+);
+const BUDGET_SYMBOL_SINGLE_RE = new RegExp(
+  `(${BUDGET_SYM_SRC})\\s*${BUDGET_NUM_SRC}(?:\\s*(${BUDGET_UNIT_SRC})\\b)?`,
+  "gi",
+);
+const BUDGET_CODE_SINGLE_RE = new RegExp(
+  `\\b(${BUDGET_ISO_SRC})\\s*(?:[$€£¥₹]\\s*)?${BUDGET_NUM_SRC}`,
+  "gi",
+);
+const BUDGET_SUFFIX_SINGLE_RE = new RegExp(
+  `(?<![\\w.,-])${BUDGET_NUM_SRC}\\s*(${BUDGET_UNIT_SRC})\\b`,
+  "gi",
+);
+const BARE_BUDGET_RANGE_RE = new RegExp(
+  `(?<![\\w.,-])${BUDGET_NUM_SRC}${BUDGET_RANGE_SEP_SRC}${BUDGET_NUM_SRC}(?!\\s*(?:%|percent\\b|[-–—]))`,
+  "gi",
+);
+const BARE_BUDGET_AMOUNT_RE =
+  /(?<![\w.,-])(\d[\d,]*(?:\.\d+)?)(?![\d.,])(?:\s*([kKmMbB])(?=\b|[^A-Za-z]))?(?!\s*(?:%|percent\b|[-–—]))/gi;
+
+const DAILY_BUDGET_CADENCE_RE =
+  /(?:\/\s*day\b|\b(?:per|a|each)\s+day\b|\bdaily\b)/i;
+const WEEKLY_BUDGET_CADENCE_RE =
+  /(?:\/\s*(?:week|wk)\b|\b(?:per|a|each)\s+(?:week|wk)\b|\bweekly\b)/i;
+const EXPLICIT_ZERO_BUDGET_RE =
+  /^(?:none|n\/?a|nil|zero|free|unpaid|organic(?:\s+only)?|100%\s*organic(?:\s+only)?|0%\s*paid(?:\s+ads)?|no\s+(?:paid\s+)?(?:ad\s+)?(?:budget|spend|ads|cost)(?:\s+yet|\s+planned)?)(?:\s*\((?:organic(?:\s+only)?|no\s+(?:paid\s+)?(?:ad\s+)?(?:budget|spend|ads)|free)\))?[.!]?$/i;
+const UNPARSEABLE_SPEND_CUE_RE =
+  /\b(?:tbd|tba|to\s+be\s+determined|flexible|uncapped|unlimited|varies|as\s+needed|hundred|thousand|million)\b/i;
+
+function maskSpan(text: string, start: number, length: number): string {
+  return `${text.slice(0, start)}${" ".repeat(length)}${text.slice(start + length)}`;
+}
+
+function maskRegexSpans(text: string, re: RegExp): string {
+  let out = text;
+  for (const match of text.matchAll(re)) {
+    if (match.index !== undefined) {
+      out = maskSpan(out, match.index, match[0].length);
+    }
+  }
+  return out;
+}
+
+function parseScaledAmount(
+  rawNum: string | undefined,
+  scale: string | undefined,
+): number | null {
+  if (!rawNum) return null;
+  const base = Number(rawNum.replaceAll(",", ""));
+  if (!Number.isFinite(base)) return null;
+  const value = base * scaleMultiplier(scale);
+  return Number.isFinite(value) ? value : null;
+}
+
+function resolveBudgetSymbol(symbol: string | undefined): string | null {
+  if (!symbol) return null;
+  return PREFIXED_CURRENCY_SYMBOL_TO_CODE[symbol.trim().toLowerCase()] ?? null;
+}
+
+function resolveBudgetUnit(unit: string | undefined): string | null {
+  if (!unit) return null;
+  return BUDGET_CURRENCY_UNIT_TO_CODE[unit.trim().toLowerCase()] ?? null;
+}
+
+function budgetCadenceRank(text: string | undefined): number {
+  if (!text) return 1;
+  if (DAILY_BUDGET_CADENCE_RE.test(text)) return 3;
+  if (WEEKLY_BUDGET_CADENCE_RE.test(text)) return 2;
+  return 1;
+}
+
+type ParsedBudgetText = {
+  totals: Map<string, number>;
+  cadenceRank: number;
+  isExplicitZero: boolean;
+  isUnparseable: boolean;
+};
+
+function parseBudgetText(
   text: string | undefined,
   defaultCurrency = "USD",
-): Map<string, number> {
+): ParsedBudgetText {
   const totals = new Map<string, number>();
-  if (!text) return totals;
-  const add = (code: string, rawNum: string, scale: string | undefined) => {
-    const base = Number(rawNum.replaceAll(",", ""));
-    if (!Number.isFinite(base)) return;
-    const value = base * scaleMultiplier(scale);
-    if (!Number.isFinite(value) || value <= 0) return;
+  const trimmed = text?.trim() ?? "";
+  if (!trimmed) {
+    return {
+      totals,
+      cadenceRank: 1,
+      isExplicitZero: true,
+      isUnparseable: false,
+    };
+  }
+  const fallbackCode = defaultCurrency.trim().toUpperCase() || "USD";
+  let sawExplicitZero = false;
+  const addValue = (code: string, value: number | null) => {
+    if (value === null) return;
+    if (value === 0) {
+      sawExplicitZero = true;
+      return;
+    }
+    if (value < 0) return;
     const normalizedCode = code === "CENT" ? "USD" : code;
     const normalizedValue = code === "CENT" ? value / 100 : value;
     totals.set(
@@ -1923,35 +2147,185 @@ function extractCurrencyTotals(
         100,
     );
   };
-  let matchedExplicitCurrency = false;
-  for (const match of text.matchAll(BUDGET_CURRENCY_RE)) {
-    if (match[1] && match[2]) {
-      const code = CURRENCY_SYMBOL_TO_CODE[match[1]];
-      if (code) {
-        matchedExplicitCurrency = true;
-        add(code, match[2], match[3]);
-      }
-    } else if (match[4] && match[5]) {
-      const code = CURRENCY_UNIT_TO_CODE[match[4].toLowerCase()];
-      if (code) {
-        matchedExplicitCurrency = true;
-        add(code, match[5], match[6]);
-      }
-    } else if (match[7] && match[9]) {
-      const code = CURRENCY_UNIT_TO_CODE[match[9].toLowerCase()];
-      if (code) {
-        matchedExplicitCurrency = true;
-        add(code, match[7], match[8]);
+  const addRange = (
+    code1: string,
+    val1: number | null,
+    code2: string,
+    val2: number | null,
+  ) => {
+    if (val1 === null && val2 === null) return;
+    if (code1 === code2) {
+      const upper = Math.max(val1 ?? 0, val2 ?? 0);
+      addValue(code1, upper);
+      return;
+    }
+    addValue(code1, val1);
+    addValue(code2, val2);
+  };
+
+  let remaining = maskRegexSpans(trimmed, BUDGET_PERCENT_SPAN_RE);
+  remaining = maskRegexSpans(remaining, BUDGET_ISO_DATE_SPAN_RE);
+
+  // 1. Explicit-currency ranges (upper bound).
+  let next = remaining;
+  for (const match of remaining.matchAll(BUDGET_SYMBOL_RANGE_RE)) {
+    const sym1 = match[1];
+    const val1 = parseScaledAmount(match[2], match[3]);
+    const unit1 = resolveBudgetUnit(match[4]);
+    const sym2 = resolveBudgetSymbol(match[5]);
+    const code2Lead = resolveBudgetUnit(match[6]);
+    const val2 = parseScaledAmount(match[7], match[8]);
+    const unit2 = resolveBudgetUnit(match[9]);
+    const sym1Code = resolveBudgetSymbol(sym1);
+    const code1 =
+      unit1 ??
+      (sym1 === "$" && unit2 ? unit2 : (sym1Code ?? code2Lead ?? fallbackCode));
+    const code2 = unit2 ?? code2Lead ?? sym2 ?? code1;
+    addRange(code1, val1, code2, val2);
+    if (match.index !== undefined) {
+      next = maskSpan(next, match.index, match[0].length);
+    }
+  }
+  remaining = next;
+
+  next = remaining;
+  for (const match of remaining.matchAll(BUDGET_CODE_RANGE_RE)) {
+    const code1 = resolveBudgetUnit(match[1]) ?? fallbackCode;
+    const val1 = parseScaledAmount(match[2], match[3]);
+    const code2Lead = resolveBudgetUnit(match[4]);
+    const sym2 = resolveBudgetSymbol(match[5]);
+    const val2 = parseScaledAmount(match[6], match[7]);
+    const unit2 = resolveBudgetUnit(match[8]);
+    const code2 = unit2 ?? code2Lead ?? sym2 ?? code1;
+    addRange(code1, val1, code2, val2);
+    if (match.index !== undefined) {
+      next = maskSpan(next, match.index, match[0].length);
+    }
+  }
+  remaining = next;
+
+  next = remaining;
+  for (const match of remaining.matchAll(BUDGET_SUFFIX_RANGE_RE)) {
+    const val1 = parseScaledAmount(match[1], match[2]);
+    const val2 = parseScaledAmount(match[3], match[4]);
+    const code = resolveBudgetUnit(match[5]) ?? fallbackCode;
+    addRange(code, val1, code, val2);
+    if (match.index !== undefined) {
+      next = maskSpan(next, match.index, match[0].length);
+    }
+  }
+  remaining = next;
+
+  // 2. Single explicit-currency amounts (honoring trailing ISO codes paired with $).
+  next = remaining;
+  for (const match of remaining.matchAll(BUDGET_SYMBOL_SINGLE_RE)) {
+    const symCode = resolveBudgetSymbol(match[1]);
+    const unitCode = resolveBudgetUnit(match[4]);
+    const code = unitCode ?? symCode;
+    if (code) {
+      addValue(code, parseScaledAmount(match[2], match[3]));
+      if (match.index !== undefined) {
+        next = maskSpan(next, match.index, match[0].length);
       }
     }
   }
-  if (!matchedExplicitCurrency) {
-    const fallbackCode = defaultCurrency.trim().toUpperCase() || "USD";
-    for (const match of text.matchAll(BARE_BUDGET_AMOUNT_RE)) {
-      if (match[1]) add(fallbackCode, match[1], match[2]);
+  remaining = next;
+
+  next = remaining;
+  for (const match of remaining.matchAll(BUDGET_CODE_SINGLE_RE)) {
+    const code = resolveBudgetUnit(match[1]);
+    if (code) {
+      addValue(code, parseScaledAmount(match[2], match[3]));
+      if (match.index !== undefined) {
+        next = maskSpan(next, match.index, match[0].length);
+      }
     }
   }
-  return totals;
+  remaining = next;
+
+  next = remaining;
+  for (const match of remaining.matchAll(BUDGET_SUFFIX_SINGLE_RE)) {
+    const code = resolveBudgetUnit(match[3]);
+    if (code) {
+      addValue(code, parseScaledAmount(match[1], match[2]));
+      if (match.index !== undefined) {
+        next = maskSpan(next, match.index, match[0].length);
+      }
+    }
+  }
+  remaining = next;
+
+  // 3. Mask non-money duration/count phrases, then scan remaining bare ranges & amounts.
+  remaining = maskRegexSpans(remaining, BUDGET_DURATION_SPAN_RE);
+
+  next = remaining;
+  for (const match of remaining.matchAll(BARE_BUDGET_RANGE_RE)) {
+    const val1 = parseScaledAmount(match[1], match[2]);
+    const val2 = parseScaledAmount(match[3], match[4]);
+    addRange(fallbackCode, val1, fallbackCode, val2);
+    if (match.index !== undefined) {
+      next = maskSpan(next, match.index, match[0].length);
+    }
+  }
+  remaining = next;
+
+  next = remaining;
+  for (const match of remaining.matchAll(BARE_BUDGET_AMOUNT_RE)) {
+    addValue(fallbackCode, parseScaledAmount(match[1], match[2]));
+    if (match.index !== undefined) {
+      next = maskSpan(next, match.index, match[0].length);
+    }
+  }
+  remaining = next;
+
+  const hasPositive = totals.size > 0;
+  const hasUnparseableCue = UNPARSEABLE_SPEND_CUE_RE.test(remaining);
+  const isExplicitZero =
+    !hasPositive &&
+    !hasUnparseableCue &&
+    (sawExplicitZero || EXPLICIT_ZERO_BUDGET_RE.test(trimmed));
+  const isUnparseable = (!hasPositive && !isExplicitZero) || hasUnparseableCue;
+
+  return {
+    totals,
+    cadenceRank: budgetCadenceRank(trimmed),
+    isExplicitZero,
+    isUnparseable,
+  };
+}
+
+/**
+ * Extracts positive currency totals keyed by ISO currency code from free-text
+ * budget strings (e.g. "$500 USD + SEK 5000" -> { USD: 500, SEK: 5000 },
+ * "$500-$1,000" -> { USD: 1000 }, "$500 EUR" -> { EUR: 500 }).
+ */
+export function extractCurrencyTotals(
+  text: string | undefined,
+  defaultCurrency = "USD",
+): Map<string, number> {
+  return parseBudgetText(text, defaultCurrency).totals;
+}
+
+function budgetTextRequiresApproval(
+  baseText: string | undefined,
+  nextText: string | undefined,
+  baseCurrency: string,
+  nextCurrency: string,
+): boolean {
+  const baseTrimmed = baseText?.trim() ?? "";
+  const nextTrimmed = nextText?.trim() ?? "";
+  if (nextTrimmed === baseTrimmed) return false;
+  const baseParsed = parseBudgetText(baseTrimmed, baseCurrency);
+  const nextParsed = parseBudgetText(nextTrimmed, nextCurrency);
+  if (nextParsed.isUnparseable) return true;
+  if (
+    !nextParsed.isExplicitZero &&
+    nextParsed.cadenceRank >= 2 &&
+    nextParsed.cadenceRank > baseParsed.cadenceRank
+  ) {
+    return true;
+  }
+  return currencyTotalsIncreased(baseParsed.totals, nextParsed.totals);
 }
 
 function currencyTotalsIncreased(
@@ -2057,29 +2431,34 @@ export function paidAdApprovalReason(
     ),
   );
   for (const campaign of nextPlan.campaigns ?? []) {
+    const priorCampaign = baseCampaignById.get(campaign.id);
     const nextAdChs = (campaign.channels ?? [])
       .map((ch) => ch.trim().toLowerCase())
       .filter(isPaidAdChannel);
-    if (nextAdChs.length === 0) continue;
-    const priorCampaign = baseCampaignById.get(campaign.id);
-    if (!priorCampaign) {
-      return "adding a new paid ad campaign requires explicit approval; it waits for your approval";
-    }
-    const baseAdChs = new Set(
-      (priorCampaign.channels ?? [])
-        .map((ch) => ch.trim().toLowerCase())
-        .filter(isPaidAdChannel),
-    );
-    if (nextAdChs.some((ch) => !baseAdChs.has(ch))) {
-      return "adding paid ads to a campaign requires explicit approval; it waits for your approval";
+    if (nextAdChs.length > 0) {
+      if (!priorCampaign) {
+        return "adding a new paid ad campaign requires explicit approval; it waits for your approval";
+      }
+      const baseAdChs = new Set(
+        (priorCampaign.channels ?? [])
+          .map((ch) => ch.trim().toLowerCase())
+          .filter(isPaidAdChannel),
+      );
+      if (nextAdChs.some((ch) => !baseAdChs.has(ch))) {
+        return "adding paid ads to a campaign requires explicit approval; it waits for your approval";
+      }
     }
     if (
-      currencyTotalsIncreased(
-        extractCurrencyTotals(priorCampaign.budget, baseCurrency),
-        extractCurrencyTotals(campaign.budget, nextCurrency),
+      budgetTextRequiresApproval(
+        priorCampaign?.budget,
+        campaign.budget,
+        baseCurrency,
+        nextCurrency,
       )
     ) {
-      return "increasing a paid ad campaign budget requires explicit approval; it waits for your approval";
+      return nextAdChs.length > 0
+        ? "increasing a paid ad campaign budget requires explicit approval; it waits for your approval"
+        : "new or increased campaign budget requires explicit approval; it waits for your approval";
     }
   }
   if (
@@ -2105,10 +2484,43 @@ export function paidAdApprovalReason(
         return "new or increased paid ad budget requires explicit approval; it waits for your approval";
       }
     }
+    const baseLineTextsByItem = new Map<string, Set<string>>();
+    const baseLineMaxCadenceByItem = new Map<string, number>();
+    for (const line of baseLines) {
+      const itemKey = line.item.trim().toLowerCase();
+      const trimmedAmount = line.amount.trim();
+      const texts = baseLineTextsByItem.get(itemKey) ?? new Set<string>();
+      texts.add(trimmedAmount);
+      baseLineTextsByItem.set(itemKey, texts);
+      const rank = budgetCadenceRank(trimmedAmount);
+      baseLineMaxCadenceByItem.set(
+        itemKey,
+        Math.max(baseLineMaxCadenceByItem.get(itemKey) ?? 1, rank),
+      );
+    }
+    for (const line of nextLines) {
+      const itemKey = line.item.trim().toLowerCase();
+      const trimmedAmount = line.amount.trim();
+      if (baseLineTextsByItem.get(itemKey)?.has(trimmedAmount)) continue;
+      const parsed = parseBudgetText(trimmedAmount, nextCurrency);
+      if (parsed.isUnparseable) {
+        return "new or increased paid ad budget requires explicit approval; it waits for your approval";
+      }
+      const baseMaxCadence = baseLineMaxCadenceByItem.get(itemKey) ?? 1;
+      if (
+        !parsed.isExplicitZero &&
+        parsed.cadenceRank >= 2 &&
+        parsed.cadenceRank > baseMaxCadence
+      ) {
+        return "new or increased paid ad budget requires explicit approval; it waits for your approval";
+      }
+    }
     if (
-      currencyTotalsIncreased(
-        extractCurrencyTotals(basePlan.budget?.total, baseCurrency),
-        extractCurrencyTotals(nextPlan.budget.total, nextCurrency),
+      budgetTextRequiresApproval(
+        basePlan.budget?.total,
+        nextPlan.budget.total,
+        baseCurrency,
+        nextCurrency,
       )
     ) {
       return "new or increased paid ad budget requires explicit approval; it waits for your approval";

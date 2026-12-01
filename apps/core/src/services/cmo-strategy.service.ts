@@ -2620,14 +2620,86 @@ function mergePatchAds(
   };
 }
 
+function mergePatchBudget(
+  before: MarketingStrategyPlan["budget"],
+  sent: CmoStrategySave["budget"],
+  clearSet: ReadonlySet<string>,
+): CmoStrategySave["budget"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  return {
+    total: nonEmptyPatchString(sent.total) ?? before.total,
+    basis: sent.basis ?? before.basis,
+    lines: patchArrayField(
+      sent.lines,
+      before.lines,
+      clearSet.has("budget") || clearSet.has("budget.lines"),
+    ),
+  };
+}
+
+function mergePatchFocus(
+  before: MarketingStrategyPlan["focus"],
+  sent: CmoStrategySave["focus"],
+  clearSet: ReadonlySet<string>,
+): CmoStrategySave["focus"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  const clearTrigger = clearSet.has("focus") || clearSet.has("focus.trigger");
+  const trigger = clearTrigger
+    ? nonEmptyPatchString(sent.trigger)
+    : (nonEmptyPatchString(sent.trigger) ?? before.trigger);
+  return {
+    segment: nonEmptyPatchString(sent.segment) ?? before.segment,
+    problem: nonEmptyPatchString(sent.problem) ?? before.problem,
+    ...(trigger !== undefined ? { trigger } : {}),
+    objections: patchArrayField(
+      sent.objections,
+      before.objections,
+      clearSet.has("focus") || clearSet.has("focus.objections"),
+    ),
+    where: patchArrayField(
+      sent.where,
+      before.where,
+      clearSet.has("focus") || clearSet.has("focus.where"),
+    ),
+  };
+}
+
+function mergePatchStart(
+  before: MarketingStrategyPlan["start"],
+  sent: CmoStrategySave["start"],
+  clearSet: ReadonlySet<string>,
+): CmoStrategySave["start"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  return {
+    working: patchArrayField(
+      sent.working,
+      before.working,
+      clearSet.has("start") || clearSet.has("start.working"),
+    ),
+    gaps: patchArrayField(
+      sent.gaps,
+      before.gaps,
+      clearSet.has("start") || clearSet.has("start.gaps"),
+    ),
+    resources: patchArrayField(
+      sent.resources,
+      before.resources,
+      clearSet.has("start") || clearSet.has("start.resources"),
+    ),
+  };
+}
+
 /**
  * A patch on a plan: each sent entry replaces its own (keeping what it
  * leaves out, such as a draft), a new id is added, and every other entry and
- * plan field stays as it was. Nested `measurement`, `offer`, and `ads` objects
- * merge field-by-field onto `before` so omitted or empty sub-fields never wipe
- * existing settings (unless explicitly listed in `options.clear`, such as
- * `"offer.proof"`). Each entry it changed keeps how it was before, the first
- * time across one turn's saves.
+ * plan field stays as it was. Nested `measurement`, `offer`, `ads`, `budget`,
+ * `focus`, and `start` objects merge field-by-field onto `before` so omitted
+ * or empty sub-fields never wipe existing settings (unless explicitly listed
+ * in `options.clear`, such as `"offer.proof"`). Each entry it changed keeps
+ * how it was before, the first time across one turn's saves.
  */
 export function patchPlan(
   before: MarketingStrategyPlan,
@@ -2641,6 +2713,9 @@ export function patchPlan(
     measurement,
     offer,
     ads,
+    budget,
+    focus,
+    start,
     ...fields
   } = sent;
   const old = new Map(before.calendar.map((entry) => [entry.id, entry]));
@@ -2697,6 +2772,9 @@ export function patchPlan(
   );
   const mergedOffer = mergePatchOffer(before.offer, offer, clearSet);
   const mergedAds = mergePatchAds(before.ads, ads);
+  const mergedBudget = mergePatchBudget(before.budget, budget, clearSet);
+  const mergedFocus = mergePatchFocus(before.focus, focus, clearSet);
+  const mergedStart = mergePatchStart(before.start, start, clearSet);
   return marketingStrategyPlanSchema.parse({
     ...before,
     ...fields,
@@ -2705,6 +2783,9 @@ export function patchPlan(
       : {}),
     ...(mergedOffer !== undefined ? { offer: mergedOffer } : {}),
     ...(mergedAds !== undefined ? { ads: mergedAds } : {}),
+    ...(mergedBudget !== undefined ? { budget: mergedBudget } : {}),
+    ...(mergedFocus !== undefined ? { focus: mergedFocus } : {}),
+    ...(mergedStart !== undefined ? { start: mergedStart } : {}),
     calendar,
     changes: changes ?? [],
     patched: [...patched.values()],

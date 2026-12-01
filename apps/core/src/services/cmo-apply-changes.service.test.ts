@@ -23,6 +23,7 @@ const {
   cmoApplyReceipt,
   cmoChangeOps,
   cmoPatchProductionEntryIds,
+  extractCurrencyTotals,
   formatStrategyChangesSummary,
   hasNewOrIncreasedPaidAds,
   hasSourceResultTruncation,
@@ -2047,6 +2048,259 @@ describe("patch safety helpers and verifier prompts", () => {
         }),
       ),
     ).toContain("paid ad budget");
+  });
+
+  it("hardens currency/range parsing, cadence escalation, unparseable spend, and non-ad campaign budgets (P1 #1)", () => {
+    // Backtracking prevention & range upper bounds (never summing both endpoints).
+    expect(Object.fromEntries(extractCurrencyTotals("500-1000"))).toEqual({
+      USD: 1000,
+    });
+    expect(Object.fromEntries(extractCurrencyTotals("1,000-2,000"))).toEqual({
+      USD: 2000,
+    });
+    expect(Object.fromEntries(extractCurrencyTotals("$500-$1,000"))).toEqual({
+      USD: 1000,
+    });
+    expect(Object.fromEntries(extractCurrencyTotals("$500 to $1,000"))).toEqual(
+      {
+        USD: 1000,
+      },
+    );
+    expect(Object.fromEntries(extractCurrencyTotals("100% organic"))).toEqual(
+      {},
+    );
+    expect(Object.fromEntries(extractCurrencyTotals("50 percent"))).toEqual({});
+
+    // Explicit ISO codes paired with $ and prefixed dollar symbols.
+    expect(Object.fromEntries(extractCurrencyTotals("$500 EUR"))).toEqual({
+      EUR: 500,
+    });
+    expect(Object.fromEntries(extractCurrencyTotals("$500 CAD"))).toEqual({
+      CAD: 500,
+    });
+    expect(Object.fromEntries(extractCurrencyTotals("C$500"))).toEqual({
+      CAD: 500,
+    });
+    expect(Object.fromEntries(extractCurrencyTotals("A$500"))).toEqual({
+      AUD: 500,
+    });
+
+    // Masked explicit spans still scan remaining bare or other-currency amounts.
+    expect(Object.fromEntries(extractCurrencyTotals("$500 + 2000"))).toEqual({
+      USD: 2500,
+    });
+    expect(
+      Object.fromEntries(extractCurrencyTotals("$500 USD + SEK 5000")),
+    ).toEqual({
+      USD: 500,
+      SEK: 5000,
+    });
+
+    const basePlan = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "Base month",
+      goals: ["Grow signups"],
+      pillars: [{ name: "Product", why: "Core", share: 100 }],
+      mix: [{ approach: "educational", why: "Teach", share: 100 }],
+      channels: [{ channel: "linkedin", cadence: "2 a week" }],
+      ads: {
+        monthly: 500,
+        currency: "USD",
+        expect: "Search leads",
+        without: "Organic only",
+        setByOwner: true,
+      },
+      campaigns: [
+        {
+          id: "camp-organic",
+          name: "Organic launch",
+          start: "2026-12-01",
+          end: "2026-12-31",
+          audience: "Founders",
+          message: "Faster onboarding",
+          offer: "Free trial",
+          budget: "$0",
+          metric: "Trials",
+          channels: ["linkedin"],
+        },
+        {
+          id: "camp-existing",
+          name: "December push",
+          start: "2026-12-01",
+          end: "2026-12-31",
+          audience: "Ops leads",
+          message: "Save time",
+          offer: "Trial",
+          budget: "$500/month",
+          metric: "Demos",
+          channels: ["linkedin"],
+        },
+      ],
+      budget: {
+        total: "$500/month",
+        lines: [{ item: "Search", amount: "$500/month" }],
+      },
+      calendar: [entry("c1", "2026-12-05", "linkedin")],
+    });
+
+    // Non-ad campaign budget increase is gated regardless of campaign.channels.
+    expect(
+      paidAdApprovalReason(
+        basePlan,
+        marketingStrategyPlanSchema.parse({
+          ...basePlan,
+          campaigns: [
+            { ...basePlan.campaigns[0]!, budget: "$400" },
+            basePlan.campaigns[1]!,
+          ],
+        }),
+      ),
+    ).toContain("campaign budget");
+
+    // Range upper-bound increase ($500 -> $500-$1,000) is gated.
+    expect(
+      paidAdApprovalReason(
+        basePlan,
+        marketingStrategyPlanSchema.parse({
+          ...basePlan,
+          budget: {
+            total: "$500-$1,000/month",
+            lines: [{ item: "Search", amount: "$500/month" }],
+          },
+        }),
+      ),
+    ).toContain("paid ad budget");
+
+    // Currency switch paired with $ ($500 -> $500 EUR / C$500) is gated.
+    for (const altBudget of ["$500 EUR", "$500 CAD", "C$500", "A$500"]) {
+      expect(
+        paidAdApprovalReason(
+          basePlan,
+          marketingStrategyPlanSchema.parse({
+            ...basePlan,
+            budget: {
+              total: altBudget,
+              lines: [{ item: "Search", amount: "$500/month" }],
+            },
+          }),
+        ),
+      ).toContain("paid ad budget");
+    }
+
+    // Masked explicit span + bare or secondary currency increase is gated.
+    for (const extraSpend of ["$500 + 2000", "$500 USD + SEK 5000"]) {
+      expect(
+        paidAdApprovalReason(
+          basePlan,
+          marketingStrategyPlanSchema.parse({
+            ...basePlan,
+            budget: {
+              total: extraSpend,
+              lines: [{ item: "Search", amount: "$500/month" }],
+            },
+          }),
+        ),
+      ).toContain("paid ad budget");
+    }
+
+    // Cadence escalation (/day, /week, daily, weekly, per day, per week) fails closed
+    // even when the raw number drops.
+    for (const escalated of [
+      "$100/day",
+      "$250/week",
+      "$100 daily",
+      "$250 weekly",
+      "$100 per day",
+      "$250 per week",
+    ]) {
+      expect(
+        paidAdApprovalReason(
+          basePlan,
+          marketingStrategyPlanSchema.parse({
+            ...basePlan,
+            budget: {
+              total: escalated,
+              lines: [{ item: "Search", amount: "$500/month" }],
+            },
+          }),
+        ),
+      ).toContain("paid ad budget");
+      expect(
+        paidAdApprovalReason(
+          basePlan,
+          marketingStrategyPlanSchema.parse({
+            ...basePlan,
+            budget: {
+              total: "$500/month",
+              lines: [{ item: "Search", amount: escalated }],
+            },
+          }),
+        ),
+      ).toContain("paid ad budget");
+      expect(
+        paidAdApprovalReason(
+          basePlan,
+          marketingStrategyPlanSchema.parse({
+            ...basePlan,
+            campaigns: [
+              basePlan.campaigns[0]!,
+              { ...basePlan.campaigns[1]!, budget: escalated },
+            ],
+          }),
+        ),
+      ).toContain("campaign budget");
+    }
+
+    // Unparseable non-zero spend text fails closed on budget & campaign.budget.
+    for (const vague of [
+      "TBD",
+      "Five hundred dollars",
+      "flexible",
+      "50 percent",
+    ]) {
+      expect(
+        paidAdApprovalReason(
+          basePlan,
+          marketingStrategyPlanSchema.parse({
+            ...basePlan,
+            budget: {
+              total: vague,
+              lines: [{ item: "Search", amount: "$500/month" }],
+            },
+          }),
+        ),
+      ).toContain("paid ad budget");
+      expect(
+        paidAdApprovalReason(
+          basePlan,
+          marketingStrategyPlanSchema.parse({
+            ...basePlan,
+            campaigns: [
+              { ...basePlan.campaigns[0]!, budget: vague },
+              basePlan.campaigns[1]!,
+            ],
+          }),
+        ),
+      ).toContain("campaign budget");
+    }
+
+    // Explicit zero phrases ("100% organic", "$0", "None") and lowered spend stay allowed.
+    expect(
+      paidAdApprovalReason(
+        basePlan,
+        marketingStrategyPlanSchema.parse({
+          ...basePlan,
+          campaigns: [
+            { ...basePlan.campaigns[0]!, budget: "100% organic" },
+            { ...basePlan.campaigns[1]!, budget: "$300/month" },
+          ],
+          budget: {
+            total: "$0 (organic only)",
+            lines: [{ item: "Search", amount: "None" }],
+          },
+        }),
+      ),
+    ).toBeNull();
   });
 
   it("formats compact deterministic strategyChanges summaries", () => {

@@ -299,6 +299,10 @@ export async function revertCmoUpdate(
       if (!undone.undone) {
         throw new CmoConflictError(undone.reason);
       }
+    } else if (applyLog && applyLog.state !== "undone") {
+      throw new CmoConflictError(
+        "Another change is currently in progress for this strategy",
+      );
     } else {
       await approveMarketingStrategy({
         projectId: cuso.projectId,
@@ -309,11 +313,13 @@ export async function revertCmoUpdate(
       // Already paying: the month put back is made right away.
       await startCmoProduction(cuso.sokoBotId);
     }
-  } else if (applyLog?.state === "applied") {
+  } else if (applyLog && applyLog.state !== "undone") {
     throw new CmoConflictError(
-      "A newer strategy is already active; revert that change first",
+      applyLog.state === "applied"
+        ? "A newer strategy is already active; revert that change first"
+        : "This strategy change is currently in progress and cannot be discarded",
     );
-  } else if (applyLog?.state !== "undone") {
+  } else if (!applyLog) {
     await discardMarketingStrategy({
       projectId: cuso.projectId,
       workspaceId: cuso.workspaceId,

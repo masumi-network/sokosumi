@@ -120,6 +120,44 @@ describe("journey-runner soft-refusal recovery (makesGood & failedCallsByRecover
       },
     };
     expect(makesGood(failed, batchStillRefused)).toBe(false);
+
+    // Fail closed when batch result is null, missing, truncated, or lacks postId in saved.
+    expect(makesGood(failed, { ...batchStillRefused, result: null })).toBe(
+      false,
+    );
+    expect(makesGood(failed, { ...batchStillRefused, result: undefined })).toBe(
+      false,
+    );
+    expect(
+      makesGood(failed, { ...batchStillRefused, result: "[truncated]" }),
+    ).toBe(false);
+    expect(
+      makesGood(failed, {
+        ...batchStillRefused,
+        result: {
+          saved: [{ postId: "post-other", revision: 2 }],
+          refused: [],
+        },
+      }),
+    ).toBe(false);
+    expect(
+      makesGood(failed, {
+        ...batchStillRefused,
+        result: {
+          saved: [{ postId: "post-1", revision: 2 }],
+          stillSaving: ["post-1"],
+        },
+      }),
+    ).toBe(false);
+    expect(
+      makesGood(failed, {
+        ...batchStillRefused,
+        result: {
+          saved: [{ postId: "post-1", revision: 2 }],
+          notTried: ["post-1"],
+        },
+      }),
+    ).toBe(false);
   });
 
   it("allows rewritten copy below 50% word overlap when errorDetail is a post rewrite refusal", () => {

@@ -842,29 +842,32 @@ function matchingBatchSocialPostUpdate(
       isRecord(item) && item.postId === postId,
   );
   if (!entry) return null;
-  if (isRecord(laterResult)) {
-    if (
-      Array.isArray(laterResult.refused) &&
-      laterResult.refused.some(
-        (item) => isRecord(item) && item.postId === postId,
-      )
-    ) {
-      return null;
-    }
-    if (
-      Array.isArray(laterResult.notTried) &&
-      laterResult.notTried.includes(postId)
-    ) {
-      return null;
-    }
-    if (
-      Array.isArray(laterResult.saved) &&
-      !laterResult.saved.some(
-        (item) => isRecord(item) && item.postId === postId,
-      )
-    ) {
-      return null;
-    }
+  if (!isRecord(laterResult)) return null;
+  if (
+    Array.isArray(laterResult.refused) &&
+    laterResult.refused.some((item) => isRecord(item) && item.postId === postId)
+  ) {
+    return null;
+  }
+  if (
+    Array.isArray(laterResult.notTried) &&
+    laterResult.notTried.includes(postId)
+  ) {
+    return null;
+  }
+  if (
+    Array.isArray(laterResult.stillSaving) &&
+    laterResult.stillSaving.some(
+      (item) => item === postId || (isRecord(item) && item.postId === postId),
+    )
+  ) {
+    return null;
+  }
+  if (
+    !Array.isArray(laterResult.saved) ||
+    !laterResult.saved.some((item) => isRecord(item) && item.postId === postId)
+  ) {
+    return null;
   }
   return {
     ...entry,

@@ -4307,6 +4307,98 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
     expect(clearedAndPreserved.ads?.setByOwner).toBe(true);
   });
 
+  it("preserves nested budget, focus, and start arrays on partial patches unless explicitly cleared (P2 #2)", () => {
+    const base = marketingStrategyPlanSchema.parse({
+      ...strategy,
+      budget: {
+        total: "$600/month",
+        basis: "assumption",
+        lines: [
+          { item: "Search", amount: "$400" },
+          { item: "Retargeting", amount: "$200" },
+        ],
+      },
+      focus: {
+        segment: "Operations leads at 50-person SaaS teams",
+        problem: "Manual triage delays customer responses",
+        trigger: "Support backlog crosses 200 tickets a week",
+        objections: ["Migration takes weeks", "Requires engineering time"],
+        where: ["LinkedIn", "Operations newsletters"],
+      },
+      start: {
+        working: [{ text: "Organic founder posts", basis: "fact" }],
+        gaps: [{ text: "No comparison page", basis: "fact" }],
+        resources: [{ text: "Two recorded product demos", basis: "fact" }],
+      },
+    });
+
+    // Partial patch carrying Zod-defaulted empty arrays must preserve existing arrays & trigger.
+    const partial = patchPlan(
+      base,
+      {
+        calendar: [],
+        budget: {
+          total: "$500/month",
+          basis: "fact",
+          lines: [],
+        },
+        focus: {
+          segment: "Operations leads at 50-person SaaS teams",
+          problem: "Manual handoffs slow onboarding",
+          objections: [],
+          where: [],
+        },
+        start: {
+          working: [],
+          gaps: [{ text: "Missing pricing FAQ", basis: "fact" }],
+          resources: [],
+        },
+      },
+      [],
+    );
+    expect(partial.budget).toEqual({
+      total: "$500/month",
+      basis: "fact",
+      lines: base.budget?.lines,
+    });
+    expect(partial.focus).toEqual({
+      segment: "Operations leads at 50-person SaaS teams",
+      problem: "Manual handoffs slow onboarding",
+      trigger: "Support backlog crosses 200 tickets a week",
+      objections: base.focus?.objections,
+      where: base.focus?.where,
+    });
+    expect(partial.start).toEqual({
+      working: base.start?.working,
+      gaps: [{ text: "Missing pricing FAQ", basis: "fact" }],
+      resources: base.start?.resources,
+    });
+
+    // Explicit clear allows emptying targeted sub-arrays and trigger.
+    const cleared = patchPlan(
+      partial,
+      {
+        calendar: [],
+        budget: { total: "$0", basis: "fact", lines: [] },
+        focus: {
+          segment: "Operations leads at 50-person SaaS teams",
+          problem: "Manual handoffs slow onboarding",
+          objections: [],
+          where: [],
+        },
+        start: { working: [], gaps: [], resources: [] },
+      },
+      [],
+      { clear: ["budget.lines", "focus.trigger", "focus.where", "start.gaps"] },
+    );
+    expect(cleared.budget?.lines).toEqual([]);
+    expect(cleared.focus?.trigger).toBeUndefined();
+    expect(cleared.focus?.where).toEqual([]);
+    expect(cleared.focus?.objections).toEqual(base.focus?.objections);
+    expect(cleared.start?.gaps).toEqual([]);
+    expect(cleared.start?.working).toEqual(base.start?.working);
+  });
+
   it("normalizes newly added or undrafted status: draft entries to idea on Cuso strategy saves while preserving existing drafted entries", async () => {
     cusoFind.mockResolvedValue(HIRE);
     seedStrategy({

@@ -42,9 +42,11 @@ import {
   loadTurnSourceExcerpts,
   ownerChatApproves,
   recoverStaleCmoApplies,
+  undoAppliedCmoChange,
 } from "@/services/cmo-apply-changes.service";
 import {
   beginCmoChangeApply,
+  beginCmoChangeUndo,
   CMO_APPLY_STALE_MS,
   cmoApplyLogOf,
   recordCmoApplyOp,
@@ -13180,5 +13182,237 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(dropAfterUndo.status).toBe(dropBefore.status);
     expect(dropAfterUndo.marketingStrategyId).toBe(world.baseId);
     expect(addedAfterUndo.status).toBe("CANCELED");
+  });
+
+  it("enforces atomic beginCmoChangeUndo, blocks approveMarketingStrategy during undoing, preserves superseded undoing rows, and guards PUBLISHING/PUBLISHED posts (P1 #2)", async () => {
+    const world = await seed();
+    const room = await prisma.chatRoom.create({
+      data: {
+        organizationId: world.organizationId,
+        kind: "direct",
+        directKey: `direct:${randomUUID()}`,
+        name: "Cuso undo race room",
+        createdByUserId: world.ownerId,
+      },
+      select: { id: true },
+    });
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        sharedRoomId: room.id,
+        versionId: "cmo-v30",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        workspaceId: world.workspaceId,
+        sokoBotId: bot.id,
+        clientTurnId: `chat:undo-race:${randomUUID()}`,
+        source: "CHAT",
+        status: "RUNNING",
+        versionId: "cmo-v30",
+        userMessage: "Apply the mid-month calendar update.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+
+    await prisma.marketingStrategy.update({
+      where: { id: world.candidateId },
+      data: { authorTurnId: turn.id },
+    });
+    const moveBefore = await read(world.posts.move.id);
+    const priceBefore = await read(world.posts.price.id);
+    const applied = await applyCmoChange({
+      candidateId: world.candidateId,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Apply the mid-month calendar update.",
+      },
+    });
+    expect(applied.applied).toBe(true);
+
+    const report = await reportCmoUpdate({
+      sokoBotId: bot.id,
+      turnId: turn.id,
+      toolCallId: "tc-report-undo-race",
+      update: {
+        kind: "request",
+        headline: "Applied mid-month update",
+        done: ["Applied mid-month update"],
+        upNext: [],
+        changes: ["Updated mid-month calendar"],
+      },
+    });
+
+    // 1. In-flight non-stale "undoing" rejects concurrent undo cleanly (no raw Hono throw)
+    //    AND blocks approveMarketingStrategy under the Project lock.
+    const opened = await beginCmoChangeUndo({ candidateId: world.candidateId });
+    expect(opened).toEqual({ started: true, baseVersionId: world.baseId });
+
+    const concurrent = await undoAppliedCmoChange({
+      candidateId: world.candidateId,
+      userId: world.ownerId,
+    });
+    expect(concurrent).toEqual({
+      undone: false,
+      reason: "this change is already being undone",
+    });
+
+    await expect(
+      revertCmoUpdate({
+        projectId: world.projectId,
+        userId: world.ownerId,
+        updateId: report.id,
+      }),
+    ).rejects.toBeInstanceOf(CmoConflictError);
+
+    await expect(
+      approveMarketingStrategy({
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        userId: world.ownerId,
+        strategyId: world.baseId,
+      }),
+    ).rejects.toThrow("currently being applied or undone");
+
+    // 2. Superseded unapproved "undoing" row must NEVER be deleted via revertCmoUpdate.
+    const supersededRow = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        approvedAt: null,
+        plan: jsonInput(
+          marketingStrategyPlanSchema.parse({
+            ...plan(CHANGED),
+            applyLog: {
+              state: "undoing",
+              baseVersionId: world.baseId,
+              baseUpdatedAt: world.baseUpdatedAt,
+              candidateDigest: "digest-superseded-undoing",
+              startedAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+              ops: [],
+            },
+          }),
+        ),
+      },
+      select: { id: true },
+    });
+    const supersededReport = await prisma.chatRoomMessage.create({
+      data: {
+        roomId: room.id,
+        senderSokoBotId: bot.id,
+        clientMessageId: `cmo-report:superseded:${randomUUID()}`,
+        content: "Superseded update",
+        metadata: jsonInput({
+          cmo_report: {
+            kind: "request",
+            headline: "Superseded update",
+            done: [],
+            upNext: [],
+            changes: [],
+            previousVersionId: world.baseId,
+            versionId: supersededRow.id,
+          },
+        }),
+      },
+      select: { id: true },
+    });
+    await expect(
+      revertCmoUpdate({
+        projectId: world.projectId,
+        userId: world.ownerId,
+        updateId: supersededReport.id,
+      }),
+    ).rejects.toBeInstanceOf(CmoConflictError);
+    expect(
+      await prisma.marketingStrategy.findUnique({
+        where: { id: supersededRow.id },
+        select: { id: true },
+      }),
+    ).not.toBeNull();
+    // Remove test-only superseded undoing row so candidate undo can proceed cleanly.
+    await prisma.marketingStrategy.delete({ where: { id: supersededRow.id } });
+
+    // 3. Defense-in-depth status guard: a post now in PUBLISHING (at matching revision!)
+    //    is NEVER overwritten during undo, while other unpublished posts still restore cleanly.
+    const priceAfterApply = await read(world.posts.price.id);
+    await prisma.socialPost.update({
+      where: { id: world.posts.price.id },
+      data: { status: "PUBLISHING" },
+    });
+    // Stale timestamp lets undoAppliedCmoChange resume the opened "undoing" cleanly.
+    const staleNow = new Date(Date.now() + CMO_APPLY_STALE_MS + 5_000);
+    const resumed = await undoAppliedCmoChange({
+      candidateId: world.candidateId,
+      userId: world.ownerId,
+      now: staleNow,
+    });
+    expect(resumed).toEqual({ undone: true, baseVersionId: world.baseId });
+
+    const priceAfterUndo = await read(world.posts.price.id);
+    expect(priceAfterUndo.status).toBe("PUBLISHING");
+    expect(priceAfterUndo.text).toBe(priceAfterApply.text);
+    expect(priceAfterUndo.text).not.toBe(priceBefore.text);
+
+    const moveAfterUndo = await read(world.posts.move.id);
+    expect(moveAfterUndo.scheduledAt?.toISOString()).toBe(
+      moveBefore.scheduledAt?.toISOString(),
+    );
+    expect(moveAfterUndo.marketingStrategyId).toBe(world.baseId);
+
+    // 4. base_missing: if baseVersionId no longer exists, beginCmoChangeUndo rejects
+    //    atomically BEFORE changing applyLog.state or touching any post.
+    const missingBaseWorld = await seed();
+    const apply2 = await applyCmoChange({
+      candidateId: missingBaseWorld.candidateId,
+      userId: missingBaseWorld.ownerId,
+      expectedBase: {
+        versionId: missingBaseWorld.baseId,
+        updatedAt: missingBaseWorld.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Apply the mid-month calendar update.",
+      },
+    });
+    expect(apply2.applied).toBe(true);
+    const moveBeforeMissing = await read(missingBaseWorld.posts.move.id);
+    // Transfer any remaining posts off baseId so we can simulate a deleted base version.
+    await prisma.socialPost.updateMany({
+      where: { marketingStrategyId: missingBaseWorld.baseId },
+      data: { marketingStrategyId: missingBaseWorld.candidateId },
+    });
+    await prisma.marketingStrategy.delete({
+      where: { id: missingBaseWorld.baseId },
+    });
+
+    const missingOutcome = await undoAppliedCmoChange({
+      candidateId: missingBaseWorld.candidateId,
+      userId: missingBaseWorld.ownerId,
+    });
+    expect(missingOutcome).toEqual({
+      undone: false,
+      reason: "previous strategy version no longer exists",
+    });
+
+    // Neither candidate applyLog.state nor any post was mutated!
+    const candAfterMissing = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: missingBaseWorld.candidateId },
+      select: { approvedAt: true, plan: true },
+    });
+    expect(candAfterMissing.approvedAt).not.toBeNull();
+    expect(cmoApplyLogOf(candAfterMissing.plan)?.state).toBe("applied");
+    const moveAfterMissing = await read(missingBaseWorld.posts.move.id);
+    expect(moveAfterMissing.scheduledAt?.toISOString()).toBe(
+      moveBeforeMissing.scheduledAt?.toISOString(),
+    );
   });
 });

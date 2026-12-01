@@ -909,6 +909,66 @@ export async function setCmoApplyState(
   });
 }
 
+export type CmoUndoStart =
+  | { started: true; baseVersionId: string }
+  | { started: false; reason: string };
+
+/**
+ * Atomically opens a 1-click Undo under the Project + candidate row locks:
+ * verifies the candidate is still approved, has an `"applied"` applyLog (or a
+ * stale crashed `"undoing"` log), no other apply/undo is open on the Project,
+ * and `log.baseVersionId` still exists before transitioning to `"undoing"`.
+ */
+export async function beginCmoChangeUndo(input: {
+  candidateId: string;
+  now?: Date;
+}): Promise<CmoUndoStart> {
+  const now = input.now ?? new Date();
+  return prisma.$transaction(async (tx) => {
+    const candidate = await lockCandidate(tx, input.candidateId);
+    if (!candidate) return { started: false, reason: "no such version" };
+    if (!candidate.approvedAt) {
+      return { started: false, reason: "version is no longer approved" };
+    }
+    const log = candidate.plan.applyLog;
+    if (!log) {
+      return { started: false, reason: "no applied change log to undo" };
+    }
+    if (log.state === "undoing") {
+      const updatedAt = Date.parse(log.updatedAt);
+      if (
+        Number.isFinite(updatedAt) &&
+        updatedAt >= now.getTime() - CMO_APPLY_STALE_MS
+      ) {
+        return {
+          started: false,
+          reason: "this change is already being undone",
+        };
+      }
+    } else if (log.state !== "applied") {
+      return { started: false, reason: "no applied change log to undo" };
+    }
+    if (await otherOpenApply(tx, candidate.projectId, candidate.id)) {
+      return {
+        started: false,
+        reason: "another change is currently being applied to this strategy",
+      };
+    }
+    const base = await tx.marketingStrategy.findFirst({
+      where: { id: log.baseVersionId, projectId: candidate.projectId },
+      select: { id: true },
+    });
+    if (!base) {
+      return {
+        started: false,
+        reason: "previous strategy version no longer exists",
+      };
+    }
+    await writeLog(tx, candidate, { ...log, state: "undoing" }, now);
+    return { started: true, baseVersionId: log.baseVersionId };
+  });
+}
+
 export type CmoUndoCommit =
   | "undone"
   | "not_undoing"
