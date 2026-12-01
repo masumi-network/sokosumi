@@ -490,7 +490,7 @@ export async function getProjectSeoWorkspace(
     loadSeoBrandTerms(actor),
     options.includeActiveCheck === false
       ? undefined
-      : seoActiveCheck(prisma, actor),
+      : seoActiveCheck(prisma, actor, privateMetricsAllowed),
   ]);
   const taskIds = [
     ...new Set([

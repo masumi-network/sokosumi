@@ -10,7 +10,9 @@ import {
   Plus,
   RotateCw,
 } from "lucide-react";
+import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
+import { taskHref } from "@/app/tasks/utils/task-href";
 import { StatusBadge } from "@/components/soko-bot/status-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -61,6 +63,29 @@ export function SeoCheckRunning({
   const progress = seoRunProgress(workspace, now);
   if (!check || !progress) return null;
   const started = new Date(check.createdAt);
+  // The Task waits for its owner (credits, an input, an approval, a sign-in): the check goes on only from there.
+  if (check.needsAttention)
+    return (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <StatusBadge tone="warning">
+          {t("setup.checkAttentionBadge")}
+        </StatusBadge>
+        <span className="text-muted-foreground text-sm">
+          {t("setup.checkRequested", {
+            when: format.relativeTime(started, now),
+          })}{" "}
+          {t("setup.checkAttention")}
+        </span>
+        {check.taskId ? (
+          <Link
+            href={taskHref({ id: check.taskId, identifier: null, name: "" })}
+            className="text-sm underline underline-offset-4"
+          >
+            {t("openTask")}
+          </Link>
+        ) : null}
+      </div>
+    );
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {/* The agent panel announces a running check; this badge is its picture. */}

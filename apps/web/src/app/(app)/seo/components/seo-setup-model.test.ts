@@ -303,7 +303,12 @@ describe("SEO first-run setup", () => {
       workspace.analyses = [
         { ...check, id: "a1", taskId: null, scopeVersion: 2 },
       ];
-      workspace.activeCheck = { ...check, analysisId: "a1" };
+      workspace.activeCheck = {
+        ...check,
+        analysisId: "a1",
+        taskId: null,
+        needsAttention: false,
+      };
       const now = new Date(started.getTime() + 180 * 60_000);
       vi.setSystemTime(now);
 
@@ -379,6 +384,8 @@ describe("SEO first-run setup", () => {
       status: "running",
       pageIds: ["page-b"],
       createdAt: new Date("2026-01-02T12:00:00Z"),
+      taskId: null,
+      needsAttention: false,
     };
 
     expect(seoCheckBlocking(workspace)).toBe(true);
@@ -387,6 +394,43 @@ describe("SEO first-run setup", () => {
       id: "b",
       status: "running",
       pageIds: ["page-b"],
+    });
+  });
+
+  it("keeps a check whose Task waits for the reader in the slot, with its Task", () => {
+    const workspace = seoTestWorkspace();
+    workspace.activeCheck = {
+      analysisId: "b",
+      kind: "audit_full",
+      status: "requested",
+      pageIds: ["page-b"],
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+      taskId: "task-b",
+      needsAttention: true,
+    };
+    expect(seoRunAction(workspace)?.ready).toBe(false);
+    expect(seoRunningCheck(workspace)).toMatchObject({
+      id: "b",
+      taskId: "task-b",
+      needsAttention: true,
+    });
+    // An older response without Core's check knows no Task status: no attention.
+    workspace.activeCheck = undefined;
+    workspace.analyses = [
+      {
+        id: "a1",
+        kind: "page_check",
+        status: "requested",
+        taskId: "task-a",
+        pageIds: workspace.scope.pageIds,
+        scopeVersion: 2,
+        createdAt: new Date("2026-01-02T12:00:00Z"),
+      },
+    ];
+    expect(seoRunningCheck(workspace)).toMatchObject({
+      id: "a1",
+      taskId: null,
+      needsAttention: false,
     });
   });
 

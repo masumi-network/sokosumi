@@ -99,6 +99,10 @@ export const seoActiveCheckSchema = z
     status: z.enum(["requested", "running"]),
     pageIds: z.array(seoIdSchema),
     createdAt: dateTimeSchema,
+    /** The check's Task, where the reader can open it. Null otherwise. */
+    taskId: z.union([seoIdSchema, z.null()]),
+    /** The Task waits for the reader: credits, an input, an approval, a sign-in or a grant. False when the reader cannot see it. */
+    needsAttention: z.boolean(),
   })
   .openapi("ProjectSeoActiveCheck");
 

@@ -681,6 +681,8 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       status: "requested",
       pageIds: [ids.cHome],
       createdAt: startedAt.toISOString(),
+      taskId: check.taskId,
+      needsAttention: false,
     };
     expect(filtered.activeCheck).toEqual(activeCheck);
     const outside = await addProjectSeoPage(actor, {
@@ -706,6 +708,64 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       (await getProjectSeoWorkspace(actor, { pageIds: [ids.aHome] }))
         .activeCheck,
     ).toBeNull();
+  });
+
+  it("names the Task of a check that waits for its owner, only where the reader sees that Task", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const check = (await analyses()).find((row) => row.kind === "page_check")!;
+    await prisma.task.updateMany({
+      where: { workspaceId, id: { not: check.taskId! } },
+      data: { status: "COMPLETED" },
+    });
+    const activeCheck = async () =>
+      (await getProjectSeoWorkspace(actor, { pageIds: [ids.aHome] }))
+        .activeCheck;
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "OUT_OF_CREDITS" },
+    });
+    expect(await activeCheck()).toMatchObject({
+      analysisId: check.id,
+      status: "requested",
+      taskId: check.taskId,
+      needsAttention: true,
+    });
+
+    // A private Task of another reader: its id and status stay hidden, the stored status speaks.
+    const otherId = randomUUID();
+    await prisma.user.create({
+      data: {
+        id: otherId,
+        name: "Other reader",
+        email: `${otherId}@example.test`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    try {
+      await prisma.task.update({
+        where: { id: check.taskId! },
+        data: { status: "RUNNING", visibility: "PRIVATE", ownerId: otherId },
+      });
+      expect(await activeCheck()).toMatchObject({
+        analysisId: check.id,
+        status: "requested",
+        taskId: null,
+        needsAttention: false,
+      });
+    } finally {
+      await prisma.task.update({
+        where: { id: check.taskId! },
+        data: { visibility: "PUBLIC", ownerId: userId },
+      });
+      await prisma.user.delete({ where: { id: otherId } });
+    }
+    expect(await activeCheck()).toMatchObject({
+      status: "running",
+      taskId: check.taskId,
+      needsAttention: false,
+    });
   });
 
   it("creates nothing new when the same request is sent again", async () => {

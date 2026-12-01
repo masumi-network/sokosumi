@@ -60385,6 +60385,20 @@ export const ProjectSeoActiveCheckSchema = {
             type: 'string',
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z'
+        },
+        taskId: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        needsAttention: {
+            type: 'boolean'
         }
     },
     required: [
@@ -60392,7 +60406,9 @@ export const ProjectSeoActiveCheckSchema = {
         'kind',
         'status',
         'pageIds',
-        'createdAt'
+        'createdAt',
+        'taskId',
+        'needsAttention'
     ]
 } as const;
 

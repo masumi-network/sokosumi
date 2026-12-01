@@ -15661,6 +15661,8 @@
         "checkEnded": "La comprobación terminó.",
         "checkLeft": "Quedan unos {minutes, plural, one {# minuto} other {# minutos}} (estimación).",
         "checkLate": "Tarda más de lo habitual.",
+        "checkAttentionBadge": "Requiere atención",
+        "checkAttention": "Su tarea te espera.",
         "checkProgress": "Progreso de la comprobación (estimación)",
         "googleTitle": "Estadísticas de búsqueda"
       },

@@ -15661,6 +15661,8 @@
         "checkEnded": "The check ended.",
         "checkLeft": "About {minutes, plural, one {# minute} other {# minutes}} left (estimate).",
         "checkLate": "It takes longer than usual.",
+        "checkAttentionBadge": "Needs attention",
+        "checkAttention": "Its Task waits for you.",
         "checkProgress": "Progress of the check (estimate)",
         "googleTitle": "Search statistics"
       },

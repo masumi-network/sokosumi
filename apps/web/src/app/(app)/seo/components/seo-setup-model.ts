@@ -73,8 +73,19 @@ export function seoRunningCheck(
     ]
       .flatMap((check) => {
         const { id, kind, status, pageIds, createdAt } = check;
+        // Without Core's check, the Task's status is not known here.
         return status === "requested" || status === "running"
-          ? [{ id, kind, status, pageIds, createdAt }]
+          ? [
+              {
+                id,
+                kind,
+                status,
+                pageIds,
+                createdAt,
+                taskId: null,
+                needsAttention: false,
+              },
+            ]
           : [];
       })
       .toSorted(

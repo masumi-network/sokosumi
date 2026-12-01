@@ -14735,6 +14735,8 @@ export type ProjectSeoActiveCheck = {
     status: 'requested' | 'running';
     pageIds: Array<string>;
     createdAt: Date;
+    taskId: string | null;
+    needsAttention: boolean;
 };
 
 export type ProjectSeoMonitor = {

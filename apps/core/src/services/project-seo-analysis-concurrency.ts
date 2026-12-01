@@ -8,6 +8,7 @@ import type {
   ProjectSeoWorkspace,
   SeoActor,
 } from "@/schemas/project-seo.schema";
+import { seoLinkedTaskWhere } from "./project-seo-store";
 import { seoAnalysisStatus } from "./seo-analysis-status";
 
 type SeoActiveCheck = NonNullable<ProjectSeoWorkspace["activeCheck"]>;
@@ -16,6 +17,15 @@ export const SEO_INACTIVE_TASK_STATUSES: readonly TaskStatus[] = [
   TaskStatus.COMPLETED,
   TaskStatus.FAILED,
   TaskStatus.CANCELED,
+];
+
+/** An open Task that waits for its owner, not for the agent. */
+const SEO_ATTENTION_TASK_STATUSES: readonly string[] = [
+  TaskStatus.OUT_OF_CREDITS,
+  TaskStatus.INPUT_REQUIRED,
+  TaskStatus.APPROVAL_REQUIRED,
+  TaskStatus.AUTHENTICATION_REQUIRED,
+  TaskStatus.GRANT_PENDING,
 ];
 
 /** Called after the owner lock and idempotency lookup, before dispatching a new Task. */
@@ -46,6 +56,7 @@ type ActiveSeoAnalysisRow = {
   id: string;
   kind: string;
   status: string;
+  taskId: string;
   taskStatus: string;
   pageIds: string[];
   createdAt: Date;
@@ -62,7 +73,7 @@ async function activeSeoAnalyses(
       ? PrismaRaw.sql`a."auditId" = ${actor.owner.id}::uuid AND a."projectId" IS NULL`
       : PrismaRaw.sql`a."projectId" = ${actor.owner.id}::uuid AND a."auditId" IS NULL`;
   return db.$queryRaw<ActiveSeoAnalysisRow[]>`
-    SELECT a.id, a.kind, a.status, t.status::text AS "taskStatus", a."pageIds", a."createdAt"
+    SELECT a.id, a.kind, a.status, t.id AS "taskId", t.status::text AS "taskStatus", a."pageIds", a."createdAt"
     FROM ${sharedTable("project_seo_analysis")} a
     JOIN ${sharedTable("task")} t ON t.id = a."taskId"
     WHERE ${owner} AND t."archivedAt" IS NULL
@@ -80,22 +91,45 @@ export async function hasActiveSeoAnalysis(
   return (await activeSeoAnalyses(db, actor, ignoreTaskId)).length > 0;
 }
 
-/** The check that makes `requireNoActiveSeoAnalysis` refuse a new one, read with the same rule. Null when none does. */
+/**
+ * The check that makes `requireNoActiveSeoAnalysis` refuse a new one, read with the same rule. Null when none does.
+ * Its Task's status and id show only where the reader can see that Task; otherwise the stored status speaks.
+ */
 export async function seoActiveCheck(
-  db: Pick<Prisma.TransactionClient, "$queryRaw">,
-  actor: Pick<SeoActor, "owner">,
+  db: Pick<Prisma.TransactionClient, "$queryRaw" | "task">,
+  actor: Pick<SeoActor, "owner" | "workspaceId" | "userId">,
+  ownerPrivateAccess: boolean,
 ): Promise<SeoActiveCheck | null> {
-  const checks = (await activeSeoAnalyses(db, actor)).map((row) => ({
-    analysisId: row.id,
-    kind: row.kind as SeoActiveCheck["kind"],
-    // A saved result does not free the slot while its Task stays open.
-    status:
-      seoAnalysisStatus(row.status, row.taskStatus) === "requested"
-        ? ("requested" as const)
-        : ("running" as const),
-    pageIds: row.pageIds,
-    createdAt: row.createdAt.toISOString(),
-  }));
+  const rows = await activeSeoAnalyses(db, actor);
+  const visible = new Set(
+    rows.length
+      ? (
+          await db.task.findMany({
+            where: {
+              id: { in: rows.map((row) => row.taskId) },
+              ...seoLinkedTaskWhere(actor, ownerPrivateAccess),
+            },
+            select: { id: true },
+          })
+        ).map((task) => task.id)
+      : [],
+  );
+  const checks = rows.map((row) => {
+    const taskStatus = visible.has(row.taskId) ? row.taskStatus : undefined;
+    return {
+      analysisId: row.id,
+      kind: row.kind as SeoActiveCheck["kind"],
+      // A saved result does not free the slot while its Task stays open.
+      status:
+        seoAnalysisStatus(row.status, taskStatus) === "requested"
+          ? ("requested" as const)
+          : ("running" as const),
+      pageIds: row.pageIds,
+      createdAt: row.createdAt.toISOString(),
+      taskId: taskStatus ? row.taskId : null,
+      needsAttention: SEO_ATTENTION_TASK_STATUSES.includes(taskStatus ?? ""),
+    };
+  });
   const rank = (check: SeoActiveCheck) =>
     (check.status === "running" ? 0 : 2) +
     (check.kind === "audit_full" ? 0 : 1);

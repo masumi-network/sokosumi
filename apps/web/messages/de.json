@@ -15661,6 +15661,8 @@
         "checkEnded": "Die Prüfung ist beendet.",
         "checkLeft": "Noch etwa {minutes, plural, one {# Minute} other {# Minuten}} (Schätzung).",
         "checkLate": "Es dauert länger als üblich.",
+        "checkAttentionBadge": "Braucht Aufmerksamkeit",
+        "checkAttention": "Die Aufgabe wartet auf dich.",
         "checkProgress": "Fortschritt der Prüfung (Schätzung)",
         "googleTitle": "Suchstatistiken"
       },
