@@ -80,7 +80,6 @@ export const fixtureActions: CmoAppActions = {
     loadWatchlist: async () => ({ watchlist: trendWatchlist, error: null }),
     addSource: async () => ({
       source: trendWatchlist.sources[0] ?? null,
-      watchlist: trendWatchlist,
       error: null,
     }),
     removeSource: async (sourceId) => ({ removedId: sourceId, error: null }),

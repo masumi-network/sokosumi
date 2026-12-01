@@ -56,7 +56,6 @@ function stubActions(patch: Partial<TrendActions> = {}): TrendActions {
     })),
     addSource: vi.fn(async () => ({
       source: trendWatchlist.sources[0] ?? null,
-      watchlist: trendWatchlist,
       error: null,
     })),
     removeSource: vi.fn(async (sourceId: string) => ({
@@ -185,14 +184,24 @@ describe("TrendsPage", () => {
     expect(text()).toContain("Watch the timer on both sides.");
   });
 
-  it("opens Cuso chat with a prefilled adaptation prompt on 1-click Adapt", async () => {
-    const compose = vi.fn();
+  it("opens Cuso chat with a prefilled adaptation prompt on 1-click Adapt using secondary buttons", async () => {
+    const compose = vi.fn<(text: string) => void>();
     await render(stubActions(), compose);
+
+    const adaptButtons = [...container.querySelectorAll("button")].filter(
+      (element) => element.textContent?.trim() === "Adapt this with Cuso",
+    );
+    expect(adaptButtons.length).toBeGreaterThan(0);
+    for (const button of adaptButtons) {
+      expect(button.classList.contains("button-secondary")).toBe(true);
+      expect(button.classList.contains("trend-adapt")).toBe(false);
+    }
 
     await press("Adapt this with Cuso", 0);
 
     expect(compose).toHaveBeenCalledTimes(1);
-    const prompt = compose.mock.calls[0]?.[0] as string;
+    const prompt = compose.mock.calls[0]?.[0];
+    expect(prompt).toBeDefined();
     expect(prompt).toContain("Split-screen stopwatch proving a faster setup");
     expect(prompt).toContain("@rocketbuilders");
     expect(prompt).toContain("Acme Rockets");
@@ -204,13 +213,11 @@ describe("TrendsPage", () => {
       .fn<TrendActions["addSource"]>()
       .mockResolvedValueOnce({
         source: null,
-        watchlist: null,
         error:
           "Enter a valid handle or profile link for the chosen network and try again.",
       })
       .mockResolvedValueOnce({
         source: trendWatchlist.sources[0],
-        watchlist: trendWatchlist,
         error: null,
       });
     const removeSource = vi.fn(async (id: string) => ({
@@ -339,5 +346,219 @@ describe("TrendsPage", () => {
     expect(text()).toContain("not on Preprod");
     await press("Try again");
     expect(text()).toContain("Split-screen stopwatch proving a faster setup");
+  });
+
+  it("keeps the loading skeleton visible across staggered parallel initial loads", async () => {
+    let finishWatchlist: () => void = () => {};
+    let finishBreakouts: () => void = () => {};
+    await render(
+      stubActions({
+        loadWatchlist: () =>
+          new Promise((resolve) => {
+            finishWatchlist = () =>
+              resolve({ watchlist: trendWatchlist, error: null });
+          }),
+        loadBreakouts: () =>
+          new Promise((resolve) => {
+            finishBreakouts = () =>
+              resolve({ data: trendBreakouts, error: null });
+          }),
+      }),
+    );
+
+    // Watchlist resolves first: breakouts still in flight -> no empty-state flash.
+    await act(async () => {
+      finishWatchlist();
+    });
+    expect(container.querySelector("[aria-busy='true']")).not.toBeNull();
+    expect(text()).not.toContain("Watch accounts to spot repeatable formats");
+
+    await act(async () => {
+      finishBreakouts();
+    });
+    expect(container.querySelector("[aria-busy='true']")).toBeNull();
+    expect(text()).toContain("Split-screen stopwatch proving a faster setup");
+
+    // Reverse order: breakouts resolves first while watchlist is still in flight -> no 0/15 flash.
+    let finishWatchlist2: () => void = () => {};
+    let finishBreakouts2: () => void = () => {};
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(
+      stubActions({
+        loadWatchlist: () =>
+          new Promise((resolve) => {
+            finishWatchlist2 = () =>
+              resolve({ watchlist: trendWatchlist, error: null });
+          }),
+        loadBreakouts: () =>
+          new Promise((resolve) => {
+            finishBreakouts2 = () =>
+              resolve({ data: trendBreakouts, error: null });
+          }),
+      }),
+    );
+
+    await act(async () => {
+      finishBreakouts2();
+    });
+    expect(container.querySelector("[aria-busy='true']")).not.toBeNull();
+    expect(text()).not.toContain("0 / 15 watched");
+
+    await act(async () => {
+      finishWatchlist2();
+    });
+    expect(container.querySelector("[aria-busy='true']")).toBeNull();
+    expect(text()).toContain("3 / 15 watched accounts");
+  });
+
+  it("clears the updating filters status if a filter reload rejects", async () => {
+    const loadBreakouts = vi
+      .fn<TrendActions["loadBreakouts"]>()
+      .mockResolvedValueOnce({ data: trendBreakouts, error: null })
+      .mockRejectedValueOnce(new Error("network down"));
+
+    await render(stubActions({ loadBreakouts }));
+    expect(text()).toContain("Split-screen stopwatch proving a faster setup");
+
+    await press("TikTok");
+    expect(text()).toContain("Breakout posts did not load");
+    expect(text()).not.toContain("Updating breakout posts");
+  });
+
+  it("renders an error PageLead and hides fake 0/15 slots and add form on initial load failure", async () => {
+    const loadWatchlist = vi
+      .fn<TrendActions["loadWatchlist"]>()
+      .mockResolvedValueOnce({
+        watchlist: null,
+        error: "Could not load your watched accounts. Try again.",
+      })
+      .mockResolvedValueOnce({
+        watchlist: trendWatchlist,
+        error: null,
+      });
+    const loadBreakouts = vi
+      .fn<TrendActions["loadBreakouts"]>()
+      .mockResolvedValueOnce({
+        data: null,
+        error: "Could not load what's working right now. Try again.",
+      })
+      .mockResolvedValueOnce({
+        data: trendBreakouts,
+        error: null,
+      });
+
+    await render(stubActions({ loadWatchlist, loadBreakouts }));
+
+    expect(text()).toContain("What's working did not load.");
+    expect(text()).not.toContain("0 / 15 watched");
+    expect(container.querySelector(".trend-form")).toBeNull();
+
+    await press("Try again");
+    expect(text()).toContain("3 / 15 watched accounts");
+    expect(container.querySelector(".trend-form")).not.toBeNull();
+
+    // Watchlist-only failure hides 0 / 15 counter and Add account form while keeping breakouts visible.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(
+      stubActions({
+        loadWatchlist: async () => ({
+          watchlist: null,
+          error: "Could not load your watched accounts. Try again.",
+        }),
+      }),
+    );
+    expect(text()).toContain("Split-screen stopwatch proving a faster setup");
+    expect(text()).toContain(
+      "Could not load your watched accounts. Try again.",
+    );
+    expect(text()).not.toContain("0 / 15 watched");
+    expect(container.querySelector(".trend-form")).toBeNull();
+  });
+
+  it("retries failed BreakoutCard detail loads inline and resets detail after Refresh", async () => {
+    const loadPost = vi
+      .fn<TrendActions["loadPost"]>()
+      .mockResolvedValueOnce({
+        post: null,
+        error: "Could not load the full post details. Try again.",
+      })
+      .mockResolvedValueOnce({
+        post: trendPostDetail,
+        error: null,
+      });
+
+    await render(stubActions({ loadPost }));
+
+    await press("Show format breakdown", 0);
+    expect(text()).toContain(
+      "Could not load the full post details. Try again.",
+    );
+    expect(loadPost).toHaveBeenCalledTimes(1);
+
+    await press("Try again");
+    expect(loadPost).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("Watch the timer on both sides.");
+
+    // Refresh reloads breakouts and resets expanded card detail cleanly.
+    await press("Refresh");
+    expect(text()).not.toContain("Watch the timer on both sides.");
+  });
+
+  it("blocks duplicate concurrent Add and Remove submissions at runtime", async () => {
+    let finishAdd: () => void = () => {};
+    const addSource = vi.fn(
+      () =>
+        new Promise<{
+          source: (typeof trendWatchlist.sources)[number] | null;
+          error: string | null;
+        }>((resolve) => {
+          finishAdd = () =>
+            resolve({ source: trendWatchlist.sources[0] ?? null, error: null });
+        }),
+    );
+    let finishRemove: () => void = () => {};
+    const removeSource = vi.fn(
+      (sourceId: string) =>
+        new Promise<{ removedId: string | null; error: string | null }>(
+          (resolve) => {
+            finishRemove = () => resolve({ removedId: sourceId, error: null });
+          },
+        ),
+    );
+    await render(stubActions({ addSource, removeSource }));
+
+    const input =
+      container.querySelector<HTMLInputElement>(".trend-form input");
+    const form = container.querySelector<HTMLFormElement>(".trend-form");
+    if (!input || !form) throw new Error("Missing watchlist form");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(input, "@doubleclick");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const addBtn = findButton("Add account");
+    await act(async () => {
+      addBtn.click();
+      addBtn.click();
+    });
+    expect(addSource).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finishAdd();
+    });
+
+    const removeBtn = findButton("Remove", 0);
+    await act(async () => {
+      removeBtn.click();
+      removeBtn.click();
+    });
+    expect(removeSource).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finishRemove();
+    });
   });
 });

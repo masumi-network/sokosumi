@@ -22,6 +22,7 @@ const setCookie = vi.fn((name: string, value: string) => {
 /** The …ForProject operations a Cuso action calls, by name. */
 const forProject = Object.fromEntries(
   [
+    "addCmoTrendSourceForProject",
     "answerCmoBrandBrainQuestionForProject",
     "answerCmoMarketingStrategyQuestionForProject",
     "applyCmoPlanAnswersForProject",
@@ -36,11 +37,16 @@ const forProject = Object.fromEntries(
     "finalizeCmoSocialConnectionForProject",
     "fixCmoBrandSectionForProject",
     "getCmoCalendarEntryTextForProject",
+    "getCmoTrendPostForProject",
+    "getCmoTrendWatchlistForProject",
     "initiateCmoSocialConnectionForProject",
     "launchCmoSearchAdForProject",
     "listCmoAdCampaignsForProject",
     "listCmoAdChoicesForProject",
+    "listCmoTrendBreakoutsForProject",
     "pauseCmoCalendarEntryForProject",
+    "refreshCmoTrendsForProject",
+    "removeCmoTrendSourceForProject",
     "requestCmoStrategyForProject",
     "retryCmoOnboardingForProject",
     "revertCmoUpdateForProject",
@@ -52,19 +58,13 @@ const forProject = Object.fromEntries(
   ].map((name) => [name, vi.fn()]),
 );
 
-/** The standard chat, bot and trend routes a Cuso action calls, by name. */
+/** The standard chat and bot routes a Cuso action calls, by name. */
 const standardRoutes = Object.fromEntries(
   [
-    "addProjectTrendSource",
     "completeSokoBotIntegrationAuth",
     "getChatsRoomsByIdMessages",
-    "getProjectTrendPost",
-    "getProjectTrendWatchlist",
-    "listProjectTrendBreakouts",
     "postChatsRoomsByIdMessages",
     "postComposioCallbackComplete",
-    "refreshProjectTrends",
-    "removeProjectTrendSource",
   ].map((name) => [name, vi.fn()]),
 );
 
@@ -1039,20 +1039,20 @@ describe("the Cuso on screen", () => {
   });
 
   describe("Trend Radar actions", () => {
-    const inBetaHeader = {
-      headers: { authorization: "Bearer t", "X-Organization-Slug": "beta" },
+    const authHeader = {
+      headers: { authorization: "Bearer t" },
     };
 
-    it("loads watchlist, breakouts and post detail in Cuso's organization workspace", async () => {
-      standardRoutes.getProjectTrendWatchlist.mockResolvedValue({
+    it("loads watchlist, breakouts and post detail through dedicated CMO routes", async () => {
+      forProject.getCmoTrendWatchlistForProject.mockResolvedValue({
         data: { data: { sources: [], maxSources: 15, remainingSlots: 15 } },
         response: { status: 200 },
       });
-      standardRoutes.listProjectTrendBreakouts.mockResolvedValue({
+      forProject.listCmoTrendBreakoutsForProject.mockResolvedValue({
         data: { data: { breakouts: [], risingFormats: [] } },
         response: { status: 200 },
       });
-      standardRoutes.getProjectTrendPost.mockResolvedValue({
+      forProject.getCmoTrendPostForProject.mockResolvedValue({
         data: { data: { id: "post-1", transcript: "hello" } },
         response: { status: 200 },
       });
@@ -1062,10 +1062,10 @@ describe("the Cuso on screen", () => {
         watchlist: { sources: [], maxSources: 15, remainingSlots: 15 },
         error: null,
       });
-      expect(standardRoutes.getProjectTrendWatchlist).toHaveBeenCalledWith(
+      expect(forProject.getCmoTrendWatchlistForProject).toHaveBeenCalledWith(
         expect.objectContaining({
-          ...inBetaHeader,
-          path: { id: "project-2" },
+          ...authHeader,
+          path: { projectId: "project-2" },
         }),
       );
 
@@ -1077,10 +1077,10 @@ describe("the Cuso on screen", () => {
         data: { breakouts: [], risingFormats: [] },
         error: null,
       });
-      expect(standardRoutes.listProjectTrendBreakouts).toHaveBeenCalledWith(
+      expect(forProject.listCmoTrendBreakoutsForProject).toHaveBeenCalledWith(
         expect.objectContaining({
-          ...inBetaHeader,
-          path: { id: "project-2" },
+          ...authHeader,
+          path: { projectId: "project-2" },
           query: {
             platform: "tiktok",
             windowDays: 7,
@@ -1095,28 +1095,19 @@ describe("the Cuso on screen", () => {
         post: { id: "post-1", transcript: "hello" },
         error: null,
       });
-      expect(standardRoutes.getProjectTrendPost).toHaveBeenCalledWith(
+      expect(forProject.getCmoTrendPostForProject).toHaveBeenCalledWith(
         expect.objectContaining({
-          ...inBetaHeader,
-          path: { id: "project-2", postId: "post-1" },
+          ...authHeader,
+          path: { projectId: "project-2", postId: "post-1" },
         }),
       );
+      expect(getCmoOverviewForProject).not.toHaveBeenCalled();
     });
 
-    it("adds, removes and refreshes trend sources and maps 409, 422, 404 and network errors", async () => {
-      standardRoutes.addProjectTrendSource.mockResolvedValueOnce({
+    it("adds, removes and refreshes trend sources via CMO routes and maps 409, 422, 404 and network errors", async () => {
+      forProject.addCmoTrendSourceForProject.mockResolvedValueOnce({
         data: { data: { id: "src-1" } },
         response: { status: 201 },
-      });
-      standardRoutes.getProjectTrendWatchlist.mockResolvedValueOnce({
-        data: {
-          data: {
-            sources: [{ id: "src-1" }],
-            maxSources: 15,
-            remainingSlots: 14,
-          },
-        },
-        response: { status: 200 },
       });
 
       const added = await addTrendSource("project-2", {
@@ -1124,13 +1115,30 @@ describe("the Cuso on screen", () => {
         handle: "@creator",
         role: "CATEGORY_CREATOR",
       });
-      expect(added.error).toBeNull();
-      expect(added.watchlist?.remainingSlots).toBe(14);
+      expect(added).toEqual({
+        source: { id: "src-1" },
+        error: null,
+      });
+      expect(forProject.addCmoTrendSourceForProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2" },
+          body: {
+            platform: "tiktok",
+            handle: "@creator",
+            role: "CATEGORY_CREATOR",
+          },
+        }),
+      );
+      expect(forProject.getCmoTrendWatchlistForProject).not.toHaveBeenCalled();
 
       // 409 cap reached
-      standardRoutes.addProjectTrendSource.mockResolvedValueOnce({
+      forProject.addCmoTrendSourceForProject.mockResolvedValueOnce({
         data: undefined,
-        error: { message: "Watchlist cap of 15 reached" },
+        error: {
+          kind: "trend_source_limit_reached",
+          message: "Watchlist cap of 15 reached",
+        },
         response: { status: 409 },
       });
       const capped = await addTrendSource("project-2", {
@@ -1139,24 +1147,20 @@ describe("the Cuso on screen", () => {
       });
       expect(capped.error).toContain("15 accounts");
 
-      // 409 CMO read-only lock never mentions Sokosumi
-      standardRoutes.addProjectTrendSource.mockResolvedValueOnce({
+      // 422 invalid handle
+      forProject.addCmoTrendSourceForProject.mockResolvedValueOnce({
         data: undefined,
-        error: {
-          kind: "cmo_project_read_only",
-          message: "CMO project is read-only in Sokosumi",
-        },
-        response: { status: 409 },
+        error: { message: "Invalid handle for x" },
+        response: { status: 422 },
       });
-      const locked = await addTrendSource("project-2", {
+      const invalid = await addTrendSource("project-2", {
         platform: "x",
-        handle: "@locked",
+        handle: "not valid",
       });
-      expect(locked.error).toContain("Watchlist edits are turned off");
-      expect(locked.error?.toLowerCase()).not.toContain("sokosumi");
+      expect(invalid.error).toContain("valid handle or profile link");
 
       // 422 Preprod mainnet-only refusal
-      standardRoutes.listProjectTrendBreakouts.mockResolvedValueOnce({
+      forProject.listCmoTrendBreakoutsForProject.mockResolvedValueOnce({
         data: undefined,
         error: {
           kind: "mainnet_only_feature",
@@ -1168,7 +1172,7 @@ describe("the Cuso on screen", () => {
       expect(preprod.error).toContain("Preprod");
 
       // Remove 200 and 404
-      standardRoutes.removeProjectTrendSource.mockResolvedValueOnce({
+      forProject.removeCmoTrendSourceForProject.mockResolvedValueOnce({
         data: { data: { id: "src-1", trendAccountId: "acc-1" } },
         response: { status: 200 },
       });
@@ -1176,8 +1180,14 @@ describe("the Cuso on screen", () => {
         removedId: "src-1",
         error: null,
       });
+      expect(forProject.removeCmoTrendSourceForProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2", sourceId: "src-1" },
+        }),
+      );
 
-      standardRoutes.removeProjectTrendSource.mockResolvedValueOnce({
+      forProject.removeCmoTrendSourceForProject.mockResolvedValueOnce({
         data: undefined,
         error: { message: "Not found" },
         response: { status: 404 },
@@ -1188,7 +1198,7 @@ describe("the Cuso on screen", () => {
       });
 
       // Refresh success and network error
-      standardRoutes.refreshProjectTrends.mockResolvedValueOnce({
+      forProject.refreshCmoTrendsForProject.mockResolvedValueOnce({
         data: { data: { polled: 2, skippedCooldown: 1 } },
         response: { status: 200 },
       });
@@ -1197,8 +1207,14 @@ describe("the Cuso on screen", () => {
         summary: { polled: 2, skippedCooldown: 1 },
         error: null,
       });
+      expect(forProject.refreshCmoTrendsForProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2" },
+        }),
+      );
 
-      standardRoutes.refreshProjectTrends.mockRejectedValueOnce(
+      forProject.refreshCmoTrendsForProject.mockRejectedValueOnce(
         new Error("ECONNRESET"),
       );
       const offline = await refreshTrends("project-2");

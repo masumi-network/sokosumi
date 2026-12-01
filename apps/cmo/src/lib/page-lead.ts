@@ -294,10 +294,12 @@ export function competitorsLead(data: CmoCompetitors): PageLeadText {
 export function trendsLead(data: {
   breakoutsCount: number;
   risingCount: number;
-  watchedCount: number;
+  watchedCount: number | null;
   maxSources: number;
   platform: TrendPlatform | null;
   windowDays: number;
+  breakoutsFailed?: boolean;
+  watchlistFailed?: boolean;
 }): PageLeadText {
   const scope = [
     "What's working",
@@ -307,11 +309,17 @@ export function trendsLead(data: {
     .filter(Boolean)
     .join(" · ");
 
-  if (data.watchedCount === 0 && data.breakoutsCount === 0) {
+  if (data.breakoutsFailed && data.watchlistFailed) {
     return {
       kicker: "What's working",
-      title: "No accounts watched yet.",
-      line: `Watch up to ${data.maxSources} accounts in your market to spot repeatable post formats as they take off.`,
+      title: "What's working did not load.",
+    };
+  }
+
+  if (data.breakoutsFailed) {
+    return {
+      kicker: scope,
+      title: "Breakout posts did not load.",
     };
   }
 
@@ -324,6 +332,21 @@ export function trendsLead(data: {
       kicker: scope,
       title: `${count(data.breakoutsCount, "breakout post", "breakout posts")} right now.`,
       line,
+    };
+  }
+
+  if (data.watchlistFailed || data.watchedCount === null) {
+    return {
+      kicker: scope,
+      title: "Your watched accounts did not load.",
+    };
+  }
+
+  if (data.watchedCount === 0) {
+    return {
+      kicker: "What's working",
+      title: "No accounts watched yet.",
+      line: `Watch up to ${data.maxSources} accounts in your market to spot repeatable post formats as they take off.`,
     };
   }
 

@@ -18,4 +18,4 @@
 - Clear messages when all 15 watchlist slots are full, a handle or profile link is invalid, or accounts were recently checked on cooldown.
 - Clean empty states before accounts are watched or before the first breakout lands.
 
-**Missing today:** live watchlist edits and manual refresh through the shared project routes are blocked on CMO-locked projects (409) until dedicated CMO trend write routes ship; Cuso's scheduled checks still refresh watched accounts automatically.
+**Missing today:** live CMO founders can now add, remove and manually refresh watched accounts directly through the dedicated CMO trend routes (`/v1/cmo/projects/{projectId}/trends/*`) without hitting the shared project lock; Cuso's automatic trend context and chat tools remain opt-in per version until eval gating finishes.

@@ -4,7 +4,7 @@ import {
   type AvailableAdAccount,
   addCmoCompetitorForProject,
   addCmoCompetitorMoveToStrategyForProject,
-  addProjectTrendSource,
+  addCmoTrendSourceForProject,
   answerCmoBrandBrainQuestionForProject,
   answerCmoMarketingStrategyQuestionForProject,
   applyCmoPlanAnswersForProject,
@@ -44,16 +44,16 @@ import {
   getCmoOverviewForProject,
   getCmoPicturesForProject,
   getCmoSeoForProject,
+  getCmoTrendPostForProject,
+  getCmoTrendWatchlistForProject,
   getContactLists,
-  getProjectTrendPost,
-  getProjectTrendWatchlist,
   initiateCmoSocialConnectionForProject,
   launchCmoSearchAdForProject,
   listCmoAdCampaignsForProject,
   listCmoAdChoicesForProject,
   listCmoCusos,
   listCmoPlans,
-  listProjectTrendBreakouts,
+  listCmoTrendBreakoutsForProject,
   markCmoLandingPageLiveForProject,
   markCmoUpgradeSeenForProject,
   openCmoCustomerPortalForProject,
@@ -65,9 +65,9 @@ import {
   postContactLists,
   postContactListsByIdImport,
   readCmoTikTokCreatorForDraft,
-  refreshProjectTrends,
+  refreshCmoTrendsForProject,
   removeCmoCompetitorForProject,
-  removeProjectTrendSource,
+  removeCmoTrendSourceForProject,
   requestCmoArticleDraftForProject,
   requestCmoArticleIdeasForProject,
   requestCmoStrategyForProject,
@@ -1678,31 +1678,15 @@ export async function addCompetitorMoveToStrategy(
   );
 }
 
-async function trendWorkspace(projectId: string) {
-  const core = await requireCore();
-  const overview = await overviewOf(core, projectId);
-  if (!overview) return null;
-  return {
-    client: core.client,
-    headers: chatHeaders(core, overview),
-  };
-}
-
 /** Lists watched accounts and remaining slots for Trend Radar. */
 export async function loadTrendWatchlist(
   projectId: string,
 ): Promise<TrendWatchlistResult> {
   try {
-    const workspace = await trendWorkspace(projectId);
-    if (!workspace) {
-      return {
-        watchlist: null,
-        error: describeTrendApiError("watchlist", 404, null),
-      };
-    }
-    const { data, error, response } = await getProjectTrendWatchlist({
-      ...workspace,
-      path: { id: projectId },
+    const core = await requireCore();
+    const { data, error, response } = await getCmoTrendWatchlistForProject({
+      ...core,
+      path: { projectId },
     });
     if (data) return { watchlist: data.data, error: null };
     return {
@@ -1723,39 +1707,25 @@ export async function addTrendSource(
   body: ProjectTrendSourceCreate,
 ): Promise<TrendAddSourceResult> {
   try {
-    const workspace = await trendWorkspace(projectId);
-    if (!workspace) {
-      return {
-        source: null,
-        watchlist: null,
-        error: describeTrendApiError("add", 404, null),
-      };
-    }
-    const { data, error, response } = await addProjectTrendSource({
-      ...workspace,
-      path: { id: projectId },
+    const core = await requireCore();
+    const { data, error, response } = await addCmoTrendSourceForProject({
+      ...core,
+      path: { projectId },
       body,
     });
-    if (!data) {
+    if (data) {
       return {
-        source: null,
-        watchlist: null,
-        error: describeTrendApiError("add", response?.status, error),
+        source: data.data,
+        error: null,
       };
     }
-    const refreshed = await getProjectTrendWatchlist({
-      ...workspace,
-      path: { id: projectId },
-    }).catch(() => null);
     return {
-      source: data.data,
-      watchlist: refreshed?.data?.data ?? null,
-      error: null,
+      source: null,
+      error: describeTrendApiError("add", response?.status, error),
     };
   } catch {
     return {
       source: null,
-      watchlist: null,
       error: describeTrendApiError("add", undefined, null),
     };
   }
@@ -1767,16 +1737,10 @@ export async function removeTrendSource(
   sourceId: string,
 ): Promise<TrendRemoveSourceResult> {
   try {
-    const workspace = await trendWorkspace(projectId);
-    if (!workspace) {
-      return {
-        removedId: null,
-        error: describeTrendApiError("remove", 404, null),
-      };
-    }
-    const { data, error, response } = await removeProjectTrendSource({
-      ...workspace,
-      path: { id: projectId, sourceId },
+    const core = await requireCore();
+    const { data, error, response } = await removeCmoTrendSourceForProject({
+      ...core,
+      path: { projectId, sourceId },
     });
     if (data) return { removedId: data.data.id, error: null };
     return {
@@ -1797,16 +1761,10 @@ export async function loadTrendBreakouts(
   filters: TrendBreakoutFilters = {},
 ): Promise<TrendBreakoutsResult> {
   try {
-    const workspace = await trendWorkspace(projectId);
-    if (!workspace) {
-      return {
-        data: null,
-        error: describeTrendApiError("breakouts", 404, null),
-      };
-    }
-    const { data, error, response } = await listProjectTrendBreakouts({
-      ...workspace,
-      path: { id: projectId },
+    const core = await requireCore();
+    const { data, error, response } = await listCmoTrendBreakoutsForProject({
+      ...core,
+      path: { projectId },
       query: {
         ...(filters.platform ? { platform: filters.platform } : {}),
         ...(filters.windowDays ? { windowDays: filters.windowDays } : {}),
@@ -1833,16 +1791,10 @@ export async function loadTrendPost(
   postId: string,
 ): Promise<TrendPostDetailResult> {
   try {
-    const workspace = await trendWorkspace(projectId);
-    if (!workspace) {
-      return {
-        post: null,
-        error: describeTrendApiError("post", 404, null),
-      };
-    }
-    const { data, error, response } = await getProjectTrendPost({
-      ...workspace,
-      path: { id: projectId, postId },
+    const core = await requireCore();
+    const { data, error, response } = await getCmoTrendPostForProject({
+      ...core,
+      path: { projectId, postId },
     });
     if (data) return { post: data.data, error: null };
     return {
@@ -1862,16 +1814,10 @@ export async function refreshTrends(
   projectId: string,
 ): Promise<TrendRefreshResult> {
   try {
-    const workspace = await trendWorkspace(projectId);
-    if (!workspace) {
-      return {
-        summary: null,
-        error: describeTrendApiError("refresh", 404, null),
-      };
-    }
-    const { data, error, response } = await refreshProjectTrends({
-      ...workspace,
-      path: { id: projectId },
+    const core = await requireCore();
+    const { data, error, response } = await refreshCmoTrendsForProject({
+      ...core,
+      path: { projectId },
     });
     if (data) return { summary: data.data, error: null };
     return {

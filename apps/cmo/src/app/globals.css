@@ -6129,15 +6129,6 @@ body:has(.app) > .cookie-panel {
   gap: var(--space-2);
 }
 
-.button-small.trend-adapt {
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.button-small.trend-adapt:hover:not(:disabled) {
-  background: var(--primary-hover);
-}
-
 .trend-source-row {
   flex-wrap: wrap;
   gap: var(--space-2);

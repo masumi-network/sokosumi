@@ -127,7 +127,6 @@ export interface TrendWatchlistResult {
 
 export interface TrendAddSourceResult {
   source: ProjectTrendSource | null;
-  watchlist: ProjectTrendWatchlist | null;
   error: string | null;
 }
 
@@ -265,11 +264,12 @@ export function formatPostMetrics(breakout: ProjectTrendBreakout): string[] {
 
 export function safeExternalUrl(url: string | null | undefined): string | null {
   if (!url) return null;
-  const parsed = URL.parse(url.trim());
-  if (!parsed) return null;
-  return parsed.protocol === "https:" || parsed.protocol === "http:"
-    ? parsed.toString()
-    : null;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 function countWord(n: number, one: string, many: string): string {
@@ -305,54 +305,102 @@ export function formatRefreshSummary(
   return `${bits.join(", ")}${tail}.`;
 }
 
+export const MAX_ADAPT_PROMPT_CHARS = 1_500;
+
+function stripControlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    out += code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? " " : value[i];
+  }
+  return out;
+}
+
+function cleanPromptText(
+  value: string | null | undefined,
+  maxChars: number,
+): string {
+  if (!value) return "";
+  const cleaned = stripControlChars(value).replace(/\s+/g, " ").trim();
+  if (cleaned.length <= maxChars) return cleaned;
+  if (maxChars <= 3) return cleaned.slice(0, maxChars);
+  return `${cleaned.slice(0, maxChars - 3).trimEnd()}...`;
+}
+
 /**
  * Plain-English chat prompt asking Cuso to adapt a breakout post's repeatable
  * structure for the owner's brand without copying wording or claims.
+ *
+ * Raw third-party captions are never pasted into the owner's untainted prompt;
+ * Cuso inspects raw post text via Core's `read_trend_post` web-taint boundary
+ * using the included reference post ID when needed.
  */
 export function buildAdaptWithCusoPrompt(
   breakout: ProjectTrendBreakout,
   businessName?: string | null,
 ): string {
   const platform = trendPlatformLabel(breakout.platform);
-  const handle = formatTrendHandle(
-    breakout.platform,
-    breakout.account.canonicalHandle,
-    breakout.account.displayName,
-  );
-  const badge = formatBreakoutBadge(breakout);
-  const brand = businessName?.trim() || "our business";
+  const handle =
+    cleanPromptText(
+      formatTrendHandle(
+        breakout.platform,
+        breakout.account.canonicalHandle,
+        breakout.account.displayName,
+      ),
+      80,
+    ) || "a watched account";
+  const badge = cleanPromptText(formatBreakoutBadge(breakout), 40);
+  const brand = cleanPromptText(businessName, 80) || "our business";
+  const postId = cleanPromptText(breakout.id, 64);
   const pattern = breakout.pattern;
 
-  const lines: string[] = [
-    `Adapt this ${platform} breakout pattern from ${handle} (${badge}) for ${brand}:`,
-  ];
+  const header = `Adapt this ${platform} breakout pattern from ${handle} (${badge}) for ${brand}:`;
+  const closing = `Reference post ID: ${postId}. Write 2 original ${platform} drafts for ${brand} using our own voice, facts and proof. Keep the repeatable structure and rhythm, and never copy their wording or claims.`;
 
+  const details: string[] = [];
   if (pattern) {
-    lines.push(`Pattern: ${pattern.patternTitle}`);
-    lines.push(`Opening hook: ${pattern.hookTemplate}`);
-    if (pattern.structureSteps.length > 0) {
-      lines.push(`Steps: ${pattern.structureSteps.join(" -> ")}`);
-    }
-    if (pattern.visualMechanics.trim()) {
-      lines.push(`Visuals: ${pattern.visualMechanics.trim()}`);
-    }
-    if (pattern.ctaMechanism.trim()) {
-      lines.push(`Closing prompt: ${pattern.ctaMechanism.trim()}`);
-    }
-    if (pattern.whyItWorked.trim()) {
-      lines.push(`Why it worked: ${pattern.whyItWorked.trim()}`);
-    }
-  } else if (breakout.caption?.trim()) {
-    lines.push(
-      `Reference post summary: ${breakout.caption.trim().slice(0, 220)}`,
+    const title = cleanPromptText(pattern.patternTitle, 140);
+    if (title) details.push(`Pattern: ${title}`);
+    details.push(
+      `Format: ${trendFormatLabel(pattern.formatArchetype)} (${trendHookLabel(pattern.hookType)})`,
     );
+    const hook = cleanPromptText(pattern.hookTemplate, 180);
+    if (hook) details.push(`Opening hook: ${hook}`);
+    const steps = pattern.structureSteps
+      .slice(0, 5)
+      .map((step) => cleanPromptText(step, 100))
+      .filter(Boolean);
+    if (steps.length > 0) {
+      details.push(`Steps: ${cleanPromptText(steps.join(" -> "), 300)}`);
+    }
+    const visuals = cleanPromptText(pattern.visualMechanics, 180);
+    if (visuals) details.push(`Visuals: ${visuals}`);
+    const cta = cleanPromptText(pattern.ctaMechanism, 140);
+    if (cta) details.push(`Closing prompt: ${cta}`);
+    const why = cleanPromptText(pattern.whyItWorked, 200);
+    if (why) details.push(`Why it worked: ${why}`);
   }
 
-  lines.push(
-    `Reference post ID: ${breakout.id}. Write 2 original ${platform} drafts for ${brand} using our own voice, facts and proof. Keep the repeatable structure and rhythm, and never copy their wording or claims.`,
-  );
+  const lines: string[] = [header];
+  let budget = MAX_ADAPT_PROMPT_CHARS - header.length - closing.length - 2;
+  for (const line of details) {
+    const needed = line.length + 1;
+    if (needed <= budget) {
+      lines.push(line);
+      budget -= needed;
+    } else if (budget > 24) {
+      lines.push(cleanPromptText(line, budget - 1));
+      break;
+    } else {
+      break;
+    }
+  }
+  lines.push(closing);
 
-  return lines.join("\n");
+  const joined = lines.join("\n");
+  return joined.length <= MAX_ADAPT_PROMPT_CHARS
+    ? joined
+    : cleanPromptText(joined, MAX_ADAPT_PROMPT_CHARS);
 }
 
 export type TrendApiAction =

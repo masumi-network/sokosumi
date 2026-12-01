@@ -358,4 +358,46 @@ describe("trendsLead", () => {
       }).title,
     ).toBe("Watching 5 accounts.");
   });
+
+  it("reports load failures honestly without claiming zero watched accounts", () => {
+    expect(
+      trendsLead({
+        breakoutsCount: 0,
+        risingCount: 0,
+        watchedCount: null,
+        maxSources: 15,
+        platform: null,
+        windowDays: 14,
+        breakoutsFailed: true,
+        watchlistFailed: true,
+      }),
+    ).toEqual({
+      kicker: "What's working",
+      title: "What's working did not load.",
+    });
+
+    expect(
+      trendsLead({
+        breakoutsCount: 0,
+        risingCount: 0,
+        watchedCount: 3,
+        maxSources: 15,
+        platform: null,
+        windowDays: 14,
+        breakoutsFailed: true,
+      }).title,
+    ).toBe("Breakout posts did not load.");
+
+    expect(
+      trendsLead({
+        breakoutsCount: 0,
+        risingCount: 0,
+        watchedCount: null,
+        maxSources: 15,
+        platform: null,
+        windowDays: 14,
+        watchlistFailed: true,
+      }).title,
+    ).toBe("Your watched accounts did not load.");
+  });
 });

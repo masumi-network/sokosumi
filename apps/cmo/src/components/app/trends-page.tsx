@@ -87,6 +87,7 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const handleInputRef = useRef<HTMLInputElement>(null);
+  const fetchSeqRef = useRef(0);
 
   const filterKey = `${platform ?? "all"}:${windowDays}`;
 
@@ -98,7 +99,8 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
       platform: platform ?? undefined,
       windowDays,
     });
-    return { key: filterKey, result };
+    fetchSeqRef.current += 1;
+    return { key: filterKey, version: fetchSeqRef.current, result };
   }, [loadBreakouts, platform, windowDays, filterKey]);
   const breakoutsState = useLoaded(fetchBreakouts);
 
@@ -123,12 +125,14 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
     watchlist?.remainingSlots ??
     Math.max(0, maxSources - watchedSources.length);
   const initialLoading =
-    !breakoutsState.failed &&
-    breakoutsLoaded === null &&
-    !watchlistState.failed &&
-    watchlistResult === null;
+    (!breakoutsState.failed && breakoutsLoaded === null) ||
+    (!watchlistState.failed && watchlistResult === null);
   const updatingFilters =
-    breakoutsLoaded !== null && breakoutsLoaded.key !== filterKey;
+    !breakoutsState.failed &&
+    breakoutsLoaded !== null &&
+    breakoutsLoaded.key !== filterKey;
+  const breakoutsFailed = breakoutsData === null && breakoutsError !== null;
+  const watchlistFailed = watchlist === null && watchlistError !== null;
 
   async function handleRefresh() {
     if (refreshing) return;
@@ -166,28 +170,60 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
     return <TrendsLoading />;
   }
 
+  if (breakoutsFailed && watchlistFailed) {
+    return (
+      <>
+        <PageLead
+          kicker="What's working"
+          title="What's working did not load."
+        />
+        <div className="page-body">
+          <section className="card">
+            <p className="alert" role="alert">
+              {breakoutsError}
+            </p>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => {
+                watchlistState.reload();
+                breakoutsState.reload();
+              }}
+            >
+              Try again
+            </button>
+          </section>
+        </div>
+      </>
+    );
+  }
+
   const lead = trendsLead({
     breakoutsCount: breakouts.length,
     risingCount: risingFormats.length,
-    watchedCount: watchedSources.length,
+    watchedCount: watchlist ? watchedSources.length : null,
     maxSources,
     platform,
     windowDays,
+    breakoutsFailed,
+    watchlistFailed,
   });
 
   return (
     <>
       <PageLead {...lead}>
         <div className="trend-lead-actions">
-          <a
-            href="#trend-watchlist"
-            className="button button-secondary button-small"
-          >
-            <Eye size={14} aria-hidden="true" />
-            <span className="num">
-              {watchedSources.length} / {maxSources} watched
-            </span>
-          </a>
+          {watchlist !== null ? (
+            <a
+              href="#trend-watchlist"
+              className="button button-secondary button-small"
+            >
+              <Eye size={14} aria-hidden="true" />
+              <span className="num">
+                {watchedSources.length} / {maxSources} watched
+              </span>
+            </a>
+          ) : null}
           <button
             type="button"
             className="button button-secondary button-small"
@@ -287,7 +323,7 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
           <TrendsEmpty
             platform={platform}
             windowDays={windowDays}
-            watchedCount={watchedSources.length}
+            watchedCount={watchlist ? watchedSources.length : null}
             maxSources={maxSources}
             refreshing={refreshing}
             onClearPlatform={() => setPlatform(null)}
@@ -299,7 +335,7 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
           <div className="trend-feed">
             {breakouts.map((breakout) => (
               <BreakoutCard
-                key={breakout.id}
+                key={`${breakout.id}:${breakoutsLoaded?.version ?? 0}`}
                 breakout={breakout}
                 businessName={overview.businessName}
                 loadPost={actions.loadPost}
@@ -310,6 +346,7 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
         )}
 
         <WatchlistPanel
+          loaded={watchlist !== null}
           sources={watchedSources}
           maxSources={maxSources}
           remainingSlots={remainingSlots}
@@ -393,7 +430,7 @@ function RisingFormatsStrip({
 interface TrendsEmptyProps {
   platform: TrendPlatform | null;
   windowDays: TrendWindowDays;
-  watchedCount: number;
+  watchedCount: number | null;
   maxSources: number;
   refreshing: boolean;
   onClearPlatform: () => void;
@@ -443,6 +480,29 @@ function TrendsEmpty({
     );
   }
 
+  if (watchedCount === null) {
+    return (
+      <section className="card">
+        <h3>No breakout posts in the last {windowDays} days</h3>
+        <p className="muted">
+          Your watched accounts did not load yet. Reload them below or widen the
+          time window.
+        </p>
+        {windowDays !== 30 ? (
+          <div className="trend-actions">
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={onWidenWindow}
+            >
+              Try 30 days
+            </button>
+          </div>
+        ) : null}
+      </section>
+    );
+  }
+
   if (watchedCount === 0) {
     return (
       <section className="card">
@@ -455,7 +515,7 @@ function TrendsEmpty({
         <div className="trend-actions">
           <button
             type="button"
-            className="button button-small trend-adapt"
+            className="button button-secondary button-small"
             onClick={onAddAccount}
           >
             <Plus size={14} aria-hidden="true" />
@@ -490,7 +550,7 @@ function TrendsEmpty({
       <div className="trend-actions">
         <button
           type="button"
-          className="button button-small trend-adapt"
+          className="button button-secondary button-small"
           disabled={refreshing}
           onClick={onRefresh}
         >
@@ -529,9 +589,19 @@ function BreakoutCard({
   compose,
 }: BreakoutCardProps) {
   const [expanded, setExpanded] = useState(false);
-  const [detail, setDetail] = useState<ProjectTrendPostDetail | null>(null);
+  const [detailState, setDetailState] = useState<{
+    postId: string;
+    post: ProjectTrendPostDetail;
+  } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailErrorState, setDetailErrorState] = useState<{
+    postId: string;
+    message: string;
+  } | null>(null);
+
+  const detail = detailState?.postId === breakout.id ? detailState.post : null;
+  const detailError =
+    detailErrorState?.postId === breakout.id ? detailErrorState.message : null;
 
   const { pattern } = breakout;
   const handle = formatTrendHandle(
@@ -543,21 +613,37 @@ function BreakoutCard({
   const metrics = formatPostMetrics(breakout);
   const safeUrl = safeExternalUrl(breakout.postUrl);
 
+  async function fetchPostDetail() {
+    if (detailLoading) return;
+    const targetId = breakout.id;
+    setDetailLoading(true);
+    setDetailErrorState(null);
+    try {
+      const result = await loadPost(targetId);
+      if (result.post) {
+        setDetailState({ postId: targetId, post: result.post });
+      } else {
+        setDetailErrorState({
+          postId: targetId,
+          message:
+            result.error ?? "Could not load the full post details. Try again.",
+        });
+      }
+    } catch {
+      setDetailErrorState({
+        postId: targetId,
+        message: "Could not load the full post details. Try again.",
+      });
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
   async function handleToggleBreakdown() {
     const next = !expanded;
     setExpanded(next);
     if (!next || detail || detailLoading) return;
-    setDetailLoading(true);
-    setDetailError(null);
-    try {
-      const result = await loadPost(breakout.id);
-      if (result.post) setDetail(result.post);
-      else if (result.error) setDetailError(result.error);
-    } catch {
-      setDetailError("Could not load the full post details. Try again.");
-    } finally {
-      setDetailLoading(false);
-    }
+    await fetchPostDetail();
   }
 
   return (
@@ -666,9 +752,19 @@ function BreakoutCard({
             </p>
           ) : null}
           {detailError ? (
-            <p className="alert" role="alert">
-              {detailError}
-            </p>
+            <div className="trend-block">
+              <p className="alert" role="alert">
+                {detailError}
+              </p>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={detailLoading}
+                onClick={fetchPostDetail}
+              >
+                Try again
+              </button>
+            </div>
           ) : null}
           {detail?.caption ? (
             <div className="trend-block">
@@ -688,7 +784,7 @@ function BreakoutCard({
       <footer className="trend-actions">
         <button
           type="button"
-          className="button button-small trend-adapt"
+          className="button button-secondary button-small"
           onClick={() =>
             compose(buildAdaptWithCusoPrompt(breakout, businessName))
           }
@@ -712,6 +808,7 @@ function BreakoutCard({
 }
 
 interface WatchlistPanelProps {
+  loaded: boolean;
   sources: readonly ProjectTrendSource[];
   maxSources: number;
   remainingSlots: number;
@@ -723,6 +820,7 @@ interface WatchlistPanelProps {
 }
 
 function WatchlistPanel({
+  loaded,
   sources,
   maxSources,
   remainingSlots,
@@ -736,18 +834,24 @@ function WatchlistPanel({
   const [platform, setPlatform] = useState<TrendPlatform>("tiktok");
   const [handle, setHandle] = useState("");
   const [role, setRole] = useState<TrendRole>("CATEGORY_CREATOR");
+  const [adding, setAdding] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const addingRef = useRef(false);
+  const removingRef = useRef(false);
 
   const full = remainingSlots <= 0 || sources.length >= maxSources;
 
   async function handleAddSource() {
+    if (addingRef.current || adding || full || remainingSlots <= 0) return;
     const trimmed = handle.trim();
     if (!trimmed) {
       setFormError("Enter a handle or profile link first.");
       return;
     }
+    addingRef.current = true;
+    setAdding(true);
     setFormError(null);
     try {
       const result = await addSource({
@@ -763,10 +867,15 @@ function WatchlistPanel({
       onReload();
     } catch {
       setFormError("Could not add that account right now. Try again.");
+    } finally {
+      addingRef.current = false;
+      setAdding(false);
     }
   }
 
   async function handleRemoveSource(sourceId: string) {
+    if (removingRef.current || removingId !== null) return;
+    removingRef.current = true;
     setRemovingId(sourceId);
     setRemoveError(null);
     try {
@@ -779,6 +888,7 @@ function WatchlistPanel({
     } catch {
       setRemoveError("Could not remove that account right now. Try again.");
     } finally {
+      removingRef.current = false;
       setRemovingId(null);
     }
   }
@@ -787,10 +897,12 @@ function WatchlistPanel({
     <section className="card" id="trend-watchlist">
       <div className="comp-head">
         <h3>Watched accounts</h3>
-        <span className="note num">
-          {sources.length} / {maxSources} watched accounts · {remainingSlots}{" "}
-          {remainingSlots === 1 ? "slot" : "slots"} left
-        </span>
+        {loaded ? (
+          <span className="note num">
+            {sources.length} / {maxSources} watched accounts · {remainingSlots}{" "}
+            {remainingSlots === 1 ? "slot" : "slots"} left
+          </span>
+        ) : null}
       </div>
       <p className="muted">
         Watch competitors, category creators or curated accounts to spot what
@@ -893,83 +1005,93 @@ function WatchlistPanel({
         </p>
       ) : null}
 
-      {full ? (
+      {loaded && full ? (
         <p className="note">
           Watchlist limit reached ({maxSources} / {maxSources} watched
           accounts). Remove one before adding another.
         </p>
       ) : null}
 
-      <form className="trend-form" action={handleAddSource}>
-        <div className="field">
-          <label htmlFor={`${formId}-platform`}>Network</label>
-          <select
-            id={`${formId}-platform`}
-            value={platform}
-            disabled={full}
-            onChange={(event) =>
-              setPlatform(event.target.value as TrendPlatform)
-            }
-          >
-            {TREND_PLATFORMS.map((key) => (
-              <option key={key} value={key}>
-                {trendPlatformLabel(key)}
-              </option>
-            ))}
-          </select>
-        </div>
+      {loaded ? (
+        <form className="trend-form" action={handleAddSource}>
+          <div className="field">
+            <label htmlFor={`${formId}-platform`}>Network</label>
+            <select
+              id={`${formId}-platform`}
+              value={platform}
+              disabled={full}
+              onChange={(event) => {
+                const next = TREND_PLATFORMS.find(
+                  (key) => key === event.target.value,
+                );
+                if (next) setPlatform(next);
+              }}
+            >
+              {TREND_PLATFORMS.map((key) => (
+                <option key={key} value={key}>
+                  {trendPlatformLabel(key)}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="field trend-form-handle">
-          <label htmlFor={`${formId}-handle`}>Handle or profile link</label>
-          <input
-            ref={handleInputRef}
-            id={`${formId}-handle`}
-            value={handle}
-            placeholder={trendPlatformPlaceholder(platform)}
-            disabled={full}
-            required
-            maxLength={240}
-            autoCapitalize="none"
-            autoCorrect="off"
-            onChange={(event) => setHandle(event.target.value)}
-          />
-        </div>
+          <div className="field trend-form-handle">
+            <label htmlFor={`${formId}-handle`}>Handle or profile link</label>
+            <input
+              ref={handleInputRef}
+              id={`${formId}-handle`}
+              value={handle}
+              placeholder={trendPlatformPlaceholder(platform)}
+              disabled={full}
+              required
+              maxLength={240}
+              autoCapitalize="none"
+              autoCorrect="off"
+              onChange={(event) => setHandle(event.target.value)}
+            />
+          </div>
 
-        <div className="field">
-          <label htmlFor={`${formId}-role`}>Kind</label>
-          <select
-            id={`${formId}-role`}
-            value={role}
-            disabled={full}
-            onChange={(event) => setRole(event.target.value as TrendRole)}
-          >
-            {TREND_ROLES.map((key) => (
-              <option key={key} value={key}>
-                {trendRoleLabel(key)}
-              </option>
-            ))}
-          </select>
-        </div>
+          <div className="field">
+            <label htmlFor={`${formId}-role`}>Kind</label>
+            <select
+              id={`${formId}-role`}
+              value={role}
+              disabled={full}
+              onChange={(event) => {
+                const next = TREND_ROLES.find(
+                  (key) => key === event.target.value,
+                );
+                if (next) setRole(next);
+              }}
+            >
+              {TREND_ROLES.map((key) => (
+                <option key={key} value={key}>
+                  {trendRoleLabel(key)}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        {formError ? (
-          <p className="alert" role="alert">
-            {formError}
-          </p>
-        ) : null}
+          {formError ? (
+            <p className="alert" role="alert">
+              {formError}
+            </p>
+          ) : null}
 
-        <div className="trend-form-acts">
-          {full ? (
-            <button type="submit" className="button button-small" disabled>
-              Watchlist full ({maxSources}/{maxSources})
-            </button>
-          ) : (
-            <SubmitButton className="button button-small trend-adapt">
-              <Plus size={14} aria-hidden="true" />
-              Add account
-            </SubmitButton>
-          )}
-        </div>
-      </form>
+          <div className="trend-form-acts">
+            {full ? (
+              <button type="submit" className="button button-small" disabled>
+                Watchlist full ({maxSources}/{maxSources})
+              </button>
+            ) : (
+              <SubmitButton className="button button-small">
+                <Plus size={14} aria-hidden="true" />
+                Add account
+              </SubmitButton>
+            )}
+          </div>
+        </form>
+      ) : null}
     </section>
   );
 }
