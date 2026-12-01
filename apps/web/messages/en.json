@@ -15163,7 +15163,7 @@
         "disconnectFailed": "Could not disconnect {provider}. Try again.",
         "popupBlocked": "Allow popups to connect {provider}, then try again.",
         "timeout": "The connection timed out. Try again.",
-        "pending": "Google approval is not finished yet. If you approved in Google, retry verification. If not, start a new connection.",
+        "pending": "Google approval is not finished yet. If you approved in Google, retry the verification.",
         "pendingRestart": "The approval did not finish. Start a new connection.",
         "waiting": "Finish approval in the Google window. If you closed that window, start a new connection.",
         "changeAccount": "Switch account",

@@ -87,6 +87,8 @@ export function useSeoConnection(
   // A new connection replaces one that waits. Until its window opens, the restart
   // stays in view: the control that took the press keeps focus.
   const [replacing, setReplacing] = useState(false);
+  // The pending approval whose retry Google refused: only a new connection can finish it now.
+  const [refused, setRefused] = useState<string | null>(null);
   // Each connection gets a number: a replaced one must not change the state of the next.
   const runRef = useRef(0);
   const alive = useSeoConnectionAlive();
@@ -217,14 +219,21 @@ export function useSeoConnection(
       });
       if (!alive.current) return;
       if (!result.ok) {
-        setError(
-          t(seoConnectionErrorKey(result.error), {
-            provider: status.data?.name ?? provider,
-          }),
-        );
-        return;
-      }
-      queryClient.setQueryData(queryKey, result.value);
+        const key = seoConnectionErrorKey(result.error);
+        if (key !== "activationPending") {
+          setError(t(key, { provider: status.data?.name ?? provider }));
+          return;
+        }
+        // A conflict can also mean another finalize already connected this account: read the status
+        // again. Only an approval that is still pending drops the retry and says to start again.
+        const next = await status.refetch();
+        if (!alive.current) return;
+        if (next.data?.status !== "connected") {
+          if (next.data?.pendingConnectionId === connectionId)
+            setRefused(connectionId);
+          return;
+        }
+      } else queryClient.setQueryData(queryKey, result.value);
       // Before the wait: the new status can remove this control from the view.
       onConnected?.();
       await queryClient.invalidateQueries({ queryKey: ["seo-properties"] });
@@ -277,6 +286,7 @@ export function useSeoConnection(
     waiting,
     replacing,
     error,
+    refused,
     connect,
     resume,
     disconnect,

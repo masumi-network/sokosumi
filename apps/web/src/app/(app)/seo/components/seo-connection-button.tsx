@@ -23,12 +23,11 @@ const STACK_CLASS = "flex max-w-full min-w-0 flex-col items-start gap-2";
 const COMPACT_STACK_CLASS =
   "ml-auto flex max-w-full min-w-0 flex-col items-end gap-2 text-right";
 /**
- * A compact connect joins its row: the buttons at the row's end, the note and the error on a line
- * of their own under the row's text, where a long note reads as left-aligned helper text. Buttons that
- * wrap fill their line, so a wrapped pair keeps one edge.
+ * A compact connect joins its row: its one button at the row's end, the note and the error on a line
+ * of their own under the row's text, where a long note reads as left-aligned helper text. A button that
+ * wraps under the text fills its line.
  */
-const COMPACT_ACTIONS_CLASS =
-  "ml-auto flex max-w-full min-w-0 flex-wrap justify-end gap-2 *:grow";
+const COMPACT_ACTIONS_CLASS = "ml-auto flex max-w-full min-w-0 *:grow";
 const NOTE_CLASS = "text-muted-foreground empty:sr-only";
 
 type ConnectionButtonProps = {
@@ -187,11 +186,17 @@ function SeoConnectionControl({
   // Approval runs in a Google window, waits for a retry, or replaces the account.
   // The button then starts over.
   const restart = data?.status === "pending" || model.waiting || switching;
+  // A pending approval offers one action: its retry first, a new connection once Google refused the retry.
+  const resumable =
+    data?.canResume &&
+    data.pendingConnectionId &&
+    model.refused !== data.pendingConnectionId &&
+    !model.waiting;
   // One note at a time: the window that waits says more than the saved state.
   const note = model.waiting
     ? "connections.waiting"
     : data?.status === "pending"
-      ? data.canResume && data.pendingConnectionId
+      ? resumable
         ? "connections.pending"
         : "connections.pendingRestart"
       : data?.status === "needs_reconnect"
@@ -200,7 +205,9 @@ function SeoConnectionControl({
   return (
     <div className={compact ? "contents" : stack}>
       <div className={compact ? COMPACT_ACTIONS_CLASS : "contents"}>
-        {data?.canResume && data.pendingConnectionId ? (
+        {/* One slot, no keys: when Google refuses the retry, React reuses its button for the new
+            connection, so keyboard focus stays on the one action left. */}
+        {resumable ? (
           <Button
             type="button"
             variant="outline"
@@ -214,34 +221,36 @@ function SeoConnectionControl({
             <RotateCw />
             {t("connections.resume", { provider: name })}
           </Button>
-        ) : null}
-        <Button
-          ref={connectRef}
-          type="button"
-          variant={variant}
-          size="sm"
-          className={SEO_WRAP_CLASS}
-          {...state("connect")}
-          // The page cannot see whether its Google window is still open: a new connection
-          // closes that window and opens a new one, so a closed window never blocks the user.
-          loading={model.busy === "connect" && !model.waiting}
-          onClick={() => {
-            void model.connect();
-          }}
-          // The short text is not unique in a list of sources: the name says which one.
-          aria-label={
-            compact && !restart && data?.status !== "needs_reconnect"
-              ? t("connections.connect", { provider: name })
-              : undefined
-          }
-        >
-          <Plug />
-          {restart
-            ? t("connections.restart", { provider: name })
-            : data?.status === "needs_reconnect"
-              ? t("connections.reconnect", { provider: name })
-              : (connectLabel ?? t("connections.connect", { provider: name }))}
-        </Button>
+        ) : (
+          <Button
+            ref={connectRef}
+            type="button"
+            variant={variant}
+            size="sm"
+            className={SEO_WRAP_CLASS}
+            {...state("connect")}
+            // The page cannot see whether its Google window is still open: a new connection
+            // closes that window and opens a new one, so a closed window never blocks the user.
+            loading={model.busy === "connect" && !model.waiting}
+            onClick={() => {
+              void model.connect();
+            }}
+            // The short text is not unique in a list of sources: the name says which one.
+            aria-label={
+              compact && !restart && data?.status !== "needs_reconnect"
+                ? t("connections.connect", { provider: name })
+                : undefined
+            }
+          >
+            <Plug />
+            {restart
+              ? t("connections.restart", { provider: name })
+              : data?.status === "needs_reconnect"
+                ? t("connections.reconnect", { provider: name })
+                : (connectLabel ??
+                  t("connections.connect", { provider: name }))}
+          </Button>
+        )}
       </div>
       {/* Mounted while empty: a screen reader announces a change, not a region that appears. */}
       <p

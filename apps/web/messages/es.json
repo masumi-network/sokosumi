@@ -15163,7 +15163,7 @@
         "disconnectFailed": "No se pudo desconectar {provider}. Inténtalo de nuevo.",
         "popupBlocked": "Permite las ventanas emergentes para conectar {provider} e inténtalo de nuevo.",
         "timeout": "La conexión ha tardado demasiado. Inténtalo de nuevo.",
-        "pending": "La autorización de Google aún no ha terminado. Si autorizaste en Google, reintenta la verificación. Si no, inicia una nueva conexión.",
+        "pending": "La autorización de Google aún no ha terminado. Si autorizaste en Google, reintenta la verificación.",
         "pendingRestart": "La autorización no se completó. Inicia una nueva conexión.",
         "waiting": "Completa la autorización en la ventana de Google. Si cerraste esa ventana, inicia una nueva conexión.",
         "changeAccount": "Cambiar de cuenta",
