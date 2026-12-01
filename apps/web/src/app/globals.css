@@ -1259,7 +1259,6 @@ time {
    the colour `--k` (meeting blue or neutral) as text on a tint of it and a 2px
    bar on the left, no edge, no shadow. Busy blocks and days away are hatched. */
 .calendar-block {
-  position: relative;
   color: var(--k);
   background: color-mix(in srgb, var(--k) var(--calendar-tint), var(--card));
 }
@@ -1290,6 +1289,11 @@ time {
 }
 .calendar-slot-busy {
   background: color-mix(in srgb, var(--calendar-meeting) 55%, var(--card));
+}
+/* Chips and strips are positioned for the bar; timed blocks are absolute
+   already, and unlayered CSS must not override that utility. */
+.calendar-block:not(.absolute) {
+  position: relative;
 }
 .calendar-block::before {
   content: "";
