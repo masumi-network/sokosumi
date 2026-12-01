@@ -289,7 +289,11 @@ const missingTableAnswers = new WeakSet<Answer>();
  * - a generated uuid as its first position in this answer, so two references
  *   to one id stay equal and to two ids stay different.
  */
-function makeNormalizer(runStart: number, production: boolean) {
+function makeNormalizer(
+  runStart: number,
+  production: boolean,
+  generatedSince: number,
+) {
   const ids = new Map<string, number>();
   const seeded = new Set<string>(
     [...Object.values(WORLD), ...Object.values(CREDENTIALS)].map(String),
@@ -303,11 +307,13 @@ function makeNormalizer(runStart: number, production: boolean) {
   const timestamp = (value: string, field: string) => {
     const time = Date.parse(value);
     const offset = time - runStart;
-    const earliest = CLOCK_RELATIVE_FIELDS.has(field) ? -LOOKBACK : -60_000;
+    const earliest = CLOCK_RELATIVE_FIELDS.has(field)
+      ? runStart - LOOKBACK
+      : generatedSince;
     if (
       !ISO_TIMESTAMP.test(value) ||
       SEEDED_TIMES.has(time) ||
-      offset < earliest ||
+      time < earliest ||
       offset > GENERATED_WINDOW
     ) {
       return value;
@@ -364,6 +370,69 @@ function makeNormalizer(runStart: number, production: boolean) {
   }
   return { normalize, header, text };
 }
+
+describe("first-rule timestamp normalization", () => {
+  const firstStart = Date.parse("2026-12-01T10:00:00.000Z");
+  const stateStarts = [0, 20_000, 40_000, 60_000].map(
+    (elapsed) => firstStart + elapsed,
+  );
+
+  it("keeps a recently migrated timestamp literal in every state", () => {
+    const stored = "2026-12-01T09:59:30.000Z";
+    const answers = stateStarts.map((start) => {
+      const normalizer = makeNormalizer(start, false, firstStart);
+      return {
+        body: normalizer.normalize({ createdAt: stored }),
+        text: normalizer.text(stored),
+      };
+    });
+    expect(answers).toEqual(
+      Array(4).fill({ body: { createdAt: stored }, text: stored }),
+    );
+  });
+
+  it("normalizes a row created during each state", () => {
+    const answers = stateStarts.map((start) => {
+      const normalizer = makeNormalizer(start, false, firstStart);
+      const createdAt = new Date(start + 5_000).toISOString();
+      return {
+        body: normalizer.normalize({ createdAt }),
+        text: normalizer.text(createdAt),
+      };
+    });
+    expect(answers).toEqual(
+      Array(4).fill({
+        body: { createdAt: "<createdAt +0h>" },
+        text: "<timestamp +0h>",
+      }),
+    );
+  });
+
+  it("includes the shared boundary and preserves the instant before it", () => {
+    const normalizer = makeNormalizer(firstStart, false, firstStart);
+    expect(
+      normalizer.normalize({
+        createdAt: "2026-12-01T10:00:00.000Z",
+        updatedAt: "2026-12-01T09:59:59.999Z",
+      }),
+    ).toEqual({
+      createdAt: "<createdAt +0h>",
+      updatedAt: "2026-12-01T09:59:59.999Z",
+    });
+  });
+
+  it("keeps clock-relative lookbacks relative to each state's clock", () => {
+    for (const start of stateStarts) {
+      const normalizer = makeNormalizer(start, false, firstStart);
+      expect(
+        normalizer.normalize({
+          since: new Date(start - LOOKBACK).toISOString(),
+          createdAt: CLOCK.toISOString(),
+        }),
+      ).toEqual({ since: "<since -1440h>", createdAt: CLOCK.toISOString() });
+    }
+  });
+});
 
 /** Parameter names the registry uses, and the world's value for each. */
 const PARAMETERS: Record<string, string> = {
@@ -700,7 +769,11 @@ async function sharedPreprodRows(url: string, schema: string) {
   }
 }
 
-async function runState(spec: StateSpec, template: string): Promise<StateRun> {
+async function runState(
+  spec: StateSpec,
+  template: string,
+  generatedSince: number,
+): Promise<StateRun> {
   const copy = await copyPostgresTestDatabase(template, "first_rule_test");
   outside.unexpectedHosts.length = 0;
   outside.calls.length = 0;
@@ -860,7 +933,11 @@ async function runState(spec: StateSpec, template: string): Promise<StateRun> {
       run.statusHistogram[response.status] =
         (run.statusHistogram[response.status] ?? 0) + 1;
       // One normalizer per answer: a generated id is numbered by its first position in it.
-      const normalizer = makeNormalizer(runStart, spec.production === true);
+      const normalizer = makeNormalizer(
+        runStart,
+        spec.production === true,
+        generatedSince,
+      );
       const answer: Answer = {
         status: response.status,
         headers: [...response.headers.entries()]
@@ -1420,8 +1497,13 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
   "the first rule: a client that sends no Network gets the same answers in every state",
   () => {
     beforeAll(async () => {
+      // Templates already exist; their stored dates precede this boundary in every state.
+      const generatedSince = Date.now();
       for (const spec of states()) {
-        runs.set(spec.name, await runState(spec, templateFor(spec)));
+        runs.set(
+          spec.name,
+          await runState(spec, templateFor(spec), generatedSince),
+        );
       }
     }, 900_000);
 
