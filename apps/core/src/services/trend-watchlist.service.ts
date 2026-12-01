@@ -19,6 +19,8 @@ import {
 } from "@/clients/trend-providers";
 import { notFound, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import {
   bigIntToSafeNumber,
@@ -991,4 +993,76 @@ export async function syncCompetitorTrendSources(
       skippedCap,
     };
   });
+}
+
+function hasTrendWatchlistTables(): boolean {
+  return (
+    typeof prisma?.projectTrendSource?.findMany === "function" &&
+    typeof prisma?.trendAccount?.findUnique === "function" &&
+    typeof prisma?.$transaction === "function"
+  );
+}
+
+/**
+ * Fail-open post-save hook for Brand Brain updates. Never throws so a Brand
+ * Brain save is never blocked by Trend Radar seeding.
+ */
+export async function trySeedProjectTrendWatchlist(
+  projectId: string,
+  options?: SeedProjectTrendWatchlistOptions,
+): Promise<SeedProjectTrendWatchlistResult | null> {
+  if (!hasTrendWatchlistTables()) return null;
+  try {
+    return await seedProjectTrendWatchlist(projectId, options);
+  } catch (error) {
+    recordCoreWarning(
+      {
+        operation: "trend_watchlist_auto_seed",
+        project: { id: projectId },
+      },
+      {
+        message: "Could not auto-seed Trend Radar watchlist",
+        why: "Watchlist seeding threw after Brand Brain save",
+        fix: "Brand Brain was saved; watchlist seeding retries on the next save or manual add.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    return null;
+  }
+}
+
+/**
+ * Fail-open post-save hook for TrackedCompetitor mutations. Never throws so
+ * competitor edits are never blocked by Trend Radar watchlist syncing.
+ */
+export async function trySyncCompetitorTrendSources(
+  projectId: string,
+  trackedCompetitorId: string,
+  options?: { now?: Date },
+): Promise<SyncCompetitorTrendSourcesResult | null> {
+  if (!hasTrendWatchlistTables()) return null;
+  try {
+    return await syncCompetitorTrendSources(
+      projectId,
+      trackedCompetitorId,
+      options,
+    );
+  } catch (error) {
+    recordCoreWarning(
+      {
+        operation: "trend_watchlist_competitor_sync",
+        project: { id: projectId },
+      },
+      {
+        message: "Could not sync competitor handles into Trend Radar watchlist",
+        why: "Watchlist sync threw after competitor update",
+        fix: "Competitor changes were saved; watchlist sync retries on the next update.",
+      },
+      {
+        trackedCompetitorId,
+        failure: messageSafeErrorFields(error),
+      },
+    );
+    return null;
+  }
 }

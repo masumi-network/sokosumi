@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCoreLog } from "@/test/core-log";
 
 const {
   executeRawMock,
@@ -111,6 +112,8 @@ import {
   syncCompetitorTrendSources,
   TrendWatchlistCapError,
   trendPlatformOrderForGtmModel,
+  trySeedProjectTrendWatchlist,
+  trySyncCompetitorTrendSources,
 } from "./trend-watchlist.service.js";
 
 const PROJECT_ID = "01960001-0001-7001-8001-000000000001";
@@ -501,5 +504,20 @@ describe("trend-watchlist.service", () => {
     });
     expect(projectTrendSourceUpdate).not.toHaveBeenCalled();
     expect(trendAccountDelete).not.toHaveBeenCalled();
+  });
+
+  it("fail-open hooks swallow unexpected DB errors without breaking Brand Brain or competitor saves", async () => {
+    expectCoreLog("warn", "Could not auto-seed Trend Radar watchlist");
+    expectCoreLog(
+      "warn",
+      "Could not sync competitor handles into Trend Radar watchlist",
+    );
+    getBrandBrainMock.mockRejectedValueOnce(new Error("transient db failure"));
+    await expect(trySeedProjectTrendWatchlist(PROJECT_ID)).resolves.toBeNull();
+
+    executeRawMock.mockRejectedValueOnce(new Error("lock timeout"));
+    await expect(
+      trySyncCompetitorTrendSources(PROJECT_ID, "comp-1"),
+    ).resolves.toBeNull();
   });
 });

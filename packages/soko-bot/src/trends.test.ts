@@ -5,14 +5,20 @@ import {
   CMO_PLAYBOOKS_SKILL,
   cmoUsesTrendRadar,
   getSokoBotVersion,
+  isSokoBotCmoTrendCapability,
   listTrendWhatsNewInputSchema,
   MAX_PROJECT_TREND_SOURCES,
   readTrendAccountInputSchema,
+  readTrendBreakoutsInputSchema,
   readTrendPostInputSchema,
   SOKO_BOT_CAPABILITIES,
+  SOKO_BOT_CMO_TREND_CAPABILITIES,
   SOKO_BOT_PRODUCT_VERSIONS,
+  SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_VERSIONS,
   searchTrendPatternsInputSchema,
+  sokoBotToolDescription,
+  sokoBotToolInputSchema,
   TREND_FORMAT_ARCHETYPES,
   TREND_HOOK_TYPES,
   TREND_PLATFORMS,
@@ -25,6 +31,14 @@ import {
   trendWatchlistInputSchema,
   versionIntegrityProblems,
 } from "./index.js";
+import {
+  allContractSources,
+  checkCardAndFieldReferences,
+  checkUniversalRuleContracts,
+  checkUnknownToolNames,
+  checkVersionToolReferences,
+  evaluateContractFindings,
+} from "./versions/skill-contracts.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
@@ -181,6 +195,11 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
       handle: "channel-one",
       recentLimit: 10,
     });
+    expect(readTrendBreakoutsInputSchema.parse({})).toEqual({
+      windowDays: 14,
+      includeNichePeers: true,
+      limit: 10,
+    });
     expect(readTrendPostInputSchema.parse({ postId: "post-1" })).toEqual({
       postId: "post-1",
       includeTranscript: true,
@@ -193,6 +212,7 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
       searchTrendPatternsInputSchema,
       listTrendWhatsNewInputSchema,
       readTrendAccountInputSchema,
+      readTrendBreakoutsInputSchema,
       readTrendPostInputSchema,
     ]) {
       expect(z.toJSONSchema(schema, { unrepresentable: "any" })).toBeTypeOf(
@@ -235,12 +255,49 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
     ).toContain('trendRadar requires "cmo-playbooks" skill');
 
     // Opted-in CMO version with cmo-playbooks passes all integrity checks.
-    const optedIn = { ...cmoV29, trendRadar: true as const };
+    const optedIn = {
+      ...cmoV29,
+      trendRadar: true as const,
+    };
+    const optedInTools = applyVersionCapabilities(
+      optedIn,
+      SOKO_BOT_CAPABILITIES,
+    );
+    expect(versionIntegrityProblems(optedIn, optedInTools)).toEqual([]);
+
+    // Trend capabilities are strictly opt-in: absent on v40 and cmo-v29, present only when trendRadar: true.
+    expect(SOKO_BOT_CMO_TREND_CAPABILITIES).toEqual([
+      "read_trend_breakouts",
+      "read_trend_post",
+    ]);
+    for (const capability of SOKO_BOT_CMO_TREND_CAPABILITIES) {
+      expect(isSokoBotCmoTrendCapability(capability)).toBe(true);
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS[capability]).toBeTruthy();
+      expect(
+        z.toJSONSchema(sokoBotToolInputSchema(capability), {
+          unrepresentable: "any",
+        }),
+      ).toBeTypeOf("object");
+      expect(
+        applyVersionCapabilities(v40, SOKO_BOT_CAPABILITIES),
+      ).not.toContain(capability);
+      expect(
+        applyVersionCapabilities(cmoV29, SOKO_BOT_CAPABILITIES),
+      ).not.toContain(capability);
+      expect(optedInTools).toContain(capability);
+      expect(sokoBotToolDescription(capability, optedIn)).not.toMatch(
+        /Sokosumi|Project Social/i,
+      );
+    }
+
+    // Skill contracts stay clean when trendRadar is opted in.
+    const sources = allContractSources([optedIn]);
+    expect(checkUnknownToolNames(sources)).toEqual([]);
+    expect(checkCardAndFieldReferences(sources)).toEqual([]);
     expect(
-      versionIntegrityProblems(
-        optedIn,
-        applyVersionCapabilities(optedIn, SOKO_BOT_CAPABILITIES),
-      ),
+      evaluateContractFindings(checkVersionToolReferences([optedIn]))
+        .unexpected,
     ).toEqual([]);
+    expect(checkUniversalRuleContracts([optedIn])).toEqual([]);
   });
 });
