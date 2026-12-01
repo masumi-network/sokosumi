@@ -109,7 +109,12 @@ interface ProjectionInput extends SeoRunDiffInput {
   competitors: ProjectSeoCompetitor[];
   analyses: ProjectSeoAnalysis[];
   actionTasks: ProjectSeoActionTask[];
-  tasks: Array<{ id: string; status: string; completedAt: Date | null }>;
+  tasks: Array<{
+    id: string;
+    status: string;
+    completedAt: Date | null;
+    archivedAt?: Date | null;
+  }>;
   marketRecoveryTaskIds?: ReadonlySet<string>;
   privateMetricsAllowed: boolean;
   analysisDispatchEnabled?: boolean;
@@ -576,7 +581,7 @@ export function projectSeoProjection(
         kind: row.kind,
         status: seoAnalysisStatus(
           row.status,
-          row.taskId ? taskStatuses.get(row.taskId) : undefined,
+          input.tasks.find((task) => task.id === row.taskId),
         ),
         taskId: row.taskId,
         pageIds: row.pageIds,

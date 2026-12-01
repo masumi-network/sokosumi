@@ -191,14 +191,11 @@ export async function loadSeoAnalysisBatches(
       : [],
   ]);
   const taskById = new Map(tasks.map((task) => [task.id, task]));
-  // An archived Task frees the check slot, so a check it leaves open never ends: it failed.
-  const checkStatus = (row: ProjectSeoAnalysis) => {
-    const task = row.taskId ? taskById.get(row.taskId) : undefined;
-    const status = seoAnalysisStatus(row.status, task?.status);
-    return task?.archivedAt && (status === "requested" || status === "running")
-      ? "failed"
-      : status;
-  };
+  const checkStatus = (row: ProjectSeoAnalysis) =>
+    seoAnalysisStatus(
+      row.status,
+      row.taskId ? taskById.get(row.taskId) : undefined,
+    );
   const urlOf = new Map(pages.map((page) => [page.id, page.url]));
   const batches = ids.map((id) => {
     const rows = children.filter(

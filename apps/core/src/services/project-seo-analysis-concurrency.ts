@@ -121,7 +121,10 @@ export async function seoActiveCheck(
       kind: row.kind as SeoActiveCheck["kind"],
       // A saved result does not free the slot while its Task stays open.
       status:
-        seoAnalysisStatus(row.status, taskStatus) === "requested"
+        seoAnalysisStatus(
+          row.status,
+          taskStatus ? { status: taskStatus } : undefined,
+        ) === "requested"
           ? ("requested" as const)
           : ("running" as const),
       pageIds: row.pageIds,

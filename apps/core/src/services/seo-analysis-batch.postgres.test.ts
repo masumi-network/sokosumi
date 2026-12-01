@@ -26,6 +26,7 @@ import {
   addProjectSeoPage,
   getProjectSeoWorkspace,
 } from "./project-seo.service";
+import { listSeoAudits } from "./seo-audit.service";
 
 vi.mock("@/middleware/auth", async (original) => ({
   ...(await original<typeof import("@/middleware/auth")>()),
@@ -653,6 +654,38 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     }[];
     expect(read).toHaveLength(1);
     expect(read[0]?.request).toHaveProperty("batch");
+  });
+
+  it("fails the open checks of archived Tasks on every surface", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    await prisma.task.updateMany({
+      where: { workspaceId },
+      data: { status: "RUNNING", archivedAt: new Date() },
+    });
+    const checkIds = (await analyses()).map((row) => row.id);
+
+    const workspace = await getProjectSeoWorkspace(actor);
+    const { audits } = await listSeoAudits(actor, {});
+
+    expect(workspace.activeCheck).toBeNull();
+    const [batch] = workspace.analysisBatches ?? [];
+    expect(batch?.state).toBe("failed");
+    expect(batch?.checks.map(({ status }) => status)).toEqual(
+      checkIds.map(() => "failed"),
+    );
+    expect(
+      workspace.analyses
+        .filter((row) => checkIds.includes(row.id))
+        .map(({ status }) => status),
+    ).toEqual(checkIds.map(() => "failed"));
+    expect(
+      workspace.timeline
+        .filter((row) => row.kind === "check")
+        .map(({ status }) => status),
+    ).toEqual(checkIds.map(() => "failed"));
+    expect(
+      audits.find((audit) => audit.id === auditId)?.lastCheck,
+    ).toMatchObject({ status: "failed" });
   });
 
   it("fails an open check whose Task was archived", async () => {

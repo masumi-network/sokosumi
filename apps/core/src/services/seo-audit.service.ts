@@ -113,14 +113,14 @@ export async function listSeoAudits(
   const checkByAudit = new Map(checks.map((check) => [check.auditId, check]));
   const taskIds = checks.flatMap(({ taskId }) => (taskId ? [taskId] : []));
   // The reader sees a Task's status only where the audit page would show that Task.
-  const taskStatuses = new Map(
+  const taskById = new Map(
     taskIds.length
       ? (
           await prisma.task.findMany({
             where: { id: { in: taskIds }, ...seoLinkedTaskWhere(actor, true) },
-            select: { id: true, status: true },
+            select: { id: true, status: true, archivedAt: true },
           })
-        ).map((task) => [task.id, task.status])
+        ).map((task) => [task.id, task])
       : [],
   );
   const audits = page.map(({ _count, ...row }) => {
@@ -133,7 +133,7 @@ export async function listSeoAudits(
             kind: check.kind,
             status: seoAnalysisStatus(
               check.status,
-              check.taskId ? taskStatuses.get(check.taskId) : undefined,
+              check.taskId ? taskById.get(check.taskId) : undefined,
             ),
             createdAt: check.createdAt,
             updatedAt: check.updatedAt,
