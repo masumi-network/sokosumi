@@ -85,3 +85,30 @@ describe("Search Console property of each focus page audit", () => {
     });
   });
 });
+
+describe("focus pages of one batch", () => {
+  it("refuses two encodings of one URL before they start two paid audits", () => {
+    const encoded = randomUUID();
+    const about = randomUUID();
+    const scope = [
+      ...pages,
+      { id: about, url: "https://a.example.test/about" },
+      { id: encoded, url: "https://a.example.test/%61bout" },
+    ];
+    expect(() =>
+      seoAnalysisBatchChildren(
+        request({
+          pageIds: scope.map((page) => page.id),
+          primaryPageIds: [about, encoded],
+        }),
+        scope,
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        status: 400,
+        message:
+          "Select each audit page once, including equivalent URL encodings",
+      }),
+    );
+  });
+});

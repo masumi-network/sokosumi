@@ -15,6 +15,7 @@ import {
   seoAnalysisAdmissionCredits,
 } from "@/lib/seo/analysis-price";
 import { gscPropertyCovers } from "@/lib/seo/native-gsc-property";
+import { seoPageComparisonKey } from "@/lib/seo/related-page-selection";
 import type {
   RequestSeoAnalysis,
   SeoActor,
@@ -64,6 +65,15 @@ export function seoAnalysisBatchChildren(
     throw badRequest("Choose each shared goal once from the audited pages");
   if (input.setupGoal && !inScope(input.setupGoal.pageId))
     throw badRequest("Set a goal for one of the audited pages");
+  // Each focus page starts its own paid audit, so the per-audit URL check cannot see two encodings of one page.
+  const focusKeys = focus.flatMap((id) => {
+    const page = scopePages.find((item) => item.id === id);
+    return page ? [seoPageComparisonKey(page.url)] : [];
+  });
+  if (new Set(focusKeys).size !== focusKeys.length)
+    throw badRequest(
+      "Select each audit page once, including equivalent URL encodings",
+    );
   const plan = seoAuditPlan(scopePages, focus);
   const pagesOf = (ids: string[]) =>
     ids.flatMap((id) => {
