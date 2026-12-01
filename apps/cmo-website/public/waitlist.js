@@ -1,0 +1,225 @@
+(() => {
+  const CTRL_RE = /[\u0000-\u001f\u007f]/;
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const DOMAIN_RE =
+    /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i;
+
+  function isValidEmail(email) {
+    return Boolean(
+      email && email.length <= 320 && !CTRL_RE.test(email) && EMAIL_RE.test(email),
+    );
+  }
+
+  function isValidWebsite(raw) {
+    if (!raw) return true;
+    if (raw.length > 2048 || CTRL_RE.test(raw)) return false;
+    const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw.replace(/^\/+/, "")}`;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.username || parsed.password) return false;
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      return DOMAIN_RE.test(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  function linkError(input, shown) {
+    if (!input) return;
+    const errorId = input.dataset?.error;
+    if (!errorId) return;
+    const ids = (input.getAttribute("aria-describedby") || "")
+      .split(/\s+/)
+      .filter((id) => id && id !== errorId);
+    if (shown) ids.push(errorId);
+    if (ids.length) input.setAttribute("aria-describedby", ids.join(" "));
+    else input.removeAttribute("aria-describedby");
+  }
+
+  function clearFieldError(input) {
+    if (!input) return;
+    input.setAttribute("aria-invalid", "false");
+    linkError(input, false);
+  }
+
+  function setFieldError(input) {
+    if (!input) return;
+    input.setAttribute("aria-invalid", "true");
+    linkError(input, true);
+  }
+
+  // Smoothly scroll "Join the waitlist" anchor links to the hero form and focus email.
+  document.addEventListener("click", (event) => {
+    const link = event.target?.closest?.('a[href="#waitlist"]');
+    if (!link) return;
+    const target = document.getElementById("waitlist");
+    if (!target) return;
+    event.preventDefault();
+    const scrollTarget = target.closest?.(".waitlist-wrap") || target;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    scrollTarget.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "center" });
+    const emailInput = target.querySelector('input[type="email"]');
+    if (emailInput) {
+      try {
+        emailInput.focus({ preventScroll: true });
+      } catch {
+        emailInput.focus();
+      }
+    }
+  });
+
+  for (const form of document.querySelectorAll("[data-waitlist]")) {
+    const emailInput = form.querySelector('input[type="email"]');
+    const urlInput = form.querySelector('input[name="website"]');
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const wrap = form.closest?.(".waitlist-wrap") || form.parentElement;
+    const msg = wrap?.querySelector("[data-waitlist-msg]");
+    if (!emailInput || !submitBtn) continue;
+
+    const defaultBtnLabel = submitBtn.textContent.trim();
+    let submitting = false;
+
+    clearFieldError(emailInput);
+    clearFieldError(urlInput);
+
+    function syncExpanded(leavingTo) {
+      if (!urlInput) return;
+      const focusInside = leavingTo !== undefined
+        ? Boolean(leavingTo && form.contains(leavingTo))
+        : form.contains(document.activeElement);
+      const open =
+        submitting ||
+        focusInside ||
+        emailInput.value.trim().length > 0 ||
+        urlInput.value.trim().length > 0;
+      form.classList.toggle("is-expanded", open);
+    }
+
+    function setMsg(text, kind) {
+      if (!msg) return;
+      msg.textContent = text;
+      msg.classList.remove("is-ok", "is-err");
+      if (kind) msg.classList.add(kind);
+    }
+
+    function setLoading(loading) {
+      submitting = loading;
+      submitBtn.disabled = loading;
+      if (loading) {
+        submitBtn.dataset.loading = "true";
+        submitBtn.textContent = "Joining...";
+        form.setAttribute("aria-busy", "true");
+      } else {
+        delete submitBtn.dataset.loading;
+        submitBtn.textContent = defaultBtnLabel;
+        form.removeAttribute("aria-busy");
+      }
+    }
+
+    emailInput.addEventListener("input", () => {
+      clearFieldError(emailInput);
+      if (msg?.classList.contains("is-err") && (!urlInput || urlInput.getAttribute("aria-invalid") !== "true")) {
+        setMsg("", null);
+      }
+      syncExpanded();
+    });
+
+    emailInput.addEventListener("blur", () => {
+      const value = emailInput.value.trim();
+      if (value && !isValidEmail(value)) {
+        setFieldError(emailInput);
+        setMsg("Please enter a valid email.", "is-err");
+      }
+    });
+
+    if (urlInput) {
+      urlInput.addEventListener("input", () => {
+        clearFieldError(urlInput);
+        if (msg?.classList.contains("is-err") && emailInput.getAttribute("aria-invalid") !== "true") {
+          setMsg("", null);
+        }
+        syncExpanded();
+      });
+
+      urlInput.addEventListener("blur", () => {
+        const value = urlInput.value.trim();
+        if (value && !isValidWebsite(value)) {
+          setFieldError(urlInput);
+          setMsg("Please enter a valid website, or leave it blank.", "is-err");
+        }
+      });
+    }
+
+    form.addEventListener("focusin", () => syncExpanded());
+    form.addEventListener("focusout", (event) => syncExpanded(event.relatedTarget));
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (submitting) return;
+
+      const email = emailInput.value.trim();
+      if (!isValidEmail(email)) {
+        setFieldError(emailInput);
+        clearFieldError(urlInput);
+        setMsg("Please enter a valid email.", "is-err");
+        emailInput.focus();
+        return;
+      }
+      clearFieldError(emailInput);
+
+      const website = urlInput ? urlInput.value.trim() : "";
+      if (urlInput && !isValidWebsite(website)) {
+        setFieldError(urlInput);
+        setMsg("Please enter a valid website, or leave it blank.", "is-err");
+        syncExpanded();
+        urlInput.focus();
+        return;
+      }
+      clearFieldError(urlInput);
+
+      const endpoint = form.getAttribute("data-endpoint") || form.getAttribute("action") || "/api/waitlist";
+      setLoading(true);
+      setMsg("Adding you to the waitlist...", null);
+
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ email, website }),
+        });
+        let data = null;
+        try {
+          data = await res.json();
+        } catch {}
+
+        if (res.ok) {
+          form.reset();
+          clearFieldError(emailInput);
+          clearFieldError(urlInput);
+          setLoading(false);
+          syncExpanded(null);
+          setMsg("You're on the list. We'll email you when your spot opens.", "is-ok");
+          document.dispatchEvent(new CustomEvent("waitlist:joined"));
+          if (typeof window.gtag === "function") {
+            window.gtag("event", "sign_up", { method: "waitlist" });
+          }
+          return;
+        }
+
+        const errorMessage = data?.error || "Could not save your signup. Please try again.";
+        setLoading(false);
+        setMsg(errorMessage, "is-err");
+        if (res.status === 400 && urlInput && /website/i.test(errorMessage)) {
+          setFieldError(urlInput);
+          urlInput.focus();
+        } else if (res.status === 400 && /email/i.test(errorMessage)) {
+          setFieldError(emailInput);
+          emailInput.focus();
+        }
+      } catch {
+        setLoading(false);
+        setMsg("Could not save your signup. Please try again.", "is-err");
+      }
+    });
+  }
+})();
