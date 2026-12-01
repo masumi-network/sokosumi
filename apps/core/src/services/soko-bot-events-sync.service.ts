@@ -577,6 +577,7 @@ function isOwnerOriginatedDelegation(
       sokoBotId: string;
       workspaceId: string;
       versionId?: string | null;
+      status?: string | null;
       parentTurnId: string | null;
       parentTurn: OwnerRequestTurn | null;
       sokoBot?: { userId?: string | null } | null;
@@ -602,6 +603,7 @@ function isOwnerOriginatedDelegation(
   ) {
     return false;
   }
+  if (delegation.turn.status === "CANCELLED") return false;
   if (delegation.authority !== null && delegation.authority !== undefined) {
     const authority = resolveDelegationWakeAuthority(delegation, {
       sokoBotId: delegation.turn.sokoBotId,
@@ -1106,7 +1108,8 @@ export class SokoBotEventsSyncService {
       );
       const revokedSources = await loadRevokedAuthoritySources(
         scanned.flatMap((delegation) =>
-          delegation.followUp
+          delegation.followUp ||
+          (delegation.authority !== null && delegation.authority !== undefined)
             ? [
                 resolveDelegationWakeAuthority(delegation, {
                   sokoBotId: delegation.turn.sokoBotId,

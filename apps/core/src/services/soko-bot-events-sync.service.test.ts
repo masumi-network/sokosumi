@@ -1,4 +1,7 @@
-import { sokoBotFollowUpAllowsSchema } from "@sokosumi/soko-bot";
+import {
+  parseOwnerAuthority,
+  sokoBotFollowUpAllowsSchema,
+} from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deriveDelegationAuthority } from "@/lib/soko-bot/owner-authority";
 
@@ -1937,6 +1940,65 @@ describe("SokoBotEventsSyncService", () => {
       };
     };
 
+    const SCHED_ID = "01960000-0000-7000-8000-000000000901";
+    const ROOT_TURN_ID = "01960000-0000-7000-8000-000000000902";
+    const validScheduleAuthority = {
+      version: 1,
+      grantId: "grant-owner-sched-wake",
+      origin: "owner_schedule",
+      sokoBotId: "bot_1",
+      workspaceId: "ws_1",
+      ownerUserId: "user_1",
+      rootTurnId: ROOT_TURN_ID,
+      scheduleId: SCHED_ID,
+      targetScope: { kind: "workspace" },
+      scope: "owner_writes",
+      socialMode: "draft_only",
+      stopRule: { mode: "never" },
+    };
+    expect(parseOwnerAuthority(validScheduleAuthority)).not.toBeNull();
+
+    const makeJobEventDelegation = (
+      id: string,
+      status: string,
+      followUp: string | null,
+      turnOverrides: Record<string, unknown> = {},
+    ) => ({
+      id,
+      kind: "JOB",
+      lastSeenStatus: "RUNNING",
+      task: null,
+      job: {
+        id: `job_${id}`,
+        name: `Job ${id}`,
+        ownerId: "user_1",
+        workspaceId: "ws_1",
+        task: null,
+        events: [
+          {
+            id: `jev_${id}`,
+            status,
+            createdAt: new Date("2026-10-23T12:00:00Z"),
+          },
+        ],
+      },
+      followUp,
+      followUpAllows: null,
+      followUpTurnId: null,
+      authority: null,
+      turn: {
+        ...turn,
+        source: "CHAT",
+        requestedByUserId: "user_1",
+        askedByUserId: null,
+        chainDepth: 0,
+        capabilityNames: ["hire_agent", "create_social_post"],
+        sokoBot: { userId: "user_1" },
+        parentTurn: null,
+        ...turnOverrides,
+      },
+    });
+
     const cases: Array<{
       label: string;
       delegations: unknown[];
@@ -1947,6 +2009,16 @@ describe("SokoBotEventsSyncService", () => {
         comment: string | null;
         sokoBotId: string | null;
       }>;
+      scheduleRows?: Array<{
+        id: string;
+        sokoBotId: string;
+        enabled: boolean;
+        runOnce: boolean;
+        lastRunAt: Date | null;
+      }>;
+      cancelledRootTurnRows?: Array<{ id: string; sokoBotId: string }>;
+      expectScheduleLookup?: boolean;
+      expectTurnLookup?: boolean;
       expectedOwnerOriginated: boolean;
       expectedRequiresWakeModel: boolean;
     }> = [
@@ -2057,33 +2129,144 @@ describe("SokoBotEventsSyncService", () => {
         expectedRequiresWakeModel: false,
       },
       {
-        label: "revoked owner schedule FAILED task fails closed to false",
+        label:
+          "live owner schedule FAILED task without followUp (positive control) upgrades to wakeModel",
         delegations: [
           makeTaskEventDelegation(
-            "t_revoked_sched_fail",
+            "t_live_sched_fail",
             "FAILED",
             null,
             {
               source: "SCHEDULE",
-              clientTurnId: "schedule:sched_revoked:2026-10-23",
+              clientTurnId: `schedule:${SCHED_ID}:2026-10-23`,
             },
-            {
-              authority: {
-                version: 1,
-                grantId: "grant-revoked-sched",
-                origin: "owner_schedule",
-                sokoBotId: "bot_1",
-                workspaceId: "ws_1",
-                ownerUserId: "user_1",
-                rootTurnId: "turn_1",
-                scheduleId: "sched_revoked",
-                targetScope: { kind: "workspace" },
-                scope: "owner_write",
-                socialMode: "draft_only",
-                stopRule: { mode: "never" },
-              },
-            },
+            { authority: validScheduleAuthority },
           ),
+        ],
+        scheduleRows: [
+          {
+            id: SCHED_ID,
+            sokoBotId: "bot_1",
+            enabled: true,
+            runOnce: false,
+            lastRunAt: null,
+          },
+        ],
+        cancelledRootTurnRows: [],
+        expectScheduleLookup: true,
+        expectTurnLookup: true,
+        expectedOwnerOriginated: true,
+        expectedRequiresWakeModel: true,
+      },
+      {
+        label:
+          "disabled owner schedule FAILED task without followUp fails closed to false",
+        delegations: [
+          makeTaskEventDelegation(
+            "t_disabled_sched_fail",
+            "FAILED",
+            null,
+            {
+              source: "SCHEDULE",
+              clientTurnId: `schedule:${SCHED_ID}:2026-10-23`,
+            },
+            { authority: validScheduleAuthority },
+          ),
+        ],
+        scheduleRows: [
+          {
+            id: SCHED_ID,
+            sokoBotId: "bot_1",
+            enabled: false,
+            runOnce: false,
+            lastRunAt: new Date("2026-10-23T10:00:00Z"),
+          },
+        ],
+        cancelledRootTurnRows: [],
+        expectScheduleLookup: true,
+        expectTurnLookup: true,
+        expectedOwnerOriginated: false,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label:
+          "deleted owner schedule FAILED task without followUp fails closed to false",
+        delegations: [
+          makeTaskEventDelegation(
+            "t_deleted_sched_fail",
+            "FAILED",
+            null,
+            {
+              source: "SCHEDULE",
+              clientTurnId: `schedule:${SCHED_ID}:2026-10-23`,
+            },
+            { authority: validScheduleAuthority },
+          ),
+        ],
+        scheduleRows: [],
+        cancelledRootTurnRows: [],
+        expectScheduleLookup: true,
+        expectTurnLookup: true,
+        expectedOwnerOriginated: false,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label:
+          "cancelled rootTurnId owner schedule FAILED task without followUp fails closed to false",
+        delegations: [
+          makeTaskEventDelegation(
+            "t_cancelled_root_fail",
+            "FAILED",
+            null,
+            {
+              source: "SCHEDULE",
+              clientTurnId: `schedule:${SCHED_ID}:2026-10-23`,
+            },
+            { authority: validScheduleAuthority },
+          ),
+        ],
+        scheduleRows: [
+          {
+            id: SCHED_ID,
+            sokoBotId: "bot_1",
+            enabled: true,
+            runOnce: false,
+            lastRunAt: null,
+          },
+        ],
+        cancelledRootTurnRows: [{ id: ROOT_TURN_ID, sokoBotId: "bot_1" }],
+        expectScheduleLookup: true,
+        expectTurnLookup: true,
+        expectedOwnerOriginated: false,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label:
+          "cancelled top-level owner CHAT turn (authority: null, followUp: null) FAILED task fails closed to false",
+        delegations: [
+          makeTaskEventDelegation(
+            "t_cancelled_chat_fail",
+            "FAILED",
+            null,
+            { status: "CANCELLED" },
+            { authority: null },
+          ),
+        ],
+        expectedOwnerOriginated: false,
+        expectedRequiresWakeModel: false,
+      },
+      {
+        label: "owner JOB FAILED without followUp upgrades to wakeModel",
+        delegations: [makeJobEventDelegation("j_owner_fail", "FAILED", null)],
+        expectedOwnerOriginated: true,
+        expectedRequiresWakeModel: true,
+      },
+      {
+        label: "teammate JOB FAILED fails closed to false",
+        delegations: [
+          makeJobEventDelegation("j_teammate_fail", "FAILED", null, {
+            askedByUserId: "teammate_2",
+          }),
         ],
         expectedOwnerOriginated: false,
         expectedRequiresWakeModel: false,
@@ -2177,11 +2360,31 @@ describe("SokoBotEventsSyncService", () => {
     for (const testCase of cases) {
       startTurnMock.mockClear();
       taskEventFindManyMock.mockReset();
+      scheduleFindManyMock.mockReset();
+      turnFindManyMock.mockReset().mockResolvedValue([]);
       if (testCase.taskEvents) {
         taskEventFindManyMock.mockResolvedValueOnce(testCase.taskEvents);
       }
+      if (testCase.scheduleRows !== undefined) {
+        scheduleFindManyMock.mockResolvedValueOnce(testCase.scheduleRows);
+      }
+      if (testCase.cancelledRootTurnRows !== undefined) {
+        turnFindManyMock.mockResolvedValueOnce(testCase.cancelledRootTurnRows);
+      }
       delegationFindManyMock.mockResolvedValueOnce(testCase.delegations);
       await new SokoBotEventsSyncService().syncDelegatedWork(input);
+      if (testCase.expectScheduleLookup) {
+        expect(
+          scheduleFindManyMock,
+          `${testCase.label} (scheduleFindMany)`,
+        ).toHaveBeenCalledTimes(1);
+      }
+      if (testCase.expectTurnLookup) {
+        expect(
+          turnFindManyMock,
+          `${testCase.label} (turnFindMany)`,
+        ).toHaveBeenCalledTimes(1);
+      }
       expect(startTurnMock, testCase.label).toHaveBeenCalledTimes(1);
       expect(
         startTurnMock.mock.calls[0]![0].ownerOriginatedFollowUp,
