@@ -407,6 +407,17 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
     const bothCounted = new Promise<void>((resolve) => {
       release = resolve;
     });
+    // Today's layout counts through the model, the split layout through raw SQL.
+    const afterCount = async <T>(n: T) => {
+      if (++counted === 2) release();
+      if (counted <= 2) {
+        await Promise.race([
+          bothCounted,
+          new Promise((r) => setTimeout(r, 2_000)),
+        ]);
+      }
+      return n;
+    };
     const transaction = prisma.$transaction.bind(prisma);
     vi.spyOn(prisma, "$transaction").mockImplementation(((
       callback: (tx: unknown) => Promise<unknown>,
@@ -416,25 +427,28 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
         (tx) =>
           callback(
             new Proxy(tx, {
-              get: (target, key) =>
-                key === "sokoBotSchedule"
+              get: (target, key) => {
+                if (key === "$queryRaw") {
+                  return async (
+                    strings: TemplateStringsArray,
+                    ...rest: never[]
+                  ) => {
+                    const rows = await target.$queryRaw(strings, ...rest);
+                    return strings.join("?").includes("count(*)")
+                      ? afterCount(rows)
+                      : rows;
+                  };
+                }
+                return key === "sokoBotSchedule"
                   ? new Proxy(target.sokoBotSchedule, {
                       get: (model, method) =>
                         method === "count"
-                          ? async (args: never) => {
-                              const n = await model.count(args);
-                              if (++counted === 2) release();
-                              if (counted <= 2) {
-                                await Promise.race([
-                                  bothCounted,
-                                  new Promise((r) => setTimeout(r, 2_000)),
-                                ]);
-                              }
-                              return n;
-                            }
+                          ? async (args: never) =>
+                              afterCount(await model.count(args))
                           : Reflect.get(model, method),
                     })
-                  : Reflect.get(target, key),
+                  : Reflect.get(target, key);
+              },
             }),
           ),
         options as never,
