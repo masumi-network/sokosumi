@@ -188,25 +188,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         );
       },
     );
-    function useSplitInputDelegates() {
-      if (!onSplitLayout) return;
-      const mainnet = world.scope.networkDb;
-      const reads = [
-        vi
-          .spyOn(prisma.jobInput, "findUnique")
-          .mockImplementation((args) => mainnet.jobInput.findUnique(args)),
-        vi
-          .spyOn(prisma.jobEvent, "findFirst")
-          .mockImplementation((args) => mainnet.jobEvent.findFirst(args)),
-        vi
-          .spyOn(prisma.jobInput, "create")
-          .mockImplementation((args) => mainnet.jobInput.create(args)),
-      ];
-      onTestFinished(() => {
-        for (const spy of reads) spy.mockRestore();
-      });
-    }
-
     async function selectPreprodTurn() {
       const keys = [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY];
       const saved = await prisma.syncMetadata.findMany({
@@ -441,18 +422,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       },
     );
     it.runIf(onSplitLayout)(
-      "preserves the base failure before W2 while its input reader still uses the shared client",
-      async () => {
-        const input = await world.decision("provide_job_input");
-        await expect(input.resolve()).rejects.toMatchObject({ code: "P2021" });
-        expect((await input.read()).status).toBe("PENDING");
-        expect(await input.reservation()).toBeNull();
-        expect(await input.links()).toEqual([]);
-        expect(ssrfSafeFetch).not.toHaveBeenCalled();
-      },
-    );
-
-    it.runIf(onSplitLayout)(
       "keeps a PENDING Preprod hire with a Mainnet reservation at the existing 503",
       async () => {
         const hire = await world.decision("hire_agent");
@@ -476,7 +445,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     );
 
     it("commits an input reservation and its link before contacting the seller", async () => {
-      useSplitInputDelegates();
       const input = await world.decision("provide_job_input");
       vi.mocked(ssrfSafeFetch).mockImplementationOnce(async (url, init) => {
         const row = await input.reservation();
@@ -500,7 +468,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     it.each([false, true])(
       "retries an old input reservation with link present %s without writing a link",
       async (present) => {
-        useSplitInputDelegates();
         const input = await world.decision("provide_job_input");
         const row = await prisma.sokoBotDelegation.create({
           data: {
@@ -668,7 +635,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     it.each(["W1", "W2", "W3"] as const)(
       "rolls back after every statement of %s",
       async (writer) => {
-        if (writer === "W2") useSplitInputDelegates();
         const net = world.scope.networkDb;
         const decision = async () =>
           world.decision(
@@ -786,7 +752,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           ["W2", "provide_job_input"],
           ["W3", "hire_agent"],
         ] as const) {
-          if (writer === "W2") useSplitInputDelegates();
           for (const count of writer === "W3" ? [2] : [8, 2]) {
             const decision = await world.decision(
               tool,
@@ -1104,7 +1069,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     const jobKeyShare =
       /^\s*SELECT "id" FROM "\w+"\."Job" WHERE .* FOR KEY SHARE/;
     async function writerCall(writer: "W1" | "W2" | "W3") {
-      if (writer === "W2") useSplitInputDelegates();
       const call = await world.decision(
         writer === "W2" ? "provide_job_input" : "hire_agent",
         writer === "W3" ? "PROCESSING" : "PENDING",
@@ -1291,6 +1255,13 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         });
         await rival.connect();
         await rival.query("SET statement_timeout='10s'");
+        const deletion = Promise.withResolvers<void>();
+        if (writer === "W2" && order === "writer first") {
+          vi.mocked(ssrfSafeFetch).mockImplementationOnce(async (url, init) => {
+            await deletion.promise;
+            return decisionSellerResponse(world.ids.agent, url, init.body);
+          });
+        }
         const rivalPid = (await rival.query("SELECT pg_backend_pid() AS pid"))
           .rows[0].pid;
         const codes: string[] = [];
@@ -1391,7 +1362,29 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             await rival.query("COMMIT");
             deleted = "commit";
           }
+          deletion.resolve();
           await resolving;
+          if (writer === "W2") {
+            expect(await call.links()).toEqual([]);
+            if (order === "writer first") {
+              expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+              expect((await call.read()).status).toBe("PROCESSING");
+              expect(await call.reservation()).toMatchObject({
+                outcome: "ambiguous",
+              });
+              await expect(call.resolve()).rejects.toThrow(
+                "Pending decision processing outcome is ambiguous",
+              );
+              expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+            } else {
+              expect(ssrfSafeFetch).not.toHaveBeenCalled();
+              expect((await call.read()).status).toBe("PENDING");
+              expect(await call.reservation()).toBeNull();
+              expect(
+                await prisma.sokoBotToolCall.count({ where: call.key }),
+              ).toBe(0);
+            }
+          }
           expect(blocked).toBe(true);
           expect(codes).not.toContain("40P01");
           expect(deleted).toBe("commit");
@@ -1400,6 +1393,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           );
           expect(rows[0].n).toBe(0);
         } finally {
+          deletion.resolve();
           release();
           spy.mockRestore();
           await rival.end();

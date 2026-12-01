@@ -14,7 +14,10 @@ import {
 } from "@/helpers/soko-bot-delegation-job";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
@@ -364,14 +367,17 @@ export async function applyDecision(
       resultingEntityId = job.id;
     } else if (decision.toolName === "provide_job_input") {
       const input = provideJobInputSchema.parse(proposal);
-      const durableInput = await prisma.jobInput.findUnique({
+      const inputDb = networkUsesSharedSchema()
+        ? prisma
+        : actionContext.scope.networkDb;
+      const durableInput = await inputDb.jobInput.findUnique({
         where: { eventId: input.eventId },
         select: { id: true },
       });
       if (durableInput) {
         resultingEntityId = durableInput.id;
       } else {
-        const event = await prisma.jobEvent.findFirst({
+        const event = await inputDb.jobEvent.findFirst({
           where: {
             id: input.eventId,
             jobId: input.jobId,
@@ -531,7 +537,7 @@ export async function applyDecision(
           throw new SokoBotRuntimeValidationError(result.error.message);
         }
         try {
-          const jobInput = await prisma.jobInput.create({
+          const jobInput = await inputDb.jobInput.create({
             data: {
               eventId: event.id,
               input: JSON.stringify(input.inputData),
@@ -541,7 +547,7 @@ export async function applyDecision(
           });
           resultingEntityId = jobInput.id;
         } catch (error) {
-          const recoveredInput = await prisma.jobInput.findUnique({
+          const recoveredInput = await inputDb.jobInput.findUnique({
             where: { eventId: event.id },
             select: { id: true },
           });
