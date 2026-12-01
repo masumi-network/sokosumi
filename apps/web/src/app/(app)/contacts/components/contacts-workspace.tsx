@@ -50,15 +50,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  HOLDER_CLASS,
-  HOLDER_ITEM_CLASS,
-} from "@/components/ui/holder-surface";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { contactsService } from "@/lib/services/contacts.client";
 import type { ContactsSyncState } from "@/lib/soko-bot/connect-prompt";
-import { cn } from "@/lib/utils";
 import { AddContactDialog } from "./add-contact-dialog";
 import { CompaniesView } from "./companies-view";
 import { CompanyHeader } from "./company-header";
@@ -427,8 +422,8 @@ export function ContactsWorkspace({
     !rows.isPending && total === 0 && view === "all" && !filtered;
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-w-0 flex-col gap-3">
+    <div className="-m-4 flex h-[calc(100dvh-4rem)] min-w-0 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
         <ContactsWorkspaceHeader
           searchField={
             showCompanies ? undefined : (
@@ -456,15 +451,17 @@ export function ContactsWorkspace({
           onDialog={(kind) => setDialog({ kind })}
         />
         {showCompanies ? (
-          <CompaniesView
-            onOpenCompany={(name) => {
-              void setLayout(null);
-              changeOrganization(name);
-            }}
-          />
+          <div className="min-h-0 flex-1 overflow-auto px-3.5">
+            <CompaniesView
+              onOpenCompany={(name) => {
+                void setLayout(null);
+                changeOrganization(name);
+              }}
+            />
+          </div>
         ) : (
           <>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 px-3.5">
               {selected.length ? (
                 <ContactsBulkBar
                   count={selected.length}
@@ -589,37 +586,43 @@ export function ContactsWorkspace({
               </span>
             </div>
             {quiet ? (
-              <p className="text-muted-foreground -mt-1 text-sm">
+              <p className="text-muted-foreground -mt-1 px-3.5 text-sm">
                 {t("quiet.hint")}
               </p>
             ) : null}
             {viewList?.description ? (
-              <p className="text-muted-foreground -mt-1 truncate text-sm">
+              <p className="text-muted-foreground -mt-1 truncate px-3.5 text-sm">
                 {viewList.description}
               </p>
             ) : null}
             {viewList && layout !== "map" ? (
-              <ListOverview
-                query={query}
-                onShowMap={() => {
-                  void setLayout("map");
-                  setSelected([]);
-                }}
-                onCompany={changeOrganization}
-              />
+              <div className="px-3.5">
+                <ListOverview
+                  query={query}
+                  onShowMap={() => {
+                    void setLayout("map");
+                    setSelected([]);
+                  }}
+                  onCompany={changeOrganization}
+                />
+              </div>
             ) : null}
             {viewList?.kind === "manual" ? (
-              <ListSuggestions key={viewList.id} list={viewList} />
+              <div className="px-3.5">
+                <ListSuggestions key={viewList.id} list={viewList} />
+              </div>
             ) : null}
             {company ? (
-              <CompanyHeader
-                key={company}
-                name={company}
-                onOpenContact={(id) => void setOpenId(id)}
-              />
+              <div className="px-3.5">
+                <CompanyHeader
+                  key={company}
+                  name={company}
+                  onOpenContact={(id) => void setOpenId(id)}
+                />
+              </div>
             ) : null}
-            <div className={cn(HOLDER_CLASS, "min-w-0")}>
-              <div className={cn(HOLDER_ITEM_CLASS, "min-w-0 overflow-hidden")}>
+            <div className="border-border flex min-h-0 min-w-0 flex-1 flex-col border-t">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
                 {rows.isPending || (searchPending && contacts.length === 0) ? (
                   <div className="grid gap-2 p-4" role="status">
                     <span className="sr-only">{t("loading")}</span>

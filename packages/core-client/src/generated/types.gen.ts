@@ -6204,7 +6204,7 @@ export type TableView = {
     definition: {
         filters?: Array<{
             columnId: string;
-            operator: 'equals' | 'contains' | 'empty';
+            operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
             value?: string | number | boolean | Array<string> | null;
         }>;
         sort?: {
@@ -53223,7 +53223,7 @@ export type PostDriveTablesByIdQueryData = {
     body?: {
         filters?: Array<{
             columnId: string;
-            operator: 'equals' | 'contains' | 'empty';
+            operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
             value?: string | number | boolean | Array<string> | null;
         }>;
         sort?: {
@@ -53549,7 +53549,7 @@ export type PostDriveTablesByIdViewsData = {
         definition: {
             filters?: Array<{
                 columnId: string;
-                operator: 'equals' | 'contains' | 'empty';
+                operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
                 value?: string | number | boolean | Array<string> | null;
             }>;
             sort?: {

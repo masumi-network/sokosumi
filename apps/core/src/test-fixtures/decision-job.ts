@@ -186,7 +186,7 @@ export async function seedDecisionJob(db: Client) {
     }
     await mainnet.creditCost.deleteMany({ where: { id: costId } });
   }
-  return { ids, scope, decision, cleanup };
+  return { ids, scope, eventId: event.id, decision, cleanup };
 }
 
 export function decisionSellerResponse(

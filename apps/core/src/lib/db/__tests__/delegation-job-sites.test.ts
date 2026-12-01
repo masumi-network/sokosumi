@@ -217,7 +217,8 @@ it("checks generated inputs and returns and every delegation argument, including
   const files = productionFiles().filter(
     (file) =>
       file.startsWith("apps/core/") &&
-      /delegation/i.test(readFileSync(join(root, file), "utf8")),
+      (file.includes("/soko-bot-runtime/") ||
+        /delegation/i.test(readFileSync(join(root, file), "utf8"))),
   );
   const control = join(core, "src/test-fixtures/column-control.ts");
   const host = ts.createCompilerHost(options, true);
@@ -269,6 +270,7 @@ it("checks generated inputs and returns and every delegation argument, including
   expect(
     program.getSemanticDiagnostics(fixture).map((d) => d.messageText),
   ).toEqual([]);
+  const decisionInputs: string[] = [];
   const covered: string[] = [];
   const sites: string[] = [];
   for (const file of [...files, control]) {
@@ -330,6 +332,21 @@ it("checks generated inputs and returns and every delegation argument, including
               ? object.argumentExpression.text
               : undefined;
           const symbol = checker.getSymbolAtLocation(op.name);
+          if (file.includes("/soko-bot-runtime/")) {
+            for (const model of ["JobInput", "JobEvent"]) {
+              if (
+                symbol?.declarations?.some((decl) =>
+                  decl
+                    .getSourceFile()
+                    .fileName.endsWith(`/prisma/models/${model}.ts`),
+                )
+              ) {
+                decisionInputs.push(
+                  `${file.split("/").at(-1)} | ${enclosing(node)} | ${model}.${op.name.text}`,
+                );
+              }
+            }
+          }
           const prisma = symbol?.declarations?.some((decl) =>
             decl.getSourceFile().fileName.includes("/prisma/models/"),
           );
@@ -356,6 +373,14 @@ it("checks generated inputs and returns and every delegation argument, including
     }
     walk(ast);
   }
+  expect(decisionInputs.sort()).toEqual([
+    "decision-apply.ts | applyDecision | JobEvent.findFirst",
+    "decision-apply.ts | applyDecision | JobInput.create",
+    "decision-apply.ts | applyDecision | JobInput.findUnique",
+    "decision-apply.ts | applyDecision | JobInput.findUnique",
+    "decision-claim.ts | prepareDecision | JobInput.findUnique",
+    "decision-claim.ts | prepareDecision | JobInput.findUnique",
+  ]);
   expect(covered).toHaveLength(4);
   expect(sites).toEqual([]);
   await expect(sites.join("\n")).toMatchFileSnapshot(

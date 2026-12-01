@@ -10031,7 +10031,7 @@ describe("post_chat chain depth", () => {
     await new SokoBotRuntimeService()["postChat"](authorized, {
       toolCallId: "call_3:table-link:chat",
       roomId: "room_1",
-      content: "[Content tracker](/drive/tables/t-1)",
+      content: "[Content tracker](/tables/t-1)",
       publicationId: "11111111-1111-5111-8111-111111111111",
     });
     expect(transactionChatMessageCreateMock).toHaveBeenCalledTimes(2);
