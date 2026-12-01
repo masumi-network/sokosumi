@@ -485,7 +485,9 @@ describe.skipIf(!databaseUrl)(
       const report = await readFile(join(directory, "report.md"), "utf8");
       expect(
         smokeRow(report, '"shared"."task"."task_alias_old_number"'),
-      ).toContain("FAIL: fired 2 of 4");
+      ).toContain(
+        "FAIL: fired 0 times, not 1, for move_project under role 1, login path",
+      );
       expect(report).toMatch(/# Network rehearsal — FAIL/);
     }, 15_000);
 
@@ -525,7 +527,43 @@ describe.skipIf(!databaseUrl)(
           await readFile(join(directory, "report.md"), "utf8"),
           '"shared"."contact"."calendar_contact_invalidation"',
         ),
-      ).toContain("FAIL: fired 10 of 6");
+      ).toContain(
+        "FAIL: fired 2 times, not 1, for insert under role 1, login path",
+      );
+    }, 15_000);
+
+    it("fails a trigger that did not fire on one search path although extra firings on another make the sum right", async () => {
+      const database = await copy(`${prefix}_offset`);
+      await prepareSmokeFixture(database);
+      // Zero firings on the login path; on the schema path every write also
+      // updates a side row, which fires the trigger a second time: 0 + 6 = 6.
+      await withDatabase(database, (db) =>
+        db.query(`
+          INSERT INTO contact(id, "workspaceId", name, "updatedAt")
+            VALUES ('00000000-0000-4000-8000-000000000042',
+              '00000000-0000-4000-8000-000000000040', 'Side', now());
+          CREATE OR REPLACE FUNCTION public.invalidate_calendar_for_contact_change()
+            RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+              IF pg_trigger_depth() = 1 THEN
+                UPDATE shared.contact SET "updatedAt" = "updatedAt"
+                  WHERE id = '00000000-0000-4000-8000-000000000042';
+              END IF;
+              RETURN NULL; END $$;
+          DROP TRIGGER calendar_contact_invalidation ON contact;
+          CREATE TRIGGER calendar_contact_invalidation
+            AFTER INSERT OR DELETE OR UPDATE ON contact FOR EACH ROW
+            WHEN (current_setting('search_path') = '"shared"')
+            EXECUTE FUNCTION public.invalidate_calendar_for_contact_change()`),
+      );
+      const directory = join(output, "offset");
+      expect(await execute("run", database, directory)).toBe(1);
+      const report = await readFile(join(directory, "report.md"), "utf8");
+      expect(
+        smokeRow(report, '"shared"."contact"."calendar_contact_invalidation"'),
+      ).toMatch(/FAIL: fired 0 times, not 1, for .* under role 1, login path/);
+      expect(report).toMatch(
+        /Trigger probe "shared"."contact"."calendar_contact_invalidation"/,
+      );
     }, 15_000);
 
     it("refuses the append-only write only with its trigger enabled", async () => {

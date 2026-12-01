@@ -498,7 +498,7 @@ function triggerCoverage(
                       : count.problem
                         ? `FAIL: ${count.problem}.`
                         : full(row)
-                          ? `Covered: ${count.fired}/${count.expected} planned firings counted by PostgreSQL.`
+                          ? `Covered: ${count.fired}/${count.expected} ${count.paired ? "planned refusals shown by an enabled and a disabled attempt" : "planned firings counted by PostgreSQL"}.`
                           : `FAIL: fired ${count.fired} of ${count.expected}.`,
               ];
             }),
@@ -775,6 +775,7 @@ export async function rehearse(
         membershipsBefore = await roleMemberships(
           db,
           appRoles.map(({ name }) => name),
+          [...new Set(before.map(({ schema }) => schema))],
         );
         stage = "Check cutover gates before move";
         await time(stage, async () => {
@@ -877,6 +878,7 @@ export async function rehearse(
             await roleMemberships(
               db,
               appRoles.map(({ name }) => name),
+              [...new Set(after.map(({ schema }) => schema))],
             ),
           ),
         );

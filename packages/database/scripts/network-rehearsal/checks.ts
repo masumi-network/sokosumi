@@ -390,8 +390,11 @@ export interface TriggerProbeEvidence {
   expected: number;
   // Why PostgreSQL could not count this trigger's firings.
   notChecked?: string;
-  // A precondition that failed: the trigger is absent or disabled.
+  // A precondition or a single write that failed: the trigger is absent or
+  // disabled, or it fired differently than planned for one role and path.
   problem?: string;
+  // Counted by an enabled and disabled pair, not by PostgreSQL's call counter.
+  paired?: boolean;
 }
 
 export function triggerProbeKey(
@@ -484,6 +487,7 @@ async function probeTransaction(
   pathFor: (schema: string) => string,
   set: ProbeSet,
   evidence: Map<string, TriggerProbeEvidence>,
+  where: string,
 ): Promise<Smoke> {
   const smoke: Smoke = { failures: [], skipped: [], writes: 0 };
   let step = "Set application role and search path";
@@ -562,9 +566,11 @@ async function probeTransaction(
         );
         if (refusing) {
           await refusalPair(db, role.name, probe, write, refusing.name);
-          evidence.get(
+          const entry = evidence.get(
             triggerProbeKey(probe.schema, probe.table, refusing.name),
-          )!.fired++;
+          )!;
+          entry.fired++;
+          entry.paired = true;
         } else {
           await inSavepoint(db, async () => {
             const functions = [
@@ -603,9 +609,15 @@ async function probeTransaction(
               }
               // A function shared by two triggers is attributed by the write.
               for (const trigger of planned.length ? planned : sharing) {
-                evidence.get(
+                const entry = evidence.get(
                   triggerProbeKey(probe.schema, probe.table, trigger.name),
-                )!.fired += calls;
+                )!;
+                entry.fired += calls;
+                // Decided per write, role and path: never from a sum, where
+                // a missing firing here is hidden by an extra one elsewhere.
+                if (calls !== planned.length) {
+                  entry.problem ??= `fired ${calls} times, not ${planned.length}, for ${write.name} under ${where}`;
+                }
               }
             }
           });
@@ -679,7 +691,14 @@ export async function writeSmoke(
       const name = `Trigger write smoke, role ${index + 1}, ${pathName} path`;
       let smoke: Smoke;
       try {
-        smoke = await probeTransaction(db, role, pathFor, build(), evidence);
+        smoke = await probeTransaction(
+          db,
+          role,
+          pathFor,
+          build(),
+          evidence,
+          `role ${index + 1}, ${pathName} path`,
+        );
       } catch {
         // ROLLBACK itself failed: the connection is gone.
         notCheckedAll(connectionEnded);
@@ -767,13 +786,21 @@ export interface Membership {
 
 // Memberships of the selected roles, the mover and the owners of the compared
 // schemas' objects, by role name: OIDs differ between a database and its fork.
-export async function roleMemberships(db: Client, roles: string[]) {
+export async function roleMemberships(
+  db: Client,
+  roles: string[],
+  schemas: string[],
+) {
   const { rows } = await db.query<Membership>(
     `WITH owners AS (
        SELECT pg_catalog.pg_get_userbyid(c.relowner) AS name FROM pg_catalog.pg_class c
+         WHERE c.relnamespace IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = ANY($2))
        UNION SELECT pg_catalog.pg_get_userbyid(p.proowner) FROM pg_catalog.pg_proc p
+         WHERE p.pronamespace IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = ANY($2))
        UNION SELECT pg_catalog.pg_get_userbyid(t.typowner) FROM pg_catalog.pg_type t
+         WHERE t.typnamespace IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = ANY($2))
        UNION SELECT pg_catalog.pg_get_userbyid(n.nspowner) FROM pg_catalog.pg_namespace n
+         WHERE n.nspname = ANY($2)
      ), compared AS (
        SELECT name FROM unnest($1::text[]) AS name
        UNION SELECT current_user::text
@@ -787,7 +814,7 @@ export async function roleMemberships(db: Client, roles: string[]) {
      JOIN pg_catalog.pg_roles g ON g.oid = am.grantor
      WHERE r.rolname IN (SELECT name FROM compared) OR m.rolname IN (SELECT name FROM compared)
      ORDER BY r.rolname COLLATE "C", m.rolname COLLATE "C", g.rolname COLLATE "C"`,
-    [roles],
+    [roles, schemas],
   );
   return rows;
 }
