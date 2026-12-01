@@ -259,6 +259,13 @@ export function CalendarDetail({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
+              {href?.startsWith("http") ? (
+                <DropdownMenuItem asChild>
+                  <a href={href} rel="noreferrer" target="_blank">
+                    {openLabel}
+                  </a>
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem
                 onSelect={() => actions.onDuplicateMeeting(ownMeeting)}
               >
@@ -345,8 +352,8 @@ export function CalendarDetail({
             {t("detail.reschedule")}
           </Button>
         ) : null}
-        {href ? (
-          <Button asChild size="sm" variant={ownMeeting ? "ghost" : "default"}>
+        {href && !ownMeeting ? (
+          <Button asChild size="sm" variant="default">
             {href.startsWith("http") ? (
               <a href={href} rel="noreferrer" target="_blank">
                 {openLabel}

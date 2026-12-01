@@ -418,7 +418,11 @@ function WorkspaceCalendarView({
       : view === "agenda"
         ? t("toolbar.nextTwoWeeks")
         : view === "day"
-          ? day(cursor, { weekday: "long", month: "short", day: "numeric" })
+          ? day(cursor, {
+              weekday: isMobile ? "short" : "long",
+              month: "short",
+              day: "numeric",
+            })
           : `${day(days[0]!, { month: "short", day: "numeric" })} – ${day(
               days[days.length - 1]!,
               {
@@ -1170,7 +1174,7 @@ function WorkspaceCalendarView({
                 <ChevronLeft aria-hidden className="size-4" />
               </Button>
               <Button
-                className="h-7 px-2.5 text-sm max-md:h-10"
+                className="h-7 px-2 text-sm max-md:h-10"
                 onClick={() => go({ date: todayKey })}
                 size="sm"
                 variant="ghost"
@@ -1400,6 +1404,10 @@ function WorkspaceCalendarView({
             avoidCollisions
             className="calendar-popover max-h-[min(640px,calc(100dvh-32px))] w-80 overflow-y-auto p-0"
             collisionPadding={16}
+            onOpenAutoFocus={(event) => {
+              // A title field takes focus itself; a details card does not need a ring.
+              if (panel?.type !== "form") event.preventDefault();
+            }}
             side="right"
             sideOffset={10}
           >

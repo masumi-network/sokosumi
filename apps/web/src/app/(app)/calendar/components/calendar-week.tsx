@@ -136,7 +136,7 @@ export function CalendarWeek({
   // A drag ends in a click on the block; it must not open the panel.
   const dragged = useRef(false);
   // Whether entries wait above or below the part of the day on screen.
-  const [edge, setEdge] = useState({ above: false, below: false });
+  const [edge, setEdge] = useState({ above: false, below: false, head: 72 });
   const columns = `48px repeat(${days.length}, minmax(0, 1fr))`;
   const byDay = new Map<string, WorkspaceCalendarEntry[]>();
   for (const entry of entries) {
@@ -158,7 +158,14 @@ export function CalendarWeek({
     days.includes(todayKey) && now ? hourOf(now, timeZone) : MORNING;
   /** The strip of entries off screen above and below, from the scroller's state. */
   function measureEdges(node: HTMLElement) {
-    const head = Math.min(HEAD_PX, node.clientHeight / 3);
+    // The sticky header and all-day lane cover the top of the scroller.
+    const box = node.getBoundingClientRect();
+    const head = Math.max(
+      ...[...node.querySelectorAll("[data-head]")].map(
+        (cell) => cell.getBoundingClientRect().bottom - box.top,
+      ),
+      HEAD_PX,
+    );
     const top = node.scrollTop;
     const bottom = top + node.clientHeight;
     let above = false;
@@ -169,9 +176,11 @@ export function CalendarWeek({
       else if (y > bottom) below = true;
     }
     setEdge((current) =>
-      current.above === above && current.below === below
+      current.above === above &&
+      current.below === below &&
+      current.head === head
         ? current
-        : { above, below },
+        : { above, below, head },
     );
   }
   /** Opens a range with the focus hour a third of the way down; later renders keep the reader's place. */
@@ -324,6 +333,7 @@ export function CalendarWeek({
             return (
               <div
                 className="bg-background border-border sticky top-0 z-10 h-16 border-s px-2 pt-2"
+                data-head=""
                 key={day}
               >
                 <div
@@ -377,6 +387,7 @@ export function CalendarWeek({
             return (
               <div
                 className="bg-background border-border sticky top-16 z-10 flex min-h-6 flex-col gap-0.5 border-s border-b px-0.5 py-0.5"
+                data-head=""
                 key={day}
               >
                 {awayOn(entries, day, timeZone).map((item) => (
@@ -627,8 +638,9 @@ export function CalendarWeek({
       {edge.above ? (
         <div
           aria-hidden
-          className="from-background pointer-events-none absolute inset-x-0 top-[72px] z-20 flex h-6 justify-center bg-gradient-to-b to-transparent pt-1"
+          className="from-background pointer-events-none absolute inset-x-0 z-20 flex h-6 justify-center bg-gradient-to-b to-transparent pt-1"
           data-testid="calendar-edge-above"
+          style={{ top: edge.head }}
         >
           <i className="bg-muted-foreground/60 size-1 rounded-full" />
         </div>

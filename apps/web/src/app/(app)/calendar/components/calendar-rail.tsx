@@ -269,19 +269,21 @@ export function CalendarRail({
                 image={person.image ?? undefined}
                 name={person.name}
               />
-              <span className="min-w-0 flex-1 truncate">
-                {person.name}
-                {person.id === currentUserId ? (
-                  <span className="text-muted-foreground ms-1 text-xs">
-                    {t("rail.you")}
+              <span className="min-w-0 flex-1 py-1">
+                <span className="block truncate">
+                  {person.name}
+                  {person.id === currentUserId ? (
+                    <span className="text-muted-foreground ms-1 text-xs">
+                      {t("rail.you")}
+                    </span>
+                  ) : null}
+                </span>
+                {person.id !== currentUserId && hints[person.id] ? (
+                  <span className="text-muted-foreground block truncate text-xs">
+                    {hints[person.id]}
                   </span>
                 ) : null}
               </span>
-              {person.id !== currentUserId && hints[person.id] ? (
-                <span className="text-muted-foreground shrink-0 text-xs">
-                  {hints[person.id]}
-                </span>
-              ) : null}
             </label>
           ))}
           {!needle && people.length > PEOPLE_SHOWN ? (
