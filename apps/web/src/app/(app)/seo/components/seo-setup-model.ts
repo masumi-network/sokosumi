@@ -39,21 +39,34 @@ const newestAnalysis = (analyses: SeoAnalysis[]) =>
  */
 export const SEO_CHECK_STALE_MS = 3 * 60 * 60_000;
 
-/** The newest check that Core accepted and has not finished, if it started less than three hours ago. */
+/** The order of checks in flight: a running check before a waiting one, a full audit before a page check. */
+const inFlightRank = (analysis: SeoAnalysis) =>
+  (analysis.status === "running" ? 0 : 2) +
+  (analysis.kind === "audit_full" ? 0 : 1);
+
+/**
+ * The check in flight that the page dates: of the checks Core accepted and has not finished in the last three hours,
+ * a running one before a waiting one, a full audit before a page check, then the newest. A batch starts several.
+ */
 export function seoRunningCheck(
   workspace: ProjectSeoWorkspace,
   now = new Date(),
 ) {
-  const check = newestAnalysis(
-    workspace.analyses.filter(
-      (analysis) =>
-        analysis.status === "requested" || analysis.status === "running",
-    ),
+  return (
+    workspace.analyses
+      .filter(
+        (analysis) =>
+          (analysis.status === "requested" || analysis.status === "running") &&
+          now.getTime() - new Date(analysis.createdAt).getTime() <
+            SEO_CHECK_STALE_MS,
+      )
+      .toSorted(
+        (a, b) =>
+          inFlightRank(a) - inFlightRank(b) ||
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
+          a.id.localeCompare(b.id),
+      )[0] ?? null
   );
-  return check &&
-    now.getTime() - new Date(check.createdAt).getTime() < SEO_CHECK_STALE_MS
-    ? check
-    : null;
 }
 
 /** A check in flight that a new one must wait for. */

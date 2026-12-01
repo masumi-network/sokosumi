@@ -365,6 +365,50 @@ describe("SEO first-run setup", () => {
       { ...analysis, id: "a3", createdAt: new Date("2026-01-04T12:00:00Z") },
     ];
     expect(seoRunningCheck(workspace)?.id).toBe("a3");
+    // A batch starts several checks: a running full audit leads a newer waiting page check, then the id decides.
+    const inBatch = (
+      id: string,
+      kind: "audit_full" | "page_check",
+      status: "requested" | "running",
+    ) => ({ ...analysis, id, kind, status });
+    const ids = (...analyses: ReturnType<typeof inBatch>[]) => {
+      workspace.analyses = analyses;
+      const forward = seoRunningCheck(workspace)?.id;
+      workspace.analyses = analyses.toReversed();
+      expect(seoRunningCheck(workspace)?.id).toBe(forward);
+      return forward;
+    };
+    expect(
+      ids(
+        {
+          ...inBatch("check", "page_check", "requested"),
+          createdAt: new Date("2026-01-04T13:00:00Z"),
+        },
+        inBatch("audit", "audit_full", "running"),
+      ),
+    ).toBe("audit");
+    expect(
+      ids(
+        inBatch("check", "page_check", "running"),
+        inBatch("audit", "audit_full", "running"),
+      ),
+    ).toBe("audit");
+    expect(
+      ids(
+        inBatch("audit-b", "audit_full", "requested"),
+        inBatch("audit-a", "audit_full", "requested"),
+      ),
+    ).toBe("audit-a");
+    // A check past the stale cutoff does not hide one still in time.
+    expect(
+      ids(
+        {
+          ...inBatch("old", "audit_full", "running"),
+          createdAt: new Date("2026-01-01T00:00:00Z"),
+        },
+        inBatch("check", "page_check", "requested"),
+      ),
+    ).toBe("check");
     // A newer failed check is no news while another check runs.
     workspace.analyses = [failedAt("2026-01-03T12:00:00Z"), analysis];
     expect(seoSetup(workspace, undefined, true)).toMatchObject({
