@@ -6166,7 +6166,8 @@
           "companyTeam": "Equipo",
           "companyHolidays": "Ausencias",
           "companyFundraising": "Fundraising",
-          "companyProfile": "Perfil"
+          "companyProfile": "Perfil",
+          "tables": "Tablas"
         },
         "ChatLists": {
           "title": "Chats recientes",
@@ -11013,11 +11014,7 @@
       "sortByType": "Tipo",
       "sortAscending": "Ascendente",
       "sortDescending": "Descendente",
-      "tablesTab": "Tablas",
       "workspaceTab": "Espacio de trabajo",
-      "filterStatusLabel": "Estado",
-      "filterStatusActive": "Activas",
-      "filterStatusArchived": "Archivadas",
       "Files": {
         "searchPlaceholder": "Buscar archivos",
         "searchLabel": "Buscar archivos en este espacio de trabajo",
@@ -12570,7 +12567,18 @@
       },
       "rowCount": "{count, plural, one {# fila} other {# filas}}",
       "columns": "Columnas",
-      "examples": "Ejemplos"
+      "examples": "Ejemplos",
+      "list": {
+        "paste": "Pegar desde una hoja de cálculo",
+        "pastedTitle": "Tabla pegada",
+        "pasteEmpty": "El portapapeles no tiene nada para crear una tabla.",
+        "pasteBlocked": "Permite el acceso al portapapeles para pegar una tabla.",
+        "showArchived": "Mostrar tablas archivadas",
+        "colName": "Nombre",
+        "colColumns": "Columnas",
+        "colUpdated": "Actualizada",
+        "empty": "Aún no hay tablas. Pega desde una hoja de cálculo o importa un archivo."
+      }
     },
     "ProjectScope": {
       "clearSearch": "Borrar búsqueda",

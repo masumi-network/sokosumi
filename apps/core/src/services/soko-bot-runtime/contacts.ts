@@ -199,7 +199,7 @@ export async function exportContactsToTable(
         disposition: operation.replayed ? "ALREADY_SATISFIED" : "APPLIED",
         result: persistedToolResult({
           table: { id: operation.tableId, title },
-          url: `/drive/tables/${operation.tableId}`,
+          url: `/tables/${operation.tableId}`,
           rows: table.rows.length,
         }),
       });
@@ -208,7 +208,7 @@ export async function exportContactsToTable(
   );
   return {
     table: { id: created.id, title: created.title },
-    url: `/drive/tables/${created.id}`,
+    url: `/tables/${created.id}`,
     rows: table.rows.length,
     instruction: "Table created. Present this link now.",
   };

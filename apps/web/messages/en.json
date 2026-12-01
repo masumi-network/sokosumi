@@ -6166,7 +6166,8 @@
           "companyTeam": "Team",
           "companyHolidays": "Holidays",
           "companyFundraising": "Fundraising",
-          "companyProfile": "Profile"
+          "companyProfile": "Profile",
+          "tables": "Tables"
         },
         "ChatLists": {
           "title": "Recent chats",
@@ -11013,11 +11014,7 @@
       "sortByType": "Type",
       "sortAscending": "Ascending",
       "sortDescending": "Descending",
-      "tablesTab": "Tables",
       "workspaceTab": "Workspace",
-      "filterStatusLabel": "Status",
-      "filterStatusActive": "Active",
-      "filterStatusArchived": "Archived",
       "Files": {
         "searchPlaceholder": "Search files",
         "searchLabel": "Search files in this workspace",
@@ -12570,7 +12567,18 @@
       },
       "rowCount": "{count, plural, one {# row} other {# rows}}",
       "columns": "Columns",
-      "examples": "Examples"
+      "examples": "Examples",
+      "list": {
+        "paste": "Paste from a spreadsheet",
+        "pastedTitle": "Pasted table",
+        "pasteEmpty": "The clipboard has nothing to make a table from.",
+        "pasteBlocked": "Allow clipboard access to paste a table.",
+        "showArchived": "Show archived tables",
+        "colName": "Name",
+        "colColumns": "Columns",
+        "colUpdated": "Updated",
+        "empty": "No tables yet. Paste from a spreadsheet or import a file."
+      }
     },
     "ProjectScope": {
       "clearSearch": "Clear search",

@@ -389,7 +389,7 @@ export function TableCreateDialog({
         setProgress(imported);
       }
       setOpen(false);
-      router.push(`/drive/tables/${table.id}`);
+      router.push(`/tables/${table.id}`);
     } catch (error) {
       if (!current.tableId && isTableRejection(error)) setAttempt(null);
       setError(tableError(error, t));
@@ -732,7 +732,7 @@ export function TableCreateDialog({
           {attempt?.tableId && (
             <Button
               variant="outline"
-              onClick={() => router.push(`/drive/tables/${attempt.tableId}`)}
+              onClick={() => router.push(`/tables/${attempt.tableId}`)}
             >
               {t("openTable")}
             </Button>

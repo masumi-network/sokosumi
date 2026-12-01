@@ -87,9 +87,7 @@ describe("TableCreateDialog from a Files CSV", () => {
     f.batch.mockResolvedValue({});
     fireEvent.click(screen.getByRole("button", { name: "create" }));
 
-    await waitFor(() =>
-      expect(f.push).toHaveBeenCalledWith("/drive/tables/table-1"),
-    );
+    await waitFor(() => expect(f.push).toHaveBeenCalledWith("/tables/table-1"));
     expect(f.create.mock.calls[0][0].title).toBe("Leads");
     expect(Object.values(f.batch.mock.calls[0][1].insert[0].values)).toEqual([
       "Ada",
@@ -326,9 +324,7 @@ describe("TableCreateDialog from a Files Excel workbook", () => {
     f.create.mockResolvedValue({ id: "table-1" });
     f.batch.mockResolvedValue({});
     fireEvent.click(screen.getByRole("button", { name: "create" }));
-    await waitFor(() =>
-      expect(f.push).toHaveBeenCalledWith("/drive/tables/table-1"),
-    );
+    await waitFor(() => expect(f.push).toHaveBeenCalledWith("/tables/table-1"));
     expect(f.create.mock.calls[0][0].title).toBe("Plan");
     expect(Object.values(f.batch.mock.calls[0][1].insert[0].values)).toEqual([
       "Hi",

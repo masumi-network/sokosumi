@@ -138,7 +138,7 @@ export function TableEditor({ id }: { id: string }) {
         action={
           <div className="flex flex-wrap justify-center gap-2">
             <Button asChild variant="outline" className="min-h-11 md:min-h-10">
-              <Link href="/drive?view=tables">
+              <Link href="/tables">
                 <ArrowLeft aria-hidden />
                 {t("backToFiles")}
               </Link>
@@ -713,7 +713,7 @@ function TableWorkspace({
     <div className="-m-4 flex h-[calc(100dvh-4rem)] min-w-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1.5 px-3.5">
         <Link
-          href="/drive?view=tables"
+          href="/tables"
           aria-label={t("backToFiles")}
           className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring grid size-7 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2"
         >

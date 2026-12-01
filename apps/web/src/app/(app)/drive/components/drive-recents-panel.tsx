@@ -487,7 +487,7 @@ export function DriveRecentsPanel({
                   return (
                     <li key={item.tableId}>
                       <Link
-                        href={`/drive/tables/${item.tableId}`}
+                        href={`/tables/${item.tableId}`}
                         className={cn(
                           driveItemArticleClass(viewMode),
                           "focus-visible:ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-offset-2",

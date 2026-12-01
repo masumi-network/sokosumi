@@ -909,9 +909,7 @@ describe.runIf(enabled)("native tables PostgreSQL invariants", () => {
     });
     expect(task.status).toBe("READY");
     expect(task.assigneeSokoBotId).toBe(bot.id);
-    expect(task.description).toContain(
-      `[Open table](/drive/tables/${table.id})`,
-    );
+    expect(task.description).toContain(`[Open table](/tables/${table.id})`);
     expect(task.tableScope).toMatchObject({
       rowIds: request.rowIds,
       columnIds: request.columnIds,

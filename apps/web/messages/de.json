@@ -6166,7 +6166,8 @@
           "companyTeam": "Team",
           "companyHolidays": "Abwesenheiten",
           "companyFundraising": "Fundraising",
-          "companyProfile": "Profil"
+          "companyProfile": "Profil",
+          "tables": "Tabellen"
         },
         "ChatLists": {
           "title": "Letzte Chats",
@@ -11013,11 +11014,7 @@
       "sortByType": "Typ",
       "sortAscending": "Aufsteigend",
       "sortDescending": "Absteigend",
-      "tablesTab": "Tabellen",
       "workspaceTab": "Arbeitsbereich",
-      "filterStatusLabel": "Status",
-      "filterStatusActive": "Aktiv",
-      "filterStatusArchived": "Archiviert",
       "Files": {
         "searchPlaceholder": "Dateien durchsuchen",
         "searchLabel": "Dateien in diesem Workspace durchsuchen",
@@ -12570,7 +12567,18 @@
       },
       "rowCount": "{count, plural, one {# Zeile} other {# Zeilen}}",
       "columns": "Spalten",
-      "examples": "Beispiele"
+      "examples": "Beispiele",
+      "list": {
+        "paste": "Aus einer Tabelle einfügen",
+        "pastedTitle": "Eingefügte Tabelle",
+        "pasteEmpty": "Die Zwischenablage enthält nichts für eine Tabelle.",
+        "pasteBlocked": "Erlaube den Zugriff auf die Zwischenablage, um eine Tabelle einzufügen.",
+        "showArchived": "Archivierte Tabellen anzeigen",
+        "colName": "Name",
+        "colColumns": "Spalten",
+        "colUpdated": "Aktualisiert",
+        "empty": "Noch keine Tabellen. Füge aus einer Tabelle ein oder importiere eine Datei."
+      }
     },
     "ProjectScope": {
       "clearSearch": "Suche löschen",
