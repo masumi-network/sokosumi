@@ -587,6 +587,7 @@ model Project {
   competitorSignals  CompetitorSignal[]
   competitorChecks   CompetitorCheck[]
   competitorFeeds    CompetitorFeed[]
+  trendSources       ProjectTrendSource[]
 
   adConnections     ProjectAdConnection[]
   adAccounts        ProjectAdAccount[]
