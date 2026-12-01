@@ -73,6 +73,7 @@ describe.runIf(
       watch?.end(),
       ...pools.splice(0).map((pool) => pool.end()),
     ]);
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     await copy?.drop();
   }, 60000);
@@ -210,6 +211,17 @@ describe.runIf(
     const pay = await import("@/test-fixtures/preprod-task-payment");
     const { createCoreApp } = await import("@/test-fixtures/core-session");
     const { drainWaitUntil } = await import("@/test/wait-until");
+    // This migration ran with column-based History and a dual-writing Core.
+    // Recreate that release's column on the same connection before linking.
+    const chargeHelper = await import("@/helpers/task-event-charge");
+    const link = chargeHelper.linkTaskEventCharge;
+    vi.spyOn(chargeHelper, "linkTaskEventCharge").mockImplementation(
+      async (params) => {
+        await params.tx
+          .$executeRaw`UPDATE "taskEvent" SET "transactionId" = ${params.transactionId} WHERE id = ${params.taskEventId}`;
+        await link(params);
+      },
+    );
     const record = pay.made();
     const coworker = await pay.coworkerOf(record);
     const payer = await pay.owner(record);

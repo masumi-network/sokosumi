@@ -117,11 +117,8 @@ vi.mock(
     return {
       mapCreatedTaskEventForResponse: (async (...args) => {
         const [tx, eventId] = args;
+        const event = await actual.mapCreatedTaskEventForResponse(...args);
         if (outside.payments.size > 0) {
-          const event = await tx.taskEvent.findUniqueOrThrow({
-            where: { id: eventId },
-            select: { taskId: true, transactionId: true, network: true },
-          });
           const held = outside.payments.get(event.taskId);
           if (held) {
             outside.payments.delete(event.taskId);
@@ -138,7 +135,7 @@ vi.mock(
             await held.release;
           }
         }
-        return actual.mapCreatedTaskEventForResponse(...args);
+        return event;
       }) satisfies typeof actual.mapCreatedTaskEventForResponse,
     };
   },
