@@ -14913,6 +14913,7 @@
           "limit": "Hasta {count} páginas principales",
           "remove": "Quitar {page}",
           "checked": "+ {count, plural, =1 {# página comprobada} other {# páginas comprobadas}} como enlaces adicionales",
+          "status": "Páginas de enfoque: {pages}",
           "show": "Mostrar",
           "hide": "Ocultar"
         }

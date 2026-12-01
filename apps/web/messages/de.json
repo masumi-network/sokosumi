@@ -14913,6 +14913,7 @@
           "limit": "Bis zu {count} Fokusseiten",
           "remove": "{page} entfernen",
           "checked": "+ {count, plural, =1 {# Seite} other {# Seiten}} als zusätzliche Links geprüft",
+          "status": "Fokusseiten: {pages}",
           "show": "Anzeigen",
           "hide": "Ausblenden"
         }

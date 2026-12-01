@@ -739,7 +739,7 @@ describe("SEO check market selection", () => {
     expect(
       dialog.getByText("1 full audit · approximately 750 credits"),
     ).toBeVisible();
-    await user.click(dialog.getByRole("combobox", { name: /Focus pages/ }));
+    await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
     await user.click(await screen.findByRole("option", { name: "Blog" }));
     expect(
       dialog.getByRole("heading", { name: "Run 2 full audits" }),
@@ -781,7 +781,7 @@ describe("SEO check market selection", () => {
     });
     const user = userEvent.setup();
     const dialog = within(showDialog(data));
-    await user.click(dialog.getByRole("combobox", { name: /Focus pages/ }));
+    await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
     await user.click(await screen.findByRole("option", { name: "Blog" }));
     await user.click(dialog.getByRole("button", { name: "Run 2 full audits" }));
     const choice = await screen.findByRole("radiogroup", {
@@ -804,6 +804,53 @@ describe("SEO check market selection", () => {
         { pageId: otherPage.id, propertyId: "https://blog.example.com/" },
       ],
     });
+  });
+
+  it("opens the focus list in the dialog, says the focus pages, and keeps the place when a chip goes", async () => {
+    const data = workspace();
+    const page = (id: string, url: string, label: string, day: number) => ({
+      ...data.pages[0],
+      id,
+      url,
+      label,
+      createdAt: new Date(`2026-01-0${day}T12:00:00Z`),
+    });
+    data.pages.push(
+      page("page-blog", "https://blog.example.com/", "Home", 2),
+      page("page-shop", "https://shop.example.com/", "Shop", 3),
+    );
+    data.scope.pageIds.push("page-blog", "page-shop");
+    const user = userEvent.setup();
+    const element = showDialog(data);
+    const dialog = within(element);
+    const trigger = dialog.getByRole("button", { name: /Focus pages/ });
+    // The search field in the list is the combobox: the trigger is a button.
+    expect(dialog.queryByRole("combobox", { name: /Focus pages/ })).toBeNull();
+    await user.click(trigger);
+    // The list opens inside the dialog, where it can scroll.
+    expect(element).toContainElement(await screen.findByRole("listbox"));
+    // A page is found by its name or address, not by its id.
+    await user.type(screen.getByPlaceholderText("Search pages"), "page-shop");
+    expect(screen.getByText("No page found.")).toBeVisible();
+    await user.clear(screen.getByPlaceholderText("Search pages"));
+    await user.click(
+      screen.getByRole("option", { name: /Home/, checked: false }),
+    );
+    await user.click(screen.getByRole("option", { name: "Shop" }));
+    await user.keyboard("{Escape}");
+    // Two focus pages named Home say their site.
+    const status = dialog.getByText(/^Focus pages:/);
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveTextContent(
+      "Focus pages: Home · example.com, Home · blog.example.com, and Shop",
+    );
+    dialog.getByRole("button", { name: "Remove Home · example.com" }).focus();
+    await user.keyboard("{Enter}");
+    expect(dialog.getByRole("button", { name: "Remove Home" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    // The last focus page cannot go: the menu keeps the place.
+    expect(trigger).toHaveFocus();
+    expect(status).toHaveTextContent("Focus pages: Shop");
   });
 
   it("keeps a schedule of pages on different hosts off the full audit, and says why", () => {

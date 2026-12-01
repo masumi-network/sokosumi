@@ -3,8 +3,9 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { SEO_FULL_AUDIT_CREDITS, SEO_MAX_FOCUS_PAGES } from "@sokosumi/utils";
 import { Check, ChevronsUpDown } from "lucide-react";
-import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { useFormatter, useTranslations } from "next-intl";
+import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
 import {
@@ -21,11 +22,17 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { type seoFocusPlan, seoPagesByHost } from "./seo-focus-pages-model";
+import {
+  type seoFocusPlan,
+  seoPageHost,
+  seoPagesByHost,
+} from "./seo-focus-pages-model";
 
 type SeoFocusPage = ProjectSeoWorkspace["pages"][number];
 
 const pageName = (page: SeoFocusPage) => page.label || page.url;
+/** The popover opens inside the dialog that holds the picker: a list portaled to the body cannot scroll by touch there. */
+const DIALOG_CONTENT_SELECTOR = '[data-slot="dialog-content"]';
 
 /** The focus pages of a one-off full audit: chips, a menu of the selected pages by host, and the pages the free check reads. */
 export function SeoFocusPages({
@@ -40,10 +47,14 @@ export function SeoFocusPages({
   onToggle: (pageId: string, checked: boolean) => void;
 }) {
   const t = useTranslations("App.Seo.analysis.focus");
+  const format = useFormatter();
   const pickerId = useId();
   const helpId = useId();
   const checkedId = useId();
   const [open, setOpen] = useState(false);
+  const [container, setContainer] = useState<HTMLElement>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const chips = useRef<HTMLUListElement>(null);
   const [showChecked, setShowChecked] = useState(false);
   const groups = seoPagesByHost(workspace);
   const atLimit = focus.length >= SEO_MAX_FOCUS_PAGES;
@@ -51,36 +62,61 @@ export function SeoFocusPages({
     const page = workspace.pages.find((item) => item.id === id);
     return page ? [page] : [];
   });
+  // Two focus pages with one name say which site each is on.
+  const chipName = (page: SeoFocusPage) =>
+    chosen.filter((item) => pageName(item) === pageName(page)).length > 1
+      ? `${pageName(page)} · ${seoPageHost(page.url)}`
+      : pageName(page);
+  function remove(index: number) {
+    const next = chosen[index + 1] ?? chosen[index - 1];
+    flushSync(() => onToggle(chosen[index].id, false));
+    // The removed chip took the focus with it: the next chip keeps the place, else the menu.
+    const button = chips.current?.querySelector<HTMLButtonElement>(
+      `[data-page="${CSS.escape(next?.id ?? "")}"]`,
+    );
+    (button && !button.disabled ? button : trigger.current)?.focus();
+  }
   return (
     <div className="space-y-2">
       <span className="text-sm font-medium" id={`${pickerId}-label`}>
         {t("label")}
       </span>
-      <ul className="flex flex-wrap gap-2">
-        {chosen.map((page) => (
+      <ul ref={chips} className="flex flex-wrap gap-2">
+        {chosen.map((page, index) => (
           <li
             key={page.id}
             title={page.url}
             className="bg-background text-foreground inline-flex max-w-full items-center rounded-full pl-3 text-sm"
           >
-            <span className="truncate">{pageName(page)}</span>
+            <span className="truncate">{chipName(page)}</span>
             {/* The last focus page stays: a full audit starts on one. */}
             <ChipRemoveButton
-              aria-label={t("remove", { page: pageName(page) })}
+              data-page={page.id}
+              aria-label={t("remove", { page: chipName(page) })}
               disabled={focus.length === 1}
-              onClick={() => onToggle(page.id, false)}
+              onClick={() => remove(index)}
             />
           </li>
         ))}
       </ul>
-      <Popover open={open} onOpenChange={setOpen}>
+      <span role="status" className="sr-only">
+        {t("status", { pages: format.list(chosen.map(chipName)) })}
+      </span>
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          const dialog = trigger.current?.closest(DIALOG_CONTENT_SELECTOR);
+          setContainer(dialog instanceof HTMLElement ? dialog : undefined);
+          setOpen(next);
+        }}
+      >
+        {/* The trigger opens the list; the search field in it is the combobox. */}
         <PopoverTrigger asChild>
           <Button
+            ref={trigger}
             id={pickerId}
             type="button"
             variant="outline"
-            role="combobox"
-            aria-expanded={open}
             aria-labelledby={`${pickerId}-label ${pickerId}`}
             aria-describedby={helpId}
             className="text-muted-foreground w-full min-w-0 justify-between gap-2 font-normal"
@@ -91,6 +127,7 @@ export function SeoFocusPages({
         </PopoverTrigger>
         <PopoverContent
           align="start"
+          container={container}
           className="w-(--radix-popover-trigger-width) p-0"
         >
           <Command>
@@ -104,7 +141,7 @@ export function SeoFocusPages({
                     return (
                       <CommandItem
                         key={page.id}
-                        value={`${page.id} ${pageName(page)} ${page.url}`}
+                        value={`${pageName(page)} ${page.url}`}
                         disabled={
                           (atLimit && !selected) ||
                           (selected && focus.length === 1)
