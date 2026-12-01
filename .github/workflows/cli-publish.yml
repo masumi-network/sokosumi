@@ -2,15 +2,11 @@ name: CLI publish
 
 # Merging the CLI Release PR (release.yml) creates the cli-v<version> tag and
 # its GitHub release; that tag push starts this run. It builds and tests the
-# CLI, attaches the npm tarball and SHA256SUMS to the release (install.sh on
-# sokosumi.com installs from them), then publishes the same tarball to npm.
-#
-# npm trusts this workflow file by name (trusted publishing, OIDC), so keep the
-# file name. Without that, it falls back to the NPM_TOKEN secret.
+# CLI, then attaches the npm tarball and SHA256SUMS to the release. install.sh
+# on sokosumi.com and `sokosumi update` install from those two files.
 #
 # A failed run is safe to rerun, or start it by hand for an existing tag:
-# scripts/publish-release.sh keeps assets that are already there and never
-# publishes a version npm already has.
+# scripts/attach-release.sh keeps a tarball that is already there.
 
 on:
   push:
@@ -30,12 +26,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish the CLI
+  assets:
+    name: Attach the release tarball
     runs-on: ubuntu-latest
     permissions:
       contents: write # attach assets to the GitHub release
-      id-token: write # npm trusted publishing and provenance
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -50,14 +45,10 @@ jobs:
         with:
           install: false
 
-      # registry-url writes the .npmrc that NODE_AUTH_TOKEN fills when there
-      # is no trusted publisher. Trusted publishing needs npm 11.5.1 or newer,
-      # which Node.js 26 ships.
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-          registry-url: https://registry.npmjs.org
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -72,11 +63,8 @@ jobs:
           pnpm build
           node dist/bin/sokosumi.js --version
 
-      - name: Attach the tarball and publish to npm
+      - name: Attach the tarball and SHA256SUMS to the release
         working-directory: apps/cli
         env:
           GH_TOKEN: ${{ github.token }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          npm --version
-          scripts/publish-release.sh "$TAG"
+        run: scripts/attach-release.sh "$TAG"
