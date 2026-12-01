@@ -2031,9 +2031,10 @@ export async function saveCmoStrategy(
       if (entry.status !== "draft") return entry;
       const existing = beforeById.get(entry.id);
       const hasExistingLiveDraft =
-        existing?.status === "draft" ||
-        Boolean(existing?.socialPostId) ||
-        Boolean(entry.socialPostId);
+        existing !== undefined &&
+        (existing.status === "draft" ||
+          Boolean(existing.socialPostId) ||
+          Boolean(existing.draft?.trim()));
       return hasExistingLiveDraft ? entry : { ...entry, status: "idea" };
     });
   };

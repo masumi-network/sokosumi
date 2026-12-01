@@ -2939,6 +2939,54 @@ describe("a pace or cadence only the owner lowers", () => {
     ).toEqual([
       "calendar has about 1 pieces a week; the steady pace says 8. Match them.",
     ]);
+
+    // (a) Raising pace on a full 4-week calendar already below pace STILL flags.
+    const fullBelowPace = {
+      ...fullFourWeeks,
+      pace: { level: "steady" as const, why: "Steady", perWeek: 4 },
+    };
+    expect(
+      weekOrPace(
+        {
+          ...fullBelowPace,
+          pace: { level: "steady", why: "Faster", perWeek: 8 },
+        },
+        fullBelowPace,
+      ),
+    ).toEqual([
+      "calendar has about 1 pieces a week; the steady pace says 8. Match them.",
+    ]);
+
+    // (b) Expanding a partial <4-week calendar to 4 weeks without keeping pace STILL flags.
+    expect(
+      weekOrPace(
+        {
+          ...partialBefore,
+          calendar: [
+            ...partialBefore.calendar,
+            { ...entry("w2", "x", "post"), date: "2026-11-11" },
+            { ...entry("w3", "x", "post"), date: "2026-11-18" },
+            { ...entry("w4", "x", "post"), date: "2026-11-25" },
+          ],
+        },
+        partialBefore,
+      ),
+    ).toEqual([
+      "calendar has about 1 pieces a week; the steady pace says 5. Match them.",
+    ]);
+
+    // (c) Dropping active pieces on a partial <4-week calendar already below pace STILL flags.
+    expect(
+      weekOrPace(
+        {
+          ...partialBefore,
+          calendar: partialBefore.calendar.slice(0, 1),
+        },
+        partialBefore,
+      ),
+    ).toContain(
+      "calendar has about 1 pieces a week; the steady pace says 5. Match them.",
+    );
   });
 
   it("skips pre-existing untouched funnel stage goal issues on mid-month offer patches while flagging edited or fresh funnel goals", () => {

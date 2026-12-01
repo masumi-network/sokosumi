@@ -3670,4 +3670,213 @@ describe("patch safety helpers and verifier prompts", () => {
       "match the owner's request or a complete referenced source",
     );
   });
+
+  it("trims >4,000-char persistedBaseContext progressively while preserving core approvedBase facts and sanitizing direct approvedBase input", async () => {
+    const hugePlan = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "Focus on enterprise revenue teams.",
+      goals: ["Grow trial starts"],
+      pillars: [{ name: "Routing", why: "Core value", share: 100 }],
+      mix: [{ approach: "educational", why: "Teach workflow", share: 100 }],
+      offer: {
+        what: "OrbitWorks Teams annual plan",
+        why: "Shared scheduling workflows.",
+        proof: Array.from(
+          { length: 3 },
+          (_, i) => `Proof point ${i}: ${"P".repeat(130)}`,
+        ),
+        action: "Book a Teams walkthrough",
+      },
+      ads: {
+        monthly: 1200,
+        currency: "USD",
+        expect: "High-intent search trials.",
+        without: "Organic only.",
+        setByOwner: true,
+      },
+      budget: {
+        total: "$1,200/month paid search plus organic",
+        lines: Array.from({ length: 6 }, (_, i) => ({
+          item: `Line item ${i} ${"I".repeat(70)}`,
+          amount: `$${(i + 1) * 100} ${"A".repeat(60)}`,
+        })),
+      },
+      channels: [
+        { channel: "linkedin", cadence: "5 a week", role: "primary" },
+        { channel: "x", cadence: "14 a week", role: "primary" },
+        { channel: "instagram", cadence: "5 a week", role: "supporting" },
+        { channel: "facebook", cadence: "5 a week", role: "supporting" },
+        { channel: "youtube", cadence: "3 a week", role: "syndicated" },
+        { channel: "tiktok", cadence: "7 a week", role: "syndicated" },
+        { channel: "google_ads", cadence: "1 test ad", role: "supporting" },
+      ],
+      campaigns: Array.from({ length: 4 }, (_, i) => ({
+        id: `camp-${i}-${"x".repeat(40)}`,
+        name: `Campaign ${i} ${"N".repeat(80)}`,
+        start: "2026-12-01",
+        end: "2026-12-28",
+        audience: "Revenue teams",
+        message: "Route leads fast.",
+        offer: `Offer ${i} ${"O".repeat(100)}`,
+        budget: `$${(i + 1) * 200} ${"B".repeat(100)}`,
+        metric: "Trials",
+        channels: ["linkedin", "x", "instagram", "google_ads"],
+      })),
+      calendar: [entry("c1", "2026-12-02", "linkedin")],
+    });
+
+    const trimmed = buildPersistedBaseContext({
+      basePlan: hugePlan,
+      knownBrandUrls: Array.from(
+        { length: 12 },
+        (_, i) => `https://orbitworks.example/pages/${i}/${"u".repeat(180)}`,
+      ),
+      priorPendingDraft: {
+        versionId: "ver-pending-huge",
+        entries: Array.from({ length: 10 }, (_, i) => ({
+          id: `pending-entry-${i}`,
+          date: "2026-12-10",
+          time: "09:00",
+          channel: "linkedin",
+          format: "post",
+          title: `Pending title ${i} ${"T".repeat(80)}`,
+          campaignId: `camp-${i}`,
+          brief: `Pending brief ${i} ${"B".repeat(120)}`,
+        })),
+      },
+    });
+    expect(trimmed).toBeDefined();
+    expect(JSON.stringify(trimmed).length).toBeLessThanOrEqual(4_000);
+    // Core approvedBase facts survive trimming instead of being dropped whole.
+    expect(trimmed?.approvedBase?.offer?.what).toBe(
+      "OrbitWorks Teams annual plan",
+    );
+    expect(trimmed?.approvedBase?.offer?.action).toBe(
+      "Book a Teams walkthrough",
+    );
+    expect(trimmed?.approvedBase?.ads).toEqual({
+      monthly: 1200,
+      currency: "USD",
+      setByOwner: true,
+    });
+    expect(trimmed?.approvedBase?.budget?.total).toBe(
+      "$1,200/month paid search plus organic",
+    );
+
+    // Empty persistedBaseContext collapses to undefined, never a truthy `{}`.
+    const emptyPlan = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "Minimal",
+      goals: ["Grow"],
+      pillars: [{ name: "Core", why: "Core", share: 100 }],
+      mix: [{ approach: "educational", why: "Teach", share: 100 }],
+      channels: [],
+      calendar: [],
+    });
+    expect(buildPersistedBaseContext({ basePlan: emptyPlan })).toBeUndefined();
+
+    // Direct ownerChatAuthorizesCandidate callers cannot bypass approvedBase sanitization.
+    let capturedPersisted: unknown;
+    await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update offer copy.",
+        persistedBaseContext: {
+          approvedBase: {
+            offer: {
+              what: `OrbitWorks\u0000\n   Teams ${"W".repeat(200)}`,
+              action: `Start\u0000 trial`,
+              proof: Array.from({ length: 10 }, (_, i) => `P${i}\u0000`),
+            },
+            knownUrls: [
+              "javascript:alert(1)",
+              "https://orbitworks.example/pricing\u0000",
+              "https://orbitworks.example/pricing",
+            ],
+          },
+        },
+        candidateSummary: {
+          postOps: [],
+          calendarChanges: { added: [], removedOrSkipped: [], modified: [] },
+          strategyFieldsChanged: ["offer"],
+          strategyFieldUpdates: {},
+          declaredChanges: ["Updated offer."],
+          truncated: false,
+        },
+      },
+      async (req) => {
+        if (
+          typeof req.state === "object" &&
+          req.state !== null &&
+          "persistedBaseContext" in req.state
+        ) {
+          capturedPersisted = req.state.persistedBaseContext;
+        }
+        return {
+          answers: new Map([
+            [
+              "candidateMatchesOwnerRequest",
+              { type: "boolean" as const, value: true, probability: 0.92 },
+            ],
+            [
+              "candidateFactsGrounded",
+              { type: "boolean" as const, value: true, probability: 0.92 },
+            ],
+          ]),
+          costUsd: 0.0001,
+        };
+      },
+    );
+    expect(capturedPersisted).toEqual({
+      approvedBase: {
+        offer: {
+          what: `${`OrbitWorks Teams ${"W".repeat(102)}`}…`,
+          action: "Start trial",
+          proof: ["P0", "P1", "P2", "P3", "P4", "P5"],
+        },
+        knownUrls: ["https://orbitworks.example/pricing"],
+      },
+    });
+    expect(JSON.stringify(capturedPersisted)).not.toContain("\\u0000");
+
+    // Unusable direct approvedBase (only invalid URLs) never attaches empty `{}` to Jev state.
+    let hadPersistedKey = true;
+    await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update offer copy.",
+        persistedBaseContext: {
+          approvedBase: {
+            knownUrls: ["javascript:alert(1)", "not-a-url"],
+          },
+        },
+        candidateSummary: {
+          postOps: [],
+          calendarChanges: { added: [], removedOrSkipped: [], modified: [] },
+          strategyFieldsChanged: ["offer"],
+          strategyFieldUpdates: {},
+          declaredChanges: ["Updated offer."],
+          truncated: false,
+        },
+      },
+      async (req) => {
+        hadPersistedKey =
+          typeof req.state === "object" &&
+          req.state !== null &&
+          "persistedBaseContext" in req.state;
+        return {
+          answers: new Map([
+            [
+              "candidateMatchesOwnerRequest",
+              { type: "boolean" as const, value: true, probability: 0.92 },
+            ],
+            [
+              "candidateFactsGrounded",
+              { type: "boolean" as const, value: true, probability: 0.92 },
+            ],
+          ]),
+          costUsd: 0.0001,
+        };
+      },
+    );
+    expect(hadPersistedKey).toBe(false);
+  });
 });

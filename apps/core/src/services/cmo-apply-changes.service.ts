@@ -2807,27 +2807,20 @@ function clipBaseContextText(
     .trimEnd()}…`;
 }
 
-function collectBoundedKnownUrls(
-  basePlan: MarketingStrategyPlan,
-  extraUrls?: readonly string[],
+function sanitizeKnownUrls(
+  rawUrls: readonly (string | null | undefined)[] | undefined,
 ): string[] {
   const seen = new Set<string>();
   const urls: string[] = [];
-  const add = (raw: string | null | undefined) => {
-    if (urls.length >= MAX_PERSISTED_BASE_URLS || typeof raw !== "string") {
-      return;
-    }
+  for (const raw of rawUrls ?? []) {
+    if (urls.length >= MAX_PERSISTED_BASE_URLS) break;
+    if (typeof raw !== "string") continue;
     const cleaned = clipBaseContextText(raw, 240);
-    if (!cleaned || !/^https?:\/\/\S+$/i.test(cleaned)) return;
+    if (!cleaned || !/^https?:\/\/\S+$/i.test(cleaned)) continue;
     const key = cleaned.toLowerCase();
-    if (seen.has(key)) return;
+    if (seen.has(key)) continue;
     seen.add(key);
     urls.push(cleaned);
-  };
-  for (const url of extraUrls ?? []) add(url);
-  for (const item of basePlan.improvements ?? []) add(item.url);
-  for (const entry of basePlan.calendar ?? []) {
-    add(entry.searchAd?.finalUrl);
   }
   return urls;
 }
@@ -2860,6 +2853,94 @@ function sanitizeCampaignSummary(campaign: {
     ...(budget ? { budget } : {}),
     ...(offer ? { offer } : {}),
     ...(channels.length > 0 ? { channels } : {}),
+  };
+}
+
+function sanitizeApprovedBase(
+  raw: CmoPersistedBaseContext["approvedBase"] | undefined,
+): CmoPersistedBaseContext["approvedBase"] | undefined {
+  if (!raw) return undefined;
+  const offerWhat = clipBaseContextText(raw.offer?.what, 120);
+  const offerAction = clipBaseContextText(raw.offer?.action, 120);
+  const offerProof = (raw.offer?.proof ?? [])
+    .slice(0, MAX_PERSISTED_BASE_PROOF)
+    .map((line) => clipBaseContextText(line, 140))
+    .filter((line): line is string => Boolean(line));
+  const offer =
+    offerWhat || offerAction || offerProof.length > 0
+      ? {
+          ...(offerWhat ? { what: offerWhat } : {}),
+          ...(offerAction ? { action: offerAction } : {}),
+          ...(offerProof.length > 0 ? { proof: offerProof } : {}),
+        }
+      : undefined;
+  const adsCurrency = clipBaseContextText(raw.ads?.currency, 12);
+  const adsMonthly =
+    typeof raw.ads?.monthly === "number" && Number.isFinite(raw.ads.monthly)
+      ? raw.ads.monthly
+      : undefined;
+  const adsSetByOwner =
+    typeof raw.ads?.setByOwner === "boolean" ? raw.ads.setByOwner : undefined;
+  const ads =
+    adsMonthly !== undefined || adsCurrency || adsSetByOwner !== undefined
+      ? {
+          ...(adsMonthly !== undefined ? { monthly: adsMonthly } : {}),
+          ...(adsCurrency ? { currency: adsCurrency } : {}),
+          ...(adsSetByOwner !== undefined ? { setByOwner: adsSetByOwner } : {}),
+        }
+      : undefined;
+  const budgetTotal = clipBaseContextText(raw.budget?.total, 140);
+  const budgetLines = (raw.budget?.lines ?? [])
+    .slice(0, MAX_PERSISTED_BASE_BUDGET_LINES)
+    .flatMap((line): Array<{ item: string; amount: string }> => {
+      const item = clipBaseContextText(line.item, 80);
+      const amount = clipBaseContextText(line.amount, 80);
+      return item && amount ? [{ item, amount }] : [];
+    });
+  const budget =
+    budgetTotal || budgetLines.length > 0
+      ? {
+          ...(budgetTotal ? { total: budgetTotal } : {}),
+          ...(budgetLines.length > 0 ? { lines: budgetLines } : {}),
+        }
+      : undefined;
+  const channels = (raw.channels ?? [])
+    .slice(0, MAX_PERSISTED_BASE_CHANNELS)
+    .flatMap((channel) => {
+      const key = clipBaseContextText(channel.channel, 40);
+      if (!key) return [];
+      const cadence = clipBaseContextText(channel.cadence, 60);
+      const role = clipBaseContextText(channel.role, 32);
+      return [
+        {
+          channel: key,
+          ...(cadence ? { cadence } : {}),
+          ...(role ? { role } : {}),
+        },
+      ];
+    });
+  const campaigns = (raw.campaigns ?? [])
+    .slice(0, MAX_PERSISTED_BASE_CAMPAIGNS)
+    .map(sanitizeCampaignSummary)
+    .filter((item): item is CmoPersistedBaseCampaign => item !== null);
+  const knownUrls = sanitizeKnownUrls(raw.knownUrls);
+  if (
+    !offer &&
+    !ads &&
+    !budget &&
+    channels.length === 0 &&
+    campaigns.length === 0 &&
+    knownUrls.length === 0
+  ) {
+    return undefined;
+  }
+  return {
+    ...(offer ? { offer } : {}),
+    ...(ads ? { ads } : {}),
+    ...(budget ? { budget } : {}),
+    ...(channels.length > 0 ? { channels } : {}),
+    ...(campaigns.length > 0 ? { campaigns } : {}),
+    ...(knownUrls.length > 0 ? { knownUrls } : {}),
   };
 }
 
@@ -2906,13 +2987,109 @@ function sanitizePriorPendingDraft(
   };
 }
 
+function pruneEmptyPersistedBaseContext(
+  candidate: CmoPersistedBaseContext,
+): CmoPersistedBaseContext | undefined {
+  if (candidate.approvedBase) {
+    const base = candidate.approvedBase;
+    if (base.offer) {
+      if (base.offer.proof && base.offer.proof.length === 0) {
+        delete base.offer.proof;
+      }
+      if (!base.offer.what && !base.offer.action && !base.offer.proof?.length) {
+        delete base.offer;
+      }
+    }
+    if (base.budget) {
+      if (base.budget.lines && base.budget.lines.length === 0) {
+        delete base.budget.lines;
+      }
+      if (!base.budget.total && !base.budget.lines?.length) {
+        delete base.budget;
+      }
+    }
+    if (base.channels && base.channels.length === 0) delete base.channels;
+    if (base.campaigns && base.campaigns.length === 0) delete base.campaigns;
+    if (base.knownUrls && base.knownUrls.length === 0) delete base.knownUrls;
+    if (
+      !base.offer &&
+      !base.ads &&
+      !base.budget &&
+      !base.channels?.length &&
+      !base.campaigns?.length &&
+      !base.knownUrls?.length
+    ) {
+      delete candidate.approvedBase;
+    }
+  }
+  if (candidate.priorPendingDraft) {
+    const pending = candidate.priorPendingDraft;
+    if (pending.campaigns && pending.campaigns.length === 0) {
+      delete pending.campaigns;
+    }
+    if (pending.entries.length === 0 && !pending.campaigns?.length) {
+      delete candidate.priorPendingDraft;
+    }
+  }
+  return candidate.approvedBase || candidate.priorPendingDraft
+    ? candidate
+    : undefined;
+}
+
 function enforcePersistedBaseContextBudget(
   context: CmoPersistedBaseContext,
 ): CmoPersistedBaseContext | undefined {
-  if (!context.approvedBase && !context.priorPendingDraft) return undefined;
   const candidate: CmoPersistedBaseContext = {
     ...(context.approvedBase
-      ? { approvedBase: { ...context.approvedBase } }
+      ? {
+          approvedBase: {
+            ...(context.approvedBase.offer
+              ? {
+                  offer: {
+                    ...context.approvedBase.offer,
+                    ...(context.approvedBase.offer.proof
+                      ? { proof: [...context.approvedBase.offer.proof] }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(context.approvedBase.ads
+              ? { ads: { ...context.approvedBase.ads } }
+              : {}),
+            ...(context.approvedBase.budget
+              ? {
+                  budget: {
+                    ...context.approvedBase.budget,
+                    ...(context.approvedBase.budget.lines
+                      ? {
+                          lines: context.approvedBase.budget.lines.map(
+                            (line) => ({ ...line }),
+                          ),
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(context.approvedBase.channels
+              ? {
+                  channels: context.approvedBase.channels.map((ch) => ({
+                    ...ch,
+                  })),
+                }
+              : {}),
+            ...(context.approvedBase.campaigns
+              ? {
+                  campaigns: context.approvedBase.campaigns.map((camp) => ({
+                    ...camp,
+                    ...(camp.channels ? { channels: [...camp.channels] } : {}),
+                  })),
+                }
+              : {}),
+            ...(context.approvedBase.knownUrls
+              ? { knownUrls: [...context.approvedBase.knownUrls] }
+              : {}),
+          },
+        }
       : {}),
     ...(context.priorPendingDraft
       ? {
@@ -2921,59 +3098,161 @@ function enforcePersistedBaseContextBudget(
             entries: context.priorPendingDraft.entries.map((item) => ({
               ...item,
             })),
+            ...(context.priorPendingDraft.campaigns
+              ? {
+                  campaigns: context.priorPendingDraft.campaigns.map(
+                    (camp) => ({
+                      ...camp,
+                      ...(camp.channels
+                        ? { channels: [...camp.channels] }
+                        : {}),
+                    }),
+                  ),
+                }
+              : {}),
           },
         }
       : {}),
   };
-  if (JSON.stringify(candidate).length <= MAX_PERSISTED_BASE_CONTEXT_CHARS) {
-    return candidate;
+
+  const tryFit = (): CmoPersistedBaseContext | undefined => {
+    const pruned = pruneEmptyPersistedBaseContext(candidate);
+    if (!pruned) return undefined;
+    return JSON.stringify(pruned).length <= MAX_PERSISTED_BASE_CONTEXT_CHARS
+      ? pruned
+      : undefined;
+  };
+
+  const initial = tryFit();
+  if (initial || (!candidate.approvedBase && !candidate.priorPendingDraft)) {
+    return initial;
   }
-  if (candidate.priorPendingDraft) {
-    candidate.priorPendingDraft.entries =
-      candidate.priorPendingDraft.entries.map(
-        ({ brief: _brief, ...rest }) => rest,
-      );
+
+  // Progressive trimming: keep core approvedBase facts (offer, ads, budget.total,
+  // channels) alive by trimming lower-priority lists first.
+  const trimSteps: Array<() => void> = [
+    () => {
+      if (candidate.priorPendingDraft) {
+        candidate.priorPendingDraft.entries =
+          candidate.priorPendingDraft.entries.map(
+            ({ brief: _brief, ...rest }) => rest,
+          );
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.campaigns) {
+        candidate.approvedBase.campaigns =
+          candidate.approvedBase.campaigns.slice(0, 4);
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.campaigns) {
+        candidate.approvedBase.campaigns =
+          candidate.approvedBase.campaigns.slice(0, 2);
+      }
+    },
+    () => {
+      if (candidate.approvedBase) delete candidate.approvedBase.campaigns;
+    },
+    () => {
+      if (candidate.approvedBase?.knownUrls) {
+        candidate.approvedBase.knownUrls =
+          candidate.approvedBase.knownUrls.slice(0, 6);
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.knownUrls) {
+        candidate.approvedBase.knownUrls =
+          candidate.approvedBase.knownUrls.slice(0, 3);
+      }
+    },
+    () => {
+      if (candidate.approvedBase) delete candidate.approvedBase.knownUrls;
+    },
+    () => {
+      if (candidate.approvedBase?.budget?.lines) {
+        candidate.approvedBase.budget.lines =
+          candidate.approvedBase.budget.lines.slice(0, 3);
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.budget) {
+        delete candidate.approvedBase.budget.lines;
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.channels) {
+        candidate.approvedBase.channels = candidate.approvedBase.channels.slice(
+          0,
+          6,
+        );
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.channels) {
+        candidate.approvedBase.channels = candidate.approvedBase.channels.slice(
+          0,
+          3,
+        );
+      }
+    },
+    () => {
+      if (candidate.approvedBase) delete candidate.approvedBase.channels;
+    },
+    () => {
+      if (candidate.approvedBase?.offer?.proof) {
+        candidate.approvedBase.offer.proof =
+          candidate.approvedBase.offer.proof.slice(0, 2);
+      }
+    },
+    () => {
+      if (candidate.approvedBase?.offer) {
+        delete candidate.approvedBase.offer.proof;
+      }
+    },
+    () => {
+      if (candidate.priorPendingDraft?.campaigns) {
+        candidate.priorPendingDraft.campaigns =
+          candidate.priorPendingDraft.campaigns.slice(0, 2);
+      }
+    },
+    () => {
+      if (candidate.priorPendingDraft) {
+        delete candidate.priorPendingDraft.campaigns;
+      }
+    },
+    () => {
+      if (candidate.priorPendingDraft) {
+        candidate.priorPendingDraft.entries =
+          candidate.priorPendingDraft.entries.slice(0, 6);
+      }
+    },
+    () => {
+      if (candidate.priorPendingDraft) {
+        candidate.priorPendingDraft.entries =
+          candidate.priorPendingDraft.entries.slice(0, 4);
+      }
+    },
+    () => {
+      if (candidate.priorPendingDraft) {
+        candidate.priorPendingDraft.entries =
+          candidate.priorPendingDraft.entries.slice(0, 2);
+      }
+    },
+    () => {
+      delete candidate.priorPendingDraft;
+    },
+  ];
+
+  for (const step of trimSteps) {
+    step();
+    const fitted = tryFit();
+    if (fitted) return fitted;
+    if (!candidate.approvedBase && !candidate.priorPendingDraft) {
+      return undefined;
+    }
   }
-  if (JSON.stringify(candidate).length <= MAX_PERSISTED_BASE_CONTEXT_CHARS) {
-    return candidate;
-  }
-  if (candidate.approvedBase?.offer?.proof) {
-    candidate.approvedBase.offer = {
-      ...candidate.approvedBase.offer,
-      proof: candidate.approvedBase.offer.proof.slice(0, 2),
-    };
-  }
-  if (candidate.approvedBase?.knownUrls) {
-    candidate.approvedBase.knownUrls = candidate.approvedBase.knownUrls.slice(
-      0,
-      6,
-    );
-  }
-  if (JSON.stringify(candidate).length <= MAX_PERSISTED_BASE_CONTEXT_CHARS) {
-    return candidate;
-  }
-  if (candidate.approvedBase?.campaigns) {
-    candidate.approvedBase.campaigns = candidate.approvedBase.campaigns.slice(
-      0,
-      4,
-    );
-  }
-  if (candidate.priorPendingDraft) {
-    candidate.priorPendingDraft.entries =
-      candidate.priorPendingDraft.entries.slice(0, 6);
-  }
-  return JSON.stringify(candidate).length <= MAX_PERSISTED_BASE_CONTEXT_CHARS
-    ? candidate
-    : {
-        ...(candidate.priorPendingDraft
-          ? {
-              priorPendingDraft: {
-                versionId: candidate.priorPendingDraft.versionId,
-                entries: candidate.priorPendingDraft.entries.slice(0, 4),
-              },
-            }
-          : {}),
-      };
+  return tryFit();
 }
 
 /**
@@ -2988,83 +3267,54 @@ export function buildPersistedBaseContext(input: {
   knownBrandUrls?: readonly string[];
 }): CmoPersistedBaseContext | undefined {
   const { basePlan } = input;
-  const offerWhat = clipBaseContextText(basePlan.offer?.what, 120);
-  const offerAction = clipBaseContextText(basePlan.offer?.action, 120);
-  const offerProof = (basePlan.offer?.proof ?? [])
-    .slice(0, MAX_PERSISTED_BASE_PROOF)
-    .map((line) => clipBaseContextText(line, 140))
-    .filter((line): line is string => Boolean(line));
-  const offer =
-    offerWhat || offerAction || offerProof.length > 0
+  const rawKnownUrls: string[] = [
+    ...(input.knownBrandUrls ?? []),
+    ...(basePlan.improvements ?? [])
+      .map((item) => item.url)
+      .filter((url): url is string => typeof url === "string"),
+    ...(basePlan.calendar ?? [])
+      .map((entry) => entry.searchAd?.finalUrl)
+      .filter((url): url is string => typeof url === "string"),
+  ];
+  const approvedBase = sanitizeApprovedBase({
+    ...(basePlan.offer
       ? {
-          ...(offerWhat ? { what: offerWhat } : {}),
-          ...(offerAction ? { action: offerAction } : {}),
-          ...(offerProof.length > 0 ? { proof: offerProof } : {}),
+          offer: {
+            what: basePlan.offer.what,
+            action: basePlan.offer.action,
+            proof: basePlan.offer.proof,
+          },
         }
-      : undefined;
-  const ads =
-    basePlan.ads && typeof basePlan.ads.monthly === "number"
+      : {}),
+    ...(basePlan.ads && typeof basePlan.ads.monthly === "number"
       ? {
-          monthly: basePlan.ads.monthly,
-          ...(clipBaseContextText(basePlan.ads.currency, 12)
-            ? { currency: clipBaseContextText(basePlan.ads.currency, 12) }
-            : {}),
-          ...(typeof basePlan.ads.setByOwner === "boolean"
-            ? { setByOwner: basePlan.ads.setByOwner }
-            : {}),
+          ads: {
+            monthly: basePlan.ads.monthly,
+            currency: basePlan.ads.currency,
+            setByOwner: basePlan.ads.setByOwner,
+          },
         }
-      : undefined;
-  const budgetTotal = clipBaseContextText(basePlan.budget?.total, 140);
-  const budgetLines = (basePlan.budget?.lines ?? [])
-    .slice(0, MAX_PERSISTED_BASE_BUDGET_LINES)
-    .flatMap((line): Array<{ item: string; amount: string }> => {
-      const item = clipBaseContextText(line.item, 80);
-      const amount = clipBaseContextText(line.amount, 80);
-      return item && amount ? [{ item, amount }] : [];
-    });
-  const budget =
-    budgetTotal || budgetLines.length > 0
+      : {}),
+    ...(basePlan.budget
       ? {
-          ...(budgetTotal ? { total: budgetTotal } : {}),
-          ...(budgetLines.length > 0 ? { lines: budgetLines } : {}),
+          budget: {
+            total: basePlan.budget.total,
+            lines: basePlan.budget.lines,
+          },
         }
-      : undefined;
-  const channels = (basePlan.channels ?? [])
-    .slice(0, MAX_PERSISTED_BASE_CHANNELS)
-    .flatMap((channel) => {
-      const key = clipBaseContextText(channel.channel, 40);
-      if (!key) return [];
-      const cadence = clipBaseContextText(channel.cadence, 60);
-      const role = clipBaseContextText(channel.role, 32);
-      return [
-        {
-          channel: key,
-          ...(cadence ? { cadence } : {}),
-          ...(role ? { role } : {}),
-        },
-      ];
-    });
-  const campaigns = (basePlan.campaigns ?? [])
-    .slice(0, MAX_PERSISTED_BASE_CAMPAIGNS)
-    .map(sanitizeCampaignSummary)
-    .filter((item): item is CmoPersistedBaseCampaign => item !== null);
-  const knownUrls = collectBoundedKnownUrls(basePlan, input.knownBrandUrls);
-  const approvedBase =
-    offer ||
-    ads ||
-    budget ||
-    channels.length > 0 ||
-    campaigns.length > 0 ||
-    knownUrls.length > 0
+      : {}),
+    ...(basePlan.channels?.length
       ? {
-          ...(offer ? { offer } : {}),
-          ...(ads ? { ads } : {}),
-          ...(budget ? { budget } : {}),
-          ...(channels.length > 0 ? { channels } : {}),
-          ...(campaigns.length > 0 ? { campaigns } : {}),
-          ...(knownUrls.length > 0 ? { knownUrls } : {}),
+          channels: basePlan.channels.map((ch) => ({
+            channel: ch.channel,
+            cadence: ch.cadence,
+            role: ch.role,
+          })),
         }
-      : undefined;
+      : {}),
+    ...(basePlan.campaigns?.length ? { campaigns: basePlan.campaigns } : {}),
+    ...(rawKnownUrls.length > 0 ? { knownUrls: rawKnownUrls } : {}),
+  });
   const priorPendingDraft = sanitizePriorPendingDraft(input.priorPendingDraft);
   return enforcePersistedBaseContextBudget({
     ...(approvedBase ? { approvedBase } : {}),
@@ -5081,7 +5331,11 @@ export async function ownerChatAuthorizesCandidate(
   const persistedBaseContext = input.persistedBaseContext
     ? enforcePersistedBaseContextBudget({
         ...(input.persistedBaseContext.approvedBase
-          ? { approvedBase: input.persistedBaseContext.approvedBase }
+          ? {
+              approvedBase: sanitizeApprovedBase(
+                input.persistedBaseContext.approvedBase,
+              ),
+            }
           : {}),
         ...(input.persistedBaseContext.priorPendingDraft
           ? {

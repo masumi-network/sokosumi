@@ -327,7 +327,7 @@ function buildPatchBaseline(
   const beforeFunnelGoals = new Map<string, string>(
     before.funnel.map((stage) => [stage.stage, stage.goal ?? ""] as const),
   );
-  const beforeWeeks = calendarWeeks(pieces);
+  const beforeWeeks = options.weekly ? calendarWeeks(pieces) : 4;
   const beforeActivePieces = pieces.length;
   return {
     touchedIds,
@@ -659,6 +659,8 @@ export function cmoPlanProblemsSince(
   // coverage shortfalls on a mid-month patch.
   const isWeekCoverageLoss = (problem: string) =>
     /^calendar covers \d+ of four weeks;/.test(problem);
+  const isPaceShortfall = (problem: string) =>
+    /^calendar has about \d+ pieces a week;/.test(problem);
   const rule = (problem: string) => {
     if (
       /^calendar (has \d+ pieces; plan at least|uses \d+ formats;) /.test(
@@ -678,10 +680,10 @@ export function cmoPlanProblemsSince(
     ) {
       return problem.replace(/\d+/g, "#");
     }
-    if (/^calendar has about \d+ pieces a week;/.test(problem)) {
+    if (isPaceShortfall(problem)) {
       return problem.replace(
-        /^calendar has about \d+ pieces a week; the [a-z_]+ pace says \d+\. Match them\.$/i,
-        "calendar has about # pieces a week; the # pace says #. Match them.",
+        /^calendar has about \d+ pieces a week;/,
+        "calendar has about # pieces a week;",
       );
     }
     if (
@@ -700,12 +702,29 @@ export function cmoPlanProblemsSince(
   // owner's choice, not one to clear by rewriting pieces nobody named.
   // Skipping the last active entries of a week on an otherwise full four-week
   // calendar still reports coverage loss unless the owner asked to skip a week.
+  const unskippedStrategy = withSkipsUndone(strategy, before);
+  const unskippedPieces = unskippedStrategy.calendar.filter(
+    (entry) => entry.status !== "skipped",
+  );
+  const unskippedWeeks = options.weekly ? calendarWeeks(unskippedPieces) : 4;
+  const beforePieces = before.calendar.filter(
+    (entry) => entry.status !== "skipped",
+  );
+  const beforeWeeks =
+    baseline?.beforeWeeks ?? (options.weekly ? calendarWeeks(beforePieces) : 4);
+  const beforeActivePieces =
+    baseline?.beforeActivePieces ?? beforePieces.length;
+  // Worsening an existing pace shortfall (raising pace.perWeek, expanding a
+  // partial <4-week calendar into a full 4-week calendar without keeping pace,
+  // or removing active entries) must never be swallowed as pre-existing.
+  const paceWorsened =
+    (strategy.pace !== undefined &&
+      before.pace !== undefined &&
+      strategy.pace.perWeek > before.pace.perWeek) ||
+    (beforeWeeks < 4 && unskippedWeeks >= 4) ||
+    unskippedPieces.length < beforeActivePieces;
   const withoutSkips = new Set(
-    cmoPlanProblemsInternal(
-      withSkipsUndone(strategy, before),
-      options,
-      baseline,
-    ).map(counted),
+    cmoPlanProblemsInternal(unskippedStrategy, options, baseline).map(counted),
   );
   // A fresh month (or finish turn) asks for missing weeks via `fresh`; a
   // mid-month patch inherits its existing span and only fails on newly
@@ -714,7 +733,8 @@ export function cmoPlanProblemsSince(
     (problem) =>
       fresh.has(problem) ||
       (options.fresh === true && problem.startsWith("calendar covers ")) ||
-      (!had.has(rule(problem)) &&
+      ((!had.has(rule(problem)) ||
+        (isPaceShortfall(problem) && paceWorsened)) &&
         (withoutSkips.has(counted(problem)) ||
           (isWeekCoverageLoss(problem) && !options.ownerRequestedSkip))),
   );
@@ -1163,6 +1183,7 @@ function volumeShortfalls(
   const exemptPartialPatchPace =
     baseline !== undefined &&
     baseline.beforeWeeks < 4 &&
+    weeks < 4 &&
     pieces.length >= baseline.beforeActivePieces;
   if (
     !exemptPartialPatchPace &&

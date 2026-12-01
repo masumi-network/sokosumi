@@ -487,6 +487,27 @@ function formatOutsidePostWhen(
   return formatProjectLocalDate(parsed, timeZone);
 }
 
+/**
+ * Returns the turn's raw user message ONLY for a direct top-level owner chat
+ * turn; event, scheduled, child, and chained turns carry synthetic wake
+ * prompts and must never be injected as an authoritative owner chat message.
+ */
+export function selectOwnerChatMessageForBrief(turn: {
+  source: string;
+  parentTurnId: string | null;
+  chainDepth: number;
+  userMessage: string | null;
+}): string | undefined {
+  if (
+    turn.source !== "CHAT" ||
+    turn.parentTurnId !== null ||
+    turn.chainDepth !== 0
+  ) {
+    return undefined;
+  }
+  return turn.userMessage?.trim() ? turn.userMessage : undefined;
+}
+
 /** Builds the owner change brief and records whether any unsent entry's details were clipped or omitted. */
 export function buildCmoStrategyChangeBrief(
   businessName: string,
@@ -559,7 +580,8 @@ export function buildCmoStrategyChangeBrief(
     .slice(0, MAX_PENDING_DRAFT_ENTRIES)
     .map((entry) => {
       const title = compactExcerptWithFlag(entry.title, 120).text;
-      const baseLine = `- ${entry.id} · ${entry.date}${entry.time ? ` ${entry.time}` : ""} · ${entry.channel}/${entry.format} · ${entry.status} · ${entry.pillar ?? ""} · ${title} (pending draft, not live yet)`;
+      const pillar = compactExcerptWithFlag(entry.pillar, 80).text;
+      const baseLine = `- ${entry.id} · ${entry.date}${entry.time ? ` ${entry.time}` : ""} · ${entry.channel}/${entry.format} · ${entry.status} · ${pillar} · ${title} (pending draft, not live yet)`;
       const metaParts: string[] = [];
       if (entry.stage) metaParts.push(`stage: ${entry.stage}`);
       if (entry.approach) metaParts.push(`approach: ${entry.approach}`);
@@ -599,37 +621,40 @@ export function buildCmoStrategyChangeBrief(
   const pendingCampaignLines = (pendingDraft?.campaigns ?? [])
     .slice(0, MAX_PENDING_DRAFT_CAMPAIGNS)
     .map((campaign) => {
+      const id = compactExcerptWithFlag(campaign.id, 80).text;
       const name = compactExcerptWithFlag(campaign.name, 100).text;
-      const range =
-        campaign.start || campaign.end
-          ? ` (${campaign.start ?? "?"}..${campaign.end ?? "?"})`
-          : "";
+      const start = compactExcerptWithFlag(campaign.start, 24).text;
+      const end = compactExcerptWithFlag(campaign.end, 24).text;
+      const range = start || end ? ` (${start || "?"}..${end || "?"})` : "";
+      const channelList = (campaign.channels ?? [])
+        .slice(0, 8)
+        .map((channel) => compactExcerptWithFlag(channel, 40).text)
+        .filter(Boolean);
       const channels =
-        campaign.channels && campaign.channels.length > 0
-          ? ` · channels: ${campaign.channels.join(", ")}`
-          : "";
-      const budget = campaign.budget
-        ? ` · budget: ${compactExcerptWithFlag(campaign.budget, 100).text}`
-        : "";
-      return `- campaign ${campaign.id}${range}: ${name}${channels}${budget}`;
+        channelList.length > 0 ? ` · channels: ${channelList.join(", ")}` : "";
+      const budgetText = compactExcerptWithFlag(campaign.budget, 100).text;
+      const budget = budgetText ? ` · budget: ${budgetText}` : "";
+      return `- campaign ${id || "pending"}${range}: ${name}${channels}${budget}`;
     });
   const pendingMore = Math.max(0, pendingAll.length - pendingLines.length);
   const boundedOwnerMessage = (() => {
-    const raw = compactExcerptWithFlag(
+    const excerpt = compactExcerptWithFlag(
       options.ownerMessage,
       MAX_OWNER_MESSAGE_BRIEF_CHARS,
-    ).text;
+    );
     const cleanChange = compactExcerptWithFlag(
       change,
       MAX_OWNER_MESSAGE_BRIEF_CHARS,
     ).text;
-    return raw && raw !== cleanChange ? raw : null;
+    return excerpt.text && excerpt.text !== cleanChange ? excerpt : null;
   })();
   const brief = [
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
     ...(boundedOwnerMessage
       ? [
-          `Original owner chat message (authoritative for owner scope and channel constraints; if the owner did not restrict to one network, do not treat a narrower summary above as an explicit single-channel boundary): ${JSON.stringify(boundedOwnerMessage)}`,
+          boundedOwnerMessage.clipped
+            ? `Original owner chat message (truncated excerpt; treat any scope or channel limits in the requested change above as authoritative because omitted text may state boundaries): ${JSON.stringify(boundedOwnerMessage.text)}`
+            : `Original owner chat message (authoritative for owner scope and channel constraints; if the owner did not restrict to one network, do not treat a narrower summary above as an explicit single-channel boundary): ${JSON.stringify(boundedOwnerMessage.text)}`,
         ]
       : []),
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. On targeted calendar, cadence, quiet-day, asset, or ad-budget patches, leave untouched top-level narrative sections (why, idea, focus, start, beforeAfter, measurement, funnel) out of your answer unless the owner explicitly asked to change them. Do not invent or expand a full searchAd payload (finalUrl, keywords, headlines, descriptions) on an existing search_ad entry unless the owner asked to write or update ad copy. List each difference in changes, in plain words. In changes[], describe only changes made to this strategy plan; never claim that no standalone or outside-plan posts exist or needed moving. Saving a strategy only writes planned calendar entries, never drafted posts or ads: in changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
@@ -1365,8 +1390,14 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   const version = getSokoBotVersion(authorized.turn.versionId);
   const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
     where: { id: authorized.turn.id },
-    select: { userMessage: true },
+    select: {
+      userMessage: true,
+      source: true,
+      parentTurnId: true,
+      chainDepth: true,
+    },
   });
+  const directOwnerMessage = selectOwnerChatMessageForBrief(turn);
   const cuso = await findCusoForBot(authorized.turn.sokoBotId);
   // When an owner's chat change will apply live, pin the approved version
   // BEFORE generation so an unrelated pending proposal never rides along (O2)
@@ -1528,7 +1559,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
               }
             : {}),
           ...(pendingDraft ? { pendingDraft } : {}),
-          ...(turn.userMessage ? { ownerMessage: turn.userMessage } : {}),
+          ...(directOwnerMessage ? { ownerMessage: directOwnerMessage } : {}),
         },
       )
     : null;
@@ -2144,8 +2175,10 @@ export function cmoStrategyStepAnswer(
     ...(clippedEntryIds.length > 0 ? { clippedEntryIds } : {}),
     ...(clippedEntryIdsMore > 0 ? { clippedEntryIdsMore } : {}),
   };
-  const chatSummaryNote =
-    " In your final chat message itself (not only in a report card), state concisely the exact changes applied (including old vs new values, dates, or channels), which posts or drafts changed versus remained untouched, whether anything still awaits approval (or that the update is applied and nothing awaits approval), and anything still in draft, unlaunched, or waiting for the owner's action.";
+  const appliedSummaryNote =
+    " In your final chat message itself (not only in a report card), state concisely the exact changes applied (including old vs new values, dates, or channels), which posts or drafts changed versus remained untouched, that the update is applied and nothing awaits approval, and anything still in draft, unlaunched, or waiting for the owner's action.";
+  const pendingSummaryNote =
+    " In your final chat message itself (not only in a report card), state concisely the exact changes saved as a proposal (not yet applied, including old vs new values, dates, or channels), that planned posts and drafts remain untouched until approval, that the update awaits approval, and anything still in draft, unlaunched, or waiting for the owner's action.";
   if (!strategyTurn && end.apply?.applied) {
     const hasReceipts = end.apply.receipts.length > 0;
     const hasRefused = end.apply.refused.length > 0;
@@ -2153,15 +2186,15 @@ export function cmoStrategyStepAnswer(
       ? " Some planned post edits could not be applied (see postsNotChanged); tell the owner each refused edit and why."
       : "";
     const next = hasReceipts
-      ? `The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published.${refusedNote} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says (plus any standalone post edits confirmed by direct social post tools).${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
+      ? `The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published.${refusedNote} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says (plus any standalone post edits confirmed by direct social post tools).${appliedSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
       : hasRefused
-        ? `The owner's message approved the change, but Core could not apply the planned post edits, see postsNotChanged for each refused edit and why. Do not tell the owner no post needed to change; report every failed edit and its reason from postsNotChanged, and do the rest of what the owner asked.${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
+        ? `The owner's message approved the change, but Core could not apply the planned post edits, see postsNotChanged for each refused edit and why. Do not tell the owner no post needed to change; report every failed edit and its reason from postsNotChanged, and do the rest of what the owner asked.${appliedSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
         : outsideIncomplete ||
             detailsTruncated ||
             outsidePosts.length > 0 ||
             moreCount > 0
-          ? `The owner's message approved the change, and no planned calendar body rewrite was needed.${outsideNote}${clippedNote}${incompleteNote} Do the rest of what the owner asked, then tell them what the change does (toOwner says it).${chatSummaryNote}`
-          : `The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.${chatSummaryNote}`;
+          ? `The owner's message approved the change, and no planned calendar body rewrite was needed.${outsideNote}${clippedNote}${incompleteNote} Do the rest of what the owner asked, then tell them what the change does (toOwner says it).${appliedSummaryNote}`
+          : `The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.${appliedSummaryNote}`;
     return {
       ...saved,
       toOwner: end.toOwner,
@@ -2189,8 +2222,8 @@ export function cmoStrategyStepAnswer(
         "unchanged: they follow this version once the owner approves it",
       ...(surfaceOutside ? outsideFields : {}),
       next: surfaceOutside
-        ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. ${stateHonestyRule} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
-        : `The change is saved as a new strategy version that waits for the owner's approval; this strategy version has not changed any planned posts yet. ${stateHonestyRule} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that the strategy change takes effect once they approve it, and what else you did.${chatSummaryNote}`,
+        ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. ${stateHonestyRule} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${pendingSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
+        : `The change is saved as a new strategy version that waits for the owner's approval; this strategy version has not changed any planned posts yet. ${stateHonestyRule} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that the strategy change takes effect once they approve it, and what else you did.${pendingSummaryNote}`,
     };
   }
   return {

@@ -4285,6 +4285,13 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
             draft: "Brand new unapproved draft copy.",
             title: "Planned launch entry",
           },
+          {
+            ...strategy.calendar[0]!,
+            id: "new-spoofed-social-id",
+            status: "draft",
+            socialPostId: "0195b800-0000-7000-8000-000000000099",
+            title: "Brand new entry with unlinked socialPostId",
+          },
         ],
       },
       { turnId: "turn-draft-norm", part: "patch" },
@@ -4299,5 +4306,6 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
     expect(byId.get("existing-idea")?.draft).toBeUndefined();
     expect(byId.get("new-launch-slot")?.status).toBe("idea");
     expect(byId.get("new-launch-slot")?.draft).toBeUndefined();
+    expect(byId.get("new-spoofed-social-id")?.status).toBe("idea");
   });
 });

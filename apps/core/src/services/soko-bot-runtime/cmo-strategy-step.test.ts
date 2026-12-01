@@ -46,6 +46,7 @@ import {
   resolveOwnerApplyGate,
   type SaveOutcome,
   type StrategyAnswer,
+  selectOwnerChatMessageForBrief,
   syncChildSaveStrategyToolCalls,
   synchronizedSaveStrategyResult,
   withOwnerApply,
@@ -3345,30 +3346,33 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     // Bug 5: BOTH pending and applied branches enforce self-contained chat summaries
     // with exact old-vs-new values and explicit approval status.
-    for (const answer of [
-      pendingDirect,
-      pendingOwnerRefused,
-      cmoStrategyStepAnswer(
-        {
-          ...saved,
-          apply: {
-            applied: true,
-            receipts: ['Updated post "Team update"'],
-            refused: [],
-          },
+    const appliedAnswer = cmoStrategyStepAnswer(
+      {
+        ...saved,
+        apply: {
+          applied: true,
+          receipts: ['Updated post "Team update"'],
+          refused: [],
         },
-        false,
-        false,
-      ),
-    ]) {
+      },
+      false,
+      false,
+    );
+    for (const answer of [pendingDirect, pendingOwnerRefused]) {
       expect(String(answer.next)).toContain(
         "In your final chat message itself (not only in a report card)",
       );
       expect(String(answer.next)).toContain("old vs new values");
       expect(String(answer.next)).toContain(
-        "whether anything still awaits approval (or that the update is applied and nothing awaits approval)",
+        "exact changes saved as a proposal (not yet applied",
       );
+      expect(String(answer.next)).toContain("awaits approval");
     }
+    expect(String(appliedAnswer.next)).toContain(
+      "In your final chat message itself (not only in a report card)",
+    );
+    expect(String(appliedAnswer.next)).toContain("exact changes applied");
+    expect(String(appliedAnswer.next)).toContain("nothing awaits approval");
   });
 
   it("includes bounded structural pending fields, raw ownerMessage, scope discipline, and state-honesty rules in strategy prompts", () => {
@@ -3525,5 +3529,128 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(capturedAuth?.knownBrandUrls).toEqual([
       "https://orbitworks.example",
     ]);
+  });
+
+  it("gates ownerMessage to direct top-level CHAT turns, marks clipped ownerMessage without single-channel override, sanitizes pending fields, and aligns pending chatSummaryNote", () => {
+    // Only direct top-level CHAT turns expose ownerMessage to the brief.
+    expect(
+      selectOwnerChatMessageForBrief({
+        source: "CHAT",
+        parentTurnId: null,
+        chainDepth: 0,
+        userMessage: "Push the launch to Thursday.",
+      }),
+    ).toBe("Push the launch to Thursday.");
+    expect(
+      selectOwnerChatMessageForBrief({
+        source: "EVENT",
+        parentTurnId: null,
+        chainDepth: 0,
+        userMessage: "Synthetic wake event prompt",
+      }),
+    ).toBeUndefined();
+    expect(
+      selectOwnerChatMessageForBrief({
+        source: "SCHEDULE",
+        parentTurnId: null,
+        chainDepth: 0,
+        userMessage: "Weekly scheduled review",
+      }),
+    ).toBeUndefined();
+    expect(
+      selectOwnerChatMessageForBrief({
+        source: "CHAT",
+        parentTurnId: "parent-turn-1",
+        chainDepth: 0,
+        userMessage: "Child turn prompt",
+      }),
+    ).toBeUndefined();
+    expect(
+      selectOwnerChatMessageForBrief({
+        source: "CHAT",
+        parentTurnId: null,
+        chainDepth: 1,
+        userMessage: "Chained turn prompt",
+      }),
+    ).toBeUndefined();
+
+    // Clipped ownerMessage (>1,500 chars) marks excerpt truncated and omits single-channel override.
+    const clippedBrief = buildCmoStrategyChangeBrief(
+      "OrbitWorks",
+      "Update LinkedIn only for this announcement.",
+      [{ entry: entry("cal-live", "Live post") }],
+      {
+        ownerMessage: `${"Background context ".repeat(120)} Keep this strictly on LinkedIn only.`,
+        pendingDraft: {
+          versionId: "ver-pending-2",
+          liveVersionId: "ver-live-1",
+          entries: [
+            {
+              ...entry("cal-p1", "Pending post"),
+              pillar: `Pillar\u0000\n${"P".repeat(120)}`,
+            },
+          ],
+          campaigns: [
+            {
+              id: `camp\u0000\n${"I".repeat(120)}`,
+              name: "Launch campaign",
+              start: `2026-12-01\n${"S".repeat(40)}`,
+              end: `2026-12-10\u0000${"E".repeat(40)}`,
+              audience: "Teams",
+              message: "Msg",
+              assets: ["Launch post"],
+              metric: "Trials",
+              channels: Array.from(
+                { length: 12 },
+                (_, i) => `ch-${i}\u0000-${"C".repeat(60)}`,
+              ),
+            },
+          ],
+        },
+      },
+    );
+    expect(clippedBrief.brief).toContain(
+      "Original owner chat message (truncated excerpt; treat any scope or channel limits in the requested change above as authoritative",
+    );
+    expect(clippedBrief.brief).not.toContain(
+      "do not treat a narrower summary above as an explicit single-channel boundary",
+    );
+    expect(clippedBrief.brief).not.toContain("\u0000");
+    expect(clippedBrief.brief).not.toContain("ch-8");
+    expect(clippedBrief.brief).not.toContain("P".repeat(90));
+    expect(clippedBrief.brief).not.toContain("I".repeat(90));
+    expect(clippedBrief.brief.isWellFormed()).toBe(true);
+
+    // Pending branch chatSummaryNote aligns with stateHonestyRule (proposal, not applied).
+    const pendingAnswer = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "ver-pending-9",
+        toOwner: "Proposed Thursday launch.",
+        fixed: 0,
+        left: [],
+        ownerRequestedChange: true,
+      },
+      false,
+      true,
+    );
+    expect(String(pendingAnswer.next)).toContain(
+      "exact changes saved as a proposal (not yet applied",
+    );
+    expect(String(pendingAnswer.next)).not.toContain("exact changes applied");
+
+    const appliedAnswer = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "ver-live-9",
+        toOwner: "Applied Thursday launch.",
+        fixed: 0,
+        left: [],
+        apply: { applied: true, receipts: [], refused: [] },
+      },
+      false,
+      false,
+    );
+    expect(String(appliedAnswer.next)).toContain("exact changes applied");
   });
 });
