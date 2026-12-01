@@ -95,6 +95,15 @@ describe("SEO load error model", () => {
     expect(seoLoadRecovery({ invalidFilters: true }).canRetry).toBe(false);
   });
 
+  it("names a broken audit link without retry or a workspace switch", () => {
+    expect(seoLoadRecovery({ brokenLink: true })).toMatchObject({
+      canRetry: false,
+      titleKey: "brokenLinkTitle",
+      bodyKey: "brokenLinkBody",
+      allPagesHref: null,
+    });
+  });
+
   it("rejects contextual auto-retries while retaining the normal transient retry limit", () => {
     for (const status of [401, 403, 404, 409])
       expect(shouldRetrySeoLoad(0, new SeoWorkspaceLoadError(status))).toBe(

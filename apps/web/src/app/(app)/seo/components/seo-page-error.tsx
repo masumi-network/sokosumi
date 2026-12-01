@@ -14,6 +14,7 @@ export function SeoPageError({
   resetHref,
   listProjectId,
   invalidFilters = false,
+  brokenLink = false,
   status,
   owner,
   hasSelection = false,
@@ -23,6 +24,7 @@ export function SeoPageError({
   resetHref: string;
   listProjectId?: string | null;
   invalidFilters?: boolean;
+  brokenLink?: boolean;
   status?: number;
   owner?: SeoOwner;
   hasSelection?: boolean;
@@ -37,6 +39,7 @@ export function SeoPageError({
     status,
     listProjectId,
     invalidFilters,
+    brokenLink,
     owner,
     hasSelection,
   });

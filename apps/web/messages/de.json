@@ -15182,6 +15182,8 @@
       },
       "unavailableTitle": "SEO ist in diesem Workspace nicht verfügbar",
       "unavailableBody": "Dieses Audit oder diese Auswahl ist im aktuellen Workspace nicht verfügbar. Prüfe den Workspace in der Seitenleiste oder öffne die Audit-Liste.",
+      "brokenLinkTitle": "Dieser Audit-Link ist unvollständig",
+      "brokenLinkBody": "Ein Teil des Links fehlt. Öffne das Audit aus deiner Audit-Liste.",
       "auditNotHereTitle": "Dieses Audit ist in diesem Workspace nicht verfügbar",
       "projectNotHereTitle": "Dieses Projekt ist in diesem Workspace nicht verfügbar",
       "notHereBody": "Es gehört möglicherweise zu einem anderen Workspace. Wechsle den Workspace in der Seitenleiste oder öffne die Audits dieses Workspace.",

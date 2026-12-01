@@ -4,8 +4,7 @@ import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
-// Shaped like what opens most: the audit list's toolbar over a few audit rows. Metric
-// cards drew four screens of grey on a phone before a one-row list or the first-audit form.
+// Shaped like what opens most: the audit list's toolbar over a few audit rows.
 export default async function SeoLoading() {
   const t = await getTranslations("App.Seo");
   return (

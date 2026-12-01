@@ -154,15 +154,19 @@ describe("native SEO audit entry", () => {
     expect(m.getWorkspace).not.toHaveBeenCalled();
   });
 
-  it("says a broken audit link names no audit here instead of blaming filters", async () => {
+  it("says a broken audit link is incomplete instead of blaming filters or the workspace", async () => {
     await show({ projectId: SEO_TEST_PROJECT, auditId: "not-an-audit" });
     expect(
-      screen.getByRole("heading", {
-        name: messages.App.Seo.auditNotHereTitle,
-      }),
+      screen.getByRole("heading", { name: messages.App.Seo.brokenLinkTitle }),
     ).toBeVisible();
+    expect(screen.getByText(messages.App.Seo.brokenLinkBody)).toBeVisible();
+    for (const text of [
+      messages.App.Seo.invalidFilters,
+      messages.App.Seo.notHereBody,
+    ])
+      expect(screen.queryByText(text)).not.toBeInTheDocument();
     expect(
-      screen.queryByText(messages.App.Seo.invalidFilters),
+      screen.queryByRole("button", { name: messages.App.Seo.retry }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: messages.App.Seo.audits.all }),

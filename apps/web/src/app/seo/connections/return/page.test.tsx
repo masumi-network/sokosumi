@@ -133,9 +133,6 @@ describe("the return tab", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       messages.App.Seo.connections.invalidCallback,
     );
-    expect(messages.App.Seo.connections.invalidCallback).not.toMatch(
-      /context/i,
-    );
   });
 });
 

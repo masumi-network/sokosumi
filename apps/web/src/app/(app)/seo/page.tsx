@@ -40,20 +40,14 @@ export default async function SeoPage({
   const parsed = readSeoPageQuery(raw);
   if (!parsed.success) {
     const scope = seoPageQuerySchema.shape.projectId.safeParse(raw.projectId);
-    // A cut-off or mistyped audit link is not a filter problem: say the audit does not open here.
-    const brokenAuditId =
-      typeof raw.auditId === "string" &&
-      !seoPageQuerySchema.shape.auditId.safeParse(raw.auditId).success
-        ? raw.auditId
-        : null;
+    const brokenLink =
+      raw.auditId !== undefined &&
+      !seoPageQuerySchema.shape.auditId.safeParse(raw.auditId).success;
     return (
       <WorkspacePageShell title={t("title")}>
         <SeoPageError
-          invalidFilters={!brokenAuditId}
-          {...(brokenAuditId && {
-            status: 404,
-            owner: { kind: "audit" as const, id: brokenAuditId },
-          })}
+          invalidFilters={!brokenLink}
+          brokenLink={brokenLink}
           resetHref={seoIndexHref(scope.data ?? null)}
         />
       </WorkspacePageShell>
