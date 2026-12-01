@@ -38,13 +38,13 @@ import {
   weekStartOf,
 } from "@/app/calendar/calendar-model";
 import {
-  type CalendarView,
   calendarParsers,
   SOCIAL_POST_STATUSES,
 } from "@/app/calendar/calendar-parsers";
 import {
   availableCalendarTypes,
   type CalendarType,
+  type CalendarView,
   calendarTypeOf,
   selectedCalendarTypes,
 } from "@/app/calendar/calendar-types";

@@ -1,5 +1,9 @@
 import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 
+/** The four densities of the one calendar. */
+export const CALENDAR_VIEWS = ["week", "month", "team", "agenda"] as const;
+export type CalendarView = (typeof CALENDAR_VIEWS)[number];
+
 /** The layers the Calendar shows. Each one is a switch in the rail. */
 export const CALENDAR_TYPES = [
   "tasks",

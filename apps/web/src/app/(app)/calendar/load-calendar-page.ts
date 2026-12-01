@@ -32,10 +32,11 @@ import {
   stitchCollapsed,
   weekStartOf,
 } from "./calendar-model";
-import { CALENDAR_VIEWS, type CalendarView } from "./calendar-parsers";
 import {
   availableCalendarTypes,
+  CALENDAR_VIEWS,
   type CalendarType,
+  type CalendarView,
   calendarTypesQuery,
 } from "./calendar-types";
 

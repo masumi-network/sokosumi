@@ -8,10 +8,8 @@ import {
   parseAsStringEnum,
   parseAsStringLiteral,
 } from "nuqs";
-import { CALENDAR_TYPES } from "@/app/calendar/calendar-types";
+import { CALENDAR_TYPES, CALENDAR_VIEWS } from "@/app/calendar/calendar-types";
 
-export const CALENDAR_VIEWS = ["week", "month", "team", "agenda"] as const;
-export type CalendarView = (typeof CALENDAR_VIEWS)[number];
 export const SOCIAL_POST_STATUSES = Object.values(SocialPostStatus).filter(
   (status) => status !== SocialPostStatus.DRAFT,
 );
