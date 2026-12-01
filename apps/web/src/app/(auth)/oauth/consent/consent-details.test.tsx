@@ -11,8 +11,10 @@ vi.mock("next-intl", () => ({
 const notices = [
   "apiAccessNotice",
   "mcpAccessNotice",
+  "cmoMcpAccessNotice",
   "offlineAccessNotice",
   "unverifiedNotice",
+  "cmoUnverifiedNotice",
 ];
 
 function renderedNotices(): string[] {
@@ -50,6 +52,28 @@ describe("ConsentDetails", () => {
     render(<ConsentDetails {...owned} scope="openid sokosumi:mcp" />);
 
     expect(renderedNotices()).toEqual(["mcpAccessNotice"]);
+  });
+
+  it("renders CMO.xyz branding and permissions for cmo:mcp", () => {
+    render(
+      <ConsentDetails
+        clientName="Claude Code"
+        redirectUri="http://127.0.0.1:33418/callback"
+        selfRegistered={true}
+        scope="openid cmo:mcp offline_access"
+      />,
+    );
+
+    expect(screen.getByText("wantsCmoAccess")).toBeInTheDocument();
+    expect(screen.queryByText("wantsAccess")).not.toBeInTheDocument();
+    expect(renderedNotices()).toEqual([
+      "cmoMcpAccessNotice",
+      "offlineAccessNotice",
+      "cmoUnverifiedNotice",
+    ]);
+    expect(
+      screen.getByText('cmoRedirectHost {"host":"127.0.0.1:33418"}'),
+    ).toBeInTheDocument();
   });
 
   describe("unverified app", () => {

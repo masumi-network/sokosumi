@@ -13,7 +13,7 @@ export const VIRAL_STORYTELLING_WRITING_SKILL: WritingSkill = {
   group: "playbooks",
   name: "Short-form video storytelling",
   description:
-    "Use when writing or reviewing short-form videos, launch videos, Reels, TikToks, or Shorts so viewers stop, watch to the end, and share.",
+    "Use when writing short-form or launch videos (Reels, TikToks, Shorts) to drive shares; do NOT load for routine text post edits.",
   channels: [],
   optInFlag: "launchVideoStorytelling",
   content: `# Short-form video storytelling

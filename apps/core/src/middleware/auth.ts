@@ -13,6 +13,7 @@ import {
   hashStoredOAuthToken,
   OAUTH_ACCESS_TOKEN_PREFIX,
 } from "@/lib/auth-oauth-token-prefixes";
+import { CMO_AGENT_TOKEN_PREFIX } from "@/lib/cmo-mcp/token-prefix";
 import {
   COWORKER_API_KEY_PREFIX,
   isSokoBotApiKeyToken,
@@ -661,6 +662,11 @@ async function verifyOAuthToken(
 
 const bearerMiddleware: MiddlewareHandler<AuthEnv> = bearerAuth({
   verifyToken: async (token, c) => {
+    // CMO.xyz MCP agent tokens are strictly isolated to `/mcp/cmo` (ADR 0088).
+    if (token.startsWith(CMO_AGENT_TOKEN_PREFIX)) {
+      throw unauthorized("Invalid or expired token");
+    }
+
     // Dedicated agent-prefixed tokens must not fall back to user auth schemes.
     if (
       token.startsWith(COWORKER_API_KEY_PREFIX) ||

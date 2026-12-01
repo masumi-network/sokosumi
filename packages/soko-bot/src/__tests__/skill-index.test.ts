@@ -97,4 +97,27 @@ describe("skill index", () => {
     expect(v23Tools).toContain("read_writing_skill");
     expect(v23Tools).not.toContain("read_skill");
   });
+
+  it("tightens strategy skill useWhen only when selectiveOwnerWakes is opted in on a write_strategy CMO version", () => {
+    const v29 = getSokoBotVersion("cmo-v29");
+    const v29Prompt = composeSystemPrompt(v29, persona, turn(["chat"]));
+    expect(v29Prompt).toContain(SKILL_INDEX["cmo-strategy-v22"]!.useWhen);
+
+    const selectiveCmo = { ...v29, selectiveOwnerWakes: true as const };
+    const selectivePromptA = composeSystemPrompt(
+      selectiveCmo,
+      persona,
+      turn(["chat"]),
+    );
+    const selectivePromptB = composeSystemPrompt(
+      selectiveCmo,
+      { name: "Cuso", shared: true } as never,
+      turn(["production"]),
+    );
+    expect(selectivePromptA).toBe(selectivePromptB);
+    expect(selectivePromptA).not.toContain(
+      SKILL_INDEX["cmo-strategy-v22"]!.useWhen,
+    );
+    expect(selectivePromptA).toContain("do NOT load when write_strategy");
+  });
 });

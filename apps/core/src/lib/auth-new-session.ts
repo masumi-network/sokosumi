@@ -3,6 +3,7 @@ import { APIError } from "better-auth/api";
 import { expireCookie, setSessionCookie } from "better-auth/cookies";
 
 import {
+  alignCmoMcpAuthorizeIssuer,
   answerCreatePromptWithNewSession,
   markSelfRegisteredClient,
 } from "./auth-oauth-provider";
@@ -32,7 +33,11 @@ export async function afterAuthRequest(
   ctx: AfterHookContext,
 ): Promise<Response | Record<string, unknown> | undefined> {
   await afterNewSession(ctx);
-  return await markSelfRegisteredClient(ctx);
+  const marked = await markSelfRegisteredClient(ctx);
+  if (marked !== undefined) {
+    return marked;
+  }
+  return await alignCmoMcpAuthorizeIssuer(ctx);
 }
 
 /**

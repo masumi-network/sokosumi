@@ -393,6 +393,16 @@ export function sokoBotIdentity(
     : "You are Soko Bot, the owner's autonomous Sokosumi project manager. Your operating instructions arrive each turn as the versioned OPERATING INSTRUCTIONS block; follow them exactly.";
 }
 
+const CMO_STRATEGY_STEP_USE_WHEN =
+  "write_strategy failed and Core fell back to manual strategy saves, or explaining strategy design (do NOT load when write_strategy handles the change or for routine chat calendar or post edits).";
+
+const CMO_STRATEGY_STEP_SKILL_USE_WHEN_OVERRIDES: Readonly<
+  Record<string, string>
+> = {
+  "cmo-strategy-v22": CMO_STRATEGY_STEP_USE_WHEN,
+  "cmo-strategy-archetype": CMO_STRATEGY_STEP_USE_WHEN,
+};
+
 /**
  * The skills in the system prompt: every one in full, or for a version that
  * loads skills on demand, the every-turn ones and the index. That prompt is
@@ -407,12 +417,20 @@ function systemSkillsPrompt(
       getSokoBotSkillForVersion(id, version).content.trim(),
     );
   const { always, indexed } = splitSkillsForTurn(version, []);
+  const useWhenOverrides = {
+    ...(version.autoResultCards
+      ? AUTO_RESULT_CARDS_SKILL_USE_WHEN_OVERRIDES
+      : undefined),
+    ...(version.selectiveOwnerWakes === true &&
+    version.profile === "cmo" &&
+    cmoWritesStrategyStep(version.skills)
+      ? CMO_STRATEGY_STEP_SKILL_USE_WHEN_OVERRIDES
+      : undefined),
+  };
   const index = skillIndexSection(
     indexed.map((id) => getSokoBotSkillForVersion(id, version)),
     version.profile === "cmo",
-    version.autoResultCards
-      ? AUTO_RESULT_CARDS_SKILL_USE_WHEN_OVERRIDES
-      : undefined,
+    Object.keys(useWhenOverrides).length > 0 ? useWhenOverrides : undefined,
   );
   return [
     ...always.map((id) =>

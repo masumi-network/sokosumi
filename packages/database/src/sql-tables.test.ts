@@ -7,8 +7,11 @@ import {
   sharedTable as aliasedSharedTable,
   configureSqlTables,
   createSqlTables,
+  NETWORK_FUNCTION_NAMES,
   type NetworkEnumName,
+  type NetworkFunctionName,
   type NetworkTableName,
+  netFunction,
   netTable,
   netType,
   PUBLIC_LAYOUT,
@@ -38,6 +41,9 @@ describe("createSqlTables", () => {
     expect(tables.netTable("mainnet", "Job").sql).toBe('"public"."Job"');
     expect(tables.sharedType("TaskStatus").sql).toBe('"public"."TaskStatus"');
     expect(tables.netType("mainnet", "JobType").sql).toBe('"public"."JobType"');
+    expect(
+      tables.netFunction("mainnet", "compute_history_job_status").sql,
+    ).toBe('"public"."compute_history_job_status"');
   });
 
   it("names each side's schema on the split layout", () => {
@@ -61,6 +67,12 @@ describe("createSqlTables", () => {
     expect(tables.netType("preprod", "AgentStatus").sql).toBe(
       '"preprod"."AgentStatus"',
     );
+    expect(
+      tables.netFunction("mainnet", "compute_history_job_status").sql,
+    ).toBe('"mainnet"."compute_history_job_status"');
+    expect(
+      tables.netFunction("preprod", "compute_history_job_status").sql,
+    ).toBe('"preprod"."compute_history_job_status"');
   });
 
   it("goes into a statement as text, not as a parameter", () => {
@@ -109,13 +121,25 @@ describe("createSqlTables", () => {
     expect(() => tables.netType("mainnet", unchecked("Nope"))).toThrow(
       "Unknown type: Nope",
     );
-    // A table is not a type, and the reverse.
+    // A table is not a type or function, and the reverse.
     expect(() => tables.sharedType(unchecked("user"))).toThrow(
       "Unknown type: user",
     );
     expect(() => tables.sharedTable(unchecked("TaskStatus"))).toThrow(
       "Unknown table",
     );
+    expect(() => tables.netFunction("mainnet", unchecked("nope"))).toThrow(
+      "Unknown function: nope",
+    );
+    expect(() => tables.netFunction("mainnet", unchecked("Job"))).toThrow(
+      "Unknown function: Job",
+    );
+    expect(() =>
+      tables.netFunction(
+        "mainnet",
+        unchecked("compute_history_job_status(text)"),
+      ),
+    ).toThrow("Unknown function");
   });
 
   it("refuses a Network other than mainnet and preprod", () => {
@@ -127,6 +151,9 @@ describe("createSqlTables", () => {
       expect(() => tables.netType(network as "mainnet", "JobType")).toThrow(
         "Unknown Network",
       );
+      expect(() =>
+        tables.netFunction(network as "mainnet", "compute_history_job_status"),
+      ).toThrow("Unknown Network");
     }
   });
 
@@ -136,7 +163,13 @@ describe("createSqlTables", () => {
     expect(() => tables.netType("preprod", "JobType")).toThrow(
       "Preprod is off",
     );
+    expect(() =>
+      tables.netFunction("preprod", "compute_history_job_status"),
+    ).toThrow("Preprod is off");
     expect(tables.netTable("mainnet", "Job").sql).toBe('"mainnet"."Job"');
+    expect(
+      tables.netFunction("mainnet", "compute_history_job_status").sql,
+    ).toBe('"mainnet"."compute_history_job_status"');
   });
 
   it("refuses a layout that mixes the Networks' schemas", () => {
@@ -253,6 +286,9 @@ describe("createSqlTables", () => {
     for (const type of sharedTypes) {
       expect(tables.sharedType(type).sql).toBe(`"shared"."${type}"`);
     }
+    for (const fn of NETWORK_FUNCTION_NAMES as readonly NetworkFunctionName[]) {
+      expect(tables.netFunction("preprod", fn).sql).toBe(`"preprod"."${fn}"`);
+    }
   });
 });
 
@@ -273,6 +309,12 @@ describe("the names the types take", () => {
       tables.netType("mainnet", "TaskStatus"),
       // @ts-expect-error a table where an enum goes
       sharedType("user"),
+      // @ts-expect-error a typo in netFunction
+      netFunction("mainnet", "compute_history_job_stat"),
+      // @ts-expect-error a table where a function goes
+      tables.netFunction("mainnet", "Job"),
+      // @ts-expect-error an untyped variable in netFunction
+      netFunction("mainnet", name),
       // @ts-expect-error a name held in an untyped variable
       sharedTable(name),
       // @ts-expect-error a typo through an aliased import
@@ -289,7 +331,13 @@ describe("the configured tables", () => {
     expect(netTable("mainnet", "Job").sql).toBe('"public"."Job"');
     expect(sharedType("TaskStatus").sql).toBe('"public"."TaskStatus"');
     expect(netType("mainnet", "JobType").sql).toBe('"public"."JobType"');
+    expect(netFunction("mainnet", "compute_history_job_status").sql).toBe(
+      '"public"."compute_history_job_status"',
+    );
     expect(() => netTable("preprod", "Job")).toThrow("Preprod is off");
+    expect(() => netFunction("preprod", "compute_history_job_status")).toThrow(
+      "Preprod is off",
+    );
   });
 
   it("follows configureSqlTables", () => {
@@ -299,6 +347,12 @@ describe("the configured tables", () => {
     expect(netTable("preprod", "Job").sql).toBe('"preprod"."Job"');
     expect(sharedType("TaskStatus").sql).toBe('"shared"."TaskStatus"');
     expect(netType("preprod", "JobType").sql).toBe('"preprod"."JobType"');
+    expect(netFunction("mainnet", "compute_history_job_status").sql).toBe(
+      '"mainnet"."compute_history_job_status"',
+    );
+    expect(netFunction("preprod", "compute_history_job_status").sql).toBe(
+      '"preprod"."compute_history_job_status"',
+    );
   });
 
   it("gives back a function that restores the layout configured before", () => {

@@ -3,6 +3,7 @@ import networkTables from "../prisma/network-tables.json" with { type: "json" };
 import { $Enums } from "./index.js";
 import type {
   NetworkEnumName,
+  NetworkFunctionName,
   NetworkModelName,
   NetworkTableName,
   SharedTableName,
@@ -10,6 +11,7 @@ import type {
 
 export type {
   NetworkEnumName,
+  NetworkFunctionName,
   NetworkModelName,
   NetworkTableName,
   SharedTableName,
@@ -50,13 +52,30 @@ export interface SqlTables {
   sharedType(type: SharedEnumName): Sql;
   /** A Network's enum type. Refuses what `netTable` refuses. */
   netType(network: TableNetwork, type: NetworkEnumName): Sql;
+  /** A Network's SQL function. Refuses what `netTable` refuses. */
+  netFunction(network: TableNetwork, fn: NetworkFunctionName): Sql;
 }
 
 interface Names {
-  kind: "table" | "type";
+  kind: "table" | "type" | "function";
   shared: ReadonlySet<string>;
   network: ReadonlySet<string>;
 }
+
+/** SQL function names that live in each Network's schema, derived from `networkFunctions`. */
+export const NETWORK_FUNCTION_NAMES: readonly NetworkFunctionName[] = [
+  ...new Set(
+    networkTables.networkFunctions.map((signature) => {
+      const match = /^([A-Za-z_][A-Za-z0-9_]*)\(.*\)$/.exec(signature);
+      if (!match?.[1]) {
+        throw new Error(
+          `Not a function signature: ${JSON.stringify(signature)}`,
+        );
+      }
+      return match[1] as NetworkFunctionName;
+    }),
+  ),
+];
 
 const TABLES: Names = {
   kind: "table",
@@ -75,6 +94,11 @@ const TYPES: Names = {
     ),
   ),
   network: new Set(networkTables.networkEnums),
+};
+const FUNCTIONS: Names = {
+  kind: "function",
+  shared: new Set(),
+  network: new Set(NETWORK_FUNCTION_NAMES),
 };
 
 /**
@@ -190,6 +214,7 @@ export function createSqlTables(layout: SqlTableLayout): SqlTables {
     netTable: (network, table) => net(TABLES, network, table),
     sharedType: (type) => shared(TYPES, type),
     netType: (network, type) => net(TYPES, network, type),
+    netFunction: (network, fn) => net(FUNCTIONS, network, fn),
   };
 }
 
@@ -273,4 +298,12 @@ export function sharedType(type: SharedEnumName): Sql {
 /** `SqlTables.netType` on the configured layout. */
 export function netType(network: TableNetwork, type: NetworkEnumName): Sql {
   return configured.netType(network, type);
+}
+
+/** `SqlTables.netFunction` on the configured layout. */
+export function netFunction(
+  network: TableNetwork,
+  fn: NetworkFunctionName,
+): Sql {
+  return configured.netFunction(network, fn);
 }
