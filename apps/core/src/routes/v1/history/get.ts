@@ -4,11 +4,13 @@ import { HistoryKind } from "@sokosumi/database";
 import { badRequest } from "@/helpers/error";
 import {
   buildHistoryWhere,
+  historyJobDb,
   loadAgentPreviewsByIds,
   loadComputedJobStatusByEntityId,
   loadUserPreviewsByIds,
   mapHistoryRow,
 } from "@/helpers/history";
+import { requestJobScope } from "@/helpers/job-projection";
 import {
   jsonErrorResponse,
   jsonPaginatedSuccessResponse,
@@ -22,6 +24,7 @@ import {
   preprocessMultiValueQueryInput,
 } from "@/helpers/query-params";
 import { ok } from "@/helpers/response";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
@@ -150,6 +153,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       allHistoryKinds;
     const projectId =
       queryParams.projectId === "null" ? null : queryParams.projectId;
+    // On the split layout History lists the rows of the request's Network
+    // (`buildHistoryWhere`) and reads their Jobs and Agents from it; today's
+    // layout reads them through the shared client.
+    const jobScope = networkUsesSharedSchema()
+      ? undefined
+      : requestJobScope(c.var.networkScope);
+    const jobDb = historyJobDb(jobScope, prisma);
     const where = await buildHistoryWhere(
       {
         projectId,
@@ -159,6 +169,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         types,
         userContext,
         workspaceContext,
+        jobScope,
       },
       prisma,
     );
@@ -209,8 +220,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     ];
     const [jobStatusByEntityId, agentPreviewById, userPreviewById] =
       await Promise.all([
-        loadComputedJobStatusByEntityId(jobEntityIds, prisma),
-        loadAgentPreviewsByIds(jobAgentIds, prisma),
+        jobDb
+          ? loadComputedJobStatusByEntityId(jobEntityIds, jobDb)
+          : new Map(),
+        jobDb ? loadAgentPreviewsByIds(jobAgentIds, jobDb) : new Map(),
         loadUserPreviewsByIds(userIds, prisma),
       ]);
     const historyItems = pagedRows.map((row) =>
