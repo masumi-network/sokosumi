@@ -667,6 +667,7 @@ export async function getProjectSeoWorkspace(
       observations,
       pages,
       privateMetricsAllowed,
+      options.includePrivateIndexing !== false,
     ),
     actions,
     runs: workspace.runs?.map((run) => ({

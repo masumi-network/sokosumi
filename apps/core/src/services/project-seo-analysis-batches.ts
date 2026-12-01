@@ -13,6 +13,7 @@ import type {
   SeoActor,
 } from "@/schemas/project-seo.schema";
 import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
+import { indexAuditFindings } from "./project-seo-index-projection";
 import {
   normalizeSeoUrl,
   seoLinkedTaskWhere,
@@ -23,15 +24,15 @@ import { seoAnalysisStatus } from "./seo-analysis-status";
 type SeoAnalysisBatch = NonNullable<
   ProjectSeoWorkspace["analysisBatches"]
 >[number];
-type SavedCheck = Pick<
-  ProjectSeoObservation,
-  "id" | "kind" | "ownerId" | "sourceTaskId" | "observedAt" | "payload"
->;
 
 const BATCH_CHECK_KINDS = ["audit_full", "page_check"];
 
 /** The issues a check found on its own pages, as the runs row counts them: null where it checked nothing or only some of them. */
-export function seoBatchCheckIssues(row: SavedCheck, pageUrls: Set<string>) {
+export function seoBatchCheckIssues(
+  row: ProjectSeoObservation,
+  pageUrls: Set<string>,
+  privateRows: ProjectSeoObservation[],
+) {
   const parsed = publicSeoPayloadSchema.safeParse(row.payload);
   if (!parsed.success)
     throw internalServerError("Stored SEO evidence is not readable");
@@ -40,14 +41,17 @@ export function seoBatchCheckIssues(row: SavedCheck, pageUrls: Set<string>) {
   if ([...pageUrls].some((url) => !reported.has(url))) return null;
   const ownPage = (url: string) => pageUrls.has(normalizeSeoUrl(url));
   const { coverage } = scopedObservationChecks(parsed.data, ownPage);
-  const issues = new Set(
-    parsed.data.findings
-      .filter(
-        (item) =>
-          SEO_ISSUE_SEVERITIES.has(item.severity) && ownPage(item.pageUrl),
-      )
-      .map((item) => seoIssueKey({ observationId: row.id, ...item })),
-  ).size;
+  const issues =
+    new Set(
+      parsed.data.findings
+        .filter(
+          (item) =>
+            SEO_ISSUE_SEVERITIES.has(item.severity) && ownPage(item.pageUrl),
+        )
+        .map((item) => seoIssueKey({ observationId: row.id, ...item })),
+    ).size +
+    (indexAuditFindings(privateRows, [row], pageUrls, {}).counts.get(row.id) ??
+      0);
   const incomplete =
     !coverage.checked || coverage.failed || coverage.modules?.failed;
   return issues === 0 && incomplete ? null : issues;
@@ -71,9 +75,10 @@ function batchState(
 export async function loadSeoAnalysisBatches(
   actor: SeoActor,
   inView: ProjectSeoAnalysis[],
-  loaded: SavedCheck[],
+  loaded: ProjectSeoObservation[],
   pages: { id: string; url: string }[],
   privateMetricsAllowed: boolean,
+  includePrivateIndexing: boolean,
 ): Promise<SeoAnalysisBatch[]> {
   const ids = [
     ...new Set(
@@ -93,7 +98,10 @@ export async function loadSeoAnalysisBatches(
   );
   const savedTasks = new Set(checkResults.map((row) => row.sourceTaskId));
   const missing = taskIds.filter((id) => !savedTasks.has(id));
-  const [tasks, saved] = await Promise.all([
+  const auditTaskIds = children.flatMap((row) =>
+    row.kind === "audit_full" && row.taskId ? [row.taskId] : [],
+  );
+  const [tasks, saved, privateRows] = await Promise.all([
     prisma.task.findMany({
       where: {
         id: { in: taskIds },
@@ -109,15 +117,24 @@ export async function loadSeoAnalysisBatches(
             sourceTaskId: { in: missing },
             kind: { in: BATCH_CHECK_KINDS },
           },
-          select: {
-            id: true,
-            kind: true,
-            ownerId: true,
-            sourceTaskId: true,
-            observedAt: true,
-            payload: true,
-          },
           orderBy: { observedAt: "desc" },
+        })
+      : [],
+    // The Search Console issues the runs row adds to an audit, read for every audit of the batch.
+    privateMetricsAllowed && includePrivateIndexing && auditTaskIds.length
+      ? prisma.projectSeoObservation.findMany({
+          where: {
+            ...seoOwnerWhere(actor),
+            kind: "index_triage",
+            ownerId: actor.userId,
+            visibility: "PRIVATE",
+            sourceTaskId: { in: auditTaskIds },
+          },
+          orderBy: [
+            { observedAt: "desc" },
+            { createdAt: "desc" },
+            { id: "desc" },
+          ],
         })
       : [],
   ]);
@@ -151,7 +168,9 @@ export async function loadSeoAnalysisBatches(
           pageIds: row.pageIds,
           focusPageId: storedSeoAnalysisBatch(row.request)?.focusPageId ?? null,
           savedAt: result ? result.observedAt.toISOString() : null,
-          issues: result ? seoBatchCheckIssues(result, pageUrls) : null,
+          issues: result
+            ? seoBatchCheckIssues(result, pageUrls, privateRows)
+            : null,
         };
       });
     return {

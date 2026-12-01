@@ -384,6 +384,64 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     expect(await issuesOf(aAudit.id, [ids.aHome])).toBeNull();
   });
 
+  it("counts the private Search Console issues of a full audit as its runs row does", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const aAudit = (await analyses()).find(
+      (row) => focusOf(row) === ids.aHome,
+    )!;
+    const report = saved(
+      aAudit,
+      [pages.aHome, pages.aPricing],
+      [],
+      "2026-11-02T12:00:00.000Z",
+    );
+    await prisma.projectSeoObservation.createMany({
+      data: [
+        report,
+        {
+          id: randomUUID(),
+          auditId,
+          source: "seo_worker",
+          kind: "index_triage",
+          sourceKey: randomUUID(),
+          sourceTaskId: aAudit.taskId,
+          ownerId: userId,
+          visibility: "PRIVATE",
+          pageIds: aAudit.pageIds,
+          artifactHash: randomUUID(),
+          observedAt: new Date("2026-11-02T12:05:00.000Z"),
+          payload: {
+            version: 1,
+            taskId: aAudit.taskId,
+            receiptHash: "a".repeat(64),
+            checkedAt: "2026-11-02T12:05:00.000Z",
+            assessments: [
+              {
+                pageUrl: pages.aHome,
+                status: "issue",
+                report: true,
+                reason: "Not indexed",
+                suggestedFix: "Request indexing",
+                evidence: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const shown = await getProjectSeoWorkspace(actor, { pageIds: [ids.aHome] });
+    expect(
+      shown.runs?.find((run) => run.observationId === report.id)?.issues,
+    ).toBe(1);
+    expect(
+      shown.analysisBatches?.[0]?.checks.find(
+        (check) => check.analysisId === aAudit.id,
+      )?.issues,
+    ).toBe(1);
+    // A sibling read: the page filter shows another check of the batch.
+    expect(await issuesOf(aAudit.id, [ids.cHome])).toBe(1);
+  });
+
   it("reads every check of a batch when the page filter shows only one of them", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     const rows = await analyses();
