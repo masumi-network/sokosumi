@@ -8,7 +8,7 @@ import {
 import { z } from "zod";
 import { SOKO_BOT_SYSTEM_SCHEDULES } from "./proactive.js";
 import {
-  brandBrainSchema,
+  brandBrainPatchSchema,
   type CmoBrandSectionKey,
   cmoBrandProfileSchema,
   cmoBrandQuestionSchema,
@@ -190,12 +190,14 @@ export const cmoBrandQuestionsPatchSchema = z
 /**
  * Sections as they are finished, the essentials last: each save merges into
  * the stored Brand Brain, and the owner sees it once the essentials exist.
+ * When updating an existing Brand Brain, `brandBrain` accepts only the changed
+ * top-level fields (such as `offers`), leaving omitted fields untouched.
  * `reveal`, `marketingToday` and `questions` may follow alone: they add to
  * the saved essentials, so nothing is re-sent.
  */
 export const cmoSaveBrandBrainInputSchema = z
   .object({
-    brandBrain: brandBrainSchema.optional(),
+    brandBrain: brandBrainPatchSchema.optional(),
     sections: cmoBrandProfileSchema.optional(),
     reveal: cmoBrandRevealSchema.optional(),
     marketingToday: cmoMarketingTodaySchema.optional(),
@@ -203,7 +205,8 @@ export const cmoSaveBrandBrainInputSchema = z
   })
   .refine(
     (input) =>
-      input.brandBrain !== undefined ||
+      (input.brandBrain !== undefined &&
+        Object.values(input.brandBrain).some((value) => value !== undefined)) ||
       input.sections !== undefined ||
       input.reveal !== undefined ||
       input.marketingToday !== undefined ||

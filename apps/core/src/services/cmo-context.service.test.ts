@@ -195,6 +195,46 @@ describe("loadCmoMarketingContext", () => {
       versionOverride.current = null;
     }
   });
+
+  it("includes viral-storytelling in writingSkills only when version.launchVideoStorytelling is enabled", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      brandBrain: null,
+      mockPlan: null,
+      updates: [],
+    });
+    subscriptionFindFirst.mockResolvedValue(null);
+    connectionFindMany.mockResolvedValue([]);
+    projectFindUnique.mockResolvedValue({ logo: null, designMdUrl: null });
+    fileLinkFindMany.mockResolvedValue([]);
+
+    const baseVersion = getSokoBotVersion("cmo-v29");
+    try {
+      versionOverride.current = { ...baseVersion };
+      const withoutFlag = await loadCmoMarketingContext("bot-1");
+      expect(JSON.stringify(withoutFlag?.writingSkills)).not.toContain(
+        "viral-storytelling",
+      );
+
+      versionOverride.current = {
+        ...baseVersion,
+        launchVideoStorytelling: true,
+      };
+      const withFlag = await loadCmoMarketingContext("bot-1");
+      expect(withFlag?.writingSkills).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "viral-storytelling",
+            name: "Short-form video storytelling",
+          }),
+        ]),
+      );
+    } finally {
+      versionOverride.current = null;
+    }
+  });
 });
 
 describe("buildCmoBeatPacket", () => {

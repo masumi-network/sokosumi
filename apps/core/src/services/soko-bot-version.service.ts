@@ -180,13 +180,18 @@ export async function isKnownSokoBotVersionId(slug: string): Promise<boolean> {
 type VersionModels = {
   model: string;
   strongModel?: string;
+  wakeModel?: string;
   inferenceRegion?: string | null;
 };
 
-/** Both the version's model and its stronger one must pass the policy. */
-function isApprovedVersion(version: VersionModels): boolean {
+/** The version's default, stronger, and wake models must all pass the policy. */
+export function isApprovedVersion(version: VersionModels): boolean {
   try {
-    for (const model of [version.model, version.strongModel ?? version.model])
+    for (const model of [
+      version.model,
+      version.strongModel ?? version.model,
+      version.wakeModel ?? version.model,
+    ])
       assertSokoBotModelPolicy({
         role: "agent",
         model,

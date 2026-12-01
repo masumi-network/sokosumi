@@ -38,6 +38,7 @@ import mountGetTaskPaymentClaimsSync from "./task-payment-claims/get.js";
 import mountGetTaskSchedulesSync from "./task-schedules/get.js";
 import mountTaskTagsSync from "./task-tags/get.js";
 import mountGetTaskX402PaymentHeadersPurgeSync from "./task-x402-payment-headers-purge/get.js";
+import mountGetTrendRadarSync from "./trend-radar/get.js";
 
 const app = new Hono();
 
@@ -80,5 +81,6 @@ mountGetTaskPaymentClaimsSync(app);
 mountGetTaskSchedulesSync(app);
 mountTaskTagsSync(app);
 mountGetTaskX402PaymentHeadersPurgeSync(app);
+mountGetTrendRadarSync(app);
 
 export default app;

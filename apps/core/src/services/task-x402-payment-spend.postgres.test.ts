@@ -37,6 +37,10 @@ import { err, ok } from "neverthrow";
 import { Client, type Pool } from "pg";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  chargeLinkNetwork,
+  transactionsWithoutChargeLinks,
+} from "@/test/charge-link";
 import { expectCoreLog } from "@/test/core-log";
 import {
   baseFile,
@@ -892,7 +896,20 @@ async function observe(
     named(a) < named(b) ? -1 : named(a) > named(b) ? 1 : 0;
   left.tasks.sort((a, b) => byName(a.id, b.id));
   left.events.sort((a, b) => byName(a.taskId, b.taskId));
-  const sent = statements(log, { asSent: true });
+  // One statement is sent now that `origin/main` did not send, the link
+  // insert directly after each charge event's insert: it is taken out, held
+  // to its place and values, and the base file stays as recorded.
+  const sentNow = statements(log, { asSent: true });
+  expect(
+    sentNow.outsideTransactions.filter(({ sql }) => chargeLinkNetwork(sql)),
+  ).toEqual([]);
+  const sent = {
+    ...sentNow,
+    transactions: await transactionsWithoutChargeLinks(
+      sentNow.transactions,
+      left.events,
+    ),
+  };
   // Before `plain` turns ids and times into names: a debit's rows are UUID v7,
   // and a debit is one instant, its update time and each consumption's
   // creation time equal its creation time.
