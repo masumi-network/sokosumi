@@ -1001,11 +1001,23 @@ describe.skipIf(!databaseUrl)(
       );
       const before = statements.slice(begin + 1, firstRead);
       expect(before).toContain("SET LOCAL row_security = off");
+      // Every counted relation once, ordered by schema-qualified name.
+      const expected = [
+        ...Object.values(placement.network).map((table) => `preprod.${table}`),
+        ...placement.networkJoinTables.map((table) => `preprod.${table}`),
+        ...CONFIG.networkTaggedTables.map((table) => `mainnet.${table}`),
+        ...CONFIG.taggedTables.map(({ table }) => `shared.${table}`),
+        "shared.sync_metadata",
+        "shared.Lock",
+      ];
+      const ordered = [...new Set(expected)].sort((left, right) =>
+        left < right ? -1 : left > right ? 1 : 0,
+      );
       expect(before.filter((text) => text.startsWith("LOCK"))).toEqual(
-        countedRelations(CONFIG).map(
-          ({ schema, table }) =>
-            `LOCK TABLE ${qualified(schema, table)} IN ACCESS SHARE MODE`,
-        ),
+        ordered.map((name) => {
+          const [schema, table] = name.split(".");
+          return `LOCK TABLE ${qualified(schema, table)} IN ACCESS SHARE MODE`;
+        }),
       );
       expect(
         statements.slice(firstRead).some((text) => text.startsWith("LOCK")),
