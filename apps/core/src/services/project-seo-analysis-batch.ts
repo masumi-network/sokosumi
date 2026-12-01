@@ -58,6 +58,8 @@ export function seoAnalysisBatchChildren(
     throw badRequest("Choose focus pages from the selected pages");
   if (input.sharedBrief && !input.sharedBrief.pageIds.every(inScope))
     throw badRequest("Choose each shared goal once from the audited pages");
+  if (input.setupGoal && !inScope(input.setupGoal.pageId))
+    throw badRequest("Set a goal for one of the audited pages");
   const plan = seoAuditPlan(scopePages, focus);
   const pagesOf = (ids: string[]) =>
     ids.flatMap((id) => {

@@ -407,6 +407,21 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     expect(await analyses()).toEqual([]);
   });
 
+  it("refuses a page goal outside the selected pages", async () => {
+    const response = await request(
+      fullAudit({
+        pageIds: [ids.aPricing, ids.aHome, ids.bHome],
+        setupGoal: { pageId: ids.cHome, expectedRevision: 0, action: null },
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).message).toBe(
+      "Set a goal for one of the audited pages",
+    );
+    expect(await analyses()).toEqual([]);
+    expect(await prisma.task.count({ where: { workspaceId } })).toBe(0);
+  });
+
   it("keeps a request without focus pages a single audit of one site", async () => {
     const single = await request(
       fullAudit({
