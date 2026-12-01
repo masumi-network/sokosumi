@@ -19,11 +19,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
 import packageJson from "../../package.json" with { type: "json" };
 import networkTables from "../../prisma/network-tables.json" with {
   type: "json",
 };
+import { DMMF_GENERATOR_SCRIPT } from "../../scripts/derive-client-schemas.js";
 import expectedRealCrossingFks from "./__fixtures__/prisma-subsets/real-crossing-fks.json" with {
   type: "json",
 };
@@ -405,23 +405,6 @@ function deriveAndValidateCrossingInventory(
     keptForeignKeys,
   };
 }
-
-const DMMF_GENERATOR_SCRIPT = `
-import fs from "node:fs";
-import readline from "node:readline";
-const rl = readline.createInterface({ input: process.stdin });
-rl.on("line", (line) => {
-  if (!line.trim()) return;
-  const req = JSON.parse(line);
-  if (req.method === "getManifest") {
-    process.stderr.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { manifest: { prettyName: "dmmfDump" } } }) + "\\n");
-  } else if (req.method === "generate") {
-    fs.writeFileSync("dmmf.json", JSON.stringify(req.params.dmmf.datamodel));
-    process.stderr.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: null }) + "\\n");
-    process.exit(0);
-  }
-});
-`;
 
 function generateFreshClientAndDmmf(
   workDir: string,

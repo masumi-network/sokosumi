@@ -1,0 +1,1343 @@
+// Generated from prisma/*.prisma and prisma/network-tables.json. Do not edit.
+// Run from packages/database: pnpm exec tsx scripts/derive-client-schemas.ts
+
+
+
+model UnitValue {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  unit      String
+  amount    BigInt
+
+  agentFixedPricing   AgentFixedPricing? @relation(fields: [agentFixedPricingId], references: [id])
+  agentFixedPricingId String?
+  paymentRequestId    String?
+  purchaseRequestId   String?
+
+  @@index([agentFixedPricingId])
+}
+
+
+model AgentPricing {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  pricingType         PricingType
+  fixedPricing        AgentFixedPricing? @relation(fields: [agentFixedPricingId], references: [id])
+  agentFixedPricingId String?            @unique
+  agent               Agent?
+}
+
+
+enum PricingType {
+  FIXED
+  FREE
+  DYNAMIC
+  UNKNOWN
+}
+
+
+model AgentFixedPricing {
+  id           String        @id @default(uuid(7))
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  agentPricing AgentPricing?
+  amounts      UnitValue[]
+}
+
+
+enum AgentEntryType {
+  STANDARD
+  OPEN_API
+  X402
+  UNKNOWN
+}
+
+
+model AgentPaymentSource {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agentId String
+  agent   Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  // Position in the registry entry's supported_payment_sources array — the
+  // supportedPaymentSourceIndex a V2 seller references at payment time.
+  sourceIndex Int
+
+  chain             String
+  // Cardano network name or CAIP-2 id (e.g. eip155:8453) as served by the
+  // registry — a plain string on purpose so EVM rails need no schema change.
+  network           String
+  paymentSourceType String?
+  address           String
+  payTo             String?
+  scheme            String?
+  resource          String?
+
+  pricingType PricingType
+  amounts     AgentPaymentSourceAmount[]
+
+  @@unique([agentId, sourceIndex])
+  @@index([agentId])
+}
+
+
+model AgentPaymentSourceAmount {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  paymentSourceId String
+  paymentSource   AgentPaymentSource @relation(fields: [paymentSourceId], references: [id], onDelete: Cascade)
+
+  // Chain-native asset identifier (Cardano unit or EVM ERC-20 address).
+  unit     String
+  amount   BigInt
+  decimals Int?
+
+  @@index([paymentSourceId])
+}
+
+
+model ExampleOutput {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  name      String
+  mimeType  String
+  url       String
+
+  agent   Agent?  @relation("ExampleOutputAgent", fields: [agentId], references: [id])
+  agentId String?
+
+  metadataOverride   AgentMetadataOverride? @relation(fields: [metadataOverrideId], references: [id], onDelete: Cascade)
+  metadataOverrideId String?
+
+  @@index([agentId])
+  @@index([metadataOverrideId])
+}
+
+
+model UserAgentRating {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  rating    Int
+  comment   String?
+  isHidden  Boolean  @default(false)
+  userId    String
+
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, agentId])
+  @@index([agentId])
+  @@index([createdAt(sort: Desc)])
+  @@index([agentId, createdAt(sort: Desc)])
+}
+
+
+model Agent {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  blockchainIdentifier String  @unique
+  // Stable registry identity. V2 identifiers end in a 3-byte version; this
+  // stores the identifier without that suffix so every revision maps to the
+  // same product-owned Agent row. Nullable for rollback compatibility with
+  // the previous Core release, which does not populate this field on inserts.
+  registryIdentity     String? @unique
+  registryVersion      Int     @default(0)
+
+  name        String
+  description String?
+
+  // Null for registry entry types without a MIP-003 endpoint (OpenApi/X402
+  // pointer entries); such agents are never available for hire.
+  apiBaseUrl String?
+
+  type             AgentEntryType @default(STANDARD)
+  openApiSpecUrl   String?
+  x402ResourcesUrl String?
+
+  // Registry-provided link from the current revision to its successor. This is
+  // retained for diagnostics; registryIdentity/registryVersion determine which
+  // revision owns the stable Agent row.
+  supersededByAgentIdentifier String?
+
+  capabilityName    String?
+  capabilityVersion String?
+
+  authorName         String?
+  authorImage        String?
+  authorContactEmail String?
+  authorContactOther String?
+  authorOrganization String?
+
+  legalPrivacyPolicy String?
+  legalDpa           String?
+  legalTerms         String?
+  legalOther         String?
+
+  lastUptimeCheck  DateTime
+  uptimeCount      Int
+  uptimeCheckCount Int
+
+  image String?
+  icon  String?
+
+  metadataVersion Int @default(1)
+
+  paymentType PaymentType  @default(WEB3_CARDANO_V1)
+  pricing     AgentPricing @relation(fields: [pricingId], references: [id])
+  pricingId   String       @unique
+
+  // Mirror of the registry entry's supported payment sources (V2/x402).
+  paymentSources AgentPaymentSource[]
+
+  status AgentStatus @default(ONLINE)
+
+  isShown            Boolean
+  riskClassification RiskClassification @default(MINIMAL)
+
+  exampleOutput ExampleOutput[] @relation("ExampleOutputAgent")
+
+  userAgentRating UserAgentRating[]
+  jobs            Job[]
+  x402Payments    TaskX402Payment[]
+
+  tags       Tag[]      @relation("AgentTag")
+  categories Category[] @relation("AgentCategory")
+
+  metadataOverride AgentMetadataOverride?
+
+  // Summary
+  summary           String?
+  /// Set when the summary model judged the description too thin to summarise,
+  /// so the summary sync stops retrying it. Cleared with `summary` when the
+  /// registry metadata changes.
+  summaryDeclinedAt DateTime?
+
+  jobCount Int @default(0)
+
+  @@index([isShown, status])
+  @@index([jobCount(sort: Desc), createdAt(sort: Desc), id(sort: Desc)])
+}
+
+
+model AgentMetadataOverride {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agentId String @unique
+  agent   Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  name        String?
+  description String?
+
+  apiBaseUrl String?
+
+  capabilityName    String?
+  capabilityVersion String?
+
+  authorName         String?
+  authorImage        String?
+  authorContactEmail String?
+  authorContactOther String?
+  authorOrganization String?
+
+  legalPrivacyPolicy String?
+  legalDpa           String?
+  legalTerms         String?
+  legalOther         String?
+
+  image String?
+
+  tags           Tag[]
+  exampleOutputs ExampleOutput[]
+}
+
+
+model Category {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  name        String
+  slug        String  @unique
+  description String?
+  image       String?
+  icon        String?
+  styles      String?
+  priority    Int
+
+  agents Agent[] @relation("AgentCategory")
+
+  @@index([name])
+  @@index([priority])
+}
+
+
+enum PaymentType {
+  WEB3_CARDANO_V1
+  WEB3_CARDANO_V2
+  NONE
+  UNKNOWN
+}
+
+
+enum RiskClassification {
+  MINIMAL // Freely allowed, no obligations (GREEN)
+  LIMITED // Allowed with transparency obligations (YELLOW)
+  HIGH // Allowed but heavily regulated (ORANGE/AMBER)
+  UNACCEPTABLE // Not allowed (RED)
+}
+
+
+model Tag {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  name      String   @unique
+
+  agents            Agent[]                 @relation("AgentTag")
+  metadataOverrides AgentMetadataOverride[]
+}
+
+
+enum AgentStatus {
+  ONLINE
+  OFFLINE
+  DEREGISTERED
+  INVALID
+}
+
+
+model Transaction {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  amount BigInt // positive is always a credit topup and negative is always a credit spend; 1_000_000_000_000 = 1 credit (10^10)
+
+  userId String?
+
+
+  organizationId String?
+
+
+  job                      Job?              @relation("TransactionJob")
+  refundedJob              Job?              @relation("RefundedTransactionJob")
+
+  taskEventCharges         TaskEventCharge[]
+  taskPaymentClaim         TaskPaymentClaim? @relation("TransactionTaskPaymentClaim")
+  refundedTaskPaymentClaim TaskPaymentClaim? @relation("RefundedTransactionTaskPaymentClaim")
+  taskX402Payment          TaskX402Payment?  @relation("TransactionTaskX402Payment")
+  refundedTaskX402Payment  TaskX402Payment?  @relation("RefundedTransactionTaskX402Payment")
+  coworkerUsage            CoworkerUsage?    @relation("TransactionCoworkerUsage")
+  sokoBotUsage             SokoBotUsage?     @relation("TransactionSokoBotUsage")
+
+
+
+
+
+
+  sourceCreditBucket CreditBucket?       @relation("CreditBucketSource")
+  creditConsumptions CreditConsumption[]
+
+  @@index([userId, organizationId])
+}
+
+
+model CreditBucket {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Amount of credits in this bucket (in cents, always positive)
+  amount      BigInt
+  expiresAt   DateTime? // (null = non-expiring)
+  activatesAt DateTime? // (null = active immediately)
+
+  referenceId   String?
+  referenceType CreditBucketReferenceType?
+  referenceNote String?
+
+  // Link to the transaction that created this bucket (topup)
+  sourceTransactionId String      @unique
+  sourceTransaction   Transaction @relation("CreditBucketSource", fields: [sourceTransactionId], references: [id], onDelete: Cascade)
+
+  // Owner XOR: personal (userId set, organizationId null) or organization
+  // (organizationId set, userId null). SQL CHECK credit_bucket_owner_xor_check
+  // (20260831154500). Do not drop that constraint from a schema-generated diff.
+  // ON DELETE CASCADE: SET NULL would violate the CHECK.
+  userId String?
+
+
+  organizationId String?
+
+
+  // Project credits (ADR 0067): only a charge for this Project spends them.
+  // The owner stays the organization; null is the Organization credit pool.
+  projectId String?  @db.Uuid
+
+
+  // Track which transactions consumed from this bucket
+  consumptions CreditConsumption[]
+
+  @@unique([referenceId, referenceType])
+  @@index([userId, organizationId, expiresAt])
+  @@index([projectId])
+  @@index([expiresAt])
+  @@index([activatesAt])
+  @@map("credit_bucket")
+}
+
+
+enum CreditBucketReferenceType {
+  STRIPE_TOPUP
+  STRIPE_FREE
+  STRIPE_SUBSCRIPTION_PERIOD
+  REFUND
+  ENTERPRISE_PERIOD
+  ENTERPRISE_TOP_UP
+  SIGNUP_BONUS
+  FREE
+  // One month of a Polar subscription's credits; referenceId "<Polar order id>:<month index>" (ADR 0068).
+  POLAR_SUBSCRIPTION_MONTH
+  // A Project top-up bought through Polar; referenceId "<Polar order id>:0" (ADR 0068).
+  PROJECT_TOP_UP
+  // Tester credits: a skip-listed tester continued a Cuso without a CMO
+  // subscription; a fresh referenceId per grant, like FREE (ADR 0068).
+  CMO_TESTER_CREDITS
+}
+
+
+model CreditConsumption {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+
+  // Amount consumed from this bucket (in cents, always positive)
+  amount BigInt
+
+  // Which bucket this consumption came from
+  bucketId String
+  bucket   CreditBucket @relation(fields: [bucketId], references: [id], onDelete: Cascade)
+
+  // Link to the transaction that represents this spending
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@unique([bucketId, transactionId])
+  @@index([bucketId])
+  @@index([transactionId])
+  @@map("credit_consumption")
+}
+
+
+enum JobType {
+  FREE
+  PAID
+}
+
+
+model Job {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// The Owner: the person who answers for the Job (ADR 0057). Null when a
+  /// Soko Bot hired it on its own or the Owner deleted their account.
+  ownerId String?
+
+
+  /// Creator, as on Task. At most one creator FK is set (DB check
+  /// `Job_creator_at_most_one_check`).
+  creatorUserId String?
+
+
+  creatorCoworkerId String?
+
+
+  creatorSokoBotId String?  @db.Uuid
+
+
+  organizationId String?
+
+
+  agentId String
+  agent   Agent  @relation(fields: [agentId], references: [id])
+
+  agentJobId String
+
+  jobType JobType
+
+  blockchainIdentifier        String?   @unique
+  agentBlockchainIdentifier   String?
+  agentApiBaseUrl             String?
+  paymentSourceType           String?
+  supportedPaymentSourceIndex Int?
+  // Exact normalized token amounts expected by purchase reconciliation.
+  purchaseAmounts             Json?
+  // False for jobs created before amount snapshots were enforced.
+  purchaseAmountMatchRequired Boolean   @default(false)
+  identifierFromPurchaser     String?
+  payByTime                   DateTime?
+  submitResultTime            DateTime?
+  unlockTime                  DateTime?
+  externalDisputeUnlockTime   DateTime?
+  sellerVkey                  String?
+
+  transaction           Transaction? @relation("TransactionJob", fields: [transactionId], references: [id])
+  transactionId         String?      @unique
+  refundedTransaction   Transaction? @relation("RefundedTransactionJob", fields: [refundedTransactionId], references: [id])
+  refundedTransactionId String?      @unique
+
+  name String?
+
+// Public Share
+
+  events             JobEvent[]
+
+  delegationJobs     SokoBotDelegationJob[]
+  sokoBotSchedules   SokoBotSchedule[]
+
+  purchase JobPurchase?
+
+  workspaceId String    @db.Uuid
+
+
+  // Optional link to the task this job belongs to
+  taskId String?
+
+
+  projectId String?  @db.Uuid
+
+
+  @@index([ownerId])
+  @@index([creatorUserId])
+  @@index([creatorCoworkerId])
+  @@index([creatorSokoBotId])
+  @@index([jobType])
+  @@index([taskId])
+  @@index([workspaceId])
+  @@index([projectId])
+  @@index([agentId])
+  @@index([agentId, createdAt])
+  @@index([workspaceId, createdAt(sort: Desc)])
+}
+
+
+model JobPurchase {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  externalId String @unique
+
+  jobId String @unique
+  job   Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  onChainStatus OnChainJobStatus?
+
+  onChainTransactionHash   String?
+  onChainTransactionStatus OnChainTransactionStatus?
+
+  resultHash String?
+
+  nextAction          NextJobAction           @default(NONE)
+  nextActionErrorType NextJobActionErrorType?
+  nextActionErrorNote String?
+
+  errorNote    String?
+  errorNoteKey String?
+
+  @@index([jobId])
+  @@map("jobPurchase")
+}
+
+
+model JobEvent {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  jobId String
+  job   Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  input JobInput?
+
+  statusHash  String? // Hash of the status response from the agent
+  status      AgentJobStatus @default(AWAITING_PAYMENT) // Status of the job
+  inputSchema String? // Input schema of the job
+  result      String? // Result of the job
+
+  blobs Blob[]
+  links Link[]
+
+  @@index([jobId])
+  @@index([jobId, createdAt(sort: Desc)])
+  @@index([jobId, status])
+  @@map("jobEvent")
+}
+
+
+model JobInput {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  eventId String   @unique
+  event   JobEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  input     String
+  inputHash String?
+  signature String?
+
+  @@map("jobInput")
+}
+
+
+enum OnChainTransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+
+enum NextJobActionErrorType {
+  NETWORK_ERROR
+  INSUFFICIENT_FUNDS
+  UNKNOWN
+}
+
+
+enum NextJobAction {
+  NONE
+  IGNORE
+  WAITING_FOR_MANUAL_ACTION
+  WAITING_FOR_EXTERNAL_ACTION
+  FUNDS_LOCKING_REQUESTED
+  FUNDS_LOCKING_INITIATED
+  SET_REFUND_REQUESTED_REQUESTED
+  SET_REFUND_REQUESTED_INITIATED
+  UNSET_REFUND_REQUESTED_REQUESTED
+  UNSET_REFUND_REQUESTED_INITIATED
+  WITHDRAW_REFUND_REQUESTED
+  WITHDRAW_REFUND_INITIATED
+  AUTHORIZE_WITHDRAWAL_REQUESTED
+  AUTHORIZE_WITHDRAWAL_INITIATED
+}
+
+
+enum OnChainJobStatus {
+  FUNDS_LOCKED
+  FUNDS_OR_DATUM_INVALID
+  FUNDS_WITHDRAWN
+
+  RESULT_SUBMITTED
+  WITHDRAW_AUTHORIZED
+
+  REFUND_REQUESTED
+  REFUND_AUTHORIZED
+  REFUND_WITHDRAWN
+
+  DISPUTED
+  DISPUTED_WITHDRAWN
+}
+
+
+enum AgentJobStatus {
+  INITIATED
+  AWAITING_PAYMENT
+  AWAITING_INPUT
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+
+model CreditCost {
+  id           String   @id @default(uuid(7))
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  unit         String   @unique
+  centsPerUnit BigInt
+}
+
+
+model Blob {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  fileUrl   String?
+  name      String?
+  mimeType  String?
+  size      BigInt?
+  sourceUrl String
+  status    BlobStatus
+
+  eventId String
+  event   JobEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, sourceUrl]) // For deduplication checks
+  @@index([status, createdAt]) // For getPendingResultBlobs query
+  @@index([eventId]) // For fetching blobs by job event
+  @@map("blob")
+}
+
+
+model Link {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  url   String
+  title String?
+
+  eventId String
+  event   JobEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, url]) // For deduplication checks
+  @@index([eventId]) // For fetching all links for a job event
+  @@map("link")
+}
+
+
+enum BlobStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+
+enum SokoBotScheduleRunStatus {
+  PENDING
+  CLAIMED
+  RUNNING
+  COMPLETED
+  FAILED
+  DEAD_LETTER
+}
+
+
+/// A delegation's Job link sits in the Network its tag names. The SQL-only CHECK
+/// `soko_bot_delegation_job_network_check` fixes network to the physical table's
+/// Network ('mainnet', or 'preprod' in Preprod). A writer must supply the tag.
+model SokoBotDelegationJob {
+  delegationId String            @db.Uuid
+  network      String
+
+
+  jobId String
+  job   Job    @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([delegationId, network])
+  @@index([jobId])
+  @@map("soko_bot_delegation_job")
+}
+
+
+model SokoBotSchedule {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// Network that created the schedule. Null on legacy rows with no Job or written during rollout.
+  /// SQL-only CHECK `soko_bot_schedule_network_check`.
+  network String?
+
+  /// Preprod generation the row started under; null on every Mainnet row.
+  preprodGeneration Int?
+
+  sokoBotId String  @db.Uuid
+
+
+  /// Requester: the member who asked (ADR 0057). Null for built-in rhythms
+  /// and work the bot started on its own. Never changed after creation.
+  requestedByUserId String?
+
+
+  workspaceId String    @db.Uuid
+
+
+  name                String
+  enabled             Boolean   @default(true)
+  timezone            String
+  cronExpression      String
+  /// Fires once at `nextRunAt`, then disables itself. `cronExpression` then
+  /// only mirrors that wall-clock time for display.
+  runOnce             Boolean   @default(false)
+  prompt              String
+  /// External Hermes schedule id. Cutover imports use it for idempotency.
+  legacyScheduleId    String?   @unique
+  /// Built-in rhythm (see @sokosumi/soko-bot proactive); null for owner/bot-made schedules.
+  systemKey           String?
+  /// Tools of the turn or person that wrote it; a run gets them back instead
+  /// of being classified again. A person writing one in the console gives it
+  /// their chat tools. Empty for built-ins and console schedules written
+  /// before 2026-11-16, which Jev classifies on every run.
+  capabilityNames     String[]  @default([])
+  /// Core-owned OwnerAuthority envelope bound to this schedule (ADR:
+  /// neon-arch-owner-authority). Null for legacy schedules created before
+  /// OwnerAuthority persistence.
+  authority           Json?
+  nextRunAt           DateTime
+  lastRunAt           DateTime?
+  consecutiveFailures Int       @default(0)
+  /// Durable count of distinct completed runs; survives the 7-day run retention purge.
+  completedRuns       Int       @default(0)
+
+  /// The Task or Job this schedule follows. Core removes the schedule once
+  /// that work finishes; the result itself wakes the bot through the events sync.
+  taskId String?
+
+  jobId  String?
+  job    Job?    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  runs       SokoBotScheduleRun[]
+  runChanges SokoBotScheduleRunChange[]
+
+  @@unique([sokoBotId, systemKey])
+  @@index([enabled, nextRunAt])
+  @@index([taskId])
+  @@index([jobId])
+  @@index([requestedByUserId, createdAt(sort: Desc)])
+  @@map("soko_bot_schedule")
+}
+
+
+model SokoBotScheduleRun {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  scheduleId String          @db.Uuid
+  schedule   SokoBotSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  turnId String?      @unique @db.Uuid
+
+
+  /// Immutable occurrence input. Nullable only for zero-downtime rollout from
+  /// pre-snapshot Core versions; the scheduler fills it before reservation.
+  prompt         String?
+  scheduledFor   DateTime
+  status         SokoBotScheduleRunStatus @default(PENDING)
+  attempt        Int                      @default(0)
+  leaseToken     String?
+  leaseExpiresAt DateTime?
+  errorKind      String?
+  errorDetail    String?
+  completedAt    DateTime?
+
+  @@unique([scheduleId, scheduledFor])
+  @@index([status, scheduledFor])
+  @@map("soko_bot_schedule_run")
+}
+
+
+/// One run of a recurring schedule moved or skipped from the Calendar; the
+/// cron stays as it is. `originalAt` is the cron time the run had,
+/// `scheduledAt` where it runs instead, or null when skipped. The scheduler
+/// fires the cron times without a change plus every moved time.
+model SokoBotScheduleRunChange {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  scheduleId String          @db.Uuid
+  schedule   SokoBotSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  originalAt  DateTime
+  scheduledAt DateTime?
+
+  @@unique([scheduleId, originalAt])
+  @@index([originalAt])
+  @@map("soko_bot_schedule_run_change")
+}
+
+
+enum TaskPaymentClaimStatus {
+  PENDING
+  PURCHASED
+  REFUNDED
+}
+
+
+/// VERIFIED is terminal for the automated flow (PR1-SPEC §4): the node signs
+/// the X-PAYMENT header locally and Soko cannot observe settlement, so nothing
+/// may auto-progress a VERIFIED record until the phased-settlement reconciler
+/// (ticket 011 Q3) ships. REFUNDED is reached from PENDING (stale-sign
+/// auto-refund), FAILED (synchronous provably-unpaid refund), or an operator
+/// goodwill refund — never by automated post-VERIFIED reconciliation.
+enum TaskX402PaymentStatus {
+  PENDING
+  VERIFIED
+  FAILED
+  REFUNDED
+}
+
+
+/// WHICH lever restored a payment's debit. `status` cannot answer this and the
+/// admin rollup's headline quality signal depends on the answer: the operator
+/// goodwill refund (VERIFIED → REFUNDED, "we charged for a bad result") and the
+/// operator resolve of a wedged PENDING charge (PENDING → REFUNDED, an
+/// integration or node-timeout problem) both land REFUNDED, and counting the
+/// second as the first ranks a healthy agent as the worst quality-bleeding
+/// endpoint — a false ranking a hostile coworker could drive on purpose by
+/// wedging rows against a competitor.
+///
+/// Written by `attachCompensatingRefund` in the same UPDATE that mints the
+/// refund transaction, so the label cannot drift from the money it describes.
+/// Deliberately an explicit column rather than the implicit discriminator that
+/// already exists (a goodwill refund's row always came from VERIFIED so always
+/// carries `attemptId`; a resolve's never does): that invariant is a fact about
+/// where finalize happens to write `attemptId` today, and a reader of the
+/// rollup would have no way to know the metric silently depended on it.
+enum TaskX402PaymentRefundKind {
+  /// The automated refusal refund (`refundRefusedTaskX402Payment`): the node
+  /// refused, the row is FAILED. Node-budget-only, user-safe, NOT a quality
+  /// signal — the `failureCount` metric already counts these.
+  NODE_REFUSAL
+  /// The operator goodwill refund of a VERIFIED payment. The §5 quality signal.
+  OPERATOR_GOODWILL
+  /// The operator resolve of a wedged PENDING payment. Says nothing about the
+  /// agent's output quality; counted separately so an operator still sees it.
+  OPERATOR_RESOLVE
+}
+
+
+/// A charged Task event's debit, in the Network that holds the debit (ticket
+/// 54). The key to the event takes the event's `network` tag as its second
+/// column, so a link sits only in the Network its event's tag names, and an
+/// untagged event cannot be linked. The CHECK `task_event_charge_network_check`
+/// fixes `network` to the physical table's Network as a literal ('mainnet', and
+/// 'preprod' in Preprod's table); it lives in SQL only, because Prisma cannot
+/// express CHECKs. No default on `network`: a writer names its Network.
+model TaskEventCharge {
+  taskEventId String
+  network     String
+
+
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// The pair is the key the relation needs to be one-to-one. It is still one
+  /// row per event: each table's CHECK fixes `network`, and the key to the
+  /// event admits only the event's own tag.
+  @@id([taskEventId, network])
+  @@index([transactionId])
+  @@map("task_event_charge")
+}
+
+
+model TaskPaymentClaim {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  network              String
+  blockchainIdentifier String
+  purchasePayload      Json
+  status               TaskPaymentClaimStatus @default(PENDING)
+  externalPurchaseId   String?
+  failureReason        String?
+  attemptCount         Int                    @default(0)
+  lastAttemptAt        DateTime?
+  nextAttemptAt        DateTime               @default(now())
+  processingStartedAt  DateTime?
+  processingToken      String?
+  reviewRequiredAt     DateTime?
+
+  taskEventId String?    @unique
+
+
+  transactionId String      @unique
+  transaction   Transaction @relation("TransactionTaskPaymentClaim", fields: [transactionId], references: [id], onDelete: Restrict)
+
+  refundTransactionId String?      @unique
+  refundTransaction   Transaction? @relation("RefundedTransactionTaskPaymentClaim", fields: [refundTransactionId], references: [id], onDelete: Restrict)
+
+  @@unique([network, blockchainIdentifier])
+  @@index([network, status, nextAttemptAt])
+  @@index([network, reviewRequiredAt, nextAttemptAt])
+  @@map("task_payment_claim")
+}
+
+
+/// Append-only audit trail for operator decisions on a task payment claim.
+/// These actions move money (refund/resolve) or reset recovery state (retry),
+/// and the claim's own `failureReason` is cleared by a retry — so attribution
+/// must live in rows that are never updated or deleted.
+///
+/// Deliberately FK-free: account deletion hard-deletes terminal claims and can
+/// remove the operator's User row, so a cascade would erase the financial audit
+/// trail while a restrict would block account deletion. Storing plain ids lets
+/// the record outlive both, which is the normal shape for an audit log.
+model TaskPaymentClaimAction {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+
+  /// TaskPaymentClaim.id — intentionally not a relation (see above).
+  claimId String
+
+  /// "refund" | "resolve" | "retry"
+  action String
+
+  /// User.id of the acting administrator — intentionally not a relation.
+  operatorId String
+
+  reason String
+
+  @@index([claimId, createdAt])
+  @@index([operatorId, createdAt])
+  @@map("task_payment_claim_action")
+}
+
+
+/// x402/Bazaar payment record (PR1-SPEC §4). Sibling of TaskPaymentClaim, not
+/// a reuse — the escrow claim's state machine (processing lease, retry ladder,
+/// blockchainIdentifier) is meaningless here; this record is terminal at sign
+/// time.
+model TaskX402Payment {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// Coworker-supplied; the node has no idempotency of its own (ticket 011),
+  /// so [taskId, idempotencyKey] is the sole dedupe. Bounded at the DB level
+  /// (the route Zod also caps it at 200): it sits inside the composite btree
+  /// unique, and an unbounded value could exceed the 2704-byte index-row
+  /// limit — a length error the DB rejects cleanly beats an opaque overflow.
+  idempotencyKey String                @db.VarChar(200)
+  status         TaskX402PaymentStatus @default(PENDING)
+
+  // What was requested / signed.
+  //
+  // caip2Network and asset are bounded because they sit inside the nonce
+  // replay unique below — same 2704-byte btree reasoning as idempotencyKey.
+  // The lengths are generous against their real shapes (CAIP-2 `eip155:<id>`
+  // and a 42-char ERC-20 address); the app already validates both, so this is
+  // a backstop, not the primary check.
+  caip2Network      String  @db.VarChar(64)
+  asset             String  @db.VarChar(128)
+  amount            String // base units, chain-native
+  payTo             String
+  /// SHA-256 of the canonical narrowed paymentRequired plus exact source
+  /// requirement. Pins protocol and every signed/accepted term so a reused
+  /// idempotency key cannot replay a header for a changed 402.
+  demandFingerprint String? @db.VarChar(64)
+  attemptId         String? // node attempt id, present once signed
+  /// The signed X-PAYMENT header value, stored at VERIFIED so an idempotent
+  /// replay of the same (taskId, idempotencyKey) can return the stored result
+  /// verbatim (PR1-SPEC §3.2) — re-signing would reserve a new node attempt
+  /// and burn budget (ticket 011 Q2). Secret to everyone except the coworker
+  /// who receives it once; a bearer authorization until validBefore, so admin
+  /// list/detail responses must exclude it.
+  ///
+  /// NULLed once validBefore passes by the `/sync/task-x402-payment-headers-purge`
+  /// cron (`purgeExpiredTaskX402PaymentHeaders`). That sweep is deliberately
+  /// NOT part of the phased-settlement reconciler: expiry is knowable from the
+  /// validBefore column alone, so a dead credential must not wait on an
+  /// unbuilt component to observe whether it was consumed. The row and every
+  /// money fact survive the purge; only this column is cleared.
+  xPaymentHeader    String?
+  failureReason     String?
+
+  /// Count of node /x402/pay calls for this record (fresh sign = 1, each
+  /// PENDING replay re-sign +1). Bounds node-budget burn under node skew: a
+  /// node stuck returning incomplete-200s leaves the record PENDING, and an
+  /// uncapped coworker retry loop would re-sign — decrementing node budget —
+  /// without limit (user funds are always safe; the held charge is
+  /// refund-safe). Past TASK_X402_MAX_SIGN_ATTEMPTS a replay refuses and
+  /// directs to support, leaving the record PENDING for the reconciler.
+  signAttemptCount Int @default(0)
+
+  /// When the current holder started its node `/x402/pay` round-trip, i.e. an
+  /// advisory lease over the sign. Two same-key requests could otherwise both
+  /// reach the node: the first refuses (the second consumed the budget),
+  /// refunds and closes the row, and then the second returns a REAL signed
+  /// authorization against an already-refunded record — credits back, row
+  /// terminal, and a live EIP-3009 authorization Soko signed and discarded.
+  /// A request that finds a fresh lease is turned away with a retryable 409
+  /// instead of racing.
+  ///
+  /// Self-expiring, never a lock: it is only honoured for
+  /// TASK_X402_SIGN_LEASE_MS (longer than the node request timeout), so a
+  /// crashed holder cannot wedge the key. It is a hint about who is working,
+  /// not a claim on the money — `status` remains the sole authority for that,
+  /// which is why nothing clears this column on the way out.
+  processingAt DateTime?
+
+  /// Conservative upper bound for any authorization a started sign attempt may
+  /// have produced. Set before contacting the node and retained on ambiguous or
+  /// discarded outcomes so support cannot refund a PENDING charge while an
+  /// unseen authorization may still be live.
+  signRiskExpiresAt DateTime?
+
+  // Phased settlement observation (ticket 011 Q3): stored now, consumed by a
+  // later reconciler that checks EIP-3009 authorizationState after expiry —
+  // consumed → settled-observed; unused → EXPIRED_UNUSED → post-hoc
+  // auto-refund (provably unpaid). Terminal-at-VERIFIED until that ships.
+  //
+  // payerAddress and payloadNonce are bounded to their exact on-chain shapes
+  // (a 42-char `0x`-prefixed EVM address, a 66-char `0x`-prefixed bytes32
+  // nonce). They come straight off the node's response, which is an unbounded
+  // string upstream, so this is both the btree bound and the only shape check
+  // they get. A non-conforming value fails the VERIFIED update and leaves the
+  // row PENDING — refundable, which is the correct outcome for a payment
+  // whose authorization tuple Soko cannot record.
+  payerAddress       String?   @db.VarChar(42) // EIP-3009 `from`
+  payloadNonce       String?   @db.VarChar(66)
+  paymentPayloadHash String?
+  validBefore        DateTime? // authorization expiry
+
+  // Links: task identity, the charged agent (per-endpoint aggregation),
+  // the credit debit, and its compensating refund.
+
+  /// Restrict, not Cascade: a money record must never vanish with its task.
+  /// SELF-SERVICE account deletion resolves payments first
+  /// (prepareTasksForUserDeletion, via Better Auth's beforeDelete hook) —
+  /// same reasoning as the claim's Restrict on its transactions. The hook
+  /// only fires on that path: better-auth's admin-plugin remove-user calls
+  /// the adapter delete directly, where this Restrict makes the request fail
+  /// instead of cascading — acceptable (nothing product-side calls it), and
+  /// the same failure the claim tables already produce there.
+  taskId String
+
+
+  /// Restrict: agentId is the per-endpoint aggregation key (PR1-SPEC §5);
+  /// agent rows are never hard-deleted while payment history exists.
+  agentId String
+  agent   Agent  @relation(fields: [agentId], references: [id], onDelete: Restrict)
+
+  taskEventId String?    @unique
+
+
+  /// The credit charge. Restrict so the debit stays available for
+  /// refund/compensation for the record's lifetime.
+  transactionId String      @unique
+  transaction   Transaction @relation("TransactionTaskX402Payment", fields: [transactionId], references: [id], onDelete: Restrict)
+
+  refundTransactionId String?      @unique
+  refundTransaction   Transaction? @relation("RefundedTransactionTaskX402Payment", fields: [refundTransactionId], references: [id], onDelete: Restrict)
+
+  /// Which lever minted `refundTransaction` — see TaskX402PaymentRefundKind.
+  /// Nullable and NOT defaulted: absent means "no refund", and a REFUNDED row
+  /// with a NULL kind is an anomaly the rollup counts as neither goodwill nor
+  /// resolve rather than guessing it into the ranking signal.
+  refundKind TaskX402PaymentRefundKind?
+
+  @@unique([taskId, idempotencyKey]) // the dedupe unique (ticket 003)
+  /// EIP-3009 replay protection, mirrored into the database. The chain
+  /// guarantees a given (payer, nonce) authorization can be consumed exactly
+  /// once, so two records carrying the same one mean two credit debits behind
+  /// a single settleable transfer. Scoped by network+asset because the
+  /// authorizationState mapping is per-token-contract, and partial because a
+  /// PENDING row has no nonce yet and many such rows must coexist.
+  ///
+  /// A btree unique treats NULLs as distinct, so on its own this index lets
+  /// two rows share a nonce whenever `payerAddress` is NULL. The migration
+  /// therefore also carries a CHECK
+  /// (`task_x402_payment_nonce_payer_together_chk`) making the pair
+  /// all-or-nothing, which Prisma cannot express here. Writers must set both
+  /// fields together or neither.
+  @@unique([caip2Network, asset, payerAddress, payloadNonce], map: "task_x402_payment_nonce_replay_uidx", where: { payloadNonce: { not: null } })
+  @@index([agentId, status]) // per-endpoint refund aggregation (PR1-SPEC §5)
+  /// Provisioned for the phased-settlement reconciler's expiry scan (ticket
+  /// 011 Q3); nothing shipped reads it yet. NOTE for that consumer: it must
+  /// NOT key the scan on `status = VERIFIED` alone — an operator goodwill
+  /// refund moves a row to REFUNDED while its authorization stays settleable
+  /// until `validBefore`, so a VERIFIED-only scan would skip live money.
+  /// Scan each header-bearing status, or key on expiry the way the header
+  /// purge below does.
+  @@index([status, validBefore])
+  /// The header purge's index. The sweep filters by EXPIRY and deliberately
+  /// NOT by status (an operator goodwill refund can move a header-bearing row
+  /// to REFUNDED, which a status-scoped sweep would strand), so the
+  /// status-leading index above could not serve it at all.
+  ///
+  /// PARTIAL, and that is the whole point. `validBefore <= now()` is not
+  /// selective — it matches essentially every historical row forever — so a
+  /// plain btree on it is not worth reading, and measured on 200k rows the
+  /// planner declined it and seq-scanned (1709 buffers). The selective
+  /// condition is `xPaymentHeader IS NOT NULL`: only rows that still hold a
+  /// credential, which is a small bounded working set because this sweep is
+  /// what empties it. As a partial predicate it also keeps the index itself
+  /// that small. Same query, same data, with the partial index: 202 buffers.
+  ///
+  /// validBefore leads among the columns because it is the arm that seeks.
+  /// The backstop arm is `updatedAt <= cutoff` with NO validBefore predicate —
+  /// absolute on purpose, so it subsumes null, drifted and far-future
+  /// expiries without trusting the column — which means it cannot seek on the
+  /// leading column and reads the partial index in full instead. That is
+  /// bounded and cheap for the same reason the partial predicate is worth
+  /// having at all: the index only ever contains rows still holding a
+  /// credential, and this sweep is what empties it. Reordering the columns
+  /// would just move the full read to the other arm.
+  @@index([validBefore, updatedAt], where: { xPaymentHeader: { not: null } })
+  @@map("task_x402_payment")
+}
+
+
+/// Append-only outcome trail for task x402 payments. Operator actions move
+/// money or resolve a record; automated refusal failures preserve the quality
+/// signal. Both must outlive account-driven deletion of terminal payments.
+///
+/// Deliberately FK-free: account deletion hard-deletes terminal payments and
+/// can remove the operator's User row, so a cascade would erase the financial
+/// audit trail while a restrict would block account deletion. Storing plain
+/// ids lets the record outlive both, which is the normal shape for an audit
+/// log.
+///
+/// Sibling of TaskPaymentClaimAction (the Cardano claim trail), and a
+/// separate table on purpose rather than a shared one: different snapshot
+/// columns, action vocabulary, and writers. Structural changes to one should
+/// prompt a look at the other.
+///
+/// Because `paymentId` can point at a hard-deleted row, the denormalized
+/// facts below are NOT NULL. Without them the surviving action row is an
+/// unresolvable pointer — no amount, no asset, no network, no task, no subject
+/// user — which is worthless as evidence for exactly the case (an operator
+/// refunding real on-chain money) the log exists to record. "Writers MUST
+/// populate them" was a comment nothing enforced: a writer that omitted one
+/// produced, silently, a row naming an operator who moved real money without
+/// saying whose. The constraint is at the database so that omission is a write
+/// error, not a discovery made during a dispute. Every one is derivable at
+/// write time from non-nullable sources (TaskX402Payment's own columns, and
+/// its mandatory charge Transaction), so none of them can legitimately be
+/// absent.
+model TaskX402PaymentAction {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+
+  /// TaskX402Payment.id — intentionally not a relation (see above).
+  paymentId String
+
+  /// "failure" | "refund" | "resolve"
+  action String
+
+  /// User.id of the administrator, or "system:x402" for automated refusal.
+  /// Intentionally not a relation.
+  operatorId String
+
+  /// Short coded rationale for the action ("duplicate_charge",
+  /// "node_unreachable", …) — never narrative. This table is append-only and
+  /// is deliberately never swept by prepareTasksForUserDeletion, so anything
+  /// written here outlives the erasure of every account it mentions. Free-text
+  /// prose about a third party would therefore survive a GDPR Art. 17 request
+  /// against that person, which no downstream deletion can undo. Bounded so
+  /// the column cannot quietly become a narrative field.
+  reason String @db.VarChar(500)
+
+  // Denormalized snapshot of the payment at action time. Plain columns, never
+  // relations: an FK here would defeat the point, either cascading the audit
+  // row away with the payment/task/agent/user or blocking account deletion.
+
+  /// Credit magnitude of the payment's debit, in cents — the money the
+  /// operator moved. Copied from the charge Transaction, whose sign convention
+  /// (negative = spend) does not survive here: store the magnitude.
+  /// Always available: TaskX402Payment.transactionId is non-nullable and
+  /// Transaction.amount is non-nullable.
+  cents BigInt
+
+  /// On-chain leg, copied verbatim from TaskX402Payment: base-unit amount,
+  /// asset, and CAIP-2 network. Same types as the source columns, all three of
+  /// which are non-nullable there.
+  amount       String
+  asset        String @db.VarChar(128)
+  caip2Network String @db.VarChar(64)
+
+  /// Correlation keys, copied from TaskX402Payment — Task.id and Agent.id as
+  /// plain values, not relations. Non-nullable at the source.
+  taskId  String
+  agentId String
+
+  /// User.id charged by the payment (the spend Transaction's userId) — the
+  /// subject of the refund, which the operator is not. Spend rows still stamp
+  /// the spender; Transaction.userId is null for org grant/transfer/refund/
+  /// sentinel rows.
+  chargedUserId String
+
+  /// Organization.id charged by the payment, when the debit belonged to an
+  /// organization. Plain snapshot, not a relation. Null is valid for personal
+  /// charges and for legacy action rows written before this column existed.
+  chargedOrganizationId String?
+
+  /// Charge and compensating-refund Transaction ids at action time. Plain
+  /// snapshots, never relations: deleting either account/payment source must
+  /// not delete or block this operator evidence. Nullable only for legacy rows
+  /// that predate these columns; every current operator writer fills both.
+  chargeTransactionId String?
+  refundTransactionId String?
+
+  @@unique([paymentId], map: "task_x402_payment_action_failure_payment_uidx", where: { action: "failure" })
+  @@index([paymentId, createdAt])
+  @@index([operatorId, createdAt])
+  @@map("task_x402_payment_action")
+}
+
+
+model CoworkerUsage {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  idempotencyKey String
+  referenceId    String?
+
+  coworkerId String
+
+
+  userId String
+
+
+  organizationId String?
+
+
+  cents BigInt
+
+  transactionId String      @unique
+  transaction   Transaction @relation("TransactionCoworkerUsage", fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@unique([coworkerId, idempotencyKey])
+  @@index([userId, organizationId, createdAt])
+  @@map("coworker_usage")
+}
+
+
+model SokoBotUsage {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  idempotencyKey String
+  referenceId    String?
+
+  sokoBotId String  @db.Uuid
+
+
+  /// The member charged; null when a shared bot acted on its own and the
+  /// Organization pool paid (ADR 0057).
+  userId String?
+
+
+  organizationId String?
+
+
+  cents BigInt
+
+  transactionId String      @unique
+  transaction   Transaction @relation("TransactionSokoBotUsage", fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@unique([sokoBotId, idempotencyKey])
+  @@index([userId, organizationId, createdAt])
+  @@map("soko_bot_usage")
+}
