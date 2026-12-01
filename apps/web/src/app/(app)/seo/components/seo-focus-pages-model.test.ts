@@ -50,6 +50,20 @@ describe("SEO focus pages", () => {
     ]);
   });
 
+  it("names the protocol of focus pages that differ only in it", () => {
+    const urls = ["http://example.com/", "https://example.com/"];
+    expect(urls.map((url) => seoFocusSite(url, urls))).toEqual([
+      "http://example.com/",
+      "https://example.com/",
+    ]);
+    // The same page twice needs no protocol.
+    const twice = ["https://example.com/", "https://example.com/"];
+    expect(twice.map((url) => seoFocusSite(url, twice))).toEqual([
+      "example.com/",
+      "example.com/",
+    ]);
+  });
+
   it("adds focus pages up to three and keeps the last one", () => {
     let focus = ["a"];
     for (const id of ["b", "c", "d"])

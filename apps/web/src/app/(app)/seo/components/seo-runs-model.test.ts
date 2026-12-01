@@ -554,6 +554,19 @@ describe("seoRunBatches", () => {
     ).toEqual(["example.com/?lang=de", "example.com/?lang=en"]);
   });
 
+  it("distinguishes batch audits of one page under two protocols", () => {
+    const workspace = batchWorkspace();
+    workspace.pages = workspace.pages.map((page) => {
+      if (page.id === "a") return { ...page, url: "http://example.com/" };
+      if (page.id === "b") return { ...page, url: "https://example.com/" };
+      return page;
+    });
+
+    expect(
+      seoRunBatches(workspace, NOW)[0].audits.map((audit) => audit.site),
+    ).toEqual(["http://example.com/", "https://example.com/"]);
+  });
+
   it("sums up every batch of the day in view, newest first, and a batch that still runs", () => {
     const [first] = seoRunBatches(batchWorkspace(), NOW);
     const second = { ...first, id: "batch-2" };

@@ -1,4 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { seoFocusSite } from "./seo-focus-pages-model";
 import type { SeoReportVersion } from "./seo-report-files-model";
 import { SEO_CHECK_STALE_MS } from "./seo-setup-model";
 
@@ -267,16 +268,6 @@ export interface SeoRunBatch {
 
 const utcDay = (at: number | Date) => new Date(at).toISOString().slice(0, 10);
 
-/** The site of a full audit: its host, or host and path where another audit of the batch has the same host. */
-function siteOf(url: string, sharedHost: boolean) {
-  try {
-    const { host, pathname, search } = new URL(url);
-    return sharedHost ? `${host}${pathname}${search}` : host;
-  } catch {
-    return url;
-  }
-}
-
 /**
  * The checks that one request started together (one full audit per focus page and one page check), as one entry
  * per batch, newest first. Core sends every check of a batch, whatever the page and date filters show.
@@ -286,17 +277,17 @@ export function seoRunBatches(
   now: Date,
 ): SeoRunBatch[] {
   const urlOf = new Map(workspace.pages.map((page) => [page.id, page.url]));
-  const hostOf = (url: string | undefined) => url && siteOf(url, false);
   return (workspace.analysisBatches ?? [])
     .map((batch) => {
       const started = new Date(batch.startedAt).getTime();
       const results = batch.checks.flatMap((check) =>
         check.savedAt ? [new Date(check.savedAt).getTime()] : [],
       );
-      const focusHosts = batch.checks.map((check) =>
+      // A full audit's site is named as the focus picker names it, among the focus pages of the batch.
+      const focusUrls = batch.checks.flatMap((check) =>
         check.kind === "audit_full" && check.focusPageId
-          ? hostOf(urlOf.get(check.focusPageId))
-          : undefined,
+          ? (urlOf.get(check.focusPageId) ?? [])
+          : [],
       );
       const checkOf = (check: SeoAnalysisBatchCheck): SeoRunBatchCheck => {
         const pageUrls = check.pageIds.flatMap((pageId) => {
@@ -306,7 +297,6 @@ export function seoRunBatches(
         const focusUrl = check.focusPageId
           ? urlOf.get(check.focusPageId)
           : undefined;
-        const host = hostOf(focusUrl);
         return {
           analysisId: check.analysisId,
           taskId: check.taskId,
@@ -315,10 +305,7 @@ export function seoRunBatches(
             (check.status === "requested" || check.status === "running") &&
             now.getTime() - started >= SEO_CHECK_STALE_MS,
           site: focusUrl
-            ? siteOf(
-                focusUrl,
-                focusHosts.filter((item) => item === host).length > 1,
-              )
+            ? seoFocusSite(focusUrl, focusUrls)
             : (pageUrls[0] ?? ""),
           pageUrls,
           issues: check.issues,

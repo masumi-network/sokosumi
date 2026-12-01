@@ -24,16 +24,33 @@ export function seoPageHost(url: string) {
   }
 }
 
-/** The name of a focus page's site: its host, with the page's path where another of `urls` has the same host. */
+const parsedUrl = (url: string) => {
+  try {
+    return new URL(url);
+  } catch {
+    return null;
+  }
+};
+const pageOf = ({ host, pathname, search }: URL) =>
+  `${host}${pathname}${search}`;
+
+/**
+ * The name of a focus page's site: its host, with the page's path where another of `urls` has the same host, and
+ * with the protocol where another of `urls` is the same page under another protocol.
+ */
 export function seoFocusSite(url: string, urls: readonly string[]) {
   const host = seoPageHost(url);
   if (urls.filter((item) => seoPageHost(item) === host).length < 2) return host;
-  try {
-    const { pathname, search } = new URL(url);
-    return `${host}${pathname}${search}`;
-  } catch {
-    return url;
-  }
+  const parsed = parsedUrl(url);
+  if (!parsed) return url;
+  const page = pageOf(parsed);
+  const protocols = new Set(
+    urls.flatMap((item) => {
+      const other = parsedUrl(item);
+      return other && pageOf(other) === page ? [other.protocol] : [];
+    }),
+  );
+  return protocols.size > 1 ? `${parsed.protocol}//${page}` : page;
 }
 
 /** The focus page a full audit opens on: the first selected page that stands alone, else the first selected page. */
