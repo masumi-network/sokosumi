@@ -220,6 +220,8 @@ describe("SEO first-run setup", () => {
     workspace.runs = [run("audit_full", 3000), run("page_check", null)];
     expect(seoRunProgress(workspace, now)).toEqual({
       queued: false,
+      needsAttention: false,
+      taskId: null,
       share: null,
       minutesLeft: null,
       late: false,
@@ -232,6 +234,8 @@ describe("SEO first-run setup", () => {
     );
     expect(seoRunProgress(workspace, now)).toEqual({
       queued: false,
+      needsAttention: false,
+      taskId: null,
       share: 0.5,
       minutesLeft: 10,
       late: false,
@@ -244,9 +248,34 @@ describe("SEO first-run setup", () => {
     workspace.analyses[0].status = "requested";
     expect(seoRunProgress(workspace, now)).toEqual({
       queued: true,
+      needsAttention: false,
+      taskId: null,
       share: null,
       minutesLeft: null,
       late: false,
+    });
+    // A check whose Task waits for its owner goes on only when the owner answers: it has no estimate either.
+    workspace.activeCheck = {
+      analysisId: "a1",
+      kind: "page_check",
+      status: "running",
+      pageIds: workspace.scope.pageIds,
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+      taskId: "task-1",
+      needsAttention: true,
+    };
+    expect(seoRunProgress(workspace, now)).toEqual({
+      queued: false,
+      needsAttention: true,
+      taskId: "task-1",
+      share: null,
+      minutesLeft: null,
+      late: false,
+    });
+    expect(seoRunAction(workspace)).toMatchObject({
+      label: "setup.checkAttentionBadge",
+      needsAttention: true,
+      running: true,
     });
   });
 
@@ -272,7 +301,14 @@ describe("SEO first-run setup", () => {
       seconds,
     });
     // One selected page and four added pages: 50 minutes. 10 minutes are gone.
-    const first = { queued: false, share: 0.2, minutesLeft: 40, late: false };
+    const first = {
+      queued: false,
+      needsAttention: false,
+      taskId: null,
+      share: 0.2,
+      minutesLeft: 40,
+      late: false,
+    };
     expect(seoRunProgress(workspace, now)).toEqual(first);
     // An audit from before the added pages was shorter. It does not shorten the estimate.
     workspace.runs = [run(300), run(400), run(2900)];
@@ -316,6 +352,8 @@ describe("SEO first-run setup", () => {
       expect(seoRunAction(workspace)?.ready).toBe(false);
       expect(seoRunProgress(workspace, now)).toEqual({
         queued: status === "requested",
+        needsAttention: false,
+        taskId: null,
         share: null,
         minutesLeft: null,
         late: true,

@@ -134,19 +134,23 @@ const MINUTE_MS = 60_000;
  * selected pages and the pages it adds. An earlier full audit can be shorter, because it added no page. A first
  * check of another kind has no usual time: no share and no time left.
  * A check whose Task has not started yet is queued: it has no estimate, because the time until the start is unknown.
+ * A check whose Task waits for its owner has no estimate either: it goes on only when the owner answers.
  */
 export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
   const check = seoRunningCheck(workspace);
   if (!check) return null;
   const queued = check.status === "requested";
+  const { needsAttention, taskId } = check;
   // A clock that runs behind Core's gives a time before the start.
   const elapsed = Math.max(
     0,
     now.getTime() - new Date(check.createdAt).getTime(),
   );
-  if (elapsed >= SEO_CHECK_STALE_MS || queued)
+  if (elapsed >= SEO_CHECK_STALE_MS || queued || needsAttention)
     return {
       queued,
+      needsAttention,
+      taskId,
       share: null,
       minutesLeft: null,
       late: elapsed >= SEO_CHECK_STALE_MS,
@@ -167,11 +171,20 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
       : 0;
   const usualSeconds = Math.max(middle, pagesSeconds);
   if (!usualSeconds)
-    return { queued: false, share: null, minutesLeft: null, late: false };
+    return {
+      queued: false,
+      needsAttention,
+      taskId,
+      share: null,
+      minutesLeft: null,
+      late: false,
+    };
   const usual = usualSeconds * 1000;
   const late = elapsed >= usual;
   return {
     queued: false,
+    needsAttention,
+    taskId,
     share: Math.min(SEO_RUN_SHARE_MAX, elapsed / usual),
     // To the nearest minute, like the start time beside it, and never "0 minutes".
     minutesLeft: late
@@ -207,6 +220,8 @@ export function seoRunAction(workspace: ProjectSeoWorkspace) {
   const running = check !== null;
   // Accepted, and its Task has not started.
   const queued = check?.status === "requested";
+  // Its Task waits for the owner: an input, an approval, credits or a sign-in.
+  const needsAttention = check?.needsAttention === true;
   const pageIds = new Set(workspace.scope.pageIds);
   if (!canEdit || !pageIds.size || (!canRequestAnalysis && !running))
     return null;
@@ -229,17 +244,20 @@ export function seoRunAction(workspace: ProjectSeoWorkspace) {
   );
   return {
     kind,
-    label: queued
-      ? "runs.queued"
-      : running
-        ? "setup.checkRunningBadge"
-        : full
-          ? "runFullAudit"
-          : kind === SEO_LIGHT_AUDIT_KIND
-            ? "runLightAudit"
-            : "runPageCheck",
+    label: needsAttention
+      ? "setup.checkAttentionBadge"
+      : queued
+        ? "runs.queued"
+        : running
+          ? "setup.checkRunningBadge"
+          : full
+            ? "runFullAudit"
+            : kind === SEO_LIGHT_AUDIT_KIND
+              ? "runLightAudit"
+              : "runPageCheck",
     running,
     queued,
+    needsAttention,
     ready: seoRunReady(workspace),
     /** The other one-off checks for the menu beside the run: the Light audit and the custom check. The first automatic page check and a fix can be retried in context. */
     kinds: menu,

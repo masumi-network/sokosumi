@@ -58,6 +58,19 @@ describe("SeoCheckRunning", () => {
     expect(screen.queryByText(copy.runs.queued)).toBeNull();
   });
 
+  it("says just now for a check that waits for its owner from its first minute", () => {
+    renderCheck(
+      withCheck({
+        needsAttention: true,
+        createdAt: new Date(NOW.getTime() - 20_000),
+      }),
+    );
+
+    expect(
+      screen.getByText(copy.setup.checkRequestedNow, { exact: false }),
+    ).toBeVisible();
+  });
+
   it("names no Task the reader cannot open", () => {
     renderCheck(withCheck({ taskId: null, needsAttention: true }));
 

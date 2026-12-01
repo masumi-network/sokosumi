@@ -6233,6 +6233,52 @@ describe("SEO workspace integration", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("says on every surface that a check waits for its owner", async () => {
+    const workspace = seoTestWorkspace();
+    workspace.activeCheck = {
+      analysisId: "8a0f4a39-7a55-4f0c-9a43-6c1a4f1f2b11",
+      kind: "audit_full",
+      status: "running",
+      pageIds: workspace.scope.pageIds,
+      createdAt: new Date(),
+      taskId: "task-1",
+      needsAttention: true,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
+    );
+    renderWorkspace(workspace);
+    await readConnectedGoogle();
+    const setup = screen.getByTestId("seo-setup");
+    const steps = within(
+      within(setup).getByRole("list", { name: "Setup steps" }),
+    ).getAllByRole("listitem");
+    // The owner moves the check on: its step is the current one again, and it says why.
+    expect(steps[2]).toHaveAttribute("aria-current", "step");
+    expect(steps[2]).toHaveTextContent(messages.App.Seo.setup.checkAttention);
+    expect(steps[2]).not.toHaveTextContent(messages.App.Seo.setup.checkRunning);
+    // The setup step and the checks card each keep their run button, and both name the wait.
+    const buttons = screen.getAllByRole("button", { name: "Needs attention" });
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons)
+      expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "Check running" })).toBeNull();
+    // A screen reader hears the wait, not a running check.
+    const statuses = screen
+      .getAllByRole("status")
+      .map((status) => status.textContent);
+    expect(statuses).toContain("Needs attention");
+    expect(statuses).not.toContain("Check running");
+    // The stop at the end of the timeline names the wait and the Task that waits.
+    const timeline = screen.getByRole("group", { name: "Checks" });
+    expect(within(timeline).getByText("Needs attention")).toBeVisible();
+    expect(within(timeline).queryByText("Running")).toBeNull();
+    expect(
+      within(timeline).getByRole("link", { name: "Open task" }),
+    ).toHaveAttribute("href", "/tasks/task-1");
+  });
+
   it("schedules the full audit from its own confirmation, with its timing and its price per run", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();

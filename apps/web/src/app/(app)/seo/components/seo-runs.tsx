@@ -1,8 +1,10 @@
 "use client";
 
-import { CalendarRange, Loader2 } from "lucide-react";
+import { CalendarRange, CircleAlert, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { taskHref } from "@/app/tasks/utils/task-href";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
 import { useScrollToEnd } from "@/hooks/effects/use-scroll-to-end";
@@ -375,7 +377,13 @@ export function SeoRuns({
                       progress.queued && "text-muted-foreground",
                     )}
                   >
-                    {progress.queued ? (
+                    {progress.needsAttention ? (
+                      // The Task waits for its owner: no spinner, because nothing moves until the owner answers.
+                      <CircleAlert
+                        aria-hidden
+                        className="text-semantic-warning-label bg-background -mt-[3px] mb-[3px] size-4 rounded-full"
+                      />
+                    ) : progress.queued ? (
                       // Accepted, not started: a hollow dashed dot, no spinner and no estimate.
                       <span
                         aria-hidden
@@ -387,7 +395,23 @@ export function SeoRuns({
                         className="bg-background -mt-[3px] mb-[3px] size-4 animate-spin rounded-full motion-reduce:animate-pulse"
                       />
                     )}
-                    {progress.queued ? t("runs.queued") : t("runs.running")}
+                    {progress.needsAttention
+                      ? t("setup.checkAttentionBadge")
+                      : progress.queued
+                        ? t("runs.queued")
+                        : t("runs.running")}
+                    {progress.needsAttention && progress.taskId ? (
+                      <Link
+                        href={taskHref({
+                          id: progress.taskId,
+                          identifier: null,
+                          name: "",
+                        })}
+                        className="text-xs underline underline-offset-4"
+                      >
+                        {t("openTask")}
+                      </Link>
+                    ) : null}
                     {progress.minutesLeft || progress.late ? (
                       <span className="text-muted-foreground text-xs">
                         {progress.minutesLeft
