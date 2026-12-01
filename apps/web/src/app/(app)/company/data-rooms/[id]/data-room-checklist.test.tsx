@@ -1,5 +1,5 @@
 import type { DataRoomTreeRow } from "@sokosumi/core-client";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -104,5 +104,23 @@ describe("DataRoomChecklist", () => {
     const picked = new File(["x"], "owners.xlsx");
     await userEvent.upload(input, picked);
     expect(onUpload).toHaveBeenCalledWith([picked], "Cap table");
+  });
+
+  it("says the item is uploading until its upload ends", async () => {
+    let finish = () => {};
+    const onUpload = vi.fn(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const { container } = render(
+      <DataRoomChecklist rows={[]} onUpload={onUpload} />,
+    );
+    await userEvent.click(screen.getAllByRole("button")[0]);
+    const input =
+      container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no file input");
+    await userEvent.upload(input, new File(["x"], "deck.pdf"));
+    expect(screen.getByText("uploading")).toBeTruthy();
+    await act(async () => finish());
+    await vi.waitFor(() => expect(screen.queryByText("uploading")).toBeNull());
   });
 });

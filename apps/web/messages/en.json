@@ -11322,6 +11322,7 @@
           "missing": "Missing",
           "upload": "Upload {item}",
           "uploadShort": "Upload",
+          "uploading": "Uploading…",
           "items": {
             "pitchDeck": {
               "title": "Pitch deck",

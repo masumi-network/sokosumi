@@ -11322,6 +11322,7 @@
           "missing": "Fehlt",
           "upload": "{item} hochladen",
           "uploadShort": "Hochladen",
+          "uploading": "Wird hochgeladen…",
           "items": {
             "pitchDeck": {
               "title": "Pitch-Deck",

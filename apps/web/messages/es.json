@@ -11322,6 +11322,7 @@
           "missing": "Falta",
           "upload": "Subir {item}",
           "uploadShort": "Subir",
+          "uploading": "Subiendo…",
           "items": {
             "pitchDeck": {
               "title": "Presentación para inversores",

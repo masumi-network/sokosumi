@@ -96,7 +96,10 @@ export function DataRoomChecklist({
                   item.file ? "truncate" : "text-pretty",
                 )}
               >
-                {item.file ?? t(`items.${item.id}.hint`)}
+                {item.file ??
+                  (uploading === item.folder
+                    ? t("uploading")
+                    : t(`items.${item.id}.hint`))}
               </span>
             </span>
             {item.file ? null : (
