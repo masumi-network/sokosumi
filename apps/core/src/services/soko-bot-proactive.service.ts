@@ -16,6 +16,12 @@ import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { databaseNow } from "@/lib/db/database-now";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  networkUsesSharedSchema,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   retriedTransaction,
@@ -182,7 +188,10 @@ export async function ensureSystemSchedules(bot: {
   versionId?: string | null;
 }): Promise<void> {
   const shared = isSharedSokoBot(bot);
-  const existing = await prisma.sokoBotSchedule.findMany({
+  const scope = createNetworkScope("mainnet");
+  const existing = await (
+    sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
+  ).sokoBotSchedule.findMany({
     where: { sokoBotId: bot.id, systemKey: { not: null } },
     select: { systemKey: true },
   });
@@ -214,25 +223,28 @@ export async function ensureSystemSchedules(bot: {
     if (!nextRunAt) continue;
     // Retried on a deadlock: its foreign keys lock the bot, then the
     // Workspace, while a Project close locks them the other way round.
-    await retriedTransaction(
-      (tx) =>
-        tx.sokoBotSchedule.create({
-          data: {
-            network: "mainnet" satisfies Network,
-            sokoBotId: bot.id,
-            requestedByUserId:
-              bot.userId ?? (cmo ? (bot.createdByUserId ?? null) : null),
-            workspaceId: bot.workspaceId,
-            name: schedule.name,
-            ...(shared && !cmo ? { enabled: false } : {}),
-            timezone: bot.ingestTimezone,
-            cronExpression: schedule.cronExpression,
-            prompt,
-            systemKey: schedule.key,
-            nextRunAt,
-          },
-        }),
-      "A Soko Bot built-in rhythm kept colliding with another write",
+    const createRhythm = (tx: Prisma.TransactionClient | NetworkDb) =>
+      tx.sokoBotSchedule.create({
+        data: {
+          network: "mainnet" satisfies Network,
+          sokoBotId: bot.id,
+          requestedByUserId:
+            bot.userId ?? (cmo ? (bot.createdByUserId ?? null) : null),
+          workspaceId: bot.workspaceId,
+          name: schedule.name,
+          ...(shared && !cmo ? { enabled: false } : {}),
+          timezone: bot.ingestTimezone,
+          cronExpression: schedule.cronExpression,
+          prompt,
+          systemKey: schedule.key,
+          nextRunAt,
+        },
+      });
+    const conflictMessage =
+      "A Soko Bot built-in rhythm kept colliding with another write";
+    await (networkUsesSharedSchema()
+      ? retriedTransaction(createRhythm, conflictMessage)
+      : scope.netTransaction(createRhythm, conflictMessage)
     ).catch((error: unknown) => {
       // Raced by another tick: the unique key holds.
       if (isPrismaUniqueViolation(error)) return;
@@ -258,7 +270,10 @@ export async function retimeSystemSchedules(
   sokoBotId: string,
   timeZone: string,
 ): Promise<void> {
-  const rows = await prisma.sokoBotSchedule.findMany({
+  const scope = createNetworkScope("mainnet");
+  const schedules =
+    sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+  const rows = await schedules.sokoBotSchedule.findMany({
     where: { sokoBotId, systemKey: { not: null } },
     select: { id: true, cronExpression: true },
   });
@@ -268,7 +283,7 @@ export async function retimeSystemSchedules(
       60_000,
     );
     if (!nextRunAt) continue;
-    await prisma.sokoBotSchedule.update({
+    await schedules.sokoBotSchedule.update({
       where: { id: row.id },
       data: { timezone: timeZone, nextRunAt },
     });

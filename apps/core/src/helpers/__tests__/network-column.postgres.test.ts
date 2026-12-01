@@ -299,18 +299,27 @@ describe.skipIf(!enabled)("the network column", () => {
         },
       });
 
-      // Both Tasks show the same spend in History.
+      await tx.$executeRaw`
+        INSERT INTO ${netTable("mainnet", "task_event_charge")} ("taskEventId", "network", "transactionId")
+        VALUES (${currentEvent.id}, 'mainnet', ${currentCharge})`;
+
+      // History counts a charge through its link (ticket 54, slice 4). The
+      // old release's event has no tag, so it cannot have a link, and counts
+      // nothing: the rollback rule. No release that old may serve again.
       const spend = await tx.history.findMany({
         where: {
           kind: HistoryKind.TASK,
           entityId: { in: [old.taskId, current.taskId] },
         },
-        select: { amount: true, network: true },
+        select: { entityId: true, amount: true, network: true },
       });
-      expect(spend).toEqual([
-        { amount: 500n, network: null },
-        { amount: 500n, network: null },
-      ]);
+      expect(spend).toHaveLength(2);
+      expect(spend).toEqual(
+        expect.arrayContaining([
+          { entityId: old.taskId, amount: 0n, network: null },
+          { entityId: current.taskId, amount: 500n, network: null },
+        ]),
+      );
 
       // Deleting a Transaction empties the pointer and leaves the Network.
       // The split test layout has no key from the event to Mainnet's

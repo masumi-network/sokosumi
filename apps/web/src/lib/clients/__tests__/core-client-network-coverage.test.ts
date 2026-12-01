@@ -1,0 +1,240 @@
+import { readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+export {};
+
+const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
+const NETWORK_HEADER = "x-sokosumi-network";
+const CLIENTS_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
+
+/**
+ * Every module in `lib/clients` that builds a Core client, with whether it
+ * sends the person's Network. A new file fails the listing test until
+ * someone decides which it is. The rest of the folder builds no client of its
+ * own (it reads through one of these).
+ */
+const CLIENT_VERDICTS = {
+  "core.client.ts": "sends",
+  "core.browser.client.ts": "sends",
+  "core.catalog.client.ts": "never",
+  "core.notifications.browser.client.ts": "never",
+  "core.preferences.browser.client.ts": "never",
+} as const;
+
+const NO_CLIENT_OF_THEIR_OWN = [
+  "browser-network.ts",
+  "core.evals-admin.ts",
+  "core.job-share.ts",
+  "core.request.ts",
+  "core.shared.ts",
+  "core.soko-bot-admin.ts",
+  "core.soko-bot-avatars.ts",
+  "core.soko-bot.ts",
+  "core.studio-history.ts",
+  "core.task-interest.ts",
+  "core.task-subtasks.ts",
+  "core.task-view.ts",
+  "utils/build-core-chat-proxy-headers.ts",
+  "utils/calendar-client-version-headers.ts",
+  "utils/core-api-base-url.browser.ts",
+  "utils/core-api-base-url.shared.ts",
+  "utils/core-api-base-url.ts",
+  "utils/core-request-id.ts",
+  "utils/proxy-core-file-content.ts",
+];
+
+/**
+ * Clients built outside `lib/clients`. They stay Mainnet in this slice (35-x
+ * decides each); the test only fails when one is moved or removed, so the
+ * decision is revisited then.
+ */
+const CLIENTS_OUTSIDE_THE_FOLDER = [
+  "../../app/(app)/developer/components/oauth-clients/create-oauth-client-dialog.tsx",
+  "../../app/(app)/developer/components/oauth-clients/hooks/use-oauth-clients.ts",
+  "../../app/share/rooms/[token]/questions/route.ts",
+  "../services/data-room-viewer.server.ts",
+  "../services/drive-share.server.ts",
+  "../services/utm.service.ts",
+];
+
+const headersMock = vi.fn();
+const readRouteSessionMock = vi.fn();
+
+vi.mock("next/headers", () => ({ headers: () => headersMock() }));
+vi.mock("@/lib/auth/route-session", () => ({
+  readRouteSession: () => readRouteSessionMock(),
+}));
+vi.mock("@/lib/clients/utils/core-api-base-url", () => ({
+  getServerCoreApiBaseUrl: () => "http://core.test/v1",
+  getCoreApiBaseUrl: () => "http://core.test/v1",
+}));
+vi.mock("@/lib/clients/utils/core-api-base-url.browser", () => ({
+  getBrowserCoreApiBaseUrl: () => "http://core.test/v1",
+}));
+
+const requests: { url: string; headers: Headers }[] = [];
+const page = { cookie: "" };
+
+function workspacesBody() {
+  return {
+    data: {
+      workspaces: [
+        {
+          id: WORKSPACE_A,
+          kind: "organization",
+          name: "Workspace",
+          organizationId: "org-a",
+          slug: "org-a",
+          logo: null,
+          websiteUrl: null,
+          role: null,
+          memberCount: 2,
+          enabledSocialProviders: [],
+          preferred: false,
+          canUsePreprod: true,
+        },
+      ],
+      pendingInvitationCount: 0,
+    },
+    meta: { timestamp: "2026-12-01T00:00:00.000Z" },
+  };
+}
+
+/** Every request reaches this stub; the answer is a body no operation can parse. */
+function stubFetch() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const target = typeof url === "string" ? url : String(url);
+      requests.push({ url: target, headers: new Headers(init?.headers) });
+      const body = target.includes("/workspaces") ? workspacesBody() : {};
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }),
+  );
+}
+
+/** The one request that is not the decision's own Workspaces read. */
+function operationRequests() {
+  return requests.filter((request) => !request.url.includes("/workspaces"));
+}
+
+function situationWherePreprodIsChosen() {
+  const cookie = `sokosumi_network=preprod:${WORKSPACE_A}`;
+  headersMock.mockResolvedValue(new Headers({ cookie }));
+  readRouteSessionMock.mockResolvedValue({
+    status: "authenticated",
+    session: { session: { activeOrganizationId: "org-a" } },
+  });
+  page.cookie = cookie;
+}
+
+/** Calls the module's own exported builder once, ignoring what it answers. */
+const CALLS: Record<keyof typeof CLIENT_VERDICTS, () => Promise<unknown>> = {
+  "core.client.ts": async () =>
+    (await import("../core.client")).coreClient.getMyBadgeCampaigns(),
+  "core.browser.client.ts": async () => {
+    const { setHydratedPreprodWorkspaceId } = await import(
+      "../browser-network"
+    );
+    setHydratedPreprodWorkspaceId(WORKSPACE_A);
+    return (
+      await import("../core.browser.client")
+    ).coreClient.getMyBadgeCampaigns();
+  },
+  "core.catalog.client.ts": async () =>
+    (await import("../core.catalog.client")).coreCatalogClient.getCategories(),
+  "core.notifications.browser.client.ts": async () =>
+    (
+      await import("../core.notifications.browser.client")
+    ).notificationsBrowserClient.getPushDevices(),
+  "core.preferences.browser.client.ts": async () =>
+    (
+      await import("../core.preferences.browser.client")
+    ).preferencesBrowserClient.getMyPreferences(),
+};
+
+function sourceFilesOfTheFolder(directory: string, prefix = ""): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const relative = `${prefix}${entry.name}`;
+    if (entry.isDirectory()) {
+      return entry.name === "__tests__"
+        ? []
+        : sourceFilesOfTheFolder(
+            path.join(directory, entry.name),
+            `${relative}/`,
+          );
+    }
+    return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")
+      ? [relative]
+      : [];
+  });
+}
+
+describe("every Core client of Web and the Network", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    requests.length = 0;
+    page.cookie = "";
+    vi.stubGlobal("document", page);
+    stubFetch();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("lists every module of lib/clients, so a new client gets a verdict", () => {
+    expect(sourceFilesOfTheFolder(CLIENTS_DIR).sort()).toEqual(
+      [...Object.keys(CLIENT_VERDICTS), ...NO_CLIENT_OF_THEIR_OWN].sort(),
+    );
+  });
+
+  it("keeps the clients built outside the folder where they are", () => {
+    for (const relative of CLIENTS_OUTSIDE_THE_FOLDER) {
+      expect(() =>
+        readdirSync(path.dirname(path.resolve(CLIENTS_DIR, relative))),
+      ).not.toThrow();
+      expect(
+        readdirSync(path.dirname(path.resolve(CLIENTS_DIR, relative))),
+      ).toContain(path.basename(relative));
+    }
+  });
+
+  it.each(Object.entries(CLIENT_VERDICTS))(
+    "%s: %s the chosen Network",
+    async (file, verdict) => {
+      situationWherePreprodIsChosen();
+
+      await CALLS[file as keyof typeof CLIENT_VERDICTS]().catch(
+        () => undefined,
+      );
+
+      const operations = operationRequests();
+      expect(operations).toHaveLength(1);
+      expect(operations[0]?.headers.get(NETWORK_HEADER)).toBe(
+        verdict === "sends" ? "preprod" : null,
+      );
+    },
+  );
+
+  it.each(
+    Object.entries(CLIENT_VERDICTS).filter(
+      ([, verdict]) => verdict === "never",
+    ),
+  )("%s reads no Workspaces for the decision", async (file) => {
+    situationWherePreprodIsChosen();
+
+    await CALLS[file as keyof typeof CLIENT_VERDICTS]().catch(() => undefined);
+
+    expect(readRouteSessionMock).not.toHaveBeenCalled();
+    expect(requests.filter((r) => r.url.includes("/workspaces"))).toEqual([]);
+  });
+});

@@ -1,4 +1,5 @@
 import { createNetworkScope } from "@/lib/db/network-scope";
+import { linkFixtureEvents } from "@/test/charge-link";
 /**
  * Real-Postgres proof for the Transactions ledger query.
  *
@@ -192,6 +193,7 @@ async function seed(tx: Tx): Promise<void> {
       ('txhist-event-paid', TIMESTAMP '2026-04-01 10:00:00', NOW(), 'txhist-task', 'Agent run', 'tx-task'),
       ('txhist-event-free', TIMESTAMP '2026-04-02 10:00:00', NOW(), 'txhist-task', 'Just a comment', NULL)
   `;
+  await linkFixtureEvents(tx, ["txhist-event-paid"]);
   await tx.$executeRaw`
     INSERT INTO ${netTable("mainnet", "coworker_usage")} (
       "id", "createdAt", "updatedAt", "idempotencyKey", "coworkerId", "userId", "cents", "transactionId"
@@ -862,6 +864,7 @@ describe.skipIf(!enabled)("Transactions ledger against PostgreSQL", () => {
         UPDATE ${sharedTable("taskEvent")} SET "taskId" = ${task}, "transactionId" = 'tx-claim-charge'
         WHERE "id" = 'tx-claim-event'
       `;
+      await linkFixtureEvents(tx, ["tx-claim-event"]);
 
       // An x402 payment: charge (4) on its event, refund (4) on the payment.
       await seedRefundTransaction(tx, "tx-x402");
@@ -873,6 +876,7 @@ describe.skipIf(!enabled)("Transactions ledger against PostgreSQL", () => {
         INSERT INTO ${sharedTable("taskEvent")} ("id", "createdAt", "updatedAt", "taskId", "comment", "transactionId")
         VALUES ('tx-x402-event', NOW(), NOW(), ${task}, 'Agent run', 'tx-x402-charge')
       `;
+      await linkFixtureEvents(tx, ["tx-x402-event"]);
 
       // A refunded Job of the Task (charge 4), refunded in a split: the linked
       // part (3) and a pool part (1) that names it only through its bucket.
@@ -919,6 +923,16 @@ describe.skipIf(!enabled)("Transactions ledger against PostgreSQL", () => {
       await tx.$executeRaw`
         INSERT INTO ${sharedTable("taskEvent")} ("id", "createdAt", "updatedAt", "taskId", "comment", "transactionId")
         VALUES ('txhist-shared-event', NOW(), NOW(), ${task}, 'Agent run', 'tx-shared')
+      `;
+      await linkFixtureEvents(tx, ["txhist-shared-event"]);
+      // A charge from before the link: its column alone is no Task charge.
+      await tx.$executeRaw`
+        INSERT INTO ${netTable("mainnet", "Transaction")} ("id", "createdAt", "updatedAt", "amount", "userId", "organizationId")
+        VALUES ('tx-unlinked', NOW(), NOW(), ${-7n * CREDIT}, ${USER_ID}, NULL)
+      `;
+      await tx.$executeRaw`
+        INSERT INTO ${sharedTable("taskEvent")} ("id", "createdAt", "updatedAt", "taskId", "comment", "transactionId")
+        VALUES ('txhist-unlinked-event', NOW(), NOW(), ${task}, 'Agent run', 'tx-unlinked')
       `;
 
       const params = { ...personalScope, taskId: task };
@@ -994,6 +1008,7 @@ describe.skipIf(!enabled)("Transactions ledger against PostgreSQL", () => {
         INSERT INTO ${sharedTable("taskEvent")} ("id", "createdAt", "updatedAt", "taskId", "comment", "transactionId")
         VALUES ('txhist-moved-event', NOW(), NOW(), ${task}, 'Agent run', 'tx-moved')
       `;
+      await linkFixtureEvents(tx, ["txhist-moved-event"]);
       expect(await sumTransactionHistory(organizationParams, tx)).toEqual({
         credits: 5,
         count: 1,

@@ -6,11 +6,14 @@
  * before the link existed.
  */
 import { readFile } from "node:fs/promises";
+import type { SharedDb } from "@sokosumi/database";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { expect } from "vitest";
 
 import type { Network } from "../lib/network";
+import { historyReadsLinkReverseSql } from "../test-fixtures/history-reads-link-reverse";
 import { copyPostgresTestDatabase } from "./postgres-database-copy";
 import { type Statement, statementDigest } from "./spend-comparison";
 import { onSplitLayout, testSchemaNames } from "./split-layout";
@@ -431,6 +434,25 @@ export async function seedChargesWithoutLinks(taskId: string, userId: string) {
   };
 }
 
+/** Bring the named fixture events to the tagged and linked shape of a settled charge. */
+export async function linkFixtureEvents(
+  db: Pick<SharedDb, "$executeRaw">,
+  eventIds: string[],
+  network: Network = "mainnet",
+) {
+  return db.$executeRaw`WITH charged AS (
+    UPDATE ${sharedTable("taskEvent")} SET network=${network}
+    WHERE id=ANY(${eventIds}::text[]) AND "transactionId" IS NOT NULL
+    RETURNING id, network,"transactionId"
+  ) INSERT INTO ${netTable(network, "task_event_charge")} ("taskEventId",network,"transactionId")
+    SELECT id,network,"transactionId" FROM charged`;
+}
+
+/** The shared-layout Prisma relation lookup for a page with no charged events. */
+export const emptyTaskChargeRead = {
+  text: 'SELECT "public"."task_event_charge"."taskEventId", "public"."task_event_charge"."network", "public"."task_event_charge"."transactionId" FROM "public"."task_event_charge" WHERE ("public"."task_event_charge"."taskEventId" IN (NULL) AND "public"."task_event_charge"."network" IN (NULL)) OFFSET $1',
+  values: ["0"],
+};
 /** The runner submits this file as one simple query on an autocommit connection. */
 export function readChargeBackfill() {
   return readFile(
@@ -452,6 +474,16 @@ export async function backfillDatabase() {
     await db.connect();
     return db;
   };
+  // The backfill runs before History reads the link (slice 4): the copy gets
+  // the bodies that read the event's column, as the database it meets has.
+  const db = await connect();
+  try {
+    await db.query(
+      historyReadsLinkReverseSql(onSplitLayout ? "split" : "today"),
+    );
+  } finally {
+    await db.end();
+  }
   return { ...copy, connect };
 }
 

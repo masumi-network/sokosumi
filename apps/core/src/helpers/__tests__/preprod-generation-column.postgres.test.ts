@@ -15,7 +15,7 @@ const enabled =
   process.env.DATABASE_URL?.startsWith("postgres");
 
 const layout = sqlTableLayoutFromEnv(process.env);
-const { sharedTable } = createSqlTables(layout);
+const { netTable, sharedTable } = createSqlTables(layout);
 const migration = readFileSync(
   new URL(
     "../../../../../packages/database/prisma/migrations/20261127115610_preprod_generation/migration.sql",
@@ -29,6 +29,10 @@ const SOKO_BOT_TABLES = [
   "soko_bot_schedule",
 ] as const;
 const TABLES = [...SOKO_BOT_TABLES, "chat_room_mention"] as const;
+
+// Ticket 54: the schedule is a Network table, read here in Mainnet's schema.
+const tableOf = (name: (typeof TABLES)[number]) =>
+  name === "soko_bot_schedule" ? netTable("mainnet", name) : sharedTable(name);
 
 class Rollback extends Error {}
 
@@ -58,7 +62,7 @@ describe.skipIf(!enabled)("Preprod generation migration", () => {
       // The old layout on the disposable worker database; the rollback puts
       // the columns, rows and catalog back after the test.
       for (const table of SOKO_BOT_TABLES) {
-        await tx.$executeRaw`ALTER TABLE ${sharedTable(table)} DROP COLUMN "preprodGeneration"`;
+        await tx.$executeRaw`ALTER TABLE ${tableOf(table)} DROP COLUMN "preprodGeneration"`;
       }
       await tx.$executeRaw`
         ALTER TABLE ${sharedTable("chat_room_mention")}
@@ -102,19 +106,17 @@ describe.skipIf(!enabled)("Preprod generation migration", () => {
           },
           select: { id: true },
         });
-        const { id: scheduleId } = await tx.sokoBotSchedule.create({
-          data: {
-            network: "mainnet",
-            sokoBotId,
-            workspaceId,
-            name: "Old schedule",
-            timezone: "UTC",
-            cronExpression: "0 * * * *",
-            prompt: "Check in",
-            nextRunAt: new Date(),
-          },
-          select: { id: true },
-        });
+        // The schedule is a Mainnet table, which this transaction reaches by raw SQL.
+        const [{ id: scheduleId }] = await tx.$queryRaw<{ id: string }[]>`
+          INSERT INTO ${netTable("mainnet", "soko_bot_schedule")} (
+            "id", "updatedAt", "network", "sokoBotId", "workspaceId", "name",
+            "timezone", "cronExpression", "prompt", "nextRunAt"
+          ) VALUES (
+            ${randomUUID()}::uuid, NOW(), 'mainnet', ${sokoBotId}::uuid,
+            ${workspaceId}::uuid, 'Old schedule', 'UTC', '0 * * * *',
+            'Check in', ${new Date()}::timestamp
+          )
+          RETURNING "id"`;
         const { id: messageId } = await tx.chatRoomMessage.create({
           data: { roomId, senderUserId: userId, content: "@bot hello" },
           select: { id: true },
@@ -130,7 +132,7 @@ describe.skipIf(!enabled)("Preprod generation migration", () => {
         tx.$queryRaw<{ table: string; filenode: number }[]>`
           SELECT relname AS table, pg_relation_filenode(c.oid)::int AS filenode
           FROM pg_class c
-          WHERE c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = ${layout.shared})
+          WHERE c.relnamespace IN (SELECT oid FROM pg_namespace WHERE nspname = ANY(${[layout.shared, layout.mainnet]}))
             AND c.relname = ANY(${[...TABLES]})
           ORDER BY relname`;
       const storage = await filenodes();
@@ -151,7 +153,7 @@ describe.skipIf(!enabled)("Preprod generation migration", () => {
         SELECT table_name AS table, column_name AS column, data_type AS type,
           is_nullable AS nullable, column_default AS default
         FROM information_schema.columns
-        WHERE table_schema = ${layout.shared}
+        WHERE table_schema = ANY(${[layout.shared, layout.mainnet]})
           AND table_name = ANY(${[...TABLES]})
           AND column_name IN ('preprodGeneration', 'network')
         ORDER BY table_name, column_name`;
@@ -177,7 +179,7 @@ describe.skipIf(!enabled)("Preprod generation migration", () => {
         const out: unknown[] = [];
         for (const [index, table] of TABLES.entries()) {
           const rows = await tx.$queryRaw<unknown[]>`
-            SELECT "network", "preprodGeneration" FROM ${sharedTable(table)}
+            SELECT "network", "preprodGeneration" FROM ${tableOf(table)}
             WHERE "id" = ${ids[index]}::uuid`;
           out.push(...rows);
         }

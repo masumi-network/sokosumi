@@ -13,7 +13,10 @@ import {
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
 import { mapTaskEvent } from "@/helpers/task";
-import { taskEventReadInclude } from "@/helpers/task-event-transactions";
+import {
+  taskEventReadInclude,
+  withTaskEventTransactions,
+} from "@/helpers/task-event-transactions";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { isCoworkerAuthContext } from "@/middleware/auth";
@@ -187,7 +190,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     return ok(
       c,
       z.array(taskEventSchema).parse(
-        pagedEvents.map((e) =>
+        (await withTaskEventTransactions(prisma, pagedEvents)).map((e) =>
           mapTaskEvent(e, {
             onBehalfOfOwner: isCoworkerAuthContext(c.var.authContext),
           }),

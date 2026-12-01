@@ -56,6 +56,11 @@ import {
   toLocalDateKey,
   zonedDateTimeLocalToUtc,
 } from "@/helpers/task-schedule";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { CmoConflictError, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { madeTestCopy } from "@/services/project-test-copy";
@@ -477,18 +482,44 @@ export function parseSocialPostPlanning(
   return parsed.success ? parsed.data : null;
 }
 
+/**
+ * The split layout's read of `planTimeZones`: Mainnet's rhythms with their
+ * bot's Project, on the client it was given, which is a shared-side
+ * transaction in a change's apply. As on the Prisma call, no order.
+ */
+async function rhythmZonesOnSplit(
+  scope: NetworkScope,
+  db: Prisma.TransactionClient,
+  projectIds: string[],
+) {
+  const rows = await db.$queryRaw<{ timezone: string; projectId: string }[]>`
+    SELECT s."timezone", b."projectId"
+    FROM ${scope.networkTable("soko_bot_schedule")} s
+    JOIN ${sharedTable("soko_bot")} b ON b."id" = s."sokoBotId"
+    WHERE b."projectId" = ANY(${projectIds}::uuid[]) AND s."systemKey" IS NOT NULL`;
+  return rows.map(({ timezone, projectId }) => ({
+    timezone,
+    sokoBot: { projectId },
+  }));
+}
+
 /** `planTimeZone` for many Projects at once; a Project without bot rhythms is left out (UTC). */
 export async function planTimeZones(
   projectIds: string[],
   db: Prisma.TransactionClient = prisma,
 ): Promise<Map<string, string>> {
-  const schedules = await db.sokoBotSchedule.findMany({
-    where: {
-      sokoBot: { projectId: { in: projectIds } },
-      systemKey: { not: null },
-    },
-    select: { timezone: true, sokoBot: { select: { projectId: true } } },
-  });
+  // shortcut: CMO and the rhythms read Mainnet's schedules until 30-5
+  const scope = createNetworkScope("mainnet");
+  const net = sharedTxAsNetworkDb(scope, db);
+  const schedules = net
+    ? await net.sokoBotSchedule.findMany({
+        where: {
+          sokoBot: { projectId: { in: projectIds } },
+          systemKey: { not: null },
+        },
+        select: { timezone: true, sokoBot: { select: { projectId: true } } },
+      })
+    : await rhythmZonesOnSplit(scope, db, projectIds);
   const zones = new Map<string, string>();
   for (const { timezone, sokoBot } of schedules) {
     if (sokoBot.projectId && !zones.has(sokoBot.projectId)) {

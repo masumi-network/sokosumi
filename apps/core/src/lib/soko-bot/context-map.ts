@@ -1,6 +1,10 @@
 import { TaskStatus } from "@sokosumi/database";
 import { DAY_MS } from "@/config/constants";
 import { SETTLED_TASK_STATUSES } from "@/helpers/task-settled-statuses";
+import {
+  createNetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { resolveProvider } from "@/services/soko-bot-integrations.service";
 import type { PacketMapFacts, SokoBotPacketPlan } from "./context-organizer";
@@ -27,7 +31,11 @@ export async function scheduleKeyOf(turn: {
     turn.clientTurnId ?? "",
   )?.[1];
   if (!scheduleId) return null;
-  const schedule = await prisma.sokoBotSchedule
+  // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+  const scope = createNetworkScope("mainnet");
+  const schedule = await (
+    sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
+  ).sokoBotSchedule
     .findUnique({ where: { id: scheduleId }, select: { systemKey: true } })
     .catch(() => null);
   return schedule?.systemKey ?? null;

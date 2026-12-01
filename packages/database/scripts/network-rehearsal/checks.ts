@@ -184,6 +184,19 @@ export function taskEventTagsGate(db: Client, { shared }: Layout) {
   );
 }
 
+// Ticket 54: a schedule lives in its Network's tables, and the move puts every
+// schedule of today's layout into Mainnet's. A Preprod-tagged one would land there.
+export function sokoBotScheduleTagsGate(db: Client, { mainnet }: Layout) {
+  return zeroGate(
+    db,
+    "Preprod-tagged Soko Bot schedules",
+    `
+    SELECT count(*) AS preprod_soko_bot_schedules FROM ${qualified(mainnet, "soko_bot_schedule")}
+    WHERE network = 'preprod'
+  `,
+  );
+}
+
 export function historyJobTagsGate(db: Client, { shared }: Layout) {
   return zeroGate(
     db,
@@ -193,7 +206,7 @@ export function historyJobTagsGate(db: Client, { shared }: Layout) {
   );
 }
 
-export function sokoBotCatchUpGate(db: Client, { shared }: Layout) {
+export function sokoBotCatchUpGate(db: Client, { shared, mainnet }: Layout) {
   return zeroGate(
     db,
     "Soko Bot Network catch-up",
@@ -203,7 +216,7 @@ export function sokoBotCatchUpGate(db: Client, { shared }: Layout) {
         WHERE "network" IS NULL) AS soko_bot_turn,
       (SELECT count(*) FROM ${qualified(shared, "soko_bot_delegation")}
         WHERE "network" IS NULL AND "jobId" IS NOT NULL) AS soko_bot_delegation,
-      (SELECT count(*) FROM ${qualified(shared, "soko_bot_schedule")}
+      (SELECT count(*) FROM ${qualified(mainnet, "soko_bot_schedule")}
         WHERE "network" IS NULL AND "jobId" IS NOT NULL) AS soko_bot_schedule
   `,
   );
@@ -398,12 +411,51 @@ const rowTrigger = 1;
 
 interface WriteProbe {
   table: string;
+  /** The table's schema when it is not the batch's. */
+  schema?: string;
   id: string;
+  /** The column `id` is found by, when it is not `id`. */
+  key?: string;
   insert: string;
   parentId?: string;
   updateColumn?: string;
-  historyTrigger: string;
+  /** None for a row that only carries the batch's probe: its own batch counts its trigger. */
+  historyTrigger?: string;
   placementTrigger?: string;
+}
+
+// A Task charge's link with the rows it needs: a debit in the Network and a
+// shared Task event tagged with it. The event names no debit in its column,
+// whose key points at Mainnet's Transaction.
+function chargeLink(network: "mainnet" | "preprod") {
+  const [debitId, eventId] = [randomUUID(), randomUUID()];
+  return {
+    schema: network,
+    name: "task_event_charge",
+    probes: [
+      {
+        table: "Transaction",
+        id: debitId,
+        insert: '(id, amount, "updatedAt") VALUES ($1, -1, now())',
+      },
+      {
+        table: "taskEvent",
+        schema: "shared",
+        id: eventId,
+        insert: `(id, "taskId", "updatedAt", network)
+          SELECT $1, id, now(), '${network}' FROM shared.task ORDER BY id LIMIT 1`,
+      },
+      {
+        table: "task_event_charge",
+        id: eventId,
+        key: "taskEventId",
+        insert: `("taskEventId", network, "transactionId") VALUES ($1, '${network}', $2)`,
+        parentId: debitId,
+        updateColumn: "transactionId",
+        historyTrigger: "history_task_event_charge_sync",
+      },
+    ],
+  } satisfies { schema: string; name: string; probes: WriteProbe[] };
 }
 
 function writeBatches() {
@@ -466,7 +518,9 @@ function writeBatches() {
     { schema: "mainnet", probes: [transaction] },
     { schema: "preprod", probes: [transaction] },
     { schema: "mainnet", probes: job },
-  ] satisfies { schema: string; probes: WriteProbe[] }[];
+    chargeLink("mainnet"),
+    chargeLink("preprod"),
+  ] satisfies { schema: string; name?: string; probes: WriteProbe[] }[];
 }
 
 export interface TriggerProbeEvidence {
@@ -485,15 +539,21 @@ export function triggerProbeKey(
 export async function writeSmoke(db: Client, roles: ApplicationRole[]) {
   const checks: Check[] = [];
   const evidence = new Map<string, TriggerProbeEvidence>();
-  for (const { schema, probes } of writeBatches()) {
+  for (const { schema, probes, name: batchName } of writeBatches() as {
+    schema: string;
+    name?: string;
+    probes: WriteProbe[];
+  }[]) {
     const tables = probes.map((probe: WriteProbe) => {
-      const table = qualified(schema, probe.table);
+      const table = qualified(probe.schema ?? schema, probe.table);
       const updateColumn = probe.updateColumn ?? "updatedAt";
       const expected: {
         name: string;
         events: readonly WriteOperation[];
       }[] = [
-        { name: probe.historyTrigger, events: writeOperations },
+        ...(probe.historyTrigger
+          ? [{ name: probe.historyTrigger, events: writeOperations }]
+          : []),
         ...(probe.placementTrigger
           ? [
               {
@@ -516,6 +576,7 @@ export async function writeSmoke(db: Client, roles: ApplicationRole[]) {
         return { ...trigger, count, mask };
       });
       const { id } = probe;
+      const key = quote(probe.key ?? "id");
       const update = quote(updateColumn);
       return {
         table,
@@ -527,11 +588,11 @@ export async function writeSmoke(db: Client, roles: ApplicationRole[]) {
             values: probe.parentId ? [id, probe.parentId] : [id],
           },
           UPDATE: {
-            sql: `UPDATE ${table} SET ${update} = ${probe.updateColumn ? update : "clock_timestamp()"} WHERE id = $1`,
+            sql: `UPDATE ${table} SET ${update} = ${probe.updateColumn ? update : "clock_timestamp()"} WHERE ${key} = $1`,
             values: [id],
           },
           DELETE: {
-            sql: `DELETE FROM ${table} WHERE id = $1`,
+            sql: `DELETE FROM ${table} WHERE ${key} = $1`,
             values: [id],
           },
         },
@@ -547,7 +608,7 @@ export async function writeSmoke(db: Client, roles: ApplicationRole[]) {
         .toReversed()
         .map((table) => ({ ...table, operation: "DELETE" as const })),
     ];
-    const primary = probes[0].table;
+    const primary = batchName ?? probes[0].table;
     for (const [index, role] of roles.entries()) {
       for (const [pathName, path] of [
         ["login", role.searchPath],

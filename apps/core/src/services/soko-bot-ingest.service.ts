@@ -5,6 +5,10 @@ import {
   type SokoBotInboxMessage,
 } from "@sokosumi/soko-bot";
 import { createError } from "evlog";
+import {
+  createNetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -348,7 +352,11 @@ export class SokoBotIngestSyncService {
       (await isIdleSokoBot(bot.id, now))
     )
       return "skipped";
-    const hasStandup = await prisma.sokoBotSchedule.findFirst({
+    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    const scope = createNetworkScope("mainnet");
+    const hasStandup = await (
+      sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
+    ).sokoBotSchedule.findFirst({
       where: { sokoBotId: bot.id, systemKey: "standup", enabled: true },
       select: { id: true },
     });

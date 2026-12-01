@@ -8,6 +8,11 @@ import {
 } from "@/helpers/soko-bot-resolver";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { sokoBotFace } from "@/lib/cuso-face";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   ACTIVE_TURN_STATUSES,
@@ -98,6 +103,19 @@ export async function getSokoBotActivity(
   };
 }
 
+/** The bot's schedules on the split layout, newest first, as the relation reads them. */
+async function withSchedulesOnSplit<T extends { id: string }>(
+  scope: NetworkScope,
+  bot: T | null,
+) {
+  if (!bot) return null;
+  const schedules = await scope.networkDb.sokoBotSchedule.findMany({
+    where: { sokoBotId: bot.id },
+    orderBy: { createdAt: "desc" },
+  });
+  return { ...bot, schedules };
+}
+
 /** The console's chat state, with whether the viewer may manage the bot. */
 export async function getSokoBotState(
   viewerUserId: string,
@@ -106,22 +124,32 @@ export async function getSokoBotState(
 ) {
   const where = await stateWhere(viewerUserId, workspaceId, selector);
   if (!where) return null;
-  const bot = await prisma.sokoBot.findFirst({
-    where,
-    include: {
-      memoryRevisions: { orderBy: { version: "desc" }, take: 1 },
-      legacyMessages: {
-        orderBy: { createdAt: "desc" },
-        take: 200,
-      },
-      pendingDecisions: {
-        where: { status: "PENDING", expiresAt: { gt: new Date() } },
-        orderBy: { createdAt: "desc" },
-        take: 10,
-      },
-      schedules: { orderBy: { createdAt: "desc" } },
+  const include = {
+    memoryRevisions: { orderBy: { version: "desc" }, take: 1 },
+    legacyMessages: {
+      orderBy: { createdAt: "desc" },
+      take: 200,
     },
-  });
+    pendingDecisions: {
+      where: { status: "PENDING", expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    },
+  } satisfies Prisma.SokoBotInclude;
+  // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+  const scope = createNetworkScope("mainnet");
+  const bot = sharedTxAsNetworkDb(scope, scope.sharedDb)
+    ? await prisma.sokoBot.findFirst({
+        where,
+        include: {
+          ...include,
+          schedules: { orderBy: { createdAt: "desc" } },
+        },
+      })
+    : await withSchedulesOnSplit(
+        scope,
+        await prisma.sokoBot.findFirst({ where, include }),
+      );
   if (!bot) return null;
   const memoryRevisions = (bot.memoryRevisions ?? []).map(safeMemoryRevision);
   return {

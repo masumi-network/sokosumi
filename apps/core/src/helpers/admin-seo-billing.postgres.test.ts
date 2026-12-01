@@ -26,6 +26,7 @@ import {
 import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
 import { addProjectSeoPage } from "@/services/project-seo.service";
 import { requestProjectSeoAnalysis } from "@/services/project-seo-operations.service";
+import { linkFixtureEvents } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";
 import {
   createTaskScheduleTestApp,
@@ -119,6 +120,7 @@ describe.runIf(onPostgres)(
       codex8: `seo-bill-tx-codex8-${tag}`,
       codex4: `seo-bill-tx-codex4-${tag}`,
       codex16: `seo-bill-tx-codex16-${tag}`,
+      notx900: `seo-bill-tx-notx-${tag}`,
     };
 
     async function listAllOwnBilling(ownTasks: ReadonlySet<string>) {
@@ -394,6 +396,7 @@ describe.runIf(onPostgres)(
         [tx.codex8, -8n * CREDIT],
         [tx.codex4, -4n * CREDIT],
         [tx.codex16, -16n * CREDIT],
+        [tx.notx900, -900n * CREDIT],
       ];
       for (const [id, amount] of mainnetTxs) {
         txIds.push(id);
@@ -470,7 +473,8 @@ describe.runIf(onPostgres)(
             taskId: ids.noTx,
             status: "OUT_OF_CREDITS",
             coworkerId,
-            transactionId: null,
+            // A charge from before the link: its column alone is no charge.
+            transactionId: tx.notx900,
             cents: 900n * CREDIT,
             network: "mainnet",
             createdAt: at(-40),
@@ -509,6 +513,19 @@ describe.runIf(onPostgres)(
           },
         ],
       });
+      await linkFixtureEvents(
+        prisma,
+        [
+          "untagged",
+          "mainnet",
+          "multi-1",
+          "multi-2",
+          "multi-3",
+          "unmatched-m",
+          "codex-8",
+          "codex-4",
+        ].map((name) => "ev-" + name + "-" + tag),
+      );
     }, SETUP_TIMEOUT);
 
     afterAll(async () => {

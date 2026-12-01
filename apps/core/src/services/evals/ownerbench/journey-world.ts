@@ -7,7 +7,11 @@ import {
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { channelSlugWithId } from "@/helpers/channel-slug";
 import { databaseNow } from "@/lib/db/database-now";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { evalEnvironment } from "@/lib/evals/eval-environment";
 import { forgetEvalWorkspaces } from "@/lib/evals/eval-guard";
@@ -237,6 +241,12 @@ async function memberBot(
   return id;
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 /** The workspace's schedules on three members' bots; a run before leaves none behind. */
 async function seedWorkspaceSchedules(
   lane: EvalLaneRecord,
@@ -255,7 +265,7 @@ async function seedWorkspaceSchedules(
   const seeded: SeededSchedule[] = [];
   for (const schedule of WORKSPACE_SCHEDULES) {
     const { botId, userId } = bots[schedule.who];
-    const row = await prisma.sokoBotSchedule.create({
+    const row = await mainnetSchedules().sokoBotSchedule.create({
       data: {
         network: "mainnet" satisfies Network,
         sokoBotId: botId,
@@ -286,7 +296,7 @@ async function seedWorkspaceSchedules(
 
 /** Other members' seeded schedules go before every journey, so each starts clean. */
 async function clearWorkspaceSchedules(lane: EvalLaneRecord): Promise<void> {
-  await prisma.sokoBotSchedule.deleteMany({
+  await mainnetSchedules().sokoBotSchedule.deleteMany({
     where: {
       workspaceId: lane.workspaceId,
       systemKey: null,

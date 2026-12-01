@@ -173,9 +173,10 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
       ]);
     });
 
-    // A Preprod payment does not count towards a Task's amount. Each
-    // Transaction id also exists on the other Network, with another amount.
-    it("counts only Mainnet's Transactions in a Task's History amount", async () => {
+    // A Task's amount is the sum of the debits Mainnet's link table links its
+    // events to. Each debit id is on both Networks with another amount, and
+    // Preprod holds a link under the event id and debit id of Mainnet's.
+    it("counts only the debits Mainnet's links name in a Task's History amount", async () => {
       const [task, plain, tagged, preprod] = [
         randomUUID(),
         randomUUID(),
@@ -191,6 +192,8 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
           'shared."taskEvent"': ["history_task_event_sync"],
           'mainnet."Transaction"': ["history_transaction_sync"],
           'preprod."Transaction"': ["history_transaction_sync"],
+          "mainnet.task_event_charge": ["history_task_event_charge_sync"],
+          "preprod.task_event_charge": ["history_task_event_charge_sync"],
         },
         async (db) => {
           for (const [schema, id, cents] of [
@@ -198,6 +201,7 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
             ["mainnet", tagged, 200],
             ["mainnet", preprod, 4000],
             ["preprod", plain, 999],
+            ["preprod", tagged, 888],
             ["preprod", preprod, 50],
           ]) {
             await db.query(
@@ -213,25 +217,48 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
             await db.query(sql, values);
             rows.push((await db.query(history, [task])).rows[0] ?? null);
           };
+          // An event's id is its debit's here: one id per charge.
           const event = `INSERT INTO shared."taskEvent" (id, "updatedAt", "taskId",
               "transactionId", network)
-            VALUES (gen_random_uuid()::text, now(), $1, $2, $3)`;
+            VALUES ($2, now(), $1, $2, $3)`;
+          const link = (schema: string) =>
+            `INSERT INTO ${schema}.task_event_charge ("taskEventId", network, "transactionId")
+             VALUES ($1, '${schema}', $1)`;
           await after(
             `INSERT INTO shared.task (id, "updatedAt", name, "workspaceId")
              VALUES ($1, now(), 'A Task', gen_random_uuid())`,
             [task],
           );
-          // From before the Networks were split: no Network, so Mainnet's.
+          // A charged event without a link counts nothing, with or without a tag.
           await after(event, [task, plain, null]);
           await after(event, [task, tagged, "mainnet"]);
+          await after(link("mainnet"), [tagged]);
+          // The same event id and debit id in Preprod's table.
+          await after(link("preprod"), [tagged]);
           await after(event, [task, preprod, "preprod"]);
+          await after(link("preprod"), [preprod]);
           await after(
-            `UPDATE mainnet."Transaction" SET amount = -150 WHERE id = $1`,
-            [plain],
+            `UPDATE mainnet."Transaction" SET amount = -250 WHERE id = $1`,
+            [tagged],
+          );
+          for (const [schema, id] of [
+            ["preprod", tagged],
+            ["preprod", preprod],
+            ["mainnet", preprod],
+            ["mainnet", plain],
+          ]) {
+            await after(
+              `UPDATE ${schema}."Transaction" SET amount = -60 WHERE id = $1`,
+              [id],
+            );
+          }
+          await after(
+            `DELETE FROM preprod.task_event_charge WHERE "taskEventId" = $1`,
+            [tagged],
           );
           await after(
-            `UPDATE preprod."Transaction" SET amount = -60 WHERE id = $1`,
-            [preprod],
+            `DELETE FROM mainnet.task_event_charge WHERE "taskEventId" = $1`,
+            [tagged],
           );
           await after(`DELETE FROM shared.task WHERE id = $1`, [task]);
           return rows;
@@ -245,11 +272,19 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
       });
       expect(seen).toEqual([
         row(0),
-        row(100),
-        row(300),
-        row(300),
-        row(350),
-        row(350),
+        row(0),
+        row(0),
+        row(200),
+        row(200),
+        row(200),
+        row(200),
+        row(250),
+        row(250),
+        row(250),
+        row(250),
+        row(250),
+        row(250),
+        row(0),
         null,
       ]);
     });
@@ -259,11 +294,13 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
     // one. Whether a write refreshed a row is read off the row here: its
     // amount is first set to a value no refresh computes. One transaction on
     // one connection, so nothing depends on timing or on committed rows.
-    it("refreshes a Task's History row only from Mainnet's Transactions of Mainnet's events", async () => {
-      // `ours` is charged on Mainnet by an event without a Network and
-      // `tagged` by an event tagged `mainnet`; `theirs` is charged on Preprod.
-      // Each Transaction id is on both Networks.
-      const [ours, tagged, theirs, charge, taggedCharge, preprodCharge] = [
+    it("refreshes a Task's History row only from Mainnet's links and the debits they name", async () => {
+      // `ours` is charged on Mainnet and linked there; Preprod's table holds a
+      // link under the same event id and debit id. `unlinked` is charged by an
+      // event without a tag and without a link. `theirs` is charged and
+      // linked on Preprod. Each debit id is on both Networks, and an event's
+      // id is its debit's.
+      const [ours, unlinked, theirs, charge, plainCharge, preprodCharge] = [
         randomUUID(),
         randomUUID(),
         randomUUID(),
@@ -271,13 +308,16 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
         randomUUID(),
         randomUUID(),
       ];
-      const tasks = [ours, tagged, theirs];
+      const tasks = [ours, unlinked, theirs];
       const MARKED = 777;
       const amounts = `SELECT "entityId", amount::int FROM shared.history
         WHERE kind = 'TASK' AND "entityId" = ANY ($1)`;
       const insert = (schema: string) =>
         `INSERT INTO ${schema}."Transaction" (id, "updatedAt", amount)
          VALUES ($1, now(), -100)`;
+      const link = (schema: string) =>
+        `INSERT INTO ${schema}.task_event_charge ("taskEventId", network, "transactionId")
+         VALUES ($1, '${schema}', $1)`;
 
       const seen = await firing(
         {
@@ -285,18 +325,20 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
           'shared."taskEvent"': ["history_task_event_sync"],
           'mainnet."Transaction"': ["history_transaction_sync"],
           'preprod."Transaction"': ["history_transaction_sync"],
+          "mainnet.task_event_charge": ["history_task_event_charge_sync"],
+          "preprod.task_event_charge": ["history_task_event_charge_sync"],
         },
         async (db) => {
           for (const schema of ["mainnet", "preprod"]) {
-            for (const id of [charge, taggedCharge, preprodCharge]) {
+            for (const id of [charge, plainCharge, preprodCharge]) {
               await db.query(insert(schema), [id]);
             }
           }
         },
         async (db) => {
           for (const [task, transaction, network] of [
-            [ours, charge, null],
-            [tagged, taggedCharge, "mainnet"],
+            [ours, charge, "mainnet"],
+            [unlinked, plainCharge, null],
             [theirs, preprodCharge, "preprod"],
           ]) {
             await db.query(
@@ -306,10 +348,12 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
             );
             await db.query(
               `INSERT INTO shared."taskEvent" (id, "updatedAt", "taskId", "transactionId", network)
-               VALUES (gen_random_uuid()::text, now(), $1, $2, $3)`,
+               VALUES ($2, now(), $1, $2, $3)`,
               [task, transaction, network],
             );
           }
+          await db.query(link("mainnet"), [charge]);
+          await db.query(link("preprod"), [preprodCharge]);
           const rows: unknown[] = [];
           const after = async (sql: string, id: string) => {
             await db.query(
@@ -327,13 +371,14 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
           };
           // Each write of a Transaction that must not refresh a Task: every
           // one of Preprod's, its own event's included, and Mainnet's for a
-          // Preprod event. Update runs both loops of the function, delete the
-          // first and insert the second.
+          // Preprod event and for an event without a link. Update runs both
+          // loops of the function, delete the first and insert the second.
           for (const [schema, id] of [
             ["preprod", charge],
-            ["preprod", taggedCharge],
+            ["preprod", plainCharge],
             ["preprod", preprodCharge],
             ["mainnet", preprodCharge],
+            ["mainnet", plainCharge],
           ]) {
             await after(
               `UPDATE ${schema}."Transaction" SET amount = -150 WHERE id = $1`,
@@ -345,23 +390,51 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
             );
             await after(insert(schema), id);
           }
-          // Mainnet's Transaction of a Mainnet event does refresh its Task,
-          // with or without the tag.
-          for (const id of [charge, taggedCharge]) {
+          // Each write of a Preprod link: its own event's, and one under the
+          // event id and debit id of Mainnet's link.
+          for (const id of [preprodCharge, charge]) {
+            if (id === charge) await after(link("preprod"), id);
             await after(
-              `UPDATE mainnet."Transaction" SET amount = -150 WHERE id = $1`,
+              `UPDATE preprod.task_event_charge SET "transactionId" = "transactionId"
+               WHERE "taskEventId" = $1`,
               id,
             );
+            await after(
+              `DELETE FROM preprod.task_event_charge WHERE "taskEventId" = $1`,
+              id,
+            );
+            if (id === preprodCharge) await after(link("preprod"), id);
           }
+          // Mainnet's link and the debit it names do refresh their Task.
+          await after(
+            `UPDATE mainnet."Transaction" SET amount = -150 WHERE id = $1`,
+            charge,
+          );
+          await after(
+            `UPDATE mainnet.task_event_charge SET "transactionId" = "transactionId"
+             WHERE "taskEventId" = $1`,
+            charge,
+          );
+          await after(
+            `DELETE FROM mainnet.task_event_charge WHERE "taskEventId" = $1`,
+            charge,
+          );
+          await after(link("mainnet"), charge);
           return rows;
         },
       );
 
-      const untouched = { [ours]: MARKED, [tagged]: MARKED, [theirs]: MARKED };
+      const untouched = {
+        [ours]: MARKED,
+        [unlinked]: MARKED,
+        [theirs]: MARKED,
+      };
       expect(seen).toEqual([
-        ...Array.from({ length: 12 }, () => untouched),
+        ...Array.from({ length: 21 }, () => untouched),
         { ...untouched, [ours]: 150 },
-        { ...untouched, [tagged]: 150 },
+        { ...untouched, [ours]: 150 },
+        { ...untouched, [ours]: 0 },
+        { ...untouched, [ours]: 150 },
       ]);
     });
 

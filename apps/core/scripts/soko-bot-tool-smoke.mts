@@ -20,6 +20,10 @@ import {
 } from "@sokosumi/soko-bot";
 
 import { databaseNow } from "@/lib/db/database-now";
+import {
+  createNetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
 import { SokoBotRuntimeService } from "@/services/soko-bot-runtime.service";
@@ -132,6 +136,11 @@ await prisma.sokoBotContextSnapshot.create({
   },
 });
 
+// shortcut: the smoke test cleans Mainnet's schedules until 30-5
+const mainnet = createNetworkScope("mainnet");
+const mainnetSchedules =
+  sharedTxAsNetworkDb(mainnet, mainnet.sharedDb) ?? mainnet.networkDb;
+
 // Filled in as the run creates them, so an interrupt can clean up the same
 // things the happy path does rather than only the turn.
 const scratchTaskIds: string[] = [];
@@ -150,7 +159,7 @@ let scratchScheduleId: string | null = null;
 async function cleanUp(): Promise<boolean> {
   let clean = true;
   if (scratchScheduleId) {
-    await prisma.sokoBotSchedule
+    await mainnetSchedules.sokoBotSchedule
       .deleteMany({ where: { id: scratchScheduleId } })
       .catch((error: unknown) => {
         clean = false;

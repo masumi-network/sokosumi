@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { judgeEvalScenarioTurn } from "@/services/soko-bot-lab-judge.service";
@@ -10,6 +11,47 @@ import { type EvalLaneRecord, ensureEvalLanes } from "./eval-lanes.service";
 vi.mock("@/services/soko-bot-lab-judge.service", () => ({
   judgeEvalScenarioTurn: vi.fn(async () => null),
 }));
+
+// Ticket 54: ensureEvalLanes reuses eval lane 1 when an earlier file made it
+// in this worker's database, so this file's outcome depended on what ran
+// before it. A copy of the migrated template, made before any Core module
+// opens a pool, holds no lane: the file makes the lane itself every time.
+const laneDatabase = await vi.hoisted(async () => {
+  const source =
+    process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
+  if (
+    process.env.RUN_DATABASE_INTEGRATION_TESTS !== "true" ||
+    !source?.startsWith("postgres")
+  )
+    return undefined;
+  const { copyPostgresTestDatabase } = await import(
+    "@/test/postgres-database-copy"
+  );
+  const copy = await copyPostgresTestDatabase(source, "eval_lane_test");
+  vi.stubEnv("DATABASE_URL", copy.url);
+  vi.stubEnv("DATABASE_URL_UNPOOLED", copy.url);
+  return copy;
+});
+const pools = vi.hoisted(() => [] as Pool[]);
+vi.mock("@vercel/functions", async (load) => {
+  const actual = await load<typeof import("@vercel/functions")>();
+  return {
+    ...actual,
+    attachDatabasePool: (pool: Pool) => {
+      pools.push(pool);
+      actual.attachDatabasePool(pool);
+    },
+  };
+});
+
+afterAll(async () => {
+  try {
+    await Promise.all(pools.map((pool) => pool.end()));
+  } finally {
+    vi.unstubAllEnvs();
+    await laneDatabase?.drop();
+  }
+});
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&

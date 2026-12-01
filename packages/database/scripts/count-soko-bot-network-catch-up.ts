@@ -9,7 +9,9 @@ async function main() {
   if (!connectionString) {
     throw new Error("Set DATABASE_URL_UNPOOLED or DATABASE_URL.");
   }
-  const { sharedTable } = createSqlTables(sqlTableLayoutFromEnv(process.env));
+  const { netTable, sharedTable } = createSqlTables(
+    sqlTableLayoutFromEnv(process.env),
+  );
   const client = new Client({
     connectionString,
     options: "-c default_transaction_read_only=on",
@@ -23,7 +25,7 @@ async function main() {
           WHERE "network" IS NULL) AS soko_bot_turn,
         (SELECT count(*)::text FROM ${sharedTable("soko_bot_delegation").sql}
           WHERE "network" IS NULL AND "jobId" IS NOT NULL) AS soko_bot_delegation,
-        (SELECT count(*)::text FROM ${sharedTable("soko_bot_schedule").sql}
+        (SELECT count(*)::text FROM ${netTable("mainnet", "soko_bot_schedule").sql}
           WHERE "network" IS NULL AND "jobId" IS NOT NULL) AS soko_bot_schedule
     `);
     const [counts] = rows;

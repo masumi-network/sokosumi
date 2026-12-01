@@ -6,6 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 
 vi.mock("@/services/soko-bot-proactive.service", async (original) => ({
@@ -16,6 +17,7 @@ vi.mock("@/services/soko-bot-proactive.service", async (original) => ({
 import { sokoBotControlPlane } from "./soko-bot-control-plane.service";
 import { SokoBotSchedulesSyncService } from "./soko-bot-schedules-sync.service";
 
+const mainnet = createNetworkScope("mainnet");
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -28,7 +30,7 @@ describe.skipIf(!enabled)(
     let botId: string;
 
     const schedule = (name: string) =>
-      prisma.sokoBotSchedule.create({
+      mainnet.networkDb.sokoBotSchedule.create({
         data: {
           sokoBotId: botId,
           workspaceId,
@@ -90,7 +92,9 @@ describe.skipIf(!enabled)(
 
     afterEach(async () => {
       vi.restoreAllMocks();
-      await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+      await mainnet.networkDb.sokoBotSchedule.deleteMany({
+        where: { sokoBotId: botId },
+      });
       await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
       await prisma.sokoBot.deleteMany({ where: { id: botId } });
       await prisma.workspace.deleteMany({ where: { id: workspaceId } });
@@ -102,7 +106,7 @@ describe.skipIf(!enabled)(
       // Another schedule of the same bot: due, and with a pending recovery the
       // unscoped sync would take first.
       const control = await schedule("Control");
-      const recovery = await prisma.sokoBotScheduleRun.create({
+      const recovery = await mainnet.networkDb.sokoBotScheduleRun.create({
         data: {
           scheduleId: control.id,
           scheduledFor: new Date(Date.now() - 2 * 60 * 60_000),
@@ -110,33 +114,36 @@ describe.skipIf(!enabled)(
         },
       });
 
-      const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-        scheduleId: fixture.id,
-        shouldContinue: () => true,
-      });
+      const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+        createNetworkScope("mainnet"),
+        {
+          scheduleId: fixture.id,
+          shouldContinue: () => true,
+        },
+      );
 
       expect(result.claimed).toBe(1);
       const [runId] = result.runIds;
-      const run = await prisma.sokoBotScheduleRun.findUniqueOrThrow({
+      const run = await mainnet.networkDb.sokoBotScheduleRun.findUniqueOrThrow({
         where: { id: runId },
       });
       expect(run.scheduleId).toBe(fixture.id);
       expect(run.turnId).not.toBeNull();
       expect(
-        await prisma.sokoBotScheduleRun.findUniqueOrThrow({
+        await mainnet.networkDb.sokoBotScheduleRun.findUniqueOrThrow({
           where: { id: recovery.id },
           select: { status: true, attempt: true },
         }),
       ).toEqual({ status: "PENDING", attempt: 0 });
       expect(
         (
-          await prisma.sokoBotSchedule.findUniqueOrThrow({
+          await mainnet.networkDb.sokoBotSchedule.findUniqueOrThrow({
             where: { id: control.id },
           })
         ).nextRunAt,
       ).toEqual(control.nextRunAt);
       expect(
-        await prisma.sokoBotScheduleRun.count({
+        await mainnet.networkDb.sokoBotScheduleRun.count({
           where: { scheduleId: control.id },
         }),
       ).toBe(1);
