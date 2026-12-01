@@ -65,6 +65,12 @@ export interface StartSokoBotTurnInput {
    */
   ownerOriginatedFollowUp?: boolean;
   /**
+   * True when an `event:*` delegation wake carries at least one
+   * owner-originated change that completed (`COMPLETED`) with a non-empty
+   * pending `followUp` plan. Checked when `selectiveOwnerWakes` is enabled.
+   */
+  delegationCompletedWithFollowUp?: boolean;
+  /**
    * A background run another turn started: it runs beside the bot's chat on
    * its own computer, with the tools in `presetRoute.capabilities`, and its
    * answer lands in `destinationRoomId`.
