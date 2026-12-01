@@ -44,7 +44,7 @@ interface OrganizationInviteLinkListProps {
 function statusBadgeVariant(status: InviteLinkPresentStatus) {
   switch (status) {
     case "valid":
-      return "default" as const;
+      return "muted" as const;
     case "depleted":
       return "secondary" as const;
     case "expired":

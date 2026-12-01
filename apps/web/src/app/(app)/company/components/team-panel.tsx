@@ -105,7 +105,7 @@ export function TeamPanel({
                   <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
                     <span className="truncate">{person.name}</span>
                     {person.userId === viewerUserId ? (
-                      <Badge variant="secondary">{t("you")}</Badge>
+                      <Badge variant="muted">{t("you")}</Badge>
                     ) : null}
                   </span>
                   <span className="text-muted-foreground truncate text-xs">
