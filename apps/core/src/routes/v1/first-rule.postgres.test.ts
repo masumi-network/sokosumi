@@ -362,15 +362,15 @@ const ID_BY_ROOT: Record<string, string> = {
   notifications: WORLD.notification,
 };
 
-function fill(path: string): string {
+function fill(path: string, unknown: Set<string>): string {
   const root = path.split("/")[1] ?? "";
   return path.replace(/:([A-Za-z0-9_]+)/g, (_m, name: string) => {
     if (name === "id") return ID_BY_ROOT[root] ?? GENERIC_ID;
     const value = PARAMETERS[name];
     if (value === undefined) {
-      throw new Error(
-        `The registry has a path parameter ":${name}" (${path}) that the first-rule suite has no value for`,
-      );
+      // The sweep goes on with a stand-in; completeness 1 fails the test.
+      unknown.add(`:${name} in ${path}`);
+      return GENERIC_ID;
     }
     return value;
   });
@@ -408,6 +408,8 @@ interface StateRun {
   /** Journey steps in order, `credential step`. */
   journey: string[];
   operations: string[];
+  /** Path parameters of the registry that the suite has no value for. */
+  unknownParameters: Set<string>;
   /** `credential` -> status of its `GET /v1/users/me` (the Coworker's own read). */
   proof: Record<string, number>;
   rows: Record<string, number>;
@@ -609,6 +611,7 @@ async function runState(spec: StateSpec, template: string): Promise<StateRun> {
     answers: new Map(),
     journey: [],
     operations: [],
+    unknownParameters: new Set(),
     proof: {},
     rows: {},
     preprodRows: {},
@@ -926,14 +929,14 @@ async function runState(spec: StateSpec, template: string): Promise<StateRun> {
     );
     for (const credential of CREDENTIAL_LIST) {
       for (const operation of ordered) {
-        const path = `/v1${fill(operation.path)}`;
+        const path = `/v1${fill(operation.path, run.unknownParameters)}`;
         const key = `${credential.name} ${operation.method} ${operation.path}`;
         run.answers.set(key, await send(credential, operation.method, path));
       }
     }
     // The preflight of the public routes, from the Web's origin.
     for (const operation of ordered) {
-      const path = `/v1${fill(operation.path)}`;
+      const path = `/v1${fill(operation.path, run.unknownParameters)}`;
       run.answers.set(
         `preflight ${operation.method} ${operation.path}`,
         await send(CREDENTIAL_LIST[0] as Credential, "OPTIONS", path, {
@@ -1168,6 +1171,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
 
     it("sweeps every registered operation with every credential (completeness 1)", () => {
       for (const state of runs.values()) {
+        expect([...state.unknownParameters]).toEqual([]);
         const swept = [...state.answers.keys()].filter((key) =>
           CREDENTIAL_LIST.some(
             (c) => key.startsWith(`${c.name} `) && !key.includes(" journey "),
