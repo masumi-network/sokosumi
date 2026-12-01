@@ -7,6 +7,7 @@ import {
 import { expect, it, onTestFinished } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
+import { linkFixtureEvents } from "@/test/charge-link";
 import { listAdminSeoAlerts } from "./admin-seo-alerts";
 
 const enabled =
@@ -47,6 +48,7 @@ it.skipIf(!enabled)(
       };
       await tx.$executeRaw`CREATE TABLE ${sharedTable("taskEvent")} ("taskId" text, status text, "coworkerId" text, "createdAt" timestamp, id text, comment text, "userId" text, "sokoBotId" uuid, "transactionId" text, cents bigint, network text)`;
       await tx.$executeRaw`CREATE TABLE ${netTable("mainnet", "Transaction")} (id text, amount bigint)`;
+      await tx.$executeRaw`CREATE TABLE ${netTable("mainnet", "task_event_charge")} ("taskEventId" text, network text, "transactionId" text)`;
       for (const ddl of [
         'project_seo_analysis(id uuid, "auditId" uuid, "projectId" uuid, "requestedBy" text, request jsonb, status text, "taskId" text, kind text, "createdAt" timestamp, "updatedAt" timestamp, "failureReason" text)',
         'seo_audit(id uuid, "workspaceId" uuid, "deletedAt" timestamp, "archivedAt" timestamp)',
@@ -295,7 +297,9 @@ it.skipIf(!enabled)(
           (row) => row.taskId === taskId,
         );
       await tx.$executeRaw`UPDATE task SET status='OUT_OF_CREDITS' WHERE id='metered31'`;
-      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId",cents,"createdAt",id) VALUES ('metered31','OUT_OF_CREDITS','worker',9000000000000,timezone('UTC',now()),'paused')`;
+      // A charge from before the link: its column alone is no charge.
+      await tx.$executeRaw`INSERT INTO ${netTable("mainnet", "Transaction")} VALUES ('unlinked-debit',-9000000000000)`;
+      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId","transactionId",cents,"createdAt",id) VALUES ('metered31','OUT_OF_CREDITS','worker','unlinked-debit',9000000000000,timezone('UTC',now()),'paused')`;
       expect(
         (await billing()).billing.find((row) => row.taskId === "metered31"),
       ).toMatchObject({
@@ -331,6 +335,7 @@ it.skipIf(!enabled)(
       await tx.$executeRaw`UPDATE task SET status='COMPLETED' WHERE id IN ('metered31','metered32')`;
       await tx.$executeRaw`INSERT INTO ${netTable("mainnet", "Transaction")} VALUES ('real-debit',-9000000000000)`;
       await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId","transactionId",cents,"createdAt",id) VALUES ('metered31','COMPLETED','worker','real-debit',9000000000000,timezone('UTC',now()),'settled'),('metered32','COMPLETED','different',NULL,12000000000000,timezone('UTC',now()),'untrusted')`;
+      await linkFixtureEvents(tx, ["settled"]);
       const done = await billing();
       expect(done.pricingAttention).toBe(1);
       expect(await incident("metered32")).toMatchObject({
@@ -370,6 +375,7 @@ it.skipIf(!enabled)(
       await tx.$executeRaw`UPDATE project_seo_analysis SET request=jsonb_set(request,'{fullAuditCost}',${JSON.stringify(cost)}::jsonb) WHERE "taskId"='metered31'`;
       await tx.$executeRaw`INSERT INTO ${netTable("mainnet", "Transaction")} VALUES ('duplicate-debit',-9000000000000)`;
       await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId","transactionId",cents,"createdAt",id) VALUES ('metered31','COMPLETED','worker','duplicate-debit',9000000000000,timezone('UTC',now()),'duplicate')`;
+      await linkFixtureEvents(tx, ["duplicate"]);
       expect(
         (await billing()).billing.find((row) => row.taskId === "metered31"),
       ).toMatchObject({
@@ -459,6 +465,11 @@ it.skipIf(!enabled)(
         ('light44','COMPLETED','different','light-wrong-debit',1200000000000,timezone('UTC',now()),'custom-paid')`;
       await tx.$executeRaw`INSERT INTO project_seo_observation VALUES(${id(90)}::uuid,${id(41)}::uuid,NULL,'light41','seo_coworker','audit_lite',NULL,'{}',ARRAY[${id(91)}::uuid],timezone('UTC',now()))`;
       await tx.$executeRaw`INSERT INTO seo_connection ("workspaceId","userId",provider,status) VALUES (${workspace}::uuid,'lightowner','search_console','NEEDS_RECONNECT')`;
+      await linkFixtureEvents(tx, [
+        "light-settled",
+        "light-untrusted",
+        "custom-paid",
+      ]);
       const lightBilling = await alerts({
         period: "all",
         page: 1,

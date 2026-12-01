@@ -137,7 +137,8 @@ async function seedReaders(db: Client, tied: boolean) {
   const windowEnd = new Date(Date.now() + 1000);
   return {
     events,
-    async read() {
+    /** `backfilled`: whether the column-only charge has its link yet. */
+    async read(backfilled: boolean) {
       publish.mockClear();
       webhook.mockClear();
       const answers: Record<string, string> = {};
@@ -151,10 +152,17 @@ async function seedReaders(db: Client, tied: boolean) {
         ["history", "/history", userKey, tasks[0]],
       ] as const) {
         answers[label] = await request(path, key);
-        expect(answers[label], label).toContain(contains);
+        // The ledger reads a Task debit through its link: before the backfill
+        // the column-only charge is not in it, and the linked one is.
+        if (label === "ledger" && !backfilled) {
+          expect(answers[label], label).not.toContain(debits[0]);
+          expect(answers[label], label).toContain(debits[1]);
+        } else expect(answers[label], label).toContain(contains);
       }
       const totals = await taskCreditsCharged(tasks);
-      expect(tasks.map((id) => totals.get(id))).toEqual([2, 2]);
+      expect(tasks.map((id) => totals.get(id))).toEqual(
+        backfilled ? [2, 2] : [undefined, 2],
+      );
       answers.charges = JSON.stringify(tasks.map((id) => totals.get(id)));
       answers.stats = JSON.stringify(
         await activityStats(bot, new Date(0), windowEnd),
@@ -165,7 +173,7 @@ async function seedReaders(db: Client, tied: boolean) {
       SELECT 'run'::text AS run,'COMPLETED'::text AS task_status,false AS needs_credits,false AS retrying,false AS price_pending,
       '{}'::jsonb AS request,${tasks[0]}::text AS "taskId",${worker.id}::text AS approved_worker,true AS metered
     ), ${seoBillingCtes()} SELECT charged_credits::text AS charged FROM billing_summary`);
-      expect(Number(billing[0]?.charged)).toBe(2);
+      expect(Number(billing[0]?.charged)).toBe(backfilled ? 2 : 0);
       answers.seo = JSON.stringify(billing);
       await publishTaskEventData({
         userId: user.id,
@@ -207,7 +215,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       afterAll(() => vi.useRealTimers());
       it("returns equal response bytes and publishes the same payload after tagging and linking", async () => {
         vi.useFakeTimers({ toFake: ["Date"], now: new Date() });
-        const before = await world.read();
+        const before = await world.read(false);
         const {
           DATABASE_SCHEMA_SHARED: shared,
           DATABASE_SCHEMA_MAINNET: main,
@@ -230,9 +238,14 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             )
           ).rows[0].linked,
         ).toBe(world.events.length);
-        const after = await world.read();
+        const after = await world.read(true);
         if (!tied) {
-          expect(after).toEqual(before);
+          // Every answer that shows the column-only charge changes with its
+          // link; the ones that never show it stay equal bytes.
+          const unchanged = ["bot", "history", "realtime", "webhook"] as const;
+          const pick = (answers: typeof before) =>
+            Object.fromEntries(unchanged.map((key) => [key, answers[key]]));
+          expect(pick(after)).toEqual(pick(before));
           return;
         }
         // Ties are unordered on origin/main. Production held no such pair on

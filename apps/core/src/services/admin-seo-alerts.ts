@@ -1,7 +1,7 @@
 import type { z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { SEO_FULL_AUDIT_CREDITS, seoFullAuditPrice } from "@sokosumi/utils";
 import {
   SEO_PRICE_PENDING_COMMENT,
@@ -69,7 +69,7 @@ export async function listAdminSeoAlerts(
         WHERE e."taskId" = t.id AND e."coworkerId" = a.request #>> '{fullAuditBillingContext,coworkerId}'
           AND e."userId" IS NULL AND e."sokoBotId" IS NULL
           AND ((e.status IS NULL AND e.comment = ${SEO_PRICE_PENDING_COMMENT})
-            OR (e.status = 'OUT_OF_CREDITS' AND e.cents > 0 AND e."transactionId" IS NULL))
+            OR (e.status = 'OUT_OF_CREDITS' AND e.cents > 0 AND NOT EXISTS (SELECT 1 FROM ${netTable("mainnet", "task_event_charge")} l WHERE l."taskEventId"=e.id)))
           AND a.request #>> '{price,kind}' = 'cost_plus'
           AND NOT EXISTS(SELECT 1 FROM ${sharedTable("taskEvent")} closed WHERE closed."taskId"=t.id
             AND closed.status IN ('FAILED','COMPLETED','CANCELED') AND closed."createdAt" >= e."createdAt")

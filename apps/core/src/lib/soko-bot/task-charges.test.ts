@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 
 const { findManyMock } = vi.hoisted(() => ({ findManyMock: vi.fn() }));
 
+// These doubles describe the shared layout's Prisma relation loads.
+vi.mock("@/lib/db/network-scope", async (load) => ({
+  ...(await load<typeof import("@/lib/db/network-scope")>()),
+  networkUsesSharedSchema: () => true,
+}));
+
 vi.mock("@/lib/db/prisma", () => ({
   default: { taskEvent: { findMany: findManyMock } },
 }));
@@ -13,9 +19,11 @@ describe("taskCreditsCharged", () => {
 
   it("sums each Task's debits and reads only debits", async () => {
     findManyMock.mockResolvedValue([
-      { taskId: "a", transaction: { amount: -1_000_000_000_000n } },
-      { taskId: "a", transaction: { amount: -500_000_000_000n } },
-      { taskId: "b", transaction: { amount: -20_000_000_000n } },
+      { taskId: "a", charge: { transaction: { amount: -1_000_000_000_000n } } },
+      { taskId: "a", charge: { transaction: { amount: -500_000_000_000n } } },
+      { taskId: "b", charge: { transaction: { amount: -20_000_000_000n } } },
+      // A charge from before the link: its column alone is no charge.
+      { taskId: "c", transactionId: "txn_old", charge: null },
     ]);
     const charged = await taskCreditsCharged(["a", "b", "c"]);
     expect(charged.get("a")).toBe(150);
@@ -28,7 +36,7 @@ describe("taskCreditsCharged", () => {
       expect.objectContaining({
         where: {
           taskId: { in: ["a", "b", "c"] },
-          transaction: { amount: { lt: 0 } },
+          charge: { transaction: { amount: { lt: 0 } } },
         },
       }),
     );

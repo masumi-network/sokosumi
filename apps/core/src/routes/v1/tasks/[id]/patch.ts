@@ -572,7 +572,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           events: [
             ...updatedTask.events,
             {
-              transaction: null,
+              charge: null,
               ...statusEvent,
             },
           ],

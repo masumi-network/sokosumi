@@ -151,7 +151,7 @@ type JobProjection = { jobs: JobWithListSummaryRelations[] };
 type WithJobs<T> = Omit<T, "jobs"> & JobProjection;
 
 type TaskEvents = {
-  events?: { transactionId: string | null; network: string | null }[];
+  events?: { id: string; network: string | null }[];
 };
 
 /** On the split layout, load the debits that count toward the Task's credits. */

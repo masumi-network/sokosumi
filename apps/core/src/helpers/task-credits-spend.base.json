@@ -143,8 +143,8 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 2>", "0"]
+              "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+              "values": ["<id 1>", "mainnet", "0"]
             },
             {
               "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -478,8 +478,8 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 2>", "0"]
+              "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+              "values": ["<id 1>", "mainnet", "0"]
             },
             {
               "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -779,8 +779,8 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 2>", "0"]
+              "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+              "values": ["<id 1>", "mainnet", "0"]
             },
             {
               "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -1023,8 +1023,8 @@
                 "values": [null, "0"]
               },
               {
-                "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-                "values": [null, "0"]
+                "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+                "values": ["<id 1>", null, "0"]
               },
               {
                 "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -1402,8 +1402,8 @@
                 "values": [null, "0"]
               },
               {
-                "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-                "values": ["<id 2>", "0"]
+                "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+                "values": ["<id 1>", "mainnet", "0"]
               },
               {
                 "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -2014,8 +2014,8 @@
                 "values": [null, "0"]
               },
               {
-                "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-                "values": ["<id 2>", "0"]
+                "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+                "values": ["<id 1>", "mainnet", "0"]
               },
               {
                 "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -2272,8 +2272,8 @@
                 "values": [null, "0"]
               },
               {
-                "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-                "values": ["<id 2>", "0"]
+                "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+                "values": ["<id 1>", "mainnet", "0"]
               },
               {
                 "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -2848,8 +2848,8 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 1>", "0"]
+              "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+              "values": ["<id 4>", "mainnet", "0"]
             },
             {
               "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -3033,8 +3033,8 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": [null, "0"]
+              "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+              "values": ["<id 1>", null, "0"]
             },
             {
               "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -3419,8 +3419,8 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": [null, "0"]
+              "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+              "values": ["<id 1>", null, "0"]
             },
             {
               "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -3541,8 +3541,8 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 1>", "0"]
+              "sql": "SELECT \"public\".\"task_event_charge\".\"taskEventId\", \"public\".\"task_event_charge\".\"network\", \"public\".\"task_event_charge\".\"transactionId\" FROM \"public\".\"task_event_charge\" WHERE (\"public\".\"task_event_charge\".\"taskEventId\" = $1 AND \"public\".\"task_event_charge\".\"network\" = $2) OFFSET $3",
+              "values": ["<id 4>", "mainnet", "0"]
             },
             {
               "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
@@ -4292,6 +4292,10 @@
               "values": ["0"]
             },
             {
+              "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
+              "values": ["<id 1>"]
+            },
+            {
               "sql": "COMMIT",
               "values": []
             }
@@ -4623,6 +4627,10 @@
               "values": ["0"]
             },
             {
+              "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
+              "values": ["<id 1>"]
+            },
+            {
               "sql": "COMMIT",
               "values": []
             }
@@ -4918,6 +4926,10 @@
             {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
+            },
+            {
+              "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
+              "values": ["<id 1>"]
             },
             {
               "sql": "COMMIT",
@@ -5535,6 +5547,10 @@
                 "values": ["0"]
               },
               {
+                "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
+                "values": ["<id 1>"]
+              },
+              {
                 "sql": "COMMIT",
                 "values": []
               }
@@ -6143,6 +6159,10 @@
                 "values": ["0"]
               },
               {
+                "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
+                "values": ["<id 1>"]
+              },
+              {
                 "sql": "COMMIT",
                 "values": []
               }
@@ -6393,6 +6413,10 @@
               {
                 "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
                 "values": ["0"]
+              },
+              {
+                "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
+                "values": ["<id 1>"]
               },
               {
                 "sql": "COMMIT",
@@ -6963,6 +6987,10 @@
             {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
+            },
+            {
+              "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
+              "values": ["<id 4>"]
             },
             {
               "sql": "COMMIT",
@@ -7644,6 +7672,10 @@
             {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
+            },
+            {
+              "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
+              "values": ["<id 4>"]
             },
             {
               "sql": "COMMIT",
