@@ -5,6 +5,8 @@ import { builtinModules } from "node:module";
 import path from "node:path";
 import ts from "@typescript/typescript6";
 
+export const CANDIDATE_INVENTORY_ROOTS = ["apps", "packages", "scripts"];
+
 // Computed sites reviewed for this inventory; source changes require reclassification.
 const COMPUTED_SITES: Record<string, { digest: string; reason: string }> = {
   "apps/apple/scripts/update-emoji-data.mjs": {
@@ -40,7 +42,7 @@ const COMPUTED_SITES: Record<string, { digest: string; reason: string }> = {
 export function inventoryCandidateImports(root: string, files?: string[]) {
   const tracked =
     files ??
-    execFileSync("git", ["ls-files", "-z", "apps", "packages", "scripts"], {
+    execFileSync("git", ["ls-files", "-z", ...CANDIDATE_INVENTORY_ROOTS], {
       cwd: root,
       encoding: "utf8",
     })
