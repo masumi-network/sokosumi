@@ -21,6 +21,7 @@ export async function copyPostgresTestDatabase(
     | "cron_test"
     | "credit_grant_test"
     | "credit_refund_test"
+    | "delegation_job_test"
     | "eval_lane_test"
     | "files_import_test"
     | "history_link_test"

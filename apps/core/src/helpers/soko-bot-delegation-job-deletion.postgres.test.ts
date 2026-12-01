@@ -23,6 +23,7 @@ import {
 import {
   checkDelegationJobGate,
   delegation,
+  delegationJobGateSql,
   link,
   net,
   shared,
@@ -245,10 +246,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                   expect(peerState.linkJob).toBe(current.jobId);
                   if (path === "account") {
                     const counts = await tx.$queryRawUnsafe(
-                      `SELECT count(*) FILTER(WHERE d."jobId" IS NOT NULL AND l."delegationId" IS NULL AND d."updatedAt">=TIMESTAMP '2000-01-01')::int AS job_without_link,
-                      count(*) FILTER(WHERE l."delegationId" IS NOT NULL AND d."jobId" IS DISTINCT FROM l."jobId")::int AS link_differs_from_column,
-                      count(*) FILTER(WHERE l."delegationId" IS NOT NULL AND d.network IS DISTINCT FROM l.network)::int AS link_differs_from_tag
-                      FROM ${delegation} d LEFT JOIN ${link("preprod")} l ON l."delegationId"=d.id WHERE d.id=$1`,
+                      delegationJobGateSql("preprod", "id"),
+                      "-infinity",
                       peer.delegation,
                     );
                     expect(counts).toEqual([
@@ -256,6 +255,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                         job_without_link: 0,
                         link_differs_from_column: 1,
                         link_differs_from_tag: 0,
+                        column_names_missing_job: 0,
                       },
                     ]);
                     if (process.env.DECISION_GATE_OUT)
