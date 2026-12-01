@@ -19,6 +19,7 @@ import {
   vi,
 } from "vitest";
 
+import { expectCoreLog } from "@/test/core-log";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
 
@@ -33,6 +34,24 @@ vi.mock("@/lib/network", async (original) => {
 vi.mock("@/lib/ably/client", async () =>
   (await import("@/test/ably-client")).fakeAblyClientModule(),
 );
+/** Armed by a case: the settlement's stop-rule step throws, once. */
+const fault = vi.hoisted(() => ({ afterRunEnd: false }));
+vi.mock("./soko-bot-schedule.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("./soko-bot-schedule.service")>();
+  return {
+    ...actual,
+    recordCompletedScheduleRun: async (
+      ...args: Parameters<typeof actual.recordCompletedScheduleRun>
+    ) => {
+      if (fault.afterRunEnd) {
+        fault.afterRunEnd = false;
+        throw new Error("Fault after the run's end");
+      }
+      return actual.recordCompletedScheduleRun(...args);
+    },
+  };
+});
 vi.mock("@/services/soko-bot-proactive.service", async (original) => ({
   ...(await original<object>()),
   proactiveGate: async () => ({ ok: true, usedToday: 0, limit: 1_000 }),
@@ -53,6 +72,7 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
   let cron: typeof import("./soko-bot-schedules-sync.service").sokoBotSchedulesSyncService;
   let controlPlane: typeof import("./soko-bot-control-plane.service").sokoBotControlPlane;
   let purge: typeof import("./soko-bot-schedule.service").purgeSokoBotSchedules;
+  let finishStaleSchedule: typeof import("@/lib/soko-bot/schedule-resume").finishStaleSchedule;
   let retentionMs: number;
 
   beforeAll(async () => {
@@ -70,6 +90,7 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
       purgeSokoBotSchedules: purge,
       SOKO_BOT_SCHEDULE_RETENTION_MS: retentionMs,
     } = await import("./soko-bot-schedule.service"));
+    ({ finishStaleSchedule } = await import("@/lib/soko-bot/schedule-resume"));
   }, 60_000);
 
   afterAll(() => vi.unstubAllEnvs());
@@ -198,13 +219,19 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
   }
 
   /** The statements a call sent, and how many came before the turn's start. */
-  async function recorded<T>(run: () => Promise<T>) {
+  async function recorded<T>(
+    run: () => Promise<T>,
+    outcome: { status: "FAILED" | "COMPLETED"; throws?: unknown } = {
+      status: "FAILED",
+    },
+  ) {
     const recorder = recordStatements();
     let beforeStart: number | null = null;
     const start = vi
       .spyOn(controlPlane, "startTurn")
       .mockImplementation(async (input) => {
         beforeStart ??= recorder.texts.length;
+        if (outcome.throws) throw outcome.throws;
         if (!input.sokoBotId) throw new Error("Expected a scheduled bot");
         const turn = await prisma.sokoBotTurn.create({
           data: {
@@ -212,8 +239,9 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
             workspaceId: input.workspaceId,
             requestedByUserId: input.userId,
             source: "SCHEDULE",
-            status: "FAILED",
-            errorKind: "turn_deadline_exceeded",
+            status: outcome.status,
+            errorKind:
+              outcome.status === "FAILED" ? "turn_deadline_exceeded" : null,
             clientTurnId: input.clientTurnId,
             userMessage: input.message,
             capabilityNames: [],
@@ -226,8 +254,10 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
           turnId: turn.id,
           sokoBotId: turn.sokoBotId,
           sessionId: "fixture",
-          status: "FAILED",
-          errorKind: "turn_deadline_exceeded",
+          status: outcome.status,
+          ...(outcome.status === "FAILED"
+            ? { errorKind: "turn_deadline_exceeded" }
+            : {}),
           route: "DIRECT_RESPONSE",
           capabilities: [],
           duplicate: true,
@@ -303,4 +333,99 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
       expect(names(purged.texts, other)).toEqual([]);
     },
   );
+
+  it("C7: a fault after the run's end rolls the run's end back with the settlement", async () => {
+    const own = await seed("mainnet", {
+      nextRunAt: new Date(Date.now() - HOUR),
+    });
+    fault.afterRunEnd = true;
+    const tick = await recorded(
+      () =>
+        cron.syncDueSchedules(createNetworkScope("mainnet"), {
+          shouldContinue: () => true,
+        }),
+      { status: "COMPLETED" },
+    );
+    expect(fault.afterRunEnd).toBe(false);
+    // The run still CLAIMED after the rollback, so the failure path ends it.
+    expect(tick.result).toMatchObject({ claimed: 1, failed: 1 });
+    const [schedule, runs] = await state(own);
+    expect(runs).toEqual([
+      expect.objectContaining({
+        status: "FAILED",
+        errorKind: "schedule_failed",
+      }),
+    ]);
+    expect(schedule).toMatchObject({
+      completedRuns: 0,
+      consecutiveFailures: 1,
+    });
+  });
+
+  it("C11: a failed start's settlement is one attempt on the Network's client", async () => {
+    const own = await seed("mainnet", {
+      nextRunAt: new Date(Date.now() - HOUR),
+    });
+    const real = createNetworkScope("mainnet");
+    let attempts = 0;
+    /** The callback's first run meets a serialization failure. */
+    const conflicting =
+      <A extends unknown[], T>(callback: (...args: A) => Promise<T>) =>
+      async (...args: A) => {
+        attempts += 1;
+        if (attempts === 1)
+          throw Object.assign(new Error("conflict"), {
+            code: "P2034",
+          });
+        return callback(...args);
+      };
+    const scope = Object.create(real, {
+      netTransactionOnce: {
+        value: (
+          ...[callback, options]: Parameters<typeof real.netTransactionOnce>
+        ) => real.netTransactionOnce(conflicting(callback), options),
+      },
+      netTransaction: {
+        value: (
+          ...[callback, message, level]: Parameters<typeof real.netTransaction>
+        ) => real.netTransaction(conflicting(callback), message, level),
+      },
+    }) as typeof real;
+    const tick = await recorded(
+      () => cron.syncDueSchedules(scope, { shouldContinue: () => true }),
+      { status: "FAILED", throws: new Error("Start failed") },
+    );
+    expect(attempts).toBe(1);
+    expect(tick.result).toMatchObject({ claimed: 1, failed: 1 });
+    const [, runs] = await state(own);
+    expect(runs).toEqual([expect.objectContaining({ status: "CLAIMED" })]);
+  });
+
+  it("C12: a stale schedule's finish ends only a run of that schedule", async () => {
+    const stale = await seed("mainnet", {
+      nextRunAt: new Date(Date.now() + HOUR),
+    });
+    const other = await seed("mainnet", {
+      nextRunAt: new Date(Date.now() + HOUR),
+    });
+    const run = await other.db.sokoBotScheduleRun.create({
+      data: {
+        scheduleId: other.schedule.id,
+        scheduledFor: other.schedule.nextRunAt,
+        status: "CLAIMED",
+        attempt: 1,
+        leaseToken: "lease-1",
+      },
+    });
+    expectCoreLog("warn", "Disabled a stale Soko Bot schedule");
+    await expect(
+      finishStaleSchedule(createNetworkScope("mainnet"), stale.schedule, run),
+    ).resolves.toBe(false);
+    expect(
+      await other.db.sokoBotScheduleRun.findUniqueOrThrow({
+        where: { id: run.id },
+      }),
+    ).toEqual(run);
+    expect((await state(stale))[0]).toMatchObject({ enabled: false });
+  });
 });
