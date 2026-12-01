@@ -151,6 +151,7 @@
       "account": "Cuenta",
       "notifications": "Notificaciones",
       "notificationSettings": "Ajustes de notificaciones",
+      "organization": "Organización",
       "billing": "Facturación",
       "connections": "Conexiones",
       "developer": "Desarrollador",
@@ -176,8 +177,7 @@
       "creditsExpiresInDays": "Los créditos se restablecen en {days, plural, =1 {1 día} other {# días}}",
       "creditsExpiresToday": "Los créditos se restablecen hoy",
       "creditsExpired": "El período de créditos terminó",
-      "organizations": "Organizaciones",
-      "organization": "Organización"
+      "organizations": "Organizaciones"
     },
     "OrganizationSwitcher": {
       "switchWorkspace": "Cambiar espacio de trabajo",
@@ -189,7 +189,7 @@
       "userAvatarAlt": "Avatar del usuario",
       "inviteMembers": "Invitar miembros",
       "organizationSettings": "Ajustes",
-      "membersAndSettings": "Miembros y ajustes",
+      "membersAndSettings": "Miembros",
       "roleAndMemberCount": "{role, select, owner {Propietario} admin {Admin} other {Miembro}} · {count, plural, =1 {1 miembro} other {# miembros}}",
       "justYou": "Solo tú"
     },
@@ -6149,9 +6149,16 @@
           "groups": {
             "work": "Trabajo",
             "records": "Registros",
+            "company": "Empresa",
             "marketing": "Marketing"
           },
-          "seo": "SEO"
+          "seo": "SEO",
+          "companyOverview": "Resumen",
+          "companyDataRooms": "Salas de datos",
+          "companyTeam": "Equipo",
+          "companyHolidays": "Ausencias",
+          "companyFundraising": "Fundraising",
+          "companyProfile": "Perfil"
         },
         "ChatLists": {
           "title": "Chats recientes",
@@ -9543,6 +9550,10 @@
             "cancel": "Cancelar",
             "confirm": "Revocar enlace"
           }
+        },
+        "Deletion": {
+          "title": "Eliminar organización",
+          "description": "Elimina este espacio de trabajo para todos sus integrantes. Otros miembros, una suscripción activa y trabajo pendiente lo bloquean hasta que desaparezcan."
         }
       }
     },
@@ -10833,6 +10844,10 @@
         "empty": "Sube un sticker para empezar tu colección.",
         "collection": "Stickers guardados",
         "select": "Seleccionar {name}"
+      },
+      "SokoBotMentionHint": {
+        "answersWhenMentioned": "{name} responde cuando lo mencionas.",
+        "mention": "Mencionar a {name}"
       }
     },
     "Drive": {
@@ -11196,6 +11211,8 @@
         "loadFailedDescription": "Puede que se haya cerrado o que pertenezca a otro espacio de trabajo.",
         "retry": "Reintentar",
         "backToFiles": "Volver a Archivos",
+        "backToRooms": "Volver a las salas de datos",
+        "openFolder": "Abrir carpeta en Archivos",
         "copyLink": "Copiar enlace",
         "linkCopied": "Enlace copiado",
         "linkCopyFailed": "No se pudo copiar el enlace",
@@ -11284,10 +11301,15 @@
           "moveDown": "Bajar {name}",
           "save": "Guardar orden",
           "saved": "Orden guardado",
-          "saveFailed": "No se pudo guardar el orden"
+          "saveFailed": "No se pudo guardar el orden",
+          "upload": "Subir archivos",
+          "uploaded": "{count, plural, one {# archivo subido} other {# archivos subidos}}",
+          "uploadFailed": "{count, plural, one {# archivo no se pudo subir} other {# archivos no se pudieron subir}}"
         },
         "Company": {
           "intro": "Los datos legales de la empresa, en la página Empresa de la sala. Los visitantes pueden leerlos, pero no cambiarlos. Deja vacía la razón social para ocultar la página.",
+          "fromProfile": "Estos datos vienen de la pestaña Empresa y todas las salas los muestran. Cámbialos allí.",
+          "editInCompany": "Editar el perfil",
           "sections": {
             "company": "Empresa",
             "addresses": "Direcciones y contacto",
@@ -12110,6 +12132,7 @@
         "contacts": "Seguimientos",
         "marketing": "Estrategia de marketing",
         "sokoBot": "Soko Bot",
+        "leave": "Ausencias",
         "canceled": "Mostrar eventos cancelados"
       },
       "source": {
@@ -12221,6 +12244,11 @@
         "running": "En curso",
         "done": "Hecho",
         "failed": "Falló"
+      },
+      "leaveKind": {
+        "HOLIDAY": "Vacaciones",
+        "SICK": "Baja por enfermedad",
+        "OTHER": "Otra ausencia"
       }
     },
     "You": {
@@ -13360,6 +13388,313 @@
         "connect": "Abrir Soko Bots"
       }
     },
+    "Company": {
+      "title": "Empresa",
+      "description": "El perfil, el equipo, las ausencias y la ronda de tu empresa en un solo lugar.",
+      "loading": "Cargando la empresa",
+      "personalWorkspaceTitle": "Empresa vive en un espacio de organización",
+      "personalWorkspace": "Cambia al espacio de trabajo de tu organización para llevar aquí su perfil, equipo, ausencias y ronda.",
+      "error": {
+        "title": "No se pudo cargar la empresa",
+        "description": "Algo salió mal. Inténtalo de nuevo.",
+        "retry": "Intentar de nuevo"
+      },
+      "tabs": {
+        "profile": "Perfil",
+        "team": "Equipo",
+        "holidays": "Ausencias",
+        "fundraising": "Fundraising"
+      },
+      "saveFailed": "No se pudo guardar el cambio",
+      "saved": "Guardado",
+      "remove": "Quitar",
+      "cancel": "Cancelar",
+      "add": "Añadir",
+      "save": "Guardar",
+      "none": "—",
+      "profile": {
+        "intro": "La empresa detrás de este espacio. Cada sala de datos muestra estos datos legales en su página Empresa.",
+        "draftFromRoom": "Rellenado desde tu sala de datos. Guarda una vez para conservarlo aquí.",
+        "sections": {
+          "basics": "Empresa",
+          "legal": "Entidad legal",
+          "addresses": "Direcciones y contacto",
+          "euRepresentative": "Representante en la UE (RGPD artículo 27)",
+          "ukRepresentative": "Representante en el Reino Unido",
+          "taxAndShares": "Impuestos y acciones",
+          "basicsHint": "Cómo se presenta la empresa."
+        },
+        "fields": {
+          "tradingName": "Nombre comercial",
+          "headcount": "Plantilla",
+          "description": "Descripción",
+          "legalName": "Nombre legal",
+          "legalForm": "Forma jurídica",
+          "jurisdiction": "Jurisdicción",
+          "registrationAuthority": "Registro",
+          "registrationNumber": "Número de registro",
+          "incorporated": "Fecha de constitución",
+          "registeredOffice": "Domicilio social",
+          "registeredAgent": "Agente registrado",
+          "businessAddress": "Dirección comercial",
+          "contactEmail": "Correo de contacto legal",
+          "websites": "Sitios web",
+          "eu": {
+            "name": "Nombre",
+            "email": "Correo",
+            "address": "Dirección postal"
+          },
+          "uk": {
+            "name": "Nombre",
+            "email": "Correo",
+            "address": "Dirección postal"
+          },
+          "vatId": "NIF-IVA",
+          "ein": "EIN",
+          "authorizedShares": "Acciones autorizadas",
+          "parValue": "Valor nominal"
+        },
+        "legalNameRequired": "Indica primero el nombre legal de la empresa.",
+        "save": "Guardar perfil",
+        "saved": "Perfil guardado",
+        "summary": {
+          "legalName": "Nombre legal",
+          "noName": "Todavía sin nombre legal",
+          "tradingAs": "opera como {name}",
+          "headcount": "{count, plural, one {# persona} other {# personas}}",
+          "edit": "Editar",
+          "add": "Añadir",
+          "completeness": "{filled} de {total} datos que necesita una sala",
+          "missing": "Falta: {facts}",
+          "sectionEmpty": "Todavía no hay nada."
+        }
+      },
+      "team": {
+        "addPerson": "Añadir a alguien sin cuenta",
+        "columns": {
+          "name": "Nombre",
+          "role": "Puesto",
+          "start": "Desde",
+          "type": "Tipo",
+          "location": "Ubicación",
+          "manager": "Responsable",
+          "holidays": "Vacaciones restantes"
+        },
+        "noAllowance": "Sin asignación",
+        "daysLeft": "{count, plural, one {# día} other {# días}}",
+        "fields": {
+          "name": "Nombre",
+          "roleTitle": "Puesto",
+          "startDate": "Fecha de inicio",
+          "employmentType": "Tipo de contrato",
+          "location": "Ubicación",
+          "managerId": "Responsable",
+          "noManager": "Sin responsable",
+          "allowanceDays": "Días de vacaciones al año",
+          "notes": "Notas",
+          "email": "Correo",
+          "phone": "Teléfono",
+          "dateOfBirth": "Fecha de nacimiento",
+          "idNumbers": "Números de identificación",
+          "emergencyContact": "Contacto de emergencia"
+        },
+        "sections": {
+          "work": "Trabajo",
+          "personal": "Contacto y datos personales",
+          "compensation": "Retribución"
+        },
+        "personalHint": "Visible para el propietario, los administradores y la persona.",
+        "compensationHint": "Visible solo para el propietario de la organización.",
+        "compensation": {
+          "salary": "Salario",
+          "currency": "Moneda",
+          "equity": "Participación",
+          "lastChangeAt": "Último cambio",
+          "history": "Condiciones anteriores",
+          "noHistory": "Sin condiciones anteriores",
+          "addHistory": "Añadir condiciones anteriores",
+          "note": "Nota",
+          "contract": "Contrato",
+          "uploadContract": "Subir contrato",
+          "noContract": "Sin contrato archivado",
+          "contractUploaded": "Contrato subido",
+          "uploadFailed": "No se pudo subir el contrato"
+        },
+        "removeTitle": "¿Quitar a {name} del equipo?",
+        "removeBody": "Sus ausencias y su retribución se quitan también.",
+        "addDialog": {
+          "title": "Añadir a alguien sin cuenta",
+          "description": "Para personas que trabajan aquí pero no tienen cuenta de Sokosumi. Los miembros ya están en el equipo.",
+          "nameRequired": "Hace falta un nombre."
+        },
+        "reportsTo": "reporta a {name}",
+        "noDetailsYet": "Todavía sin puesto ni ubicación",
+        "since": "Desde {date}",
+        "daysLeftShort": "{count, plural, one {# día} other {# días}} restantes",
+        "you": "Tú",
+        "ownRowHint": "Esta es tu fila. Tu nombre y tu foto vienen de tu cuenta.",
+        "accountSettings": "Ajustes de la cuenta",
+        "leavesWithOrganization": "Los miembros salen del equipo cuando salen de la organización."
+      },
+      "holidays": {
+        "emptyTitle": "Todavía no hay ausencias",
+        "empty": "Registra vacaciones, bajas y otras ausencias. Cada una aparece en el Calendario.",
+        "addLeave": "Registrar ausencia",
+        "export": "Exportar CSV",
+        "openCalendar": "Abrir el calendario",
+        "columns": {
+          "person": "Persona",
+          "from": "Desde",
+          "to": "Hasta",
+          "kind": "Tipo",
+          "days": "Días",
+          "note": "Nota"
+        },
+        "fields": {
+          "person": "Persona",
+          "from": "Desde",
+          "to": "Hasta",
+          "kind": "Tipo",
+          "note": "Nota"
+        },
+        "kinds": {
+          "HOLIDAY": "Vacaciones",
+          "SICK": "Baja",
+          "OTHER": "Otra"
+        },
+        "allowance": "{taken} de {allowance} días de vacaciones usados este año",
+        "allowanceNone": "{taken} días de vacaciones usados este año",
+        "endBeforeStart": "El final es anterior al inicio.",
+        "dialog": {
+          "title": "Registrar ausencia",
+          "description": "Primer y último día, inclusive. Los fines de semana no cuentan."
+        },
+        "days": "{count, plural, one {# día} other {# días}}",
+        "calendarTitle": "En el calendario"
+      },
+      "fundraising": {
+        "roundsTitle": "Rondas",
+        "emptyRoundsTitle": "Todavía no hay ronda",
+        "emptyRounds": "Añade la ronda que estás levantando: objetivo, pre-money, instrumento y fecha de cierre.",
+        "addRound": "Añadir ronda",
+        "editRound": "Editar ronda",
+        "committed": "Comprometido",
+        "committedHint": "Del tablero de Fundraising: cada inversor en la etapa Comprometido.",
+        "committedNotTracked": "No se registra aquí",
+        "openBoard": "Abrir tablero de Fundraising",
+        "columns": {
+          "round": "Ronda",
+          "target": "Objetivo",
+          "preMoney": "Pre-money",
+          "instrument": "Instrumento",
+          "status": "Estado",
+          "closeDate": "Fecha de cierre"
+        },
+        "fields": {
+          "name": "Nombre",
+          "targetUsd": "Objetivo (USD)",
+          "preMoneyUsd": "Pre-money (USD)",
+          "instrument": "Instrumento",
+          "status": "Estado",
+          "closeDate": "Fecha de cierre"
+        },
+        "statuses": {
+          "PLANNED": "Planeada",
+          "OPEN": "Abierta",
+          "CLOSED": "Cerrada"
+        },
+        "removeRoundTitle": "¿Quitar la ronda {name}?",
+        "removeRoundBody": "Los inversores del tablero de Fundraising se quedan.",
+        "committedLine": "{amount} comprometidos en el tablero de Fundraising",
+        "closes": "cierra {date}",
+        "targetLine": "Objetivo {amount}",
+        "preMoneyLine": "Pre-money {amount}",
+        "rooms": {
+          "roomsTitle": "Salas de datos",
+          "roomsHint": "Lo que contiene la carpeta Documents de cada sala. Lo que subas aparece en esa carpeta en Archivos.",
+          "noRoomsTitle": "Todavía no hay sala de datos",
+          "noRooms": "Convierte una carpeta de Archivos en sala; su carpeta Documents aparecerá aquí.",
+          "makeRoom": "Abrir salas de datos",
+          "openRoom": "Abrir sala",
+          "openFolder": "Abrir carpeta en Archivos",
+          "noFiles": "Todavía no hay archivos en Documents.",
+          "files": "{count, plural, one {# archivo} other {# archivos}}",
+          "uploadToRoom": "Subir un archivo",
+          "uploaded": "{count, plural, one {# archivo subido} other {# archivos subidos}}",
+          "uploadFailed": "{count, plural, one {# archivo no se pudo subir} other {# archivos no se pudieron subir}}"
+        }
+      },
+      "ownerOnlyTitle": "Para el propietario y los administradores",
+      "ownerOnly": "Esta página la llevan el propietario y los administradores de tu organización. Tu fila y tus ausencias están en Equipo y Ausencias.",
+      "overview": {
+        "title": "Resumen",
+        "team": "Equipo",
+        "people": "{count, plural, one {# persona} other {# personas}}",
+        "nobodyAway": "Nadie ausente hoy",
+        "awayToday": "Ausentes hoy: {names}",
+        "openTeam": "Abrir equipo",
+        "holidays": "Ausencias",
+        "daysLeft": "{count, plural, one {# día restante} other {# días restantes}}",
+        "leaveRecords": "{count, plural, one {# registro} other {# registros}}",
+        "nothingPlanned": "Nada planeado",
+        "openHolidays": "Abrir ausencias",
+        "fundraising": "Fundraising",
+        "noRound": "Todavía no hay ronda",
+        "status": {
+          "PLANNED": "Planeada",
+          "OPEN": "Abierta",
+          "CLOSED": "Cerrada"
+        },
+        "target": "objetivo {amount}",
+        "committed": "{amount} comprometidos en el tablero",
+        "committedNotTracked": "El importe comprometido no se registra aquí",
+        "openFundraising": "Abrir fundraising",
+        "dataRooms": "Salas de datos",
+        "rooms": "{count, plural, one {# sala} other {# salas}}",
+        "noRooms": "Todavía no hay sala",
+        "openDataRooms": "Abrir salas de datos",
+        "profile": "Perfil",
+        "noProfile": "Sin configurar",
+        "completeness": "{filled} de {total} datos rellenados",
+        "draftFromRoom": "Tomado de tu sala de datos, aún sin guardar",
+        "openProfile": "Abrir perfil",
+        "firstSteps": "Todavía no hay nada. Tres pasos ponen en marcha la empresa.",
+        "steps": {
+          "profile": {
+            "title": "Rellenar el perfil",
+            "body": "Nombre legal, registro y direcciones. Cada sala de datos los muestra."
+          },
+          "room": {
+            "title": "Crear una sala de datos",
+            "body": "Una carpeta de Archivos que solo abren las personas que dejas entrar."
+          },
+          "round": {
+            "title": "Añadir la ronda",
+            "body": "Objetivo, pre-money, instrumento y fecha de cierre."
+          }
+        },
+        "lastVisit": "última visita {when}",
+        "noVisit": "sin visitas aún",
+        "views7d": "{count, plural, one {# vista} other {# vistas}} esta semana",
+        "openQuestions": "{count, plural, one {# pregunta abierta} other {# preguntas abiertas}}",
+        "missing": "Falta: {facts}"
+      },
+      "dataRooms": {
+        "title": "Salas de datos",
+        "make": "Nueva sala de datos",
+        "emptyTitle": "Todavía no hay sala de datos",
+        "empty": "Elige una carpeta en Archivos y conviértela en sala, o crea una aquí a partir de una carpeta que ya tengas.",
+        "openFiles": "Ir a Archivos",
+        "private": "Privada",
+        "folder": "Carpeta",
+        "pickFolder": "Elige una carpeta",
+        "folderHint": "La carpeta y todo lo que contiene pasan a ser la sala. Crea primero la carpeta en Archivos.",
+        "newFolder": "Nueva carpeta en Archivos",
+        "existingFolder": "Una carpeta que ya existe",
+        "name": "Nombre de la sala",
+        "newFolderHint": "Crea la carpeta «{folder}/…» en Archivos, con el nombre de la sala, y la convierte en la sala."
+      }
+    },
     "Seo": {
       "title": "SEO",
       "intro": "Consulta los cambios, el trabajo pendiente y las próximas comprobaciones.",
@@ -13892,6 +14227,7 @@
           "filter": {
             "label": "Filtrar ideas de palabras clave",
             "all": "Todas",
+            "recommended": "Recomendadas",
             "needsAssessment": "Falta evaluar",
             "hint": "Ninguna comprobación ha estimado aún la probabilidad de conversión de estas ideas. Valora cada una tú mismo: ¿quieren tu producto quienes la buscan?"
           }
@@ -14811,9 +15147,10 @@
         "connectFailed": "No se pudo conectar {provider}. Inténtalo de nuevo.",
         "disconnectFailed": "No se pudo desconectar {provider}. Inténtalo de nuevo.",
         "popupBlocked": "Permite las ventanas emergentes para conectar {provider} e inténtalo de nuevo.",
-        "inFlight": "Termina primero la conexión en la ventana abierta.",
         "timeout": "La conexión ha tardado demasiado. Inténtalo de nuevo.",
-        "pending": "Completa la autorización en la ventana de conexión. Después, reintenta la verificación si hace falta.",
+        "pending": "La autorización de Google aún no ha terminado. Si autorizaste en Google, reintenta la verificación. Si no, inicia una nueva conexión.",
+        "pendingRestart": "La autorización no se completó. Inicia una nueva conexión.",
+        "waiting": "Completa la autorización en la ventana de Google. Si cerraste esa ventana, inicia una nueva conexión.",
         "changeAccount": "Cambiar de cuenta",
         "disconnectAccount": "Desconectar",
         "resume": "Reintentar la verificación de {provider}",

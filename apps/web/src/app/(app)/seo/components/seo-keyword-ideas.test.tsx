@@ -2,6 +2,7 @@ import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import deMessages from "../../../../../messages/de.json";
@@ -100,9 +101,11 @@ const model = {
 
 function renderIdeas(ideas: SeoKeywordGroup[], viewer = model) {
   render(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoKeywordIdeas ideas={ideas} model={viewer} />
-    </NextIntlClientProvider>,
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={ideas} model={viewer} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
   );
   return screen.getByRole("table");
 }
@@ -152,14 +155,16 @@ describe("SEO keyword idea sorting", () => {
       idea(APP, { conversion: "high", difficulty: 4, clicks: clicks(3) }),
     ]).ideas;
     render(
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-        <SeoKeywordIdeas
-          ideas={matches}
-          comparisonIdeas={[...matches, ...outside]}
-          model={{ ...model, data: withArticleIdeas() }}
-          onArticleIdeas={vi.fn()}
-        />
-      </NextIntlClientProvider>,
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+          <SeoKeywordIdeas
+            ideas={matches}
+            comparisonIdeas={[...matches, ...outside]}
+            model={{ ...model, data: withArticleIdeas() }}
+            onArticleIdeas={vi.fn()}
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
     );
     expect(screen.getByText(NO_ESTIMATES)).toBeVisible();
     expect(screen.queryByText(/room to gain/)).toBeNull();
@@ -196,19 +201,25 @@ describe("SEO keyword idea sorting", () => {
     const onArticleIdeas = vi.fn();
     const data = withArticleIdeas();
     render(
-      <NextIntlClientProvider locale="de" messages={deMessages} timeZone="UTC">
-        <SeoResultMessagesProvider messages={messages.App.Seo}>
-          <SeoKeywordIdeas
-            ideas={
-              keywordGroups([
-                idea(CYCLES, { conversion: "high", difficulty: 0 }),
-              ]).ideas
-            }
-            model={{ ...model, data }}
-            onArticleIdeas={onArticleIdeas}
-          />
-        </SeoResultMessagesProvider>
-      </NextIntlClientProvider>,
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider
+          locale="de"
+          messages={deMessages}
+          timeZone="UTC"
+        >
+          <SeoResultMessagesProvider messages={messages.App.Seo}>
+            <SeoKeywordIdeas
+              ideas={
+                keywordGroups([
+                  idea(CYCLES, { conversion: "high", difficulty: 0 }),
+                ]).ideas
+              }
+              model={{ ...model, data }}
+              onArticleIdeas={onArticleIdeas}
+            />
+          </SeoResultMessagesProvider>
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
     );
     // Result text stays English; the control follows the app language.
     expect(screen.getByText("Difficult topic")).toBeVisible();
@@ -337,13 +348,15 @@ it.each(["filter", "track"])(
   async (operation) => {
     const user = userEvent.setup();
     const view = (matches: SeoKeywordGroup[]) => (
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-        <SeoKeywordIdeas
-          ideas={matches}
-          comparisonIdeas={operation === "filter" ? ideas : matches}
-          model={model}
-        />
-      </NextIntlClientProvider>
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+          <SeoKeywordIdeas
+            ideas={matches}
+            comparisonIdeas={operation === "filter" ? ideas : matches}
+            model={model}
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>
     );
     const { rerender } = render(view(ideas));
     const sort = screen.getByRole("combobox", { name: "Sort by" });
@@ -372,3 +385,57 @@ it.each(["filter", "track"])(
     else expect(gain).toBeNull();
   },
 );
+
+it("lists only the recommended ideas, and their file says so", async () => {
+  const user = userEvent.setup();
+  const table = renderIdeas(ideas);
+  const filter = screen.getByRole("group", { name: "Filter keyword ideas" });
+  await user.click(
+    within(filter).getByRole("button", { name: "Recommended 1" }),
+  );
+  expect(order(table)).toEqual([APP]);
+  // The hint speaks for ideas without an estimate, not for recommended ones.
+  expect(screen.queryByText(/^No check has estimated/)).toBeNull();
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ideas");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  await user.click(
+    screen.getByRole("button", { name: "Export: Keyword ideas" }),
+  );
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Download CSV" }),
+  );
+  expect((click.mock.contexts[0] as HTMLAnchorElement).download).toMatch(
+    /^keyword-ideas-recommended-\d{4}-\d{2}-\d{2}\.csv$/,
+  );
+});
+
+it("opens with the sort a shared link names, and restoring clears it from the link", async () => {
+  const user = userEvent.setup();
+  const onUrlUpdate = vi.fn();
+  render(
+    <NuqsTestingAdapter
+      hasMemory
+      searchParams="?ideaSort=volume:desc"
+      onUrlUpdate={onUrlUpdate}
+    >
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={ideas} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  const table = screen.getByRole("table");
+  expect(order(table)[0]).toBe(POPULAR);
+  await user.click(screen.getByRole("button", { name: RESTORE }));
+  expect(order(table)[0]).toBe(APP);
+  expect(
+    onUrlUpdate.mock.lastCall?.[0].searchParams.get("ideaSort"),
+  ).toBeNull();
+  await user.click(sortButton(table, SEARCHES));
+  const link = onUrlUpdate.mock.lastCall?.[0].searchParams;
+  expect(link.get("ideaSort")).toBe("volume:desc");
+  // The sort names its section: a tracked idea must not turn the link into one for Keywords.
+  expect(link.get("rankings")).toBe("ideas");
+});

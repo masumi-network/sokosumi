@@ -18,6 +18,7 @@ import {
   recordSandboxAction,
   recordSandboxActionResult,
   recordSandboxReasoning,
+  recordSandboxStall,
   runSandboxTool,
   sandboxFileSource,
   sandboxPlanNote,
@@ -60,6 +61,14 @@ const completeSchema = z.object({
 const planSchema = z.object({ draft: z.string().max(200_000).optional() });
 /** One model step's reasoning summary, as the provider returned it. */
 const reasoningSchema = z.object({ text: z.string().min(1).max(20_000) });
+/** A deterministic stall-detector nudge or stop reported by the runner. */
+const stallSchema = z.object({
+  pattern: z.enum(["repeat_same", "alternating_ab", "poll_no_progress"]),
+  tools: z.array(z.string().min(1).max(80)).min(1).max(4),
+  count: z.number().int().min(1).max(1_000),
+  strike: z.number().int().min(1).max(10),
+  action: z.enum(["nudged", "stopped"]),
+});
 const failSchema = z.object({
   code: z.string().max(100),
   message: z.string().max(2_000),
@@ -154,6 +163,11 @@ app.post("/turns/:turnId/actions/result", async (c) => {
 app.post("/turns/:turnId/reasoning", async (c) => {
   const { text } = await parseJsonBody(c, reasoningSchema);
   await recordSandboxReasoning(c.get("turn"), text);
+  return c.json({ ok: true });
+});
+
+app.post("/turns/:turnId/stall", async (c) => {
+  await recordSandboxStall(c.get("turn"), await parseJsonBody(c, stallSchema));
   return c.json({ ok: true });
 });
 

@@ -80,18 +80,39 @@ export function useSeoConnection(
   const [busy, setBusy] = useState<SeoConnectionAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  // A Google window of this page waits for approval. The page cannot see whether
+  // that window is still open, so a new connection may replace it.
+  const [waiting, setWaiting] = useState(false);
+  const waitingRef = useRef(false);
+  // A new connection replaces one that waits. Until its window opens, the restart
+  // stays in view: the control that took the press keeps focus.
+  const [replacing, setReplacing] = useState(false);
+  // Each connection gets a number: a replaced one must not change the state of the next.
+  const runRef = useRef(0);
   const alive = useSeoConnectionAlive();
   const actor = {
     viewerId: session?.user.id ?? "",
     organizationId: session?.session.activeOrganizationId ?? null,
   };
   const { status, queryKey } = useSeoConnectionStatus(provider);
+  // No alive check: a page hidden by Activity keeps its state, and a cancelled
+  // approval must not read as one that waits when the page shows again.
+  function setWaitingFor(run: number, value: boolean) {
+    if (runRef.current !== run) return;
+    waitingRef.current = value;
+    setWaiting(value);
+    if (value) setReplacing(false);
+  }
   async function connect() {
-    if (busyRef.current) return;
+    if (busyRef.current && !waitingRef.current) return;
+    const run = ++runRef.current;
+    const current = () => alive.current && runRef.current === run;
+    setReplacing(busyRef.current);
     busyRef.current = true;
+    setWaitingFor(run, false);
     setError(null);
     try {
-      const run = await runPopupOAuth(
+      const popup = await runPopupOAuth(
         async (
           flow,
         ): Promise<ComposioConnectionOutcome<SeoConnectionStatus>> => {
@@ -107,7 +128,7 @@ export function useSeoConnection(
               nonce: flow.nonce,
             }),
           });
-          if (!alive.current) return { kind: "cancelled" };
+          if (!current()) return { kind: "cancelled" };
           if (!initiation.ok)
             return {
               kind: "failed",
@@ -115,8 +136,10 @@ export function useSeoConnection(
               error: initiation.error,
             };
           flow.navigate(initiation.value.redirectUrl);
+          setWaitingFor(run, true);
           const callback = await flow.waitForCallback();
-          if (!alive.current || callback.kind === "cancelled")
+          setWaitingFor(run, false);
+          if (!current() || callback.kind === "cancelled")
             return { kind: "cancelled" };
           if (callback.kind === "timeout") return { kind: "timeout" };
           if (
@@ -132,13 +155,16 @@ export function useSeoConnection(
             provider,
             connectionId: initiation.value.connectionId,
           });
+          if (!current()) return { kind: "cancelled" };
           return result.ok
             ? { kind: "connected", value: result.value }
             : { kind: "failed", stage: "finalize", error: result.error };
         },
+        { replace: true },
       );
-      if (!alive.current) return;
-      const outcome = run.kind === "completed" ? run.value : { kind: run.kind };
+      if (!current()) return;
+      const outcome =
+        popup.kind === "completed" ? popup.value : { kind: popup.kind };
       if (outcome.kind === "connected") {
         queryClient.setQueryData(queryKey, outcome.value);
         // Before the wait: the new status can remove this control from the view.
@@ -151,11 +177,9 @@ export function useSeoConnection(
         const key =
           outcome.kind === "popup_blocked"
             ? "popupBlocked"
-            : outcome.kind === "in_flight"
-              ? "inFlight"
-              : outcome.kind === "timeout"
-                ? "timeout"
-                : "connectFailed";
+            : outcome.kind === "timeout"
+              ? "timeout"
+              : "connectFailed";
         const detail =
           outcome.kind === "failed"
             ? seoConnectionErrorKey(outcome.error)
@@ -164,15 +188,19 @@ export function useSeoConnection(
         await status.refetch();
       }
     } catch (error) {
-      if (alive.current)
+      if (current())
         setError(
           t(seoConnectionErrorKey(toActionRejectionError(error)), {
             provider: status.data?.name ?? provider,
           }),
         );
     } finally {
-      busyRef.current = false;
-      if (alive.current) setBusy(null);
+      if (runRef.current === run) {
+        busyRef.current = false;
+        setWaitingFor(run, false);
+        setReplacing(false);
+        setBusy(null);
+      }
     }
   }
   async function resume() {
@@ -243,5 +271,14 @@ export function useSeoConnection(
       if (alive.current) setBusy(null);
     }
   }
-  return { status, busy, error, connect, resume, disconnect };
+  return {
+    status,
+    busy,
+    waiting,
+    replacing,
+    error,
+    connect,
+    resume,
+    disconnect,
+  };
 }

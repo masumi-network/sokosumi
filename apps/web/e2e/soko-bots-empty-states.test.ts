@@ -61,7 +61,10 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
 
       const invite = page.getByRole("link", { name: "Invite your team" });
       await invite.waitFor();
-      assert.equal(await invite.getAttribute("href"), "/organization");
+      assert.equal(
+        await invite.getAttribute("href"),
+        "/company/team#invite-links",
+      );
 
       await page.getByRole("button", { name: "New Soko Bot" }).click();
       await page.getByRole("textbox", { name: "Name" }).fill("Studio Desk");

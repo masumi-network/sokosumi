@@ -142,6 +142,7 @@ export function safeHttpStatus(error: unknown): number | undefined {
     read(read(error, "details"), "status"),
     read(error, "status"),
     read(error, "statusCode"),
+    read(error, "httpStatus"),
     isComposioToolError(error) ? read(error, "providerStatus") : undefined,
   ]) {
     if (

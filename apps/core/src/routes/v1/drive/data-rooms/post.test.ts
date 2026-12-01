@@ -34,6 +34,9 @@ vi.mock("@/services/data-room.service", () => ({
 vi.mock("@/services/file-backfill.service", () => ({
   backfillDriveStore: backfillMock,
 }));
+vi.mock("@/services/company.service", () => ({
+  workspaceCompanyLegal: vi.fn().mockResolvedValue(null),
+}));
 
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";

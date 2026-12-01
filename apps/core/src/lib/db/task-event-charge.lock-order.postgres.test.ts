@@ -4,16 +4,22 @@
  * slice 2).
  *
  * A debit's delete runs one action per key into `Transaction`, in the keys'
- * firing order; the link's fires last. A writer that holds a row lock on one
- * child and then takes one on another meets that order: the delete waits at
- * the first locked child it reaches, and the writer's second lock is free or
- * closes a cycle, which PostgreSQL ends with `40P01` for the first waiter.
+ * firing order. That order is this database's own: the byte order of the
+ * actions' trigger names, which end in the oid each action got when a
+ * migration or a restore created its key. A writer that holds a row lock on
+ * one child and then takes one on another meets that order: the delete waits
+ * at the first locked child it reaches, and the writer's second lock is free
+ * or closes a cycle, which PostgreSQL ends with `40P01` for one of the two:
+ * the one whose `deadlock_timeout` runs out first once the cycle is closed.
  *
  * For the pairs (credit consumption, link) and (link, Soko Bot usage), in
  * both orders, three runs each, at READ COMMITTED with `deadlock_timeout` 1 s.
+ * Which order closes a cycle is read from this database's catalog: without a
+ * cycle both must commit, with one exactly one of the two must end in `40P01`.
  * Beside them, on today's layout, the same schedules with the event's own
  * column in the link's place (its key is not there on the split test layout).
- * `LOCK_ORDER_OUT` keeps every run's outcome.
+ * `LOCK_ORDER_OUT` keeps the firing order and every run's outcome, with the
+ * side PostgreSQL ended.
  *
  * Each run commits its rows and removes them afterwards, so it needs the
  * database to itself (CI's one database per worker) or this file alone.
@@ -58,6 +64,14 @@ interface Ids {
   usage: string;
 }
 
+/** The table of each child row. */
+const TABLE: Record<Child, string> = {
+  consumption: "credit_consumption",
+  link: "task_event_charge",
+  usage: "soko_bot_usage",
+  event: "taskEvent",
+};
+
 const LOCK: Record<Child, (ids: Ids) => [string, unknown[]]> = {
   consumption: (ids) => [
     `SELECT 1 FROM ${mainnet("credit_consumption")} WHERE id = $1 FOR UPDATE`,
@@ -95,6 +109,8 @@ describe.runIf(ON_POSTGRES)("a debit's delete and its child rows", () => {
   let started: Date;
   let unlinked: Awaited<ReturnType<typeof seedChargesWithoutLinks>>;
   let earlier: Ids;
+  /** The child table of each key into Mainnet's Transaction, in the firing order of the delete's actions. */
+  let firing: string[];
 
   const connect = async () => {
     const db = new Client({ connectionString: process.env.DATABASE_URL });
@@ -248,23 +264,49 @@ describe.runIf(ON_POSTGRES)("a debit's delete and its child rows", () => {
     }
   }
 
-  /** Three runs of one schedule: every run must end the same way. */
+  /**
+   * Whether the writer's second lock closes a cycle. The delete waits at
+   * `first` and has by then locked every child whose action fired before it:
+   * a `second` among those waits for the delete, a later one is still free.
+   */
+  const closesCycle = (first: Child, second: Child) =>
+    firing.indexOf(TABLE[second]) < firing.indexOf(TABLE[first]);
+
+  /**
+   * Three runs of one schedule, each held to this database's firing order:
+   * both commit, or one of the two ends in `40P01` when the second lock
+   * closes a cycle. Which one PostgreSQL ends is recorded, not required.
+   */
   async function thrice(charge: Charge, first: Child, second: Child) {
+    const cycle = closesCycle(first, second);
     const runs = [];
     for (let at = 0; at < 3; at += 1)
       runs.push(await run(charge, first, second));
     recorded[
       `${charge === "link" ? "link" : "old column"}: ${first} then ${second}`
-    ] = runs;
-    return runs;
+    ] = { cycle, runs };
+    const expected = cycle ? ["40P01", "ok"] : ["ok", "ok"];
+    expect(runs.map(({ writer, deleter }) => [writer, deleter].sort())).toEqual(
+      [expected, expected, expected],
+    );
   }
-
-  const BOTH_COMMIT = { writer: "ok", deleter: "ok" };
-  const DELETER_LOSES = { writer: "ok", deleter: "40P01" };
 
   beforeAll(async () => {
     setup = await connect();
     watch = await connect();
+    // The delete's actions run in the byte order of their trigger names.
+    const { rows } = await setup.query<{ child: string }>(
+      `SELECT child.relname AS child
+         FROM pg_trigger action
+         JOIN pg_constraint key ON key.oid = action.tgconstraint
+         JOIN pg_class child ON child.oid = key.conrelid
+        WHERE action.tgrelid = $1::regclass AND action.tgisinternal
+          AND (action.tgtype & 8) <> 0
+        ORDER BY action.tgname COLLATE "C"`,
+      [mainnet("Transaction")],
+    );
+    firing = rows.map((row) => row.child);
+    recorded["keys into Mainnet's Transaction, in firing order"] = firing;
     earlier = await seed("event");
     unlinked = await seedChargesWithoutLinks(earlier.task, earlier.user);
     started = new Date();
@@ -283,60 +325,44 @@ describe.runIf(ON_POSTGRES)("a debit's delete and its child rows", () => {
     await watch?.end();
   }, 60_000);
 
-  it("fires the link's action last among the keys into Mainnet's Transaction", async () => {
-    // The delete's actions run in the byte order of their trigger names.
-    const { rows } = await setup.query<{ child: string }>(
-      `SELECT child.relname AS child
-         FROM pg_trigger action
-         JOIN pg_constraint key ON key.oid = action.tgconstraint
-         JOIN pg_class child ON child.oid = key.conrelid
-        WHERE action.tgrelid = $1::regclass AND action.tgisinternal
-          AND (action.tgtype & 8) <> 0
-        ORDER BY action.tgname COLLATE "C"`,
-      [mainnet("Transaction")],
-    );
-    const children = rows.map((row) => row.child);
-    recorded["keys into Mainnet's Transaction, in firing order"] = children;
-    expect(children.at(-1)).toBe("task_event_charge");
-    expect(children.indexOf("credit_consumption")).toBeGreaterThanOrEqual(0);
-    expect(children.indexOf("soko_bot_usage")).toBeGreaterThan(
-      children.indexOf("credit_consumption"),
-    );
+  it("finds one key into Mainnet's Transaction for each child a writer locks, so each has one place in the firing order", () => {
+    const keys = (child: Child) =>
+      firing.filter((table) => table === TABLE[child]).length;
+    expect({
+      consumption: keys("consumption"),
+      link: keys("link"),
+      usage: keys("usage"),
+      event: keys("event"),
+    }).toEqual({
+      consumption: 1,
+      link: 1,
+      usage: 1,
+      // The split test layout drops the event's key.
+      event: onSplitLayout ? 0 : 1,
+    });
   });
 
   it.each([
-    ["consumption", "link", BOTH_COMMIT],
-    ["link", "consumption", DELETER_LOSES],
-    ["usage", "link", BOTH_COMMIT],
-    ["link", "usage", DELETER_LOSES],
+    ["consumption", "link"],
+    ["link", "consumption"],
+    ["usage", "link"],
+    ["link", "usage"],
   ] as const)(
-    "a writer that locks the %s and then the %s meets the delete the same way in three runs",
-    async (first, second, expected) => {
-      expect(await thrice("link", first, second)).toEqual([
-        expected,
-        expected,
-        expected,
-      ]);
-    },
+    "a writer that locks the %s and then the %s deadlocks with the delete only where this database's firing order closes a cycle, in three runs",
+    (first, second) => thrice("link", first, second),
     60_000,
   );
 
-  // The event's own key into Transaction fires after the consumption's and
-  // before the Soko Bot usage's: the usage pair ends the other way round.
+  // The event's own key into Transaction has its own place in the firing
+  // order, so a pair can end the other way round than with the link.
   it.skipIf(onSplitLayout).each([
-    ["consumption", "event", BOTH_COMMIT],
-    ["event", "consumption", DELETER_LOSES],
-    ["event", "usage", BOTH_COMMIT],
-    ["usage", "event", DELETER_LOSES],
+    ["consumption", "event"],
+    ["event", "consumption"],
+    ["event", "usage"],
+    ["usage", "event"],
   ] as const)(
-    "with the event's column alone, a writer that locks the %s and then the %s meets the delete the same way in three runs",
-    async (first, second, expected) => {
-      expect(await thrice("event", first, second)).toEqual([
-        expected,
-        expected,
-        expected,
-      ]);
-    },
+    "with the event's column alone, a writer that locks the %s and then the %s deadlocks with the delete only where this database's firing order closes a cycle, in three runs",
+    (first, second) => thrice("event", first, second),
     60_000,
   );
 

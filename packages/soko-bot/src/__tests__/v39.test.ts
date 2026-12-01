@@ -55,10 +55,11 @@ describe("v39", () => {
   it("lists every playbook by id, for read_skill", () => {
     const listed = getSokoBotSkill("playbooks").content;
     const playbooks = WRITING_SKILLS.filter(
-      (skill) => skill.group === "playbooks",
+      (skill) => skill.group === "playbooks" && !skill.optInFlag,
     );
     expect(playbooks.length).toBeGreaterThanOrEqual(14);
     for (const skill of playbooks) expect(listed).toContain(`\`${skill.id}\``);
+    expect(listed).not.toContain("`gtm-channel-fit`");
     expect(listed).not.toContain("`x-post`");
   });
 

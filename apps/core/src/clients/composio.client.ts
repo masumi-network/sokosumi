@@ -21,7 +21,6 @@ import {
   createCoreLogger,
   recordCoreWarning,
   tryUseLiveLogger,
-  tryUseLogger,
 } from "@/lib/evlog";
 import { composioLogger } from "@/lib/evlog-library-logs";
 import { knownKeyPaths } from "@/lib/known-key-paths";
@@ -52,20 +51,18 @@ export class ComposioConfigError extends Error {
     super(message);
     this.name = "ComposioConfigError";
     const env = getEnv();
-    tryUseLogger()?.set({
-      composio: {
-        failure: "missing_configuration",
-        apiKeyConfigured: Boolean(env.COMPOSIO_API_KEY),
-        authConfigsConfigured: Object.fromEntries(
-          Object.entries({
-            ...PROJECT_SOCIAL_PROVIDERS,
-            ...PROJECT_AD_PROVIDERS,
-          }).map(([provider, config]) => [
-            provider,
-            Boolean(env[config.authConfigEnv]),
-          ]),
-        ),
-      },
+    logComposio({
+      failure: "missing_configuration",
+      apiKeyConfigured: Boolean(env.COMPOSIO_API_KEY),
+      authConfigsConfigured: Object.fromEntries(
+        Object.entries({
+          ...PROJECT_SOCIAL_PROVIDERS,
+          ...PROJECT_AD_PROVIDERS,
+        }).map(([provider, config]) => [
+          provider,
+          Boolean(env[config.authConfigEnv]),
+        ]),
+      ),
     });
   }
 }
@@ -88,10 +85,52 @@ export class ComposioApiError extends Error {
     readonly body: unknown,
     message?: string,
     readonly providerStatus: number | null = null,
+    /** Composio's own error text, sanitized, for `lastError`. */
+    readonly providerMessage: string | null = null,
   ) {
     super(message ?? `Composio API error (${httpStatus})`);
     this.name = "ComposioApiError";
   }
+}
+
+// Long enough for a Google Ads failure, whose per-error message comes after
+// several hundred characters of envelope. User-facing texts cut it shorter.
+const PROVIDER_MESSAGE_LIMIT = 2000;
+
+/** Redacts credentials and identifiers before a provider message is stored. */
+export function sanitizeProviderMessage(value: string): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\bhttps?:\/\/[^\s]+/gi, "[redacted-url]")
+    .replace(/\bsess_[a-z0-9_-]+\b/gi, "[redacted]")
+    .replace(/\bBearer\s+[^\s"',;}\]]+/gi, "Bearer [redacted]")
+    .replace(
+      /(\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|authorization|password|token|secret)\b["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
+      (_match, prefix: string, value: string) => {
+        const quote =
+          value.startsWith('"') || value.startsWith("'") ? value[0] : "";
+        return `${prefix}${quote}[redacted]${quote}`;
+      },
+    )
+    .replace(/\b[a-z0-9_-]{32,}\b/gi, (candidate) =>
+      /[a-z]/i.test(candidate) && /\d/.test(candidate)
+        ? "[redacted-id]"
+        : candidate,
+    )
+    .trim()
+    .slice(0, PROVIDER_MESSAGE_LIMIT);
+}
+
+/**
+ * `composio` on the request's event while it is live. The publisher cron and
+ * the X tier lookup run after their request's event emitted, where `set()`
+ * drops the keys, so those get their own event.
+ */
+function logComposio(composio: Record<string, unknown>): void {
+  const log = tryUseLiveLogger();
+  if (log) log.set({ composio });
+  else createCoreLogger({ operation: "composio", composio }).emit();
 }
 
 export type ComposioConnectionStatus =
@@ -440,28 +479,26 @@ export function recordComposioResponseFailure(
           response.ok ? undefined : response.status,
         )
       : null;
-  tryUseLogger()?.set({
-    composio: {
-      operation,
-      failure,
-      upstreamStatus: response.status,
-      fields: Object.entries(fields)
-        .filter(
-          ([field, pattern]) =>
-            pattern.test(text) || validationFields.includes(field),
-        )
-        .map(([field]) => field),
-      reasons: Object.entries(reasons)
-        .filter(([, pattern]) => pattern.test(text))
-        .map(([reason]) => reason),
-      ...(imageFailure
-        ? {
-            reason: imageFailure.reason,
-            providerStatus: imageFailure.status,
-            ...(imageFailure.problem ? { problem: imageFailure.problem } : {}),
-          }
-        : {}),
-    },
+  logComposio({
+    operation,
+    failure,
+    upstreamStatus: response.status,
+    fields: Object.entries(fields)
+      .filter(
+        ([field, pattern]) =>
+          pattern.test(text) || validationFields.includes(field),
+      )
+      .map(([field]) => field),
+    reasons: Object.entries(reasons)
+      .filter(([, pattern]) => pattern.test(text))
+      .map(([reason]) => reason),
+    ...(imageFailure
+      ? {
+          reason: imageFailure.reason,
+          providerStatus: imageFailure.status,
+          ...(imageFailure.problem ? { problem: imageFailure.problem } : {}),
+        }
+      : {}),
   });
 }
 
@@ -482,11 +519,14 @@ export async function projectComposioResponse<T>(
         ? composioXImageUploadFailure(body, response.status)
         : null;
     recordComposioResponseFailure(response, context, body, "http_error");
+    const text = composioErrorDetails(body).text;
     throw new ComposioApiError(
       response.status,
       undefined,
       imageFailure?.message ?? `${context} failed (${response.status})`,
       imageFailure?.status ?? null,
+      // The image path explains the failure in its own fixed words.
+      imageFailure || !text ? null : sanitizeProviderMessage(text),
     );
   }
   return body as T;

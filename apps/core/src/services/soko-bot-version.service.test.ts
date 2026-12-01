@@ -35,6 +35,7 @@ vi.mock("@/lib/db/prisma", () => ({
 import {
   archiveAuthoredVersion,
   createAuthoredVersion,
+  isApprovedVersion,
   isKnownSokoBotVersionId,
   isRunnableSokoBotVersionId,
   isSelectableSokoBotVersionId,
@@ -228,6 +229,30 @@ describe("EU model write policy", () => {
     expect(await isKnownSokoBotVersionId("v1")).toBe(true);
     expect(await isRunnableSokoBotVersionId("v1")).toBe(false);
     expect(await isRunnableSokoBotVersionId("v16")).toBe(true);
+  });
+
+  it("validates wakeModel against the model policy", () => {
+    expect(
+      isApprovedVersion({
+        model: "openai/gpt-6-luna",
+        strongModel: "openai/gpt-6.2-sol",
+        wakeModel: "openai/gpt-6.1-terra",
+      }),
+    ).toBe(true);
+    expect(
+      isApprovedVersion({
+        model: "openai/gpt-6-luna",
+        strongModel: "openai/gpt-6.2-sol",
+        wakeModel: "mistral/mistral-large-3",
+      }),
+    ).toBe(false);
+    expect(
+      isApprovedVersion({
+        model: "google/gemini-3.6-flash",
+        wakeModel: "openai/gpt-6.1-terra",
+        inferenceRegion: "eu",
+      }),
+    ).toBe(false);
   });
 });
 

@@ -444,6 +444,7 @@ export async function runSokoBotMentionDispatch(params: {
           responseMessageId,
           classifyMessage: message,
           said,
+          question: mention.message.content,
           askedByUserId: isOwner && !askedByBot ? null : userId,
           askedByBot,
           chainDepth,

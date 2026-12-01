@@ -296,7 +296,7 @@ describe("WorkspaceSwitcherMenu", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("gives a member the member list and settings, but no invite", async () => {
+  it("gives a member the Team page, but no invite", async () => {
     const user = userEvent.setup();
     renderSwitcher({
       workspaces: [{ ...orgWorkspace, role: MemberRole.MEMBER }],
@@ -307,7 +307,7 @@ describe("WorkspaceSwitcherMenu", () => {
 
     expect(
       screen.getByRole("menuitem", { name: "membersAndSettings" }),
-    ).toHaveAttribute("href", "/organization");
+    ).toHaveAttribute("href", "/company/team");
     expect(
       screen.queryByRole("menuitem", { name: "inviteMembers" }),
     ).toBeNull();

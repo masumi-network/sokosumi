@@ -63,14 +63,17 @@ function classifyApiError(
   error: ComposioApiError,
   provider: SocialPostProvider,
 ): PublishErrorClassification {
-  if (PLATFORM_PAUSE.test(error.message)) {
+  const text = error.providerMessage
+    ? `${error.message}: ${error.providerMessage}`
+    : error.message;
+  if (PLATFORM_PAUSE.test(text)) {
     return {
       kind: PLATFORM_PAUSED,
       transient: true,
       summary: platformPausedSummary(provider),
     };
   }
-  const summary = summarize(error.message);
+  const summary = summarize(text);
   const status = error.providerStatus ?? error.httpStatus;
   const imageMessage = error.message.startsWith("X could not upload the image")
     ? error.message

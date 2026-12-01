@@ -1,4 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+import { onSplitLayout } from "@/test/split-layout";
+
+// Before any import reads the environment: Preprod is on in the split run
+// only, as the switch allows there.
+await vi.hoisted(async () => {
+  const { isSplitLayout } = await import("@/test/split-layout-pending");
+  vi.stubEnv(
+    "NETWORK_PREPROD_ENABLED",
+    isSplitLayout(process.env) ? "true" : "false",
+  );
+});
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
 
@@ -139,6 +150,106 @@ it.skipIf(!enabled)(
       await Promise.allSettled([blocker, writer, takeover]);
       await db.syncMetadata.delete({ where: { key } });
       await db.lock.delete({ where: { key } });
+    }
+  },
+  15_000,
+);
+
+it.runIf(enabled && onSplitLayout)(
+  "hands out its admission generation, and lets a pause pass only the stamp of an admitted claim, never a pause value the switch does not store",
+  async () => {
+    const { createNetworkScope } = await import("@/lib/db/network-scope");
+    const { DetachedNetworkRefusal } = await import(
+      "@/lib/soko-bot/detached-network-refusal"
+    );
+    const { PREPROD_GENERATION_KEY, PREPROD_PAUSE_KEY } = await import(
+      "@/helpers/preprod-control"
+    );
+    const { networkSyncLease, SyncLeaseLost } = await import(
+      "./network-sync-lease"
+    );
+    const { syncLockService } = await import("./sync-lock.service");
+    const scope = createNetworkScope("preprod");
+    const rows = scope.sharedDb.syncMetadata;
+    const keys = [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY];
+    const kept = await rows.findMany({ where: { key: { in: keys } } });
+    const setControl = async (pause: string | null, generation: string) => {
+      for (const [key, cursorId] of [
+        [PREPROD_PAUSE_KEY, pause],
+        [PREPROD_GENERATION_KEY, generation],
+      ] as const) {
+        await rows.upsert({
+          where: { key },
+          create: { key, cursorId, lastSyncedAt: new Date() },
+          update: { cursorId },
+        });
+      }
+    };
+    const lock = await syncLockService.acquireLock("lease-admitted-claim");
+    const lease = networkSyncLease(scope, lock, 7);
+    /** What each stamp does in a transaction of its own: "passed" or the refusal. */
+    const stamps = async () => {
+      const outcome = async (admitted?: { admittedClaim: true }) => {
+        try {
+          await scope.netTransaction(
+            (tx) => lease.stamp(tx, admitted),
+            "Fixture conflict",
+          );
+          return "passed";
+        } catch (error) {
+          if (error instanceof DetachedNetworkRefusal) return error.kind;
+          if (error instanceof SyncLeaseLost) return "lease lost";
+          throw error;
+        }
+      };
+      return {
+        plain: await outcome(),
+        claim: await outcome({ admittedClaim: true }),
+      };
+    };
+    try {
+      expect(lease.generation).toBe(7);
+      await setControl("open", "7");
+      expect(await stamps()).toEqual({ plain: "passed", claim: "passed" });
+      await setControl("paused", "7");
+      expect(await stamps()).toEqual({
+        plain: "preprod_paused",
+        claim: "passed",
+      });
+      await setControl("paused", "8");
+      expect(await stamps()).toEqual({
+        plain: "soko_bot_network_stale",
+        claim: "soko_bot_network_stale",
+      });
+      // A pause row whose value is not one the switch stores: a plain stamp
+      // reads it as paused, as before; an admitted claim, which a pause
+      // would pass, finds the control unreadable.
+      const { expectCoreLog } = await import("@/test/core-log");
+      expectCoreLog(
+        "error",
+        "Could not read the Preprod pause and generation",
+        2,
+      );
+      for (const pause of ["unrecognised", null]) {
+        await setControl(pause, "7");
+        expect(await stamps()).toEqual({
+          plain: "preprod_paused",
+          claim: "preprod_control_unavailable",
+        });
+      }
+      await setControl("open", "7");
+      await scope.sharedDb.lock.update({
+        where: { key: lock.key },
+        data: { lockedBy: "successor" },
+      });
+      expect(await stamps()).toEqual({
+        plain: "lease lost",
+        claim: "lease lost",
+      });
+    } finally {
+      await scope.sharedDb.lock.delete({ where: { key: lock.key } });
+      await rows.deleteMany({ where: { key: { in: keys } } });
+      for (const row of kept) await rows.create({ data: row });
     }
   },
   15_000,

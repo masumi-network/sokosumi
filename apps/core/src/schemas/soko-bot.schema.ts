@@ -237,6 +237,8 @@ export const sokoBotTurnSchema = z
     qualityModel: z.string().nullable().optional(),
     judgedAt: dateTimeSchema.nullable().optional(),
     userMessage: z.string(),
+    /** What the person typed, for a chat-started turn; null before it was kept. */
+    question: z.string().nullable().optional(),
     resultPreviews: z.array(chatResultDescriptorSchema).max(6).optional(),
     finalAnswer: z.string().nullable(),
     classification: z.record(z.string(), z.unknown()).nullable(),

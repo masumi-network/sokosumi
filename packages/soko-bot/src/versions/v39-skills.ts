@@ -63,7 +63,9 @@ Before the first draft, settle where the post goes: the accounts the owner chose
 `,
 };
 
-const PLAYBOOKS = WRITING_SKILLS.filter((skill) => skill.group === "playbooks");
+const PLAYBOOKS = WRITING_SKILLS.filter(
+  (skill) => skill.group === "playbooks" && !skill.optInFlag,
+);
 
 export const SOKO_BOT_PLAYBOOKS: SokoBotSkill = {
   id: SOKO_BOT_PLAYBOOKS_SKILL,

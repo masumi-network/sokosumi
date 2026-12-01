@@ -80,6 +80,8 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         .filter({ hasText: "UTC" })
         .waitFor();
 
+      // Invite links live on Company › Team.
+      await page.goto(`${BASE_URL}/company/team`);
       const row = page
         .getByRole("row")
         .filter({ has: page.getByRole("button", { name: "Revoke" }) })
@@ -96,6 +98,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       );
       await shot(page, name, "invite-links");
 
+      await page.goto(`${BASE_URL}/organization`);
       const vendors = page.locator("#vendor-workspace-access");
       await vendors.scrollIntoViewIfNeeded();
       await vendors

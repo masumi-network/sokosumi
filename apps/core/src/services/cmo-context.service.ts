@@ -5,6 +5,10 @@ import {
   cmoHighlightsTools,
   cmoReadsOnDemand,
   cmoRoutineSkipReason,
+  cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
+  cmoUsesTrendRadar,
+  cmoUsesWeeklyMetricsAdaptation,
   cmoWritesStrategyStep,
   cmoWritingSkills,
   getSokoBotVersion,
@@ -47,6 +51,10 @@ import {
   calendarBounds,
   cmoWorkingStrategy,
 } from "@/services/cmo-strategy.service";
+import {
+  buildMonthlyExperimentLedger,
+  buildWeeklyPerformancePacket,
+} from "@/services/cmo-weekly-metrics.service";
 import { recentCompetitorMoves } from "@/services/competitor-feed.service";
 import {
   approvedMarketingStrategy,
@@ -230,13 +238,19 @@ export function fullCmoMarketingContext(
       ? { ownerPresenter: true }
       : {}),
     /** How to write each kind of piece: read one in full with read_writing_skill. */
-    writingSkills: cmoWritingSkills(
-      getSokoBotVersion(sources.versionId).skills,
-    ).map((skill) => ({
-      id: skill.id,
-      name: skill.name,
-      use: skill.description,
-    })),
+    writingSkills: (() => {
+      const version = getSokoBotVersion(sources.versionId);
+      return cmoWritingSkills(version.skills, {
+        gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+        weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+        trendRadar: cmoUsesTrendRadar(version),
+        launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+      }).map((skill) => ({
+        id: skill.id,
+        name: skill.name,
+        use: skill.description,
+      }));
+    })(),
     strategy: strategy
       ? {
           ...strategy,
@@ -642,9 +656,8 @@ export async function buildCmoBeatPacket(
   });
   if (!sources) return { packet: "", skip: true };
   const approvedShown = sources.strategyVersion?.approvedAt != null;
-  const onDemand = cmoReadsOnDemand(
-    getSokoBotVersion(sources.versionId).skills,
-  );
+  const version = getSokoBotVersion(sources.versionId);
+  const onDemand = cmoReadsOnDemand(version.skills);
   // The weekly review measures the seven days before today, and only what
   // went out in them: listed by change date, December's drafts looked like
   // last week to entry.fyi's review of 23 November.
@@ -678,6 +691,25 @@ export async function buildCmoBeatPacket(
         },
       })
     : [];
+  const adaptationSections: string[] = [];
+  if (cmoUsesWeeklyMetricsAdaptation(version)) {
+    if (key === "cmo-weekly-review") {
+      const performance = await buildWeeklyPerformancePacket({
+        sokoBotId,
+        projectId: cuso.projectId,
+        now,
+        strategy: sources.strategy,
+        reports: sources.reports,
+      });
+      adaptationSections.push("", performance.markdown);
+    } else if (key === "cmo-monthly-strategy") {
+      const ledger = await buildMonthlyExperimentLedger({
+        sokoBotId,
+        reports: sources.reports,
+      });
+      adaptationSections.push("", ledger.markdown);
+    }
+  }
   const lines = [
     `## Execution: ${
       !approvedShown
@@ -707,6 +739,7 @@ export async function buildCmoBeatPacket(
             `- ${post.status} · ${post.provider} · ${post.scheduledAt?.toISOString() ?? post.publishedAt?.toISOString() ?? "unscheduled"} · "${post.text.replace(/\s+/g, " ").slice(0, 80)}" (id ${post.id})${post.publishedUrl ? ` ${post.publishedUrl}` : ""}`,
         )
       : ["- none"]),
+    ...adaptationSections,
   ];
   return { packet: lines.join("\n"), skip: false };
 }

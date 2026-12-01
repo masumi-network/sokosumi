@@ -13,6 +13,8 @@
  * - the payer's account (`prepareTasksForUserDeletion`),
  * - an Organization with its Workspace (`prepareOrganizationForDeletion`),
  * - a Soko Bot beside a charged Task (`deleteSokoBot`),
+ * - a Soko Bot that created a charged Task (`deleteSokoBot`, which keeps
+ *   the bot's row for it),
  * - a Task's row, which only the two deletions above and the database remove
  *   (the route archives).
  *
@@ -620,6 +622,62 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
         ],
         links: { ...NO_LINKS, mainnet: [charged] },
         bot: 0,
+      });
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "deletes a Soko Bot that created a charged Task as without links: the bot's row is kept for the Task, and the charge, its event and its link stay",
+    async () => {
+      const payer = await owner(record);
+      const bot = await prisma.sokoBot.create({
+        data: { userId: payer.id, workspaceId: payer.workspaceId },
+        select: { id: true },
+      });
+      record.removals.push(() =>
+        prisma.sokoBot.deleteMany({ where: { id: bot.id } }),
+      );
+      const created = await prisma.task.create({
+        data: {
+          ownerId: payer.id,
+          creatorSokoBotId: bot.id,
+          workspaceId: payer.workspaceId,
+          assigneeId: coworker.id,
+          name: "Charge link deletion fixture",
+          status: "RUNNING",
+        },
+        select: { id: true },
+      });
+      record.taskIds.push(created.id);
+      const charged = await charge(created.id);
+
+      const { answer, after } = await deletedTwice(
+        () =>
+          deleteSokoBot(bot.id).then(({ outcome, retained }) => ({
+            outcome,
+            tasks: retained.tasks,
+          })),
+        async (tx) => ({
+          ...(await chargesOn(tx, [charged.taskEventId])),
+          tombstone: await tx.sokoBot.count({
+            where: { id: bot.id, deletedAt: { not: null } },
+          }),
+          task: await tx.task.count({ where: { id: created.id } }),
+        }),
+      );
+      expect(answer).toEqual({ answered: { outcome: "tombstoned", tasks: 1 } });
+      expect(after).toEqual({
+        events: [
+          {
+            id: charged.taskEventId,
+            network: "mainnet",
+            transactionId: charged.transactionId,
+          },
+        ],
+        links: { ...NO_LINKS, mainnet: [charged] },
+        tombstone: 1,
+        task: 1,
       });
     },
     CASE_TIMEOUT,

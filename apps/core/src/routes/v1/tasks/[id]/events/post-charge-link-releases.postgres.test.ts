@@ -8,13 +8,21 @@
  * 1. Each release charges a Task of its own: the Task's History row, which
  *    must be the same from both.
  * 2. Both charge one Task in turn: every event has its debit in its column
- *    and its tag, the Task's History amount is the sum, and each process
- *    reports whether its own events got a link.
+ *    and its tag, the Task's History amount is the sum, and each release's
+ *    own events have a link exactly when that release writes it.
  *
- * It imports nothing only one of the two releases has. Opt-in: only with
+ * It imports nothing only one of the two releases has, so each process is
+ * told whether its release writes the link. Opt-in: only with
  * RELEASE_OVERLAP_ROLE (`holder` or `other`), the same RELEASE_OVERLAP_RUN in
- * both processes, and RELEASE_OVERLAP_OUT for each process's answers. Today's
- * layout only, the database itself, no per-worker copy.
+ * both processes, RELEASE_OVERLAP_LINKS (`true` for a release that writes the
+ * link, `false` for one that does not), and RELEASE_OVERLAP_OUT for each
+ * process's answers. Today's layout only, the database itself, no per-worker
+ * copy.
+ *
+ * The gate table is there before either process starts: two processes that
+ * both create it can collide on its row type (`23505`). Once, by whoever
+ * starts the two:
+ * CREATE TABLE IF NOT EXISTS release_overlap_gate (run text, step text, value text, PRIMARY KEY (run, step))
  */
 // First: schemas built before this module loads have no `.openapi`, and the
 // `/v1` router needs it on the ones `@sokosumi/utils` exports.
@@ -31,6 +39,8 @@ vi.hoisted(() => {
 
 const ROLE = process.env.RELEASE_OVERLAP_ROLE as "holder" | "other" | undefined;
 const RUN = process.env.RELEASE_OVERLAP_RUN ?? "";
+/** Whether this process's release writes a charge's link: `true` or `false`. */
+const LINKS = process.env.RELEASE_OVERLAP_LINKS;
 
 const outside = vi.hoisted(() => ({ background: [] as Promise<unknown>[] }));
 vi.mock("@vercel/functions", async (importOriginal) => ({
@@ -184,9 +194,6 @@ const historyAmount = async (taskId: string) =>
 
 describe.runIf(enabled)(`two releases charging at once, ${ROLE}`, () => {
   beforeAll(async () => {
-    await prisma.$executeRawUnsafe(
-      `CREATE TABLE IF NOT EXISTS release_overlap_gate (run text, step text, value text, PRIMARY KEY (run, step))`,
-    );
     if (ROLE === "holder") {
       const key = await createCoworkerKey();
       const row = await prisma.coworker.findFirstOrThrow({
@@ -258,6 +265,12 @@ describe.runIf(enabled)(`two releases charging at once, ${ROLE}`, () => {
         taskId = await task("charged by both releases");
         await step("link-task", taskId);
       } else taskId = await stepped("link-task");
+      // Each process says whether its release writes the link.
+      expect(["true", "false"]).toContain(LINKS);
+      await step(`links-${ROLE}`, LINKS);
+      const theirs = await stepped(
+        `links-${ROLE === "holder" ? "other" : "holder"}`,
+      );
       // Holder 1, other 2, holder 3, other 4.
       const mine: string[] = [];
       if (ROLE === "holder") {
@@ -299,17 +312,23 @@ describe.runIf(enabled)(`two releases charging at once, ${ROLE}`, () => {
       expect(await historyAmount(taskId)).toBe(
         String(convertCreditsToCents(10)),
       );
+      // Whether this release's own two events got a link.
+      const ownEventsLinked = events
+        .filter((event) => mine.includes(event.id))
+        .map((event) => event.linked);
+      const otherEventsLinked = events
+        .filter((event) => !mine.includes(event.id))
+        .map((event) => event.linked);
       answers.turns = {
         credits: events.map((event) => event.cents),
         historyAmount: await historyAmount(taskId),
-        // Whether this release's own two events got a link.
-        ownEventsLinked: events
-          .filter((event) => mine.includes(event.id))
-          .map((event) => event.linked),
-        otherEventsLinked: events
-          .filter((event) => !mine.includes(event.id))
-          .map((event) => event.linked),
+        ownEventsLinked,
+        otherEventsLinked,
       };
+      expect({ ownEventsLinked, otherEventsLinked }).toEqual({
+        ownEventsLinked: [LINKS === "true", LINKS === "true"],
+        otherEventsLinked: [theirs === "true", theirs === "true"],
+      });
       takeCoreLogFailures();
     },
     CASE_TIMEOUT,

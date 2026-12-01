@@ -12,6 +12,7 @@ import {
   dataRoomsSchema,
   toDataRoomDto,
 } from "@/schemas/data-room.schema";
+import { workspaceCompanyLegal } from "@/services/company.service";
 import { listDataRooms } from "@/services/data-room.service";
 
 const route = withCoworkerContextHeaderParameters(
@@ -38,6 +39,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       organizationId: query.organizationId,
     });
     const rooms = await listDataRooms(store);
-    return ok(c, dataRoomsSchema.parse(rooms.map(toDataRoomDto)));
+    const legal = await workspaceCompanyLegal(store.workspaceId);
+    return ok(
+      c,
+      dataRoomsSchema.parse(rooms.map((room) => toDataRoomDto(room, legal))),
+    );
   });
 }

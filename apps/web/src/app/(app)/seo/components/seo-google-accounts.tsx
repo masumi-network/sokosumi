@@ -281,7 +281,9 @@ function SourceRow({
   // Another Google account than the one on top: the row names it.
   const own = account && account.email !== shown?.email ? account.email : null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+    // The check has its own column: a control that wraps under the text starts at the
+    // text's left edge, not under the check.
+    <div className="flex items-start gap-x-3 px-3 py-2.5">
       {/* The text and the check say the state together: the colour is never the only sign. */}
       <span
         aria-hidden
@@ -294,25 +296,28 @@ function SourceRow({
       >
         {connected ? <Check className="size-3" strokeWidth={3} /> : null}
       </span>
-      {/* A basis keeps room for the description, so the button wraps under it on a phone
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        {/* A basis keeps room for the description, so the button wraps under it on a phone
           instead of squeezing the line into an ellipsis. */}
-      <div className="min-w-0 flex-1 basis-40">
-        <p className="text-sm">
-          {name}
-          {state ? <span className="sr-only">: {t(state)}</span> : null}
-        </p>
-        <p className="text-muted-foreground break-words text-xs">
-          {own ?? t(`statistics.measures.${provider}`)}
-        </p>
+        <div className="min-w-0 flex-1 basis-40">
+          <p className="text-sm">
+            {name}
+            {state ? <span className="sr-only">: {t(state)}</span> : null}
+          </p>
+          <p className="text-muted-foreground break-words text-xs">
+            {own ?? t(`statistics.measures.${provider}`)}
+          </p>
+        </div>
+        {/* A switch of a connected account waits in a Google window: the row offers to start again. */}
+        {connected && model.busy !== "connect" ? null : (
+          <SeoConnectionButton
+            provider={provider}
+            connectLabel={t("connections.connectShort")}
+            compact
+            model={model}
+          />
+        )}
       </div>
-      {connected ? null : (
-        <SeoConnectionButton
-          provider={provider}
-          connectLabel={t("connections.connectShort")}
-          compact
-          model={model}
-        />
-      )}
     </div>
   );
 }

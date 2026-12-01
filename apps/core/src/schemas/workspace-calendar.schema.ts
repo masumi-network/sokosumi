@@ -26,6 +26,7 @@ export const CALENDAR_TYPES = [
   "contacts",
   "marketing",
   "sokoBot",
+  "leave",
 ] as const;
 export type CalendarType = (typeof CALENDAR_TYPES)[number];
 
@@ -426,6 +427,29 @@ export const sokoBotRunCalendarItemSchema = z
   })
   .openapi("SokoBotRunCalendarItem");
 
+/** A day of someone's holiday, sick leave or other time away, from the Company tab. */
+export const companyLeaveCalendarItemSchema = z
+  .object({
+    kind: z.literal("companyLeave"),
+    id: z.string(),
+    scheduledAt: dateTimeSchema,
+    leaveId: z.uuid(),
+    personId: z.uuid(),
+    personName: z.string(),
+    leaveKind: z.enum(["HOLIDAY", "SICK", "OTHER"]),
+    /** This day. */
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    /** The whole stretch of leave the day belongs to. */
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    allDay: z.literal(true),
+    sourceId: z.string(),
+    sourceProjectId: z.null(),
+    sourceWorkspaceId: z.uuid(),
+    sourceType: z.literal("WORKSPACE"),
+  })
+  .openapi("CompanyLeaveCalendarItem");
+
 // Keep dates outside the union so the generated client transforms every entry type.
 export const workspaceCalendarEntrySchema = z
   .object({
@@ -442,6 +466,7 @@ export const workspaceCalendarEntrySchema = z
       contactFollowUpCalendarItemSchema,
       marketingPieceCalendarItemSchema,
       sokoBotRunCalendarItemSchema,
+      companyLeaveCalendarItemSchema,
     ]),
   )
   .openapi("WorkspaceCalendarEntry");
