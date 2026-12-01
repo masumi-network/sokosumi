@@ -5,6 +5,7 @@ import {
   seoRunningCheck,
   seoRunProgress,
   seoSetup,
+  seoWorkspacePolls,
 } from "./seo-setup-model";
 import { seoTestWorkspace } from "./seo-test-fixture";
 
@@ -320,6 +321,55 @@ describe("SEO first-run setup", () => {
       expect(seoRunAction(workspace)?.ready).toBe(true);
     },
   );
+
+  it("keeps reading while a completed Task's report is still on its way", () => {
+    const workspace = seoTestWorkspace();
+    const started = new Date("2026-01-02T12:00:00Z");
+    const now = new Date(started.getTime() + 30 * 60_000);
+    // Core frees the slot when the Task completes; the check runs until its report is imported.
+    workspace.activeCheck = null;
+    workspace.analyses = [
+      {
+        id: "a1",
+        kind: "audit_full",
+        status: "running",
+        taskId: "task-1",
+        pageIds: workspace.scope.pageIds,
+        scopeVersion: 2,
+        createdAt: started,
+      },
+    ];
+    expect(seoCheckBlocking(workspace)).toBe(false);
+    expect(seoWorkspacePolls(workspace, now)).toBe(true);
+
+    workspace.analyses = [];
+    workspace.analysisBatches = [
+      {
+        id: "batch-1",
+        state: "running",
+        startedAt: started,
+        checks: [
+          {
+            analysisId: "b1",
+            kind: "audit_full",
+            status: "running",
+            taskId: "task-2",
+            pageIds: ["page-b"],
+            focusPageId: "page-b",
+            savedAt: null,
+            issues: null,
+          },
+        ],
+      },
+    ];
+    expect(seoWorkspacePolls(workspace, now)).toBe(true);
+    // A report that never arrives stops the reads after three hours.
+    expect(
+      seoWorkspacePolls(workspace, new Date(started.getTime() + 180 * 60_000)),
+    ).toBe(false);
+    workspace.analysisBatches[0].checks[0].status = "completed";
+    expect(seoWorkspacePolls(workspace, now)).toBe(false);
+  });
 
   it("waits for the owner's check when the filter hides the entire batch", () => {
     const workspace = seoTestWorkspace();

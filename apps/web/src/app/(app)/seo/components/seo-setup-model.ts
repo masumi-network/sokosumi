@@ -92,6 +92,23 @@ export function seoCheckBlocking(workspace: ProjectSeoWorkspace) {
 }
 
 /**
+ * The page reads again while a check is in flight. Core frees the slot when the Task completes, but the check runs
+ * until Core imports its report: a check in view, also one of a batch, keeps the reads going for three hours.
+ */
+export function seoWorkspacePolls(workspace: ProjectSeoWorkspace, now: Date) {
+  const open = (status: string, createdAt: Date) =>
+    (status === "requested" || status === "running") &&
+    now.getTime() - new Date(createdAt).getTime() < SEO_CHECK_STALE_MS;
+  return (
+    seoCheckBlocking(workspace) ||
+    workspace.analyses.some((check) => open(check.status, check.createdAt)) ||
+    (workspace.analysisBatches ?? []).some((batch) =>
+      batch.checks.some((check) => open(check.status, batch.startedAt)),
+    )
+  );
+}
+
+/**
  * The time a full audit needs after its last page: the steps for the whole site, then the report files. Measured
  * on the first audit that added pages (2026-11-22, 5 pages): the last page ended after 28 minutes, the Task after 48.
  */

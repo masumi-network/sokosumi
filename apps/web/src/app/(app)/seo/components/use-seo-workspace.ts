@@ -39,7 +39,11 @@ import {
   seoReviewDismissals,
   seoReviewView,
 } from "./seo-review-dismissals";
-import { seoCheckBlocking, seoSetup } from "./seo-setup-model";
+import {
+  seoCheckBlocking,
+  seoSetup,
+  seoWorkspacePolls,
+} from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
 import { useSeoAutopilot } from "./use-seo-autopilot";
@@ -149,7 +153,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       !seoLoadRecovery({ status: seoLoadErrorStatus(state.state.error) })
         .contextual &&
       state.state.data &&
-      seoCheckBlocking(state.state.data)
+      seoWorkspacePolls(state.state.data, new Date())
         ? SEO_RUNNING_REFRESH_MS
         : false,
   });
