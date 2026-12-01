@@ -11317,39 +11317,33 @@
         "Checklist": {
           "title": "Was Investoren sehen wollen",
           "progress": "{done} von {total} im Raum",
-          "hint": "Jeder Upload landet in einem eigenen Ordner des Raums. Eine Datei woanders zählt, wenn ihr Name sagt, was sie ist.",
+          "hint": "Jeder Upload landet in einem eigenen Ordner des Raums. Eine Datei woanders zählt, wenn ihr Name oder Ordner sagt, was sie ist.",
           "present": "Im Raum",
           "missing": "Fehlt",
           "upload": "{item} hochladen",
           "uploadShort": "Hochladen",
           "items": {
             "pitchDeck": {
-              "folder": "Pitch-Deck",
               "title": "Pitch-Deck",
               "hint": "Das Deck oder der Teaser, den du zuerst schickst."
             },
             "capTable": {
-              "folder": "Cap Table",
               "title": "Cap Table",
               "hint": "Wem was gehört, vor und nach der Runde."
             },
             "incorporation": {
-              "folder": "Gründung",
               "title": "Gründungsunterlagen",
               "hint": "Satzung, Handelsregisterauszug und Gesellschaftervertrag."
             },
             "financials": {
-              "folder": "Finanzen",
               "title": "Finanzen",
               "hint": "Abschlüsse, aktuelle Zahlen und die Planung."
             },
             "contracts": {
-              "folder": "Verträge",
               "title": "Wichtige Verträge",
               "hint": "Kunden, Partner, IP und Darlehen."
             },
             "team": {
-              "folder": "Team",
               "title": "Team",
               "hint": "Wer macht was: Lebensläufe oder ein Organigramm."
             }

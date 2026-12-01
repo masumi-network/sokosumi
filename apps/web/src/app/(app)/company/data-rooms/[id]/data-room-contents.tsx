@@ -59,6 +59,30 @@ export function moveRow(
   ];
 }
 
+/**
+ * The order being edited, brought up to date with the room's files: rows that
+ * are gone drop out, and new ones go after the row they follow in the room,
+ * so an upload shows without losing an unsaved order.
+ */
+export function mergeOrder(
+  order: readonly DataRoomTreeRow[],
+  rows: readonly DataRoomTreeRow[],
+): DataRoomTreeRow[] {
+  const fresh = new Map(rows.map((row) => [row.path, row]));
+  const merged = order.flatMap((row) => fresh.get(row.path) ?? []);
+  const placed = new Set(merged.map((row) => row.path));
+  rows.forEach((row, index) => {
+    if (placed.has(row.path)) return;
+    const before = rows[index - 1]?.path;
+    const at = before
+      ? merged.findIndex((other) => other.path === before) + 1
+      : 0;
+    merged.splice(at, 0, row);
+    placed.add(row.path);
+  });
+  return merged;
+}
+
 /** Positions from 1 within each folder, in the order shown. */
 export function orderEntries(
   rows: readonly DataRoomTreeRow[],
@@ -86,7 +110,8 @@ export function DataRoomContents({
 }) {
   const t = useTranslations("App.Drive.DataRoom.Contents");
   const queryClient = useQueryClient();
-  const [order, setOrder] = useState(rows);
+  const [edited, setOrder] = useState(rows);
+  const order = mergeOrder(edited, rows);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -192,9 +217,7 @@ export function DataRoomContents({
                 size="icon"
                 className="size-10 md:size-8"
                 aria-label={t("moveUp", { name: row.name })}
-                onClick={() =>
-                  setOrder((current) => moveRow(current, row.path, -1))
-                }
+                onClick={() => setOrder(moveRow(order, row.path, -1))}
               >
                 <ArrowUp aria-hidden className="size-4" />
               </Button>
@@ -204,9 +227,7 @@ export function DataRoomContents({
                 size="icon"
                 className="size-10 md:size-8"
                 aria-label={t("moveDown", { name: row.name })}
-                onClick={() =>
-                  setOrder((current) => moveRow(current, row.path, 1))
-                }
+                onClick={() => setOrder(moveRow(order, row.path, 1))}
               >
                 <ArrowDown aria-hidden className="size-4" />
               </Button>

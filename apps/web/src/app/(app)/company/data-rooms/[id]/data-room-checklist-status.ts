@@ -2,22 +2,77 @@ import type { DataRoomTreeRow } from "@sokosumi/core-client";
 
 /**
  * What investors usually ask to see, in the order a room is read. Each item
- * owns a folder in the room (its translated label), where its Upload puts
- * files; a file elsewhere counts when its name says what it is.
+ * owns one folder in the room, the same name whatever the viewer's language,
+ * so colleagues never split an item over several folders. A file elsewhere
+ * counts when its name or folder says what it is, in English, German or
+ * Spanish.
  */
 export const CHECKLIST_ITEMS = [
-  { id: "pitchDeck", keywords: ["deck", "pitchdeck", "pitch", "teaser"] },
-  { id: "capTable", keywords: ["cap table", "captable", "cap-table"] },
+  {
+    id: "pitchDeck",
+    folder: "Pitch deck",
+    keywords: ["deck", "pitchdeck", "pitch", "teaser", "presentación"],
+  },
+  {
+    id: "capTable",
+    folder: "Cap table",
+    keywords: ["cap table", "captable", "cap-table", "capitalización"],
+  },
   {
     id: "incorporation",
-    keywords: ["incorporation", "articles", "bylaws", "handelsregister"],
+    folder: "Incorporation",
+    keywords: [
+      "incorporation",
+      "articles",
+      "bylaws",
+      "handelsregister",
+      "satzung",
+      "gründung",
+      "gründungsunterlagen",
+      "constitución",
+      "estatutos",
+    ],
   },
   {
     id: "financials",
-    keywords: ["financial", "p&l", "balance sheet", "forecast", "budget"],
+    folder: "Financials",
+    keywords: [
+      "financial",
+      "p&l",
+      "balance sheet",
+      "forecast",
+      "budget",
+      "finanzen",
+      "finanzas",
+    ],
   },
-  { id: "contracts", keywords: ["contract", "agreement", "nda"] },
-  { id: "team", keywords: ["team", "cv", "resume", "org chart"] },
+  {
+    id: "contracts",
+    folder: "Contracts",
+    keywords: [
+      "contract",
+      "agreement",
+      "nda",
+      "vertrag",
+      "verträge",
+      "contrato",
+    ],
+  },
+  {
+    id: "team",
+    folder: "Team",
+    keywords: [
+      "team",
+      "cv",
+      "resume",
+      "org chart",
+      "lebenslauf",
+      "lebensläufe",
+      "organigramm",
+      "organigrama",
+      "equipo",
+    ],
+  },
 ] as const;
 
 export type ChecklistItemId = (typeof CHECKLIST_ITEMS)[number]["id"];
@@ -28,23 +83,35 @@ function escape(text: string): string {
 
 /** A keyword as a whole word, plural allowed: "team" matches "Team.pdf", not "steam". */
 function mentions(path: string, keyword: string): boolean {
-  return new RegExp(`(^|[^a-z0-9])${escape(keyword)}s?([^a-z0-9]|$)`).test(
-    path.toLowerCase(),
-  );
+  return new RegExp(
+    `(^|[^\\p{L}\\p{N}])${escape(keyword)}s?([^\\p{L}\\p{N}]|$)`,
+    "u",
+  ).test(path.toLowerCase());
 }
 
-/** The first file that covers each item, or null while it is missing. */
+/**
+ * The first file that covers each item, or null while it is missing, and the
+ * folder its Upload uses: an existing one spelled differently ("financials")
+ * is reused rather than doubled.
+ */
 export function checklistStatus(
   rows: readonly DataRoomTreeRow[],
-  folderOf: (id: ChecklistItemId) => string,
 ): { id: ChecklistItemId; folder: string; file: string | null }[] {
   const files = rows.filter((row) => row.kind === "file");
-  return CHECKLIST_ITEMS.map(({ id, keywords }) => {
-    const folder = folderOf(id);
+  return CHECKLIST_ITEMS.map(({ id, folder, keywords }) => {
+    const existing = rows.find(
+      (row) =>
+        row.kind === "folder" &&
+        row.path.toLowerCase() === folder.toLowerCase(),
+    );
     const prefix = `${folder.toLowerCase()}/`;
     const found =
       files.find((row) => row.path.toLowerCase().startsWith(prefix)) ??
       files.find((row) => keywords.some((word) => mentions(row.path, word)));
-    return { id, folder, file: found?.name ?? null };
+    return {
+      id,
+      folder: existing?.path ?? folder,
+      file: found?.name ?? null,
+    };
   });
 }

@@ -11317,39 +11317,33 @@
         "Checklist": {
           "title": "What investors ask for",
           "progress": "{done} of {total} in the room",
-          "hint": "Each upload lands in its own folder of the room. A file elsewhere counts when its name says what it is.",
+          "hint": "Each upload lands in its own folder of the room. A file elsewhere counts when its name or folder says what it is.",
           "present": "In the room",
           "missing": "Missing",
           "upload": "Upload {item}",
           "uploadShort": "Upload",
           "items": {
             "pitchDeck": {
-              "folder": "Pitch deck",
               "title": "Pitch deck",
               "hint": "The deck or teaser you send first."
             },
             "capTable": {
-              "folder": "Cap table",
               "title": "Cap table",
               "hint": "Who owns what, before and after the round."
             },
             "incorporation": {
-              "folder": "Incorporation",
               "title": "Incorporation documents",
               "hint": "Articles, registry extract and bylaws."
             },
             "financials": {
-              "folder": "Financials",
               "title": "Financials",
               "hint": "Accounts, current figures and the forecast."
             },
             "contracts": {
-              "folder": "Contracts",
               "title": "Key contracts",
               "hint": "Customers, partners, IP and loans."
             },
             "team": {
-              "folder": "Team",
               "title": "Team",
               "hint": "Who does what: CVs or an org chart."
             }

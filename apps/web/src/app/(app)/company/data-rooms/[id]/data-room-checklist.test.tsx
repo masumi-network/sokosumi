@@ -24,19 +24,9 @@ function file(path: string): DataRoomTreeRow {
   };
 }
 
-const folderOf = (id: string) =>
-  ({
-    pitchDeck: "Pitch deck",
-    capTable: "Cap table",
-    incorporation: "Incorporation",
-    financials: "Financials",
-    contracts: "Contracts",
-    team: "Team",
-  })[id] ?? id;
-
 function covered(rows: DataRoomTreeRow[]) {
   return Object.fromEntries(
-    checklistStatus(rows, folderOf).map((item) => [item.id, item.file]),
+    checklistStatus(rows).map((item) => [item.id, item.file]),
   );
 }
 
@@ -63,6 +53,25 @@ describe("checklistStatus", () => {
     expect(result.team).toBeNull();
   });
 
+  it("counts a file in another language's folder", () => {
+    const result = covered([
+      file("Finanzen/Q3.pdf"),
+      file("Verträge/Lieferant.pdf"),
+      file("Estatutos/escritura.pdf"),
+    ]);
+    expect(result.financials).toBe("Q3.pdf");
+    expect(result.contracts).toBe("Lieferant.pdf");
+    expect(result.incorporation).toBe("escritura.pdf");
+  });
+
+  it("uploads into a folder already there in other capitals", () => {
+    const folder = { ...file("financials"), kind: "folder" as const };
+    const item = checklistStatus([folder]).find(
+      (entry) => entry.id === "financials",
+    );
+    expect(item?.folder).toBe("financials");
+  });
+
   it("leaves items without a file missing", () => {
     expect(Object.values(covered([])).every((value) => value === null)).toBe(
       true,
@@ -80,7 +89,7 @@ describe("DataRoomChecklist", () => {
     const onUpload = vi.fn().mockResolvedValue(undefined);
     const { container } = render(
       <DataRoomChecklist
-        rows={[file("items.pitchDeck.folder/deck.pdf")]}
+        rows={[file("Pitch deck/deck.pdf")]}
         onUpload={onUpload}
       />,
     );
@@ -94,6 +103,6 @@ describe("DataRoomChecklist", () => {
     if (!input) throw new Error("no file input");
     const picked = new File(["x"], "owners.xlsx");
     await userEvent.upload(input, picked);
-    expect(onUpload).toHaveBeenCalledWith([picked], "items.capTable.folder");
+    expect(onUpload).toHaveBeenCalledWith([picked], "Cap table");
   });
 });

@@ -3,7 +3,7 @@
 import type { DataRoomTreeRow } from "@sokosumi/core-client";
 import { Circle, CircleCheck, Upload } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
@@ -22,16 +22,17 @@ export function DataRoomChecklist({
   // The folder the next picked files go to; set by the Upload just clicked.
   const target = useRef<string | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
-  const items = checklistStatus(rows, (id) => t(`items.${id}.folder`));
+  const items = checklistStatus(rows);
+  const titleId = useId();
   const done = items.filter((item) => item.file).length;
 
   return (
     <section
-      aria-labelledby="data-room-checklist-title"
+      aria-labelledby={titleId}
       className={cn(HOLDER_ITEM_CLASS, "grid gap-1 p-3")}
     >
       <div className="flex flex-wrap items-baseline gap-x-2 px-1">
-        <h3 id="data-room-checklist-title" className="text-sm font-semibold">
+        <h3 id={titleId} className="text-sm font-semibold">
           {t("title")}
         </h3>
         <p className="text-muted-foreground text-xs tabular-nums">
