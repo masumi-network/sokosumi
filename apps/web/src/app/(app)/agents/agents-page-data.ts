@@ -1,11 +1,14 @@
 import "server-only";
 
+import type { SokosumiNetwork } from "@sokosumi/core-client";
 import { cacheLife } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 
 import { getAllCoreAgents } from "@/lib/agents/core-loaders";
 import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
+import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { coworkerService } from "@/lib/services/coworker.service";
 
 import { loadBotDirectory } from "./soko-bot-directory";
@@ -42,17 +45,18 @@ export function loadAgentsCoworkers() {
   });
 }
 
-function readCatalog() {
-  return getAllCoreAgents();
+function readCatalog(network: SokosumiNetwork) {
+  return getAllCoreAgents(network);
 }
 
 // The catalog reads are shared across users. This browser-only layer runs
 // only for a request or a prefetch, never at build time, so a build with Core
 // unreachable cannot bake an empty catalog into the page.
-async function readPrivateCachedCatalog() {
+// Mainnet keeps the shared catalog; Preprod fills stay within this request.
+async function readPrivateCachedCatalog(network: SokosumiNetwork) {
   "use cache: private";
   cacheLife({ stale: PREFETCHED_CONTENT_STALE_SECONDS });
-  return readCatalog();
+  return readCatalog(network);
 }
 
 /**
@@ -60,13 +64,15 @@ async function readPrivateCachedCatalog() {
  * link prefetch carries them. A failed read is never kept: the click reads
  * Core again, and a second failure renders an empty marketplace.
  */
-export function loadAgentsCatalog() {
-  return readPrivateCachedCatalog().catch(async (error: unknown) => {
+export async function loadAgentsCatalog() {
+  const { network } = await getRequestNetwork();
+  return readPrivateCachedCatalog(network).catch(async (error: unknown) => {
     unstable_rethrow(error);
     await connection();
-    return getAllCoreAgents().catch((cause: unknown) => {
+    return getAllCoreAgents(network).catch((cause: unknown) => {
       unstable_rethrow(cause);
       logAgentsCatalogFetchFailure("agent catalog", cause);
+      if (network === PREPROD) throw cause;
       return [];
     });
   });

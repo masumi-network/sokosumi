@@ -12,6 +12,7 @@ import { EmergencyDialog } from "@/components/emergency-dialog/emergency-dialog"
 import { ImpersonationBanner } from "@/components/impersonation/impersonation-banner";
 import { WarmLikelyPages } from "@/components/warm-likely-pages.client";
 import { AccountNoticeProvider } from "@/contexts/account-notice-provider";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { NotificationProvider } from "@/contexts/notification-provider";
 import { OrgPresenceProvider } from "@/contexts/org-presence-provider";
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
@@ -128,7 +129,7 @@ export default async function AuthenticatedAppFrame({
   // AuthSessionHydrator must be an earlier sibling, not a wrapper.
   // Wrapping chrome would flush Header/Drive layout effects first.
   return (
-    <>
+    <CoreNetworkProvider network={requestNetwork.network}>
       <AuthSessionHydrator session={session} />
       {requestNetwork.workspaceId ? (
         <CoreNetworkHydrator workspaceId={requestNetwork.workspaceId} />
@@ -272,6 +273,6 @@ export default async function AuthenticatedAppFrame({
           </NotificationProvider>
         </OrganizationSeatContext>
       </LiveChatRoomsProvider>
-    </>
+    </CoreNetworkProvider>
   );
 }

@@ -1,19 +1,28 @@
 import "server-only";
 
-import type { Agent, CardanoAgentListItem } from "@sokosumi/core-client";
+import type {
+  Agent,
+  CardanoAgentListItem,
+  SokosumiNetwork,
+} from "@sokosumi/core-client";
 import { mapCoreMyAgentReview } from "@/lib/agents/core-dto-mappers";
 import { getAllCoreAgents } from "@/lib/agents/core-loaders";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+import { MAINNET, PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 
 export const agentService = (() => {
   return {
     getAvailableAgentsWithCreditsPrice: async (): Promise<Agent[]> => {
+      let network: SokosumiNetwork = MAINNET;
       try {
-        const items = await getAllCoreAgents();
+        network = (await getRequestNetwork()).network;
+        const items = await getAllCoreAgents(network);
         return items.filter(
           (item): item is CardanoAgentListItem => item.kind === "cardano",
         );
       } catch (error) {
+        if (network === PREPROD) throw error;
         // Outside `'use cache'` so a failed fill is not stored as [].
         console.warn("[agent.service] mention catalog fetch failed", {
           message: error instanceof Error ? error.message : String(error),

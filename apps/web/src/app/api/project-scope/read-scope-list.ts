@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-
 import {
   coreSessionUnavailableJson,
   readRouteSession,
 } from "@/lib/auth/route-session";
 import { CoreApiRequestError } from "@/lib/clients/core.client";
+import { NETWORK_HEADER, PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 
 /**
  * A switcher list read for a Route Handler: server actions run one at a time
@@ -24,6 +25,7 @@ export async function readScopeList<T>(
   }
   const { session } = sessionRead;
   try {
+    const { network } = await getRequestNetwork();
     return NextResponse.json(
       {
         scope: {
@@ -32,7 +34,12 @@ export async function readScopeList<T>(
         },
         data: await read(),
       },
-      { headers: { "Cache-Control": "no-store" } },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+          ...(network === PREPROD ? { [NETWORK_HEADER]: PREPROD } : {}),
+        },
+      },
     );
   } catch (error) {
     const status =
