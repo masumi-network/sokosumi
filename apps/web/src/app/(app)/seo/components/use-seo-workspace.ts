@@ -23,7 +23,7 @@ import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { useSeoFixCheckResults } from "@/hooks/effects/use-seo-fix-check-results";
 import { useSeoWorkspaceSessionGuard } from "@/hooks/effects/use-seo-workspace-session-guard";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
-import { mutateSeo } from "@/lib/actions/seo/action";
+import { mutateSeo, type SeoActionError } from "@/lib/actions/seo/action";
 import { type SeoCommand, seoReviewIdentity } from "@/lib/actions/seo/types";
 import { useSession } from "@/lib/auth/auth.client";
 import {
@@ -31,10 +31,7 @@ import {
   seoViewerHeaders,
   seoWorkspaceOwner,
 } from "@/lib/seo/owner";
-import {
-  type SeoSearchConsolePropertyChoice,
-  seoSearchConsoleWarning,
-} from "@/lib/seo/search-console-warning";
+import { seoSearchConsoleWarning } from "@/lib/seo/search-console-warning";
 import { canSetBriefPage, type SeoSetupGoalChoice } from "./seo-brief-model";
 import { type SeoCheckKind, seoKeywordTargetPageId } from "./seo-form-model";
 import {
@@ -301,10 +298,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   async function execute(
     command: SeoCommand,
     success = t("saved"),
-    handleRefusal?: (
-      kind: string | undefined,
-      propertyChoice?: SeoSearchConsolePropertyChoice,
-    ) => boolean,
+    handleRefusal?: (error: SeoActionError) => boolean,
     onAnalysisAccepted?: (analyses: ProjectSeoWorkspace["analyses"]) => void,
   ) {
     if (pendingRef.current || activeSessionKey.current !== sessionKey)
@@ -378,8 +372,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         unconfirmed.current = null;
       }
       if (!response.ok) {
-        if (handleRefusal?.(response.error.kind, response.error.propertyChoice))
-          return false;
+        if (handleRefusal?.(response.error)) return false;
         const reason = seoSearchConsoleWarning(response.error.kind);
         if (reason) {
           toast.error(t(`analysis.coverage.${reason}`));

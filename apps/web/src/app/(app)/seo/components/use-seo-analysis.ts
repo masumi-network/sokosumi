@@ -3,6 +3,7 @@ import type { CreateProjectSeoMonitorRequest } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
+import type { SeoActionError } from "@/lib/actions/seo/action";
 import {
   type SearchConsoleWarning,
   type SeoSearchConsolePropertyChoice,
@@ -197,10 +198,10 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       const operationId = monitor
         ? model.operationKey(JSON.stringify(["monitor", rule, analysisKey]))
         : analysisKey;
-      const handleRefusal = (
-        kind: string | undefined,
-        choice?: SeoSearchConsolePropertyChoice,
-      ) => {
+      const handleRefusal = ({
+        kind,
+        propertyChoice: choice,
+      }: SeoActionError) => {
         const reason = seoSearchConsoleWarning(kind);
         if (!reason) return false;
         setWarning({ operationId, reason, choice });

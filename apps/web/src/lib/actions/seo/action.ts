@@ -44,7 +44,7 @@ function withFullAuditPrice(
 }
 
 /** A batch audit refusal can name the focus page that needs its own Search Console property. */
-type SeoActionError = ActionError & {
+export type SeoActionError = ActionError & {
   propertyChoice?: SeoSearchConsolePropertyChoice;
 };
 
