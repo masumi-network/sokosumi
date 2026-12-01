@@ -111,7 +111,8 @@ export function ProfilePanel({
               </p>
             ) : null}
           </div>
-          <div className="flex flex-col items-start gap-3 md:items-end">
+          {/* Capped, so a long "Missing" list wraps here instead of squeezing the name to nothing. */}
+          <div className="flex flex-col items-start gap-3 md:max-w-xs md:items-end">
             <Button
               size="sm"
               variant="outline"

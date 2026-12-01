@@ -41,7 +41,11 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
 
       await signUpWithOrganization(page, BASE_URL);
       await page.goto(`${BASE_URL}/company/profile`);
-      await page.getByText("No legal name yet").waitFor();
+      // Wider screens keep a hidden copy of the route mounted; act on the shown one.
+      await page
+        .getByText("No legal name yet")
+        .filter({ visible: true })
+        .waitFor();
 
       // Addresses first: its sheet must ask for the legal name it needs.
       await page
@@ -50,12 +54,16 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
           has: page.getByRole("heading", { name: "Addresses and contact" }),
         })
         .getByRole("button", { name: "Add" })
+        .filter({ visible: true })
         .click();
       await page.getByLabel("Legal name").fill("Ada Labs AG");
       await page.getByLabel("Registered office").fill("1 Test Street, Zurich");
       await page.getByRole("button", { name: "Save" }).click();
       await page.getByText("Profile saved").waitFor();
-      await page.getByRole("heading", { name: "Ada Labs AG" }).waitFor();
+      await page
+        .getByRole("heading", { name: "Ada Labs AG" })
+        .filter({ visible: true })
+        .waitFor();
 
       // Nothing on the profile reaches past the screen's right edge.
       const overflow = await page.evaluate(() =>
@@ -68,12 +76,21 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       });
 
       await page.goto(`${BASE_URL}/company/data-rooms`);
-      await page.getByRole("button", { name: "New data room" }).click();
+      await page
+        .getByRole("button", { name: "New data room" })
+        .filter({ visible: true })
+        .click();
       await page.getByLabel("Room name").fill("Seed round");
       await page.getByRole("button", { name: "Make data room" }).click();
       await page.waitForURL(/\/company\/data-rooms\/[^/?]+/);
-      await page.getByRole("tab", { name: "Company" }).click();
-      await page.getByRole("link", { name: "Edit the profile" }).click();
+      await page
+        .getByRole("tab", { name: "Company" })
+        .filter({ visible: true })
+        .click();
+      await page
+        .getByRole("link", { name: "Edit the profile" })
+        .filter({ visible: true })
+        .click();
       await page.waitForURL(`${BASE_URL}/company/profile`);
       await context.close();
 
