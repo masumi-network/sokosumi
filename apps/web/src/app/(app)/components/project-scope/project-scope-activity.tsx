@@ -5,6 +5,8 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { ProjectActivityRow } from "@/app/projects/components/project-activity-row";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { networkQueryKey } from "@/lib/network/network-query-key";
 import { fetchScopeList } from "@/lib/project-scope-list.client";
 import { useNotificationTimeFormatter } from "@/lib/utils/notification-time";
 import { useWorkspaceScope } from "./use-scope-projects";
@@ -15,16 +17,22 @@ export function ProjectScopeActivity({
   onNavigate: () => void;
 }) {
   const scope = useWorkspaceScope();
+  const network = useCoreNetwork();
   const t = useTranslations("App.Projects.column.activity");
   const timeLabel = useNotificationTimeFormatter();
   const activity = useQuery({
-    queryKey: ["project-scope-activity", scope?.userId, scope?.organizationId],
+    queryKey: networkQueryKey(network, [
+      "project-scope-activity",
+      scope?.userId,
+      scope?.organizationId,
+    ]),
     queryFn: scope
       ? ({ signal }) =>
           fetchScopeList<ProjectActivityItem[]>(
             "/api/project-scope/activity",
             scope,
             signal,
+            network,
           )
       : skipToken,
     // A reopened picker should include new events and omit newly hidden projects.

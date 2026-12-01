@@ -1,5 +1,6 @@
 import {
   type NotificationItem,
+  type SokosumiNetwork,
   type TaskEvent,
   type TaskListItem,
   TaskStatus,
@@ -7,7 +8,9 @@ import {
 import { TASK_INPUT_REQUIRED_MESSAGE_KEY } from "@sokosumi/utils";
 import { queryOptions } from "@tanstack/react-query";
 import { COLUMN_TASK_STATUSES } from "@/app/tasks/utils/task-column";
-import { coreClient } from "@/lib/clients/core.browser.client";
+import { getNetworkCoreClient } from "@/lib/clients/core.browser.client";
+import { MAINNET } from "@/lib/network/network-choice";
+import { networkQueryKey } from "@/lib/network/network-query-key";
 import { collectCursorPages } from "@/lib/utils/collect-cursor-pages";
 
 /** Every reader's and workspace's waiting-Tasks query starts with this. */
@@ -40,17 +43,19 @@ export function needsYouTasksQueryOptions(
   userId: string | undefined,
   organizationId: string | null,
   complete = false,
+  network: SokosumiNetwork = MAINNET,
 ) {
   const scope = organizationId ? "workspace" : "owned";
 
   return queryOptions({
-    queryKey: [
+    queryKey: networkQueryKey(network, [
       ...NEEDS_YOU_TASKS_QUERY_KEY,
       userId ?? null,
       organizationId,
       complete,
-    ],
-    queryFn: async (): Promise<NeedsYouTasks> => {
+    ]),
+    queryFn: async (context): Promise<NeedsYouTasks> => {
+      const coreClient = getNetworkCoreClient(network, context);
       const readPage = async (cursor?: string) => {
         const page = await coreClient.getTasks({
           scope,

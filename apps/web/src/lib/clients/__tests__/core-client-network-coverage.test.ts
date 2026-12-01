@@ -1,7 +1,15 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 export {};
 
@@ -77,7 +85,24 @@ vi.mock("@/lib/clients/utils/core-api-base-url.browser", () => ({
   getBrowserCoreApiBaseUrl: () => "http://core.test/v1",
 }));
 
-const requests: { url: string; headers: Headers }[] = [];
+const requests: {
+  url: string;
+  headers: Headers;
+  method?: string;
+  credentials?: RequestCredentials;
+  cache?: RequestCache;
+  status: number;
+  responseHeaders: [string, string][];
+  responseBody: string;
+}[] = [];
+const mainnetComparisons: unknown[] = [];
+afterAll(() => {
+  if (process.env.NETWORK_CACHE_MAINNET_REPORT)
+    writeFileSync(
+      process.env.NETWORK_CACHE_MAINNET_REPORT,
+      JSON.stringify(mainnetComparisons, null, 2),
+    );
+});
 const page = { cookie: "" };
 
 function workspacesBody() {
@@ -111,12 +136,26 @@ function stubFetch() {
     "fetch",
     vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const target = typeof url === "string" ? url : String(url);
-      requests.push({ url: target, headers: new Headers(init?.headers) });
-      const body = target.includes("/workspaces") ? workspacesBody() : {};
-      return new Response(JSON.stringify(body), {
+      const body = target.includes("/workspaces")
+        ? workspacesBody()
+        : target.includes("/history")
+          ? { data: [] }
+          : {};
+      const response = new Response(JSON.stringify(body), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
+      requests.push({
+        url: target,
+        headers: new Headers(init?.headers),
+        method: init?.method,
+        credentials: init?.credentials,
+        cache: init?.cache,
+        status: response.status,
+        responseHeaders: [...response.headers],
+        responseBody: await response.clone().text(),
+      });
+      return response;
     }),
   );
 }
@@ -181,6 +220,7 @@ function sourceFilesOfTheFolder(directory: string, prefix = ""): string[] {
 describe("every Core client of Web and the Network", () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.clearAllMocks();
     requests.length = 0;
     page.cookie = "";
     vi.stubGlobal("document", page);
@@ -188,8 +228,176 @@ describe("every Core client of Web and the Network", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
+
+  it.each(["mainnet", "preprod"] as const)(
+    "cancels a %s cache read when the choice changes before dispatch",
+    async (network) => {
+      const { setHydratedPreprodWorkspaceId } = await import(
+        "../browser-network"
+      );
+      setHydratedPreprodWorkspaceId(WORKSPACE_A);
+      page.cookie =
+        network === "preprod" ? `sokosumi_network=preprod:${WORKSPACE_A}` : "";
+      const { getNetworkCoreClient } = await import("../core.browser.client");
+      const { QueryClient, CancelledError } = await import(
+        "@tanstack/react-query"
+      );
+      const client = new QueryClient();
+      const queryKey = [network, "history"];
+      const reading = client.fetchQuery({
+        queryKey,
+        retry: 3,
+        queryFn: (context) =>
+          getNetworkCoreClient(network, context).getHistory({ limit: 50 }),
+      });
+      page.cookie =
+        network === "mainnet" ? `sokosumi_network=preprod:${WORKSPACE_A}` : "";
+      await expect(reading).rejects.toBeInstanceOf(CancelledError);
+      expect(operationRequests()).toEqual([]);
+      expect(client.getQueryData(queryKey)).toBeUndefined();
+      expect(client.getQueryState(queryKey)?.fetchFailureCount).toBe(0);
+      client.clear();
+    },
+  );
+
+  it("uses the captured Network after a choice changes and returns before dispatch", async () => {
+    const { setHydratedPreprodWorkspaceId } = await import(
+      "../browser-network"
+    );
+    setHydratedPreprodWorkspaceId(WORKSPACE_A);
+    const { getNetworkCoreClient } = await import("../core.browser.client");
+    const { QueryClient } = await import("@tanstack/react-query");
+    const client = new QueryClient();
+    const reading = client.fetchQuery({
+      queryKey: ["history"],
+      queryFn: (context) =>
+        getNetworkCoreClient("mainnet", context).getHistory({ limit: 50 }),
+    });
+    page.cookie = `sokosumi_network=preprod:${WORKSPACE_A}`;
+    page.cookie = "";
+    await expect(reading).resolves.toMatchObject({ data: [] });
+    expect(operationRequests()).toHaveLength(1);
+    expect(operationRequests()[0]?.headers.get(NETWORK_HEADER)).toBe(null);
+    client.clear();
+  });
+
+  it.each(["", "sokosumi_network=mainnet", "sokosumi_network=invalid"])(
+    "keeps Mainnet requests identical for %s",
+    async (cookie) => {
+      page.cookie = cookie;
+      vi.spyOn(crypto, "randomUUID").mockReturnValue(
+        "00000000-0000-0000-0000-000000000001",
+      );
+      const { coreClient, getNetworkCoreClient } = await import(
+        "../core.browser.client"
+      );
+      const base = await coreClient.getHistory({ limit: 50 });
+      const { QueryClient } = await import("@tanstack/react-query");
+      const client = new QueryClient();
+      const head = await client.fetchQuery({
+        queryKey: ["history"],
+        queryFn: (context) =>
+          getNetworkCoreClient("mainnet", context).getHistory({ limit: 50 }),
+      });
+      client.clear();
+      mainnetComparisons.push({
+        cookie,
+        base: {
+          ...operationRequests()[0],
+          headers: [...operationRequests()[0].headers],
+          data: base,
+        },
+        head: {
+          ...operationRequests()[1],
+          headers: [...operationRequests()[1].headers],
+          data: head,
+        },
+      });
+      expect(head).toEqual(base);
+      expect(operationRequests()).toHaveLength(2);
+      expect(
+        operationRequests().map((request) => ({
+          url: request.url,
+          headers: [...request.headers],
+        }))[1],
+      ).toEqual(
+        operationRequests().map((request) => ({
+          url: request.url,
+          headers: [...request.headers],
+        }))[0],
+      );
+      expect(readRouteSessionMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([403, 503])(
+    "keeps Mainnet HTTP %s failures identical",
+    async (status) => {
+      const { coreClient, getNetworkCoreClient, CoreApiRequestError } =
+        await import("../core.browser.client");
+      const { QueryClient } = await import("@tanstack/react-query");
+      const calls: {
+        url: string;
+        headers: [string, string][];
+        status: number;
+        responseBody: string;
+      }[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          const response = Response.json(
+            { message: "Unavailable", kind: "service_unavailable" },
+            { status },
+          );
+          calls.push({
+            url,
+            headers: [...new Headers(init?.headers)],
+            status: response.status,
+            responseBody: await response.clone().text(),
+          });
+          return response;
+        }),
+      );
+      vi.spyOn(crypto, "randomUUID").mockReturnValue(
+        "00000000-0000-0000-0000-000000000001",
+      );
+      function failure(error: unknown) {
+        if (!(error instanceof CoreApiRequestError)) throw error;
+        return {
+          message: error.message,
+          status: error.status,
+          kind: error.kind,
+          details: error.details,
+          requestId: error.requestId,
+        };
+      }
+      const base = await coreClient.getHistory({ limit: 50 }).catch(failure);
+      const client = new QueryClient();
+      const head = await client
+        .fetchQuery({
+          queryKey: ["history"],
+          retry: false,
+          queryFn: (context) =>
+            getNetworkCoreClient("mainnet", context).getHistory({ limit: 50 }),
+        })
+        .catch(failure);
+      mainnetComparisons.push({
+        httpStatus: status,
+        base: { ...calls[0], failure: base },
+        head: { ...calls[1], failure: head },
+      });
+      expect(head).toEqual(base);
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).toEqual(calls[0]);
+      expect(calls[0].headers.some(([name]) => name === NETWORK_HEADER)).toBe(
+        false,
+      );
+      client.clear();
+    },
+  );
 
   it("lists every module of lib/clients, so a new client gets a verdict", () => {
     expect(sourceFilesOfTheFolder(CLIENTS_DIR).sort()).toEqual(
