@@ -42,7 +42,27 @@ const RUN = process.env.RELEASE_OVERLAP_RUN ?? "";
 /** Whether this process's release writes a charge's link: `true` or `false`. */
 const LINKS = process.env.RELEASE_OVERLAP_LINKS;
 
-const outside = vi.hoisted(() => ({ background: [] as Promise<unknown>[] }));
+const column = process.env.RELEASE_OVERLAP_COLUMN ?? "true";
+const outside = vi.hoisted(() => ({
+  background: [] as Promise<unknown>[],
+  hold: false,
+}));
+vi.mock("@/helpers/task-event-charge", async (original) => {
+  const actual = await original<typeof import("@/helpers/task-event-charge")>();
+  return {
+    ...actual,
+    async linkTaskEventCharge(
+      args: Parameters<typeof actual.linkTaskEventCharge>[0],
+    ) {
+      await actual.linkTaskEventCharge(args);
+      if (outside.hold) {
+        outside.hold = false;
+        await step("in-flight");
+        await stepped("release");
+      }
+    },
+  };
+});
 vi.mock("@vercel/functions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/functions")>()),
   waitUntil: (promise: Promise<unknown>) => {
@@ -156,7 +176,18 @@ async function charge(taskId: string, credits: number) {
     },
     body: JSON.stringify({ credits }),
   });
-  const body = (await response.json()) as { data?: { id?: string } };
+  const raw = await response.text();
+  const body = JSON.parse(raw) as {
+    data?: { id?: string; transactionId?: string };
+  };
+  answers["charge-" + credits + "-" + taskId] = {
+    status: response.status,
+    raw,
+  };
+  if (process.env.RELEASE_OVERLAP_COLUMN) {
+    expect(body.data?.transactionId).toEqual(expect.any(String));
+    await step("receipt-" + body.data?.id, body.data?.transactionId);
+  }
   while (outside.background.length > 0) {
     await Promise.allSettled(outside.background.splice(0));
   }
@@ -268,22 +299,42 @@ describe.runIf(enabled)(`two releases charging at once, ${ROLE}`, () => {
       // Each process says whether its release writes the link.
       expect(["true", "false"]).toContain(LINKS);
       await step(`links-${ROLE}`, LINKS);
+      if (process.env.RELEASE_OVERLAP_COLUMN)
+        await step(`column-${ROLE}`, column);
       const theirs = await stepped(
         `links-${ROLE === "holder" ? "other" : "holder"}`,
       );
       // Holder 1, other 2, holder 3, other 4.
       const mine: string[] = [];
       const other = ROLE === "holder" ? "other" : "holder";
+      const theirColumn = process.env.RELEASE_OVERLAP_COLUMN
+        ? await stepped("column-" + other)
+        : "true";
       for (const credits of [1, 2, 3, 4]) {
         const writer = credits % 2 === 1 ? "holder" : "other";
         if (ROLE === writer) {
+          outside.hold =
+            credits === 1 && Boolean(process.env.RELEASE_OVERLAP_COLUMN);
           mine.push(await charge(taskId, credits));
           await step("turn-" + credits);
         } else {
+          if (credits === 1 && process.env.RELEASE_OVERLAP_COLUMN) {
+            await stepped("in-flight");
+            try {
+              expect(await eventsOf(taskId)).toEqual([]);
+              expect(BigInt((await historyAmount(taskId)) ?? 0)).toBe(0n);
+            } finally {
+              await step("release");
+            }
+          }
           await stepped("turn-" + credits);
         }
-        if (LINKS === "true" && theirs === "true") {
-          const answers = [];
+        if (
+          process.env.RELEASE_OVERLAP_COLUMN &&
+          LINKS === "true" &&
+          theirs === "true"
+        ) {
+          const replies = [];
           vi.useFakeTimers({ toFake: ["Date"] });
           vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
           try {
@@ -298,38 +349,40 @@ describe.runIf(enabled)(`two releases charging at once, ${ROLE}`, () => {
                 },
               );
               expect(res.status).toBe(200);
-              answers.push(await res.text());
+              replies.push(await res.text());
             }
           } finally {
             vi.useRealTimers();
           }
           const label = "reader-" + credits + "-";
-          const bodies = JSON.stringify(answers);
+          const bodies = JSON.stringify(replies);
+          answers[label] = replies;
           await step(label + ROLE, bodies);
           expect(await stepped(label + other)).toBe(bodies);
         }
       }
       const events = await eventsOf(taskId);
       // Every event has its debit in its column and Mainnet's tag.
-      expect(
-        events.map(({ cents, debit, network }) => [
-          cents,
-          typeof debit,
-          network,
-        ]),
-      ).toEqual(
-        [1, 2, 3, 4].map((credits) => [
-          String(convertCreditsToCents(credits)),
-          "string",
-          "mainnet",
-        ]),
-      );
-      // A link names its event's debit.
-      expect(
-        events.filter(
-          (event) => event.linked && event.linkedDebit !== event.debit,
-        ),
-      ).toEqual([]);
+      expect(events).toHaveLength(4);
+      for (const [i, event] of events.entries()) {
+        const writerSetsColumn = mine.includes(event.id) ? column : theirColumn;
+        expect(event.network).toBe("mainnet");
+        expect(event.cents).toBe(String(convertCreditsToCents(i + 1)));
+        const expected = process.env.RELEASE_OVERLAP_COLUMN
+          ? await stepped("receipt-" + event.id)
+          : event.debit;
+        expect(event.debit).toBe(writerSetsColumn === "true" ? expected : null);
+        // A link names its event's debit.
+        if (event.linked) expect(event.linkedDebit).toBe(expected);
+      }
+      answers.physical = events;
+      if (process.env.RELEASE_OVERLAP_COLUMN) {
+        expect(
+          await createNetworkScope("mainnet").networkDb.transaction.count({
+            where: { userId: fixture.userId, amount: { lt: 0n } },
+          }),
+        ).toBe(6);
+      }
       expect(await historyAmount(taskId)).toBe(
         String(convertCreditsToCents(10)),
       );

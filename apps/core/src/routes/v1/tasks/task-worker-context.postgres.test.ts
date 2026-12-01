@@ -24,6 +24,7 @@ import prisma from "@/lib/db/prisma";
 import { type EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 import uploadRouter from "@/routes/v1/webhooks/tasks/files/uploaded";
+import { linkFixtureEvents } from "@/test/charge-link";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
 import { focusedReport, SEO_TEST_PAGE } from "@/test-fixtures/project-seo";
 import mountEvents from "./[id]/events/post";
@@ -649,15 +650,17 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
           scope: testNetworkScope(),
           tx,
         });
-        await tx.taskEvent.create({
+        const charged = await tx.taskEvent.create({
           data: {
             taskId,
             coworkerId,
             comment: "Authorized before revoke",
             cents,
-            transactionId,
+            network: "mainnet",
           },
         });
+        if (!transactionId) throw new Error("Missing Task debit");
+        await linkFixtureEvents(tx, [[charged.id, transactionId]]);
       });
       await revoking;
       const charges = await prisma.transaction.findMany({
@@ -919,12 +922,13 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
       expect((await failAdmission()).status).toBe(409);
       const events = await prisma.taskEvent.findMany({
         where: { taskId, status: "FAILED" },
+        include: { charge: true },
       });
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
         coworkerId,
         cents: null,
-        transactionId: null,
+        charge: null,
       });
     });
 
@@ -1035,7 +1039,11 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
     });
     expect(
       await prisma.taskEvent.count({
-        where: { taskId, transactionId: charge.id, network: "mainnet" },
+        where: {
+          taskId,
+          charge: { transactionId: charge.id },
+          network: "mainnet",
+        },
       }),
     ).toBe(1);
     // Only the charged event names a Network.
@@ -1068,14 +1076,17 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
     expect((await event({ status: "COMPLETED", credits: 1 })).status).toBe(201);
     const charge = await prisma.transaction.findFirstOrThrow({
       where: debits,
-      include: { creditConsumptions: true, taskEvents: true },
+      include: {
+        creditConsumptions: true,
+        taskEventCharges: { include: { taskEvent: true } },
+      },
     });
     expect(charge.creditConsumptions).toMatchObject([
       { amount: convertCreditsToCents(1) },
     ]);
-    expect(charge.taskEvents).toMatchObject([
-      { taskId, cents: convertCreditsToCents(1), status: "COMPLETED" },
-    ]);
+    expect(charge.taskEventCharges.map((link) => link.taskEvent)).toMatchObject(
+      [{ taskId, cents: convertCreditsToCents(1), status: "COMPLETED" }],
+    );
     expect(await events()).toBe(eventsBefore + 1);
   });
 

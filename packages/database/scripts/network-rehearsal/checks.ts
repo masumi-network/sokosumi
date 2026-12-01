@@ -174,7 +174,8 @@ export function taskPaymentClaimsGate(db: Client, { mainnet, shared }: Layout) {
       (SELECT count(*) FROM ${qualified(mainnet, "task_payment_claim")} c
         WHERE c.status NOT IN ('PURCHASED', 'REFUNDED')) AS non_final_claims
     FROM ${qualified(mainnet, "task_payment_claim")} c
-    LEFT JOIN ${qualified(shared, "taskEvent")} e ON e."transactionId" = c."transactionId"
+    LEFT JOIN ${qualified(mainnet, "task_event_charge")} link ON link."transactionId" = c."transactionId"
+    LEFT JOIN ${qualified(shared, "taskEvent")} e ON e.id = link."taskEventId"
   `,
   );
 }

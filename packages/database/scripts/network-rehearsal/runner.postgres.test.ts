@@ -18,7 +18,12 @@ import {
   readCatalog,
   userSchemas,
 } from "./catalog.js";
-import { applicationRoles, summarizeTable, writeSmoke } from "./checks.js";
+import {
+  applicationRoles,
+  orphanGate,
+  summarizeTable,
+  writeSmoke,
+} from "./checks.js";
 import { crossingKeys, move } from "./move.js";
 import { guardedUrl, type Move, rehearse } from "./runner.js";
 import { type ProbeSet, writeProbes } from "./write-probes.js";
@@ -254,6 +259,31 @@ describe.skipIf(!databaseUrl)(
           .toSorted(),
       );
     }
+
+    it("audits the physical key of a historical Task event", async () => {
+      await withDatabase(template, async (db) => {
+        await db.query("BEGIN");
+        try {
+          const keys = crossingKeys(await readCatalog(db, ["public"]));
+          const eventKey = keys.filter(
+            ({ table, name }) =>
+              table === "taskEvent" && name === "taskEvent_transactionId_fkey",
+          );
+          expect(eventKey).toHaveLength(1);
+          await db.query("SET LOCAL session_replication_role = replica");
+          await db.query(
+            'INSERT INTO "taskEvent" (id, "taskId", "updatedAt", "transactionId") VALUES ($1,$2,now(),$3)',
+            ["physical-key-event", "fixture-task", "absent-debit"],
+          );
+          expect(await orphanGate(db, eventKey)).toMatchObject({
+            pass: false,
+            detail: "Expected zero. orphan_rows = 1",
+          });
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      });
+    });
 
     it("passes the seeded move, exercises the writes, and reverses to the original catalog", async () => {
       const database = await copy(`${prefix}_clean`);

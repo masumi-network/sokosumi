@@ -334,8 +334,8 @@ it.skipIf(!enabled)(
       await tx.$executeRaw`UPDATE project_seo_analysis SET request=request || jsonb_build_object('fullAuditCost',${JSON.stringify(cost)}::jsonb) WHERE "taskId" IN ('metered31','metered32')`;
       await tx.$executeRaw`UPDATE task SET status='COMPLETED' WHERE id IN ('metered31','metered32')`;
       await tx.$executeRaw`INSERT INTO ${netTable("mainnet", "Transaction")} VALUES ('real-debit',-9000000000000)`;
-      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId","transactionId",cents,"createdAt",id) VALUES ('metered31','COMPLETED','worker','real-debit',9000000000000,timezone('UTC',now()),'settled'),('metered32','COMPLETED','different',NULL,12000000000000,timezone('UTC',now()),'untrusted')`;
-      await linkFixtureEvents(tx, ["settled"]);
+      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId",network,cents,"createdAt",id) VALUES ('metered31','COMPLETED','worker','mainnet',9000000000000,timezone('UTC',now()),'settled'),('metered32','COMPLETED','different',NULL,12000000000000,timezone('UTC',now()),'untrusted')`;
+      await linkFixtureEvents(tx, [["settled", "real-debit"]]);
       const done = await billing();
       expect(done.pricingAttention).toBe(1);
       expect(await incident("metered32")).toMatchObject({
@@ -374,8 +374,8 @@ it.skipIf(!enabled)(
       });
       await tx.$executeRaw`UPDATE project_seo_analysis SET request=jsonb_set(request,'{fullAuditCost}',${JSON.stringify(cost)}::jsonb) WHERE "taskId"='metered31'`;
       await tx.$executeRaw`INSERT INTO ${netTable("mainnet", "Transaction")} VALUES ('duplicate-debit',-9000000000000)`;
-      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId","transactionId",cents,"createdAt",id) VALUES ('metered31','COMPLETED','worker','duplicate-debit',9000000000000,timezone('UTC',now()),'duplicate')`;
-      await linkFixtureEvents(tx, ["duplicate"]);
+      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId",network,cents,"createdAt",id) VALUES ('metered31','COMPLETED','worker','mainnet',9000000000000,timezone('UTC',now()),'duplicate')`;
+      await linkFixtureEvents(tx, [["duplicate", "duplicate-debit"]]);
       expect(
         (await billing()).billing.find((row) => row.taskId === "metered31"),
       ).toMatchObject({
@@ -458,17 +458,17 @@ it.skipIf(!enabled)(
         await tx.$executeRaw`INSERT INTO task VALUES (${"light" + n},'worker',${taskStatus},timezone('UTC',now())-interval '20 minutes')`;
       }
       await tx.$executeRaw`INSERT INTO ${netTable("mainnet", "Transaction")} VALUES ('light-debit',-1500000000000),('light-wrong-debit',-1200000000000)`;
-      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId","transactionId",cents,"createdAt",id) VALUES
-        ('light41','COMPLETED','worker','light-debit',1500000000000,timezone('UTC',now())-interval '20 minutes','light-settled'),
+      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId",network,cents,"createdAt",id) VALUES
+        ('light41','COMPLETED','worker','mainnet',1500000000000,timezone('UTC',now())-interval '20 minutes','light-settled'),
         ('light42','OUT_OF_CREDITS','worker',NULL,1500000000000,timezone('UTC',now()),'light-paused'),
-        ('light43','COMPLETED','different','light-wrong-debit',1200000000000,timezone('UTC',now()),'light-untrusted'),
-        ('light44','COMPLETED','different','light-wrong-debit',1200000000000,timezone('UTC',now()),'custom-paid')`;
+        ('light43','COMPLETED','different','mainnet',1200000000000,timezone('UTC',now()),'light-untrusted'),
+        ('light44','COMPLETED','different','mainnet',1200000000000,timezone('UTC',now()),'custom-paid')`;
       await tx.$executeRaw`INSERT INTO project_seo_observation VALUES(${id(90)}::uuid,${id(41)}::uuid,NULL,'light41','seo_coworker','audit_lite',NULL,'{}',ARRAY[${id(91)}::uuid],timezone('UTC',now()))`;
       await tx.$executeRaw`INSERT INTO seo_connection ("workspaceId","userId",provider,status) VALUES (${workspace}::uuid,'lightowner','search_console','NEEDS_RECONNECT')`;
       await linkFixtureEvents(tx, [
-        "light-settled",
-        "light-untrusted",
-        "custom-paid",
+        ["light-settled", "light-debit"],
+        ["light-untrusted", "light-wrong-debit"],
+        ["custom-paid", "light-wrong-debit"],
       ]);
       const lightBilling = await alerts({
         period: "all",

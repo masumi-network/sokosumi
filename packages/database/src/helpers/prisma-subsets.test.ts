@@ -1185,16 +1185,21 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
 
       // Guard the complete real crossing FK table (identities, column orders,
       // nullabilities, onDelete, onUpdate, and ticket-54 retirements).
-      expect(inventory.crossingForeignKeys).toEqual(expectedRealCrossingFks);
+      // @ignore hides this physical FK from Prisma. 54-7 removes its entry with the column.
+      const physicalOnlyForeignKeys = new Set(["taskEvent_transactionId_fkey"]);
+      const exposedForeignKeys = expectedRealCrossingFks.filter(
+        (fk) => !physicalOnlyForeignKeys.has(fk.constraintName),
+      );
+      expect(exposedForeignKeys).toHaveLength(
+        expectedRealCrossingFks.length - physicalOnlyForeignKeys.size,
+      );
+      expect(inventory.crossingForeignKeys).toEqual(exposedForeignKeys);
       const retiredFks = inventory.crossingForeignKeys.filter(
         (fk) => fk.status !== "kept",
       );
       expect(
         retiredFks.map((fk) => `${fk.ownerModel}.${fk.fieldName}:${fk.status}`),
-      ).toEqual([
-        "SokoBotDelegation.job:retires in 54-13",
-        "TaskEvent.transaction:retires in 54-7",
-      ]);
+      ).toEqual(["SokoBotDelegation.job:retires in 54-13"]);
       expect(inventory.keptForeignKeys.length).toBe(
         inventory.crossingForeignKeys.length - retiredFks.length,
       );
@@ -1228,7 +1233,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         (model) => FIXTURE_SIDE_BY_MODEL[model],
       );
       const realByConstraint = new Map(
-        inventory.crossingForeignKeys.map((fk) => [fk.constraintName, fk]),
+        expectedRealCrossingFks.map((fk) => [fk.constraintName, fk]),
       );
       expect(fixtureCrossingFks.length).toBeGreaterThan(0);
       for (const fixtureFk of fixtureCrossingFks) {
@@ -1278,7 +1283,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         sideOf,
       );
       expect(mutatedInventory.crossingForeignKeys).not.toEqual(
-        expectedRealCrossingFks,
+        exposedForeignKeys,
       );
 
       // Enum users derived strictly from freshly generated runtime metadata.

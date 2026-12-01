@@ -1,3 +1,4 @@
+import { setHistoricalEventDebit } from "@/test/charge-link";
 import "@hono/zod-openapi";
 
 import { readFileSync } from "node:fs";
@@ -136,7 +137,6 @@ export async function seedReaderFixture(
             updatedAt: at,
             coworkerId: coworker.id,
             network: state === "old" || state === "free" ? null : network,
-            transactionId: state === "free" ? null : column,
             cents:
               state === "historical" || state === "free"
                 ? null
@@ -145,6 +145,9 @@ export async function seedReaderFixture(
             ...(state === "stale" && { status: "OUT_OF_CREDITS" as const }),
           },
         });
+        if (["old", "historical", "disagree", "stale"].includes(state)) {
+          await setHistoricalEventDebit(prisma, event.id, column);
+        }
         if (state !== "old" && state !== "free") {
           await db.taskEventCharge.create({
             data: { transactionId: linked, taskEventId: event.id, network },
@@ -153,11 +156,6 @@ export async function seedReaderFixture(
       }
       if (state === "deleted" || state === "stale") {
         await db.transaction.delete({ where: { id: linked } });
-        if (onSplitLayout && state === "deleted")
-          await prisma.taskEvent.updateMany({
-            where: { taskId },
-            data: { transactionId: null },
-          });
       }
       await prisma.publicShare.create({ data: { taskId, token: label } });
       if (actor === "worker") {
@@ -254,7 +252,6 @@ export async function seedReaderFixture(
         const event = await prisma.taskEvent.create({
           data: {
             taskId,
-            transactionId: debit.id,
             network: "mainnet",
             createdAt: at,
             updatedAt: at,

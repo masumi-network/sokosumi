@@ -498,14 +498,6 @@ export async function applyUserRules(
     add("Transaction.userId", transactions.length);
     if (transactions.length > 0) {
       const transactionIds = transactions.map((transaction) => transaction.id);
-      add(
-        "taskEvent.transactionId",
-        await tx.$executeRaw`
-          UPDATE ${sharedTable("taskEvent")} SET "transactionId" = NULL
-          WHERE COALESCE("network", 'mainnet') = ${network}
-            AND "transactionId" = ANY(${transactionIds})
-        `,
-      );
       if (network === "mainnet") {
         add(
           "competitor_check.transactionId",

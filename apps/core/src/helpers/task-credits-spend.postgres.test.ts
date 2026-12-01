@@ -1,3 +1,4 @@
+import { fixtureChargeIds } from "@/test/charge-link";
 /**
  * The Task writer (`createTaskEventTransaction`) on a real PostgreSQL, at the
  * entry points that reach it: a Coworker's Task event over HTTP with a real
@@ -685,22 +686,24 @@ async function rows() {
       orderBy: { createdAt: "asc" },
       select: { id: true, status: true },
     }),
-    events: await prisma.taskEvent.findMany({
-      where: { taskId: { in: thisCase.taskIds } },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        taskId: true,
-        status: true,
-        comment: true,
-        cents: true,
-        transactionId: true,
-        network: true,
-        userId: true,
-        coworkerId: true,
-        channel: true,
-      },
-    }),
+    events: await fixtureChargeIds(
+      await prisma.taskEvent.findMany({
+        where: { taskId: { in: thisCase.taskIds } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          taskId: true,
+          status: true,
+          comment: true,
+          cents: true,
+
+          network: true,
+          userId: true,
+          coworkerId: true,
+          channel: true,
+        },
+      }),
+    ),
     contactSuggestions: await prisma.contactSuggestion.findMany({
       where: { workspaceId: { in: thisCase.workspaceIds } },
       orderBy: { profileKey: "asc" },
@@ -779,6 +782,17 @@ async function observe(
     answer = { threw: { name: error.name, message: error.message } };
   } finally {
     sent.observing = false;
+  }
+  if (process.env.CHARGE_TRACE_DIRECTORY) {
+    const { appendFileSync } = await import("node:fs");
+    appendFileSync(
+      process.env.CHARGE_TRACE_DIRECTORY + "/task-credits-spend.jsonl",
+      JSON.stringify(
+        { test: expect.getState().currentTestName, log: sent.log },
+        (_key, value) => (typeof value === "bigint" ? value.toString() : value),
+      ) + "\n",
+      { mode: 0o600 },
+    );
   }
   const left = await rows();
   // Two Tasks made in the same millisecond have no order of their own: by

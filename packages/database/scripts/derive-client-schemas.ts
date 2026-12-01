@@ -47,6 +47,7 @@ interface Member {
   end: number;
   text: string;
   unsupported: boolean;
+  ignored: boolean;
   type: string;
 }
 interface Declaration {
@@ -183,12 +184,25 @@ export function scanSchema(source: SchemaSource): Declaration[] {
           break;
       }
       const end = list[memberIndex - 1].end;
+      if (
+        start.text === "@" &&
+        list[startIndex + 1]?.text === "@" &&
+        list[startIndex + 2]?.text === "ignore"
+      )
+        fail(source, `unsupported @@ignore on ${name.text}`);
       members.push({
         name: start.text === "@" ? null : start.text,
         start: start.start,
         end,
         text: source.content.slice(start.start, end),
         type: list[startIndex + 1]?.text ?? "",
+        ignored: list
+          .slice(startIndex, memberIndex)
+          .some(
+            (token, index) =>
+              token.text === "@" &&
+              list[startIndex + index + 1]?.text === "ignore",
+          ),
         unsupported:
           list[startIndex + 1]?.text === "Unsupported" &&
           list[startIndex + 2]?.text === "(",
@@ -441,7 +455,9 @@ export function renderClientSchemas(
       exactNames(
         `${source.path}:${decl.name} fields`,
         decl.members.flatMap((member) =>
-          member.name && !member.unsupported ? [member.name] : [],
+          member.name && !member.unsupported && !member.ignored
+            ? [member.name]
+            : [],
         ),
         model.fields.map((field) => field.name),
       );
@@ -465,7 +481,11 @@ export function renderClientSchemas(
         const field = model.fields.find((field) => field.name === member.name);
         if (field && field.type !== member.type)
           fail(source, `metadata type mismatch ${decl.name}.${member.name}`);
-        if (field?.kind === "object" && sideOf(field.type) !== side)
+        if (
+          (field?.kind === "object" ||
+            (member.ignored && modelByName.has(member.type))) &&
+          sideOf(member.type) !== side
+        )
           edits.push(
             removedField(
               source,
@@ -514,6 +534,7 @@ export function deriveClientSchemas(
   sources: SchemaSource[],
   placement: Placement,
 ): Subsets {
+  for (const source of sources) scanSchema(source);
   const metadata = captureDatamodel(sources);
   const output = renderClientSchemas(sources, placement, metadata);
   const headers = sources.flatMap((source) =>

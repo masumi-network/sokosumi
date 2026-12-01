@@ -27,7 +27,6 @@ function event(
     userId: null,
     coworkerId: null,
     sokoBotId: null,
-    transactionId: null,
     network: null,
     cents: null,
     user: null,

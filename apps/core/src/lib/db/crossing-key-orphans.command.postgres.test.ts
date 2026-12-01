@@ -39,6 +39,11 @@ describe.runIf(ON_POSTGRES)("the orphan check command", () => {
   it("exits 0 when no crossing id is without its target", () => {
     const { status, output } = orphanCheck();
     expect(output).toContain("mainnet\tUserAgentRating.userId\t0");
+    expect(
+      output
+        .split("\n")
+        .some((line) => line.split("\t")[1] === "taskEvent.transactionId"),
+    ).toBe(false);
     expect(status).toBe(0);
   }, 90_000);
 

@@ -1,3 +1,4 @@
+import { fixtureChargeIds } from "@/test/charge-link";
 /**
  * The Task x402 payment (`POST /v1/tasks/{id}/x402-payments`) on a real
  * PostgreSQL, over HTTP with a real Coworker key, on a deployment whose
@@ -710,24 +711,26 @@ function createWorld(loaded: Loaded, deploymentNetwork: DeploymentNetwork) {
           orderBy: { createdAt: "asc" },
           select: { id: true, status: true },
         }),
-        events: await prisma.taskEvent.findMany({
-          where: { taskId: { in: made.taskIds } },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          select: {
-            id: true,
-            createdAt: true,
-            taskId: true,
-            status: true,
-            comment: true,
-            cents: true,
-            transactionId: true,
-            network: true,
-            userId: true,
-            coworkerId: true,
-            sokoBotId: true,
-            channel: true,
-          },
-        }),
+        events: await fixtureChargeIds(
+          await prisma.taskEvent.findMany({
+            where: { taskId: { in: made.taskIds } },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              createdAt: true,
+              taskId: true,
+              status: true,
+              comment: true,
+              cents: true,
+
+              network: true,
+              userId: true,
+              coworkerId: true,
+              sokoBotId: true,
+              channel: true,
+            },
+          }),
+        ),
         payments: await db.taskX402Payment.findMany({
           where: { taskId: { in: made.taskIds } },
           orderBy: { createdAt: "asc" },
@@ -812,10 +815,11 @@ async function committedAtSigning(paymentIdentifierTaskIds: readonly string[]) {
   try {
     const { rows } = await client.query(
       `SELECT p.status, p."signAttemptCount", t.amount::text AS debit,
-              e.cents::text AS "eventCents", e."transactionId" = p."transactionId" AS "eventLinked"
+              e.cents::text AS "eventCents", link."transactionId" = p."transactionId" AS "eventLinked"
          FROM "${network}"."task_x402_payment" p
          JOIN "${network}"."Transaction" t ON t.id = p."transactionId"
          LEFT JOIN "${shared}"."taskEvent" e ON e.id = p."taskEventId"
+         LEFT JOIN "${network}".task_event_charge link ON link."taskEventId" = e.id
         WHERE p."taskId" = ANY($1::text[])
         ORDER BY p."createdAt"`,
       [paymentIdentifierTaskIds],
@@ -888,6 +892,17 @@ async function observe(
         world.made.taskIds.includes(String(values[0])),
     ).length,
   ).toBeGreaterThan(0);
+  if (process.env.CHARGE_TRACE_DIRECTORY) {
+    const { appendFileSync } = await import("node:fs");
+    appendFileSync(
+      process.env.CHARGE_TRACE_DIRECTORY + "/task-x402-payment-spend.jsonl",
+      JSON.stringify(
+        { test: expect.getState().currentTestName, log: log },
+        (_key, value) => (typeof value === "bigint" ? value.toString() : value),
+      ) + "\n",
+      { mode: 0o600 },
+    );
+  }
   const left = await world.rows();
   // Two Tasks made in the same millisecond have no order of their own: by
   // their names, each Task's events in the order they were written.

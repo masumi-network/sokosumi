@@ -175,10 +175,8 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { deleteSokoBot } from "@/services/soko-bot-deletion.service";
 import {
-  chargeLinkGate,
-  chargeLinkGateSql,
+  assertCurrentChargeLinks,
   chargeLinksOf,
-  EVERY_CHARGE_LINKED,
   LINK_NETWORKS,
   seedChargesWithoutLinks,
 } from "@/test/charge-link";
@@ -300,7 +298,7 @@ async function preprodTwin(transactionId: string) {
   });
   const taskId = await task(record, bystander, coworker.id);
   const event = await prisma.taskEvent.create({
-    data: { taskId, network: "preprod", transactionId },
+    data: { taskId, network: "preprod" },
     select: { id: true },
   });
   const link = { taskEventId: event.id, transactionId };
@@ -501,17 +499,6 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
             personal.transactionId,
             pooled.transactionId,
           ]),
-          gate: await Promise.all(
-            LINK_NETWORKS.map(
-              async (on) =>
-                (
-                  await tx.$queryRawUnsafe<Record<string, number>[]>(
-                    chargeLinkGateSql(on),
-                    started,
-                  )
-                )[0],
-            ),
-          ),
           user: await tx.user.count({ where: { id: payer.id } }),
         }),
       );
@@ -524,26 +511,20 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
             // Emptied by the column's own key. The split test layout has no
             // such key, and the debit went with its payer before Core's rule
             // looked for it: there the column keeps the id, as without links.
-            transactionId: onSplitLayout ? pooled.transactionId : null,
+            transactionId: null,
           },
           ...(twin
             ? [
                 {
                   id: twin.taskEventId,
                   network: "preprod",
-                  transactionId: twin.transactionId,
+                  transactionId: null,
                 },
               ]
             : []),
         ].sort((a, b) => (a.id < b.id ? -1 : 1)),
         links: { ...NO_LINKS, ...twinKept(twin) },
         debits: [],
-        gate: LINK_NETWORKS.map((on) => ({
-          charged_without_link: 0,
-          link_differs_from_column: 0,
-          link_differs_from_tag: 0,
-          column_names_missing_debit: onSplitLayout && on === "mainnet" ? 1 : 0,
-        })),
         user: 0,
       });
     },
@@ -589,7 +570,7 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
               {
                 id: twin.taskEventId,
                 network: "preprod",
-                transactionId: twin.transactionId,
+                transactionId: null,
               },
             ]
           : [],
@@ -626,7 +607,7 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
           {
             id: charged.taskEventId,
             network: "mainnet",
-            transactionId: charged.transactionId,
+            transactionId: null,
           },
         ],
         links: { ...NO_LINKS, mainnet: [charged] },
@@ -681,7 +662,7 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
           {
             id: charged.taskEventId,
             network: "mainnet",
-            transactionId: charged.transactionId,
+            transactionId: null,
           },
         ],
         links: { ...NO_LINKS, mainnet: [charged] },
@@ -716,7 +697,7 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
               {
                 id: twin.taskEventId,
                 network: "preprod",
-                transactionId: twin.transactionId,
+                transactionId: null,
               },
             ]
           : [],
@@ -728,7 +709,7 @@ describe.runIf(enabled)("Core's deletions on charges with a link", () => {
   );
 
   it("leaves every charge written since the file started with its link", async () => {
-    expect(await chargeLinkGate(started)).toEqual(EVERY_CHARGE_LINKED);
+    await assertCurrentChargeLinks(started, record.taskIds);
     expect(await chargeLinksOf(unlinked.eventIds)).toEqual(NO_LINKS);
   });
 });

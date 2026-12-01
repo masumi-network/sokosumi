@@ -57,6 +57,7 @@ await vi.hoisted(async () => {
 
 const outside = vi.hoisted(() => ({
   background: [] as Promise<unknown>[],
+  pool: undefined as Pool | undefined,
   node: [] as string[],
   /** Whether a statement is a link insert: set once the helper is loaded. */
   isLink: (_sql: string): boolean => false,
@@ -72,6 +73,7 @@ vi.mock("@vercel/functions", async (importOriginal) => {
       outside.background.push(promise);
     },
     attachDatabasePool: (pool: Pool) => {
+      outside.pool = pool;
       observePool(pool);
       pool.on("connect", (client: PoolClient) => {
         const run = client.query.bind(client) as (
@@ -136,18 +138,22 @@ vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
   notifyTaskStatusEvent: vi.fn(),
 }));
 
+import { taskPaymentClaimsGate } from "@sokosumi/database/network-rehearsal";
+import { applyUserRules } from "@/helpers/user-deletion-crossing-rules";
 import { readinessKey } from "@/lib/agent-catalog/readiness";
+import { countCrossingKeyOrphans } from "@/lib/db/crossing-key-orphans";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
 import {
-  chargeLinkGate,
+  assertCurrentChargeLinks,
   chargeLinkNetwork,
   chargeLinksOf,
   chargeLinkTotals,
-  EVERY_CHARGE_LINKED,
   insertedInto,
   LINK_NETWORKS,
+  physicalTaskEvents,
   seedChargesWithoutLinks,
+  withEventColumnPrivileges,
   withoutChargeLinks,
 } from "@/test/charge-link";
 import { observing, plain, statements } from "@/test/spend-comparison";
@@ -210,11 +216,7 @@ async function post(
 
 /** A Task's events with their column and tag, and each Network's links of them. */
 async function charges(taskId: string) {
-  const events = await prisma.taskEvent.findMany({
-    where: { taskId },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, transactionId: true, network: true, status: true },
-  });
+  const events = await physicalTaskEvents(taskId);
   return {
     events,
     links: await chargeLinksOf(events.map((event) => event.id)),
@@ -399,7 +401,7 @@ async function amounts(taskId: string) {
 
 const everyAmount = (value: number) => {
   const cents = String(credits(value));
-  return { column: cents, link: cents, history: cents };
+  return { column: "0", link: cents, history: cents };
 };
 
 describe.runIf(enabled)("A Task event's charge and its link", () => {
@@ -554,11 +556,119 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
       expect(links).toEqual({
         ...NO_LINKS,
         mainnet: [
-          { taskEventId: fresh[0]?.id, transactionId: fresh[0]?.transactionId },
+          {
+            taskEventId: fresh[0]?.id,
+            transactionId: answer.body.data?.transactionId,
+          },
         ],
       });
       // A charge without a link counts nothing in the Task's amount (slice 4).
       expect((await amounts(earlier.taskId)).history).toBe(String(credits(2)));
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "serves a free and a paid Task event with access to the live columns",
+    async () => {
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      await withEventColumnPrivileges(outside.pool!, async () => {
+        expect((await post(taskId, { comment: "Free" })).status).toBe(201);
+        const paid = await post(taskId, { credits: 1 });
+        expect(paid.status).toBe(201);
+        const debit = await networkDb("mainnet").transaction.findFirstOrThrow({
+          where: { userId: payer.id, amount: { lt: 0n } },
+        });
+        expect(paid.body.data?.transactionId).toBe(debit.id);
+        const event = await prisma.taskEvent.findUniqueOrThrow({
+          where: { id: String(paid.body.data?.id) },
+          include: { task: true },
+        });
+        expect(event.task.id).toBe(taskId);
+      });
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "checks claims and sweeps a debit using the live event columns",
+    async () => {
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const receipt = await post(taskId, { credits: 1 });
+      expect(receipt.status).toBe(201);
+      const eventId = String(receipt.body.data?.id);
+      const debit = String(receipt.body.data?.transactionId);
+      const otherDebit = randomUUID();
+      const ghost = randomUUID();
+      const ghostDebit = randomUUID();
+      const db = await client();
+      const ledger = '"' + names.DATABASE_SCHEMA_MAINNET + '"';
+      try {
+        await db.query(
+          `INSERT INTO ${ledger}."Transaction" (id, amount, "updatedAt") VALUES ($1, -1, now())`,
+          [otherDebit],
+        );
+        await db.query(
+          `INSERT INTO ${ledger}.task_payment_claim
+        (id, "updatedAt", network, "blockchainIdentifier", "purchasePayload", "taskEventId", "transactionId")
+        VALUES ($1, now(), 'Mainnet', $1, '{}', $2, $3), ($4, now(), 'Preprod', $4, '{}', NULL, $5)`,
+          [randomUUID(), eventId, debit, randomUUID(), otherDebit],
+        );
+        await db.query("BEGIN");
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          `INSERT INTO ${ledger}."Transaction" (id, amount, "updatedAt", "userId") VALUES ($1,-1,now(),$2)`,
+          [ghostDebit, ghost],
+        );
+        await db.query("COMMIT");
+        await withEventColumnPrivileges(outside.pool!, async (restricted) => {
+          const operator = await restricted.connect();
+          try {
+            const claims = await taskPaymentClaimsGate(operator, {
+              mainnet: names.DATABASE_SCHEMA_MAINNET,
+              shared: names.DATABASE_SCHEMA_SHARED,
+            });
+            expect(claims.detail).toContain(
+              "pending_tag_not_transaction_network = 1",
+            );
+            expect(claims.pass).toBe(false);
+          } finally {
+            operator.release();
+          }
+          const rows = await countCrossingKeyOrphans(prisma);
+          expect(rows).toContainEqual({
+            network: "mainnet",
+            key: "Transaction.userId",
+            count: 1n,
+          });
+          expect(
+            rows.some(({ key }) => key === "taskEvent.transactionId"),
+          ).toBe(false);
+          const counts = await prisma.$transaction((tx) =>
+            applyUserRules(tx, ghost, {
+              taskIds: [],
+              taskEventIds: [eventId],
+              projectIds: [],
+              sokoBotIds: [],
+            }),
+          );
+          expect(counts["Transaction.userId"]).toBe(1);
+          expect(counts).not.toHaveProperty(["taskEvent.transactionId"]);
+        });
+      } finally {
+        await db.query("ROLLBACK");
+        await db.query(
+          `DELETE FROM ${ledger}.task_payment_claim WHERE "transactionId" IN ($1,$2)`,
+          [debit, otherDebit],
+        );
+        await db.query(
+          `DELETE FROM ${ledger}."Transaction" WHERE id IN ($1,$2)`,
+          [otherDebit, ghostDebit],
+        );
+        await db.end();
+      }
     },
     CASE_TIMEOUT,
   );
@@ -574,7 +684,7 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
     ["a Cardano V2 payment", () => ({ masumiPayment: v2Payment() }), "", true],
     ["a full audit's settlement", null, "/seo-settlement-v1", false],
   ] as const)(
-    "writes one link for %s: the event's id, its Network and its debit",
+    "a paid Task event records one debit in its Network (%s)",
     async (_name, body, mode, claims) => {
       const payer = await owner(record, SEO_FULL_AUDIT_CREDITS);
       const taskId = await task(record, payer, coworker.id);
@@ -586,19 +696,25 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
       );
       expect(answer.status).toBe(201);
       const { events, links } = await charges(taskId);
+      const debits = await networkDb("mainnet").transaction.findMany({
+        where: { userId: payer.id, amount: { lt: 0n } },
+        select: { id: true, amount: true },
+      });
+      expect(debits).toHaveLength(1);
+      const [debit] = debits;
       expect(events).toMatchObject([
-        { network: "mainnet", transactionId: expect.any(String) },
+        { network: "mainnet", transactionId: null },
       ]);
       expect(links).toEqual({
         ...NO_LINKS,
-        mainnet: [
-          {
-            taskEventId: events[0]?.id,
-            transactionId: events[0]?.transactionId,
-          },
-        ],
+        mainnet: [{ taskEventId: events[0]?.id, transactionId: debit.id }],
       });
-      expect(answer.body.data?.transactionId).toBe(events[0]?.transactionId);
+      expect(answer.body.data?.transactionId).toBe(debit.id);
+      expect(await amounts(taskId)).toEqual({
+        column: "0",
+        link: String(-debit.amount),
+        history: String(-debit.amount),
+      });
       expect(
         await networkDb("mainnet").taskPaymentClaim.count({
           where: { transaction: { userId: payer.id } },
@@ -621,6 +737,11 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
       );
       const paused = await post(taskId, { credits: 1 });
       expect(paused.status).toBe(422);
+      const quoted = await prisma.taskEvent.findFirstOrThrow({
+        where: { taskId, status: "OUT_OF_CREDITS" },
+        select: { cents: true },
+      });
+      expect(quoted.cents).toBe(credits(1));
       const { events, links } = await charges(taskId);
       expect(
         events.map((event) => [event.status, event.transactionId]),
@@ -676,7 +797,11 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
         {
           taskEventId: events[0]?.id,
           network: "mainnet",
-          transactionId: events[0]?.transactionId,
+          transactionId: (
+            await networkDb("mainnet").transaction.findFirstOrThrow({
+              where: { userId: payer.id, amount: { lt: 0n } },
+            })
+          ).id,
         },
       ]);
       // No link outside a transaction.
@@ -801,7 +926,6 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
             data: {
               taskId: twinTask,
               network: "preprod",
-              transactionId: debit,
             },
             select: { id: true },
           });
@@ -829,20 +953,14 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
         // layout does not have: there the column keeps the deleted debit's
         // id, the sums do not count it, and Mainnet's gate counts the event.
         expect(await amounts(taskId)).toEqual(everyAmount(4));
-        expect(await chargeLinkGate(started)).toEqual({
-          ...EVERY_CHARGE_LINKED,
-          mainnet: {
-            ...EVERY_CHARGE_LINKED.mainnet,
-            column_names_missing_debit: onSplitLayout ? 1 : 0,
-          },
-        });
+        await assertCurrentChargeLinks(started, record.taskIds);
         // Preprod's event, link and debit under that id are as they were.
         if (twin) {
           expect(await charges(twin.taskId)).toEqual({
             events: [
               {
                 id: twin.taskEventId,
-                transactionId: debit,
+                transactionId: null,
                 network: "preprod",
                 status: null,
               },
@@ -878,7 +996,7 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
             {
               id: first.body.data?.id,
               network: "mainnet",
-              transactionId: onSplitLayout ? debit : null,
+              transactionId: null,
             },
           ],
           links: NO_LINKS,
@@ -944,14 +1062,14 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
         expect(answer.status).toBe(201);
         const { events, links } = await charges(taskId);
         expect(events).toMatchObject([
-          { network: "preprod", transactionId: expect.any(String) },
+          { network: "preprod", transactionId: null },
         ]);
         expect(links).toEqual({
           mainnet: [],
           preprod: [
             {
               taskEventId: events[0]?.id,
-              transactionId: events[0]?.transactionId,
+              transactionId: answer.body.data?.transactionId,
             },
           ],
         });
@@ -962,7 +1080,10 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
         // The link's debit is Preprod's price marker.
         expect(
           await networkDb("preprod").transaction.findMany({
-            where: { id: events[0]?.transactionId ?? "" },
+            where: {
+              userId: payer.id,
+              id: String(answer.body.data?.transactionId),
+            },
             select: { amount: true },
           }),
         ).toEqual([{ amount: -(claims ? RATE.preprod : credits(2)) }]);
@@ -977,7 +1098,7 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
   });
 
   it("leaves every charge written since the file started with its link", async () => {
-    expect(await chargeLinkGate(started)).toEqual(EVERY_CHARGE_LINKED);
+    await assertCurrentChargeLinks(started, record.taskIds);
     // The charges of earlier releases are as they were: unlinked.
     expect(await chargeLinksOf(unlinked.eventIds)).toEqual(NO_LINKS);
   });

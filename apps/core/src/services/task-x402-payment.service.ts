@@ -453,7 +453,6 @@ async function runX402ChargePhase(
         data: {
           taskId,
           cents,
-          transactionId: charge.transactionId,
           network: scope.network,
           ...taskEventAttribution,
         },
