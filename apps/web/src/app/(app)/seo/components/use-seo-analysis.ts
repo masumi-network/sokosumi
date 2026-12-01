@@ -14,7 +14,7 @@ import { briefForReview, selectedBriefPages } from "./seo-brief-model";
 import {
   seoDefaultFocusPageIds,
   seoFocusPlan,
-  seoPageHost,
+  seoFocusSite,
   seoSelectedFocusPageIds,
   seoSendsFocusPages,
   seoToggleFocusPage,
@@ -129,6 +129,9 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     operationId: string;
     reason: SearchConsoleWarning;
     choice?: SeoSearchConsolePropertyChoice;
+    /** The request Core refused, as it was sent: a retry sends it again, whatever the form says now. */
+    form: FormData;
+    focusPageIds: readonly string[];
   } | null>(null);
   // The Search Console property the reader chose for the full audit of a focus page, kept across retries.
   const [focusProperties, setFocusProperties] = useState<
@@ -141,8 +144,11 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     allowLimited = false,
     /** The property chosen for the focus page that Core named in its refusal. */
     focusProperty?: string,
+    /** The focus pages of the request: a retry keeps those of the request Core refused. */
+    focus: readonly string[] = focusPageIds,
   ) {
     if (staleGoal || (selectingProperty && !allowLimited)) return;
+    const sends = focusPlan !== null && seoSendsFocusPages(workspace, focus);
     if (!serviceAvailable) {
       toast.error(
         t(monitor ? "monitor.unavailable" : "analysis.serviceUnavailable"),
@@ -167,7 +173,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       const request = {
         ...body,
         ...(light && { lightAudit: true as const }),
-        ...(sendsFocus && { primaryPageIds: focusPageIds }),
+        ...(sends && { primaryPageIds: [...focus] }),
         ...(reviewGoal?.changed && {
           setupGoal: {
             pageId: reviewGoal.pageId,
@@ -198,13 +204,17 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       const operationId = monitor
         ? model.operationKey(JSON.stringify(["monitor", rule, analysisKey]))
         : analysisKey;
+      let coverageRefused = false;
       const handleRefusal = ({
         kind,
         propertyChoice: choice,
       }: SeoActionError) => {
         const reason = seoSearchConsoleWarning(kind);
         if (!reason) return false;
-        setWarning({ operationId, reason, choice });
+        coverageRefused = true;
+        // A property chosen for a focus page answers only Core's question about that property.
+        if (reason !== "property") setFocusProperties([]);
+        setWarning({ operationId, reason, choice, form, focusPageIds: focus });
         return true;
       };
       const named = warning?.choice;
@@ -215,7 +225,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         ...(named && focusProperty
           ? [{ pageId: named.focusPageId, propertyId: focusProperty }]
           : []),
-      ].filter((entry) => focusPageIds.includes(entry.pageId));
+      ].filter((entry) => focus.includes(entry.pageId));
       if (focusProperty) setFocusProperties(chosen);
       const property = model.statisticsSync?.searchConsolePropertyId;
       const analysis = {
@@ -230,7 +240,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         ...(kind === "audit_full" &&
           property && { searchConsolePropertyId: property }),
         ...(!allowLimited &&
-          sendsFocus &&
+          sends &&
           chosen.length > 0 && { focusSearchConsoleProperties: chosen }),
         ...(kind === "audit_full" &&
           allowLimited &&
@@ -238,7 +248,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
             allowLimitedAudit: true as const,
           }),
       };
-      setWarning(null);
+      // The warning stays while the retry runs: it goes only when Core does not refuse the coverage again.
       if (monitor) {
         if (!rule) throw new Error("Invalid SEO monitor rule");
         const body: CreateProjectSeoMonitorRequest = {
@@ -258,6 +268,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
           handleRefusal,
         );
       }
+      if (!coverageRefused) setWarning(null);
     } catch (error) {
       // The refused value is in a field: show the fields with the message.
       setOptionsOpen(true);
@@ -296,18 +307,37 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     reviewGoal,
     staleGoal,
     warning: warning?.reason,
-    /** The site whose full audit needs its own Search Console property, and the properties that cover it. */
+    /**
+     * The focus page of the refused request whose full audit needs its own Search Console property, the name of its
+     * site, and the properties that cover it.
+     */
     propertyChoice: (() => {
-      const page = workspace.pages.find(
-        (item) => item.id === warning?.choice?.focusPageId,
-      );
-      return page && warning?.choice
+      const choice = warning?.choice;
+      if (!choice || !warning.focusPageIds.includes(choice.focusPageId))
+        return undefined;
+      const urlOf = (id: string) =>
+        workspace.pages.find((item) => item.id === id)?.url;
+      const url = urlOf(choice.focusPageId);
+      return url
         ? {
-            site: seoPageHost(page.url),
-            propertyIds: warning.choice.propertyIds,
+            focusPageId: choice.focusPageId,
+            site: seoFocusSite(
+              url,
+              warning.focusPageIds.flatMap((id) => urlOf(id) ?? []),
+            ),
+            propertyIds: choice.propertyIds,
           }
         : undefined;
     })(),
+    /** Sends the refused request again, with the property chosen for the focus page Core named. */
+    retry: (focusProperty?: string) =>
+      warning &&
+      submit(warning.form, false, focusProperty, warning.focusPageIds),
+    /** Sends the refused request again as a limited audit. */
+    retryLimited: () =>
+      warning && submit(warning.form, true, undefined, warning.focusPageIds),
+    /** The reader reviewed the Google connections: a property chosen before may no longer be the one. */
+    reviewedConnection: () => setFocusProperties([]),
     serviceAvailable,
     selectingProperty,
     canUsePaidSearchData,

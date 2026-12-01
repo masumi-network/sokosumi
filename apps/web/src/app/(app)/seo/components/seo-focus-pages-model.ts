@@ -24,6 +24,17 @@ export function seoPageHost(url: string) {
   }
 }
 
+/** The name of a focus page's site: its host, with the page's path where another of `urls` has the same host. */
+export function seoFocusSite(url: string, urls: readonly string[]) {
+  const host = seoPageHost(url);
+  if (urls.filter((item) => seoPageHost(item) === host).length < 2) return host;
+  try {
+    return `${host}${new URL(url).pathname}`;
+  } catch {
+    return url;
+  }
+}
+
 /** The focus page a full audit opens on: the first selected page that stands alone, else the first selected page. */
 export function seoDefaultFocusPageIds(workspace: SeoFocusWorkspace) {
   const pages = selectedPages(workspace);

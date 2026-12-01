@@ -30,6 +30,7 @@ export function SeoSearchConsoleWarning({
   onClose,
   onRetry,
   onLimited,
+  onReviewed,
 }: {
   reason: SearchConsoleWarning;
   mode: "audit" | "monitor" | "manualRun";
@@ -37,17 +38,28 @@ export function SeoSearchConsoleWarning({
   price?: string | null;
   selectingProperty?: boolean;
   disabled?: boolean;
-  /** A batch audit names the site that needs its own property: the reader picks one of the properties that cover it. */
+  /**
+   * A batch audit names the site that needs its own property: the reader picks one of the properties that cover it.
+   * Where none covers it, the reader reviews the Google connections first.
+   */
   propertyChoice?: { site: string; propertyIds: string[] };
   onClose: () => void;
   onRetry: (propertyId?: string) => void;
   onLimited: () => void;
+  /** The reader closed the Google connections. */
+  onReviewed?: () => void;
 }) {
   const t = useTranslations("App.Seo");
   const [repairing, setRepairing] = useState(false);
   const [reviewedConnection, setReviewedConnection] = useState(false);
   const [focusProperty, setFocusProperty] = useState<string>();
   const choiceId = useId();
+  const choices = propertyChoice?.propertyIds ?? [];
+  // A choice made for an earlier refusal counts only where Core offers it again.
+  const picked =
+    focusProperty && choices.includes(focusProperty)
+      ? focusProperty
+      : undefined;
   // A manual Run repairs its frozen pages for this Run alone.
   const [selectionContext] = useState(() =>
     mode === "manualRun" ? crypto.randomUUID() : undefined,
@@ -94,14 +106,14 @@ export function SeoSearchConsoleWarning({
                   })
                 : t(`analysis.coverage.${reason}`)}
             </p>
-            {propertyChoice ? (
+            {choices.length ? (
               <RadioGroup
                 aria-labelledby={choiceId}
-                value={focusProperty ?? ""}
+                value={picked ?? ""}
                 onValueChange={setFocusProperty}
                 className="gap-2"
               >
-                {propertyChoice.propertyIds.map((id, index) => (
+                {choices.map((id, index) => (
                   <div key={id} className="flex items-center gap-2">
                     <RadioGroupItem value={id} id={`${choiceId}-${index}`} />
                     <Label
@@ -118,12 +130,17 @@ export function SeoSearchConsoleWarning({
               {t("analysis.coverage.privateConnection")}
             </p>
             <div className="flex flex-wrap gap-2">
-              {propertyChoice ? (
+              {propertyChoice && (choices.length || reviewedConnection) ? (
                 <Button
                   type="button"
-                  loading={model.pending}
-                  disabled={model.pending || !focusProperty || disabled}
-                  onClick={() => onRetry(focusProperty)}
+                  loading={model.pending || selectingProperty}
+                  disabled={
+                    model.pending ||
+                    selectingProperty ||
+                    disabled ||
+                    (!picked && !reviewedConnection)
+                  }
+                  onClick={() => onRetry(picked)}
                 >
                   {t("analysis.coverage.retry")}
                 </Button>
@@ -132,7 +149,7 @@ export function SeoSearchConsoleWarning({
                 type="button"
                 disabled={model.pending || selectingProperty}
                 variant={
-                  propertyChoice ||
+                  choices.length ||
                   reason === "unavailable" ||
                   reviewedConnection
                     ? "outline"
@@ -203,6 +220,7 @@ export function SeoSearchConsoleWarning({
             onClose={() => {
               setRepairing(false);
               setReviewedConnection(true);
+              onReviewed?.();
             }}
           />
         ) : null}

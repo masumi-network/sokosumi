@@ -522,6 +522,27 @@ it("passes on the focus page and the properties of a batch audit's property refu
     briefViewer: viewer,
   });
   expect(single).not.toHaveProperty("error.propertyChoice");
+  // No property the reader can read covers the site yet: the refusal still names its focus page.
+  requestAnalysisMock.mockRejectedValueOnce(
+    new CoreApiRequestError("Choose a property.", {
+      status: 409,
+      kind: "seo_gsc_property",
+      details: {
+        kind: "seo_gsc_property",
+        focusPageId: "page-2",
+        searchConsolePropertyIds: [],
+      },
+    }),
+  );
+  const uncovered = await mutateSeo({
+    owner: OWNER,
+    command,
+    briefViewer: viewer,
+  });
+  expect(uncovered).toHaveProperty("error.propertyChoice", {
+    focusPageId: "page-2",
+    propertyIds: [],
+  });
 });
 
 it("binds a per-run coverage decision to the viewer's session and forwards only that Run's approval", async () => {

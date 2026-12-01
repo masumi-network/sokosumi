@@ -617,6 +617,8 @@ export function SeoAnalysisDialog({
         </form>
         {form.warning ? (
           <SeoSearchConsoleWarning
+            // A refusal for another focus page asks afresh: its choice starts empty.
+            key={`${form.warning}:${form.propertyChoice?.focusPageId ?? ""}`}
             reason={form.warning}
             model={model}
             mode={monitor ? "monitor" : "audit"}
@@ -625,21 +627,12 @@ export function SeoAnalysisDialog({
             disabled={form.staleGoal}
             propertyChoice={form.propertyChoice}
             onClose={() => model.setDialog(null)}
-            onRetry={(propertyId) => {
-              // A focus page's property goes with this submit: state set now reaches only the next render.
-              if (!form.propertyChoice || !propertyId)
-                formElement.current?.requestSubmit();
-              else if (formElement.current?.reportValidity())
-                void form.submit(
-                  new FormData(formElement.current),
-                  false,
-                  propertyId,
-                );
-            }}
-            onLimited={() => {
-              if (formElement.current?.reportValidity())
-                void form.submit(new FormData(formElement.current), true);
-            }}
+            // A retry sends the request Core refused; a focus page's property goes with it.
+            onRetry={(propertyId) =>
+              void form.retry(form.propertyChoice ? propertyId : undefined)
+            }
+            onLimited={() => void form.retryLimited()}
+            onReviewed={form.reviewedConnection}
           />
         ) : null}
         {editingBrief ? (

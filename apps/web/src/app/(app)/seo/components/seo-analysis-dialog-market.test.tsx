@@ -15,11 +15,13 @@ import {
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
 import { SeoAnalysisDialog } from "./seo-analysis-dialog";
 import type { SeoCheckKind } from "./seo-form-model";
+import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
 import { openCheckOptions, seoTestWorkspace } from "./seo-test-fixture";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
@@ -86,13 +88,17 @@ function DialogHarness({
   workspace,
   monitor,
   kind,
+  ui,
 }: {
   workspace: ProjectSeoWorkspace;
   monitor?: boolean;
   /** The check an opener named: the form opens on it and does not change it. */
   kind?: SeoCheckKind;
+  /** Renders this in place of the dialog. */
+  ui?: (model: ReturnType<typeof useSeoWorkspace>) => ReactNode;
 }) {
   const model = useSeoWorkspace(workspace);
+  if (ui) return ui(model);
   return (
     <SeoAnalysisDialog
       model={kind ? { ...model, analysisKind: kind } : model}
@@ -104,6 +110,7 @@ function showDialog(
   data: ProjectSeoWorkspace,
   monitor = false,
   kind?: SeoCheckKind,
+  ui?: (model: ReturnType<typeof useSeoWorkspace>) => ReactNode,
 ) {
   const client = new QueryClient({
     defaultOptions: {
@@ -125,7 +132,12 @@ function showDialog(
         messages={messages}
       >
         <NuqsTestingAdapter hasMemory>
-          <DialogHarness workspace={data} monitor={monitor} kind={kind} />
+          <DialogHarness
+            workspace={data}
+            monitor={monitor}
+            kind={kind}
+            ui={ui}
+          />
         </NuqsTestingAdapter>
       </NextIntlClientProvider>
     </QueryClientProvider>,
@@ -1226,5 +1238,261 @@ describe("SEO Light audit", () => {
     expect(mutate.mock.calls[0][0].command.body).not.toHaveProperty(
       "lightAudit",
     );
+  });
+});
+
+describe("Search Console property of a focus page", () => {
+  const BLOG = ["sc-domain:example.com", "https://blog.example.com/"];
+  function sites() {
+    const data = workspace();
+    const page = (id: string, url: string, label: string, day: number) => ({
+      ...data.pages[0],
+      id,
+      url,
+      label,
+      createdAt: new Date(`2026-01-0${day}T12:00:00Z`),
+    });
+    data.pages.push(
+      page("page-blog", "https://blog.example.com/", "Blog", 2),
+      page("page-shop", "https://shop.example.com/", "Shop", 3),
+      page("page-pricing", "https://example.com/pricing", "Pricing", 4),
+    );
+    data.scope.pageIds.push("page-blog", "page-shop", "page-pricing");
+    return data;
+  }
+  function refusal(
+    focusPageId: string,
+    propertyIds: string[],
+    kind: string = CORE_API_ERROR_KINDS.SEO_GSC_PROPERTY,
+  ) {
+    return {
+      ok: false,
+      error: {
+        code: "CONFLICT",
+        kind,
+        status: 409,
+        propertyChoice: { focusPageId, propertyIds },
+      },
+    };
+  }
+  const bodies = () => mutate.mock.calls.map(([call]) => call.command.body);
+  async function run(
+    user: ReturnType<typeof userEvent.setup>,
+    focus: string[],
+  ) {
+    const dialog = within(showDialog(sites()));
+    await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
+    for (const name of focus)
+      await user.click(await screen.findByRole("option", { name }));
+    await user.keyboard("{Escape}");
+    await user.click(
+      dialog.getByRole("button", { name: /^Run \d full audits$/ }),
+    );
+  }
+  async function choose(
+    user: ReturnType<typeof userEvent.setup>,
+    site: RegExp,
+    propertyId: string,
+  ) {
+    const choice = await screen.findByRole("radiogroup", { name: site });
+    await user.click(within(choice).getByRole("radio", { name: propertyId }));
+    await user.click(
+      screen.getByRole("button", { name: "Retry and start audit" }),
+    );
+  }
+  async function reviewConnections(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(
+      await screen.findByRole("button", { name: "Google connections" }),
+    );
+    await user.keyboard("{Escape}");
+  }
+
+  it("asks afresh for a second focus page, and sends the properties of both", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockResolvedValueOnce(
+        refusal("page-shop", [BLOG[0], "https://shop.example.com/"]),
+      );
+    const user = userEvent.setup();
+    await run(user, ["Blog", "Shop"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[0]);
+    const choice = await screen.findByRole("radiogroup", {
+      name: /audit of shop\.example\.com\./,
+    });
+    // The site chosen for the blog is no answer for the shop.
+    expect(
+      within(choice).getByRole("radio", { name: BLOG[0] }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Retry and start audit" }),
+    ).toBeDisabled();
+    await choose(
+      user,
+      /audit of shop\.example\.com\./,
+      "https://shop.example.com/",
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(3));
+    const [first, , third] = bodies();
+    expect(third).toEqual({
+      ...first,
+      focusSearchConsoleProperties: [
+        { pageId: "page-blog", propertyId: BLOG[0] },
+        { pageId: "page-shop", propertyId: "https://shop.example.com/" },
+      ],
+    });
+  });
+
+  it("forgets a chosen property that Core no longer offers for the same focus page", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockResolvedValueOnce(refusal("page-blog", [BLOG[0]]));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await waitFor(() => expect(screen.getAllByRole("radio")).toHaveLength(1));
+    expect(screen.getByRole("radio", { name: BLOG[0] })).not.toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Retry and start audit" }),
+    ).toBeDisabled();
+  });
+
+  it("names the site when no property covers it, and retries the same request once the reader reviews the connections", async () => {
+    mutate.mockResolvedValueOnce(refusal("page-blog", []));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    expect(
+      await screen.findByText(/audit of blog\.example\.com\./),
+    ).toBeVisible();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Retry and start audit" }),
+    ).toBeNull();
+    await reviewConnections(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Retry and start audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = bodies();
+    expect(second).toEqual(first);
+  });
+
+  it("drops a chosen property once the reader reviews the connections", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockResolvedValueOnce(refusal("page-shop", []));
+    const user = userEvent.setup();
+    await run(user, ["Blog", "Shop"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await reviewConnections(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Retry and start audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(3));
+    const [first, , third] = bodies();
+    expect(third).toEqual(first);
+  });
+
+  it("drops a chosen property when Core refuses the access, not the property", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "CONFLICT",
+          kind: CORE_API_ERROR_KINDS.SEO_GSC_UNAVAILABLE,
+          status: 409,
+        },
+      });
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await user.click(
+      await screen.findByRole("button", { name: "Retry and start audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(3));
+    const [first, , third] = bodies();
+    expect(third).toEqual(first);
+  });
+
+  it("retries the request Core refused, not the form as the reader changed it since", async () => {
+    mutate.mockResolvedValueOnce(refusal("page-blog", BLOG));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await screen.findByRole("radiogroup");
+    const google = document.getElementById("seo-include-google");
+    if (!google) throw new Error("No Google data choice");
+    fireEvent.click(google);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = bodies();
+    expect(second).toEqual({
+      ...first,
+      focusSearchConsoleProperties: [
+        { pageId: "page-blog", propertyId: BLOG[1] },
+      ],
+    });
+  });
+
+  it("keeps the choice open while the retry runs", async () => {
+    let finish: (value: unknown) => void = () => {};
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("radiogroup")).toBeVisible();
+    await act(async () => finish({ ok: true, value: null }));
+    await waitFor(() => expect(screen.queryByRole("radiogroup")).toBeNull());
+  });
+
+  it("names a focus page by its path where another focus page shares its host", async () => {
+    mutate.mockResolvedValueOnce(refusal("page-pricing", BLOG));
+    const user = userEvent.setup();
+    await run(user, ["Pricing"]);
+    expect(
+      await screen.findByRole("radiogroup", {
+        name: /audit of example\.com\/pricing\./,
+      }),
+    ).toBeVisible();
+  });
+
+  it("asks no property for a page that the refused request did not focus on", async () => {
+    mutate.mockResolvedValueOnce(refusal("page-shop", BLOG));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    expect(
+      await screen.findByText(messages.App.Seo.analysis.coverage.property),
+    ).toBeVisible();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+  });
+
+  it("waits for the property selection before a retry", async () => {
+    const retry = vi.fn();
+    const user = userEvent.setup();
+    showDialog(sites(), false, undefined, (model) => (
+      <SeoSearchConsoleWarning
+        reason="property"
+        mode="audit"
+        model={model}
+        selectingProperty
+        propertyChoice={{ site: "blog.example.com", propertyIds: BLOG }}
+        onClose={() => {}}
+        onRetry={retry}
+        onLimited={() => {}}
+      />
+    ));
+    await user.click(screen.getByRole("radio", { name: BLOG[1] }));
+    const button = screen.getByRole("button", {
+      name: "Retry and start audit",
+    });
+    expect(button).toHaveAttribute("aria-busy", "true");
+    await user.click(button);
+    expect(retry).not.toHaveBeenCalled();
   });
 });

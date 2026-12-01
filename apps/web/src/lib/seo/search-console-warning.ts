@@ -23,7 +23,10 @@ export type SeoSearchConsolePropertyChoice = {
   propertyIds: string[];
 };
 
-/** Reads the property choice from a Core refusal body; a refusal without a focus page uses the one-property flow. */
+/**
+ * Reads the property choice from a Core refusal body; a refusal without a focus page uses the one-property flow. An
+ * empty list still names the site: no property the reader can read covers it yet.
+ */
 export function seoSearchConsolePropertyChoice(
   kind: string | undefined,
   body: unknown,
@@ -40,7 +43,6 @@ export function seoSearchConsolePropertyChoice(
   >;
   return typeof focusPageId === "string" &&
     Array.isArray(ids) &&
-    ids.length > 0 &&
     ids.every((id) => typeof id === "string")
     ? { focusPageId, propertyIds: ids }
     : undefined;
