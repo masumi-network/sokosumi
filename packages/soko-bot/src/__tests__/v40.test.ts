@@ -23,7 +23,9 @@ describe("v40", () => {
   const v40 = getSokoBotVersion("v40");
 
   it("extends v39 with GPT-6.2 Sol owner chat and lean execution flags", () => {
-    expect(SOKO_BOT_VERSIONS.at(-1)?.id).toBe("v40");
+    expect(SOKO_BOT_VERSIONS.some((version) => version.id === "v40")).toBe(
+      true,
+    );
     expect(v40.id).toBe("v40");
     expect(v40.createdAt).toBe("2026-11-30");
     expect(v40.model).toBe(v39.model);
@@ -85,7 +87,7 @@ describe("v40", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v40");
     expect(v34.strongModel).toBe("openai/gpt-6.1-terra");
     for (const version of SOKO_BOT_VERSIONS) {
-      if (version.id === "v40") continue;
+      if (version.id === "v40" || version.id === "v41") continue;
       expect(version.strongOwnerChat, version.id).toBeUndefined();
       expect(version.deferredTools, version.id).toBeUndefined();
       expect(version.parallelReads, version.id).toBeUndefined();

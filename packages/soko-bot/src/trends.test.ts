@@ -225,10 +225,11 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
     }
   });
 
-  it("keeps trendRadar omitted on every registered version and enforces integrity rules", () => {
+  it("keeps trendRadar omitted on every frozen version (enabled only on cmo-v30) and enforces integrity rules", () => {
     for (const version of ALL_VERSIONS) {
-      expect(version.trendRadar, version.id).toBeUndefined();
-      expect(cmoUsesTrendRadar(version), version.id).toBe(false);
+      const enabled = version.id === "cmo-v30";
+      expect(version.trendRadar, version.id).toBe(enabled ? true : undefined);
+      expect(cmoUsesTrendRadar(version), version.id).toBe(enabled);
     }
 
     const v40 = getSokoBotVersion("v40");
