@@ -4,15 +4,22 @@ import type {
 } from "@sokosumi/database";
 import { describe, expect, it } from "vitest";
 
+import { jobSchema, jobSummarySchema } from "@/schemas/job.schema";
 import { flattenJob, serializeJobDetails } from "./job";
 
 const person = (id: string) => ({ id, name: id, image: null });
-const workspace = { id: "ws_1", organizationId: null, organization: null };
+const workspace = {
+  id: "25600000-0000-4000-8000-000000000001",
+  organizationId: null,
+  organization: null,
+};
 
 /** A Job row as the loaders return it, with only what the mappers read. */
 function jobRow(overrides: Record<string, unknown> = {}) {
   return {
     id: "job_1",
+    network: "mainnet" as const,
+    agentJobId: "seller-job",
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     updatedAt: new Date("2026-01-01T00:00:00.000Z"),
     completedAt: null,
@@ -31,8 +38,8 @@ function jobRow(overrides: Record<string, unknown> = {}) {
     taskId: null,
     name: "Job",
     jobType: "FREE",
-    status: "PENDING",
-    credits: null,
+    status: "started",
+    credits: 0,
     purchase: null,
     result: null,
     resultHash: null,
@@ -50,12 +57,13 @@ function jobRow(overrides: Record<string, unknown> = {}) {
 describe.each([
   [
     "flattenJob",
-    (row: object) => flattenJob(row as unknown as JobWithListSummaryRelations),
+    (row: object) =>
+      flattenJob(row as JobWithListSummaryRelations & { network: "mainnet" }),
   ],
   [
     "serializeJobDetails",
     (row: object) =>
-      serializeJobDetails(row as unknown as JobWithSokosumiStatus),
+      serializeJobDetails(row as JobWithSokosumiStatus, "mainnet"),
   ],
 ])("%s Owner and Creator", (_name, serialize) => {
   it("names the Owner a Coworker made the Job for, and the Coworker as Creator", () => {
@@ -100,3 +108,34 @@ describe.each([
     });
   });
 });
+
+describe.each(["mainnet", "preprod"] as const)("Job Network %s", (network) => {
+  it("retains the owning Network through both serializers and wire schemas", () => {
+    const row: object = jobRow({ network, result: `${network} result` });
+    const summary = flattenJob(
+      row as JobWithListSummaryRelations & { network: typeof network },
+    );
+    const detail = serializeJobDetails(row as JobWithSokosumiStatus, network);
+    expect(summary.network).toBe(network);
+    expect(detail.network).toBe(network);
+    expect(jobSummarySchema.parse(summary).network).toBe(network);
+    expect(jobSchema.parse(detail).network).toBe(network);
+  });
+});
+
+describe.each([jobSchema, jobSummarySchema])(
+  "Job Network compatibility",
+  (schema) => {
+    it("accepts legacy absence and rejects unknown or null Network values", () => {
+      const row: object = jobRow();
+      const { network: _network, ...legacy } = serializeJobDetails(
+        row as JobWithSokosumiStatus,
+        "mainnet",
+      );
+      expect(schema.safeParse(legacy).success).toBe(true);
+      for (const network of ["Mainnet", "other", null]) {
+        expect(schema.safeParse({ ...legacy, network }).success).toBe(false);
+      }
+    });
+  },
+);

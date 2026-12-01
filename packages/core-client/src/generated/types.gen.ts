@@ -2686,6 +2686,7 @@ export type JobSummary = {
      * True when the job status is settled for UI (FREE: completed; PAID: past external dispute unlock).
      */
     jobStatusSettled: boolean;
+    network?: 'mainnet' | 'preprod';
 };
 
 export type WorkspaceSummary = {
@@ -15513,6 +15514,7 @@ export type Job = {
         links: Array<Link>;
     }>;
     share: JobShare | null;
+    network?: 'mainnet' | 'preprod';
 };
 
 export type File = {

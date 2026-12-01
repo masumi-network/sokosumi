@@ -10501,6 +10501,13 @@ export const JobSummarySchema = {
             type: 'boolean',
             example: false,
             description: 'True when the job status is settled for UI (FREE: completed; PAID: past external dispute unlock).'
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
         }
     },
     required: [
@@ -64325,6 +64332,13 @@ export const JobSchema = {
                 }
             ],
             example: null
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
         }
     },
     required: [
