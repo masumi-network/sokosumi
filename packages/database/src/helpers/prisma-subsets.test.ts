@@ -19,11 +19,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
 import packageJson from "../../package.json" with { type: "json" };
 import networkTables from "../../prisma/network-tables.json" with {
   type: "json",
 };
+import { DMMF_GENERATOR_SCRIPT } from "../../scripts/derive-client-schemas.js";
 import expectedRealCrossingFks from "./__fixtures__/prisma-subsets/real-crossing-fks.json" with {
   type: "json",
 };
@@ -163,7 +163,7 @@ function hashDirectory(rootDir: string): {
   const files = new Map<string, string>();
   const walk = (dir: string) => {
     const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name),
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     );
     for (const entry of entries) {
       const fullPath = path.join(dir, entry.name);
@@ -182,7 +182,7 @@ function hashDirectory(rootDir: string): {
 
   const treeHash = createHash("sha256");
   for (const [rel, fileHash] of [...files.entries()].sort(([a], [b]) =>
-    a.localeCompare(b),
+    a < b ? -1 : a > b ? 1 : 0,
   )) {
     treeHash.update(`${rel}\0${fileHash}\n`);
   }
@@ -406,23 +406,6 @@ function deriveAndValidateCrossingInventory(
   };
 }
 
-const DMMF_GENERATOR_SCRIPT = `
-import fs from "node:fs";
-import readline from "node:readline";
-const rl = readline.createInterface({ input: process.stdin });
-rl.on("line", (line) => {
-  if (!line.trim()) return;
-  const req = JSON.parse(line);
-  if (req.method === "getManifest") {
-    process.stderr.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { manifest: { prettyName: "dmmfDump" } } }) + "\\n");
-  } else if (req.method === "generate") {
-    fs.writeFileSync("dmmf.json", JSON.stringify(req.params.dmmf.datamodel));
-    process.stderr.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: null }) + "\\n");
-    process.exit(0);
-  }
-});
-`;
-
 function generateFreshClientAndDmmf(
   workDir: string,
   schemaSourceDir: string,
@@ -433,7 +416,7 @@ function generateFreshClientAndDmmf(
   const dumpScriptPath = path.join(workDir, "dump-dmmf.mjs");
   writeFileSync(dumpScriptPath, DMMF_GENERATOR_SCRIPT);
 
-  for (const fileName of readdirSync(schemaSourceDir)) {
+  for (const fileName of readdirSync(schemaSourceDir).sort()) {
     if (!fileName.endsWith(".prisma")) continue;
     let content = readFileSync(path.join(schemaSourceDir, fileName), "utf8");
     if (fileName === headerFileName) {
@@ -469,7 +452,10 @@ function validateUnionLinks(
 ): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
   const resolvedRoots = allowedSourceRoots.map((root) => realpathSync(root));
-  for (const entry of readdirSync(unionDir, { withFileTypes: true })) {
+  const entries = readdirSync(unionDir, { withFileTypes: true }).sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
+  for (const entry of entries) {
     const fullPath = path.join(unionDir, entry.name);
     const stat = lstatSync(fullPath);
     if (!stat.isSymbolicLink()) continue;

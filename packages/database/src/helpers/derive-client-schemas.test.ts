@@ -1,0 +1,642 @@
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  watch,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import placement from "../../prisma/network-tables.json" with { type: "json" };
+import {
+  captureDatamodel,
+  checkClientSchemas,
+  type Datamodel,
+  deriveClientSchemas,
+  loadSchemaSources,
+  type Placement,
+  publishClientSchemas,
+  renderClientSchemas,
+  renderGenerationConfig,
+  type SchemaSource,
+  scanSchema,
+} from "../../scripts/derive-client-schemas.js";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const FIXTURES = path.join(ROOT, "src/helpers/__fixtures__/prisma-subsets");
+const OUTPUT = path.join(ROOT, "schemas/client-subsets");
+const PRISMA = path.join(ROOT, "node_modules/.bin/prisma");
+const SIDES = ["shared", "network"] as const;
+const HEADER = readFileSync(
+  path.join(FIXTURES, "headers/side-header.prisma"),
+  "utf8",
+).replace("__OUTPUT__", "./gen");
+
+function fixturePlacement(): Placement {
+  return {
+    shared: Object.fromEntries(
+      [
+        "Workspace",
+        "TaskEvent",
+        "CompetitorCheck",
+        "SokoBotDelegation",
+        "WorkspaceSummary",
+      ].map((name) => [name, name]),
+    ),
+    network: Object.fromEntries(
+      ["Job", "Transaction", "TaskEventCharge", "SokoBotDelegationJob"].map(
+        (name) => [name, name],
+      ),
+    ),
+    networkEnums: ["NetworkJobKind"],
+  };
+}
+
+function projection(
+  metadata: Datamodel,
+  list: Placement,
+  side: (typeof SIDES)[number],
+) {
+  return {
+    ...metadata,
+    indexes: metadata.indexes.filter((index) => index.model in list[side]),
+    models: metadata.models
+      .filter((model) => model.name in list[side])
+      .map((model) => ({
+        ...model,
+        fields: model.fields
+          .filter(
+            (field) => field.kind !== "object" || field.type in list[side],
+          )
+          .map((field) => ({
+            ...field,
+            isReadOnly:
+              field.isReadOnly &&
+              model.fields.some(
+                (relation) =>
+                  relation.kind === "object" &&
+                  relation.type in list[side] &&
+                  (relation.relationFromFields ?? []).includes(field.name),
+              ),
+          })),
+      })),
+    enums: metadata.enums.filter(
+      (value) =>
+        list.networkEnums.includes(value.name) === (side === "network"),
+    ),
+  };
+}
+
+function checkProjection(
+  sources: SchemaSource[],
+  metadata: Datamodel,
+  list: Placement,
+  output: Record<(typeof SIDES)[number], string>,
+) {
+  for (const side of SIDES) {
+    const derived = captureDatamodel([
+      { path: "schema.prisma", content: HEADER + output[side] },
+    ]);
+    expect(derived).toEqual(projection(metadata, list, side));
+    const originals = sources.flatMap((source) =>
+      scanSchema(source).filter(
+        (decl) => decl.kind === "model" || decl.kind === "view",
+      ),
+    );
+    const actual = scanSchema({
+      path: `${side}.prisma`,
+      content: output[side],
+    });
+    for (const decl of originals.filter((value) => value.name in list[side])) {
+      const model = metadata.models.find((value) => value.name === decl.name)!;
+      const retained = model.fields.filter(
+        (field) => field.kind !== "object" || field.type in list[side],
+      );
+      const counterpart = actual.find((value) => value.name === decl.name)!;
+      expect(
+        counterpart.members
+          .filter((member) => member.name && !member.unsupported)
+          .map((member) => member.name),
+      ).toEqual(retained.map((field) => field.name));
+      for (const member of decl.members) {
+        if (
+          member.name &&
+          !member.unsupported &&
+          !retained.some((field) => field.name === member.name)
+        )
+          continue;
+        expect(
+          counterpart.members.find(
+            (value) => value.name === member.name && value.text === member.text,
+          ),
+          `${decl.name}.${member.name ?? "attribute"}`,
+        ).toBeDefined();
+      }
+    }
+  }
+}
+
+vi.mock("node:fs", async () => {
+  const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
+  return { ...actual, renameSync: vi.fn(actual.renameSync) };
+});
+
+describe("derived client-only schemas", () => {
+  let scratch = "";
+  let sources: SchemaSource[];
+  let metadata: Datamodel;
+  let output: Record<(typeof SIDES)[number], string>;
+
+  beforeAll(() => {
+    scratch = mkdtempSync(path.join(tmpdir(), "sokosumi-derive-test-"));
+    symlinkSync(
+      path.join(ROOT, "node_modules"),
+      path.join(scratch, "node_modules"),
+    );
+    writeFileSync(path.join(scratch, "package.json"), '{"type":"module"}');
+    sources = loadSchemaSources(path.join(ROOT, "prisma"));
+    metadata = captureDatamodel(sources);
+    output = renderClientSchemas(sources, placement, metadata);
+  }, 30_000);
+  afterAll(() => {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+  });
+
+  it("matches the tracked recursive input manifest and both committed outputs exactly", () => {
+    const tracked = execFileSync(
+      "git",
+      ["ls-files", "--", "prisma/**/*.prisma", "prisma/*.prisma"],
+      { cwd: ROOT, encoding: "utf8" },
+    )
+      .trim()
+      .split("\n")
+      .map((name) => name.slice("prisma/".length))
+      .sort();
+    expect(sources.map((source) => source.path)).toEqual(tracked);
+    checkClientSchemas(OUTPUT, output);
+    expect(renderClientSchemas(sources, placement, metadata)).toEqual(output);
+    expect(
+      renderClientSchemas([...sources].reverse(), placement, metadata),
+    ).toEqual(output);
+    expect(deriveClientSchemas(sources, placement)).toEqual(output);
+  }, 30_000);
+
+  it("derives byte-identical schemas when input files are supplied in reverse order", () => {
+    const reversed = deriveClientSchemas([...sources].reverse(), placement);
+    for (const side of SIDES)
+      expect(Buffer.from(reversed[side])).toEqual(Buffer.from(output[side]));
+  }, 30_000);
+
+  it("retains every real scalar, key, attribute and same-side relation with exactly the projected metadata", () => {
+    checkProjection(sources, metadata, placement, output);
+  }, 30_000);
+
+  it("accounts for all four Unsupported scalar spans and retains their attributes", () => {
+    const exceptions = sources.flatMap((source) =>
+      scanSchema(source).flatMap((decl) =>
+        decl.members
+          .filter((member) => member.unsupported)
+          .map((member) => ({ source, decl, member })),
+      ),
+    );
+    expect(exceptions).toHaveLength(4);
+    for (const { decl, member } of exceptions) {
+      const side = decl.name in placement.shared ? "shared" : "network";
+      expect(output[side]).toContain(member.text);
+      expect(
+        metadata.models
+          .find((model) => model.name === decl.name)!
+          .fields.map((field) => field.name),
+      ).not.toContain(member.name);
+    }
+  });
+
+  it("keeps Unsupported scalars out of the combined and subset typed APIs", () => {
+    const directory = path.join(scratch, "unsupported-api");
+    mkdirSync(directory);
+    symlinkSync(
+      path.join(ROOT, "node_modules"),
+      path.join(directory, "node_modules"),
+    );
+    writeFileSync(
+      path.join(directory, "schema.prisma"),
+      HEADER + output.shared,
+    );
+    writeFileSync(
+      path.join(directory, "prisma.config.ts"),
+      renderGenerationConfig("schema.prisma"),
+    );
+    const result = spawnSync(
+      PRISMA,
+      ["generate", "--config", path.join(directory, "prisma.config.ts")],
+      { cwd: directory, encoding: "utf8" },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const exceptions = sources.flatMap((source) =>
+      scanSchema(source).flatMap((decl) =>
+        decl.members
+          .filter((member) => member.unsupported)
+          .map((member) => ({ decl, member })),
+      ),
+    );
+    const lines = [
+      `import type { Prisma as Combined } from ${JSON.stringify(path.join(ROOT, "src/generated/prisma/client.js"))};`,
+      'import type { Prisma as Shared } from "./gen/client.js";',
+    ];
+    for (const { decl, member } of exceptions) {
+      const scalar = metadata.models
+        .find((model) => model.name === decl.name)!
+        .fields.find((field) => field.kind === "scalar")!;
+      for (const client of ["Combined", "Shared"]) {
+        lines.push(
+          `const valid${client}${decl.name}${member.name} = { ${scalar.name}: true } satisfies ${client}.${decl.name}Select;`,
+        );
+        lines.push(
+          "// @ts-expect-error Unsupported scalars are outside the typed client API.",
+          `const absent${client}${decl.name}${member.name} = { ${member.name}: true } satisfies ${client}.${decl.name}Select;`,
+        );
+      }
+    }
+    writeFileSync(path.join(directory, "probe.ts"), lines.join("\n"));
+    const compiled = spawnSync(
+      path.join(ROOT, "node_modules/.bin/tsc"),
+      [
+        "--noEmit",
+        "--skipLibCheck",
+        "--module",
+        "NodeNext",
+        "--target",
+        "ES2023",
+        path.join(directory, "probe.ts"),
+      ],
+      { cwd: directory, encoding: "utf8" },
+    );
+    expect(compiled.status, compiled.stdout + compiled.stderr).toBe(0);
+  }, 30_000);
+
+  it("leaves failed publication detectable and permits a fresh complete run", () => {
+    const directory = path.join(scratch, "publication");
+    publishClientSchemas(directory, output);
+    const changed = {
+      shared: output.shared + "\n",
+      network: output.network + "\n",
+    };
+    const originalRename = vi.mocked(renameSync).getMockImplementation()!;
+    vi.mocked(renameSync)
+      .mockImplementationOnce(originalRename)
+      .mockImplementationOnce(() => {
+        throw new Error("interrupted publication");
+      });
+    expect(() => publishClientSchemas(directory, changed)).toThrow(
+      "interrupted publication",
+    );
+    expect(() => checkClientSchemas(directory, changed)).toThrow(
+      "network.prisma",
+    );
+    publishClientSchemas(directory, changed);
+    checkClientSchemas(directory, changed);
+  });
+
+  it("ignores abandoned staging directories during publication and drift checks", () => {
+    const directory = path.join(scratch, "staging", "client-subsets");
+    const abandoned = path.join(
+      path.dirname(directory),
+      ".client-subsets-stale",
+    );
+    mkdirSync(abandoned, { recursive: true });
+    writeFileSync(path.join(abandoned, "shared.prisma"), "incomplete");
+    publishClientSchemas(directory, output);
+    checkClientSchemas(directory, output);
+    expect(existsSync(abandoned)).toBe(true);
+    expect(
+      execFileSync(
+        "git",
+        ["check-ignore", "--", "schemas/.client-subsets-stale/shared.prisma"],
+        { cwd: ROOT, encoding: "utf8" },
+      ).trim(),
+    ).toBe("schemas/.client-subsets-stale/shared.prisma");
+  });
+
+  it("never reports success or publishes when derivation is interrupted", async () => {
+    const directory = path.join(scratch, "interruption");
+    mkdirSync(path.join(directory, "scripts"), { recursive: true });
+    mkdirSync(path.join(directory, "node_modules/.bin"), { recursive: true });
+    mkdirSync(path.join(directory, "prisma"));
+    writeFileSync(path.join(directory, "package.json"), '{"type":"module"}');
+    copyFileSync(
+      path.join(ROOT, "scripts/derive-client-schemas.ts"),
+      path.join(directory, "scripts/derive-client-schemas.ts"),
+    );
+    writeFileSync(path.join(directory, "prisma/schema.prisma"), HEADER);
+    writeFileSync(
+      path.join(directory, "prisma/network-tables.json"),
+      JSON.stringify(placement),
+    );
+    const outputDirectory = path.join(directory, "schemas/client-subsets");
+    publishClientSchemas(outputDirectory, output);
+    const marker = path.join(directory, "ready");
+    writeFileSync(
+      path.join(directory, "node_modules/.bin/prisma"),
+      `#!/usr/bin/env node
+import("node:fs").then(fs => {
+fs.writeFileSync(${JSON.stringify(marker + ".tmp")}, String(process.pid));
+fs.renameSync(${JSON.stringify(marker + ".tmp")}, ${JSON.stringify(marker)});
+setInterval(() => {}, 60000);
+});
+`,
+      { mode: 0o755 },
+    );
+    let metadataPid = 0;
+    const watcher = watch(directory);
+    const ready = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("metadata child did not reach its held stage")),
+        10_000,
+      );
+      watcher.on("change", () => {
+        if (existsSync(marker)) {
+          clearTimeout(timer);
+          metadataPid = Number(readFileSync(marker, "utf8"));
+          resolve();
+        }
+      });
+    });
+    const child = spawn(
+      process.execPath,
+      [
+        "--import",
+        path.join(ROOT, "node_modules/tsx/dist/loader.mjs"),
+        path.join(directory, "scripts/derive-client-schemas.ts"),
+      ],
+      {
+        env: { ...process.env, TMPDIR: directory },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let stdout = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    const finished = new Promise<NodeJS.Signals | null>((resolve) =>
+      child.on("close", (_code, signal) => resolve(signal)),
+    );
+    try {
+      await ready;
+      watcher.removeAllListeners("change");
+      watcher.close();
+      child.kill("SIGKILL");
+      process.kill(metadataPid, "SIGTERM");
+      metadataPid = 0;
+      expect(await finished).toBe("SIGKILL");
+      expect(stdout).not.toContain("Derived shared.prisma");
+      checkClientSchemas(outputDirectory, output);
+    } finally {
+      watcher.close();
+      if (child.exitCode === null && child.signalCode === null)
+        child.kill("SIGKILL");
+      if (metadataPid) process.kill(metadataPid, "SIGTERM");
+      await finished;
+    }
+  }, 15_000);
+
+  it("refuses unplaced, duplicate and stale placement and dual-use enums", () => {
+    const unplaced: Placement = structuredClone(placement);
+    delete unplaced.shared.Workspace;
+    expect(() => renderClientSchemas(sources, unplaced, metadata)).toThrow(
+      "Workspace",
+    );
+    const duplicate = {
+      ...placement,
+      network: { ...placement.network, Workspace: "workspace" },
+    };
+    expect(() => renderClientSchemas(sources, duplicate, metadata)).toThrow(
+      "Workspace",
+    );
+    const stale = {
+      ...placement,
+      shared: { ...placement.shared, MissingModel: "missing" },
+    };
+    expect(() => renderClientSchemas(sources, stale, metadata)).toThrow(
+      "MissingModel",
+    );
+    const dual = structuredClone(metadata);
+    const enumField = dual.models
+      .flatMap((model) => model.fields)
+      .find(
+        (field) =>
+          field.kind === "enum" && placement.networkEnums.includes(field.type),
+      )!;
+    dual.models
+      .find((model) => model.name === "Workspace")!
+      .fields.push({ ...enumField, name: "dualEnum" });
+    expect(() => renderClientSchemas(sources, placement, dual)).toThrow(
+      enumField.type,
+    );
+    expect(() =>
+      renderClientSchemas(sources.slice(1), placement, metadata),
+    ).toThrow();
+  });
+
+  it("detects changed, missing and extra outputs without repairing them", () => {
+    const directory = path.join(scratch, "drift");
+    mkdirSync(directory);
+    for (const side of SIDES)
+      writeFileSync(path.join(directory, `${side}.prisma`), output[side]);
+    checkClientSchemas(directory, output);
+    writeFileSync(path.join(directory, "shared.prisma"), output.shared + "\n");
+    expect(() => checkClientSchemas(directory, output)).toThrow(
+      "shared.prisma",
+    );
+    rmSync(path.join(directory, "shared.prisma"));
+    expect(() => checkClientSchemas(directory, output)).toThrow();
+    writeFileSync(path.join(directory, "shared.prisma"), output.shared);
+    writeFileSync(path.join(directory, "extra.prisma"), "");
+    expect(() => checkClientSchemas(directory, output)).toThrow("extra.prisma");
+    rmSync(path.join(directory, "extra.prisma"));
+  });
+
+  for (const phase of ["current", "retired"]) {
+    it(`derives ${phase} fixtures equal to C2 and isolates each side's scalar edits`, () => {
+      const fixtureSources = SIDES.map((side) => ({
+        path: `${side}.prisma`,
+        content: readFileSync(
+          path.join(FIXTURES, `${phase}/canonical-${side}.prisma`),
+          "utf8",
+        ),
+      }));
+      const input = [
+        { path: "header.prisma", content: HEADER },
+        ...fixtureSources,
+      ];
+      const canonical = captureDatamodel(input);
+      const list = fixturePlacement();
+      const rendered = renderClientSchemas(input, list, canonical);
+      checkProjection(input, canonical, list, rendered);
+      for (const side of SIDES) {
+        const expected = captureDatamodel([
+          {
+            path: "schema.prisma",
+            content:
+              HEADER +
+              readFileSync(
+                path.join(FIXTURES, `${phase}/c2-${side}.prisma`),
+                "utf8",
+              ),
+          },
+        ]);
+        const actual = captureDatamodel([
+          { path: "schema.prisma", content: HEADER + rendered[side] },
+        ]);
+        expect(actual).toEqual(expected);
+        const changed = input.map((source) =>
+          source.path === `${side}.prisma`
+            ? {
+                ...source,
+                content: source.content.replace(
+                  side === "shared" ? "model Workspace {" : "model Job {",
+                  `${side === "shared" ? "model Workspace" : "model Job"} {\n  probe String?`,
+                ),
+              }
+            : source,
+        );
+        const result = deriveClientSchemas(changed, list);
+        expect(result[side]).not.toEqual(rendered[side]);
+        expect(result[side === "shared" ? "network" : "shared"]).toEqual(
+          rendered[side === "shared" ? "network" : "shared"],
+        );
+      }
+    }, 30_000);
+  }
+
+  it("preserves multiline attributes, comments, escaped strings, views and partial indexes", () => {
+    const input = [
+      {
+        path: "schema.prisma",
+        content:
+          HEADER +
+          `
+// { retained comment }
+enum Unused {
+  VALUE
+}
+model Parent {
+  id String @id @default(uuid(7))
+  /// Relation docs with } and {
+  children Child[]
+  label String? @default("escaped \\\" } {")
+  @@index([label], where: { label: { not: null } })
+}
+model Child {
+  id String @id
+  parentId String @db.Uuid
+  /// Crossing documentation stays ordinary
+  parent Parent @relation(fields: [parentId], references: [id], onDelete: Cascade)
+}
+view Summary {
+  id String @unique
+}
+`,
+      },
+    ];
+    // Both scalar key columns use the same native type.
+    input[0].content = input[0].content.replace(
+      "id String @id @default(uuid(7))",
+      "id String @id @default(uuid(7)) @db.Uuid",
+    );
+    const list = {
+      shared: { Parent: "Parent", Summary: "Summary" },
+      network: { Child: "Child" },
+      networkEnums: [],
+    };
+    const canonical = captureDatamodel(input);
+    const rendered = deriveClientSchemas(input, list);
+    checkProjection(input, canonical, list, rendered);
+    expect(rendered.shared).toContain("enum Unused");
+    expect(rendered.network).toContain(
+      "// Crossing documentation stays ordinary",
+    );
+    const multiline = input.map((source) => ({
+      ...source,
+      content: source.content.replace(
+        "@relation(fields: [parentId], references: [id], onDelete: Cascade)",
+        "@relation(\n // { comment in attribute }\n fields: [parentId],\n references: [id],\n onDelete: Cascade\n )",
+      ),
+    }));
+    const spliced = renderClientSchemas(multiline, list, canonical);
+    expect(spliced.network).toContain("// { comment in attribute }");
+    expect(() => deriveClientSchemas(multiline, list)).toThrow(
+      "Prisma metadata validation failed",
+    );
+    expect(rendered.network).not.toContain("/// Crossing");
+    for (const bad of [
+      "model A {",
+      'model A {\n id String @default("broken)\n}',
+      "type A {\n value String\n}",
+    ]) {
+      expect(() => scanSchema({ path: "bad.prisma", content: bad })).toThrow(
+        "bad.prisma",
+      );
+    }
+  }, 30_000);
+
+  it("uses generation-only test configs from the package and another cwd before URL access", () => {
+    const commands = [
+      ["migrate", "dev"],
+      ["migrate", "deploy"],
+      ["migrate", "reset"],
+      ["migrate", "status"],
+      ["migrate", "diff"],
+      ["migrate", "resolve"],
+      ["db", "pull"],
+      ["db", "push"],
+      ["db", "seed"],
+      ["db", "execute"],
+    ];
+    for (const side of SIDES) {
+      writeFileSync(
+        path.join(scratch, `${side}.prisma`),
+        HEADER + output[side],
+      );
+      const config = path.join(scratch, `${side}.config.ts`);
+      const guard = renderGenerationConfig(`${side}.prisma`);
+      // A URL getter is a deterministic tripwire; the guard must run first.
+      writeFileSync(
+        config,
+        guard +
+          '\nprocess.env = new Proxy(process.env, { get(target, key) { if (key === "DATABASE_URL" || key === "DATABASE_URL_UNPOOLED") throw new Error("URL_ACCESS"); return target[key]; } });\n',
+      );
+      for (const cwd of [ROOT, scratch]) {
+        for (const command of commands) {
+          const result = spawnSync(PRISMA, [...command, "--config", config], {
+            cwd,
+            encoding: "utf8",
+          });
+          expect(result.status).not.toBe(0);
+          expect(result.stderr).toContain(
+            "Client subsets allow only generate/validate",
+          );
+          expect(result.stderr).not.toContain("URL_ACCESS");
+        }
+      }
+      writeFileSync(config, guard);
+      for (const cwd of [ROOT, scratch]) {
+        for (const command of ["generate", "validate"]) {
+          const result = spawnSync(PRISMA, [command, "--config", config], {
+            cwd,
+            encoding: "utf8",
+          });
+          expect(result.status, result.stderr).toBe(0);
+        }
+      }
+    }
+  }, 60_000);
+});
