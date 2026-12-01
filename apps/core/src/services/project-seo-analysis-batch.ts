@@ -4,6 +4,7 @@ import { seoAuditPlan } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { badRequest, conflict } from "@/helpers/error";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { storedSeoAnalysisBatch } from "@/lib/seo/analysis-batch";
 import {
   requireSeoAnalysisBalance,
   requireSeoFullAuditPriceApproval,
@@ -21,11 +22,14 @@ import {
 } from "./project-seo-operations.service";
 import {
   canReadPrivateSeoMetrics,
+  commitSeoMutation,
   requireLockedSeoOwner,
   requireSeoOwner,
   resolveSeoScope,
   type SeoMutationHooks,
+  seoOwnerUnique,
   seoOwnerWhere,
+  sha256,
 } from "./project-seo-store";
 import {
   type AuditSearchConsoleProof,
@@ -41,8 +45,8 @@ type BatchChild = {
 };
 
 /**
- * The full audits and the page check of one batch, as single requests in the order they run. The same batch and pages
- * always give the same children, so a retry finds each child by its key and request hash.
+ * The full audits and the page check of one batch, as single requests in the order they run. The full audit of the
+ * first focus page claims the batch key itself, so a single analysis with that key finds it and is refused.
  */
 export function seoAnalysisBatchChildren(
   input: RequestSeoAnalysis,
@@ -82,7 +86,10 @@ export function seoAnalysisBatchChildren(
       input: {
         ...audit,
         pageIds,
-        idempotencyKey: `${input.idempotencyKey}:${focusPageId}`,
+        idempotencyKey:
+          focusPageId === focus[0]
+            ? input.idempotencyKey
+            : `${input.idempotencyKey}:${focusPageId}`,
         sharedBrief:
           input.sharedBrief && shared?.length
             ? { revision: input.sharedBrief.revision, pageIds: shared }
@@ -125,23 +132,26 @@ export function seoAnalysisBatchChildren(
   ];
 }
 
-/** The analysis keys of this batch already in use, and the batch key itself when a single analysis used it. */
-async function usedBatchKeys(
+/** The analysis that claimed the batch key when the same batch was already started. Any other use of the key is refused. */
+async function replayedSeoAnalysisBatch(
   tx: Prisma.TransactionClient,
   actor: SeoActor,
-  key: string,
+  input: RequestSeoAnalysis,
+  requestHash: string,
+  hooks: SeoMutationHooks,
 ) {
-  const rows = await tx.projectSeoAnalysis.findMany({
-    where: {
-      ...seoOwnerWhere(actor),
-      OR: [
-        { idempotencyKey: key },
-        { idempotencyKey: { startsWith: `${key}:` } },
-      ],
-    },
-    select: { idempotencyKey: true },
+  const previous = await tx.projectSeoAnalysis.findUnique({
+    where: seoOwnerUnique(actor, "idempotencyKey", {
+      idempotencyKey: input.idempotencyKey,
+    }),
   });
-  return rows.map((row) => row.idempotencyKey);
+  if (!previous) return null;
+  if (
+    storedSeoAnalysisBatch(previous.request)?.requestHash !== requestHash ||
+    previous.requestedBy !== actor.userId
+  )
+    throw conflict("This analysis key was already used for another request");
+  return commitSeoMutation(tx, previous, hooks);
 }
 
 /** Read Search Console for one audit. A refusal names the site, because each audit reads its own property. */
@@ -181,21 +191,29 @@ export async function requestProjectSeoAnalysisBatch(
   hooks: SeoMutationHooks = {},
 ) {
   const limited = input.allowLimitedAudit === true;
+  const requestHash = sha256(JSON.stringify(input));
   const ready = await serializableTransaction(async (tx) => {
     await requireLockedSeoOwner(tx, actor);
     await hooks.authorize?.(tx);
+    const replay = await replayedSeoAnalysisBatch(
+      tx,
+      actor,
+      input,
+      requestHash,
+      hooks,
+    );
+    if (replay) return { replay };
     const scope = await resolveSeoScope(actor, input, tx);
     const children = seoAnalysisBatchChildren(input, scope.pages);
-    const replay =
-      (await usedBatchKeys(tx, actor, input.idempotencyKey)).length > 0;
-    if (!replay && !limited && !(await canReadPrivateSeoMetrics(actor, tx)))
+    if (!limited && !(await canReadPrivateSeoMetrics(actor, tx)))
       throw conflict(
         "Open the SEO workspace to review Search Console coverage before starting a full audit.",
       );
-    return { children, replay };
+    return { children };
   }, ANALYSIS_RETRY);
+  if (ready.replay) return ready.replay;
   const access = new Map<string, AuditSearchConsoleProof>();
-  if (!ready.replay && !limited)
+  if (!limited)
     for (const child of ready.children)
       if (child.focusPageId)
         access.set(
@@ -204,41 +222,52 @@ export async function requestProjectSeoAnalysisBatch(
         );
   return serializableTransaction(async (tx) => {
     await requireLockedSeoOwner(tx, actor);
+    await hooks.authorize?.(tx);
+    const replay = await replayedSeoAnalysisBatch(
+      tx,
+      actor,
+      input,
+      requestHash,
+      hooks,
+    );
+    if (replay) return replay;
     const scope = await resolveSeoScope(actor, input, tx);
     const children = seoAnalysisBatchChildren(input, scope.pages);
-    const keys = children.map((child) => child.input.idempotencyKey);
-    const used = await usedBatchKeys(tx, actor, input.idempotencyKey);
     if (
-      used.length &&
-      (used.length !== keys.length || !used.every((key) => keys.includes(key)))
+      await tx.projectSeoAnalysis.count({
+        where: {
+          ...seoOwnerWhere(actor),
+          idempotencyKey: {
+            in: children.map((child) => child.input.idempotencyKey),
+          },
+        },
+      })
     )
       throw conflict("This analysis key was already used for another request");
-    if (!used.length) {
-      if (input.scopeId && input.expectedScopeVersion !== scope.version)
-        throw conflict(
-          "The page group changed. Reload it before requesting an analysis.",
-        );
-      if (JSON.stringify(children) !== JSON.stringify(ready.children))
-        throw conflict(
-          "The selected audit pages changed. Review them before starting.",
-        );
-      requireSeoFullAuditPriceApproval(input);
-      await requireNoActiveSeoAnalysis(tx, actor);
-      const { projectId } = await requireSeoOwner(actor, tx);
-      await requireSeoAnalysisBalance(
-        tx,
-        {
-          userId: actor.userId,
-          organizationId: actor.organizationId,
-          projectId,
-        },
-        children.reduce(
-          (sum, child) =>
-            sum + seoAnalysisAdmissionCredits(child.input, child.pages.length),
-          0,
-        ),
+    if (input.scopeId && input.expectedScopeVersion !== scope.version)
+      throw conflict(
+        "The page group changed. Reload it before requesting an analysis.",
       );
-    }
+    if (JSON.stringify(children) !== JSON.stringify(ready.children))
+      throw conflict(
+        "The selected audit pages changed. Review them before starting.",
+      );
+    requireSeoFullAuditPriceApproval(input);
+    await requireNoActiveSeoAnalysis(tx, actor);
+    const { projectId } = await requireSeoOwner(actor, tx);
+    await requireSeoAnalysisBalance(
+      tx,
+      {
+        userId: actor.userId,
+        organizationId: actor.organizationId,
+        projectId,
+      },
+      children.reduce(
+        (sum, child) =>
+          sum + seoAnalysisAdmissionCredits(child.input, child.pages.length),
+        0,
+      ),
+    );
     const id = randomUUID();
     const results = [];
     for (const child of children)
@@ -259,14 +288,16 @@ export async function requestProjectSeoAnalysisBatch(
             batch: {
               id,
               ...(child.focusPageId && { focusPageId: child.focusPageId }),
+              requestHash,
             },
           },
         ),
       );
     const first = results.find(
-      (_, index) => children[index]?.focusPageId === input.primaryPageIds?.[0],
+      (_, index) =>
+        children[index]?.input.idempotencyKey === input.idempotencyKey,
     );
-    if (!first) throw new Error("A batch has a full audit of its first focus");
+    if (!first) throw new Error("A batch claims its key with its first audit");
     return first;
   }, ANALYSIS_RETRY);
 }

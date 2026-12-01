@@ -324,6 +324,70 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     expect(await analyses()).toEqual(first);
   });
 
+  const finishTasks = () =>
+    prisma.task.updateMany({
+      where: { workspaceId },
+      data: { status: "COMPLETED" },
+    });
+
+  it("refuses a single audit with the key of a finished batch", async () => {
+    const body = fullAudit();
+    expect((await request(body)).status).toBe(200);
+    await finishTasks();
+    const first = await analyses();
+    const single = await request(
+      fullAudit({
+        primaryPageIds: undefined,
+        pageIds: [ids.aHome],
+        idempotencyKey: body.idempotencyKey,
+      }),
+    );
+    expect(single.status).toBe(409);
+    expect(await analyses()).toEqual(first);
+  });
+
+  it("replays an exact retry after the saved page group changes", async () => {
+    const scope = await prisma.projectSeoScope.create({
+      data: {
+        auditId,
+        name: "Batch group",
+        pageIds: [ids.aPricing, ids.aHome, ids.bHome, ids.cHome],
+      },
+    });
+    const body = fullAudit({
+      pageIds: undefined,
+      scopeId: scope.id,
+      expectedScopeVersion: scope.version,
+    });
+    expect((await request(body)).status).toBe(200);
+    const first = await analyses();
+    await prisma.projectSeoScope.update({
+      where: { id: scope.id },
+      data: { pageIds: [ids.aHome, ids.bHome], version: { increment: 1 } },
+    });
+    const retry = await request(body);
+    expect(retry.status, await retry.clone().text()).toBe(200);
+    expect(await analyses()).toEqual(first);
+  });
+
+  it("treats LIKE wildcards in a batch key as plain characters", async () => {
+    const suffix = randomUUID();
+    const other = await request(
+      fullAudit({
+        primaryPageIds: undefined,
+        pageIds: [ids.aHome],
+        idempotencyKey: `aX${suffix}:other`,
+      }),
+    );
+    expect(other.status).toBe(200);
+    await finishTasks();
+    for (const key of [`a_${suffix}`, `%${suffix}`]) {
+      const batch = await request(fullAudit({ idempotencyKey: key }));
+      expect(batch.status, await batch.clone().text()).toBe(200);
+      await finishTasks();
+    }
+  });
+
   it("refuses the batch when the balance covers fewer audits than it starts", async () => {
     await setBalance(1_499n);
     const response = await request(fullAudit());
