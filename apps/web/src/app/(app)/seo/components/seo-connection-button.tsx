@@ -23,11 +23,11 @@ const STACK_CLASS = "flex max-w-full min-w-0 flex-col items-start gap-2";
 const COMPACT_STACK_CLASS =
   "ml-auto flex max-w-full min-w-0 flex-col items-end gap-2 text-right";
 /**
- * A compact connect joins its row: its one button at the row's end, the note and the error on a line
- * of their own under the row's text, where a long note reads as left-aligned helper text. A button that
- * wraps under the text fills its line.
+ * A compact connect joins its row: its one button at the row's end, also when it wraps under the row's
+ * text, and the note and the error on a line of their own, where a long note reads as left-aligned
+ * helper text.
  */
-const COMPACT_ACTIONS_CLASS = "ml-auto flex max-w-full min-w-0 *:grow";
+const COMPACT_ACTIONS_CLASS = "ml-auto flex max-w-full min-w-0";
 const NOTE_CLASS = "text-muted-foreground empty:sr-only";
 
 type ConnectionButtonProps = {

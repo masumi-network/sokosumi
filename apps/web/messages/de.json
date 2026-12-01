@@ -15177,6 +15177,7 @@
         "accessDenied": "Dieses Konto kann hier keine Statistiken verbinden. Prüfe deinen Workspace-Zugriff.",
         "expired": "Dieser Verbindungsversuch ist abgelaufen oder wurde ersetzt. Starte eine neue Verbindung im Audit.",
         "activationPending": "Die Google-Freigabe ist noch nicht bereit. Wiederhole die Prüfung oder starte eine neue Verbindung.",
+        "notReadyYet": "Google schließt die Freigabe noch ab. Versuche es gleich noch einmal.",
         "consentFailed": "Die Google-Freigabe wurde nicht abgeschlossen. Kehre zum Audit zurück und versuche es erneut.",
         "temporarilyUnavailable": "Der Verbindungsdienst ist vorübergehend nicht verfügbar. Wiederhole die Prüfung gleich noch einmal.",
         "callbackTitle": "SEO-Statistiken verbinden",

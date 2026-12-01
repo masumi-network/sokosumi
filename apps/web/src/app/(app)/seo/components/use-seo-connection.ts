@@ -220,20 +220,19 @@ export function useSeoConnection(
       if (!alive.current) return;
       if (!result.ok) {
         const key = seoConnectionErrorKey(result.error);
-        if (key !== "activationPending") {
-          setError(t(key, { provider: status.data?.name ?? provider }));
-          return;
-        }
-        // A conflict can also mean another finalize already connected this account: read the status
-        // again. Only an approval that is still pending drops the retry and says to start again.
-        const next = await status.refetch();
-        if (!alive.current) return;
-        if (next.data?.status !== "connected") {
-          if (next.data?.pendingConnectionId === connectionId)
-            setRefused(connectionId);
-          return;
-        }
-      } else queryClient.setQueryData(queryKey, result.value);
+        // Google ended this approval: the control drops the retry and says to start again.
+        if (key === "consentFailed") setRefused(connectionId);
+        else
+          setError(
+            t(key === "activationPending" ? "notReadyYet" : key, {
+              provider: status.data?.name ?? provider,
+            }),
+          );
+        // The attempt can have expired, or another window can have finished it.
+        await status.refetch();
+        return;
+      }
+      queryClient.setQueryData(queryKey, result.value);
       // Before the wait: the new status can remove this control from the view.
       onConnected?.();
       await queryClient.invalidateQueries({ queryKey: ["seo-properties"] });

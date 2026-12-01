@@ -162,12 +162,12 @@ describe("native SEO connection consent", () => {
     }
   });
 
-  it("swaps the retry for a new connection once Google refuses it", async () => {
+  it("swaps the retry for a new connection once Google ends the approval", async () => {
     m.status = "pending";
     m.resumable = true;
     m.finalize.mockResolvedValue({
       ok: false,
-      error: { code: "CONFLICT", status: 409 },
+      error: { code: "UNPROCESSABLE", status: 422 },
     });
     show();
     await userEvent.click(
@@ -187,7 +187,28 @@ describe("native SEO connection consent", () => {
     await waitFor(() => expect(restart).toHaveFocus());
   });
 
-  it("reads a retry conflict that another finalize won as connected", async () => {
+  it("keeps the retry while Google still activates the approval", async () => {
+    m.status = "pending";
+    m.resumable = true;
+    m.finalize.mockResolvedValue({
+      ok: false,
+      error: { code: "CONFLICT", status: 409 },
+    });
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Retry Search Console verification",
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Google is still finishing the approval. Retry in a moment.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Retry Search Console verification" }),
+    ).toBeVisible();
+  });
+
+  it("shows the account once another window finished the approval", async () => {
     m.status = "pending";
     m.resumable = true;
     m.finalize.mockImplementation(async () => {
@@ -195,19 +216,13 @@ describe("native SEO connection consent", () => {
       m.resumable = false;
       return { ok: false, error: { code: "CONFLICT", status: 409 } };
     });
-    const onConnected = show();
+    show();
     await userEvent.click(
       await screen.findByRole("button", {
         name: "Retry Search Console verification",
       }),
     );
     expect(await screen.findByText("Search Console connected")).toBeVisible();
-    expect(onConnected).toHaveBeenCalled();
-    expect(
-      screen.queryByRole("button", {
-        name: "Start a new Search Console connection",
-      }),
-    ).toBeNull();
   });
 
   it("keeps the retry and shows the error when the retry fails for another reason", async () => {

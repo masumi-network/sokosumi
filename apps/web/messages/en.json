@@ -15177,6 +15177,7 @@
         "accessDenied": "This account cannot connect statistics in this workspace. Check your workspace access.",
         "expired": "This connection attempt expired or was replaced. Start a new connection from the audit.",
         "activationPending": "Google approval is not ready yet. Retry verification, or start a new connection.",
+        "notReadyYet": "Google is still finishing the approval. Retry in a moment.",
         "consentFailed": "Google approval did not finish. Return to the audit and try again.",
         "temporarilyUnavailable": "The connection service is temporarily unavailable. Retry verification in a moment.",
         "callbackTitle": "Connect SEO statistics",

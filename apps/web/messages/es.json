@@ -15177,6 +15177,7 @@
         "accessDenied": "Esta cuenta no puede conectar estadísticas aquí. Comprueba tu acceso al espacio de trabajo.",
         "expired": "Este intento de conexión caducó o fue sustituido. Inicia una nueva conexión desde la auditoría.",
         "activationPending": "La autorización de Google aún no está lista. Reintenta la verificación o inicia una nueva conexión.",
+        "notReadyYet": "Google aún está terminando la autorización. Vuelve a intentarlo en un momento.",
         "consentFailed": "La autorización de Google no terminó. Vuelve a la auditoría e inténtalo de nuevo.",
         "temporarilyUnavailable": "El servicio de conexión no está disponible temporalmente. Reintenta la verificación en un momento.",
         "callbackTitle": "Conectar estadísticas SEO",
