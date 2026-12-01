@@ -3757,7 +3757,7 @@
           "status": {
             "CLOSING": {
               "title": "Project is closing",
-              "description": "{count, plural, =0 {Finishing up, then it moves to Closed.} one {# scheduled run left, then it moves to Closed.} other {# scheduled runs left, then it moves to Closed.}} Anything scheduled for later is canceled."
+              "description": "{count, plural, =0 {Finishing up, then moves to Closed.} one {# scheduled run left, then moves to Closed.} other {# scheduled runs left, then moves to Closed.}} Anything scheduled for later is canceled."
             },
             "CLOSE_FAILED": {
               "title": "Project close needs attention",
