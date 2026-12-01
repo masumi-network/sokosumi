@@ -33,6 +33,8 @@ Do not propose an index or a query rewrite from `schema.prisma` alone. The schem
 
 A migration file is not one transaction. When a statement fails, the statements before it stay applied and `_prisma_migrations` records a failed row (`P3018`), so a retry does nothing until someone runs `prisma migrate resolve`. Order statements so that no later one can fail on data an earlier one changed. For example, add a CHECK constraint as `NOT VALID` first, convert the data, then `VALIDATE CONSTRAINT` last.
 
+With Prisma 7.10.1, a `DO` block can commit between batches when it is the only statement in its migration file. Adding another statement makes the runner submit both in one transaction, so the first internal `COMMIT` fails with `2D000` and the file rolls back.
+
 ## Lock timeouts
 
 Set a 5-second lock timeout before statements that take `ACCESS EXCLUSIVE`. A waiting exclusive lock queues later reads and writes on the table.

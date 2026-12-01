@@ -8,6 +8,7 @@ import {
   getSokoBotVersion,
   isWritingSkillEnabled,
   renderWritingSkill,
+  SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   sokoBotToolInputSchema,
   TREND_ADAPTATION_SKILL_ID,
@@ -44,6 +45,17 @@ describe("trend-adaptation writing skill playbook", () => {
     expect(rendered).toContain("rising format");
     expect(rendered).toContain("high_reach_low_er");
     expect(rendered).toContain("low_reach_high_er");
+    expect(rendered).toContain("read_trend_breakouts");
+    expect(rendered).toContain("read_trend_post");
+    expect(rendered).toContain("taints the turn");
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.read_trend_breakouts).toContain(
+      "default tool for adapting breakout formats and hooks",
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.read_trend_post).toContain(
+      "Do not call read_trend_post when read_trend_breakouts already returned the structured pattern you need",
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.read_trend_post).not.toContain("\u2014");
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.read_trend_post).not.toContain("\u2013");
   });
 
   it("registers on the WritingSkill.optInFlag seam and stays hidden on default and frozen versions", () => {

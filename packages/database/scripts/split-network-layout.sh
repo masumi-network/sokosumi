@@ -24,7 +24,7 @@
 # 3. The copy is restored as `preprod`: the same tables, its own enums, and its
 #    keys into `shared`; no shared table points at it. It also gets its own
 #    copy of the Network functions, and its triggers and CHECKs run that copy.
-#    One table definition differs by Network: `task_event_charge`'s CHECK is
+#    Two table definitions differ by Network: each link table's CHECK is
 #    a fixed literal, its physical table's Network. The copy holds Mainnet's,
 #    so in the same transaction it is dropped and re-added under its name with
 #    'preprod', on the empty table; a nonempty table stops it.
@@ -185,15 +185,20 @@ dump=$("${pg_dump[@]}" --schema-only --no-owner --no-privileges --schema=preprod
   <<<"ALTER SCHEMA preprod RENAME TO mainnet;
 $dump
 DO \$\$
+DECLARE
+  link text;
+  occupied boolean;
 BEGIN
-  IF EXISTS (SELECT FROM preprod.task_event_charge) THEN
-    RAISE EXCEPTION 'preprod.task_event_charge is not empty: its CHECK literal is set only on the empty copy';
-  END IF;
+  FOREACH link IN ARRAY ARRAY['task_event_charge', 'soko_bot_delegation_job'] LOOP
+    EXECUTE format('SELECT EXISTS (SELECT FROM preprod.%I)', link) INTO occupied;
+    IF occupied THEN
+      RAISE EXCEPTION 'preprod.% is not empty: its CHECK literal is set only on the empty copy', link;
+    END IF;
+    EXECUTE format('ALTER TABLE preprod.%I DROP CONSTRAINT %I, ADD CONSTRAINT %I CHECK (network = %L)',
+      link, link || '_network_check', link || '_network_check', 'preprod');
+  END LOOP;
 END
-\$\$;
-ALTER TABLE preprod.task_event_charge
-  DROP CONSTRAINT task_event_charge_network_check,
-  ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'preprod');"
+\$\$;"
 
 bodies="${here%/scripts}/prisma/network-layout/shared-trigger-bodies.sql"
 network_bodies="${here%/scripts}/prisma/network-layout/network-trigger-bodies.sql"

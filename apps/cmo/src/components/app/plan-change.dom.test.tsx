@@ -112,6 +112,18 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
             removeCompetitor: async () => ({ competitors: null, error: null }),
             addMoveToStrategy: async () => ({ competitors: null, error: null }),
           },
+          trends: {
+            loadWatchlist: async () => ({ watchlist: null, error: null }),
+            addSource: async () => ({
+              source: null,
+              watchlist: null,
+              error: null,
+            }),
+            removeSource: async () => ({ removedId: null, error: null }),
+            loadBreakouts: async () => ({ data: null, error: null }),
+            loadPost: async () => ({ post: null, error: null }),
+            refresh: async () => ({ summary: null, error: null }),
+          },
           connectChannel: none,
           addMailingList: result,
           connectMeasurement: none,

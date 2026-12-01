@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { DEPLOYMENT_MATRIX } from "@/test-fixtures/deployment-matrix";
 import {
   isProjectSocialProvider,
   PROJECT_SOCIAL_PROVIDERS,
@@ -61,19 +62,44 @@ it("opens TikTok to an eval lane's stand-in account without a Zernio key", () =>
   ).toBe(false);
 });
 
-it.each([
-  ["Mainnet", "utxo", utxoWorkspace, true],
-  ["Mainnet", "utxo", "other-workspace", false],
-  ["Mainnet", "other", utxoWorkspace, false],
-  ["Mainnet", null, "personal", false],
-  ["Preprod", "utxo", utxoWorkspace, false],
-] as const)(
-  "keeps our own TikTok app to utxo's mainnet workspace: %s %s (%s)",
-  (network, slug, id, allowed) => {
-    vi.stubEnv("NETWORK", network);
+describe("our own TikTok app acts only on the production deployment", () => {
+  const own = (slug: string | null, id: string) => () =>
+    requireOwnTikTokAppAllowed(project(slug, id));
+
+  it.each(DEPLOYMENT_MATRIX)(
+    "for utxo's workspace: %s / %s",
+    (deployment, network) => {
+      vi.stubEnv("VERCEL_ENV", deployment);
+      vi.stubEnv("NETWORK", network);
+      if (deployment === "production")
+        expect(own("utxo", utxoWorkspace)).not.toThrow();
+      else expect(own("utxo", utxoWorkspace)).toThrow(/no longer supported/);
+    },
+  );
+
+  it.each([
+    ["utxo", "other-workspace"],
+    ["other", utxoWorkspace],
+    [null, "personal"],
+  ] as const)(
+    "refuses every other workspace, even on production: %s (%s)",
+    (slug, id) => {
+      vi.stubEnv("VERCEL_ENV", "production");
+      vi.stubEnv("NETWORK", "Mainnet");
+      expect(own(slug, id)).toThrow(/no longer supported/);
+    },
+  );
+
+  it("refuses a preview configured for Mainnet", () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("NETWORK", "Mainnet");
     vi.stubEnv("ZERNIO_API_KEY", "zernio-key");
-    const own = () => requireOwnTikTokAppAllowed(project(slug, id));
-    if (allowed) expect(own).not.toThrow();
-    else expect(own).toThrow(/no longer supported/);
-  },
-);
+    expect(own("utxo", utxoWorkspace)).toThrow(/no longer supported/);
+  });
+
+  it("allows production without a NETWORK value", () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("NETWORK", undefined);
+    expect(own("utxo", utxoWorkspace)).not.toThrow();
+  });
+});

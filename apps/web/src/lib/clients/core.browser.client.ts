@@ -1,4 +1,5 @@
 import { createClient } from "@sokosumi/core-client/client";
+import { attachBrowserNetworkInterceptor } from "@/lib/clients/browser-network";
 import { buildCalendarClientVersionHeaders } from "@/lib/clients/utils/calendar-client-version-headers";
 import { getBrowserCoreApiBaseUrl } from "@/lib/clients/utils/core-api-base-url.browser";
 import { attachCoreRequestIdInterceptor } from "@/lib/clients/utils/core-request-id";
@@ -19,12 +20,14 @@ export {
 let browserGeneratedClient: ReturnType<typeof createClient> | undefined;
 
 function getBrowserGeneratedClient() {
-  browserGeneratedClient ??= attachCoreRequestIdInterceptor(
-    createClient({
-      baseUrl: getBrowserCoreApiBaseUrl(),
-      credentials: "include",
-      headers: buildCalendarClientVersionHeaders(),
-    }),
+  browserGeneratedClient ??= attachBrowserNetworkInterceptor(
+    attachCoreRequestIdInterceptor(
+      createClient({
+        baseUrl: getBrowserCoreApiBaseUrl(),
+        credentials: "include",
+        headers: buildCalendarClientVersionHeaders(),
+      }),
+    ),
   );
 
   return browserGeneratedClient;

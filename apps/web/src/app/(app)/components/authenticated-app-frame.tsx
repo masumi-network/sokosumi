@@ -19,6 +19,7 @@ import { SocialProviderAvailabilityProvider } from "@/contexts/social-provider-a
 import { getRequestPath, signInRedirectPath } from "@/lib/auth/auth.server";
 import { readRouteSession } from "@/lib/auth/route-session";
 import { coreClient } from "@/lib/clients/core.client";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { userService } from "@/lib/services/user.service";
@@ -33,6 +34,7 @@ import {
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
 } from "./app-shell-safe-area";
 import { AuthSessionHydrator } from "./auth-session-hydrator.client";
+import { CoreNetworkHydrator } from "./core-network-hydrator.client";
 import { CoreUnavailableNotice } from "./core-unavailable-notice.client";
 import Header from "./header";
 import { NewTaskWizardProvider } from "./new-task-wizard-provider";
@@ -121,11 +123,16 @@ export default async function AuthenticatedAppFrame({
     newsletterEnabledRead,
   ]);
 
+  const requestNetwork = await getRequestNetwork();
+
   // AuthSessionHydrator must be an earlier sibling, not a wrapper.
   // Wrapping chrome would flush Header/Drive layout effects first.
   return (
     <>
       <AuthSessionHydrator session={session} />
+      {requestNetwork.workspaceId ? (
+        <CoreNetworkHydrator workspaceId={requestNetwork.workspaceId} />
+      ) : null}
       <LiveChatRoomsProvider>
         <OrganizationSeatContext value={hasAssignedSeat}>
           <NotificationProvider

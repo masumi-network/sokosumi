@@ -81,7 +81,7 @@ async function cusoForRead(authorized: AuthorizedSokoBotRuntime) {
  * Every member's turn of a shared Cuso is asked by a TEAMMATE, so the
  * packet, not the asker's kind, decides.
  */
-async function turnSeesThePlan(turnId: string): Promise<boolean> {
+export async function turnSeesThePlan(turnId: string): Promise<boolean> {
   const snapshot = await prisma.sokoBotContextSnapshot.findUnique({
     where: { turnId },
     select: { packet: true },

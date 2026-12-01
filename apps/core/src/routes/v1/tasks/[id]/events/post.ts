@@ -31,7 +31,10 @@ import {
   validateTaskAssigneeAssignment,
 } from "@/helpers/task";
 import { resolveTaskEventActorFields } from "@/helpers/task-event-actor";
-import { applyGuardedTaskStatusUpdate } from "@/helpers/task-event-charge";
+import {
+  applyGuardedTaskStatusUpdate,
+  linkTaskEventCharge,
+} from "@/helpers/task-event-charge";
 import { recordTaskCommentMentions } from "@/helpers/task-event-mentions";
 import {
   notifyTaskParticipantsAdded,
@@ -330,6 +333,14 @@ function mountTaskEventRoute(
           ...actorData,
         },
       });
+      if (transactionId && chargedScope) {
+        await linkTaskEventCharge({
+          scope: chargedScope,
+          tx,
+          taskEventId: createdEvent.id,
+          transactionId,
+        });
+      }
 
       let taskPaymentClaimId: string | null = null;
       if (chargedMasumiPayment && masumiPayment !== undefined) {

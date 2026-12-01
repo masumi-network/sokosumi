@@ -4236,4 +4236,76 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
     );
     expect(clearedAndPreserved.ads?.setByOwner).toBe(true);
   });
+
+  it("normalizes newly added or undrafted status: draft entries to idea on Cuso strategy saves while preserving existing drafted entries", async () => {
+    cusoFind.mockResolvedValue(HIRE);
+    seedStrategy({
+      ...strategy,
+      calendar: [
+        {
+          ...strategy.calendar[0]!,
+          id: "existing-draft",
+          status: "draft",
+          socialPostId: "0195b800-0000-7000-8000-000000000001",
+        },
+        {
+          ...strategy.calendar[0]!,
+          id: "existing-idea",
+          status: "idea",
+        },
+      ],
+    });
+    turnFindUnique.mockResolvedValue({
+      clientTurnId: null,
+      userMessage: "Add a launch entry and update existing slots.",
+      source: "CHAT",
+    });
+
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "existing-draft",
+            status: "draft",
+            title: "Moved existing draft",
+          },
+          {
+            ...strategy.calendar[0]!,
+            id: "existing-idea",
+            status: "draft",
+            draft: "Unapproved draft copy that must be stripped.",
+            title: "Updated idea slot",
+          },
+          {
+            ...strategy.calendar[0]!,
+            id: "new-launch-slot",
+            status: "draft",
+            draft: "Brand new unapproved draft copy.",
+            title: "Planned launch entry",
+          },
+          {
+            ...strategy.calendar[0]!,
+            id: "new-spoofed-social-id",
+            status: "draft",
+            socialPostId: "0195b800-0000-7000-8000-000000000099",
+            title: "Brand new entry with unlinked socialPostId",
+          },
+        ],
+      },
+      { turnId: "turn-draft-norm", part: "patch" },
+    );
+
+    const savedPlan = marketingStrategyPlanSchema.parse(
+      strategyRows.at(-1)?.plan,
+    );
+    const byId = new Map(savedPlan.calendar.map((item) => [item.id, item]));
+    expect(byId.get("existing-draft")?.status).toBe("draft");
+    expect(byId.get("existing-idea")?.status).toBe("idea");
+    expect(byId.get("existing-idea")?.draft).toBeUndefined();
+    expect(byId.get("new-launch-slot")?.status).toBe("idea");
+    expect(byId.get("new-launch-slot")?.draft).toBeUndefined();
+    expect(byId.get("new-spoofed-social-id")?.status).toBe("idea");
+  });
 });

@@ -63,10 +63,13 @@ export async function coworkerOf(record: Made) {
   return { id: row.id, token: key.token };
 }
 
-/** A credit cost on each Network for a new unit, each its own rate. */
-export async function creditCosts(record: Made) {
-  const unit = randomBytes(30).toString("hex");
-  for (const network of NETWORKS) {
+/** A credit cost on each Network for a unit, a new one unless given, each its own rate. */
+export async function creditCosts(
+  record: Made,
+  networks: readonly Network[] = NETWORKS,
+  unit = randomBytes(30).toString("hex"),
+) {
+  for (const network of networks) {
     const scope = createNetworkScope(network);
     const id = randomUUID();
     const write = (remove: boolean) =>

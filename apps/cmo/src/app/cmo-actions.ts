@@ -4,6 +4,7 @@ import {
   type AvailableAdAccount,
   addCmoCompetitorForProject,
   addCmoCompetitorMoveToStrategyForProject,
+  addCmoTrendSourceForProject,
   answerCmoBrandBrainQuestionForProject,
   answerCmoMarketingStrategyQuestionForProject,
   applyCmoPlanAnswersForProject,
@@ -43,6 +44,8 @@ import {
   getCmoOverviewForProject,
   getCmoPicturesForProject,
   getCmoSeoForProject,
+  getCmoTrendPostForProject,
+  getCmoTrendWatchlistForProject,
   getContactLists,
   initiateCmoSocialConnectionForProject,
   launchCmoSearchAdForProject,
@@ -50,17 +53,21 @@ import {
   listCmoAdChoicesForProject,
   listCmoCusos,
   listCmoPlans,
+  listCmoTrendBreakoutsForProject,
   markCmoLandingPageLiveForProject,
   markCmoUpgradeSeenForProject,
   openCmoCustomerPortalForProject,
   type ProjectCompetitorCreate,
+  type ProjectTrendSourceCreate,
   pauseCmoCalendarEntryForProject,
   postChatsRoomsByIdMessages,
   postComposioCallbackComplete,
   postContactLists,
   postContactListsByIdImport,
   readCmoTikTokCreatorForDraft,
+  refreshCmoTrendsForProject,
   removeCmoCompetitorForProject,
+  removeCmoTrendSourceForProject,
   requestCmoArticleDraftForProject,
   requestCmoArticleIdeasForProject,
   requestCmoStrategyForProject,
@@ -115,6 +122,16 @@ import {
   skippedStepsCookie,
   withSkippedSteps,
 } from "../lib/skipped-steps";
+import {
+  describeTrendApiError,
+  type TrendAddSourceResult,
+  type TrendBreakoutFilters,
+  type TrendBreakoutsResult,
+  type TrendPostDetailResult,
+  type TrendRefreshResult,
+  type TrendRemoveSourceResult,
+  type TrendWatchlistResult,
+} from "../lib/trends";
 import { VIEW_PATHS } from "../lib/views";
 
 async function requireCore() {
@@ -1659,4 +1676,158 @@ export async function addCompetitorMoveToStrategy(
     }),
     "Could not add this to the strategy",
   );
+}
+
+/** Lists watched accounts and remaining slots for Trend Radar. */
+export async function loadTrendWatchlist(
+  projectId: string,
+): Promise<TrendWatchlistResult> {
+  try {
+    const core = await requireCore();
+    const { data, error, response } = await getCmoTrendWatchlistForProject({
+      ...core,
+      path: { projectId },
+    });
+    if (data) return { watchlist: data.data, error: null };
+    return {
+      watchlist: null,
+      error: describeTrendApiError("watchlist", response?.status, error),
+    };
+  } catch {
+    return {
+      watchlist: null,
+      error: describeTrendApiError("watchlist", undefined, null),
+    };
+  }
+}
+
+/** Adds an account to this Project's Trend Radar watchlist. */
+export async function addTrendSource(
+  projectId: string,
+  body: ProjectTrendSourceCreate,
+): Promise<TrendAddSourceResult> {
+  try {
+    const core = await requireCore();
+    const { data, error, response } = await addCmoTrendSourceForProject({
+      ...core,
+      path: { projectId },
+      body,
+    });
+    if (data) {
+      return {
+        source: data.data,
+        error: null,
+      };
+    }
+    return {
+      source: null,
+      error: describeTrendApiError("add", response?.status, error),
+    };
+  } catch {
+    return {
+      source: null,
+      error: describeTrendApiError("add", undefined, null),
+    };
+  }
+}
+
+/** Removes an account from this Project's Trend Radar watchlist. */
+export async function removeTrendSource(
+  projectId: string,
+  sourceId: string,
+): Promise<TrendRemoveSourceResult> {
+  try {
+    const core = await requireCore();
+    const { data, error, response } = await removeCmoTrendSourceForProject({
+      ...core,
+      path: { projectId, sourceId },
+    });
+    if (data) return { removedId: data.data.id, error: null };
+    return {
+      removedId: null,
+      error: describeTrendApiError("remove", response?.status, error),
+    };
+  } catch {
+    return {
+      removedId: null,
+      error: describeTrendApiError("remove", undefined, null),
+    };
+  }
+}
+
+/** Lists breakout patterns and rising format clusters for the active filters. */
+export async function loadTrendBreakouts(
+  projectId: string,
+  filters: TrendBreakoutFilters = {},
+): Promise<TrendBreakoutsResult> {
+  try {
+    const core = await requireCore();
+    const { data, error, response } = await listCmoTrendBreakoutsForProject({
+      ...core,
+      path: { projectId },
+      query: {
+        ...(filters.platform ? { platform: filters.platform } : {}),
+        ...(filters.windowDays ? { windowDays: filters.windowDays } : {}),
+        limit: 30,
+        includeNichePeers: "true",
+      },
+    });
+    if (data) return { data: data.data, error: null };
+    return {
+      data: null,
+      error: describeTrendApiError("breakouts", response?.status, error),
+    };
+  } catch {
+    return {
+      data: null,
+      error: describeTrendApiError("breakouts", undefined, null),
+    };
+  }
+}
+
+/** Reads full details and transcript for one breakout post. */
+export async function loadTrendPost(
+  projectId: string,
+  postId: string,
+): Promise<TrendPostDetailResult> {
+  try {
+    const core = await requireCore();
+    const { data, error, response } = await getCmoTrendPostForProject({
+      ...core,
+      path: { projectId, postId },
+    });
+    if (data) return { post: data.data, error: null };
+    return {
+      post: null,
+      error: describeTrendApiError("post", response?.status, error),
+    };
+  } catch {
+    return {
+      post: null,
+      error: describeTrendApiError("post", undefined, null),
+    };
+  }
+}
+
+/** Triggers a bounded refresh across watched accounts. */
+export async function refreshTrends(
+  projectId: string,
+): Promise<TrendRefreshResult> {
+  try {
+    const core = await requireCore();
+    const { data, error, response } = await refreshCmoTrendsForProject({
+      ...core,
+      path: { projectId },
+    });
+    if (data) return { summary: data.data, error: null };
+    return {
+      summary: null,
+      error: describeTrendApiError("refresh", response?.status, error),
+    };
+  } catch {
+    return {
+      summary: null,
+      error: describeTrendApiError("refresh", undefined, null),
+    };
+  }
 }

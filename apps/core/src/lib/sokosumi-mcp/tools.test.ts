@@ -94,6 +94,7 @@ describe("feature toolsets", () => {
         "task-views",
         "tasks",
         "transactions",
+        "trends",
         "users",
         "vendors",
         "workspaces",
@@ -163,6 +164,11 @@ describe("feature toolsets", () => {
     expect(names("social")).toEqual(
       MCP_TOOLS.map((tool) => tool.name).filter((name) =>
         name.startsWith("projects_social_"),
+      ),
+    );
+    expect(names("trends")).toEqual(
+      MCP_TOOLS.map((tool) => tool.name).filter((name) =>
+        name.startsWith("projects_trends_"),
       ),
     );
     expect(names("image-studio")).toEqual(

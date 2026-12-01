@@ -207,9 +207,13 @@ it("stands in his spotlight, the still of his pose until the rig is live", () =>
   expect(html).not.toContain(".png");
 });
 
-it("looks things up on SEO and Competitors while nothing else goes on", () => {
+it("looks things up on SEO, Competitors and Trends while nothing else goes on", () => {
   expect(cusoBubble(calm, "seo", NOW).art).toBe("researching");
   expect(cusoBubble(calm, "competitors", NOW).art).toBe("researching");
+  expect(cusoBubble(calm, "trends", NOW).art).toBe("researching");
+  expect(cusoBubble(calm, "trends", NOW).line).toBe(
+    "Watching what works right now",
+  );
   expect(cusoBubble(calm, "chat", NOW).art).not.toBe("researching");
   // What needs the owner still comes first.
   expect(cusoBubble(cmoOverview(), "seo", NOW).art).toBe("pointing");

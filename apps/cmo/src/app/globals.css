@@ -6001,3 +6001,221 @@ body:has(.app) > .cookie-panel {
     max-width: 360px;
   }
 }
+
+/* ── What's working (Trend Radar) ── */
+.trend-page,
+.trend-page > .card {
+  min-width: 0;
+}
+
+.trend-lead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trend-controls {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.trend-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.trend-rising {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.trend-rising-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-3);
+}
+
+.trend-rising-item {
+  display: grid;
+  gap: var(--space-2);
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.trend-rising-name {
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.trend-feed {
+  display: grid;
+  gap: 16px;
+}
+
+.trend-card {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.trend-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trend-handle {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.trend-date {
+  margin-left: auto;
+}
+
+.trend-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.trend-block {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.trend-block .label {
+  margin-bottom: 0;
+}
+
+.trend-hook {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.trend-details {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.trend-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.trend-copy {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.trend-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trend-source-row {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.trend-source-main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 200px;
+}
+
+.trend-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+.trend-source-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.trend-source-link:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.trend-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-3);
+  width: 100%;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.trend-form-handle {
+  grid-column: span 2;
+}
+
+.trend-form > [role="alert"],
+.trend-form-acts {
+  grid-column: 1 / -1;
+}
+
+.trend-form-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trend-form select {
+  min-height: 44px;
+  width: 100%;
+  padding: 0 12px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.trend-form select:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.trend-form select:disabled,
+.trend-form input:disabled {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .trend-form-handle {
+    grid-column: span 1;
+  }
+
+  .trend-date {
+    margin-left: 0;
+  }
+}
