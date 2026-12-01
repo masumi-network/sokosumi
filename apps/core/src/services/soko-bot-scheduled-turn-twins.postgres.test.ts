@@ -119,6 +119,19 @@ describe.skipIf(!enabled)(
       });
     }
 
+    /**
+     * `rolledBack`'s outcome, after a fresh connection reads every seeded row
+     * as it was before: the call wrote only through its transaction.
+     */
+    async function leavingRowsAsBefore(
+      rolledBack: () => Promise<{ value: unknown; rows: Rows }>,
+    ): Promise<{ value: unknown; rows: Rows }> {
+      const snapshot = await rowsOf(prisma);
+      const outcome = await rolledBack();
+      expect(await rowsOf(prisma)).toEqual(snapshot);
+      return outcome;
+    }
+
     /** `origin/main`'s Prisma call on the Network's client, rolled back. */
     async function onNetwork(
       run: (db: NetworkDb) => Promise<unknown>,
@@ -245,7 +258,14 @@ describe.skipIf(!enabled)(
           data: { userId: null, workspaceId: ids.workspace },
         })
       ).id;
-      for (const name of ["new", "bound", "settled", "pending", "none"])
+      for (const name of [
+        "new",
+        "bound",
+        "settled",
+        "pending",
+        "none",
+        "rhythm",
+      ])
         await seedTurn(name);
 
       await seedSchedule("on");
@@ -257,6 +277,8 @@ describe.skipIf(!enabled)(
       });
       await seedSchedule("failing", { consecutiveFailures: 2 });
       await seedSchedule("stop", { completedRuns: 2 });
+      // A built-in rhythm: its delivery names its key.
+      await seedSchedule("rhythm", { systemKey: "daily-briefing" });
       const rootTurnId = randomUUID();
       const authority = attenuateForChildWork(
         mintTurnOwnerAuthority({
@@ -324,8 +346,13 @@ describe.skipIf(!enabled)(
       });
       await seedRun("stopPending", "stop", { status: "PENDING" });
       await seedRun("stopClaimed", "stop", {});
+      await seedRun("rhythm", "rhythm", {
+        status: "RUNNING",
+        leaseToken: null,
+        turnId: ids.turns.rhythm,
+      });
 
-      for (const turn of ["bound", "none"])
+      for (const turn of ["bound", "none", "rhythm"])
         ids.deliveries[turn] = (
           await prisma.sokoBotDelivery.create({
             data: { turnId: ids.turns[turn] },
@@ -352,8 +379,8 @@ describe.skipIf(!enabled)(
       raw: (tx: Prisma.TransactionClient) => Promise<unknown>,
       expected: unknown,
     ) {
-      const viaPrisma = await onNetwork(prismaCall);
-      const viaRaw = await onShared(raw);
+      const viaPrisma = await leavingRowsAsBefore(() => onNetwork(prismaCall));
+      const viaRaw = await leavingRowsAsBefore(() => onShared(raw));
       expect(viaRaw).toEqual(viaPrisma);
       expect(viaRaw.value).toEqual(expected);
       return viaRaw;
@@ -794,6 +821,7 @@ describe.skipIf(!enabled)(
       it.each([
         ["a scheduled turn", "bound"],
         ["a turn no schedule started", "none"],
+        ["a built-in schedule's turn", "rhythm"],
       ])("%s", async (_name, turn) => {
         await expectTwins(
           (db) =>
@@ -808,7 +836,9 @@ describe.skipIf(!enabled)(
               .turn.scheduleRun,
           turn === "none"
             ? null
-            : { schedule: { name: "off", systemKey: null } },
+            : turn === "rhythm"
+              ? { schedule: { name: "rhythm", systemKey: "daily-briefing" } }
+              : { schedule: { name: "off", systemKey: null } },
         );
       });
     });
