@@ -114,18 +114,16 @@ export function CalendarWeek({
   const timedAll = [...byDay.values()]
     .flat()
     .filter((entry) => !isAllDay(entry));
-  const firstHour = Math.min(
-    24,
-    ...timedAll.map((entry) => Math.floor(hourOf(entry.scheduledAt, timeZone))),
-  );
-  const lastHour = Math.max(
-    0,
-    ...timedAll.map((entry) =>
-      Math.min(24, Math.ceil(hourOf(entryEnd(entry), timeZone)) || 24),
-    ),
-  );
-  const from = showEarly ? 0 : Math.min(WORK_FROM, firstHour);
-  const to = showLate ? 24 : Math.max(WORK_TO, lastHour);
+  // The grid opens at 07:00 and closes at 20:00 even when an entry sits
+  // outside; the strips say how many wait there and open the rest.
+  const from = showEarly ? 0 : WORK_FROM;
+  const to = showLate ? 24 : WORK_TO;
+  const earlyCount = timedAll.filter(
+    (entry) => hourOf(entry.scheduledAt, timeZone) < from,
+  ).length;
+  const lateCount = timedAll.filter(
+    (entry) => hourOf(entry.scheduledAt, timeZone) >= to,
+  ).length;
   const gridHeight = (to - from) * HOUR_PX;
   const hasLane = days.some(
     (day) =>
@@ -297,7 +295,7 @@ export function CalendarWeek({
             onClick={() => setShowEarly(true)}
             type="button"
           >
-            {t("week.earlier")}
+            {t("week.earlier", { count: earlyCount })}
           </button>
         ) : null}
         <div
@@ -317,9 +315,10 @@ export function CalendarWeek({
           )}
         </div>
         {days.map((day) => {
-          const timed = (byDay.get(day) ?? []).filter(
-            (entry) => !isAllDay(entry),
-          );
+          const timed = (byDay.get(day) ?? []).filter((entry) => {
+            const start = hourOf(entry.scheduledAt, timeZone);
+            return !isAllDay(entry) && start >= from && start < to;
+          });
           // Plans lane among plans. A run is a thin row that lanes only
           // with a run at the same minute: a chain of runs a quarter hour
           // apart must not fan the column into slivers.
@@ -418,7 +417,7 @@ export function CalendarWeek({
             onClick={() => setShowLate(true)}
             type="button"
           >
-            {t("week.later")}
+            {t("week.later", { count: lateCount })}
           </button>
         ) : null}
       </div>

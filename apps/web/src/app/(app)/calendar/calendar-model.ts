@@ -472,3 +472,38 @@ export function countByLayer(
   }
   return counts;
 }
+
+/** The month most of `days` fall in, `yyyy-MM`; a tie goes to the later one. */
+export function majorityMonth(days: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const day of days) {
+    const month = day.slice(0, 7);
+    counts.set(month, (counts.get(month) ?? 0) + 1);
+  }
+  return [...counts].reduce((best, next) =>
+    next[1] >= best[1] ? next : best,
+  )[0];
+}
+
+/** Titled meetings that repeat at the same time of day at least `min` times: a standup, not an event. */
+export function recurringMeetingIds(
+  entries: readonly WorkspaceCalendarEntry[],
+  timeZone: string,
+  min = 4,
+): Set<string> {
+  const groups = new Map<string, string[]>();
+  for (const entry of entries) {
+    if (entry.kind !== "meeting" || !entry.title || entry.allDay) continue;
+    const at = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(entry.scheduledAt);
+    const key = `${entry.title}|${at}`;
+    groups.set(key, [...(groups.get(key) ?? []), entry.id]);
+  }
+  return new Set(
+    [...groups.values()].filter((ids) => ids.length >= min).flat(),
+  );
+}

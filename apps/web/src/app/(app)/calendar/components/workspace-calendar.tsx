@@ -34,6 +34,7 @@ import {
   entryTitle,
   isMarker,
   loopIds,
+  majorityMonth,
   monthGridDays,
   weekStartOf,
 } from "@/app/calendar/calendar-model";
@@ -870,7 +871,11 @@ function WorkspaceCalendarView({
               cursorDay={cursor}
               entries={inView}
               hiddenCalendars={hiddenCalendars}
-              miniMonth={cursor.slice(0, 7)}
+              miniMonth={
+                view === "week" || view === "team"
+                  ? majorityMonth(days)
+                  : cursor.slice(0, 7)
+              }
               onConnectionVisibility={(connection, visibility) =>
                 void setConnectionVisibility(connection.id, visibility)
               }

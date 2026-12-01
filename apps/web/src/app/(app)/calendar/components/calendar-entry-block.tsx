@@ -12,6 +12,7 @@ import {
   entryEnd,
   entryStatus,
   entryTitle,
+  isAllDay,
   isBusy,
   isLoop,
   isRun,
@@ -179,6 +180,7 @@ export function EntryBlock({
   const base = cn(
     "calendar-block cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
     isBusy(entry) && "calendar-block-busy",
+    isAllDay(entry) && entry.kind !== "companyLeave" && "calendar-block-light",
     entry.kind === "companyLeave" && "calendar-block-busy",
     done && "opacity-60",
     selected && "ring-2 ring-foreground ring-offset-1 ring-offset-background",

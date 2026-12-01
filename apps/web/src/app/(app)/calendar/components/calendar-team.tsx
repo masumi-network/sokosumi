@@ -110,19 +110,21 @@ export function CalendarTeam({
                 key={day}
                 scope="col"
               >
-                {format.dateTime(new Date(`${day}T12:00:00Z`), {
-                  weekday: compact ? "narrow" : "short",
-                  timeZone: "UTC",
-                })}
-                <b
-                  className={cn(
-                    "text-foreground mx-auto mt-0.5 grid size-5 w-fit min-w-5 place-items-center text-sm font-medium tabular-nums",
-                    day === todayKey &&
-                      "bg-foreground text-background rounded-full",
-                  )}
-                >
-                  {Number(day.slice(8, 10))}
-                </b>
+                <div className="flex flex-col items-center gap-0.5">
+                  {format.dateTime(new Date(`${day}T12:00:00Z`), {
+                    weekday: compact ? "narrow" : "short",
+                    timeZone: "UTC",
+                  })}
+                  <b
+                    className={cn(
+                      "text-foreground grid size-5 min-w-5 place-items-center text-sm font-medium tabular-nums",
+                      day === todayKey &&
+                        "bg-foreground text-background rounded-full",
+                    )}
+                  >
+                    {Number(day.slice(8, 10))}
+                  </b>
+                </div>
               </th>
             ))}
           </tr>

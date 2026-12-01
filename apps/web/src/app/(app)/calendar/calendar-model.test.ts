@@ -9,6 +9,8 @@ import {
   isLoop,
   lanes,
   loopIds,
+  majorityMonth,
+  recurringMeetingIds,
   runCount,
   stitchCollapsed,
   weekStartOf,
@@ -123,5 +125,38 @@ describe("stitchCollapsed", () => {
     ]);
     expect(isLoop(out[0]!)).toBe(true);
     expect(isLoop(run("x", "2026-12-01T01:00:00.000Z"))).toBe(false);
+  });
+});
+
+describe("majorityMonth", () => {
+  it("is the month most of the days fall in, the later on a tie", () => {
+    expect(majorityMonth(["2026-11-30", "2026-12-01", "2026-12-02"])).toBe(
+      "2026-12",
+    );
+    expect(majorityMonth(["2026-11-30", "2026-12-01"])).toBe("2026-12");
+  });
+});
+
+describe("recurringMeetingIds", () => {
+  const meeting = (id: string, at: string, title: string) =>
+    ({
+      id,
+      kind: "meeting",
+      title,
+      allDay: false,
+      scheduledAt: new Date(at),
+    }) as unknown as WorkspaceCalendarEntry;
+
+  it("finds a title that repeats at one time of day four times or more", () => {
+    const daily = ["01", "02", "03", "04"].map((day) =>
+      meeting(`d${day}`, `2026-12-${day}T09:00:00.000Z`, "Daily"),
+    );
+    const other = [
+      meeting("a", "2026-12-01T09:00:00.000Z", "Board"),
+      meeting("b", "2026-12-02T11:00:00.000Z", "Daily"),
+    ];
+    expect(
+      [...recurringMeetingIds([...daily, ...other], "UTC")].sort(),
+    ).toEqual(["d01", "d02", "d03", "d04"]);
   });
 });

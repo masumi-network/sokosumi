@@ -12218,8 +12218,8 @@
       },
       "week": {
         "allDay": "all day",
-        "earlier": "Earlier",
-        "later": "Later"
+        "earlier": "Earlier{count, plural, =0 {} other { · #}}",
+        "later": "Later{count, plural, =0 {} other { · #}}"
       },
       "month": {},
       "team": {

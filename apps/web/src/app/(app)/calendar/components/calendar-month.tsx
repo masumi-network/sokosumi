@@ -9,6 +9,7 @@ import {
   isFolded,
   isMarker,
   isOutOfOffice,
+  recurringMeetingIds,
 } from "@/app/calendar/calendar-model";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
@@ -43,7 +44,13 @@ export function CalendarMonth({
 }) {
   const format = useFormatter();
   const byDay = new Map<string, WorkspaceCalendarEntry[]>();
+  const recurring = recurringMeetingIds(entries, timeZone);
+  const recurringDays = new Set<string>();
   for (const entry of entries) {
+    if (recurring.has(entry.id)) {
+      recurringDays.add(dayKeyOf(entry.scheduledAt, timeZone));
+      continue;
+    }
     if (entry.kind === "companyLeave") continue;
     if (isMarker(entry) || isOutOfOffice(entry)) continue;
     if (isFolded(entry, loops, folded)) continue;
@@ -84,6 +91,7 @@ export function CalendarMonth({
             ? dayEntries
             : dayEntries.slice(0, CHIPS_PER_DAY);
           const hasAutomation =
+            recurringDays.has(day) ||
             foldCounts(entries, loops, folded, day, timeZone).length > 0;
           return (
             <div

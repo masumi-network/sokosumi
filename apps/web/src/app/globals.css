@@ -1263,6 +1263,18 @@ time {
   color: var(--k);
   background: color-mix(in srgb, var(--k) var(--calendar-tint), var(--card));
 }
+/* All-day chips (birthdays, follow-ups) sit lighter than timed meetings. */
+.calendar-block-light {
+  color: color-mix(in srgb, var(--k) 65%, var(--muted-foreground));
+  background: color-mix(
+    in srgb,
+    var(--k) calc(var(--calendar-tint) * 0.45),
+    var(--card)
+  );
+}
+.calendar-block-light::before {
+  opacity: 0.5;
+}
 /* The ghost of an event being dragged out on the grid. */
 .calendar-ghost {
   background: color-mix(in srgb, var(--primary) 18%, var(--card));
