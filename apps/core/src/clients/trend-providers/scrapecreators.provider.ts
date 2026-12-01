@@ -646,6 +646,7 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
 
     if (!response.ok) {
       let detail: string | undefined;
+      let isPrivateAccount = false;
       const canClassifyPrivateAccount =
         response.status !== 401 &&
         response.status !== 429 &&
@@ -666,19 +667,24 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
               parsedErr.data.isPrivate ||
               (rawDetail !== undefined && isExplicitPrivateMessage(rawDetail)))
           ) {
-            throw new TrendProviderError({
-              provider: this.id,
-              platform,
-              code: "private_account",
-              status: response.status,
-              retryable: false,
-              providerFailure: false,
-              message: `ScrapeCreators reported private account (${response.status})`,
-            });
+            isPrivateAccount = true;
           }
         }
-      } catch (inner) {
-        if (inner instanceof TrendProviderError) throw inner;
+      } catch {
+        // Ignore unreadable, non-JSON, empty, HTML, or oversized error bodies;
+        // fall through to HTTP status classification.
+      }
+
+      if (isPrivateAccount) {
+        throw new TrendProviderError({
+          provider: this.id,
+          platform,
+          code: "private_account",
+          status: response.status,
+          retryable: false,
+          providerFailure: false,
+          message: `ScrapeCreators reported private account (${response.status})`,
+        });
       }
 
       throw classifyHttpStatusError({

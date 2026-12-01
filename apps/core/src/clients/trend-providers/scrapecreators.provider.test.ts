@@ -429,5 +429,137 @@ describe("ScrapeCreatorsTrendProvider", () => {
       code: "private_account",
       providerFailure: false,
     });
+
+    const private403Provider = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(async () =>
+        jsonResponse({ message: "Account is private" }, 403),
+      ),
+    });
+    await expect(
+      private403Provider.fetchAccountPosts({
+        platform: "instagram",
+        handle: "private_acct",
+      }),
+    ).rejects.toMatchObject({
+      code: "private_account",
+      status: 403,
+      providerFailure: false,
+    });
+  });
+
+  it("falls through to HTTP status classification on non-JSON, empty, HTML, and oversized error bodies", async () => {
+    const empty404 = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(async () => new Response("", { status: 404 })),
+    });
+    await expect(
+      empty404.fetchAccountPosts({ platform: "tiktok", handle: "missing" }),
+    ).rejects.toMatchObject({
+      code: "not_found",
+      status: 404,
+      retryable: false,
+      providerFailure: false,
+    });
+
+    const html404 = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(
+        async () =>
+          new Response("<html><body>Not Found</body></html>", {
+            status: 404,
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    });
+    await expect(
+      html404.fetchAccountPosts({ platform: "instagram", handle: "missing" }),
+    ).rejects.toMatchObject({
+      code: "not_found",
+      status: 404,
+      retryable: false,
+      providerFailure: false,
+    });
+
+    const plain429 = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(
+        async () =>
+          new Response("Too Many Requests", {
+            status: 429,
+            headers: { "content-type": "text/plain" },
+          }),
+      ),
+    });
+    await expect(
+      plain429.fetchAccountPosts({ platform: "x", handle: "acme" }),
+    ).rejects.toMatchObject({
+      code: "rate_limited",
+      status: 429,
+      retryable: true,
+      providerFailure: true,
+    });
+
+    for (const status of [502, 503]) {
+      const cloudflareHtml = new ScrapeCreatorsTrendProvider({
+        apiKey: "sc-key",
+        fetchImpl: vi.fn(
+          async () =>
+            new Response("<html><title>502 Bad Gateway</title></html>", {
+              status,
+              headers: { "content-type": "text/html" },
+            }),
+        ),
+      });
+      await expect(
+        cloudflareHtml.fetchAccountPosts({
+          platform: "tiktok",
+          handle: "acme",
+        }),
+      ).rejects.toMatchObject({
+        code: "upstream_error",
+        status,
+        retryable: true,
+        providerFailure: true,
+      });
+    }
+
+    const plain401 = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(
+        async () =>
+          new Response("Unauthorized", {
+            status: 401,
+            headers: { "content-type": "text/plain" },
+          }),
+      ),
+    });
+    await expect(
+      plain401.fetchAccountPosts({ platform: "linkedin", handle: "acme" }),
+    ).rejects.toMatchObject({
+      code: "auth_failed",
+      status: 401,
+      retryable: false,
+      providerFailure: true,
+    });
+
+    const oversized500 = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "x".repeat(80_000) }), {
+            status: 500,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    });
+    await expect(
+      oversized500.fetchAccountPosts({ platform: "tiktok", handle: "acme" }),
+    ).rejects.toMatchObject({
+      code: "upstream_error",
+      status: 500,
+      retryable: true,
+      providerFailure: true,
+    });
   });
 });
