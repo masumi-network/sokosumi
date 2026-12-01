@@ -177,7 +177,7 @@ export function CalendarMonth({
               {hasAutomation ? (
                 <i
                   aria-hidden
-                  className="bg-muted-foreground/60 mt-auto ms-1.5 size-1 rounded-full"
+                  className="bg-muted-foreground mt-auto opacity-60 ms-1.5 size-1 rounded-full"
                   data-testid="calendar-fold-dot"
                 />
               ) : null}

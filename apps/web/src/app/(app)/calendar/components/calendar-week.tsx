@@ -642,7 +642,7 @@ export function CalendarWeek({
           data-testid="calendar-edge-above"
           style={{ top: edge.head }}
         >
-          <i className="bg-muted-foreground/60 size-1 rounded-full" />
+          <i className="bg-muted-foreground size-1 rounded-full opacity-60" />
         </div>
       ) : null}
       {edge.below ? (
@@ -651,7 +651,7 @@ export function CalendarWeek({
           className="from-background pointer-events-none absolute inset-x-0 bottom-0 z-20 flex h-6 items-end justify-center bg-gradient-to-t to-transparent pb-1"
           data-testid="calendar-edge-below"
         >
-          <i className="bg-muted-foreground/60 size-1 rounded-full" />
+          <i className="bg-muted-foreground size-1 rounded-full opacity-60" />
         </div>
       ) : null}
     </div>

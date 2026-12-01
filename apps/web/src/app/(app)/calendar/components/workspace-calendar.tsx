@@ -1167,7 +1167,6 @@ function WorkspaceCalendarView({
             <div className="bg-muted flex items-center rounded-lg p-0.5">
               <Button
                 aria-label={t("previous")}
-                className="size-7 max-md:size-10"
                 onClick={() => step(-1)}
                 size="icon"
                 variant="ghost"
@@ -1184,7 +1183,6 @@ function WorkspaceCalendarView({
               </Button>
               <Button
                 aria-label={t("next")}
-                className="size-7 max-md:size-10"
                 disabled={!canForward}
                 onClick={() => step(1)}
                 size="icon"
@@ -1238,7 +1236,7 @@ function WorkspaceCalendarView({
               {query ? (
                 <button
                   aria-label={t("toolbar.clearSearch")}
-                  className="hover:text-foreground rounded-sm p-1"
+                  className="hit-area hover:text-foreground rounded-sm p-1"
                   onClick={() => {
                     setQuery("");
                     searchRef.current?.focus();
@@ -1427,7 +1425,7 @@ function WorkspaceCalendarView({
           >
             <span
               aria-hidden
-              className="bg-muted-foreground/30 mx-auto mt-2 block h-1 w-9 rounded-full"
+              className="bg-muted-foreground mx-auto opacity-30 mt-2 block h-1 w-9 rounded-full"
             />
             <SheetTitle className="sr-only">{t("detail.label")}</SheetTitle>
             {panelNode}
