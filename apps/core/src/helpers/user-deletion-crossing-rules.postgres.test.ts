@@ -197,6 +197,9 @@ async function dropCrossingKeys(tx: Tx): Promise<number> {
   return statements.length;
 }
 
+// S4 stays until 54-15 removes it (open question 4); inside the Network the
+// database key does its work, so the statement changes no row.
+const KEPT_SCHEDULE_RULE = "soko_bot_schedule.jobId";
 describe.runIf(ON_POSTGRES)(
   "the account deletion and the crossing keys",
   () => {
@@ -388,11 +391,17 @@ describe.runIf(ON_POSTGRES)(
         // Without them every statement does its key's work.
         const keys = [
           ...new Set(parents.map(({ key }) => key.split(" ")[1])),
+          KEPT_SCHEDULE_RULE,
         ].sort();
         expect(Object.keys(changedAlone).sort()).toEqual(keys);
         expect(
-          Object.entries(changedAlone).filter(([, rows]) => rows === 0),
+          Object.entries(changedAlone).filter(
+            ([key, rows]) => rows === 0 && key !== KEPT_SCHEDULE_RULE,
+          ),
         ).toEqual([]);
+        // The schedule's key to its Job is inside each Network and is not
+        // dropped: the database removed the schedules before the statement ran.
+        expect(changedAlone[KEPT_SCHEDULE_RULE]).toBe(0);
         expect(orphansByCoreAlone.filter(({ count }) => count > 0n)).toEqual(
           [],
         );

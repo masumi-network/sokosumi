@@ -445,10 +445,8 @@ export async function applyRulesAfterDelete(
 
 /**
  * After Jobs of one Network were deleted: the shared rows that pointed at
- * them. `jobIds` are the ids the delete returned. A delegation carries its
- * Network (none means Mainnet); a share is Mainnet's. A schedule that followed
- * one of the Jobs is already gone: its key to the Job deletes it inside each
- * Network.
+ * them. `jobIds` are the ids the delete returned. A delegation or schedule
+ * carries its Network (none means Mainnet); a share is Mainnet's.
  */
 export async function applyJobRules(
   tx: Tx,
@@ -459,6 +457,10 @@ export async function applyJobRules(
   return {
     "soko_bot_delegation.jobId": await tx.$executeRaw`
       UPDATE ${sharedTable("soko_bot_delegation")} SET "jobId" = NULL
+      WHERE "jobId" = ANY(${jobIds}) AND COALESCE("network", 'mainnet') = ${network}
+    `,
+    "soko_bot_schedule.jobId": await tx.$executeRaw`
+      DELETE FROM ${netTable(network, "soko_bot_schedule")}
       WHERE "jobId" = ANY(${jobIds}) AND COALESCE("network", 'mainnet') = ${network}
     `,
     ...(network === "mainnet"
