@@ -6,9 +6,11 @@ import {
   buildHistoryWhere,
   loadAgentPreviewsByIds,
   loadComputedJobStatusByEntityId,
+  loadPerHistoryRowNetwork,
   loadUserPreviewsByIds,
   mapHistoryRow,
 } from "@/helpers/history";
+import { requestJobScope } from "@/helpers/job-projection";
 import {
   jsonErrorResponse,
   jsonPaginatedSuccessResponse,
@@ -22,6 +24,7 @@ import {
   preprocessMultiValueQueryInput,
 } from "@/helpers/query-params";
 import { ok } from "@/helpers/response";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
@@ -207,15 +210,28 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           .filter((userId): userId is string => userId != null),
       ),
     ];
-    const [jobStatusByEntityId, agentPreviewById, userPreviewById] =
-      await Promise.all([
-        loadComputedJobStatusByEntityId(jobEntityIds, prisma),
-        loadAgentPreviewsByIds(jobAgentIds, prisma),
-        loadUserPreviewsByIds(userIds, prisma),
-      ]);
+    // Today's layout keeps one read through the shared client; on the split
+    // layout each row's Job is read from the Network the row is tagged with.
+    const jobScope = networkUsesSharedSchema()
+      ? undefined
+      : requestJobScope(c.var.networkScope);
+    const [jobStatusOf, agentPreviewById, userPreviewById] = await Promise.all([
+      jobScope === undefined
+        ? loadComputedJobStatusByEntityId(jobEntityIds, prisma).then(
+            (statuses) => () => statuses,
+          )
+        : loadPerHistoryRowNetwork(jobRows, jobScope, (rows, db) =>
+            loadComputedJobStatusByEntityId(
+              rows.map((row) => row.entityId),
+              db,
+            ),
+          ),
+      loadAgentPreviewsByIds(jobAgentIds, prisma),
+      loadUserPreviewsByIds(userIds, prisma),
+    ]);
     const historyItems = pagedRows.map((row) =>
       mapHistoryRow(row, {
-        jobStatusByEntityId,
+        jobStatusByEntityId: jobStatusOf(row),
         agentPreviewById,
         userPreviewById,
       }),

@@ -15,6 +15,12 @@ import {
 } from "@sokosumi/utils";
 import { getAgentIcon, getAgentName } from "@/helpers/agent";
 import { historyDescriptionMatch } from "@/helpers/seo-audit-search-hits";
+import { taskEventCountsOn } from "@/lib/credits/policy";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  type NetworkScope,
+} from "@/lib/db/network-scope";
 import type prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import { findImageModelForEndpoint } from "@/lib/image-studio/catalog";
@@ -457,7 +463,7 @@ export async function buildHistoryWhere(
 
 export async function loadComputedJobStatusByEntityId(
   entityIds: string[],
-  prismaClient: HistoryPrismaClient,
+  prismaClient: Pick<HistoryPrismaClient, "job">,
 ): Promise<Map<string, SokosumiJobStatus>> {
   if (entityIds.length === 0) {
     return new Map();
@@ -472,6 +478,51 @@ export async function loadComputedJobStatusByEntityId(
   });
 
   return new Map(jobs.map((job) => [job.id, computeJobStatus(job)]));
+}
+
+/**
+ * On the split layout, loads what a History row shows from a Network table,
+ * once per Network, and returns each row's result. A row is read from the
+ * Network it is tagged with, an untagged row being Mainnet's. A Preprod-tagged
+ * row is read only through the request's own scope when that is a working
+ * Preprod scope (`requestJobScope`); otherwise it gets nothing and shows the
+ * values stored on it.
+ */
+export async function loadPerHistoryRowNetwork<
+  R extends { network: string | null },
+  T,
+>(
+  rows: R[],
+  requestScope: NetworkScope | null,
+  load: (rows: R[], db: NetworkDb) => Promise<T>,
+): Promise<(row: R) => T | undefined> {
+  const mainnet =
+    requestScope?.network === "mainnet"
+      ? requestScope
+      : createNetworkScope("mainnet");
+  const scopeOf = (row: R) => {
+    if (taskEventCountsOn(row.network, "mainnet")) return mainnet;
+    return row.network === "preprod" && requestScope?.network === "preprod"
+      ? requestScope
+      : null;
+  };
+  const rowsByScope = new Map<NetworkScope, R[]>();
+  for (const row of rows) {
+    const scope = scopeOf(row);
+    if (scope) rowsByScope.set(scope, [...(rowsByScope.get(scope) ?? []), row]);
+  }
+  const loaded = new Map(
+    await Promise.all(
+      [...rowsByScope].map(
+        async ([scope, scopeRows]) =>
+          [scope, await load(scopeRows, scope.networkDb)] as const,
+      ),
+    ),
+  );
+  return (row) => {
+    const scope = scopeOf(row);
+    return scope ? loaded.get(scope) : undefined;
+  };
 }
 
 export interface AgentPreview {
