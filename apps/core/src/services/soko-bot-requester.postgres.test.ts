@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { MemberRole } from "@sokosumi/database";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 
 import { sokoBotRuntimeService } from "./soko-bot-runtime.service";
@@ -110,7 +111,9 @@ describe.skipIf(!enabled)("Soko Bot records name who asked", () => {
 
   it("stores a turn, a pending decision and a schedule with no Requester", async () => {
     const stored = await decision(null);
-    const schedule = await prisma.sokoBotSchedule.create({
+    const schedule = await createNetworkScope(
+      "mainnet",
+    ).networkDb.sokoBotSchedule.create({
       data: {
         sokoBotId: botId,
         requestedByUserId: null,
@@ -226,6 +229,7 @@ describe.skipIf(!enabled)("Soko Bot records name who asked", () => {
     });
 
     const edited = await updateSokoBotSchedule({
+      network: "mainnet",
       userId: people.member,
       scheduleId: created.id,
       prompt: "Review the week and plan the next",

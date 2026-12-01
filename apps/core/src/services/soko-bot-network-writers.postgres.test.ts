@@ -6,6 +6,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 import {
   createSqlTables,
+  netTable,
   netType,
   sharedTable,
   sqlTableLayoutFromEnv,
@@ -285,19 +286,23 @@ const execFileAsync = promisify(execFile);
 
 async function setupNetworkGate(turnId: string, workspaceId: string) {
   const schema = `hire_gate_${randomUUID().replaceAll("-", "")}`;
+  const mainnetSchema = `${schema}_mainnet`;
   const env = {
     ...process.env,
     DATABASE_URL_UNPOOLED: process.env.DATABASE_URL,
     DATABASE_SCHEMA_SHARED: schema,
-    DATABASE_SCHEMA_MAINNET: "hire_gate_mainnet",
+    DATABASE_SCHEMA_MAINNET: mainnetSchema,
     DATABASE_SCHEMA_PREPROD: "hire_gate_preprod",
     NETWORK_PREPROD_ENABLED: "false",
   };
-  const { sharedTable: view } = createSqlTables(sqlTableLayoutFromEnv(env));
+  const { sharedTable: view, netTable: networkView } = createSqlTables(
+    sqlTableLayoutFromEnv(env),
+  );
   // The CLI connects separately. Filter its reads to this hire's committed
   // rows so the gate can also run in workers that have other test fixtures.
   await withFixtureSchemas(async (tx) => {
     await tx.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+    await tx.$executeRawUnsafe(`CREATE SCHEMA "${mainnetSchema}"`);
     await tx.$executeRawUnsafe(`
       CREATE VIEW ${view("soko_bot_turn").sql} AS
       SELECT "network" FROM ${sharedTable("soko_bot_turn").sql}
@@ -309,13 +314,15 @@ async function setupNetworkGate(turnId: string, workspaceId: string) {
       WHERE "turnId" = ${escapeLiteral(turnId)}
     `);
     await tx.$executeRawUnsafe(`
-      CREATE VIEW ${view("soko_bot_schedule").sql} AS
-      SELECT "network", "jobId" FROM ${sharedTable("soko_bot_schedule").sql}
+      CREATE VIEW ${networkView("mainnet", "soko_bot_schedule").sql} AS
+      SELECT "network", "jobId" FROM ${netTable("mainnet", "soko_bot_schedule").sql}
       WHERE "workspaceId" = ${escapeLiteral(workspaceId)}
     `);
   });
   onTestFinished(async () => {
-    await prisma.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
+    await prisma.$executeRawUnsafe(
+      `DROP SCHEMA "${schema}", "${mainnetSchema}" CASCADE`,
+    );
   });
 
   return () =>
@@ -721,14 +728,18 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
     });
     expect(response.status).toBe(201);
     await expect(
-      prisma.sokoBotSchedule.findFirstOrThrow({
-        where: { sokoBotId: bot.id, name: "Console schedule" },
-      }),
+      networkScopes
+        .createNetworkScope("mainnet")
+        .networkDb.sokoBotSchedule.findFirstOrThrow({
+          where: { sokoBotId: bot.id, name: "Console schedule" },
+        }),
     ).resolves.toMatchObject({ network: "mainnet" });
     await ensureSystemSchedules(bot);
-    const builtIns = await prisma.sokoBotSchedule.findMany({
-      where: { sokoBotId: bot.id, systemKey: { not: null } },
-    });
+    const builtIns = await networkScopes
+      .createNetworkScope("mainnet")
+      .networkDb.sokoBotSchedule.findMany({
+        where: { sokoBotId: bot.id, systemKey: { not: null } },
+      });
     expect(builtIns.length).toBeGreaterThan(0);
     expect(builtIns.every((schedule) => schedule.network === "mainnet")).toBe(
       true,
@@ -745,17 +756,21 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
         return { toolCallId: call.toolCallId, created: await call.result };
       },
     );
-    const watched = await prisma.sokoBotSchedule.findFirstOrThrow({
-      where: { sokoBotId: bot.id, taskId: task.id },
-    });
+    const watched = await networkScopes
+      .createNetworkScope("mainnet")
+      .networkDb.sokoBotSchedule.findFirstOrThrow({
+        where: { sokoBotId: bot.id, taskId: task.id },
+      });
     expect(watched.network).toBe("mainnet");
 
     async function expectLegacyShape(result: unknown, toolCallId: string) {
       // The same Prisma projection the tools returned before the column.
-      const legacyRow = await prisma.sokoBotSchedule.findUniqueOrThrow({
-        where: { id: watched.id },
-        omit: { network: true, preprodGeneration: true },
-      });
+      const legacyRow = await networkScopes
+        .createNetworkScope("mainnet")
+        .networkDb.sokoBotSchedule.findUniqueOrThrow({
+          where: { id: watched.id },
+          omit: { network: true, preprodGeneration: true },
+        });
       expect(result).toStrictEqual(legacyRow);
       const receipt = await prisma.sokoBotToolCall.findUniqueOrThrow({
         where: { turnId_toolCallId: { turnId: turn.id, toolCallId } },

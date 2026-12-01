@@ -10,7 +10,11 @@ import {
   getSokoBotVersion,
   type MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
-import prisma from "@/lib/db/prisma";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import { createCoreLogger } from "@/lib/evlog";
 import { planUsesJevStandIn } from "@/lib/plan-jev";
 import { askJev } from "@/lib/soko-bot/jev";
@@ -1220,6 +1224,12 @@ export async function organizeCmoContext(input: {
   return { core, picked, organizer: log };
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 async function scheduleKeyOf(
   turn: Pick<CmoTurn, "source" | "clientTurnId">,
 ): Promise<string | null> {
@@ -1228,8 +1238,11 @@ async function scheduleKeyOf(
     turn.clientTurnId ?? "",
   )?.[1];
   if (!scheduleId) return null;
-  const schedule = await prisma.sokoBotSchedule
-    .findUnique({ where: { id: scheduleId }, select: { systemKey: true } })
+  const schedule = await mainnetSchedules()
+    .sokoBotSchedule.findUnique({
+      where: { id: scheduleId },
+      select: { systemKey: true },
+    })
     .catch(() => null);
   return schedule?.systemKey ?? null;
 }

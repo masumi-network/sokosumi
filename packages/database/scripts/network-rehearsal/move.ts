@@ -27,6 +27,7 @@ import {
   nonemptyPreprodGate,
   orphanGate,
   sokoBotCatchUpGate,
+  sokoBotScheduleTagsGate,
   taskEventTagsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
@@ -565,6 +566,7 @@ export async function move(
       const gates = [
         await taskPaymentClaimsGate(db, layouts.split),
         await taskEventTagsGate(db, layouts.split),
+        await sokoBotScheduleTagsGate(db, layouts.split),
         await historyJobTagsGate(db, layouts.split),
         await sokoBotCatchUpGate(db, layouts.split),
         await validatedKeysGate(db),

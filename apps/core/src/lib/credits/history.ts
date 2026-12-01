@@ -307,8 +307,8 @@ function buildLedgerSql(params: BuildTransactionHistoryParams): PrismaRaw.Sql {
     LEFT JOIN ${sharedTable("soko_bot")} AS sb ON sb."id" = sbu."sokoBotId"
     -- A usage row's reference is the turn it billed.
     LEFT JOIN ${sharedTable("soko_bot_turn")} AS sbt ON sbt."id"::TEXT = sbu."referenceId"
-    LEFT JOIN ${sharedTable("soko_bot_schedule_run")} AS sbr ON sbr."turnId" = sbt."id"
-    LEFT JOIN ${sharedTable("soko_bot_schedule")} AS sbs ON sbs."id" = sbr."scheduleId"
+    LEFT JOIN ${params.billingScope.networkTable("soko_bot_schedule_run")} AS sbr ON sbr."turnId" = sbt."id"
+    LEFT JOIN ${params.billingScope.networkTable("soko_bot_schedule")} AS sbs ON sbs."id" = sbr."scheduleId"
     LEFT JOIN ${sharedTable("contact_people_search")} AS cps ON ${shared.contacts}
     LEFT JOIN ${sharedTable("contact_list")} AS cl ON cl."id" = cps."listId"
     LEFT JOIN ${sharedTable("contact")} AS ct ON ct."id" = cps."contactId"

@@ -1,10 +1,11 @@
-import type {
-  Prisma,
-  SokoBotSchedule,
-  SokoBotScheduleRun,
-} from "@sokosumi/database";
+import type { SokoBotSchedule, SokoBotScheduleRun } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { emitCoreWarning } from "@/lib/evlog";
 import {
@@ -81,6 +82,7 @@ function staleScheduleRunData() {
 
 /** A stale schedule cannot start a later occurrence either. */
 export async function finishStaleSchedule(
+  scope: NetworkScope,
   schedule: ScheduleSource,
   run?: ScheduleRunClaim,
 ): Promise<boolean> {
@@ -90,13 +92,15 @@ export async function finishStaleSchedule(
     preprodGeneration: schedule.preprodGeneration,
     jobId: schedule.jobId,
   };
-  const disable = (db: Prisma.TransactionClient) =>
+  // Today's layout: the shared client, as before; split: the Network's.
+  const net = sharedTxAsNetworkDb(scope, scope.sharedDb);
+  const disable = (db: NetworkDb) =>
     db.sokoBotSchedule.updateMany({
       where: { ...where, enabled: true },
       data: { enabled: false },
     });
-  const finishRun = async (run: ScheduleRunClaim) =>
-    prisma.$transaction(async (tx) => {
+  const finishRun = async (run: ScheduleRunClaim) => {
+    const finish = async (tx: NetworkDb) => {
       const { id, status, attempt, leaseToken, leaseExpiresAt, turnId } = run;
       // Settlement takes the run before updating its schedule.
       const finished = await tx.sokoBotScheduleRun.updateMany({
@@ -112,10 +116,16 @@ export async function finishStaleSchedule(
         data: staleScheduleRunData(),
       });
       return { finished, disabled: await disable(tx) };
-    });
+    };
+    return net
+      ? prisma.$transaction((tx) =>
+          finish(sharedTxAsNetworkDb(scope, tx) as NetworkDb),
+        )
+      : scope.netTransactionOnce(finish, { timeout: 5_000 });
+  };
   const { finished, disabled } = run
     ? await finishRun(run)
-    : { finished: null, disabled: await disable(prisma) };
+    : { finished: null, disabled: await disable(net ?? scope.networkDb) };
   if (disabled.count === 1) {
     emitCoreWarning(
       { operation: "soko_bot_schedule_stale", schedule: { id: schedule.id } },

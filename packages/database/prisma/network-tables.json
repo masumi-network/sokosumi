@@ -29,6 +29,9 @@
     "TaskX402Payment": "task_x402_payment",
     "TaskX402PaymentAction": "task_x402_payment_action",
     "CoworkerUsage": "coworker_usage",
+    "SokoBotSchedule": "soko_bot_schedule",
+    "SokoBotScheduleRun": "soko_bot_schedule_run",
+    "SokoBotScheduleRunChange": "soko_bot_schedule_run_change",
     "SokoBotUsage": "soko_bot_usage"
   },
   "networkJoinTables": [
@@ -50,6 +53,7 @@
     "PaymentType",
     "PricingType",
     "RiskClassification",
+    "SokoBotScheduleRunStatus",
     "TaskPaymentClaimStatus",
     "TaskX402PaymentRefundKind",
     "TaskX402PaymentStatus"
@@ -272,9 +276,6 @@
     "SokoBotNudge": "soko_bot_nudge",
     "SokoBotPendingDecision": "soko_bot_pending_decision",
     "SokoBotRuntimeEvent": "soko_bot_runtime_event",
-    "SokoBotSchedule": "soko_bot_schedule",
-    "SokoBotScheduleRun": "soko_bot_schedule_run",
-    "SokoBotScheduleRunChange": "soko_bot_schedule_run_change",
     "SokoBotSecret": "soko_bot_secret",
     "SokoBotSetting": "soko_bot_setting",
     "SokoBotTaskActionClaim": "soko_bot_task_action_claim",

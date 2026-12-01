@@ -184,6 +184,19 @@ export function taskEventTagsGate(db: Client, { shared }: Layout) {
   );
 }
 
+// Ticket 54: a schedule lives in its Network's tables, and the move puts every
+// schedule of today's layout into Mainnet's. A Preprod-tagged one would land there.
+export function sokoBotScheduleTagsGate(db: Client, { mainnet }: Layout) {
+  return zeroGate(
+    db,
+    "Preprod-tagged Soko Bot schedules",
+    `
+    SELECT count(*) AS preprod_soko_bot_schedules FROM ${qualified(mainnet, "soko_bot_schedule")}
+    WHERE network = 'preprod'
+  `,
+  );
+}
+
 export function historyJobTagsGate(db: Client, { shared }: Layout) {
   return zeroGate(
     db,
@@ -193,7 +206,7 @@ export function historyJobTagsGate(db: Client, { shared }: Layout) {
   );
 }
 
-export function sokoBotCatchUpGate(db: Client, { shared }: Layout) {
+export function sokoBotCatchUpGate(db: Client, { shared, mainnet }: Layout) {
   return zeroGate(
     db,
     "Soko Bot Network catch-up",
@@ -203,7 +216,7 @@ export function sokoBotCatchUpGate(db: Client, { shared }: Layout) {
         WHERE "network" IS NULL) AS soko_bot_turn,
       (SELECT count(*) FROM ${qualified(shared, "soko_bot_delegation")}
         WHERE "network" IS NULL AND "jobId" IS NOT NULL) AS soko_bot_delegation,
-      (SELECT count(*) FROM ${qualified(shared, "soko_bot_schedule")}
+      (SELECT count(*) FROM ${qualified(mainnet, "soko_bot_schedule")}
         WHERE "network" IS NULL AND "jobId" IS NOT NULL) AS soko_bot_schedule
   `,
   );
