@@ -1,9 +1,12 @@
-name: macOS release
+name: Release
 
-# Release Please keeps the Mac app's Release PR open (apps/apple/release-please-config.json).
-# Merging it tags macos-v<version> and creates the GitHub release; the tag push starts the
-# Apple workflow. Both need the masumi GitHub App's token: a Release PR opened with
-# GITHUB_TOKEN runs no checks, and a tag it pushes starts no workflow.
+# Release Please keeps one Release PR open per product:
+# - the Mac app (apps/apple/release-please-config.json): merging it tags macos-v<version>,
+#   and the tag push starts the Apple workflow;
+# - the CLI (apps/cli/release-please-config.json): merging it tags cli-v<version>, and the
+#   tag push starts cli-publish.yml (tarball on the release, npm publish).
+# Both need the masumi GitHub App's token: a Release PR opened with GITHUB_TOKEN runs no
+# checks, and a tag it pushes starts no workflow.
 
 on:
   push:
@@ -44,6 +47,13 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           config-file: apps/apple/release-please-config.json
           manifest-file: apps/apple/.release-please-manifest.json
+
+      # A separate config, so the CLI gets its own Release PR and version line.
+      - uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: apps/cli/release-please-config.json
+          manifest-file: apps/cli/.release-please-manifest.json
 
       - name: Keep GitHub's Latest badge on the CLI
         # GitHub makes the new macos-v release Latest the moment Release Please
