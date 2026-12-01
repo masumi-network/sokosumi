@@ -590,6 +590,104 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     );
   });
 
+  it("reads only checks of a batch for the saved results outside the analyses in view", async () => {
+    await setBalance(3_000n);
+    const single = await request(
+      fullAudit({
+        primaryPageIds: undefined,
+        pageIds: [ids.aPricing, ids.aHome],
+      }),
+    );
+    expect(single.status).toBe(200);
+    const [audit] = await analyses();
+    await prisma.task.update({
+      where: { id: audit!.taskId! },
+      data: { status: "COMPLETED" },
+    });
+    await prisma.projectSeoAnalysis.update({
+      where: { id: audit!.id },
+      data: { status: "completed" },
+    });
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const check = rows.find((row) => row.kind === "page_check")!;
+    // Both saved results show under the page filter; their analyses fall out of the newest 50.
+    await prisma.projectSeoObservation.createMany({
+      data: [
+        saved(
+          { ...audit!, pageIds: [ids.cHome] },
+          [pages.cHome],
+          [],
+          "2026-11-02T12:00:00.000Z",
+        ),
+        saved(check, [pages.cHome], [], "2026-11-03T12:00:00.000Z"),
+      ],
+    });
+    const newest = Math.max(...rows.map((row) => row.createdAt.getTime()));
+    await prisma.projectSeoAnalysis.createMany({
+      data: Array.from({ length: 50 }, (_, index) => ({
+        auditId,
+        idempotencyKey: randomUUID(),
+        requestHash: randomUUID(),
+        kind: "page_check",
+        status: "completed",
+        pageIds: [ids.cHome],
+        request: {},
+        requestedBy: userId,
+        createdAt: new Date(newest + index + 1),
+      })),
+    });
+    using findAnalyses = vi.spyOn(prisma.projectSeoAnalysis, "findMany");
+
+    const workspace = await getProjectSeoWorkspace(actor, {
+      pageIds: [ids.cHome],
+    });
+
+    expect(workspace.analysisBatches).toHaveLength(1);
+    const call = findAnalyses.mock.calls.findIndex(
+      ([args]) => args?.select?.request === true,
+    );
+    expect(call).toBeGreaterThan(-1);
+    const read = (await findAnalyses.mock.results[call]!.value) as {
+      request: unknown;
+    }[];
+    expect(read).toHaveLength(1);
+    expect(read[0]?.request).toHaveProperty("batch");
+  });
+
+  it("fails an open check whose Task was archived", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const bAudit = rows.find((row) => focusOf(row) === ids.bHome)!;
+    await prisma.task.updateMany({
+      where: { workspaceId },
+      data: { status: "RUNNING" },
+    });
+    await prisma.task.update({
+      where: { id: bAudit.taskId! },
+      data: { archivedAt: new Date() },
+    });
+
+    const workspace = await getProjectSeoWorkspace(actor, {
+      pageIds: [ids.aHome],
+    });
+
+    const [batch] = workspace.analysisBatches ?? [];
+    expect(batch?.state).toBe("running");
+    expect(
+      batch?.checks.map(({ analysisId, status }) => [
+        analysisId === bAudit.id,
+        status,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [true, "failed"],
+        [false, "running"],
+        [false, "running"],
+      ]),
+    );
+  });
+
   it("skips the report payload query when the batch has no saved results", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     using findObservations = vi.spyOn(prisma.projectSeoObservation, "findMany");

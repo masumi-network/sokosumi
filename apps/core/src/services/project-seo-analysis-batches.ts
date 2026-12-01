@@ -2,6 +2,7 @@ import type {
   ProjectSeoAnalysis,
   ProjectSeoObservation,
 } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { seoIssueKey } from "@sokosumi/utils";
 import { internalServerError } from "@/helpers/error";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
@@ -130,7 +131,14 @@ export async function loadSeoAnalysisBatches(
   ];
   const resultAnalyses = resultTasks.length
     ? await prisma.projectSeoAnalysis.findMany({
-        where: { ...seoOwnerWhere(actor), taskId: { in: resultTasks } },
+        where: {
+          ...seoOwnerWhere(actor),
+          taskId: { in: resultTasks },
+          // Only a check of a batch names a batch; a single check adds nothing here.
+          NOT: {
+            request: { path: ["batch", "id"], equals: PrismaRaw.AnyNull },
+          },
+        },
         select: { request: true },
       })
     : [];
@@ -153,13 +161,15 @@ export async function loadSeoAnalysisBatches(
     row.kind === "audit_full" && row.taskId ? [row.taskId] : [],
   );
   const [tasks, results, privateRows] = await Promise.all([
-    prisma.task.findMany({
-      where: {
-        id: { in: taskIds },
-        ...seoLinkedTaskWhere(actor, privateMetricsAllowed),
-      },
-      select: { id: true, status: true },
-    }),
+    taskIds.length
+      ? prisma.task.findMany({
+          where: {
+            id: { in: taskIds },
+            ...seoLinkedTaskWhere(actor, privateMetricsAllowed),
+          },
+          select: { id: true, status: true, archivedAt: true },
+        })
+      : [],
     newestResults(actor, taskIds, loaded),
     // The Search Console issues the runs row adds to an audit, read for every audit of the batch.
     privateMetricsAllowed && includePrivateIndexing && auditTaskIds.length
@@ -179,7 +189,15 @@ export async function loadSeoAnalysisBatches(
         })
       : [],
   ]);
-  const taskStatus = new Map(tasks.map((task) => [task.id, task.status]));
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
+  // An archived Task frees the check slot, so a check it leaves open never ends: it failed.
+  const checkStatus = (row: ProjectSeoAnalysis) => {
+    const task = row.taskId ? taskById.get(row.taskId) : undefined;
+    const status = seoAnalysisStatus(row.status, task?.status);
+    return task?.archivedAt && (status === "requested" || status === "running")
+      ? "failed"
+      : status;
+  };
   const urlOf = new Map(pages.map((page) => [page.id, page.url]));
   return ids.map((id) => {
     const rows = children.filter(
@@ -195,9 +213,8 @@ export async function loadSeoAnalysisBatches(
         return {
           analysisId: row.id,
           kind: row.kind as SeoAnalysisBatch["checks"][number]["kind"],
-          status: seoAnalysisStatus(
-            row.status,
-            row.taskId ? taskStatus.get(row.taskId) : undefined,
+          status: checkStatus(
+            row,
           ) as SeoAnalysisBatch["checks"][number]["status"],
           taskId: row.taskId,
           pageIds: row.pageIds,
