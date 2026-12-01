@@ -27182,7 +27182,7 @@ export type RefundAdminTaskPaymentClaimErrors = {
         };
     };
     /**
-     * Conflict - claim is not available for review
+     * Conflict - claim is not available for review, or another action changed the claim before this one closed it; or, on Preprod, Preprod's generation changed during the request (kind soko_bot_network_stale)
      */
     409: {
         error: string;
@@ -27200,6 +27200,21 @@ export type RefundAdminTaskPaymentClaimErrors = {
      * Unprocessable Entity - validation failed
      */
     422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod's state could not be read (kind preprod_control_unavailable); try again later
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;
@@ -27275,7 +27290,7 @@ export type ResolveAdminTaskPaymentClaimErrors = {
         };
     };
     /**
-     * Conflict - claim is not available for review
+     * Conflict - claim is not available for review, or another action changed the claim before this one closed it; or, on Preprod, Preprod's generation changed during the request (kind soko_bot_network_stale)
      */
     409: {
         error: string;
@@ -27293,6 +27308,21 @@ export type ResolveAdminTaskPaymentClaimErrors = {
      * Unprocessable Entity - validation failed
      */
     422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod's state could not be read (kind preprod_control_unavailable); try again later
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;
@@ -27368,7 +27398,7 @@ export type RetryAdminTaskPaymentClaimErrors = {
         };
     };
     /**
-     * Conflict - claim is not available for review
+     * Conflict - claim is not available for review; or, on Preprod, Preprod's generation changed during the request (kind soko_bot_network_stale)
      */
     409: {
         error: string;
@@ -27386,6 +27416,21 @@ export type RetryAdminTaskPaymentClaimErrors = {
      * Unprocessable Entity - validation failed
      */
     422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod's state could not be read (kind preprod_control_unavailable); try again later
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;

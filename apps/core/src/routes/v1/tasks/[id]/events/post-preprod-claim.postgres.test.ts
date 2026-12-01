@@ -813,7 +813,9 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
       ) as { claimId?: string; warnings?: { details?: unknown }[] }[];
       expect(fenceEvents).toHaveLength(1);
       expect(fenceEvents[0]?.claimId).toBe(written.id);
+      // Both sites name the claim's reference, the escalation included.
       expect(fenceEvents[0]?.warnings?.[0]?.details).toMatchObject({
+        blockchainIdentifier: written.blockchainIdentifier,
         preprodGeneration: 10,
         reason: "soko_bot_network_stale",
       });

@@ -1486,23 +1486,30 @@ describe.runIf(enabled && onSplitLayout)(
             expect(await refund.json()).toMatchObject({
               message: "You can only access your own jobs",
             });
-            for (const [path, body, token, kind] of [
+            // The receipt follows the rule the Coworker's payment was admitted
+            // by: this Task's billed party has Preprod, so it is served. The
+            // operator tools serve a Preprod scope under the claim fence: no
+            // claim with this id is the 409 of any missing claim.
+            for (const [path, body, token, status, kind] of [
               [
                 `/v1/tasks/${task}/jobs`,
                 { ...job, agentId: id },
                 (await world.coworker()).token,
+                403,
                 "preprod_access_required",
               ],
               [
                 `/v1/tasks/${task}/receipt`,
                 undefined,
                 (await world.coworker()).token,
-                "preprod_access_required",
+                200,
+                undefined,
               ],
               [
                 `/v1/tasks/${task}/x402-payments`,
                 agent.pay("preprod-proof"),
                 (await world.coworker()).token,
+                403,
                 "network_mismatch",
               ],
               ...(["retry", "refund", "resolve"] as const).map(
@@ -1511,7 +1518,8 @@ describe.runIf(enabled && onSplitLayout)(
                     `/v1/admin/task-payment-claims/${id}/${action}`,
                     { reason: "test" },
                     keys.preprod,
-                    "network_mismatch",
+                    409,
+                    undefined,
                   ] as const,
               ),
             ] as const) {
@@ -1528,7 +1536,7 @@ describe.runIf(enabled && onSplitLayout)(
                 path,
                 response.status,
                 (await response.json()).kind,
-              ]).toEqual([path, 403, kind]);
+              ]).toEqual([path, status, kind]);
             }
             expect(node.requests).toHaveLength(2);
             const replay = await send(

@@ -1,13 +1,13 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
-import { resolveTaskSellerReceipt } from "@/helpers/coworker-task-receipt";
-import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
+import {
+  resolveTaskSellerReceipt,
+  taskSellerReceiptScope,
+} from "@/helpers/coworker-task-receipt";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { resolveCallerNetwork } from "@/middleware/network-scope";
 
 const paramsSchema = z.object({
   id: z.string().openapi({
@@ -55,15 +55,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id } = c.req.valid("param");
 
-    await requireTaskReadForRouteVars(c.var, id, prisma);
+    const task = await requireTaskReadForRouteVars(c.var, id, prisma);
 
-    requireMainnetMasumiPayment(c.var.networkScope);
     const receipt = await resolveTaskSellerReceipt(id, prisma, {
       signal: c.req.raw.signal,
-      ...(!networkUsesSharedSchema() &&
-      resolveCallerNetwork(c).network === "mainnet"
-        ? { mainnetScope: c.var.networkScope }
-        : {}),
+      ...(await taskSellerReceiptScope(c, task)),
     });
 
     return ok(c, taskSellerReceiptSchema.parse(receipt));
