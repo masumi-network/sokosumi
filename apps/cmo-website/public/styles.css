@@ -703,7 +703,7 @@ h3 { font-size: var(--text-h3); }
   .tier__price { grid-row: auto; }
 }
 
-@media (max-width: 359px) {
+@media (max-width: 389px) {
   :root { --nav-h: 112px; }
   .nav__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; height: auto; padding: 6px 10px 8px; gap: 6px; }
   .nav__actions { display: contents; }
@@ -752,7 +752,8 @@ h3 { font-size: var(--text-h3); }
 }
 .hero .waitlist { box-shadow: var(--shadow-big); }
 .waitlist--center { margin-inline: auto; }
-.waitlist.is-expanded { max-width: 100%; }
+.waitlist.is-expanded,
+.waitlist:focus-within { max-width: 100%; }
 .waitlist:has(.waitlist__input:is(:user-invalid, [aria-invalid="true"])) { border-color: var(--err-edge); }
 
 .waitlist__fields {
@@ -772,7 +773,7 @@ h3 { font-size: var(--text-h3); }
   border-left-color: transparent;
   transition: max-width 240ms var(--ease-out), flex-grow 240ms var(--ease-out), opacity 180ms var(--ease-out);
 }
-.waitlist.is-expanded .waitlist__field--url {
+:is(.waitlist.is-expanded, .waitlist:focus-within) .waitlist__field--url {
   flex: 1.32 1 0;
   max-width: 280px;
   opacity: 1;

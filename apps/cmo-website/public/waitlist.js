@@ -1,12 +1,24 @@
 (() => {
+  const CTRL_RE = /[\u0000-\u001f\u007f]/;
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9](-?[a-z0-9])*\.)+[a-z]{2,}$/i;
+  const DOMAIN_RE =
+    /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i;
+
+  function isValidEmail(email) {
+    return Boolean(
+      email && email.length <= 320 && !CTRL_RE.test(email) && EMAIL_RE.test(email),
+    );
+  }
 
   function isValidWebsite(raw) {
     if (!raw) return true;
+    if (raw.length > 2048 || CTRL_RE.test(raw)) return false;
     const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw.replace(/^\/+/, "")}`;
     try {
-      return DOMAIN_RE.test(new URL(candidate).hostname);
+      const parsed = new URL(candidate);
+      if (parsed.username || parsed.password) return false;
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      return DOMAIN_RE.test(parsed.hostname);
     } catch {
       return false;
     }
@@ -114,7 +126,7 @@
 
     emailInput.addEventListener("blur", () => {
       const value = emailInput.value.trim();
-      if (value && !EMAIL_RE.test(value)) {
+      if (value && !isValidEmail(value)) {
         setFieldError(emailInput);
         setMsg("Please enter a valid email.", "is-err");
       }
@@ -146,7 +158,7 @@
       if (submitting) return;
 
       const email = emailInput.value.trim();
-      if (!EMAIL_RE.test(email)) {
+      if (!isValidEmail(email)) {
         setFieldError(emailInput);
         clearFieldError(urlInput);
         setMsg("Please enter a valid email.", "is-err");
