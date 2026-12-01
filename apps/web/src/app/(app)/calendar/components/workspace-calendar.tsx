@@ -854,7 +854,7 @@ function WorkspaceCalendarView({
   const filtered =
     needle !== "" ||
     shownTypes.length < availableTypes.length ||
-    shownPeople.length < people.length;
+    state.people !== null;
 
   const emptyState: ReactNode =
     embed === "leave"
