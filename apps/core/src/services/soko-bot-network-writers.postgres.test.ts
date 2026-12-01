@@ -77,7 +77,7 @@ const enabled =
 // Counts measured at the pool against origin/main on each layout.
 const mainnetStatements = {
   "hire approval": [33, 33],
-  "input refusal": [34, 34],
+  "input refusal": [33, 33],
   "attach null": [32, 32],
   "attach mainnet": [32, 32],
   "recover null": [11, 11],

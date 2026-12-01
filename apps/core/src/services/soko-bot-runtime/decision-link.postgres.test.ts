@@ -28,6 +28,7 @@ import {
   checkDelegationJobGate,
   delegation,
   link,
+  net,
 } from "@/test-fixtures/delegation-job";
 
 vi.hoisted(() => {
@@ -707,6 +708,197 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         expect(trace.texts.slice(start, end + 1)).toHaveLength(6);
         expect(ssrfSafeFetch).not.toHaveBeenCalled();
       },
+    );
+
+    // A Job delete locks the Job, then clears its delegations; every writer locks in that order.
+    const delegationWrite =
+      /^\s*(?:INSERT INTO|UPDATE)\s+"\w+"\."soko_bot_delegation"\s/;
+    const linkInsert = /^\s*INSERT INTO\s+"\w+"\."soko_bot_delegation_job"\s/;
+    const jobInsert = /^\s*INSERT INTO\s+"\w+"\."Job"\s/;
+    const jobKeyShare =
+      /^\s*SELECT "id" FROM "\w+"\."Job" WHERE .* FOR KEY SHARE/;
+    async function writerCall(writer: "W1" | "W2" | "W3") {
+      if (writer === "W2") useSplitInputDelegates();
+      const call = await world.decision(
+        writer === "W2" ? "provide_job_input" : "hire_agent",
+        writer === "W3" ? "PROCESSING" : "PENDING",
+      );
+      if (writer === "W3")
+        await db.query(
+          `UPDATE ${delegation} SET "toolCallId"=$1,outcome='processing' WHERE id=$2`,
+          [call.key.toolCallId, world.ids.mainnet],
+        );
+      return call;
+    }
+    it.each(["W1", "W2", "W3"] as const)(
+      "%s holds its Job's key-share lock before it writes the delegation's row",
+      async (writer) => {
+        const call = await writerCall(writer);
+        const trace = recordStatements();
+        try {
+          await expect(call.resolve()).resolves.toMatchObject({
+            status: "ACCEPTED",
+          });
+        } finally {
+          trace.restore();
+        }
+        const linked = trace.texts.findIndex((sql) => linkInsert.test(sql));
+        const begin = trace.texts.lastIndexOf("BEGIN", linked);
+        const sent = trace.texts.slice(begin, linked);
+        expect(begin).toBeGreaterThan(-1);
+        expect(sent.every((sql) => sql !== "COMMIT")).toBe(true);
+        const written = sent.findIndex((sql) => delegationWrite.test(sql));
+        expect(written).toBeGreaterThan(0);
+        if (writer === "W2") {
+          // The INSERT names the Job, so its own key check takes the lock first.
+          expect(sent[written]).toMatch(/^\s*INSERT INTO/);
+          expect(trace.statements[begin + written]).toContain(world.ids.job);
+          expect(sent.some((sql) => jobKeyShare.test(sql))).toBe(false);
+        } else {
+          const locked = sent.findIndex((sql) =>
+            (writer === "W1" ? jobInsert : jobKeyShare).test(sql),
+          );
+          expect(locked).toBeGreaterThan(0);
+          expect(locked).toBeLessThan(written);
+        }
+      },
+    );
+
+    const lockRaceRepeats = Number(process.env.DECISION_LOCK_REPEATS ?? 1);
+    it.each(
+      (["W2", "W3"] as const).flatMap((writer) =>
+        (["writer first", "delete first"] as const).flatMap((order) =>
+          Array.from({ length: lockRaceRepeats }, (_, i) => ({
+            writer,
+            order,
+            trial: i + 1,
+          })),
+        ),
+      ),
+    )(
+      "$writer and a Job delete, $order ($trial), do not deadlock",
+      async ({ writer, order }) => {
+        const call = await writerCall(writer);
+        const rival = new Client({
+          connectionString: process.env.DATABASE_URL,
+        });
+        await rival.connect();
+        await rival.query("SET statement_timeout='10s'");
+        const rivalPid = (await rival.query("SELECT pg_backend_pid() AS pid"))
+          .rows[0].pid;
+        const codes: string[] = [];
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        let reached!: () => void;
+        const atGate = new Promise<void>((resolve) => (reached = resolve));
+        let gated = false;
+        const original = Client.prototype.query;
+        const spy = vi
+          .spyOn(Client.prototype, "query")
+          .mockImplementation(function (this: Client, ...args: unknown[]) {
+            const execute = original as (...a: unknown[]) => Promise<unknown>;
+            if (this === db) return execute.apply(this, args);
+            const note = (error: { code?: string } | null | undefined) => {
+              if (error?.code) codes.push(error.code);
+            };
+            const send = () => {
+              const last = args.at(-1);
+              if (typeof last === "function")
+                args[args.length - 1] = (error: never, ...rest: unknown[]) => {
+                  note(error);
+                  return last(error, ...rest);
+                };
+              const result = execute.apply(this, args);
+              result?.catch?.(note);
+              return result;
+            };
+            const sql =
+              typeof args[0] === "string"
+                ? args[0]
+                : ((args[0] as { text?: string })?.text ?? "");
+            if (gated || this === rival) return send();
+            // Delete first: the writer stops before it touches the Job or the delegation.
+            if (
+              order === "delete first" &&
+              (jobKeyShare.test(sql) || delegationWrite.test(sql))
+            ) {
+              gated = true;
+              reached();
+              return gate.then(send);
+            }
+            // Writer first: the writer stops right after it wrote the delegation's row.
+            if (order === "writer first" && delegationWrite.test(sql)) {
+              gated = true;
+              return send().then(async (value) => {
+                reached();
+                await gate;
+                return value;
+              });
+            }
+            return send();
+          } as never);
+        const blockedBy = async (sql: string, pid: number) => {
+          for (let i = 0; i < 500; i++) {
+            if ((await db.query(sql, [pid])).rows[0].blocked) return true;
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          return false;
+        };
+        try {
+          const resolving = call.resolve().then(
+            () => "commit",
+            (error) => error,
+          );
+          await atGate;
+          await rival.query("BEGIN");
+          const remove = () =>
+            rival.query(`DELETE FROM ${net("mainnet", "Job")} WHERE id=$1`, [
+              world.ids.job,
+            ]);
+          let blocked: boolean, deleted: unknown;
+          if (order === "writer first") {
+            const deleting = remove().then(
+              async () => {
+                await rival.query("COMMIT");
+                return "commit";
+              },
+              async (error: { code?: string }) => {
+                await rival.query("ROLLBACK");
+                return error.code;
+              },
+            );
+            blocked = await blockedBy(
+              "SELECT cardinality(pg_blocking_pids($1))>0 AS blocked",
+              rivalPid,
+            );
+            release();
+            deleted = await deleting;
+          } else {
+            // The delete holds the Job; it commits only once the writer waits on it.
+            await remove();
+            release();
+            blocked = await blockedBy(
+              "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS blocked",
+              rivalPid,
+            );
+            await rival.query("COMMIT");
+            deleted = "commit";
+          }
+          await resolving;
+          expect(blocked).toBe(true);
+          expect(codes).not.toContain("40P01");
+          expect(deleted).toBe("commit");
+          const { rows } = await db.query(
+            `SELECT count(*)::int AS n FROM ${link("mainnet")} l LEFT JOIN ${net("mainnet", "Job")} j ON j.id=l."jobId" WHERE j.id IS NULL`,
+          );
+          expect(rows[0].n).toBe(0);
+        } finally {
+          release();
+          spy.mockRestore();
+          await rival.end();
+        }
+      },
+      30000,
     );
   },
 );

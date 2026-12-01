@@ -7,10 +7,7 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { createAgentJobForUser } from "@/helpers/job";
 import { networkStamp } from "@/helpers/preprod-control";
 import { jsonInput } from "@/helpers/prisma-json";
-import {
-  delegationJobLink,
-  lockDelegationJob,
-} from "@/helpers/soko-bot-delegation-job";
+import { delegationJobLink } from "@/helpers/soko-bot-delegation-job";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { createNetworkScope } from "@/lib/db/network-scope";
@@ -132,6 +129,8 @@ export async function applyDecision(
     if (decision.toolName === "hire_agent") {
       const { followUp, followUpAllows, ...hire } =
         parseHireAgentInput(proposal);
+      // shortcut: the bot hires on Mainnet, as it did; slice 30-4 passes the turn's Network.
+      const scope = createNetworkScope("mainnet");
       const existingDelegation = await prisma.sokoBotDelegation.findUnique({
         where: {
           turnId_toolCallId: {
@@ -141,7 +140,10 @@ export async function applyDecision(
         },
         select: { jobId: true, outcome: true, error: true, network: true },
       });
-      if (existingDelegation?.network === "preprod") {
+      if (
+        existingDelegation?.network != null &&
+        existingDelegation.network !== scope.network
+      ) {
         throw new DetachedNetworkRefusal(
           CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
         );
@@ -164,8 +166,6 @@ export async function applyDecision(
           "Agent hire is already processing",
         );
       }
-      // shortcut: the bot hires on Mainnet, as it did; slice 30-4 passes the turn's Network.
-      const scope = createNetworkScope("mainnet");
       const job = await createAgentJobForUser({
         scope,
         owner: {
@@ -454,7 +454,7 @@ export async function applyDecision(
           } else {
             // shortcut: the input goes to a Mainnet Job; slice 30-4 passes the turn's Network
             const scope = createNetworkScope("mainnet");
-            await tx.$queryRaw(lockDelegationJob(scope, event.job.id));
+            // No explicit Job lock: this INSERT's key check takes the Job's key-share lock before any other session can see the row.
             await tx.sokoBotDelegation.create({
               data: {
                 ...(await networkStamp(actionContext.provenance, tx)),

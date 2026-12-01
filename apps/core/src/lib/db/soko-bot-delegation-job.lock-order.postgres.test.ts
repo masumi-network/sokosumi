@@ -172,7 +172,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               `INSERT INTO ${table}(id,"updatedAt","agentId","agentJobId","jobType","workspaceId") VALUES ($1,now(),$2,$1,'FREE',$3)`,
               [jobId, ids.agent, ids.workspace],
             );
-          } else {
+          } else if (test.writer === "W3") {
+            // W2 takes no explicit lock: its INSERT's key check locks the Job.
             const lock = lockDelegationJob(scope, jobId);
             await writer.query(lock.text, lock.values);
           }
@@ -219,7 +220,11 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             )
           ).rowCount;
         };
-        await writer.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+        // W1 and W2 run in serializableTransaction; W3's batch at the default.
+        const serializable = test.writer !== "W3";
+        await writer.query(
+          `BEGIN ISOLATION LEVEL ${serializable ? "SERIALIZABLE" : "READ COMMITTED"}`,
+        );
         await rival.query("BEGIN ISOLATION LEVEL READ COMMITTED");
         let writerResult, rivalResult;
         if (test.order === "writer first") {
@@ -249,11 +254,15 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               "\n",
           );
         expect(orphans).toBe(0);
-        for (const result of [writerResult, rivalResult]) {
-          expect(["commit", "reservation changed", "23503", "23001"]).toContain(
-            result.outcome,
-          );
-        }
+        // serializableTransaction retries a 40001 of W1 and W2.
+        expect([
+          "commit",
+          "reservation changed",
+          "23503",
+          "23001",
+          ...(serializable ? ["40001"] : []),
+        ]).toContain(writerResult.outcome);
+        expect(["commit", "23503", "23001"]).toContain(rivalResult.outcome);
         if (!conflictVisible)
           expect(rivalResult).toEqual({ outcome: "commit", changed: 0 });
         if (
@@ -261,9 +270,10 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           test.rival === "Job delete" &&
           !freshJob
         )
-          expect(writerResult.constraint).toBe(
-            "soko_bot_delegation_jobId_fkey",
-          );
+          expect(
+            writerResult.outcome === "40001" ||
+              writerResult.constraint === "soko_bot_delegation_jobId_fkey",
+          ).toBe(true);
       },
       15000,
     );
