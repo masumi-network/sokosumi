@@ -2250,6 +2250,40 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
       { name: "drain", cursor: "drained", at: "onDiff", logs: 0 },
     ];
 
+    // origin/main's drained mark is an `updateMany`, which writes nothing
+    // when the row is gone; the lease's cursor write inserts it.
+    it("inserts the drained mark when the cursor row was deleted by hand during the run", async () => {
+      if (network === "preprod") await openPreprod();
+      await seedAgent(db());
+      await seedCursor("drained", key);
+      answer({
+        onDiff: async () => {
+          await tables.shared.syncMetadata.delete({ where: { key } });
+        },
+      });
+      const response = await tickAt(path);
+      expect(response.status).toBe(200);
+      expect(runOutcomes()).toEqual(["completed"]);
+      expect(
+        (await imagesOf(key)).map(({ op, cursorId, lastSyncedAt }) => ({
+          op,
+          cursorId,
+          lastSyncedAt,
+        })),
+      ).toEqual([
+        {
+          op: "DELETE",
+          cursorId: null,
+          lastSyncedAt: new Date(clock.getTime() - HOUR),
+        },
+        {
+          op: "INSERT",
+          cursorId: null,
+          lastSyncedAt: new Date(clock.getTime() - 300_000),
+        },
+      ]);
+    }, 30_000);
+
     it.each(stale)(
       "advances the cursor while the stale tick's $name writes nothing (test 10)",
       async (item) => {
