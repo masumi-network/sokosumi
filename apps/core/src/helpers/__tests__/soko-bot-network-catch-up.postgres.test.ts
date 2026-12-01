@@ -30,17 +30,28 @@ describe.skipIf(!enabled)("Soko Bot Network count", () => {
     "counts only eligible %s rows and fails the gate when any remain",
     async (target) => {
       const schema = `catch_up_${randomUUID().replaceAll("-", "")}`;
+      const mainnetSchema = `${schema}_mainnet`;
       const env = {
         ...process.env,
         DATABASE_URL_UNPOOLED: "",
         DATABASE_SCHEMA_SHARED: schema,
-        DATABASE_SCHEMA_MAINNET: "catch_up_mainnet",
+        DATABASE_SCHEMA_MAINNET: mainnetSchema,
         DATABASE_SCHEMA_PREPROD: "catch_up_preprod",
         NETWORK_PREPROD_ENABLED: "false",
       };
-      const { sharedTable } = createSqlTables(sqlTableLayoutFromEnv(env));
+      const { netTable, sharedTable } = createSqlTables(
+        sqlTableLayoutFromEnv(env),
+      );
       const original = createSqlTables(sqlTableLayoutFromEnv(process.env));
-      const table = sharedTable(target).sql;
+      // Ticket 54: the schedule is a Network table, counted in Mainnet's schema.
+      const tableOf = (
+        name: (typeof TABLES)[number],
+        tables: Pick<typeof original, "netTable" | "sharedTable">,
+      ) =>
+        name === "soko_bot_schedule"
+          ? tables.netTable("mainnet", name)
+          : tables.sharedTable(name);
+      const table = tableOf(target, { netTable, sharedTable }).sql;
       const hasJob = target !== "soko_bot_turn";
       const client = new Client({ connectionString: process.env.DATABASE_URL });
       const count = (connectionEnv: NodeJS.ProcessEnv = {}) =>
@@ -62,12 +73,13 @@ describe.skipIf(!enabled)("Soko Bot Network count", () => {
         // The CLI connects separately. Give it committed fixtures in a private
         // schema so the gate counts only this test's rows.
         await client.query(`CREATE SCHEMA "${schema}"`);
+        await client.query(`CREATE SCHEMA "${mainnetSchema}"`);
         for (const name of TABLES) {
           const links = name === "soko_bot_turn" ? "" : ', "jobId", "taskId"';
           await client.query(`
-            CREATE TABLE ${sharedTable(name).sql} AS
+            CREATE TABLE ${tableOf(name, { netTable, sharedTable }).sql} AS
             SELECT 0::int AS fixture, "network", "updatedAt"${links}
-            FROM ${original.sharedTable(name).sql} WITH NO DATA
+            FROM ${tableOf(name, original).sql} WITH NO DATA
           `);
         }
         await client.query(`
@@ -101,7 +113,9 @@ describe.skipIf(!enabled)("Soko Bot Network count", () => {
         ).resolves.toMatchObject({ stdout: countOutput(0) });
       } finally {
         try {
-          await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+          await client.query(
+            `DROP SCHEMA IF EXISTS "${schema}", "${mainnetSchema}" CASCADE`,
+          );
         } finally {
           await client.end();
         }

@@ -2,12 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   Prisma,
   type SokoBot,
+  type SokoBotScheduleRunStatus,
   type SokoBotTurn,
   type SokoBotTurnSource,
   SokoBotTurnStatus,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { netType, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   applyVersionCapabilities,
   CMO_PRODUCTION_TURN_PREFIX,
@@ -95,6 +96,7 @@ import {
   createNetworkScope,
   createRefusedNetworkScope,
   type NetworkScope,
+  sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -729,6 +731,71 @@ const TURN_CHAT_ATTRIBUTION_INCLUDE = {
   },
 } as const;
 
+/** The same without the schedule, which the split layout reads apart. */
+const TURN_CHAT_MENTION_INCLUDE = {
+  askedBy: TURN_CHAT_ATTRIBUTION_INCLUDE.askedBy,
+  chatMention: TURN_CHAT_ATTRIBUTION_INCLUDE.chatMention,
+} as const;
+
+/**
+ * The schedule each turn ran for, on the split layout, as
+ * `TURN_CHAT_ATTRIBUTION_INCLUDE` reads it.
+ */
+async function withTurnScheduleAttribution<T extends { id: string }>(
+  scope: NetworkScope,
+  turns: T[],
+) {
+  const runs = await scope.networkDb.sokoBotScheduleRun.findMany({
+    where: { turnId: { in: turns.map((turn) => turn.id) } },
+    select: {
+      turnId: true,
+      schedule: { select: { name: true, systemKey: true } },
+    },
+  });
+  const byTurn = new Map(
+    runs.map(({ turnId, schedule }) => [turnId, { schedule }]),
+  );
+  return turns.map((turn) => ({
+    ...turn,
+    scheduleRun: byTurn.get(turn.id) ?? null,
+  }));
+}
+
+/** What a turn's settlement reads of the turn, besides its schedule run. */
+const SETTLEMENT_TURN_SELECT = {
+  sokoBotId: true,
+  clientTurnId: true,
+  requestedByUserId: true,
+  sokoBot: { select: { userId: true } },
+  workspaceId: true,
+  versionId: true,
+  askedByUserId: true,
+  chainDepth: true,
+  eveSessionId: true,
+  startedAt: true,
+  costUsdMicros: true,
+  usage: true,
+  status: true,
+  network: true,
+  preprodGeneration: true,
+  finalAnswer: true,
+  responseContract: true,
+  capabilityNames: true,
+  route: true,
+  parentTurnId: true,
+  leaseToken: true,
+  cancellationRequestedAt: true,
+} as const;
+
+/** What a turn's settlement reads of its schedule run. */
+const SETTLEMENT_SCHEDULE_RUN_SELECT = {
+  id: true,
+  scheduleId: true,
+  status: true,
+  attempt: true,
+  leaseToken: true,
+} as const;
+
 /**
  * Whether the turn was for a change. Chat turns a person asked for carry every
  * tool, so the tools alone no longer say so; the route Jev read does.
@@ -1230,6 +1297,7 @@ export class SokoBotControlPlane {
   }
 
   private async bindScheduleReservation(
+    scope: NetworkScope,
     tx: Prisma.TransactionClient,
     input: StartSokoBotTurnInput,
     sokoBotId: string,
@@ -1240,7 +1308,26 @@ export class SokoBotControlPlane {
     if (!reservation) return;
     const expectedPrompt =
       "expectedPrompt" in reservation ? reservation.expectedPrompt : message;
-    const bound = await tx.sokoBotScheduleRun.updateMany({
+    const net = sharedTxAsNetworkDb(scope, tx);
+    if (!net) {
+      const boundCount = await this.bindScheduleRunOnSplitTx(scope, tx, {
+        runId: reservation.runId,
+        attempt: reservation.attempt,
+        leaseToken: reservation.leaseToken,
+        expectedPrompt,
+        sokoBotId,
+        actingUserId: input.userId,
+        workspaceId: input.workspaceId,
+        turnId,
+      });
+      if (boundCount !== 1) {
+        throw new SokoBotStartAbortedError(
+          "Soko Bot schedule occurrence lease was replaced",
+        );
+      }
+      return;
+    }
+    const bound = await net.sokoBotScheduleRun.updateMany({
       where: {
         id: reservation.runId,
         status: "CLAIMED",
@@ -1272,7 +1359,59 @@ export class SokoBotControlPlane {
     }
   }
 
+  /**
+   * `bindScheduleReservation`'s compare-and-set on the split layout: the same
+   * rows, on the start's own transaction. Returns how many runs it bound.
+   */
+  private async bindScheduleRunOnSplitTx(
+    scope: NetworkScope,
+    tx: Prisma.TransactionClient,
+    input: {
+      runId: string;
+      attempt: number;
+      leaseToken: string;
+      expectedPrompt: string | null | undefined;
+      sokoBotId: string;
+      actingUserId: string | null;
+      workspaceId: string;
+      turnId: string;
+    },
+  ): Promise<number> {
+    // Prisma refuses an undefined filter value before it sends anything.
+    if (input.expectedPrompt === undefined)
+      throw new Error("A schedule reservation's expected prompt is undefined");
+    const bound = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE ${scope.networkTable("soko_bot_schedule_run")} AS r
+      SET "turnId" = ${input.turnId}::uuid, "updatedAt" = ${new Date()}
+      WHERE r."id" = ${input.runId}::uuid
+        AND r."status" = 'CLAIMED'::${netType(scope.network, "SokoBotScheduleRunStatus")}
+        AND r."attempt" = ${input.attempt}
+        AND r."leaseToken" = ${input.leaseToken}
+        AND r."prompt" IS NOT DISTINCT FROM ${input.expectedPrompt}
+        AND EXISTS (
+          SELECT 1 FROM ${scope.networkTable("soko_bot_schedule")} s
+          WHERE s."id" = r."scheduleId"
+            AND s."sokoBotId" = ${input.sokoBotId}::uuid
+            AND (${input.actingUserId}::text IS NULL OR s."requestedByUserId" = ${input.actingUserId})
+            AND s."workspaceId" = ${input.workspaceId}::uuid
+        )
+        AND (
+          r."turnId" = ${input.turnId}::uuid
+          OR (
+            r."turnId" IS NULL
+            AND EXISTS (
+              SELECT 1 FROM ${scope.networkTable("soko_bot_schedule")} s
+              WHERE s."id" = r."scheduleId" AND (s."enabled" OR s."runOnce")
+            )
+          )
+        )
+      RETURNING r."id"
+    `;
+    return bound.length;
+  }
+
   private async bindAdminScheduleReservation(
+    scope: NetworkScope,
     tx: Prisma.TransactionClient,
     input: StartSokoBotTurnInput,
     sokoBotId: string,
@@ -1281,25 +1420,28 @@ export class SokoBotControlPlane {
   ): Promise<void> {
     const reservation = input.adminScheduleReservation;
     if (!reservation) return;
+    const net = sharedTxAsNetworkDb(scope, tx);
     if (reservation.kind === "BOUND_REPLAY") {
-      const bound = await tx.sokoBotScheduleRun.findUnique({
-        where: { id: reservation.runId },
-        select: {
-          turnId: true,
-          status: true,
-          attempt: true,
-          prompt: true,
-          schedule: {
+      const bound = !net
+        ? await this.readBoundScheduleRunOnSplitTx(scope, tx, reservation.runId)
+        : await net.sokoBotScheduleRun.findUnique({
+            where: { id: reservation.runId },
             select: {
-              sokoBotId: true,
-              requestedByUserId: true,
-              systemKey: true,
-              workspaceId: true,
-              sokoBot: { select: { userId: true } },
+              turnId: true,
+              status: true,
+              attempt: true,
+              prompt: true,
+              schedule: {
+                select: {
+                  sokoBotId: true,
+                  requestedByUserId: true,
+                  systemKey: true,
+                  workspaceId: true,
+                  sokoBot: { select: { userId: true } },
+                },
+              },
             },
-          },
-        },
-      });
+          });
       if (
         !bound ||
         bound.turnId !== reservation.boundTurnId ||
@@ -1319,7 +1461,27 @@ export class SokoBotControlPlane {
       }
       return;
     }
-    const bound = await tx.sokoBotScheduleRun.updateMany({
+    if (!net) {
+      const boundCount = await this.retryScheduleRunOnSplitTx(scope, tx, {
+        runId: reservation.runId,
+        expectedStatus: reservation.expectedStatus,
+        expectedAttempt: reservation.expectedAttempt,
+        previousTurnId: reservation.previousTurnId,
+        expectedPrompt: reservation.expectedPrompt,
+        sokoBotId,
+        actingUserId: input.userId,
+        workspaceId: input.workspaceId,
+        turnId,
+        message,
+      });
+      if (boundCount !== 1) {
+        throw new SokoBotStartAbortedError(
+          "Soko Bot admin schedule retry was replaced",
+        );
+      }
+      return;
+    }
+    const bound = await net.sokoBotScheduleRun.updateMany({
       where: {
         id: reservation.runId,
         status: reservation.expectedStatus,
@@ -1351,6 +1513,101 @@ export class SokoBotControlPlane {
     }
   }
 
+  /** An admin's bound replay reads its run and schedule on the split layout. */
+  private async readBoundScheduleRunOnSplitTx(
+    scope: NetworkScope,
+    tx: Prisma.TransactionClient,
+    runId: string,
+  ) {
+    const [row] = await tx.$queryRaw<
+      {
+        turnId: string | null;
+        status: SokoBotScheduleRunStatus;
+        attempt: number;
+        prompt: string | null;
+        sokoBotId: string;
+        requestedByUserId: string | null;
+        systemKey: string | null;
+        workspaceId: string;
+      }[]
+    >`
+      SELECT r."turnId", r."status"::text AS "status", r."attempt", r."prompt",
+        s."sokoBotId", s."requestedByUserId", s."systemKey", s."workspaceId"
+      FROM ${scope.networkTable("soko_bot_schedule_run")} r
+      JOIN ${scope.networkTable("soko_bot_schedule")} s ON s."id" = r."scheduleId"
+      WHERE r."id" = ${runId}::uuid
+    `;
+    if (!row) return null;
+    const sokoBot = await tx.sokoBot.findUnique({
+      where: { id: row.sokoBotId },
+      select: { userId: true },
+    });
+    // The schedule's bot is required: its key removes the schedule with it.
+    if (!sokoBot) return null;
+    const { sokoBotId, requestedByUserId, systemKey, workspaceId, ...run } =
+      row;
+    return {
+      ...run,
+      schedule: {
+        sokoBotId,
+        requestedByUserId,
+        systemKey,
+        workspaceId,
+        sokoBot,
+      },
+    };
+  }
+
+  /**
+   * An admin's retry of a finished run on the split layout: the same
+   * compare-and-set, on the start's own transaction. Returns how many runs it
+   * bound.
+   */
+  private async retryScheduleRunOnSplitTx(
+    scope: NetworkScope,
+    tx: Prisma.TransactionClient,
+    input: {
+      runId: string;
+      expectedStatus: "FAILED" | "DEAD_LETTER";
+      expectedAttempt: number;
+      previousTurnId: string | null;
+      expectedPrompt: string | null;
+      sokoBotId: string;
+      actingUserId: string | null;
+      workspaceId: string;
+      turnId: string;
+      message: string;
+    },
+  ): Promise<number> {
+    const bound = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE ${scope.networkTable("soko_bot_schedule_run")} AS r
+      SET "status" = 'RUNNING'::${netType(scope.network, "SokoBotScheduleRunStatus")},
+        "attempt" = r."attempt" + 1,
+        "turnId" = ${input.turnId}::uuid,
+        "prompt" = ${input.message},
+        "completedAt" = NULL,
+        "errorKind" = NULL,
+        "errorDetail" = NULL,
+        "leaseToken" = NULL,
+        "leaseExpiresAt" = NULL,
+        "updatedAt" = ${new Date()}
+      WHERE r."id" = ${input.runId}::uuid
+        AND r."status" = ${input.expectedStatus}::${netType(scope.network, "SokoBotScheduleRunStatus")}
+        AND r."attempt" = ${input.expectedAttempt}
+        AND r."turnId" IS NOT DISTINCT FROM ${input.previousTurnId}::uuid
+        AND r."prompt" IS NOT DISTINCT FROM ${input.expectedPrompt}
+        AND EXISTS (
+          SELECT 1 FROM ${scope.networkTable("soko_bot_schedule")} s
+          WHERE s."id" = r."scheduleId"
+            AND s."sokoBotId" = ${input.sokoBotId}::uuid
+            AND (${input.actingUserId}::text IS NULL OR s."requestedByUserId" = ${input.actingUserId})
+            AND s."workspaceId" = ${input.workspaceId}::uuid
+        )
+      RETURNING r."id"
+    `;
+    return bound.length;
+  }
+
   private async bindTurnReservation(
     tx: Prisma.TransactionClient,
     input: StartSokoBotTurnInput,
@@ -1358,8 +1615,18 @@ export class SokoBotControlPlane {
     turnId: string,
     message: string,
   ): Promise<void> {
-    await this.bindScheduleReservation(tx, input, sokoBotId, turnId, message);
+    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    const scope = createNetworkScope("mainnet");
+    await this.bindScheduleReservation(
+      scope,
+      tx,
+      input,
+      sokoBotId,
+      turnId,
+      message,
+    );
     await this.bindAdminScheduleReservation(
+      scope,
       tx,
       input,
       sokoBotId,
@@ -1973,33 +2240,46 @@ export class SokoBotControlPlane {
     const take = Math.min(Math.max(options.take ?? 50, 1), 100);
     const bot = await memberSokoBot(userId, workspaceId, selector);
     if (!bot) return { turns: [], count: 0, hasMore: false };
-    const turns = await prisma.sokoBotTurn.findMany({
+    const page = {
       where: { sokoBotId: bot.id },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: take + 1,
       ...(options.cursor
         ? { cursor: { id: options.cursor }, skip: 1 }
         : undefined),
-      include: {
-        ...TURN_CHAT_ATTRIBUTION_INCLUDE,
-        toolCalls: {
-          where: { capability: "preview_result", status: "COMPLETED" },
-          select: { result: true },
-          orderBy: { createdAt: "asc" },
-          take: 24,
-        },
-        events: { orderBy: { sequence: "asc" } },
-        delegations: true,
-        pendingDecisions: {
-          where: {
-            OR: [
-              { status: { not: "PENDING" } },
-              { status: "PENDING", expiresAt: { gt: new Date() } },
-            ],
-          },
+    } satisfies Prisma.SokoBotTurnFindManyArgs;
+    const listInclude = {
+      toolCalls: {
+        where: { capability: "preview_result", status: "COMPLETED" },
+        select: { result: true },
+        orderBy: { createdAt: "asc" },
+        take: 24,
+      },
+      events: { orderBy: { sequence: "asc" } },
+      delegations: true,
+      pendingDecisions: {
+        where: {
+          OR: [
+            { status: { not: "PENDING" } },
+            { status: "PENDING", expiresAt: { gt: new Date() } },
+          ],
         },
       },
-    });
+    } satisfies Prisma.SokoBotTurnInclude;
+    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    const scope = createNetworkScope("mainnet");
+    const turns = sharedTxAsNetworkDb(scope, scope.sharedDb)
+      ? await prisma.sokoBotTurn.findMany({
+          ...page,
+          include: { ...TURN_CHAT_ATTRIBUTION_INCLUDE, ...listInclude },
+        })
+      : await withTurnScheduleAttribution(
+          scope,
+          await prisma.sokoBotTurn.findMany({
+            ...page,
+            include: { ...TURN_CHAT_MENTION_INCLUDE, ...listInclude },
+          }),
+        );
     const hasMore = turns.length > take;
     if (hasMore) turns.pop();
     const count = await prisma.sokoBotTurn.count({
@@ -2025,28 +2305,42 @@ export class SokoBotControlPlane {
 
   /** A shared bot's turns are readable by every member: pass its id. */
   async getTurn(userId: string, turnId: string, sokoBotId?: string) {
-    const turn = await prisma.sokoBotTurn.findFirst({
-      // Without a bot, the caller's own bot: a shared bot's turn also records
-      // its asker as Requester, and leaving the organization must end that read.
-      where: sokoBotId
-        ? { id: turnId, sokoBotId }
-        : { id: turnId, requestedByUserId: userId, sokoBot: { userId } },
-      include: {
-        events: { orderBy: { sequence: "asc" } },
-        delegations: true,
-        pendingDecisions: {
-          where: {
-            OR: [
-              { status: { not: "PENDING" } },
-              { status: "PENDING", expiresAt: { gt: new Date() } },
-            ],
-          },
+    // Without a bot, the caller's own bot: a shared bot's turn also records
+    // its asker as Requester, and leaving the organization must end that read.
+    const where = sokoBotId
+      ? { id: turnId, sokoBotId }
+      : { id: turnId, requestedByUserId: userId, sokoBot: { userId } };
+    const turnInclude = {
+      events: { orderBy: { sequence: "asc" } },
+      delegations: true,
+      pendingDecisions: {
+        where: {
+          OR: [
+            { status: { not: "PENDING" } },
+            { status: "PENDING", expiresAt: { gt: new Date() } },
+          ],
         },
-        toolCalls: { orderBy: { createdAt: "asc" } },
-        contextSnapshot: { select: { packet: true } },
-        ...TURN_CHAT_ATTRIBUTION_INCLUDE,
       },
-    });
+      toolCalls: { orderBy: { createdAt: "asc" } },
+      contextSnapshot: { select: { packet: true } },
+    } satisfies Prisma.SokoBotTurnInclude;
+    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    const scope = createNetworkScope("mainnet");
+    const turn = sharedTxAsNetworkDb(scope, scope.sharedDb)
+      ? await prisma.sokoBotTurn.findFirst({
+          where,
+          include: { ...turnInclude, ...TURN_CHAT_ATTRIBUTION_INCLUDE },
+        })
+      : await prisma.sokoBotTurn
+          .findFirst({
+            where,
+            include: { ...turnInclude, ...TURN_CHAT_MENTION_INCLUDE },
+          })
+          .then(async (found) =>
+            found
+              ? ((await withTurnScheduleAttribution(scope, [found]))[0] ?? null)
+              : null,
+          );
     if (!turn) throw new SokoBotNotFoundError("Soko Bot turn not found");
     const { contextSnapshot, ...rest } = turn;
     return {
@@ -2125,47 +2419,26 @@ export class SokoBotControlPlane {
       chargedCusoProjectId = null;
       cmoTurnEnded = null;
       deliver = false;
-      const turn = await tx.sokoBotTurn.findUnique({
-        where: {
-          id: input.turnId,
-          ...(input.staleNetwork
-            ? { OR: [{ network: "preprod" }, { network: null }] }
-            : {}),
-        },
-        select: {
-          sokoBotId: true,
-          clientTurnId: true,
-          requestedByUserId: true,
-          sokoBot: { select: { userId: true } },
-          workspaceId: true,
-          versionId: true,
-          askedByUserId: true,
-          chainDepth: true,
-          eveSessionId: true,
-          startedAt: true,
-          costUsdMicros: true,
-          usage: true,
-          status: true,
-          network: true,
-          preprodGeneration: true,
-          finalAnswer: true,
-          responseContract: true,
-          capabilityNames: true,
-          route: true,
-          parentTurnId: true,
-          leaseToken: true,
-          cancellationRequestedAt: true,
-          scheduleRun: {
+      const turnWhere: Prisma.SokoBotTurnWhereUniqueInput = {
+        id: input.turnId,
+        ...(input.staleNetwork
+          ? { OR: [{ network: "preprod" }, { network: null }] }
+          : {}),
+      };
+      const turn = !sharedTxAsNetworkDb(billingScope, tx)
+        ? await this.readSettlementTurnOnSplitTx(
+            billingScope,
+            tx,
+            turnWhere,
+            input.turnId,
+          )
+        : await tx.sokoBotTurn.findUnique({
+            where: turnWhere,
             select: {
-              id: true,
-              scheduleId: true,
-              status: true,
-              attempt: true,
-              leaseToken: true,
+              ...SETTLEMENT_TURN_SELECT,
+              scheduleRun: { select: SETTLEMENT_SCHEDULE_RUN_SELECT },
             },
-          },
-        },
-      });
+          });
       if (!turn) return false;
       if (!ACTIVE_TURN_STATUSES.some((status) => status === turn.status)) {
         return false;
@@ -2408,38 +2681,62 @@ export class SokoBotControlPlane {
       if (scheduleRun) {
         const completed = settledStatus === "COMPLETED";
         const scheduleErrorDetail = completed ? null : errorDetail;
-        const scheduleRunUpdate = await tx.sokoBotScheduleRun.updateMany({
-          where: {
-            id: scheduleRun.id,
-            status: scheduleRun.status,
-            attempt: scheduleRun.attempt,
-            leaseToken: scheduleRun.leaseToken,
-          },
-          data: {
-            status: completed ? "COMPLETED" : "FAILED",
-            completedAt: now,
-            leaseToken: null,
-            leaseExpiresAt: null,
-            errorKind: completed
-              ? null
-              : (errorKind ?? settledStatus.toLowerCase()),
-            ...(scheduleErrorDetail !== undefined
-              ? { errorDetail: scheduleErrorDetail }
-              : {}),
-          },
-        });
+        const scheduleNet = sharedTxAsNetworkDb(billingScope, tx);
+        const scheduleRunUpdate = !scheduleNet
+          ? await this.settleScheduleRunOnSplitTx(billingScope, tx, {
+              run: scheduleRun,
+              completed,
+              now,
+              errorKind: completed
+                ? null
+                : (errorKind ?? settledStatus.toLowerCase()),
+              errorDetail: scheduleErrorDetail,
+            })
+          : await scheduleNet.sokoBotScheduleRun.updateMany({
+              where: {
+                id: scheduleRun.id,
+                status: scheduleRun.status,
+                attempt: scheduleRun.attempt,
+                leaseToken: scheduleRun.leaseToken,
+              },
+              data: {
+                status: completed ? "COMPLETED" : "FAILED",
+                completedAt: now,
+                leaseToken: null,
+                leaseExpiresAt: null,
+                errorKind: completed
+                  ? null
+                  : (errorKind ?? settledStatus.toLowerCase()),
+                ...(scheduleErrorDetail !== undefined
+                  ? { errorDetail: scheduleErrorDetail }
+                  : {}),
+              },
+            });
         // A turn the platform failed says nothing about its schedule.
         if (scheduleRunUpdate.count === 1) {
           if (completed) {
-            await recordCompletedScheduleRun(tx, scheduleRun.scheduleId, now);
+            await recordCompletedScheduleRun(
+              billingScope,
+              tx,
+              scheduleRun.scheduleId,
+              now,
+            );
           } else if (
             !staleNetwork &&
             !isPlatformTurnFailure(errorKind ?? null)
           ) {
-            await tx.sokoBotSchedule.update({
-              where: { id: scheduleRun.scheduleId },
-              data: { consecutiveFailures: { increment: 1 } },
-            });
+            if (!scheduleNet) {
+              await this.countScheduleFailureOnSplitTx(
+                billingScope,
+                tx,
+                scheduleRun.scheduleId,
+              );
+            } else {
+              await scheduleNet.sokoBotSchedule.update({
+                where: { id: scheduleRun.scheduleId },
+                data: { consecutiveFailures: { increment: 1 } },
+              });
+            }
           }
         }
       }
@@ -2519,6 +2816,91 @@ export class SokoBotControlPlane {
         return settled;
       },
     );
+  }
+
+  /**
+   * The settlement's turn and its schedule run on the split layout: the turn
+   * as Prisma reads it, then the run's load in Prisma's own text and values
+   * (the offset is bound as text, as Prisma binds it), sent where Prisma
+   * sends it, on the settlement's transaction.
+   */
+  private async readSettlementTurnOnSplitTx(
+    scope: NetworkScope,
+    tx: Prisma.TransactionClient,
+    where: Prisma.SokoBotTurnWhereUniqueInput,
+    turnId: string,
+  ) {
+    const turn = await tx.sokoBotTurn.findUnique({
+      where,
+      select: SETTLEMENT_TURN_SELECT,
+    });
+    if (!turn) return null;
+    const [scheduleRun] = await tx.$queryRaw<
+      {
+        id: string;
+        scheduleId: string;
+        status: SokoBotScheduleRunStatus;
+        attempt: number;
+        leaseToken: string | null;
+        turnId: string | null;
+      }[]
+    >`SELECT ${scope.networkTable("soko_bot_schedule_run")}."id", ${scope.networkTable("soko_bot_schedule_run")}."scheduleId", ${scope.networkTable("soko_bot_schedule_run")}."status"::text, ${scope.networkTable("soko_bot_schedule_run")}."attempt", ${scope.networkTable("soko_bot_schedule_run")}."leaseToken", ${scope.networkTable("soko_bot_schedule_run")}."turnId" FROM ${scope.networkTable("soko_bot_schedule_run")} WHERE ${scope.networkTable("soko_bot_schedule_run")}."turnId" = ${turnId} OFFSET ${"0"}`;
+    if (!scheduleRun) return { ...turn, scheduleRun: null };
+    const { turnId: _turnId, ...selected } = scheduleRun;
+    return { ...turn, scheduleRun: selected };
+  }
+
+  /**
+   * The settlement's compare-and-set on its schedule run, on the split
+   * layout: the same rows, on the settlement's transaction. A NULL lease
+   * token matches as Prisma matches it.
+   */
+  private async settleScheduleRunOnSplitTx(
+    scope: NetworkScope,
+    tx: Prisma.TransactionClient,
+    input: {
+      run: {
+        id: string;
+        status: SokoBotScheduleRunStatus;
+        attempt: number;
+        leaseToken: string | null;
+      };
+      completed: boolean;
+      now: Date;
+      errorKind: string | null;
+      errorDetail: string | null | undefined;
+    },
+  ): Promise<{ count: number }> {
+    const settled = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE ${scope.networkTable("soko_bot_schedule_run")}
+      SET "status" = ${input.completed ? "COMPLETED" : "FAILED"}::${netType(scope.network, "SokoBotScheduleRunStatus")},
+        "completedAt" = ${input.now},
+        "leaseToken" = NULL,
+        "leaseExpiresAt" = NULL,
+        "errorKind" = ${input.errorKind},
+        "errorDetail" = CASE WHEN ${input.errorDetail === undefined}::boolean THEN "errorDetail" ELSE ${input.errorDetail ?? null}::text END,
+        "updatedAt" = ${new Date()}
+      WHERE "id" = ${input.run.id}::uuid
+        AND "status" = ${input.run.status}::${netType(scope.network, "SokoBotScheduleRunStatus")}
+        AND "attempt" = ${input.run.attempt}
+        AND "leaseToken" IS NOT DISTINCT FROM ${input.run.leaseToken}
+      RETURNING "id"
+    `;
+    return { count: settled.length };
+  }
+
+  /** A failed run counts against its schedule, on the split layout. */
+  private async countScheduleFailureOnSplitTx(
+    scope: NetworkScope,
+    tx: Prisma.TransactionClient,
+    scheduleId: string,
+  ): Promise<void> {
+    await tx.$executeRaw`
+      UPDATE ${scope.networkTable("soko_bot_schedule")}
+      SET "consecutiveFailures" = "consecutiveFailures" + 1,
+        "updatedAt" = ${new Date()}
+      WHERE "id" = ${scheduleId}::uuid
+    `;
   }
 
   private async settleOwnedTurn(
@@ -3627,10 +4009,10 @@ export class SokoBotControlPlane {
             clientTurnId.startsWith(DELEGATION_EVENT_TURN_PREFIX) &&
             input.ownerOriginatedFollowUp === true) ||
             (isWatchClientTurnId(clientTurnId) && source === "CHAT"));
-        const ownerCompletedFollowUp =
+        const ownerWakeEligibleFollowUp =
           ownerFollowUp &&
           source === "EVENT" &&
-          input.delegationCompletedWithFollowUp === true;
+          input.delegationRequiresWakeModel === true;
         const turnModel = chooseTurnModel({
           version,
           clientTurnId,
@@ -3642,7 +4024,7 @@ export class SokoBotControlPlane {
             input.userId !== null &&
             input.background === undefined,
           ownerFollowUp,
-          ownerCompletedFollowUp,
+          ownerWakeEligibleFollowUp,
           ownerSchedule,
           classification: classification.classification,
           previous: previousTurn,
@@ -5131,8 +5513,9 @@ export class SokoBotControlPlane {
     );
   }
 
+  /** The console reaches Mainnet's schedules whatever Network the request names. */
   async updateSchedule(
-    input: UpdateSokoBotScheduleInput & {
+    input: Omit<UpdateSokoBotScheduleInput, "network"> & {
       stopRule?: OwnerAuthorityStopRuleInput;
     },
   ) {
@@ -5149,6 +5532,7 @@ export class SokoBotControlPlane {
     return translateScheduleErrors(() =>
       updateSokoBotSchedule({
         ...rest,
+        network: "mainnet",
         ...(rest.prompt === undefined
           ? {}
           : { capabilityNames: PERSON_SCHEDULE_CAPABILITIES }),
@@ -5164,7 +5548,11 @@ export class SokoBotControlPlane {
     bot: { workspaceId?: string; sokoBotId?: string } = {},
   ): Promise<void> {
     await translateScheduleErrors(() =>
-      deleteSokoBotSchedule(userId, { scheduleId, ...bot }),
+      deleteSokoBotSchedule(userId, {
+        network: "mainnet",
+        scheduleId,
+        ...bot,
+      }),
     );
   }
 
@@ -5241,6 +5629,10 @@ export class SokoBotControlPlane {
           : {},
       ],
     };
+    const scheduleScope = this.adminScheduleScope();
+    // On the split layout the schedules are counted after the batch.
+    const countsSchedules =
+      sharedTxAsNetworkDb(scheduleScope, scheduleScope.sharedDb) !== null;
     const include = {
       user: { select: { id: true, name: true, email: true } },
       createdByUser: { select: { id: true, name: true, email: true } },
@@ -5250,7 +5642,7 @@ export class SokoBotControlPlane {
           turns: true,
           // Auto-accepted actions leave ACCEPTED rows; only PENDING waits.
           pendingDecisions: { where: { status: "PENDING" as const } },
-          schedules: true,
+          schedules: countsSchedules,
         },
       },
     } satisfies Prisma.SokoBotInclude;
@@ -5305,6 +5697,12 @@ export class SokoBotControlPlane {
     ]);
     const hasMore = items.length > take;
     const page = items.slice(0, take);
+    const scheduleCounts = countsSchedules
+      ? null
+      : await this.countSchedulesOnSplit(
+          scheduleScope,
+          [...page, ...attention].map((bot) => bot.id),
+        );
     const evalSet = new Set(evalWorkspaces);
     const outOfCredits = await sokoBotIdsOutOfCredits(
       [...page, ...attention].map((bot) => ({
@@ -5319,6 +5717,14 @@ export class SokoBotControlPlane {
       ...bot
     }: T) => ({
       ...bot,
+      ...(scheduleCounts
+        ? {
+            _count: {
+              ...bot._count,
+              schedules: scheduleCounts.get(bot.id) ?? 0,
+            },
+          }
+        : {}),
       kind: cmoVersionIds.includes(bot.versionId ?? "")
         ? ("cmo" as const)
         : ("assistant" as const),
@@ -5340,36 +5746,51 @@ export class SokoBotControlPlane {
   }
 
   async getForAdmin(sokoBotId: string) {
-    const bot = await prisma.sokoBot.findFirst({
-      where: { id: sokoBotId, deletedAt: null },
-      include: {
-        user: { select: { id: true, name: true, email: true } },
-        turns: {
-          orderBy: { createdAt: "desc" },
-          take: 50,
-          include: {
-            events: { orderBy: { sequence: "asc" } },
-            toolCalls: { orderBy: { createdAt: "asc" } },
-            modelCalls: {
-              orderBy: { createdAt: "asc" },
-              omit: { turnId: true, generationId: true },
-            },
-            delegations: true,
-            pendingDecisions: true,
-            // The packet is the whole model input, often hundreds of KB per
-            // turn; the panel shows only the snapshot's metadata.
-            contextSnapshot: { omit: { packet: true } },
+    // The bot detail's relations, its schedules apart.
+    const include = {
+      user: { select: { id: true, name: true, email: true } },
+      turns: {
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        include: {
+          events: { orderBy: { sequence: "asc" } },
+          toolCalls: { orderBy: { createdAt: "asc" } },
+          modelCalls: {
+            orderBy: { createdAt: "asc" },
+            omit: { turnId: true, generationId: true },
           },
-        },
-        memoryRevisions: { orderBy: { version: "desc" }, take: 20 },
-        legacyMessages: { orderBy: { createdAt: "desc" }, take: 500 },
-        pendingDecisions: { orderBy: { createdAt: "desc" }, take: 50 },
-        schedules: {
-          orderBy: { createdAt: "desc" },
-          include: { runs: { orderBy: { scheduledFor: "desc" }, take: 20 } },
+          delegations: true,
+          pendingDecisions: true,
+          // The packet is the whole model input, often hundreds of KB per
+          // turn; the panel shows only the snapshot's metadata.
+          contextSnapshot: { omit: { packet: true } },
         },
       },
-    });
+      memoryRevisions: { orderBy: { version: "desc" }, take: 20 },
+      legacyMessages: { orderBy: { createdAt: "desc" }, take: 500 },
+      pendingDecisions: { orderBy: { createdAt: "desc" }, take: 50 },
+    } as const satisfies Prisma.SokoBotInclude;
+    const scheduleScope = this.adminScheduleScope();
+    const bot = sharedTxAsNetworkDb(scheduleScope, scheduleScope.sharedDb)
+      ? await prisma.sokoBot.findFirst({
+          where: { id: sokoBotId, deletedAt: null },
+          include: {
+            ...include,
+            schedules: {
+              orderBy: { createdAt: "desc" },
+              include: {
+                runs: { orderBy: { scheduledFor: "desc" }, take: 20 },
+              },
+            },
+          },
+        })
+      : await this.withSchedulesOnSplit(
+          scheduleScope,
+          await prisma.sokoBot.findFirst({
+            where: { id: sokoBotId, deletedAt: null },
+            include,
+          }),
+        );
     if (!bot) throw new SokoBotNotFoundError("Soko Bot not found");
     const adminActions = await prisma.sokoBotAdminAction.findMany({
       where: { sokoBotId },
@@ -5411,6 +5832,60 @@ export class SokoBotControlPlane {
       adminActions,
       runtimeHealth,
     });
+  }
+
+  // shortcut: the admin console and the Calendar read Mainnet's schedules until 30-5
+  private adminScheduleScope(): NetworkScope {
+    return createNetworkScope("mainnet");
+  }
+
+  /** Split layout: how many schedules each bot has in Mainnet's table. */
+  private async countSchedulesOnSplit(
+    scope: NetworkScope,
+    sokoBotIds: string[],
+  ): Promise<Map<string, number>> {
+    const counts = await scope.networkDb.sokoBotSchedule.groupBy({
+      by: ["sokoBotId"],
+      where: { sokoBotId: { in: [...new Set(sokoBotIds)] } },
+      _count: { _all: true },
+    });
+    return new Map(counts.map((row) => [row.sokoBotId, row._count._all]));
+  }
+
+  /**
+   * Split layout: the bot with Mainnet's schedules, newest first, each with
+   * its 20 newest runs: the object the relation read returns on today's
+   * layout.
+   */
+  private async withSchedulesOnSplit<T extends { id: string }>(
+    scope: NetworkScope,
+    bot: T | null,
+  ) {
+    if (!bot) return null;
+    const schedules = await scope.networkDb.sokoBotSchedule.findMany({
+      where: { sokoBotId: bot.id },
+      orderBy: { createdAt: "desc" },
+      include: { runs: { orderBy: { scheduledFor: "desc" }, take: 20 } },
+    });
+    return { ...bot, schedules };
+  }
+
+  /**
+   * Split layout: switches the schedule off on the admin action's shared
+   * transaction. False when the schedule went after it was read.
+   */
+  private async switchScheduleOffOnSplitTx(
+    scope: NetworkScope,
+    tx: Prisma.TransactionClient,
+    scheduleId: string,
+  ): Promise<boolean> {
+    const updated = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE ${scope.networkTable("soko_bot_schedule")}
+      SET "enabled" = false, "updatedAt" = ${new Date()}
+      WHERE "id" = ${scheduleId}::uuid
+      RETURNING "id"
+    `;
+    return updated.length === 1;
   }
 
   /**
@@ -6018,7 +6493,11 @@ export class SokoBotControlPlane {
         if (!input.targetId) {
           throw new SokoBotValidationError("Schedule target is required");
         }
-        const schedule = await prisma.sokoBotSchedule.findFirst({
+        const scheduleScope = this.adminScheduleScope();
+        const schedule = await (
+          sharedTxAsNetworkDb(scheduleScope, scheduleScope.sharedDb) ??
+          scheduleScope.networkDb
+        ).sokoBotSchedule.findFirst({
           where: { id: input.targetId, sokoBotId: bot.id },
           select: { id: true, enabled: true },
         });
@@ -6026,10 +6505,21 @@ export class SokoBotControlPlane {
           throw new SokoBotNotFoundError("Soko Bot schedule not found");
         }
         await prisma.$transaction(async (tx) => {
-          await tx.sokoBotSchedule.update({
-            where: { id: schedule.id },
-            data: { enabled: false },
-          });
+          const net = sharedTxAsNetworkDb(scheduleScope, tx);
+          if (net) {
+            await net.sokoBotSchedule.update({
+              where: { id: schedule.id },
+              data: { enabled: false },
+            });
+          } else if (
+            !(await this.switchScheduleOffOnSplitTx(
+              scheduleScope,
+              tx,
+              schedule.id,
+            ))
+          ) {
+            throw new SokoBotNotFoundError("Soko Bot schedule not found");
+          }
           await tx.sokoBotAdminAction.create({
             data: {
               operationId,
@@ -6162,7 +6652,11 @@ export class SokoBotControlPlane {
         if (isTemporaryScheduleRefusal(scheduleRun.schedule, error))
           throw error;
         if (error instanceof DetachedNetworkRefusal && error.final) {
-          await finishStaleSchedule(scheduleRun.schedule, scheduleRun);
+          await finishStaleSchedule(
+            createNetworkScope("mainnet"),
+            scheduleRun.schedule,
+            scheduleRun,
+          );
           await recordFailure(error);
           throw error;
         }

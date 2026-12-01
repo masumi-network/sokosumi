@@ -76,10 +76,10 @@ export function socialProviderWorkspace(
 }
 
 /**
-/** utxo AG's mainnet workspace, where a network opens before everyone gets it. */
+/** utxo AG's Workspace on the production deployment, where a network opens before everyone gets it. */
 function isSocialBetaProject(project: SocialProviderProject): boolean {
   return (
-    process.env.NETWORK === "Mainnet" &&
+    process.env.VERCEL_ENV === "production" &&
     project.workspace.organization?.slug === SOCIAL_BETA_ORGANIZATION_SLUG &&
     project.workspace.id === UTXO_MAINNET_WORKSPACE_ID
   );

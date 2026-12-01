@@ -29,6 +29,7 @@ import {
   postWritten,
 } from "@/helpers/cmo-post-plan";
 import { jsonInput } from "@/helpers/prisma-json";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   persistedToolResult,
@@ -11602,7 +11603,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       },
       select: { id: true },
     });
-    await prisma.sokoBotSchedule.create({
+    await createNetworkScope("mainnet").networkDb.sokoBotSchedule.create({
       data: {
         sokoBotId: bot.id,
         workspaceId: world.workspaceId,

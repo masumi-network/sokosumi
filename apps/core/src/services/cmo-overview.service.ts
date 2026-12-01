@@ -8,7 +8,11 @@ import { getWebAppBaseUrl } from "@/config/env";
 import { socialProviderWorkspace } from "@/config/social-providers";
 import { cmoReportForOwner } from "@/helpers/cmo-report-card";
 import { buildCreditsPayload } from "@/lib/credits/funding";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import type { CmoBrandMedia } from "@/schemas/cmo.schema";
@@ -270,6 +274,12 @@ export function withoutSkippedPieces<
   };
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 export async function getCmoOverview(
   target: CusoTarget,
   now: Date = new Date(),
@@ -451,7 +461,7 @@ export async function getCmoOverview(
     project,
     brandMedia?.pictures.map((picture) => picture.url) ?? [],
   );
-  const schedules = await prisma.sokoBotSchedule.findMany({
+  const schedules = await mainnetSchedules().sokoBotSchedule.findMany({
     where: { sokoBotId: cuso.sokoBotId, systemKey: { not: null } },
     select: {
       systemKey: true,

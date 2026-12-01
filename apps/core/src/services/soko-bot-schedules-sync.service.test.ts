@@ -115,6 +115,7 @@ import {
   sokoBotScheduleClientTurnId,
 } from "@/services/soko-bot-schedules-sync.service";
 import { expectCoreLog } from "@/test/core-log";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 function continueFor(maxChecks: number) {
   let checks = 0;
@@ -268,9 +269,12 @@ describe("SokoBotSchedulesSyncService", () => {
       },
     ]);
 
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(queryRawMock.mock.invocationCallOrder[0]).toBeLessThan(
       runChangeFindManyMock.mock.invocationCallOrder[0] ?? 0,
@@ -301,9 +305,12 @@ describe("SokoBotSchedulesSyncService", () => {
       },
     ]);
 
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(scheduleUpdateManyMock).toHaveBeenCalledWith({
       where: { id: dueSchedule.id, enabled: true, nextRunAt: scheduledFor },
@@ -320,9 +327,12 @@ describe("SokoBotSchedulesSyncService", () => {
       ...dueSchedule,
       systemKey: "standup",
     });
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
     // Claimed all the same, without the lock.
     expect(scheduleUpdateManyMock).toHaveBeenCalled();
     expect(queryRawMock).not.toHaveBeenCalled();
@@ -346,9 +356,12 @@ describe("SokoBotSchedulesSyncService", () => {
       ...dueSchedule,
       systemKey: "standup",
     });
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
     expect(startTurnMock).toHaveBeenCalledTimes(1);
     expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "ownerSchedule",
@@ -372,9 +385,12 @@ describe("SokoBotSchedulesSyncService", () => {
         stopRule: { mode: "never" },
       },
     });
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
     expect(startTurnMock).toHaveBeenCalledTimes(1);
     expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "ownerSchedule",
@@ -385,9 +401,12 @@ describe("SokoBotSchedulesSyncService", () => {
       ...dueSchedule,
       sokoBot: { userId: null },
     });
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
     expect(startTurnMock).toHaveBeenCalledTimes(1);
     expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "ownerSchedule",
@@ -439,9 +458,12 @@ describe("SokoBotSchedulesSyncService", () => {
       prompt: "Read #Finance and post today's PR roundup to #Everyone.",
     });
 
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(startTurnMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -492,9 +514,12 @@ describe("SokoBotSchedulesSyncService", () => {
     runFindFirstMock.mockResolvedValue(historicalRun);
     dueScheduleFindFirstMock.mockResolvedValue(null);
 
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     // Pending-run recovery must not copy the live edited prompt into the historical row.
     const updateCall = runUpdateManyMock.mock.calls[0]?.[0];
@@ -545,9 +570,12 @@ describe("SokoBotSchedulesSyncService", () => {
       },
     });
     runFindFirstMock.mockResolvedValue(olderThanAuthority);
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
     expect(startTurnMock).toHaveBeenCalledTimes(1);
     expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "ownerSchedule",
@@ -561,10 +589,13 @@ describe("SokoBotSchedulesSyncService", () => {
       status: "RUNNING",
       reconciliationLeaseToken: "turn-lease-1",
     });
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-      enqueueReconciliation,
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+        enqueueReconciliation,
+      },
+    );
 
     expect(result).toEqual({
       claimed: 1,
@@ -617,10 +648,13 @@ describe("SokoBotSchedulesSyncService", () => {
       duplicate: true,
     });
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-      enqueueReconciliation,
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+        enqueueReconciliation,
+      },
+    );
 
     expect(result).toMatchObject({ deferred: 1, failed: 0 });
     expect(runUpdateManyMock).toHaveBeenCalledWith(
@@ -634,9 +668,12 @@ describe("SokoBotSchedulesSyncService", () => {
       ...dueSchedule,
       capabilityNames: ["create_table", "write_table_rows", "bash"],
     });
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
     expect(startTurnMock).toHaveBeenCalledWith(
       expect.objectContaining({
         presetRoute: expect.objectContaining({
@@ -672,9 +709,12 @@ describe("SokoBotSchedulesSyncService", () => {
         systemKey,
       });
 
-      await new SokoBotSchedulesSyncService().syncDueSchedules({
-        shouldContinue: continueFor(1),
-      });
+      await new SokoBotSchedulesSyncService().syncDueSchedules(
+        testNetworkScope(),
+        {
+          shouldContinue: continueFor(1),
+        },
+      );
 
       expect(startTurnMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -713,9 +753,12 @@ describe("SokoBotSchedulesSyncService", () => {
       prompt: "An old stored prompt",
     });
 
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     const [beat] = vi.mocked(buildSystemBeatMessage).mock.calls[0] ?? [];
     expect(beat?.prompt).toContain("your daily run does that");
@@ -742,9 +785,12 @@ describe("SokoBotSchedulesSyncService", () => {
       skip: true,
     });
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(startTurnMock).not.toHaveBeenCalled();
     expect(proactiveGateMock).not.toHaveBeenCalled();
@@ -779,9 +825,12 @@ describe("SokoBotSchedulesSyncService", () => {
         skip: true,
       });
 
-      await new SokoBotSchedulesSyncService().syncDueSchedules({
-        shouldContinue: continueFor(1),
-      });
+      await new SokoBotSchedulesSyncService().syncDueSchedules(
+        testNetworkScope(),
+        {
+          shouldContinue: continueFor(1),
+        },
+      );
 
       const standup = SOKO_BOT_SYSTEM_SCHEDULES.find(
         (schedule) => schedule.key === "standup",
@@ -794,9 +843,12 @@ describe("SokoBotSchedulesSyncService", () => {
   );
 
   it("snapshots the occurrence prompt when claiming a due schedule", async () => {
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(runCreateMock).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -932,9 +984,12 @@ describe("SokoBotSchedulesSyncService", () => {
   it("settles a run when startTurn returns an already-terminal duplicate", async () => {
     startTurnMock.mockResolvedValue({ turnId: "turn_1", status: "COMPLETED" });
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result.completed).toBe(1);
     expect(result.failed).toBe(0);
@@ -949,9 +1004,12 @@ describe("SokoBotSchedulesSyncService", () => {
       errorKind: "runtime_start_ambiguous",
     });
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toMatchObject({ failed: 0, deferred: 1 });
     expect(runUpdateManyMock).toHaveBeenCalledWith(
@@ -984,9 +1042,12 @@ describe("SokoBotSchedulesSyncService", () => {
       duplicate: true,
     });
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toMatchObject({ completed: 1, failed: 0, deferred: 0 });
     expect(runUpdateManyMock).toHaveBeenNthCalledWith(2, {
@@ -1082,9 +1143,12 @@ describe("SokoBotSchedulesSyncService", () => {
       turnId: "turn_month_1",
       status: "COMPLETED",
     });
-    const month1 = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const month1 = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
     expect(month1.completed).toBe(1);
     expect(state.completedRuns).toBe(1);
     expect(state.enabled).toBe(true);
@@ -1097,6 +1161,7 @@ describe("SokoBotSchedulesSyncService", () => {
       status: "FAILED",
     });
     const month2Fail = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
       { shouldContinue: continueFor(1) },
     );
     expect(month2Fail.failed).toBe(1);
@@ -1110,9 +1175,12 @@ describe("SokoBotSchedulesSyncService", () => {
       status: "COMPLETED",
     });
     const month2Retry =
-      await new SokoBotSchedulesSyncService().syncDueSchedules({
-        shouldContinue: continueFor(1),
-      });
+      await new SokoBotSchedulesSyncService().syncDueSchedules(
+        testNetworkScope(),
+        {
+          shouldContinue: continueFor(1),
+        },
+      );
     expect(month2Retry.completed).toBe(1);
     expect(state.completedRuns).toBe(2);
     expect(state.enabled).toBe(false);
@@ -1167,9 +1235,12 @@ describe("SokoBotSchedulesSyncService", () => {
       duplicate: true,
     });
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toMatchObject({ completed: 0, failed: 1, deferred: 0 });
     expect(scheduleUpdateMock).toHaveBeenCalledWith({
@@ -1206,9 +1277,12 @@ describe("SokoBotSchedulesSyncService", () => {
         errorKind,
       });
 
-      const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-        shouldContinue: continueFor(1),
-      });
+      const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+        testNetworkScope(),
+        {
+          shouldContinue: continueFor(1),
+        },
+      );
 
       expect(result).toMatchObject({ failed: 1 });
       expect(scheduleUpdateMock).not.toHaveBeenCalled();
@@ -1227,9 +1301,12 @@ describe("SokoBotSchedulesSyncService", () => {
       duplicate: true,
     });
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toMatchObject({ completed: 0, failed: 0, deferred: 1 });
     expect(scheduleUpdateMock).not.toHaveBeenCalled();
@@ -1243,9 +1320,12 @@ describe("SokoBotSchedulesSyncService", () => {
       .mockResolvedValueOnce({ count: 0 });
     startTurnMock.mockRejectedValue(new Error("old worker failed"));
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toMatchObject({ failed: 0, deferred: 1 });
     expect(runUpdateManyMock).toHaveBeenNthCalledWith(2, {
@@ -1280,9 +1360,12 @@ describe("SokoBotSchedulesSyncService", () => {
           "Restore an authorized conversation to resume delivery",
         ),
       );
-      const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-        shouldContinue: continueFor(1),
-      });
+      const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+        testNetworkScope(),
+        {
+          shouldContinue: continueFor(1),
+        },
+      );
       expect(result).toMatchObject(
         attempt < 5 ? { deferred: 1, failed: 0 } : { failed: 1, deferred: 0 },
       );
@@ -1309,9 +1392,12 @@ describe("SokoBotSchedulesSyncService", () => {
       runOnce: true,
     });
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result.claimed).toBe(1);
     expect(computeNextRunMock).not.toHaveBeenCalled();
@@ -1326,9 +1412,12 @@ describe("SokoBotSchedulesSyncService", () => {
     const now = new Date("2026-08-18T15:30:00.000Z");
     const dateNow = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
 
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(computeNextRunMock).toHaveBeenCalledWith(
       {
@@ -1346,9 +1435,12 @@ describe("SokoBotSchedulesSyncService", () => {
     runFindFirstMock.mockResolvedValue(expired);
     dueScheduleFindFirstMock.mockResolvedValue(null);
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result.claimed).toBe(1);
     expect(runUpdateManyMock).toHaveBeenCalledWith({
@@ -1379,9 +1471,12 @@ describe("SokoBotSchedulesSyncService", () => {
     runUpdateManyMock.mockResolvedValue({ count: 0 });
     dueScheduleFindFirstMock.mockResolvedValue(null);
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(2),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(2),
+      },
+    );
 
     expect(result.claimed).toBe(0);
     expect(startTurnMock).not.toHaveBeenCalled();
@@ -1401,9 +1496,12 @@ describe("SokoBotSchedulesSyncService", () => {
     );
     dueScheduleFindFirstMock.mockResolvedValue(null);
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result.claimed).toBe(1);
     expect(startTurnMock).toHaveBeenCalledWith(
@@ -1420,9 +1518,12 @@ describe("SokoBotSchedulesSyncService", () => {
       duplicate: true,
     });
 
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(startTurnMock).toHaveBeenCalledTimes(1);
     expect(startTurnMock).toHaveBeenCalledWith(
@@ -1452,9 +1553,12 @@ describe("SokoBotSchedulesSyncService", () => {
       status: "RUNNING",
     });
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result.deferred).toBe(1);
     expect(startTurnMock).not.toHaveBeenCalled();
@@ -1495,9 +1599,12 @@ describe("SokoBotSchedulesSyncService", () => {
       return { turnId: `turn_${inFlight}`, status: "RUNNING" };
     });
 
-    const pending = new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(3),
-    });
+    const pending = new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(3),
+      },
+    );
     await vi.waitFor(() => expect(startTurnMock).toHaveBeenCalledTimes(2));
     expect(maxInFlight).toBe(2);
     release();
@@ -1513,9 +1620,12 @@ describe("SokoBotSchedulesSyncService", () => {
     dueScheduleFindFirstMock.mockResolvedValue(null);
     startTurnMock.mockRejectedValue(new SokoBotBusyError("Bot busy"));
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toEqual({
       claimed: 1,
@@ -1549,9 +1659,12 @@ describe("SokoBotSchedulesSyncService", () => {
       new SokoBotRuntimeUnavailableError("Soko Bot runtime is unavailable"),
     );
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toMatchObject({ failed: 0, deferred: 1 });
     expect(runUpdateManyMock).toHaveBeenCalledWith(
@@ -1572,9 +1685,12 @@ describe("SokoBotSchedulesSyncService", () => {
       new SokoBotRetryableStartError("Classifier unavailable"),
     );
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toMatchObject({ failed: 0, deferred: 1 });
     expect(runUpdateManyMock).toHaveBeenCalledWith(
@@ -1595,9 +1711,12 @@ describe("SokoBotSchedulesSyncService", () => {
       }),
     );
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toMatchObject({ failed: 0, deferred: 1 });
     expect(runUpdateManyMock).toHaveBeenCalledWith(
@@ -1622,9 +1741,12 @@ describe("SokoBotSchedulesSyncService", () => {
       ),
     );
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toMatchObject({ failed: 0, deferred: 1 });
     expect(runUpdateManyMock).toHaveBeenCalledWith(
@@ -1644,9 +1766,12 @@ describe("SokoBotSchedulesSyncService", () => {
       new SokoBotRuntimeUnavailableError("Soko Bot runtime is unavailable"),
     );
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result).toMatchObject({ failed: 1, deferred: 0 });
     expect(runUpdateManyMock).toHaveBeenNthCalledWith(
@@ -1671,9 +1796,12 @@ describe("SokoBotSchedulesSyncService", () => {
     dueScheduleFindFirstMock.mockResolvedValue(null);
     startTurnMock.mockRejectedValue(new Error("runtime start failed"));
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result.failed).toBe(1);
     expect(scheduleUpdateMock).toHaveBeenCalledWith({
@@ -1688,9 +1816,12 @@ describe("SokoBotSchedulesSyncService", () => {
       new Error(`Runtime could not connect to ${secret}`),
     );
 
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(runUpdateManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1705,9 +1836,12 @@ describe("SokoBotSchedulesSyncService", () => {
   it("caps failure detail by UTF-8 bytes", async () => {
     startTurnMock.mockRejectedValue(new Error("🧯".repeat(1_000)));
 
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     const errorDetail = runUpdateManyMock.mock.calls[0]?.[0]?.data?.errorDetail;
     expect(typeof errorDetail).toBe("string");
@@ -1729,9 +1863,12 @@ describe("SokoBotSchedulesSyncService", () => {
     dueScheduleFindFirstMock.mockResolvedValue(null);
     startTurnMock.mockRejectedValue(new Error("runtime start failed"));
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(result.failed).toBe(1);
     expect(runUpdateManyMock).toHaveBeenNthCalledWith(
@@ -1761,9 +1898,12 @@ describe("SokoBotSchedulesSyncService", () => {
       consecutiveFailures: MAX_CONSECUTIVE_SCHEDULE_FAILURES,
     });
 
-    const result = await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(2),
-    });
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(2),
+      },
+    );
 
     expect(result.claimed).toBe(0);
     expect(startTurnMock).not.toHaveBeenCalled();
@@ -1812,9 +1952,12 @@ describe("SokoBotSchedulesSyncService", () => {
           versionId: "v36",
         },
       });
-      await new SokoBotSchedulesSyncService().syncDueSchedules({
-        shouldContinue: continueFor(1),
-      });
+      await new SokoBotSchedulesSyncService().syncDueSchedules(
+        testNetworkScope(),
+        {
+          shouldContinue: continueFor(1),
+        },
+      );
       return startTurnMock.mock.calls[0]?.[0]?.presetRoute as {
         capabilities?: string[];
         sandbox?: boolean;
@@ -1914,9 +2057,12 @@ describe("SokoBotSchedulesSyncService", () => {
       },
     ]);
 
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
 
     expect(queryRawMock).toHaveBeenCalled();
     expect(runCreateMock).toHaveBeenCalledWith({
@@ -1945,9 +2091,12 @@ describe("SokoBotSchedulesSyncService", () => {
         schedule: freshLocked,
       }),
     );
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: continueFor(1),
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      {
+        shouldContinue: continueFor(1),
+      },
+    );
     expect(startTurnMock).toHaveBeenCalledTimes(1);
     expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "ownerSchedule",

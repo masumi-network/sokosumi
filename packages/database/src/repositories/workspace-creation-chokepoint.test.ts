@@ -67,6 +67,8 @@ function filesCreatingAWorkspace(): string[] {
       // Test fixtures create workspaces to test other things and are not a
       // product creation path. They are covered by the postgres seed test.
       .filter((line) => !/\.test\.ts$/.test(line))
+      // A test-fixtures folder holds the same: worlds a test builds.
+      .filter((line) => !line.includes("/test-fixtures/"))
       .sort()
   );
 }

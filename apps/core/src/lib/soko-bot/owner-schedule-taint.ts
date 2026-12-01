@@ -1,10 +1,15 @@
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   isOwnerAuthorityExpired,
   parseOwnerAuthority,
   SOKO_BOT_TAINTED_OWNER_SCHEDULE_ARTIFACT_CAPABILITIES,
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
+import {
+  createNetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { directChatNeedle } from "@/lib/soko-bot/direct-chat-target";
 import {
@@ -913,6 +918,9 @@ export function resolveOwnerScheduleDestinationRoomIds(
   return [...allowedRoomIds].sort();
 }
 
+/** The split layout's reads, exported for their twin test. */
+export const taintScheduleReads = { readTaintSchedule, readTaintRun };
+
 export const OWNER_SCHEDULE_TAINT_SELECT = {
   id: true,
   sokoBotId: true,
@@ -954,6 +962,64 @@ interface OrgChannelRow {
 
 type QueryMethod = (args: never) => PromiseLike<unknown>;
 
+// shortcut: an owner's schedule authority is Mainnet's until 30-5
+function taintScope() {
+  return createNetworkScope("mainnet");
+}
+
+type TaintScheduleRow = Omit<ResolvedOwnerSchedule, "sokoBot"> & {
+  botUserId: string | null;
+};
+
+function resolvedSchedule({
+  botUserId,
+  ...schedule
+}: TaintScheduleRow): ResolvedOwnerSchedule {
+  return { ...schedule, sokoBot: { userId: botUserId } };
+}
+
+/** The schedule with its bot's owner, on the split layout, where the bot is a shared row. */
+async function readTaintSchedule(
+  client: OwnerScheduleTaintClient,
+  where: { id: string; sokoBotId: string },
+): Promise<ResolvedOwnerSchedule | null> {
+  const scope = taintScope();
+  const [row] = await client.$queryRaw!<TaintScheduleRow[]>`
+    SELECT s."id", s."sokoBotId", s."workspaceId", s."name", s."prompt",
+      s."systemKey", s."requestedByUserId", s."enabled", s."runOnce",
+      s."lastRunAt", s."authority", b."userId" AS "botUserId"
+    FROM ${scope.networkTable("soko_bot_schedule")} s
+    JOIN ${sharedTable("soko_bot")} b ON b."id" = s."sokoBotId"
+    WHERE s."id" = ${where.id}::uuid AND s."sokoBotId" = ${where.sokoBotId}::uuid`;
+  return row ? resolvedSchedule(row) : null;
+}
+
+/** The run of a turn with its schedule; see `readTaintSchedule`. */
+async function readTaintRun(
+  client: OwnerScheduleTaintClient,
+  where: { turnId: string; sokoBotId: string },
+) {
+  const scope = taintScope();
+  const [row] = await client.$queryRaw!<
+    (TaintScheduleRow & { runPrompt: string | null; runCreatedAt: Date })[]
+  >`
+    SELECT r."prompt" AS "runPrompt", r."createdAt" AS "runCreatedAt",
+      s."id", s."sokoBotId", s."workspaceId", s."name", s."prompt",
+      s."systemKey", s."requestedByUserId", s."enabled", s."runOnce",
+      s."lastRunAt", s."authority", b."userId" AS "botUserId"
+    FROM ${scope.networkTable("soko_bot_schedule_run")} r
+    JOIN ${scope.networkTable("soko_bot_schedule")} s ON s."id" = r."scheduleId"
+    JOIN ${sharedTable("soko_bot")} b ON b."id" = s."sokoBotId"
+    WHERE r."turnId" = ${where.turnId}::uuid AND s."sokoBotId" = ${where.sokoBotId}::uuid`;
+  if (!row) return null;
+  const { runPrompt, runCreatedAt, ...schedule } = row;
+  return {
+    prompt: runPrompt,
+    createdAt: runCreatedAt,
+    schedule: resolvedSchedule(schedule),
+  };
+}
+
 /**
  * Minimal structural Prisma subset so unit-test stubs satisfy the client
  * without casts, unioned with real `prisma` / `Prisma.TransactionClient` so
@@ -981,6 +1047,7 @@ export interface StructuralOwnerScheduleTaintClient {
   sokoBotRuntimeEvent?: {
     findFirst?: QueryMethod;
   };
+  $queryRaw?: Prisma.TransactionClient["$queryRaw"];
 }
 
 export type OwnerScheduleTaintClient =
@@ -1251,26 +1318,36 @@ async function resolveOwnerScheduleGrantForTurn(
   let occurrenceCreatedAt: Date | null = turnCreatedAt;
 
   if (pinned) {
-    schedule = await runQuery<ResolvedOwnerSchedule | null>(
-      client.sokoBotSchedule?.findFirst,
-      {
-        where: { id: pinned.scheduleId, sokoBotId: turn.sokoBotId },
-        select: OWNER_SCHEDULE_TAINT_SELECT,
-      },
-    );
+    schedule = !networkUsesSharedSchema()
+      ? await taintScheduleReads.readTaintSchedule(client, {
+          id: pinned.scheduleId,
+          sokoBotId: turn.sokoBotId,
+        })
+      : await runQuery<ResolvedOwnerSchedule | null>(
+          client.sokoBotSchedule?.findFirst,
+          {
+            where: { id: pinned.scheduleId, sokoBotId: turn.sokoBotId },
+            select: OWNER_SCHEDULE_TAINT_SELECT,
+          },
+        );
   } else if (turn.source === "SCHEDULE") {
-    const run = await runQuery<{
-      prompt?: string | null;
-      createdAt?: Date;
-      schedule?: ResolvedOwnerSchedule | null;
-    } | null>(client.sokoBotScheduleRun?.findFirst, {
-      where: { turnId: turn.id, schedule: { sokoBotId: turn.sokoBotId } },
-      select: {
-        prompt: true,
-        createdAt: true,
-        schedule: { select: OWNER_SCHEDULE_TAINT_SELECT },
-      },
-    });
+    const run = !networkUsesSharedSchema()
+      ? await taintScheduleReads.readTaintRun(client, {
+          turnId: turn.id,
+          sokoBotId: turn.sokoBotId,
+        })
+      : await runQuery<{
+          prompt?: string | null;
+          createdAt?: Date;
+          schedule?: ResolvedOwnerSchedule | null;
+        } | null>(client.sokoBotScheduleRun?.findFirst, {
+          where: { turnId: turn.id, schedule: { sokoBotId: turn.sokoBotId } },
+          select: {
+            prompt: true,
+            createdAt: true,
+            schedule: { select: OWNER_SCHEDULE_TAINT_SELECT },
+          },
+        });
     schedule = run?.schedule ?? null;
     occurrencePrompt = run?.prompt ?? null;
     occurrenceCreatedAt = run?.createdAt ?? occurrenceCreatedAt;
@@ -1280,13 +1357,18 @@ async function resolveOwnerScheduleGrantForTurn(
         ? SCHEDULE_CLIENT_TURN_RE.exec(clientTurnId)
         : null;
       if (match?.[1]) {
-        schedule = await runQuery<ResolvedOwnerSchedule | null>(
-          client.sokoBotSchedule?.findFirst,
-          {
-            where: { id: match[1], sokoBotId: turn.sokoBotId },
-            select: OWNER_SCHEDULE_TAINT_SELECT,
-          },
-        );
+        schedule = !networkUsesSharedSchema()
+          ? await taintScheduleReads.readTaintSchedule(client, {
+              id: match[1],
+              sokoBotId: turn.sokoBotId,
+            })
+          : await runQuery<ResolvedOwnerSchedule | null>(
+              client.sokoBotSchedule?.findFirst,
+              {
+                where: { id: match[1], sokoBotId: turn.sokoBotId },
+                select: OWNER_SCHEDULE_TAINT_SELECT,
+              },
+            );
       }
     }
   } else if (turn.source === "ADMIN_RETRY") {
@@ -1304,26 +1386,36 @@ async function resolveOwnerScheduleGrantForTurn(
       origin.scheduleAuthority.kind === "schedule" &&
       !origin.scheduleAuthority.revoked
     ) {
-      schedule = await runQuery<ResolvedOwnerSchedule | null>(
-        client.sokoBotSchedule?.findFirst,
-        {
-          where: {
+      schedule = !networkUsesSharedSchema()
+        ? await taintScheduleReads.readTaintSchedule(client, {
             id: origin.scheduleAuthority.scheduleId,
             sokoBotId: turn.sokoBotId,
-          },
-          select: OWNER_SCHEDULE_TAINT_SELECT,
-        },
-      );
-      const run = await runQuery<{
-        prompt?: string | null;
-        createdAt?: Date;
-      } | null>(client.sokoBotScheduleRun?.findFirst, {
-        where: {
-          turnId: turn.id,
-          schedule: { sokoBotId: turn.sokoBotId },
-        },
-        select: { prompt: true, createdAt: true },
-      });
+          })
+        : await runQuery<ResolvedOwnerSchedule | null>(
+            client.sokoBotSchedule?.findFirst,
+            {
+              where: {
+                id: origin.scheduleAuthority.scheduleId,
+                sokoBotId: turn.sokoBotId,
+              },
+              select: OWNER_SCHEDULE_TAINT_SELECT,
+            },
+          );
+      const run = !networkUsesSharedSchema()
+        ? await taintScheduleReads.readTaintRun(client, {
+            turnId: turn.id,
+            sokoBotId: turn.sokoBotId,
+          })
+        : await runQuery<{
+            prompt?: string | null;
+            createdAt?: Date;
+          } | null>(client.sokoBotScheduleRun?.findFirst, {
+            where: {
+              turnId: turn.id,
+              schedule: { sokoBotId: turn.sokoBotId },
+            },
+            select: { prompt: true, createdAt: true },
+          });
       occurrencePrompt = run?.prompt ?? null;
       occurrenceCreatedAt = run?.createdAt ?? occurrenceCreatedAt;
     }

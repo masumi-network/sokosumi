@@ -22,6 +22,7 @@ import { getAgentName } from "@/helpers/agent";
 import { transformPurchaseToJobUpdate } from "@/helpers/purchase";
 import { publishJobStatusData } from "@/lib/ably/publish";
 import {
+  type NetworkDb,
   type NetworkScope,
   networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
@@ -51,6 +52,12 @@ interface JobSyncTransactionResult {
   job: JobWithSokosumiStatus;
   jobStatus: SokosumiJobStatus;
 }
+
+/**
+ * The fence a Job write takes first in its transaction: the tick's lease
+ * (`networkSyncLease`'s `stamp`). It sends nothing on Mainnet.
+ */
+export type JobSyncStamp = (tx: NetworkDb) => Promise<void>;
 
 export const JOB_SYNC_TRANSACTION_OPTIONS = {
   maxWait: 5000,
@@ -327,10 +334,12 @@ export async function applyPurchaseState(
   job: JobWithSokosumiStatus,
   purchase: MasumiPurchase,
   enqueueEmail: (input: SendEmailInput) => void,
+  stamp: JobSyncStamp,
 ): Promise<void> {
   const oldJobStatus = job.status;
   const transactionResult = await scope.netTransactionOnce(
     async (tx): Promise<JobSyncTransactionResult> => {
+      await stamp(tx);
       await jobPurchaseRepository.updateJobPurchaseByJobId(
         job.id,
         transformPurchaseToJobUpdate(purchase),
@@ -367,10 +376,12 @@ export async function applyAgentState(
   initialJob: JobWithSokosumiStatus,
   agentJobStatus: MasumiAgentJobStatus,
   enqueueEmail: (input: SendEmailInput) => void,
+  stamp: JobSyncStamp,
 ): Promise<void> {
   const oldJobStatus = initialJob.status;
   const transactionResult = await scope.netTransactionOnce(
     async (tx): Promise<JobSyncTransactionResult> => {
+      await stamp(tx);
       let extractionContext: JobSyncTransactionResult["extractionContext"];
 
       let currentJob = initialJob;

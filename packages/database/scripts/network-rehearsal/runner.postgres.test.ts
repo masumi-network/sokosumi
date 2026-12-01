@@ -109,6 +109,32 @@ describe.skipIf(!databaseUrl)(
           VALUES ('fixture-agent', now(), 'fixture-agent', 'Fixture', now(), 1, 1, 'fixture-pricing', true);
         INSERT INTO "Transaction"(id, amount, "userId", "updatedAt")
           VALUES ('fixture-transaction', 17, 'fixture-user', now());
+        -- Ticket 54: a schedule that follows a Job, a run bound to a turn, a
+        -- run change. The three tables move into the Network with the Job.
+        -- Tagged as the catch-up and the History backfill leave them.
+        INSERT INTO "Job"(id, "updatedAt", "agentId", "agentJobId", "jobType", "workspaceId")
+          VALUES ('fixture-job', now(), 'fixture-agent', 'fixture-job', 'FREE',
+            '00000000-0000-4000-8000-000000000040');
+        UPDATE history SET network = 'mainnet' WHERE kind = 'JOB' AND "entityId" = 'fixture-job';
+        INSERT INTO soko_bot(id, "updatedAt", "workspaceId")
+          VALUES ('00000000-0000-4000-8000-000000000050', now(),
+            '00000000-0000-4000-8000-000000000040');
+        INSERT INTO soko_bot_turn(id, "updatedAt", "sokoBotId", "workspaceId", source,
+          "clientTurnId", "userMessage", "capabilityNames", "deadlineAt", network)
+          VALUES ('00000000-0000-4000-8000-000000000051', now(),
+            '00000000-0000-4000-8000-000000000050', '00000000-0000-4000-8000-000000000040',
+            'SCHEDULE', 'fixture-turn', 'Fixture', '{}', now(), 'mainnet');
+        INSERT INTO soko_bot_schedule(id, "updatedAt", "sokoBotId", "workspaceId", name,
+          timezone, "cronExpression", prompt, "nextRunAt", "jobId", network)
+          VALUES ('00000000-0000-4000-8000-000000000052', now(),
+            '00000000-0000-4000-8000-000000000050', '00000000-0000-4000-8000-000000000040',
+            'Fixture', 'UTC', '* * * * *', 'Fixture', now(), 'fixture-job', 'mainnet');
+        INSERT INTO soko_bot_schedule_run(id, "updatedAt", "scheduleId", "turnId", "scheduledFor")
+          VALUES ('00000000-0000-4000-8000-000000000053', now(),
+            '00000000-0000-4000-8000-000000000052', '00000000-0000-4000-8000-000000000051', now());
+        INSERT INTO soko_bot_schedule_run_change(id, "updatedAt", "scheduleId", "originalAt")
+          VALUES ('00000000-0000-4000-8000-000000000054', now(),
+            '00000000-0000-4000-8000-000000000052', now());
       `);
         await db.query("BEGIN");
         expectedCrossingKeys = crossingKeys(
@@ -259,11 +285,46 @@ describe.skipIf(!databaseUrl)(
       expect(report).not.toMatch(/NOT CHECKED: No write probe/);
       for (const gate of [
         "Each Network's task_event_charge CHECK accepts only its own tag | PASS",
+        "Each Network's soko_bot_delegation_job CHECK accepts only its own tag | PASS",
         "Preprod is empty | PASS",
         "Orphans on catalogued keys | PASS",
+        "Preprod-tagged Soko Bot schedules | PASS",
       ]) {
         expect(report).toContain(gate);
       }
+      // Ticket 54: the schedule, its run and its run change are Mainnet's,
+      // its key to the Job points into Mainnet, and Preprod's copies are
+      // empty with keys of their own.
+      await withDatabase(database, async (db) => {
+        const { rows: counts } = await db.query(`
+          SELECT
+            (SELECT count(*)::int FROM mainnet.soko_bot_schedule WHERE "jobId" = 'fixture-job') AS mainnet_schedules,
+            (SELECT count(*)::int FROM mainnet.soko_bot_schedule_run WHERE "turnId" IS NOT NULL) AS mainnet_runs,
+            (SELECT count(*)::int FROM mainnet.soko_bot_schedule_run_change) AS mainnet_changes,
+            (SELECT count(*)::int FROM preprod.soko_bot_schedule) AS preprod_schedules,
+            (SELECT count(*)::int FROM preprod.soko_bot_schedule_run) AS preprod_runs,
+            (SELECT count(*)::int FROM preprod.soko_bot_schedule_run_change) AS preprod_changes
+        `);
+        expect(counts).toEqual([
+          {
+            mainnet_schedules: 1,
+            mainnet_runs: 1,
+            mainnet_changes: 1,
+            preprod_schedules: 0,
+            preprod_runs: 0,
+            preprod_changes: 0,
+          },
+        ]);
+        const { rows: keys } = await db.query(`
+          SELECT conrelid::regclass::text AS child, confrelid::regclass::text AS parent
+          FROM pg_constraint WHERE conname = 'soko_bot_schedule_jobId_fkey'
+          ORDER BY conrelid::regclass::text COLLATE "C"
+        `);
+        expect(keys).toEqual([
+          { child: "mainnet.soko_bot_schedule", parent: 'mainnet."Job"' },
+          { child: "preprod.soko_bot_schedule", parent: 'preprod."Job"' },
+        ]);
+      });
       expect(await execute("rollback", database, directory)).toBe(0);
       expect(
         await readFile(join(directory, "catalog.rollback.json"), "utf8"),
@@ -349,6 +410,27 @@ describe.skipIf(!databaseUrl)(
         /Preprod's task_event_charge is not empty: its CHECK literal is set only on the empty copy\./,
         "SELECT EXISTS (SELECT FROM preprod.task_event_charge) AS occupied",
       ],
+      [
+        "job_wrong_literal",
+        `ALTER TABLE preprod.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check,
+          ADD CONSTRAINT soko_bot_delegation_job_network_check CHECK (network = 'mainnet')`,
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+      ],
+      [
+        "job_missing_check",
+        "ALTER TABLE mainnet.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check",
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+      ],
+      [
+        "nonempty_job_clone",
+        // Before Preprod's CHECK gets its literal: the move refuses.
+        `SET LOCAL session_replication_role = replica;
+         INSERT INTO preprod.soko_bot_delegation_job("delegationId", network, "jobId")
+           VALUES ('00000000-0000-7000-8000-000000000001', 'mainnet', 'fault-job');
+         SET LOCAL session_replication_role = origin`,
+        /Preprod's soko_bot_delegation_job is not empty: its CHECK literal is set only on the empty copy\./,
+        "SELECT EXISTS (SELECT FROM preprod.soko_bot_delegation_job) AS occupied",
+      ],
     ])(
       "detects a %s fault injected just before commit",
       async (kind, fault, failure, at = "COMMIT") => {
@@ -384,6 +466,61 @@ describe.skipIf(!databaseUrl)(
       },
       15_000,
     );
+
+    // Ticket 54: every schedule of today's layout lands in Mainnet's table.
+    // A Preprod-tagged one stops the rehearsal before the move, and inside
+    // the move before commit.
+    it("refuses a Preprod-tagged schedule before the move", async () => {
+      const database = await copy(`${prefix}_preprod_schedule`);
+      await prepareSmokeFixture(database);
+      await withDatabase(database, (db) =>
+        db.query(`UPDATE public.soko_bot_schedule SET network = 'preprod'`),
+      );
+      const directory = join(output, "preprod-schedule");
+      expect(await execute("run", database, directory)).toBe(1);
+      const report = await readFile(join(directory, "report.md"), "utf8");
+      expect(report).toContain(
+        "Preprod-tagged Soko Bot schedules | FAIL | Expected zero. preprod_soko_bot_schedules = 1",
+      );
+      expect(report).toContain("Pre-move gates failed. The move did not run.");
+    }, 15_000);
+
+    it("refuses a Preprod-tagged schedule in Mainnet's table before commit", async () => {
+      const database = await copy(`${prefix}_preprod_schedule_commit`);
+      await prepareSmokeFixture(database);
+      const directory = join(output, "preprod-schedule-commit");
+      let injected = false;
+      const corruptMove: Move = (db, time, mode, log, runId) =>
+        move(
+          new Proxy(db, {
+            get(target, key, receiver) {
+              if (key !== "query") return Reflect.get(target, key, receiver);
+              return async (sql: string, values?: unknown[]) => {
+                if (
+                  typeof sql === "string" &&
+                  sql.includes("preprod_soko_bot_schedules")
+                ) {
+                  await db.query(
+                    `UPDATE mainnet.soko_bot_schedule SET network = 'preprod'`,
+                  );
+                  injected = true;
+                }
+                return db.query(sql, values);
+              };
+            },
+          }),
+          time,
+          mode,
+          log,
+          runId,
+        );
+      expect(await execute("run", database, directory, corruptMove)).toBe(1);
+      expect(injected).toBe(true);
+      // The move rolls back and names the gate.
+      expect(await readFile(join(directory, "report.md"), "utf8")).toContain(
+        "Move schemas | FAIL | Preprod-tagged Soko Bot schedules: Expected zero. preprod_soko_bot_schedules = 1",
+      );
+    }, 15_000);
 
     it("reports the legacy trigger failures and the skipped writes", async () => {
       const database = await copy(`${prefix}_legacy`);

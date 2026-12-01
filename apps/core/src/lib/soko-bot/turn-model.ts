@@ -85,12 +85,13 @@ export interface TurnModelInput {
    */
   ownerFollowUp?: boolean;
   /**
-   * True when an owner-originated `event:*` delegation wake carries a
-   * `COMPLETED` change with a non-empty pending `followUp` plan. Checked when
-   * `version.selectiveOwnerWakes` is enabled so declines, failed/cancelled
-   * notices, and status pings stay on `version.model`.
+   * True when an owner-originated `event:*` delegation wake carries either a
+   * `COMPLETED` change with a non-empty pending `followUp` plan or a
+   * `DECLINED` / `FAILED` change needing grounded decline-option handling.
+   * Checked when `version.selectiveOwnerWakes` is enabled so cancellations,
+   * no-followUp completions, and status pings stay on `version.model`.
    */
-  ownerCompletedFollowUp?: boolean;
+  ownerWakeEligibleFollowUp?: boolean;
   /**
    * Owner-authored non-system schedule run (`schedule.systemKey === null`;
    * never built-in dreaming, stand-up, briefing, or CMO system rhythms).
@@ -179,7 +180,7 @@ function selectTurnModel(
         }
       } else if (
         wakeTarget &&
-        (!selective || input.ownerCompletedFollowUp === true)
+        (!selective || input.ownerWakeEligibleFollowUp === true)
       ) {
         return { model: wakeTarget, reason: "owner_followup" };
       }

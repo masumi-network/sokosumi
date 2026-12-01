@@ -617,14 +617,18 @@ describe.runIf(enabled)(
         if (body.meta) body.meta = { ...body.meta, timestamp: "<now>" };
         return { status: response.status, body };
       };
-      return {
-        wallet: await read("/users/me/credits"),
-        ledger: await read("/transactions"),
-        ledgerOfTask: await read(`/transactions?taskId=${taskId}`),
-        history: await read("/history"),
-        taskTotal: await read(`/transactions/total?taskId=${taskId}`),
-        total: await read("/transactions/total"),
-      };
+      // One concurrent round: six requests and the held Preprod transaction
+      // stay within the pool's ten connections.
+      const [wallet, ledger, ledgerOfTask, history, taskTotal, total] =
+        await Promise.all([
+          read("/users/me/credits"),
+          read("/transactions"),
+          read(`/transactions?taskId=${taskId}`),
+          read("/history"),
+          read(`/transactions/total?taskId=${taskId}`),
+          read("/transactions/total"),
+        ]);
+      return { wallet, ledger, ledgerOfTask, history, taskTotal, total };
     }
 
     it.each<Charge>(KINDS)(
@@ -646,6 +650,9 @@ describe.runIf(enabled)(
         );
         await settle();
         expect(mainnetSpend.status).toBe(201);
+        // The readers' first calls load code and open connections; that cost
+        // stays out of the window in which the Preprod transaction is open.
+        await mainnetReaders(cookie, taskId);
 
         // The Preprod spend, held before its commit: its ids are known.
         const at = gate<Record<string, string> | undefined>();

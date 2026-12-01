@@ -5,7 +5,11 @@ import { z } from "zod";
 import { LINKEDIN_ORGANIZATION_URN_PREFIX } from "@/helpers/linkedin-person";
 import { jsonInput } from "@/helpers/prisma-json";
 import { getCredits } from "@/lib/credits/balance";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { driveDel } from "@/lib/drive-blob";
 import { forgetEvalWorkspaces } from "@/lib/evals/eval-guard";
@@ -684,6 +688,12 @@ async function retried(work: () => Promise<void>): Promise<boolean> {
   return false;
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 export async function resetEvalLaneForSokoBot(
   lane: EvalLaneRecord,
 ): Promise<{ blobsPending: string[] }> {
@@ -696,7 +706,7 @@ export async function resetEvalLaneForSokoBot(
     where: { workspaceId, archivedAt: null },
     data: { archivedAt: new Date() },
   });
-  await prisma.sokoBotSchedule.deleteMany({
+  await mainnetSchedules().sokoBotSchedule.deleteMany({
     where: { sokoBotId, systemKey: null },
   });
   await prisma.chatRoomMessage.updateMany({

@@ -23,11 +23,12 @@ import {
 import {
   applicationRoles,
   type Check,
-  chargeNetworkCheck,
-  chargeNetworkCheckGate,
   historyJobTagsGate,
   layouts,
   ledger,
+  linkNetworkCheck,
+  linkNetworkCheckGate,
+  linkTables,
   type Membership,
   membershipCheck,
   nonemptyPreprodGate,
@@ -35,6 +36,7 @@ import {
   roleMemberships,
   sequenceChecksum,
   sokoBotCatchUpGate,
+  sokoBotScheduleTagsGate,
   statusCounts,
   summarizeTable,
   type TriggerProbeEvidence,
@@ -209,14 +211,16 @@ function compareInventory(
           ? [schema, "preprod"]
           : [schema];
     for (const target of targetSchemas) {
-      // Preprod's task_event_charge CHECK names Preprod: the one clone
-      // definition that differs from Mainnet's.
+      // Preprod's link CHECKs name Preprod: these are the clone
+      // definitions that differ from Mainnet's.
       const ownLiteral =
         !reverse &&
         target === "preprod" &&
         row.kind === "constraint" &&
-        row.table === "task_event_charge" &&
-        row.name === "task_event_charge_network_check";
+        linkTables.some(
+          (table) =>
+            row.table === table && row.name === `${table}_network_check`,
+        );
       const ref = row.details.reference;
       const owner = row.details.ownedBy;
       const parentSchema = (name: string, original: string) =>
@@ -248,7 +252,7 @@ function compareInventory(
       const actual = found.get(key);
       found.delete(key);
       if (ownLiteral)
-        expected.definitionChecksum = digest(chargeNetworkCheck("preprod"));
+        expected.definitionChecksum = digest(linkNetworkCheck("preprod"));
       if (!equivalent(expected, actual)) {
         const difference = actual
           ? Object.keys(expected)
@@ -782,6 +786,7 @@ export async function rehearse(
           gates.push(
             await taskPaymentClaimsGate(db, layouts.public),
             await taskEventTagsGate(db, layouts.public),
+            await sokoBotScheduleTagsGate(db, layouts.public),
             await historyJobTagsGate(db, layouts.public),
             await sokoBotCatchUpGate(db, layouts.public),
             await orphanGate(db, crossingKeys(before)),
@@ -889,7 +894,12 @@ export async function rehearse(
           );
           gates.push(
             await nonemptyPreprodGate(db, preprod),
-            await chargeNetworkCheckGate(db),
+            await linkNetworkCheckGate(db, "task_event_charge", "taskEvent"),
+            await linkNetworkCheckGate(
+              db,
+              "soko_bot_delegation_job",
+              "soko_bot_delegation",
+            ),
             await validatedKeysGate(db),
             await orphanGate(
               db,
