@@ -30,11 +30,14 @@ type SavedCheck = Pick<
 
 const BATCH_CHECK_KINDS = ["audit_full", "page_check"];
 
-/** The issues a check found on its own pages, as the runs row counts them: null where it checked nothing. */
+/** The issues a check found on its own pages, as the runs row counts them: null where it checked nothing or only some of them. */
 export function seoBatchCheckIssues(row: SavedCheck, pageUrls: Set<string>) {
   const parsed = publicSeoPayloadSchema.safeParse(row.payload);
   if (!parsed.success)
     throw internalServerError("Stored SEO evidence is not readable");
+  // A page of the check that its report does not name (a page that timed out) leaves a count of only some pages.
+  const reported = new Set(parsed.data.pageUrls.map(normalizeSeoUrl));
+  if ([...pageUrls].some((url) => !reported.has(url))) return null;
   const ownPage = (url: string) => pageUrls.has(normalizeSeoUrl(url));
   const { coverage } = scopedObservationChecks(parsed.data, ownPage);
   const issues = new Set(

@@ -333,11 +333,60 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       });
   });
 
+  const [finding] = parsePublicSeoArtifact(legacyReport()).findings;
+  /** A saved result of a batch check that reports these pages. */
+  const saved = (
+    row: { kind: string; taskId: string | null; pageIds: string[] },
+    pageUrls: string[],
+    findings: unknown[],
+    observedAt: string,
+  ) => ({
+    id: randomUUID(),
+    auditId,
+    source: "seo_coworker",
+    kind: row.kind,
+    sourceKey: randomUUID(),
+    sourceTaskId: row.taskId,
+    pageIds: row.pageIds,
+    artifactHash: randomUUID(),
+    payload: parsePublicSeoArtifact({
+      ...focusedReport(),
+      observedAt,
+      scope: { ...focusedReport().scope, pageUrls },
+      checks: pageUrls.map((pageUrl) => ({
+        ...focusedReport().checks[0],
+        id: `title:${pageUrl}`,
+        pageUrl,
+      })),
+      findings,
+    }),
+    observedAt: new Date(observedAt),
+  });
+  const focusOf = (row: { request: unknown }) =>
+    (row.request as { batch: { focusPageId?: string } }).batch.focusPageId;
+  const issuesOf = async (analysisId: string, pageIds: string[]) =>
+    (
+      await getProjectSeoWorkspace(actor, { pageIds })
+    ).analysisBatches?.[0]?.checks.find(
+      (check) => check.analysisId === analysisId,
+    )?.issues;
+
+  it("counts no issues for a full audit whose report skipped one of its pages", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const aAudit = (await analyses()).find(
+      (row) => focusOf(row) === ids.aHome,
+    )!;
+    expect(aAudit.pageIds).toContain(ids.aPricing);
+    // The pricing page timed out: the report names the home page alone, and finds nothing there.
+    await prisma.projectSeoObservation.createMany({
+      data: [saved(aAudit, [pages.aHome], [], "2026-11-02T12:00:00.000Z")],
+    });
+    expect(await issuesOf(aAudit.id, [ids.aHome])).toBeNull();
+  });
+
   it("reads every check of a batch when the page filter shows only one of them", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     const rows = await analyses();
-    const focusOf = (row: (typeof rows)[number]) =>
-      (row.request as { batch: { focusPageId?: string } }).batch.focusPageId;
     const aAudit = rows.find((row) => focusOf(row) === ids.aHome)!;
     const bAudit = rows.find((row) => focusOf(row) === ids.bHome)!;
     const check = rows.find((row) => row.kind === "page_check")!;
@@ -345,39 +394,15 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       where: { id: bAudit.taskId! },
       data: { status: "FAILED" },
     });
-    const [finding] = parsePublicSeoArtifact(legacyReport()).findings;
-    const saved = (
-      row: (typeof rows)[number],
-      pageUrl: string,
-      findings: unknown[],
-      observedAt: string,
-    ) => ({
-      id: randomUUID(),
-      auditId,
-      source: "seo_coworker",
-      kind: row.kind,
-      sourceKey: randomUUID(),
-      sourceTaskId: row.taskId,
-      pageIds: row.pageIds,
-      artifactHash: randomUUID(),
-      payload: parsePublicSeoArtifact({
-        ...focusedReport(),
-        observedAt,
-        scope: { ...focusedReport().scope, pageUrls: [pageUrl] },
-        checks: [{ ...focusedReport().checks[0], pageUrl }],
-        findings,
-      }),
-      observedAt: new Date(observedAt),
-    });
     await prisma.projectSeoObservation.createMany({
       data: [
         saved(
           aAudit,
-          pages.aHome,
+          [pages.aHome, pages.aPricing],
           [{ ...finding, pageUrl: pages.aHome }],
           "2026-11-02T12:00:00.000Z",
         ),
-        saved(check, pages.cHome, [], "2026-11-03T12:00:00.000Z"),
+        saved(check, [pages.cHome], [], "2026-11-03T12:00:00.000Z"),
       ],
     });
     await prisma.projectSeoAnalysis.updateMany({
