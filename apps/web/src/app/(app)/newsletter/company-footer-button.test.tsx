@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,9 +28,11 @@ const LEGAL = {
   vatId: "CHE-1 MWST",
 };
 
+let queryClient: QueryClient;
+
 function renderButton(value = "") {
   const onChange = vi.fn();
-  const queryClient = new QueryClient({
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
@@ -86,6 +88,30 @@ describe("CompanyFooterButton", () => {
       await screen.findByRole("link", { name: "Company" }),
     ).toHaveAttribute("href", "/company/profile");
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("offers the fill once the profile is saved in Company", async () => {
+    mocks.profile.mockResolvedValueOnce({
+      source: "none",
+      profile: null,
+      manage: true,
+    });
+    renderButton();
+    await screen.findByRole("link", { name: "Company" });
+
+    mocks.profile.mockResolvedValue({
+      source: "profile",
+      profile: { legal: LEGAL },
+      manage: true,
+    });
+    // What a save in Company does: reload everything under its key.
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: ["org-1", "company"] }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Use company details" }),
+    ).toBeVisible();
   });
 
   it("does not fill from a data room draft the owner never saved", async () => {

@@ -1,15 +1,21 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { Building2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
+import { COMPANY_KEY, useCompanyOrganization } from "@/app/company/use-company";
 import { Button } from "@/components/ui/button";
-import { useSession } from "@/lib/auth/auth.client";
 import { companyService } from "@/lib/services/company.client";
+import { useScopedQuery } from "@/queries/scoped-queries";
 import { companyFooter } from "./company-footer";
+
+interface CompanyFooterButtonProps {
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+}
 
 /**
  * Fills the newsletter footer with the legal name, address and registration
@@ -17,15 +23,8 @@ import { companyFooter } from "./company-footer";
  * it, as only they read the profile. Without a saved profile that has an
  * address, it links to Company instead. Nothing in a personal workspace.
  */
-interface CompanyFooterButtonProps {
-  value: string;
-  onChange: (value: string) => void;
-  disabled: boolean;
-}
-
 export function CompanyFooterButton(props: CompanyFooterButtonProps) {
-  const { data: session } = useSession();
-  const organizationId = session?.session.activeOrganizationId;
+  const organizationId = useCompanyOrganization();
   return organizationId ? (
     <CompanyFooterFill organizationId={organizationId} {...props} />
   ) : null;
@@ -38,10 +37,11 @@ function CompanyFooterFill({
   disabled,
 }: CompanyFooterButtonProps & { organizationId: string }) {
   const t = useTranslations("App.Projects.Newsletter.Design.company");
-  const { data } = useQuery({
-    queryKey: ["company-profile", organizationId],
+  // Under the Company key, so saving the profile in Company refreshes it.
+  const { data } = useScopedQuery({
+    scope: organizationId,
+    queryKey: [...COMPANY_KEY, "profile"],
     queryFn: () => companyService.profile(),
-    retry: false,
   });
 
   if (!data?.manage) return null;
@@ -56,7 +56,7 @@ function CompanyFooterFill({
 
   if (!text) {
     return (
-      <p className="text-muted-foreground text-sm">
+      <p className="text-muted-foreground text-xs">
         {t.rich("missing", {
           link: (chunks) => (
             <Link
