@@ -76,6 +76,16 @@ describe("logSokoBotRouteOutcome", () => {
           errorKind: null,
         },
         {
+          capability: "read_trend_breakouts",
+          status: "COMPLETED",
+          errorKind: null,
+        },
+        {
+          capability: "read_trend_post",
+          status: "COMPLETED",
+          errorKind: null,
+        },
+        {
           capability: "read_social_profile",
           status: "COMPLETED",
           errorKind: null,

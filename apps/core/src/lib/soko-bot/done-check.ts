@@ -460,13 +460,39 @@ function artifactName(result: unknown): string | undefined {
     .slice(0, 80);
 }
 
-function receiptLabel(targetId: string | null, result: unknown): string {
+const pendingStrategyApprovalSchema = z.object({
+  notApplied: z.string().optional(),
+  upcomingPosts: z.string().optional(),
+});
+
+function isPendingStrategyApprovalResult(
+  capability: string | undefined,
+  result: unknown,
+): boolean {
+  if (capability !== "write_strategy") return false;
+  const parsed = pendingStrategyApprovalSchema.safeParse(result).data;
+  if (!parsed) return false;
+  return (
+    Boolean(parsed.notApplied?.trim()) ||
+    (typeof parsed.upcomingPosts === "string" &&
+      parsed.upcomingPosts.startsWith("unchanged:"))
+  );
+}
+
+function receiptLabel(
+  targetId: string | null,
+  result: unknown,
+  capability?: string,
+): string {
   const name = artifactName(result);
   // A strategy save has no ledger target; its version is what it made.
   const version = z.object({ versionId: z.string() }).safeParse(result)
     .data?.versionId;
   const id = targetId ?? version;
-  return [name ? `"${name}"` : null, id ? `id ${id}` : null]
+  const pendingApproval = isPendingStrategyApprovalResult(capability, result)
+    ? "pending owner approval"
+    : null;
+  return [name ? `"${name}"` : null, id ? `id ${id}` : null, pendingApproval]
     .filter(Boolean)
     .join(", ");
 }
@@ -640,7 +666,7 @@ async function savesSincePlan(
   const studioStatuses = await loadStudioJobStatuses(changeCalls);
   return changeCalls.map((call) => ({
     capability: call.capability,
-    label: receiptLabel(call.targetId, call.result),
+    label: receiptLabel(call.targetId, call.result, call.capability),
     names: receiptNames(call.result),
     outcome: receiptOutcome(call, studioStatuses),
     call,
@@ -748,7 +774,7 @@ async function completionEvidence(
   const studioStatuses = await loadStudioJobStatuses(writeCalls);
   const receipts: CompletionReceiptSummary[] = writeCalls.map((call) => ({
     capability: call.capability,
-    label: receiptLabel(call.targetId, call.result),
+    label: receiptLabel(call.targetId, call.result, call.capability),
     outcome: receiptOutcome(call, studioStatuses),
     errorKind: call.errorKind,
     errorDetail: call.errorDetail,

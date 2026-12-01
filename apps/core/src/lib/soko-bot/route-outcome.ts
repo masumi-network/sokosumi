@@ -1,5 +1,6 @@
 import {
   SOKO_BOT_CMO_READ_CAPABILITIES,
+  SOKO_BOT_CMO_TREND_CAPABILITIES,
   SOKO_BOT_ROUTE_CAPABILITIES,
   SOKO_BOT_TOOL_REFUSED,
   type SokoBotCapability,
@@ -17,6 +18,7 @@ import { RuntimeEventLog } from "./turn-loop";
 const ROUTE_OUTCOME_READ_CAPABILITIES: readonly SokoBotCapability[] = [
   ...SOKO_BOT_ROUTE_CAPABILITIES.CLARIFY,
   ...SOKO_BOT_CMO_READ_CAPABILITIES,
+  ...SOKO_BOT_CMO_TREND_CAPABILITIES,
   "read_skill",
   "read_writing_skill",
   "read_social_profile",
