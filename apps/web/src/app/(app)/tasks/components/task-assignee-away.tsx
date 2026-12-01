@@ -52,7 +52,7 @@ export function TaskAssigneeAway({
       <span className="text-muted-foreground shrink-0 text-xs">{text}</span>
     );
   }
-  return (
+  const note = (
     <p
       className={cn(
         "flex h-8 min-w-0 items-center gap-2 text-sm",
@@ -63,10 +63,17 @@ export function TaskAssigneeAway({
         <CalendarOff className="size-4" aria-hidden />
       </span>
       <span className="truncate">{text}</span>
-      {overDue && move ? (
-        <MoveDueAfterLeave {...move} to={shiftDay(away.to, 1)} day={day} />
-      ) : null}
     </p>
+  );
+  if (!overDue || !move) return note;
+  // Its own line, under the text: beside it, the note truncated on a phone.
+  return (
+    <div>
+      {note}
+      <div className="ps-7">
+        <MoveDueAfterLeave {...move} to={shiftDay(away.to, 1)} day={day} />
+      </div>
+    </div>
   );
 }
 
