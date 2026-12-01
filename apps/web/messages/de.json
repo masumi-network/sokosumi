@@ -14912,7 +14912,7 @@
           "empty": "Keine Seite gefunden.",
           "limit": "Bis zu {count} Fokusseiten",
           "remove": "{page} entfernen",
-          "checked": "+ {count, plural, =1 {# Seite als zusätzlicher Link geprüft} other {# Seiten als zusätzliche Links geprüft}}",
+          "checked": "+ {count, plural, =1 {# Seite in der kostenlosen Seitenprüfung} other {# Seiten in der kostenlosen Seitenprüfung}}",
           "status": "Fokusseiten: {pages}",
           "show": "Anzeigen",
           "hide": "Ausblenden"

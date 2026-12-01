@@ -745,9 +745,7 @@ describe("SEO check market selection", () => {
       dialog.queryByText(messages.App.Seo.analysis.fullNeedsOneHost),
     ).toBeNull();
     // The default focus is the first page that stands alone; the other site goes to the free page check.
-    expect(
-      dialog.getByText("+ 1 page checked as an additional link"),
-    ).toBeVisible();
+    expect(dialog.getByText("+ 1 page in the free page check")).toBeVisible();
     expect(
       dialog.getByText("1 full audit · approximately 750 credits"),
     ).toBeVisible();
@@ -759,7 +757,7 @@ describe("SEO check market selection", () => {
     expect(
       dialog.getByText("2 full audits · approximately 1,500 credits"),
     ).toBeVisible();
-    expect(dialog.queryByText(/checked as an? additional link/)).toBeNull();
+    expect(dialog.queryByText(/in the free page check/)).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Run 2 full audits" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({

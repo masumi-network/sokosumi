@@ -14912,7 +14912,7 @@
           "empty": "No page found.",
           "limit": "Up to {count} focus pages",
           "remove": "Remove {page}",
-          "checked": "+ {count, plural, =1 {# page checked as an additional link} other {# pages checked as additional links}}",
+          "checked": "+ {count, plural, =1 {# page in the free page check} other {# pages in the free page check}}",
           "status": "Focus pages: {pages}",
           "show": "Show",
           "hide": "Hide"

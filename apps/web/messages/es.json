@@ -14912,7 +14912,7 @@
           "empty": "No se encontró ninguna página.",
           "limit": "Hasta {count} páginas de enfoque",
           "remove": "Quitar {page}",
-          "checked": "+ {count, plural, =1 {# página comprobada como enlace adicional} other {# páginas comprobadas como enlaces adicionales}}",
+          "checked": "+ {count, plural, =1 {# página en la comprobación de página gratuita} other {# páginas en la comprobación de página gratuita}}",
           "status": "Páginas de enfoque: {pages}",
           "show": "Mostrar",
           "hide": "Ocultar"
