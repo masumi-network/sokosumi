@@ -445,6 +445,7 @@ function TableWorkspace({
     }),
     columns,
     readOnly: !!table.archivedAt || archivedRows,
+    canMoveRows: !definition.sort && !definition.filters?.length,
     hasMore: !!rows.hasNextPage,
     getRows: () =>
       cache
@@ -1231,6 +1232,20 @@ function TableWorkspace({
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => sheet.actions.insertRow("below")}>
             {t("sheet.insertBelow")}
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={!!sort || filters.length > 0}
+            onSelect={() => sheet.actions.moveRows("up")}
+          >
+            {t("sheet.moveUp")}
+            <ContextMenuShortcut>⌥↑</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={!!sort || filters.length > 0}
+            onSelect={() => sheet.actions.moveRows("down")}
+          >
+            {t("sheet.moveDown")}
+            <ContextMenuShortcut>⌥↓</ContextMenuShortcut>
           </ContextMenuItem>
           <ContextMenuItem onSelect={sheet.actions.deleteRows}>
             {t("sheet.deleteRows")}

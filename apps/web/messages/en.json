@@ -12349,7 +12349,9 @@
         "offline": "Offline, retrying",
         "addColumn": "Add column",
         "renameColumn": "Rename column",
-        "newColumnNumber": "Column {number}"
+        "newColumnNumber": "Column {number}",
+        "moveUp": "Move row up",
+        "moveDown": "Move row down"
       },
       "sheetCutRows": "This sheet has {count, number} data rows. Only the first {limit, number} will be imported.",
       "sheetCutColumns": "This sheet has {count, number} columns. Only the first {limit, number} will be imported.",

@@ -12349,7 +12349,9 @@
         "offline": "Offline, neuer Versuch",
         "addColumn": "Spalte hinzufügen",
         "renameColumn": "Spalte umbenennen",
-        "newColumnNumber": "Spalte {number}"
+        "newColumnNumber": "Spalte {number}",
+        "moveUp": "Zeile nach oben",
+        "moveDown": "Zeile nach unten"
       },
       "sheetCutRows": "Dieses Blatt hat {count, number} Datenzeilen. Nur die ersten {limit, number} werden importiert.",
       "sheetCutColumns": "Dieses Blatt hat {count, number} Spalten. Nur die ersten {limit, number} werden importiert.",

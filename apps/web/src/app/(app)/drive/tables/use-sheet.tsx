@@ -66,6 +66,7 @@ export function useSheet({
   rows,
   columns,
   readOnly,
+  canMoveRows,
   hasMore,
   getRows,
   run,
@@ -78,6 +79,8 @@ export function useSheet({
   rows: TableRow[];
   columns: TableColumn[];
   readOnly: boolean;
+  /** Rows have their own order (no sort or filter), so they can be moved. */
+  canMoveRows: boolean;
   /** More rows exist beyond those loaded, so a paste cannot add rows here. */
   hasMore: boolean;
   getRows: () => TableRow[];
@@ -372,6 +375,29 @@ export function useSheet({
       "sheet-rows",
     );
   }
+  /** Moves the selected rows one place up or down, as one request. */
+  function moveRows(direction: "up" | "down") {
+    if (!range || readOnly || !canMoveRows) return;
+    const { r0, r1 } = range;
+    const after =
+      direction === "up" ? (rows[r0 - 2]?.id ?? null) : rows[r1 + 1]?.id;
+    if ((direction === "up" && r0 === 0) || after === undefined) return;
+    const ids = rows.slice(r0, r1 + 1);
+    void run(async () => {
+      let anchor: string | null = after;
+      const patch = ids.map((row) => {
+        const entry = { id: row.id, version: row.version, afterRowId: anchor };
+        anchor = row.id;
+        return entry;
+      });
+      applied(await send({ patch }, "sheet-move"));
+      const shift = direction === "up" ? -1 : 1;
+      select({
+        anchor: { ...sel!.anchor, row: sel!.anchor.row + shift },
+        focus: { ...sel!.focus, row: sel!.focus.row + shift },
+      });
+    }, "sheet-move");
+  }
   /** A blank row above or below the cursor row, or at the end. */
   function insertRow(where: "above" | "below" | "end") {
     if (readOnly) return;
@@ -454,7 +480,10 @@ export function useSheet({
       event.stopPropagation();
     };
     const filled = (cell: Cell) => text(cell.row, cell.col) !== "";
-    if (ARROWS[k] && !event.altKey) {
+    if (event.altKey && (k === "ArrowUp" || k === "ArrowDown")) {
+      handled();
+      moveRows(k === "ArrowUp" ? "up" : "down");
+    } else if (ARROWS[k] && !event.altKey) {
       handled();
       select(
         move(sel, ARROWS[k], size, {
@@ -661,6 +690,7 @@ export function useSheet({
       redo: () => revert("redo"),
       deleteRows,
       insertRow,
+      moveRows,
     },
     /** Spread on the focusable grid root. */
     props: {

@@ -12349,7 +12349,9 @@
         "offline": "Sin conexión, reintentando",
         "addColumn": "Añadir columna",
         "renameColumn": "Renombrar columna",
-        "newColumnNumber": "Columna {number}"
+        "newColumnNumber": "Columna {number}",
+        "moveUp": "Mover fila arriba",
+        "moveDown": "Mover fila abajo"
       },
       "sheetCutRows": "Esta hoja tiene {count, number} filas de datos. Solo se importarán las primeras {limit, number}.",
       "sheetCutColumns": "Esta hoja tiene {count, number} columnas. Solo se importarán las primeras {limit, number}.",
