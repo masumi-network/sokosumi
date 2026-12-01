@@ -1482,6 +1482,27 @@ describe("Search Console property of a focus page", () => {
     await waitFor(() => expect(screen.queryByRole("radiogroup")).toBeNull());
   });
 
+  it("keeps the choice open when Core refuses the retry for credits", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockResolvedValueOnce({
+        ok: false,
+        error: {
+          kind: CORE_API_ERROR_KINDS.INSUFFICIENT_BALANCE,
+          message: "Not enough credits.",
+        },
+      });
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        messages.App.Seo.notEnoughCredits,
+      ),
+    );
+    expect(screen.getByRole("radiogroup")).toBeVisible();
+  });
+
   it("names a focus page by its path where another focus page shares its host", async () => {
     mutate.mockResolvedValueOnce(refusal("page-pricing", BLOG));
     const user = userEvent.setup();

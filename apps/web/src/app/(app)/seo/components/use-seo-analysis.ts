@@ -206,14 +206,15 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       const operationId = monitor
         ? model.operationKey(JSON.stringify(["monitor", rule, analysisKey]))
         : analysisKey;
-      let coverageRefused = false;
+      let refused = false;
       const handleRefusal = ({
         kind,
         propertyChoice: choice,
       }: SeoActionError) => {
+        // Any answer that refuses the retry (credits, a conflict) keeps the warning and its request.
+        refused = true;
         const reason = seoSearchConsoleWarning(kind);
         if (!reason) return false;
-        coverageRefused = true;
         // A property chosen for a focus page answers only Core's question about that property.
         if (reason !== "property") setFocusProperties([]);
         setWarning({ operationId, reason, choice, form, focusPageIds: focus });
@@ -250,7 +251,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
             allowLimitedAudit: true as const,
           }),
       };
-      // The warning stays while the retry runs: it goes only when Core does not refuse the coverage again.
+      // The warning stays while the retry runs: it goes only when Core does not refuse the request.
       if (monitor) {
         if (!rule) throw new Error("Invalid SEO monitor rule");
         const body: CreateProjectSeoMonitorRequest = {
@@ -270,7 +271,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
           handleRefusal,
         );
       }
-      if (!coverageRefused) setWarning(null);
+      if (!refused) setWarning(null);
     } catch (error) {
       // The refused value is in a field: show the fields with the message.
       setOptionsOpen(true);
