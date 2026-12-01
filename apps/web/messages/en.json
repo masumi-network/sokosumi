@@ -15168,7 +15168,7 @@
         "callbackWorking": "Verifying your Google approval",
         "callbackDone": "Your account is connected. Statistics for the last 90 days load automatically when you return to the audit. Choose a property if asked.",
         "returnToAudit": "Return to audit",
-        "invalidCallback": "This return link has no valid SEO connection context. Start a connection from the audit.",
+        "invalidCallback": "This page only works right after Google approval. Open your audit and select Connect Google to start again.",
         "connectGoogle": "Connect Google",
         "analyticsNext": "Google asks for approval two times: first for Search Console, then for Google Analytics.",
         "connectShort": "Connect",

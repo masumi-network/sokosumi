@@ -15168,7 +15168,7 @@
         "callbackWorking": "Verificando tu autorización de Google",
         "callbackDone": "Tu cuenta está conectada. Las estadísticas de los últimos 90 días se cargarán automáticamente cuando vuelvas a la auditoría. Elige una propiedad si se solicita.",
         "returnToAudit": "Volver a la auditoría",
-        "invalidCallback": "Este enlace no tiene un contexto de conexión SEO válido. Inicia la conexión desde la auditoría.",
+        "invalidCallback": "Esta página solo funciona justo después de la aprobación de Google. Abre tu auditoría y selecciona Conectar Google para empezar de nuevo.",
         "connectGoogle": "Conectar Google",
         "analyticsNext": "Google pide tu aprobación dos veces: primero para Search Console y después para Google Analytics.",
         "connectShort": "Conectar",

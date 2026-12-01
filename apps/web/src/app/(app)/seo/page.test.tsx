@@ -154,6 +154,22 @@ describe("native SEO audit entry", () => {
     expect(m.getWorkspace).not.toHaveBeenCalled();
   });
 
+  it("says a broken audit link names no audit here instead of blaming filters", async () => {
+    await show({ projectId: SEO_TEST_PROJECT, auditId: "not-an-audit" });
+    expect(
+      screen.getByRole("heading", {
+        name: messages.App.Seo.auditNotHereTitle,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(messages.App.Seo.invalidFilters),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: messages.App.Seo.audits.all }),
+    ).toHaveAttribute("href", `/seo?projectId=${SEO_TEST_PROJECT}`);
+    expect(m.getWorkspace).not.toHaveBeenCalled();
+  });
+
   it("finds archived reports across pages when search starts from a later page", async () => {
     const audit = (id: string, name: string) => ({
       id,

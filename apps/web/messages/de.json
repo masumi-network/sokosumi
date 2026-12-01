@@ -15168,7 +15168,7 @@
         "callbackWorking": "Deine Google-Freigabe wird geprüft",
         "callbackDone": "Dein Konto ist verbunden. Die Statistiken der letzten 90 Tage werden automatisch geladen, wenn du zum Audit zurückkehrst. Wähle bei Bedarf eine Property.",
         "returnToAudit": "Zurück zum Audit",
-        "invalidCallback": "Dieser Link enthält keinen gültigen SEO-Verbindungskontext. Starte die Verbindung im Audit.",
+        "invalidCallback": "Diese Seite funktioniert nur direkt nach der Freigabe bei Google. Öffne dein Audit und wähle „Google verbinden“, um neu zu starten.",
         "connectGoogle": "Google verbinden",
         "analyticsNext": "Google fragt zweimal nach deiner Zustimmung: zuerst für Search Console, dann für Google Analytics.",
         "connectShort": "Verbinden",
