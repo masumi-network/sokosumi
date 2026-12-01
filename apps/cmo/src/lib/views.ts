@@ -7,6 +7,7 @@ export const VIEW_PATHS = {
   seo: "/seo",
   results: "/results",
   competitors: "/competitors",
+  trends: "/trends",
   brain: "/brand-brain",
   channels: "/channels",
   settings: "/settings",
