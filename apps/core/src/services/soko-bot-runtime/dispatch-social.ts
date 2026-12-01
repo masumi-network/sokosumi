@@ -1,5 +1,6 @@
 import {
   cmoUsesGtmChannelWeighting,
+  cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   type WritingSkillOptInOptions,
@@ -37,6 +38,7 @@ export async function dispatchReadWritingSkill(
   const optIns: WritingSkillOptInOptions = {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
   };
   const { skill: id } = parseReadWritingSkillInput(input, optIns);
   const skill = readWritingSkill(

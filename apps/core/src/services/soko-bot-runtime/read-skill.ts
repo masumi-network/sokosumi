@@ -3,6 +3,7 @@ import {
   availableWritingSkills,
   cmoRevisedWritingSkills,
   cmoUsesGtmChannelWeighting,
+  cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   isWritingSkillEnabled,
   renderWritingSkill,
@@ -78,6 +79,7 @@ export async function readSkillAgain(
   const optIns: WritingSkillOptInOptions = {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
   };
   const { skill: id } = parseReadWritingSkillInput(input, optIns);
   const skill = readWritingSkill(
@@ -112,6 +114,7 @@ export async function readSkill(authorized: SkillReadContext, input: unknown) {
   const optIns: WritingSkillOptInOptions = {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
   };
   const visibleWritingSkills = availableWritingSkills(optIns);
   const writing =

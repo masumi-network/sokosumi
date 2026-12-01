@@ -1558,7 +1558,8 @@ function readWritingSkillInputSchema(
   options: WritingSkillOptInOptions = {},
 ): z.ZodType {
   return options.gtmChannelWeighting === true ||
-    options.weeklyMetricsAdaptation === true
+    options.weeklyMetricsAdaptation === true ||
+    options.trendRadar === true
     ? z.object({ skill: z.enum(availableWritingSkillIds(options)) })
     : defaultReadWritingSkillInputSchema;
 }

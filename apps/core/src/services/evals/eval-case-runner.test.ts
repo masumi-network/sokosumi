@@ -215,4 +215,24 @@ describe("evaluation execution failures", () => {
       }),
     ).toBe(false);
   });
+
+  it("treats opt-in trend-adaptation playbook as unavailable on versions without trendRadar", () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const v40 = getSokoBotVersion("v40");
+
+    expect(versionLacksPlaybooks(["trend-adaptation"], cmoV29)).toBe(true);
+    expect(versionLacksPlaybooks(["trend-adaptation"], v40)).toBe(true);
+    expect(
+      versionLacksPlaybooks(["trend-adaptation"], {
+        ...v40,
+        trendRadar: true,
+      }),
+    ).toBe(true);
+    expect(
+      versionLacksPlaybooks(["trend-adaptation"], {
+        ...cmoV29,
+        trendRadar: true,
+      }),
+    ).toBe(false);
+  });
 });

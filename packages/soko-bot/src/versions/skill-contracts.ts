@@ -14,6 +14,7 @@ import {
   SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "../tool-contracts.js";
+import { cmoUsesTrendRadar } from "../trends.js";
 import {
   availableWritingSkills,
   WRITING_SKILLS,
@@ -355,6 +356,7 @@ export function checkVersionToolReferences(
         ? availableWritingSkills({
             gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
             weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+            trendRadar: cmoUsesTrendRadar(version),
           }).map((ws): [string, string] => [`writing:${ws.id}`, ws.content])
         : []),
       ...offered.map((capability): [string, string] => [
