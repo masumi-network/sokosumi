@@ -2891,7 +2891,10 @@ describe("a pace or cadence only the owner lowers", () => {
       "calendar covers 2 of four weeks; add each later week with part patch (new ids). The month's counts are checked once all four are in.",
     ]);
 
-    // Raising pace.perWeek on a partial plan still checks against the new target.
+    // Raising pace.perWeek or switching pace.level on an already-partial (<4-week)
+    // mid-month patch without reducing active entries does not force fabricating
+    // extra calendar entries, while raising pace on a full four-week calendar or
+    // fresh strategy turn still checks against the target.
     expect(
       weekOrPace(
         {
@@ -2900,8 +2903,114 @@ describe("a pace or cadence only the owner lowers", () => {
         },
         partialBefore,
       ),
+    ).toEqual([]);
+    expect(
+      weekOrPace(
+        {
+          ...partialAfter,
+          pace: { level: "steady", why: "More posts", perWeek: 4 },
+        },
+        {
+          ...partialBefore,
+          pace: { level: "active", why: "Active start", perWeek: 2 },
+        },
+      ),
+    ).toEqual([]);
+    expect(
+      weekOrPace(
+        {
+          ...partialAfter,
+          pace: { level: "steady", why: "More posts", perWeek: 8 },
+        },
+        partialBefore,
+        true,
+      ),
+    ).toContain(
+      "calendar has about 1 pieces a week; the steady pace says 8. Match them.",
+    );
+    expect(
+      weekOrPace(
+        {
+          ...fullFourWeeks,
+          pace: { level: "steady", why: "More posts", perWeek: 8 },
+        },
+        fullFourWeeks,
+      ),
     ).toEqual([
       "calendar has about 1 pieces a week; the steady pace says 8. Match them.",
+    ]);
+  });
+
+  it("skips pre-existing untouched funnel stage goal issues on mid-month offer patches while flagging edited or fresh funnel goals", () => {
+    const legacyFunnel = [
+      {
+        stage: "awareness" as const,
+        goal: "Help revenue teams spot manual booking handoffs.",
+        channels: ["linkedin"],
+        owner: "cuso" as const,
+        plays: [{ channel: "linkedin", what: "Walkthrough posts" }],
+        metric: "Qualified visits",
+      },
+      {
+        stage: "action" as const,
+        goal: "Turn qualified evaluation into Team trial starts.",
+        channels: ["linkedin"],
+        owner: "you" as const,
+        plays: [{ channel: "linkedin", what: "Point teams to the trial" }],
+        metric: "Trial starts",
+      },
+    ];
+    const base = plan({
+      offer: {
+        what: "14-day OrbitWorks Teams trial",
+        why: "Try shared workflows before paying.",
+        proof: ["Teams has a 14-day trial."],
+        action: "Start a 14-day Teams trial",
+      },
+      funnel: legacyFunnel,
+      calendar: [{ ...entry("c1", "linkedin", "post"), date: "2026-12-02" }],
+    });
+    const offerOnlyPatch = {
+      ...base,
+      offer: {
+        what: "OrbitWorks Teams trial",
+        why: "Try shared workflows before paying.",
+        proof: ["Teams is $15 per user per month, billed yearly."],
+        action: "Start a Teams trial",
+      },
+    };
+    const funnelProblemsOf = (
+      after: MarketingStrategyPlan,
+      beforePlan: MarketingStrategyPlan,
+      fresh = false,
+    ) =>
+      cmoPlanProblemsSince(after, beforePlan, {
+        channelFit: true,
+        stageSpread: true,
+        fresh,
+      }).filter((problem) => problem.includes("stage's goal"));
+
+    // Untouched funnel stages stay quiet even when offer.action / offer.what changes.
+    expect(funnelProblemsOf(offerOnlyPatch, base)).toEqual([]);
+    // Fresh turns still flag legacy abstract goals.
+    expect(funnelProblemsOf(offerOnlyPatch, base, true).length).toBeGreaterThan(
+      0,
+    );
+    // Explicitly editing a stage goal to a new abstract thought still flags.
+    const editedBadGoal = {
+      ...offerOnlyPatch,
+      funnel: [
+        legacyFunnel[0]!,
+        {
+          ...legacyFunnel[1]!,
+          goal: "Buyers weigh whether OrbitWorks fits their workflow.",
+        },
+      ],
+    };
+    expect(funnelProblemsOf(editedBadGoal, base)).toEqual([
+      expect.stringContaining(
+        "the action stage's goal \"Buyers weigh whether OrbitWorks fits their workflow.\" is a buyer's inner thought",
+      ),
     ]);
   });
 });

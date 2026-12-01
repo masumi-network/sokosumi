@@ -50,6 +50,7 @@ import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   applyCmoChange,
   type CmoApplyOutcome,
+  type CmoPersistedBaseContext,
   type CmoSourceReadExcerpt,
   type CmoTurnSourceExcerpts,
   formatProjectLocalDate,
@@ -164,6 +165,10 @@ export type StepEnd =
       left: string[];
       /** Approved base pinned before generation (O1/O2), verified by applyCmoChange. */
       base?: { versionId: string; updatedAt: string } | null;
+      /** Bounded prior pending draft entries/campaigns surfaced to the writer for follow-up continuity. */
+      priorPendingDraft?: CmoPersistedBaseContext["priorPendingDraft"];
+      /** Persisted project/Brand Brain URLs already stored before this turn. */
+      knownBrandUrls?: string[];
       /** Live approved strategy ID confirmed after apply when known (null if none or unconfirmed). */
       liveCalendarVersionId?: string | null;
       /** Full-month / period date range covering the live approved strategy's calendar (<= 31 days). */
@@ -221,6 +226,7 @@ export function cmoStrategyStepSystem(
   return [
     "You are Cuso, an AI marketer, writing a business's marketing strategy for Core, which saves it and checks it.",
     `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
+    "Saving a strategy only writes planned calendar entries, never drafted posts or ads. In changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
     "When Core sends back problems, answer once more with only what changes: each plan field you change, whole, and each calendar entry you change or add, whole under its id (status skipped drops one). Fix every problem named; change nothing else. toOwner is again what the owner hears about the strategy as it now stands (what it does first, or for a change what changed), never what you fixed.",
     ...strategySkills(version),
     ...(includeGtmWeighting
@@ -393,6 +399,9 @@ const BRIEF_EXCERPT_CHARS = 220;
 const OUTSIDE_PLAN_POST_CAP = 20;
 const OUTSIDE_PLAN_COPY_CHARS = 240;
 const MAX_PENDING_DRAFT_ENTRIES = 20;
+const MAX_PENDING_DRAFT_CAMPAIGNS = 5;
+const MAX_PENDING_DRAFT_DETAIL_CHARS = 6_000;
+const MAX_OWNER_MESSAGE_BRIEF_CHARS = 1_500;
 const CLIPPED_POST_ID_CAP = 20;
 const EXCERPT_GRAPHEMES = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -465,6 +474,7 @@ export interface PendingDraftNotice {
   versionId: string;
   liveVersionId: string;
   entries: readonly CmoCalendarEntry[];
+  campaigns?: MarketingStrategyPlan["campaigns"];
 }
 
 function formatOutsidePostWhen(
@@ -489,6 +499,8 @@ export function buildCmoStrategyChangeBrief(
     outsidePlanPostsMore?: number;
     timeZone?: string;
     pendingDraft?: PendingDraftNotice;
+    /** Raw owner chat message so assistant-authored `change` cannot falsely look like an explicit owner single-channel restriction. */
+    ownerMessage?: string | null;
   } = {},
 ): CmoStrategyChangeBriefResult {
   let detailCharsLeft = MAX_CALENDAR_DETAIL_CHARS;
@@ -542,16 +554,85 @@ export function buildCmoStrategyChangeBrief(
   const outsideMore = options.outsidePlanPostsMore ?? 0;
   const pendingDraft = options.pendingDraft;
   const pendingAll = pendingDraft?.entries ?? [];
+  let pendingDetailBudget = MAX_PENDING_DRAFT_DETAIL_CHARS;
   const pendingLines = pendingAll
     .slice(0, MAX_PENDING_DRAFT_ENTRIES)
     .map((entry) => {
       const title = compactExcerptWithFlag(entry.title, 120).text;
-      return `- ${entry.id} · ${entry.date}${entry.time ? ` ${entry.time}` : ""} · ${entry.channel}/${entry.format} · ${entry.status} · ${entry.pillar ?? ""} · ${title} (pending draft, not live yet)`;
+      const baseLine = `- ${entry.id} · ${entry.date}${entry.time ? ` ${entry.time}` : ""} · ${entry.channel}/${entry.format} · ${entry.status} · ${entry.pillar ?? ""} · ${title} (pending draft, not live yet)`;
+      const metaParts: string[] = [];
+      if (entry.stage) metaParts.push(`stage: ${entry.stage}`);
+      if (entry.approach) metaParts.push(`approach: ${entry.approach}`);
+      if (entry.campaignId) {
+        const cleanCampaignId = compactExcerptWithFlag(
+          entry.campaignId,
+          80,
+        ).text;
+        if (cleanCampaignId) metaParts.push(`campaignId: ${cleanCampaignId}`);
+      }
+      const claim = compactExcerptWithFlag(entry.claim, 140).text;
+      if (claim) metaParts.push(`claim: ${JSON.stringify(claim)}`);
+      const why = compactExcerptWithFlag(entry.why, 140).text;
+      if (why) metaParts.push(`why: ${JSON.stringify(why)}`);
+      const briefText = compactExcerptWithFlag(entry.brief, 180).text;
+      if (briefText) metaParts.push(`brief: ${JSON.stringify(briefText)}`);
+      if (metaParts.length === 0 || pendingDetailBudget <= 0) return baseLine;
+      const suffix = ` · ${metaParts.join(" · ")}`;
+      if (suffix.length <= pendingDetailBudget) {
+        pendingDetailBudget -= suffix.length;
+        return `${baseLine}${suffix}`;
+      }
+      const requiredOnly = metaParts.filter(
+        (part) =>
+          part.startsWith("stage: ") ||
+          part.startsWith("campaignId: ") ||
+          part.startsWith("claim: "),
+      );
+      if (requiredOnly.length === 0) return baseLine;
+      const compactSuffix = ` · ${requiredOnly.join(" · ")}`;
+      if (compactSuffix.length <= pendingDetailBudget) {
+        pendingDetailBudget -= compactSuffix.length;
+        return `${baseLine}${compactSuffix}`;
+      }
+      return baseLine;
+    });
+  const pendingCampaignLines = (pendingDraft?.campaigns ?? [])
+    .slice(0, MAX_PENDING_DRAFT_CAMPAIGNS)
+    .map((campaign) => {
+      const name = compactExcerptWithFlag(campaign.name, 100).text;
+      const range =
+        campaign.start || campaign.end
+          ? ` (${campaign.start ?? "?"}..${campaign.end ?? "?"})`
+          : "";
+      const channels =
+        campaign.channels && campaign.channels.length > 0
+          ? ` · channels: ${campaign.channels.join(", ")}`
+          : "";
+      const budget = campaign.budget
+        ? ` · budget: ${compactExcerptWithFlag(campaign.budget, 100).text}`
+        : "";
+      return `- campaign ${campaign.id}${range}: ${name}${channels}${budget}`;
     });
   const pendingMore = Math.max(0, pendingAll.length - pendingLines.length);
+  const boundedOwnerMessage = (() => {
+    const raw = compactExcerptWithFlag(
+      options.ownerMessage,
+      MAX_OWNER_MESSAGE_BRIEF_CHARS,
+    ).text;
+    const cleanChange = compactExcerptWithFlag(
+      change,
+      MAX_OWNER_MESSAGE_BRIEF_CHARS,
+    ).text;
+    return raw && raw !== cleanChange ? raw : null;
+  })();
   const brief = [
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
-    "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words. In changes[], describe only changes made to this strategy plan; never claim that no standalone or outside-plan posts exist or needed moving.",
+    ...(boundedOwnerMessage
+      ? [
+          `Original owner chat message (authoritative for owner scope and channel constraints; if the owner did not restrict to one network, do not treat a narrower summary above as an explicit single-channel boundary): ${JSON.stringify(boundedOwnerMessage)}`,
+        ]
+      : []),
+    "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. On targeted calendar, cadence, quiet-day, asset, or ad-budget patches, leave untouched top-level narrative sections (why, idea, focus, start, beforeAfter, measurement, funnel) out of your answer unless the owner explicitly asked to change them. Do not invent or expand a full searchAd payload (finalUrl, keywords, headlines, descriptions) on an existing search_ad entry unless the owner asked to write or update ad copy. List each difference in changes, in plain words. In changes[], describe only changes made to this strategy plan; never claim that no standalone or outside-plan posts exist or needed moving. Saving a strategy only writes planned calendar entries, never drafted posts or ads: in changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
     "When the request corrects a fact, change every field and entry that rests on it (only the strategy fields and upcoming entries whose content actually states or relies on that outdated fact; leave unrelated briefs and entries untouched), and never name what it corrected.",
     "When updating pricing or offer facts on an existing strategy, audit offer.what, offer.action, and every item in offer.proof and remove or update any stale sibling claims (such as unconfirmed trial terms or legacy discounts) that the new source does not confirm.",
     "Only when the owner asks to plan or build a launch or campaign around a milestone date (for example, 'plan a December 15 launch'), treat that date as the campaign milestone (not a restriction limiting publication to that single day) and plan a full arc (a teaser before the milestone, a launch-day announcement on it, and a follow-up after it) across the active connected social channels (or at least two active or drafted social networks present in the workspace when channels are not yet connected, still respecting any explicit single-channel or date boundaries the owner sets). Otherwise, when the owner asks to edit, move, or add specific posts, channels, or publication dates (not a campaign arc), keep the change strictly to those named posts, channels, and dates.",
@@ -583,7 +664,13 @@ export function buildCmoStrategyChangeBrief(
           "",
           `Pending unapproved draft entries (${pendingLines.length} shown${pendingMore > 0 ? `, ${pendingMore} more` : ""} in newer draft version ${pendingDraft.versionId}, not yet in the live approved version ${pendingDraft.liveVersionId} that this patch targets):`,
           ...pendingLines,
-          "Important: this patch starts from the live approved version, so pending-only entries above will NOT remain in the saved strategy unless you include them explicitly in calendar. If the owner's request refers to updating, moving, or keeping those pending entries (for example adjusting dates or adding campaign support around a pending launch), include every referenced pending entry explicitly under its id in calendar so nothing is silently dropped; if the pending draft is unrelated to this request, leave it out and never claim it stayed in the live plan.",
+          ...(pendingCampaignLines.length > 0
+            ? [
+                "Pending unapproved campaigns from that draft version:",
+                ...pendingCampaignLines,
+              ]
+            : []),
+          "Important: this patch starts from the live approved version, so pending-only entries above will NOT remain in the saved strategy unless you include them explicitly in calendar. If the owner's request refers to updating, moving, or keeping those pending entries (for example adjusting dates or adding campaign support around a pending launch), include every referenced pending entry explicitly under its id in calendar (preserving its stage, claim, why, approach, pillar, campaignId, and brief unless the request changes them) so nothing is silently dropped or stripped of required fields; if the pending draft is unrelated to this request, leave it out and never claim it stayed in the live plan.",
         ]
       : []),
   ].join("\n");
@@ -1225,6 +1312,53 @@ export function pendingDraftEntries(
   });
 }
 
+/**
+ * Returns campaigns in a newer unapproved draft plan that do not exist
+ * identically in the live approved plan, so follow-up patches keep exact IDs.
+ */
+export function pendingDraftCampaigns(
+  livePlan: Pick<MarketingStrategyPlan, "campaigns"> | null | undefined,
+  pendingPlan: Pick<MarketingStrategyPlan, "campaigns"> | null | undefined,
+): MarketingStrategyPlan["campaigns"] {
+  if (!pendingPlan?.campaigns?.length) return [];
+  const liveById = new Map(
+    (livePlan?.campaigns ?? []).map(
+      (campaign) => [campaign.id, campaign] as const,
+    ),
+  );
+  return pendingPlan.campaigns.filter((campaign) => {
+    const live = liveById.get(campaign.id);
+    if (!live) return true;
+    return JSON.stringify(live) !== JSON.stringify(campaign);
+  });
+}
+
+function collectKnownBrandUrls(
+  websiteUrl: string | null | undefined,
+  brandBrain: ReturnType<typeof parseBrandBrain>,
+): string[] {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  const add = (raw: string | null | undefined) => {
+    if (urls.length >= 12 || typeof raw !== "string") return;
+    const cleaned = compactExcerptWithFlag(raw, 240).text;
+    if (!cleaned || !/^https?:\/\/\S+$/i.test(cleaned)) return;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    urls.push(cleaned);
+  };
+  add(websiteUrl);
+  if (brandBrain?.profile) {
+    for (const section of Object.values(brandBrain.profile)) {
+      for (const finding of section.findings ?? []) {
+        add(finding.sourceUrl);
+      }
+    }
+  }
+  return urls;
+}
+
 /** Generate, save and check, then repairs told every problem left: the whole step. */
 async function runStep(context: StepContext): Promise<StepEnd> {
   const { authorized, change } = context;
@@ -1303,14 +1437,63 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     ) {
       return undefined;
     }
-    const entries = pendingDraftEntries(
-      plan,
-      parseMarketingPlan(pendingNewest.plan),
-    );
+    const pendingPlan = parseMarketingPlan(pendingNewest.plan);
+    const entries = pendingDraftEntries(plan, pendingPlan);
+    const campaigns = pendingDraftCampaigns(plan, pendingPlan);
     return entries.length > 0
-      ? { versionId: pendingNewest.id, liveVersionId: approved.id, entries }
+      ? {
+          versionId: pendingNewest.id,
+          liveVersionId: approved.id,
+          entries,
+          ...(campaigns.length > 0 ? { campaigns } : {}),
+        }
       : undefined;
   })();
+  const priorPendingDraftForVerifier:
+    | CmoPersistedBaseContext["priorPendingDraft"]
+    | undefined = pendingDraft
+    ? {
+        versionId: pendingDraft.versionId,
+        entries: pendingDraft.entries.slice(0, 10).map((entry) => ({
+          id: entry.id,
+          date: entry.date,
+          ...(entry.time ? { time: entry.time } : {}),
+          channel: entry.channel,
+          format: entry.format,
+          title: compactExcerptWithFlag(entry.title, 100).text,
+          ...(entry.campaignId ? { campaignId: entry.campaignId } : {}),
+          ...(entry.brief
+            ? { brief: compactExcerptWithFlag(entry.brief, 140).text }
+            : {}),
+        })),
+        ...(pendingDraft.campaigns?.length
+          ? {
+              campaigns: pendingDraft.campaigns
+                .slice(0, MAX_PENDING_DRAFT_CAMPAIGNS)
+                .map((campaign) => ({
+                  id: campaign.id,
+                  name: compactExcerptWithFlag(campaign.name, 100).text,
+                  ...(campaign.start ? { start: campaign.start } : {}),
+                  ...(campaign.end ? { end: campaign.end } : {}),
+                  ...(campaign.budget
+                    ? {
+                        budget: compactExcerptWithFlag(campaign.budget, 120)
+                          .text,
+                      }
+                    : {}),
+                  ...(campaign.offer
+                    ? {
+                        offer: compactExcerptWithFlag(campaign.offer, 120).text,
+                      }
+                    : {}),
+                  ...(campaign.channels?.length
+                    ? { channels: campaign.channels.slice(0, 8) }
+                    : {}),
+                })),
+            }
+          : {}),
+      }
+    : undefined;
   const externalSourceExcerpts =
     turnSources?.excerpts.filter((excerpt) =>
       isCmoExternalSourceTool(excerpt.tool),
@@ -1318,9 +1501,13 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   const gtmChannelWeighting = cmoUsesGtmChannelWeighting(version);
   const applyGtmChannelWeighting =
     gtmChannelWeighting && (!change || cmoPatchTouchesChannelsOrMix(change));
-  const brandBrain = applyGtmChannelWeighting
-    ? parseBrandBrain(cuso?.brandBrain)
-    : null;
+  const parsedBrandBrain =
+    applyGtmChannelWeighting || pinnedBase
+      ? parseBrandBrain(cuso?.brandBrain)
+      : null;
+  const knownBrandUrls = pinnedBase
+    ? collectKnownBrandUrls(cuso?.websiteUrl, parsedBrandBrain)
+    : [];
   const briefResult = change
     ? buildCmoStrategyChangeBrief(
         cuso?.businessName ?? "the business",
@@ -1330,7 +1517,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
           ...(applyGtmChannelWeighting
             ? {
                 gtmChannelWeighting: true,
-                gtmModel: brandBrain?.gtmModel ?? null,
+                gtmModel: parsedBrandBrain?.gtmModel ?? null,
               }
             : {}),
           ...(standaloneOutsidePosts.length > 0
@@ -1341,6 +1528,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
               }
             : {}),
           ...(pendingDraft ? { pendingDraft } : {}),
+          ...(turn.userMessage ? { ownerMessage: turn.userMessage } : {}),
         },
       )
     : null;
@@ -1425,6 +1613,10 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     ? {
         ...result,
         ...(pinnedBase ? { base: pinnedBase } : {}),
+        ...(priorPendingDraftForVerifier
+          ? { priorPendingDraft: priorPendingDraftForVerifier }
+          : {}),
+        ...(knownBrandUrls.length > 0 ? { knownBrandUrls } : {}),
         ...(baseCalendarRange ? { liveCalendarRange: baseCalendarRange } : {}),
         ...(baseCalendarRanges.length > 0
           ? { liveCalendarRanges: baseCalendarRanges }
@@ -1952,14 +2144,14 @@ export function cmoStrategyStepAnswer(
     ...(clippedEntryIds.length > 0 ? { clippedEntryIds } : {}),
     ...(clippedEntryIdsMore > 0 ? { clippedEntryIdsMore } : {}),
   };
+  const chatSummaryNote =
+    " In your final chat message itself (not only in a report card), state concisely the exact changes applied (including old vs new values, dates, or channels), which posts or drafts changed versus remained untouched, whether anything still awaits approval (or that the update is applied and nothing awaits approval), and anything still in draft, unlaunched, or waiting for the owner's action.";
   if (!strategyTurn && end.apply?.applied) {
     const hasReceipts = end.apply.receipts.length > 0;
     const hasRefused = end.apply.refused.length > 0;
     const refusedNote = hasRefused
       ? " Some planned post edits could not be applied (see postsNotChanged); tell the owner each refused edit and why."
       : "";
-    const chatSummaryNote =
-      " In your final chat message itself (not only in a report card), state concisely the exact changes applied (including old vs new values, dates, or channels), which posts or drafts changed versus remained untouched, and anything still in draft, unlaunched, or waiting for the owner's action.";
     const next = hasReceipts
       ? `The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published.${refusedNote} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says (plus any standalone post edits confirmed by direct social post tools).${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
       : hasRefused
@@ -1997,8 +2189,8 @@ export function cmoStrategyStepAnswer(
         "unchanged: they follow this version once the owner approves it",
       ...(surfaceOutside ? outsideFields : {}),
       next: surfaceOutside
-        ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. ${stateHonestyRule} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${outsideNote}${clippedNote}${incompleteNote}`
-        : `The change is saved as a new strategy version that waits for the owner's approval; this strategy version has not changed any planned posts yet. ${stateHonestyRule} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that the strategy change takes effect once they approve it, and what else you did.`,
+        ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. ${stateHonestyRule} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
+        : `The change is saved as a new strategy version that waits for the owner's approval; this strategy version has not changed any planned posts yet. ${stateHonestyRule} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that the strategy change takes effect once they approve it, and what else you did.${chatSummaryNote}`,
     };
   }
   return {
@@ -2212,7 +2404,9 @@ export async function syncChildSaveStrategyToolCalls(
 export async function withOwnerApply(
   end: StepEnd,
   input: {
-    authorized: Pick<AuthorizedSokoBotRuntime, "turn">;
+    authorized: {
+      turn: Pick<AuthorizedSokoBotRuntime["turn"], "id" | "actingUserId">;
+    };
     toolInput: ExecuteSokoBotToolInput;
     strategyTurn: boolean;
     ownerMessage: string;
@@ -2493,6 +2687,12 @@ export async function withOwnerApply(
       previousAssistantReply: input.gate.previousAssistantReply ?? null,
       sourceExcerpts: sourceReads.excerpts,
       sourceExcerptsTruncated: sourceReads.truncated,
+      ...(end.priorPendingDraft
+        ? { priorPendingDraft: end.priorPendingDraft }
+        : {}),
+      ...(end.knownBrandUrls?.length
+        ? { knownBrandUrls: end.knownBrandUrls }
+        : {}),
     },
   }).catch(
     (error: unknown): CmoApplyOutcome => ({

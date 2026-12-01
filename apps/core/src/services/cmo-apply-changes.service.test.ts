@@ -20,6 +20,7 @@ const prismaMock = vi.hoisted(() => ({
 vi.mock("@/lib/db/prisma", () => ({ default: prismaMock }));
 
 const {
+  buildPersistedBaseContext,
   cmoApplyReceipt,
   cmoChangeOps,
   cmoPatchProductionEntryIds,
@@ -3467,5 +3468,206 @@ describe("patch safety helpers and verifier prompts", () => {
     expect(isCmoExternalSourceTool("read_file")).toBe(true);
     expect(isCmoExternalSourceTool("read_calendar")).toBe(false);
     expect(isCmoExternalSourceTool("list_social_posts")).toBe(false);
+  });
+
+  it("builds bounded persistedBaseContext and passes it to Jev without weakening external-source figure grounding", async () => {
+    const basePlan = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "Focus on revenue teams.",
+      goals: ["Grow trial starts"],
+      pillars: [{ name: "Routing", why: "Core value", share: 100 }],
+      mix: [{ approach: "educational", why: "Teach workflow", share: 100 }],
+      offer: {
+        what: "14-day OrbitWorks Teams trial",
+        why: "Try shared workflows.",
+        proof: [
+          "Teams starts at $12 per user per month on yearly billing.",
+          "14-day free trial included.",
+        ],
+        action: "Start a 14-day Teams trial",
+      },
+      ads: {
+        monthly: 500,
+        currency: "USD",
+        expect: "Test high-intent searches.",
+        without: "Organic only.",
+        setByOwner: false,
+      },
+      channels: [
+        { channel: "linkedin", cadence: "2 a week", role: "primary" },
+        { channel: "google_ads", cadence: "1 test ad", role: "supporting" },
+      ],
+      campaigns: [
+        {
+          id: "team-routing-trial",
+          name: "Route the right meeting",
+          start: "2026-11-10",
+          end: "2026-12-07",
+          audience: "Revenue operations teams",
+          message: "Route inbound leads automatically.",
+          offer: "14-day OrbitWorks Teams trial",
+          budget: "$500 search test",
+          metric: "Qualified trial starts",
+          channels: ["linkedin", "google_ads"],
+        },
+      ],
+      improvements: [
+        {
+          area: "landing",
+          url: "https://orbitworks.example/teams",
+          now: "Broad story",
+          idea: "Focus on team routing",
+          why: "Higher trial starts",
+        },
+      ],
+      calendar: [entry("c1", "2026-12-02", "linkedin")],
+    });
+
+    const persisted = buildPersistedBaseContext({
+      basePlan,
+      knownBrandUrls: [
+        "https://orbitworks.example",
+        "https://orbitworks.example/teams",
+        "not-a-url",
+      ],
+      priorPendingDraft: {
+        versionId: "ver-pending-1",
+        entries: [
+          {
+            id: "launch-teaser",
+            date: "2026-12-07",
+            time: "09:00",
+            channel: "linkedin",
+            format: "post",
+            title: "Launch teaser\u0000",
+            campaignId: "launch-camp",
+            brief: "Tease the Tuesday launch for sales teams.",
+          },
+        ],
+        campaigns: [
+          {
+            id: "launch-camp",
+            name: "Feature launch",
+            start: "2026-12-07",
+            end: "2026-12-10",
+            channels: ["linkedin", "x"],
+          },
+        ],
+      },
+    });
+    expect(persisted).toBeDefined();
+    expect(persisted?.approvedBase?.knownUrls).toEqual([
+      "https://orbitworks.example",
+      "https://orbitworks.example/teams",
+    ]);
+    expect(persisted?.approvedBase?.ads).toMatchObject({
+      monthly: 500,
+      currency: "USD",
+    });
+    expect(persisted?.priorPendingDraft?.entries[0]?.title).toBe(
+      "Launch teaser",
+    );
+    expect(JSON.stringify(persisted).length).toBeLessThanOrEqual(4_000);
+
+    // Passing persistedBaseContext exposes it in Jev state and updates question guidance.
+    let capturedPersisted: unknown;
+    let capturedQuestions:
+      | Record<string, { instructions?: string }>
+      | undefined;
+    const stub: typeof evaluateWithJev = async (req) => {
+      if (
+        typeof req.state === "object" &&
+        req.state !== null &&
+        "persistedBaseContext" in req.state
+      ) {
+        capturedPersisted = req.state.persistedBaseContext;
+      }
+      capturedQuestions = req.questions;
+      return {
+        answers: new Map([
+          [
+            "candidateMatchesOwnerRequest",
+            { type: "boolean" as const, value: true, probability: 0.91 },
+          ],
+          [
+            "candidateFactsGrounded",
+            { type: "boolean" as const, value: true, probability: 0.9 },
+          ],
+        ]),
+        costUsd: 0.0001,
+      };
+    };
+
+    const allowed = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Push the launch to Thursday.",
+        previousAssistantReply:
+          "Proposed launch teaser Dec 7 and launch Dec 8.",
+        persistedBaseContext: persisted,
+        candidateSummary: {
+          postOps: [],
+          calendarChanges: {
+            added: [
+              'launch-teaser (linkedin/post 2026-12-09 09:00): "Launch teaser"',
+            ],
+            removedOrSkipped: [],
+            modified: [],
+          },
+          strategyFieldsChanged: ["campaigns"],
+          strategyFieldUpdates: {},
+          declaredChanges: ["Moved the planned launch to Thursday Dec 10."],
+          truncated: false,
+        },
+      },
+      stub,
+    );
+    expect(allowed.approved).toBe(true);
+    expect(capturedPersisted).toEqual(persisted);
+    expect(
+      capturedQuestions?.candidateMatchesOwnerRequest?.instructions,
+    ).toContain("persistedBaseContext.priorPendingDraft");
+    expect(capturedQuestions?.candidateFactsGrounded?.instructions).toContain(
+      "persistedBaseContext",
+    );
+
+    // Deterministic external-source guard STILL rejects ungrounded figures even
+    // when an older figure exists inside persistedBaseContext.
+    let jevCalledOnUngrounded = false;
+    const rejected = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update pricing from https://orbitworks.example/pricing.",
+        sourceExcerpts: [
+          {
+            tool: "web_fetch",
+            target: "https://orbitworks.example/pricing",
+            content: "Teams: $15 per user per month, billed yearly.",
+          },
+        ],
+        persistedBaseContext: persisted,
+        candidateSummary: {
+          postOps: [],
+          calendarChanges: { added: [], removedOrSkipped: [], modified: [] },
+          strategyFieldsChanged: ["offer"],
+          strategyFieldUpdates: {
+            offer: {
+              from: "Teams is $9/user/month.",
+              to: "Teams is $12/user/month.",
+            },
+          },
+          declaredChanges: ["Updated Teams price to $12/user/month."],
+          newFactualFigures: ["currency:USD:12"],
+          truncated: false,
+        },
+      },
+      async () => {
+        jevCalledOnUngrounded = true;
+        throw new Error("should not reach Jev");
+      },
+    );
+    expect(rejected.approved).toBe(false);
+    expect(jevCalledOnUngrounded).toBe(false);
+    expect(rejected.reason).toContain(
+      "match the owner's request or a complete referenced source",
+    );
   });
 });

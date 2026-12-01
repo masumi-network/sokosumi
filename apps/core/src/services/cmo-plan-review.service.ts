@@ -166,6 +166,9 @@ interface PatchBaseline {
   missingStageIds: ReadonlySet<string>;
   emptyStages: ReadonlySet<string>;
   singleStageNetworks: ReadonlySet<string>;
+  beforeFunnelGoals: ReadonlyMap<string, string>;
+  beforeWeeks: number;
+  beforeActivePieces: number;
   unpillaredExamplePillars: ReadonlyMap<string, string | undefined>;
   thinExampleMissingFields: ReadonlyMap<string, ReadonlySet<string>>;
   missingNetworks: ReadonlySet<string>;
@@ -321,6 +324,11 @@ function buildPatchBaseline(
   );
   const baseBelowTopVolume =
     basePaceBelowAllIn || baseUnownedBelowTopChannels.size > 0;
+  const beforeFunnelGoals = new Map<string, string>(
+    before.funnel.map((stage) => [stage.stage, stage.goal ?? ""] as const),
+  );
+  const beforeWeeks = calendarWeeks(pieces);
+  const beforeActivePieces = pieces.length;
   return {
     touchedIds,
     missingClaimIds,
@@ -329,6 +337,9 @@ function buildPatchBaseline(
     missingStageIds,
     emptyStages,
     singleStageNetworks,
+    beforeFunnelGoals,
+    beforeWeeks,
+    beforeActivePieces,
     unpillaredExamplePillars,
     thinExampleMissingFields,
     missingNetworks,
@@ -576,7 +587,13 @@ function cmoPlanProblemsInternal(
       );
     const weeks = options.weekly ? calendarWeeks(pieces) : 4;
     problems.push(
-      ...volumeShortfalls(strategy, pieces, weeks, options.channelFit === true),
+      ...volumeShortfalls(
+        strategy,
+        pieces,
+        weeks,
+        options.channelFit === true,
+        baseline,
+      ),
     );
     if (weeks >= 4)
       problems.push(...cadenceProblems(strategy.channels, pieces, "over"));
@@ -663,8 +680,8 @@ export function cmoPlanProblemsSince(
     }
     if (/^calendar has about \d+ pieces a week;/.test(problem)) {
       return problem.replace(
-        /^calendar has about \d+ pieces a week;/,
-        "calendar has about # pieces a week;",
+        /^calendar has about \d+ pieces a week; the [a-z_]+ pace says \d+\. Match them\.$/i,
+        "calendar has about # pieces a week; the # pace says #. Match them.",
       );
     }
     if (
@@ -1134,6 +1151,7 @@ function volumeShortfalls(
   pieces: MarketingStrategyPlan["calendar"],
   weeks: number,
   channelFit = false,
+  baseline?: PatchBaseline,
 ): string[] {
   const problems: string[] = [];
   if (weeks < 4)
@@ -1142,7 +1160,15 @@ function volumeShortfalls(
     );
   if (weeks === 0) return problems;
   const perWeek = Math.round(pieces.length / weeks);
-  if (strategy.pace && perWeek < strategy.pace.perWeek * 0.6)
+  const exemptPartialPatchPace =
+    baseline !== undefined &&
+    baseline.beforeWeeks < 4 &&
+    pieces.length >= baseline.beforeActivePieces;
+  if (
+    !exemptPartialPatchPace &&
+    strategy.pace &&
+    perWeek < strategy.pace.perWeek * 0.6
+  )
     problems.push(
       `calendar has about ${perWeek} pieces a week; the ${strategy.pace.level} pace says ${strategy.pace.perWeek}. Match them.`,
     );
@@ -1624,6 +1650,13 @@ export function funnelStageProblems(
   const brand = brandWords(strategy);
   for (const stage of strategy.funnel) {
     const goal = stage.goal ?? "";
+    if (
+      baseline &&
+      baseline.beforeFunnelGoals.has(stage.stage) &&
+      baseline.beforeFunnelGoals.get(stage.stage) === goal
+    ) {
+      continue;
+    }
     if (ABSTRACT_GOAL.test(goal))
       problems.push(
         `the ${stage.stage} stage's goal "${goal}" is a buyer's inner thought; say plainly what happens for the business: awareness, the right people find out ${brand[0] ?? "the business"} exists; interest, they look at what ${brand.at(-1) ?? "it"} does; desire, they want it from proof, customers or results; action, the one thing they do (${strategy.offer?.action ? `"${strategy.offer.action}"` : "sign up, buy or book"}).`,
