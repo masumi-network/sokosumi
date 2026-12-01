@@ -1658,4 +1658,59 @@ describe("ContextPacketBuilder on demand (v38)", () => {
       { id: "job-completed", status: "completed", hasPendingInput: false },
     ]);
   });
+
+  it("summarizes trigger.requestedOutcome for built-in system rhythms instead of cutting mid-prompt before embedded packet sections", async () => {
+    const { presetClassificationResult } = await import("./classifier");
+    const { systemScheduleRoute } = await import("./system-routes");
+    const longBeat = [
+      `Monthly review. ${"x".repeat(900)}`,
+      "## Last 31 days in numbers",
+      "- Tasks created: 14",
+      "- Credits: 82",
+    ].join("\n\n");
+    const monthly = presetClassificationResult(
+      longBeat,
+      systemScheduleRoute("monthly-review")!,
+    );
+
+    for (const source of ["SCHEDULE", "ADMIN_RETRY"] as const) {
+      const result = await new ContextPacketBuilder().build({
+        ...buildInput(),
+        source,
+        classification: monthly.classification,
+      });
+      expect(result.packet.trigger.requestedOutcome).toBe(
+        "Monthly review: summarise and update memory. See the full rhythm prompt and pre-computed packet below.",
+      );
+      expect(result.packet.trigger.requestedOutcome).not.toContain(
+        "## Last 31 days in numbers",
+      );
+    }
+
+    const customWithPacket = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      source: "SCHEDULE",
+      classification: {
+        ...CLASSIFICATION,
+        rationaleSummary: "Custom schedule",
+        requestedOutcome:
+          "Run the weekly digest.\n\n## Last 31 days in numbers\n- Tasks: 5",
+      },
+    });
+    expect(customWithPacket.packet.trigger.requestedOutcome).toBe(
+      "Run the weekly digest. See the full prompt and pre-computed packet below.",
+    );
+
+    const chatWithHeading = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      source: "CHAT",
+      classification: {
+        ...CLASSIFICATION,
+        requestedOutcome: "Review this draft.\n\n## Section 1\nDetails",
+      },
+    });
+    expect(chatWithHeading.packet.trigger.requestedOutcome).toBe(
+      "Review this draft. ## Section 1 Details",
+    );
+  });
 });

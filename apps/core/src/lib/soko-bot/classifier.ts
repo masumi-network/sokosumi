@@ -306,7 +306,7 @@ export interface ClassificationResult {
 
 /** A route Core chose itself for a turn whose prompt it wrote. */
 export interface PresetRoute {
-  systemKey?: "meeting-prep";
+  systemKey?: string;
   /** Original slot for a meeting brief rebuilt from its calendar evidence. */
   meetingPrepSlot?: string;
   route: SokoBotRoute;

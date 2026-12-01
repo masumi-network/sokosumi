@@ -29,6 +29,7 @@ import {
   readRequestPlan,
   resolveRequestId,
 } from "@/lib/soko-bot/request-chain";
+import { isStoredSystemTurnRoute } from "@/lib/soko-bot/system-routes";
 import {
   CHANGE_CLAIM,
   changeTools,
@@ -81,6 +82,8 @@ const OWNER_TURN = {
   sokoBotId: true,
   versionId: true,
   source: true,
+  classifierVersion: true,
+  classification: true,
   chainDepth: true,
   askedByUserId: true,
   requestedByUserId: true,
@@ -116,7 +119,11 @@ async function ownerRequest(
   turnId: string,
   found: NonNullable<Awaited<ReturnType<typeof turnPlan>>>,
 ): Promise<boolean> {
-  if (isOwnerRequest(found.turn, { schedules: true })) return true;
+  if (
+    !isStoredSystemTurnRoute(found.turn) &&
+    isOwnerRequest(found.turn, { schedules: true })
+  )
+    return true;
   if (found.turn.source !== "EVENT" || found.requestId === turnId) return false;
   const first = await prisma.sokoBotTurn.findUnique({
     where: { id: found.requestId },
@@ -124,6 +131,7 @@ async function ownerRequest(
   });
   return (
     first?.sokoBotId === found.turn.sokoBotId &&
+    !isStoredSystemTurnRoute(first) &&
     isOwnerRequest(first, { schedules: true })
   );
 }
@@ -848,15 +856,18 @@ async function completionEvidence(
 }
 
 /**
- * Turns eligible for the Jev completion decider: direct owner chat/schedule
- * requests, plus owner-originated delegation/watch follow-up wakes. Built-in
- * rhythms (requestedByUserId === null) and autonomous/teammate turns stay out.
+ * Turns eligible for the Jev completion decider: direct owner chat/custom
+ * schedule requests, plus owner-originated delegation/watch follow-up wakes.
+ * Built-in system rhythms (both personal and shared bots) and
+ * autonomous/teammate turns stay out.
  */
 async function completionTurnEligibility(
   turn: {
     id: string;
     sokoBotId: string;
     source: string;
+    classifierVersion?: string | null;
+    classification?: unknown;
     chainDepth: number;
     askedByUserId: string | null;
     requestedByUserId: string | null;
@@ -876,6 +887,7 @@ async function completionTurnEligibility(
 }> {
   if (
     turn.requestedByUserId !== null &&
+    !isStoredSystemTurnRoute(turn) &&
     isOwnerRequest(turn, { schedules: true })
   ) {
     return { eligible: true, isFollowUpWake: false, rootRequest: null };
@@ -886,6 +898,8 @@ async function completionTurnEligibility(
       select: {
         sokoBotId: true,
         source: true,
+        classifierVersion: true,
+        classification: true,
         chainDepth: true,
         askedByUserId: true,
         requestedByUserId: true,
@@ -905,6 +919,7 @@ async function completionTurnEligibility(
       root &&
       root.sokoBotId === turn.sokoBotId &&
       root.requestedByUserId !== null &&
+      !isStoredSystemTurnRoute(root) &&
       isOwnerRequest(root, { schedules: true })
     ) {
       return {

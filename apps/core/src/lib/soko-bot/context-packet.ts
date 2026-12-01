@@ -58,6 +58,7 @@ import {
 import { turnHistoryNetworkWhere } from "./detached-network";
 import { SOKO_BOT_JOB_STATUS_SELECT, sokoBotJobStatus } from "./job-status";
 import { buildSourceCoverage } from "./source-coverage";
+import { isSystemTurnClassification } from "./system-routes";
 
 const LIMITS = {
   projects: 12,
@@ -199,6 +200,41 @@ const FINISHED_JOB_STATUSES: readonly string[] = [
   SokosumiJobStatus.REFUND_RESOLVED,
   SokosumiJobStatus.DISPUTE_RESOLVED,
 ];
+
+const SCHEDULE_PACKET_HEADING_RE = /\r?\n## /;
+
+/**
+ * Keeps `trigger.requestedOutcome` from copying or truncating Core's embedded
+ * rhythm packet (such as `## Last 31 days in numbers`) inside the untrusted
+ * JSON context packet; the full rhythm prompt and packet follow in the turn
+ * prompt below.
+ */
+function triggerRequestedOutcome(
+  input: Pick<BuildContextPacketInput, "source" | "classification">,
+  scheduleKey: string | null,
+): string {
+  const raw = input.classification.requestedOutcome;
+  if (input.source !== "SCHEDULE" && input.source !== "ADMIN_RETRY") {
+    return raw;
+  }
+  if (
+    scheduleKey !== null ||
+    isSystemTurnClassification(input.classification)
+  ) {
+    const summary = input.classification.rationaleSummary.trim();
+    if (summary.length > 0) {
+      return `${summary} See the full rhythm prompt and pre-computed packet below.`;
+    }
+  }
+  const headingMatch = SCHEDULE_PACKET_HEADING_RE.exec(raw);
+  if (headingMatch && headingMatch.index > 0) {
+    const lead = raw.slice(0, headingMatch.index).trim();
+    return lead.length > 0
+      ? `${lead} See the full prompt and pre-computed packet below.`
+      : "See the full prompt and pre-computed packet below.";
+  }
+  return raw;
+}
 
 /** 0 waits on the owner, 1 is still live, null is finished. */
 function openJobRank(status: string): 0 | 1 | null {
@@ -1069,11 +1105,12 @@ export class ContextPacketBuilder {
     });
     // A small packet (v38) shows what the turn's kind needs; the map counts
     // the rest.
+    const scheduleKey = input.onDemand ? await scheduleKeyOf(input) : null;
     const plan = input.onDemand
       ? sokoBotPacketPlan(
           sokoBotPacketKind({
             source: input.source,
-            scheduleKey: await scheduleKeyOf(input),
+            scheduleKey,
           }),
           input.classification,
         )
@@ -1511,7 +1548,7 @@ export class ContextPacketBuilder {
         ...(hints.length ? { hints } : {}),
         requestedOutcome:
           sanitizeText(
-            input.classification.requestedOutcome,
+            triggerRequestedOutcome(input, scheduleKey),
             TEXT_LIMITS.requestedOutcome,
           ) ?? "",
         // Who is on the other side of this turn. `actor` below is the owner
