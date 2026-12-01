@@ -11301,7 +11301,7 @@
         "Company": {
           "intro": "Die rechtlichen Angaben des Unternehmens auf der Unternehmensseite des Raums. Besucher können sie lesen, aber nicht ändern. Lass den Firmennamen leer, um die Seite auszublenden.",
           "fromProfile": "Diese Angaben kommen aus dem Tab Unternehmen und gelten für jeden Raum. Ändere sie dort.",
-          "editInCompany": "Im Unternehmen bearbeiten",
+          "editInCompany": "Profil bearbeiten",
           "sections": {
             "company": "Unternehmen",
             "addresses": "Adressen und Kontakt",
@@ -13533,7 +13533,7 @@
         "empty": "Erfasse Urlaub, Krankheitstage und andere Abwesenheiten. Jede erscheint im Kalender.",
         "addLeave": "Abwesenheit erfassen",
         "export": "CSV exportieren",
-        "openCalendar": "Im Kalender öffnen",
+        "openCalendar": "Kalender öffnen",
         "columns": {
           "person": "Person",
           "from": "Von",
@@ -13611,7 +13611,7 @@
           "openFolder": "Ordner in Dateien öffnen",
           "noFiles": "Noch keine Dateien in Documents.",
           "files": "{count, plural, one {# Datei} other {# Dateien}}",
-          "uploadToRoom": "In Documents hochladen",
+          "uploadToRoom": "Datei hochladen",
           "uploaded": "{count, plural, one {# Datei hochgeladen} other {# Dateien hochgeladen}}",
           "uploadFailed": "{count, plural, one {# Datei konnte nicht hochgeladen werden} other {# Dateien konnten nicht hochgeladen werden}}"
         }
@@ -13676,7 +13676,7 @@
         "make": "Neuer Datenraum",
         "emptyTitle": "Noch kein Datenraum",
         "empty": "Wähle in Dateien einen Ordner und mache ihn zum Raum, oder lege hier einen aus einem vorhandenen Ordner an.",
-        "openFiles": "Dateien öffnen",
+        "openFiles": "Zu Dateien",
         "private": "Privat",
         "folder": "Ordner",
         "pickFolder": "Ordner wählen",

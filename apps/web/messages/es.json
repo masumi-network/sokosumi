@@ -11301,7 +11301,7 @@
         "Company": {
           "intro": "Los datos legales de la empresa, en la página Empresa de la sala. Los visitantes pueden leerlos, pero no cambiarlos. Deja vacía la razón social para ocultar la página.",
           "fromProfile": "Estos datos vienen de la pestaña Empresa y todas las salas los muestran. Cámbialos allí.",
-          "editInCompany": "Editar en Empresa",
+          "editInCompany": "Editar el perfil",
           "sections": {
             "company": "Empresa",
             "addresses": "Direcciones y contacto",
@@ -13533,7 +13533,7 @@
         "empty": "Registra vacaciones, bajas y otras ausencias. Cada una aparece en el Calendario.",
         "addLeave": "Registrar ausencia",
         "export": "Exportar CSV",
-        "openCalendar": "Abrir en el Calendario",
+        "openCalendar": "Abrir el calendario",
         "columns": {
           "person": "Persona",
           "from": "Desde",
@@ -13611,7 +13611,7 @@
           "openFolder": "Abrir carpeta en Archivos",
           "noFiles": "Todavía no hay archivos en Documents.",
           "files": "{count, plural, one {# archivo} other {# archivos}}",
-          "uploadToRoom": "Subir a Documents",
+          "uploadToRoom": "Subir un archivo",
           "uploaded": "{count, plural, one {# archivo subido} other {# archivos subidos}}",
           "uploadFailed": "{count, plural, one {# archivo no se pudo subir} other {# archivos no se pudieron subir}}"
         }
@@ -13676,7 +13676,7 @@
         "make": "Nueva sala de datos",
         "emptyTitle": "Todavía no hay sala de datos",
         "empty": "Elige una carpeta en Archivos y conviértela en sala, o crea una aquí a partir de una carpeta que ya tengas.",
-        "openFiles": "Abrir Archivos",
+        "openFiles": "Ir a Archivos",
         "private": "Privada",
         "folder": "Carpeta",
         "pickFolder": "Elige una carpeta",

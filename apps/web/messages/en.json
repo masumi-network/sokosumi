@@ -11301,7 +11301,7 @@
         "Company": {
           "intro": "The company's legal details, on the room's Company page. Viewers can read them but not change them. Leave the legal name empty to hide the page.",
           "fromProfile": "These details come from the Company tab and every room shows them. Change them there.",
-          "editInCompany": "Edit in Company",
+          "editInCompany": "Edit the profile",
           "sections": {
             "company": "Company",
             "addresses": "Addresses and contact",
@@ -13533,7 +13533,7 @@
         "empty": "Record holidays, sick days and other time away. Each shows in the Calendar.",
         "addLeave": "Record days away",
         "export": "Export CSV",
-        "openCalendar": "Open in Calendar",
+        "openCalendar": "Open the calendar",
         "columns": {
           "person": "Person",
           "from": "From",
@@ -13611,7 +13611,7 @@
           "openFolder": "Open folder in Files",
           "noFiles": "No files in Documents yet.",
           "files": "{count, plural, one {# file} other {# files}}",
-          "uploadToRoom": "Upload to Documents",
+          "uploadToRoom": "Upload a file",
           "uploaded": "{count, plural, one {# file uploaded} other {# files uploaded}}",
           "uploadFailed": "{count, plural, one {# file could not be uploaded} other {# files could not be uploaded}}"
         }
@@ -13676,7 +13676,7 @@
         "make": "New data room",
         "emptyTitle": "No data room yet",
         "empty": "Pick a folder in Files and turn it into a room, or make one here from a folder you already have.",
-        "openFiles": "Open Files",
+        "openFiles": "Go to Files",
         "private": "Private",
         "folder": "Folder",
         "pickFolder": "Pick a folder",
@@ -14928,9 +14928,9 @@
         "minor": "Low impact"
       },
       "severityHint": {
-        "critical": "The check\u2019s highest rating of a rule the page fails. Its effect on search is not measured.",
-        "major": "The check\u2019s middle rating of a rule the page fails. Its effect on search is not measured.",
-        "minor": "The check\u2019s lowest rating of a rule the page fails. Its effect on search is not measured."
+        "critical": "The check’s highest rating of a rule the page fails. Its effect on search is not measured.",
+        "major": "The check’s middle rating of a rule the page fails. Its effect on search is not measured.",
+        "minor": "The check’s lowest rating of a rule the page fails. Its effect on search is not measured."
       },
       "issueSeverity": {
         "label": "Issue severity",
