@@ -17,8 +17,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Leave from the Company tab, one all-day entry per day away: everyone's for
- * the organization's owner and admins; for a member, teammates' with a
- * Sokosumi account, dates only (the kind stays null unless it is their own).
+ * the organization's owner and admins; for a member, teammates' who are
+ * still members, with their account name and dates only (the kind stays null
+ * unless it is their own).
  * Each day sits at its start in the caller's time zone.
  */
 export const readLeave: CalendarReader = async (ctx) => {
@@ -33,7 +34,11 @@ export const readLeave: CalendarReader = async (ctx) => {
       startsOn: { lte: new Date(lastDay) },
       endsOn: { gte: new Date(firstDay) },
     },
-    include: { person: { select: { name: true, userId: true } } },
+    include: {
+      person: {
+        select: { name: true, userId: true, user: { select: { name: true } } },
+      },
+    },
   });
   const entries: CalendarEntry[] = [];
   for (const row of rows) {
@@ -55,7 +60,10 @@ export const readLeave: CalendarReader = async (ctx) => {
           scheduledAt: scheduledAt.toISOString(),
           leaveId: row.id,
           personId: row.personId,
-          personName: row.person.name,
+          // A member sees a teammate's account name, not the Company record.
+          personName: manage
+            ? row.person.name
+            : (row.person.user?.name ?? row.person.name),
           userId: row.person.userId,
           leaveKind: manage || row.person.userId === userId ? row.kind : null,
           date,

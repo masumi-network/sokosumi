@@ -22,7 +22,11 @@ function row(userId: string | null) {
     kind: "HOLIDAY",
     startsOn: new Date("2026-12-08T00:00:00.000Z"),
     endsOn: new Date("2026-12-12T00:00:00.000Z"),
-    person: { name: "Anna", userId },
+    person: {
+      name: "Anna Record",
+      userId,
+      user: userId ? { name: "Anna" } : null,
+    },
   };
 }
 
@@ -63,6 +67,16 @@ describe("readLeave", () => {
     expect(items[0]).toMatchObject({ userId: null });
   });
 
+  it("asks whether the reader is the organization's owner or an admin", async () => {
+    findMany.mockResolvedValueOnce([]);
+    await read();
+    expect(memberCount.mock.lastCall?.[0].where).toEqual({
+      userId: "viewer",
+      role: { in: ["owner", "admin"] },
+      organization: { workspace: { id: WORKSPACE } },
+    });
+  });
+
   it("shows a member teammates' dates but not the kind", async () => {
     memberCount.mockResolvedValueOnce(0);
     findMany.mockResolvedValueOnce([
@@ -72,15 +86,27 @@ describe("readLeave", () => {
     const { items } = await read();
     expect(findMany.mock.lastCall?.[0].where).toMatchObject({
       workspaceId: WORKSPACE,
-      person: { userId: { not: null } },
+      person: {
+        user: {
+          members: {
+            some: { organization: { workspace: { id: WORKSPACE } } },
+          },
+        },
+      },
     });
-    expect(items).toMatchObject([{ leaveKind: null }, { leaveKind: "SICK" }]);
+    expect(items).toMatchObject([
+      { leaveKind: null, personName: "Anna" },
+      { leaveKind: "SICK" },
+    ]);
   });
 
   it("shows an owner or admin everyone's leave with its kind", async () => {
     findMany.mockResolvedValueOnce([{ ...row(null), kind: "SICK" }]);
     const { items } = await read();
     expect(findMany.mock.lastCall?.[0].where).not.toHaveProperty("person");
-    expect(items[0]).toMatchObject({ leaveKind: "SICK" });
+    expect(items[0]).toMatchObject({
+      leaveKind: "SICK",
+      personName: "Anna Record",
+    });
   });
 });

@@ -104,7 +104,7 @@ function MoveDueAfterLeave({
       variant="link"
       size="sm"
       loading={isPending}
-      className="h-auto shrink-0 p-0 font-medium"
+      className="h-auto min-h-6 shrink-0 p-0 font-medium"
       onClick={() =>
         moveTo(to, () =>
           toast.success(t("moved", { date: day(to) }), {

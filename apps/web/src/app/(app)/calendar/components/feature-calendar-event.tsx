@@ -134,7 +134,8 @@ function featureEventView(
         Icon: CalendarOff,
         title: item.personName,
         detail: leaveKind ? leaveKind(item.leaveKind ?? "AWAY") : null,
-        href: "/company/holidays",
+        // A teammate's leave (no kind) is not on the member's Company tab.
+        href: item.leaveKind ? "/company/holidays" : null,
         project: null,
         allDay: true,
         start: item.date,

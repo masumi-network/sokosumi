@@ -563,7 +563,8 @@ export function RoomHeaderChrome({
           // Starts under the title text: the title's px-1.5, its mark's box
           // and the gap after it.
           className="text-muted-foreground max-w-full truncate ps-10 pe-1.5 text-xs md:ps-8.5"
-          title={subtitle}
+          // The away line is short and its own text; the old subtitle would mislead.
+          title={awayUserId ? undefined : subtitle}
           data-testid="room-open-subtitle"
         >
           {isRoomVisit ? (
