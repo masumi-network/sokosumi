@@ -172,7 +172,7 @@ export function DataRoomContents({
 
   if (rows.length === 0)
     return (
-      <div className="grid gap-2">
+      <div className="grid min-w-0 gap-2">
         {checklist}
         <div
           className={cn(
@@ -187,7 +187,7 @@ export function DataRoomContents({
     );
 
   return (
-    <div className="grid gap-2">
+    <div className="grid min-w-0 gap-2">
       {checklist}
       <div className="flex flex-wrap items-center gap-2 px-1">
         <p className="text-muted-foreground min-w-0 flex-1 text-sm">
@@ -195,7 +195,7 @@ export function DataRoomContents({
         </p>
         {uploadControl}
       </div>
-      <ul className={cn(HOLDER_ITEM_CLASS, "divide-border divide-y")}>
+      <ul className={cn(HOLDER_ITEM_CLASS, "divide-border min-w-0 divide-y")}>
         {order.map((row) => {
           const Icon = row.kind === "folder" ? Folder : File;
           return (
