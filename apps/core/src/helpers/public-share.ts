@@ -14,7 +14,10 @@ import {
 import { convertCentsToCredits, removeSeoTaskRequest } from "@sokosumi/utils";
 
 import { getAgentName } from "@/helpers/agent";
-import { withTaskEventTransactions } from "@/helpers/task-event-transactions";
+import {
+  type TaskCharge,
+  withTaskEventTransactions,
+} from "@/helpers/task-event-transactions";
 import { taskEventCountsOn } from "@/lib/credits/policy";
 import {
   createNetworkScope,
@@ -93,7 +96,6 @@ const publicTaskInclude = {
       comment: true,
       cents: true,
       network: true,
-      transactionId: true,
       user: {
         select: {
           name: true,
@@ -111,8 +113,11 @@ const publicTaskInclude = {
           name: true,
         },
       },
-      transaction: {
-        select: { amount: true },
+      charge: {
+        select: {
+          transactionId: true,
+          transaction: { select: { amount: true } },
+        },
       },
     },
     orderBy: {
@@ -121,9 +126,15 @@ const publicTaskInclude = {
   },
 } as const satisfies Prisma.TaskInclude;
 
-type PublicTaskWithRelations = Prisma.TaskGetPayload<{
+type PublicTaskRow = Prisma.TaskGetPayload<{
   include: typeof publicTaskInclude;
 }>;
+
+type PublicTaskWithRelations = Omit<PublicTaskRow, "events"> & {
+  events: (Omit<PublicTaskRow["events"][number], "charge"> & {
+    charge: TaskCharge | null;
+  })[];
+};
 
 const {
   jobs: publicTaskJobsInclude,
@@ -132,7 +143,7 @@ const {
 } = publicTaskInclude;
 const { share: _share, ...publicTaskJobNetworkInclude } =
   publicTaskJobsInclude.include;
-const { transaction: _transaction, ...publicTaskEventSharedSelect } =
+const { charge: _charge, ...publicTaskEventSharedSelect } =
   publicTaskEventsInclude.select;
 
 async function getSplitPublicSharedTask(token: string) {
@@ -183,11 +194,7 @@ async function getSplitPublicSharedTask(token: string) {
       ...job,
       share: shareByJob.get(job.id) ?? null,
     })),
-    events: await withTaskEventTransactions(
-      prisma,
-      task.events,
-      (event) => event.cents === null && event.status !== TaskStatus.CREATED,
-    ),
+    events: await withTaskEventTransactions(prisma, task.events),
   };
   return {
     kind: "task" as const,
@@ -215,9 +222,9 @@ function mapPublicTaskMilestone(
   // A Preprod event's relation reads Mainnet's transaction of an equal id.
   const creditsFromSpend =
     taskEventCountsOn(event.network, "mainnet") &&
-    event.transaction?.amount != null &&
-    event.transaction.amount < 0n
-      ? convertCentsToCredits(event.transaction.amount * -1n)
+    event.charge?.transaction?.amount != null &&
+    event.charge.transaction.amount < 0n
+      ? convertCentsToCredits(event.charge.transaction.amount * -1n)
       : null;
   const credits = creditsFromCents ?? creditsFromSpend;
 
@@ -234,7 +241,7 @@ function mapPublicTaskMilestone(
     status: event.status,
     comment,
     credits,
-    transactionId: event.transactionId ?? null,
+    transactionId: event.charge?.transactionId ?? null,
     // Prefer order matches Core task events: sokoBot → coworker → user.
     actorName:
       event.sokoBot?.name ?? event.coworker?.name ?? event.user?.name ?? null,

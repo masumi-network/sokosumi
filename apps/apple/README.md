@@ -25,7 +25,7 @@ as an update, but it is offered the next Stable release.
 ## Releasing
 
 1. Release Please keeps a **Release PR** open
-   ([`macos-release.yml`](../../.github/workflows/macos-release.yml),
+   ([`release.yml`](../../.github/workflows/release.yml),
    [`release-please-config.json`](release-please-config.json)). It collects
    every Conventional Commit touching `apps/apple/**` since the last release,
    picks the next version from them (`feat` raises the minor, `fix` the

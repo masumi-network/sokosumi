@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
-
 import type { Prisma } from "@sokosumi/database";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
+import { Client } from "pg";
+import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
 import type { Network } from "@/lib/network";
+import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
+import { checkDelegationReader } from "@/test-fixtures/delegation-job-reader";
 
 import {
   NETWORK_TO_SHARED_KEYS,
@@ -66,6 +68,17 @@ async function plantNetworkOrphans(
        "agentId", "transactionId", "taskEventId")
     VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'test', 'test', '1', 'test', ${missing},
        ${missing}, ${transaction}, ${missing})`;
+  const schedule = randomUUID();
+  await tx.$executeRaw`
+    INSERT INTO ${netTable(network, "soko_bot_schedule")}
+      (id, "updatedAt", "sokoBotId", "workspaceId", name, timezone, "cronExpression",
+       prompt, "nextRunAt", "taskId", "requestedByUserId")
+    VALUES (${schedule}::uuid, now(), ${missing}::uuid, ${missing}::uuid, 'test', 'UTC', '* * * * *',
+      'test', now(), ${missing}, ${missing})`;
+  await tx.$executeRaw`
+    INSERT INTO ${netTable(network, "soko_bot_schedule_run")}
+      (id, "updatedAt", "scheduleId", "turnId", "scheduledFor")
+    VALUES (gen_random_uuid(), now(), ${schedule}::uuid, ${missing}::uuid, now())`;
   // The event exists, untagged: only a check on both of the key's columns
   // finds that no event (id, network) matches this link.
   const untagged = randomUUID();
@@ -75,6 +88,13 @@ async function plantNetworkOrphans(
   await tx.$executeRaw`
     INSERT INTO ${netTable(network, "task_event_charge")} ("taskEventId", network, "transactionId")
     VALUES (${untagged}, ${network}, ${transaction})`;
+  const delegation = uuidv7();
+  await tx.$executeRaw`
+    INSERT INTO ${sharedTable("soko_bot_delegation")} (id, "updatedAt", "turnId", "toolCallId", kind, action, "jobId")
+    VALUES (${delegation}::uuid, now(), ${uuidv7()}::uuid, ${uuidv7()}, 'JOB', 'test', ${network === "mainnet" ? job : null})`;
+  await tx.$executeRaw`
+    INSERT INTO ${netTable(network, "soko_bot_delegation_job")} ("delegationId", network, "jobId")
+    VALUES (${delegation}::uuid, ${network}, ${job})`;
 }
 
 async function plantTaggedSharedOrphans(
@@ -90,12 +110,6 @@ async function plantTaggedSharedOrphans(
     INSERT INTO ${sharedTable("soko_bot_delegation")}
       (id, "updatedAt", "turnId", "toolCallId", kind, action, "jobId", network)
     VALUES (gen_random_uuid(), now(), gen_random_uuid(), gen_random_uuid(), 'JOB', 'test', ${job}, ${tag})`;
-  await tx.$executeRaw`
-    INSERT INTO ${sharedTable("soko_bot_schedule")}
-      (id, "updatedAt", "sokoBotId", "workspaceId", name, timezone, "cronExpression",
-       prompt, "nextRunAt", "jobId", network)
-    VALUES (gen_random_uuid(), now(), gen_random_uuid(), gen_random_uuid(), 'test', 'UTC', '* * * * *',
-      'test', now(), ${job}, ${tag})`;
 }
 
 async function plantMainnetOnlySharedOrphans(
@@ -137,12 +151,73 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
 
   afterAll(() => vi.unstubAllEnvs());
 
+  it("retains the physical Task event debit key on the shared layout", async () => {
+    const [key] = SHARED_TO_NETWORK_KEYS.filter(
+      ([child, columns]) =>
+        child === "taskEvent" && columns.join(",") === "transactionId",
+    );
+    expect(key).toEqual([
+      "taskEvent",
+      ["transactionId"],
+      "Transaction",
+      "SetNull",
+      "Cascade",
+      true,
+      [],
+      "tagged",
+    ]);
+    const rows = await prisma.$queryRaw`
+      SELECT c.convalidated, c.confdeltype::text AS deletion, c.confupdtype::text AS update,
+        array(SELECT attname::text FROM unnest(c.conkey) WITH ORDINALITY AS k(num, ord)
+          JOIN pg_attribute ON attrelid = c.conrelid AND attnum=k.num ORDER BY ord) AS child,
+        array(SELECT attname::text FROM unnest(c.confkey) WITH ORDINALITY AS k(num, ord)
+          JOIN pg_attribute ON attrelid = c.confrelid AND attnum=k.num ORDER BY ord) AS parent,
+        NOT a.attnotnull AS nullable
+      FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=c.conkey[1]
+      WHERE c.conrelid = to_regclass(${sharedTable("taskEvent").sql})
+        AND c.confrelid = to_regclass(${netTable("mainnet", "Transaction").sql})
+        AND c.conname='taskEvent_transactionId_fkey'`;
+    expect(rows).toEqual(
+      onSplitLayout
+        ? []
+        : [
+            {
+              convalidated: true,
+              deletion: "n",
+              update: "c",
+              child: ["transactionId"],
+              parent: ["id"],
+              nullable: true,
+            },
+          ],
+    );
+  });
+
   it("reports zero for every key on a consistent database in a read-only transaction", async () => {
+    const statements: { text: string; values: unknown[] }[] = [];
     const counts = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-      return countOrphans(tx);
+      const trace = recordStatements();
+      try {
+        return await countOrphans(tx);
+      } finally {
+        trace.restore();
+        trace.texts.forEach((text, i) =>
+          statements.push({ text, values: trace.statements[i] }),
+        );
+      }
     });
-    expect(counts).toHaveLength(onSplitLayout ? 64 : 32);
+    const check = new Client({ connectionString: process.env.DATABASE_URL });
+    await check.connect();
+    try {
+      await checkDelegationReader(check, statements);
+    } finally {
+      await check.end();
+    }
+    expect(counts).toHaveLength(
+      (NETWORK_TO_SHARED_KEYS.length + SHARED_TO_NETWORK_KEYS.length - 2) *
+        (onSplitLayout ? 2 : 1),
+    );
     for (const row of counts) {
       expect(row.count, `${row.network} ${row.key}`).toBe(0n);
     }
@@ -220,7 +295,19 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
         );
         const sharedKeys = SHARED_TO_NETWORK_KEYS.map(
           ([child, [column]]) => `${child}.${column}`,
+        ).filter(
+          (key) =>
+            !["taskEvent.transactionId", "soko_bot_delegation.jobId"].includes(
+              key,
+            ),
         );
+        expect(
+          counts.some((row) =>
+            ["taskEvent.transactionId", "soko_bot_delegation.jobId"].includes(
+              row.key,
+            ),
+          ),
+        ).toBe(false);
         const taggedKeys = SHARED_TO_NETWORK_KEYS.filter(
           (key) => key[7] === "tagged",
         ).map(([child, [column]]) => `${child}.${column}`);

@@ -98,6 +98,9 @@ async function seed() {
   const bot = await prisma.sokoBot.findFirstOrThrow({
     where: { userId: owner.id },
   });
+  const { linkFixtureEvents, setHistoricalEventDebit } = await import(
+    "@/test/charge-link"
+  );
   const mainnet = createNetworkScope("mainnet").networkDb;
   const preprod = onSplitLayout
     ? createNetworkScope("preprod").networkDb
@@ -138,59 +141,82 @@ async function seed() {
     ],
   });
   for (const taskId of ["reader-task", "reader-bot-task"]) {
-    await prisma.taskEvent.createMany({
-      data: [
-        { status: "CREATED" as const, transactionId: "reader-created" },
-        {
-          comment: "mainnet",
-          network: "mainnet",
-          cents: cents(5),
-          transactionId: "reader-equal",
+    const seeds = [
+      { status: "CREATED" as const, transactionId: "reader-created" },
+      {
+        comment: "mainnet",
+        network: "mainnet",
+        cents: cents(5),
+        transactionId: "reader-equal",
+      },
+      ...(onSplitLayout
+        ? [
+            {
+              comment: "equal on Preprod",
+              network: "preprod",
+              cents: cents(7),
+              transactionId: "reader-equal",
+            },
+            {
+              comment: "Preprod only",
+              network: "preprod",
+              cents: cents(11),
+              transactionId: "reader-preprod",
+            },
+            {
+              comment: "equal without quote",
+              network: "preprod",
+              transactionId: "reader-equal",
+            },
+            {
+              comment: "missing Mainnet",
+              network: "mainnet",
+              transactionId: "reader-missing",
+            },
+            {
+              comment: "missing Preprod",
+              network: "preprod",
+              transactionId: "reader-missing",
+            },
+          ]
+        : []),
+      { comment: "legacy", transactionId: "reader-legacy" },
+      { comment: "quote", cents: cents(13), transactionId: null },
+      { comment: "plain" },
+      { comment: "empty ID", transactionId: "" },
+    ] as const;
+    for (const [i, seed] of seeds.entries()) {
+      const { transactionId, network, ...data } = {
+        transactionId: null,
+        network: null,
+        ...seed,
+      };
+      const tag = network === "preprod" ? "preprod" : "mainnet";
+      const linked =
+        transactionId !== null && transactionId !== "reader-missing";
+      const event = await prisma.taskEvent.create({
+        data: {
+          ...data,
+          taskId,
+          network: linked ? tag : network,
+          createdAt: new Date(Date.UTC(2026, 10, 29, 8, i)),
         },
-        ...(onSplitLayout
-          ? [
-              {
-                comment: "equal on Preprod",
-                network: "preprod",
-                cents: cents(7),
-                transactionId: "reader-equal",
-              },
-              {
-                comment: "Preprod only",
-                network: "preprod",
-                cents: cents(11),
-                transactionId: "reader-preprod",
-              },
-              {
-                comment: "equal without quote",
-                network: "preprod",
-                transactionId: "reader-equal",
-              },
-              {
-                comment: "missing Mainnet",
-                network: "mainnet",
-                transactionId: "reader-missing",
-              },
-              {
-                comment: "missing Preprod",
-                network: "preprod",
-                transactionId: "reader-missing",
-              },
-            ]
-          : []),
-        { comment: "legacy", transactionId: "reader-legacy" },
-        { comment: "quote", cents: cents(13), transactionId: null },
-        { comment: "plain" },
-        { comment: "empty ID", transactionId: "" },
-      ].map((event, i) => ({
-        ...event,
-        taskId,
-        createdAt: new Date(Date.UTC(2026, 10, 29, 8, i)),
-      })),
-    });
+      });
+      if (linked)
+        await linkFixtureEvents(prisma, [[event.id, transactionId]], tag);
+      else if (transactionId !== null)
+        await setHistoricalEventDebit(prisma, event.id, transactionId);
+    }
   }
-  await prisma.taskEvent.create({
-    data: { taskId: "reader-write", transactionId: "reader-write-debit" },
+  const written = await prisma.taskEvent.create({
+    data: { taskId: "reader-write", network: "mainnet" },
+  });
+  await linkFixtureEvents(prisma, [[written.id, "reader-write-debit"]]);
+  const fixtureEvents = await prisma.taskEvent.findMany({
+    where: {
+      taskId: { in: ["reader-task", "reader-bot-task", "reader-write"] },
+    },
+    select: { id: true, taskId: true, network: true },
   });
   for (const [db, id] of [
     [mainnet, "mainnet-job"],
@@ -282,6 +308,7 @@ async function seed() {
   const share = (network?: string) =>
     request("/share/public-reader", undefined, network);
   return {
+    fixtureEvents,
     prisma,
     userKey,
     detail,
@@ -388,13 +415,21 @@ describe.runIf(enabled)("Task event readers", () => {
         },
       });
       // The one array bind carries precisely the public reader's fallback IDs.
-      expect(
-        statements
-          .map(({ values }) => values)
-          .filter((values) => values?.some(Array.isArray)),
-      ).toEqual(
-        onSplitLayout ? [[["reader-missing", "reader-legacy", ""]]] : [],
+      const binds = statements.flatMap(
+        ({ values }) => values?.filter(Array.isArray) ?? [],
       );
+      const publicEvents = world.fixtureEvents.filter(
+        (event) => event.taskId === "reader-task",
+      );
+      const expected = onSplitLayout
+        ? ["mainnet", "preprod"].map((network) =>
+            publicEvents
+              .filter((event) => (event.network ?? "mainnet") === network)
+              .map((event) => event.id)
+              .sort(),
+          )
+        : [];
+      expect(binds.map((ids) => [...ids].sort())).toEqual(expected);
     }
     for (const token of [
       "private-reader",
@@ -452,9 +487,13 @@ describe.runIf(enabled)("Task event readers", () => {
       expect(commit).toBeGreaterThan(begin);
       const write = statements.slice(begin, commit + 1);
       const debits = debitStatements();
-      expect(debits.map(({ values }) => values)).toEqual([
-        [["reader-write-debit"]],
-      ]);
+      const ids = world.fixtureEvents
+        .filter((event) => event.taskId === "reader-write")
+        .map((e) => e.id)
+        .sort();
+      expect(
+        debits.map(({ values }) => [...(values?.[0] as string[])].sort()),
+      ).toEqual([ids]);
       expect(write).toContain(debits[0]);
       expect(new Set(write.map(({ pid }) => pid))).toEqual(
         new Set([statements[begin]?.pid]),
@@ -505,7 +544,7 @@ describe.runIf(enabled)("Task event readers", () => {
       const events = await world.prisma.taskEvent.findMany({
         where: { taskId: "reader-task" },
         orderBy: { createdAt: "asc" },
-        select: { comment: true, network: true, transactionId: true },
+        select: { id: true, comment: true, network: true },
       });
       expect(
         (await world.withTaskEventTransactions(world.prisma, events)).map(

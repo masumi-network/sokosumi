@@ -1,3 +1,8 @@
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { TASK_WAKE_STATUSES } from "@/lib/soko-bot/delegation-wake";
 
@@ -56,6 +61,7 @@ export async function repeatedPollRefusal(
     | { kind: "TASK"; taskId: string }
     | {
         kind: "JOB";
+        scope: NetworkScope;
         jobId: string;
         /** The Job's status as get_job_status computes it, deadlines included. */
         status: string;
@@ -63,17 +69,32 @@ export async function repeatedPollRefusal(
         changedAt: Date | null;
       },
 ): Promise<string | null> {
-  const target =
-    work.kind === "TASK" ? { taskId: work.taskId } : { jobId: work.jobId };
-  const delegation = await prisma.sokoBotDelegation.findFirst({
-    where: {
-      ...target,
-      turnId: { in: await requestTurnIds(turnId) },
-      followUp: { not: null },
-      followUpTurnId: null,
-    },
-    select: { followUp: true },
-  });
+  const turnIds = await requestTurnIds(turnId);
+  const delegation =
+    work.kind === "JOB" && !networkUsesSharedSchema()
+      ? (
+          await prisma.$queryRaw<{ followUp: string }[]>`
+        SELECT d."followUp" FROM ${work.scope.networkTable("soko_bot_delegation_job")} l
+        JOIN ${sharedTable("soko_bot_delegation")} d ON d.id = l."delegationId" AND d.network = l.network
+        WHERE l."jobId" = ${work.jobId} AND d."turnId" = ANY(${turnIds}::uuid[])
+          AND d."followUp" IS NOT NULL AND d."followUpTurnId" IS NULL LIMIT 1
+      `
+        )[0]
+      : await prisma.sokoBotDelegation.findFirst({
+          where: {
+            ...(work.kind === "TASK"
+              ? { taskId: work.taskId }
+              : {
+                  jobLink: {
+                    is: { jobId: work.jobId, network: work.scope.network },
+                  },
+                }),
+            turnId: { in: turnIds },
+            followUp: { not: null },
+            followUpTurnId: null,
+          },
+          select: { followUp: true },
+        });
   if (!delegation?.followUp) return null;
   const latest =
     work.kind === "TASK"

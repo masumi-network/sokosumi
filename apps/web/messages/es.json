@@ -2521,6 +2521,14 @@
         "overdue": "Vencida · {date}",
         "updateError": "No se pudo cambiar la fecha límite. Inténtalo de nuevo."
       },
+      "Away": {
+        "until": "Ausente hasta el {date}",
+        "overDue": "Ausente {range}, también en la fecha límite",
+        "move": "Mover la fecha límite al {date}",
+        "moved": "Fecha límite movida al {date}",
+        "undo": "Deshacer",
+        "moveError": "No se pudo mover la fecha límite. Inténtalo de nuevo."
+      },
       "Schedules": {
         "viewList": "Vista de lista",
         "viewGrid": "Vista de cuadrícula",
@@ -9030,8 +9038,10 @@
           "retry": "Reintentar"
         },
         "title": "Autorizar aplicación",
+        "cmoTitle": "Autorizar acceso a CMO.xyz",
         "description": "Una aplicación quiere acceder a tu cuenta",
         "wantsAccess": "quiere acceder a tu cuenta de Sokosumi",
+        "wantsCmoAccess": "quiere acceder a tu cuenta de CMO.xyz",
         "actions": {
           "authorize": "Autorizar",
           "deny": "Rechazar",
@@ -9043,9 +9053,13 @@
         },
         "apiAccessNotice": "Autorizar otorga acceso completo a la API de tu cuenta (openid y sokosumi:api). Aprueba solo apps en las que confíes.",
         "mcpAccessNotice": "Autorizar permite que esta app use Sokosumi en tu nombre a través de un cliente MCP (sokosumi:mcp).",
+        "cmoMcpAccessNotice": "Autorizar permite que esta app gestione tus proyectos de marketing de CMO.xyz (Cuso) mediante un cliente MCP (cmo:mcp). Las publicaciones externas y aprobaciones de estrategia siguen requiriendo tu confirmación explícita.",
         "unverifiedNotice": "App no verificada. Se registró por sí misma, así que Sokosumi no puede confirmar quién la gestiona.",
+        "cmoUnverifiedNotice": "App no verificada. Se registró por sí misma, así que CMO.xyz no puede confirmar quién la gestiona.",
         "redirectHost": "Después de responder, Sokosumi te enviará a {host}.",
+        "cmoRedirectHost": "Después de responder, CMO.xyz te enviará a {host}.",
         "descriptionWithApi": "Una aplicación quiere acceder a tu cuenta y llamar a la API de Sokosumi en tu nombre",
+        "descriptionWithCmoMcp": "Una aplicación quiere gestionar tus proyectos de marketing de CMO.xyz mediante MCP",
         "offlineAccessNotice": "Esta aplicación puede permanecer conectada y obtener nuevos tokens de acceso más tarde sin pedírtelo de nuevo (tokens de actualización, hasta 90 días)."
       },
       "OAuthClients": {
@@ -10846,6 +10860,10 @@
         "empty": "Sube un sticker para empezar tu colección.",
         "collection": "Stickers guardados",
         "select": "Seleccionar {name}"
+      },
+      "SokoBotMentionHint": {
+        "answersWhenMentioned": "{name} responde cuando lo mencionas.",
+        "mention": "Mencionar a {name}"
       }
     },
     "Drive": {
@@ -12166,7 +12184,8 @@
       "leaveKind": {
         "HOLIDAY": "Vacaciones",
         "SICK": "Baja por enfermedad",
-        "OTHER": "Otra ausencia"
+        "OTHER": "Otra ausencia",
+        "AWAY": "Ausente"
       },
       "toolbar": {
         "search": "Search",

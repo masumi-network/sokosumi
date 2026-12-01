@@ -3,6 +3,7 @@ import { PrismaRaw } from "@sokosumi/database/client";
 import { netTable, netType, sharedTable } from "@sokosumi/database/sql-tables";
 import { cmoMayExecute, getSokoBotVersion } from "@sokosumi/soko-bot";
 import { type CmoVolumeLevel, cmoVolumeLevelForTier } from "@sokosumi/utils";
+import { waitUntil } from "@vercel/functions";
 import { getEnv } from "@/config/env";
 import { isOnEmailAllowlist } from "@/helpers/email-allowlist";
 import {
@@ -23,7 +24,7 @@ import {
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
-import { recordCoreWarning } from "@/lib/evlog";
+import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { getCmoCatalog } from "@/services/cmo-catalog.service";
 import {
   CmoConflictError,
@@ -333,6 +334,15 @@ export async function skipCmoSubscription(input: CusoTarget): Promise<void> {
       "This Cuso can work already: a subscription or credits pay for him",
     );
   }
+  waitUntil(
+    runAsBackgroundWork(() =>
+      import("@/services/cmo-hiring.service")
+        .then(({ startDeferredCmoResearchForProject }) =>
+          startDeferredCmoResearchForProject(cuso.projectId),
+        )
+        .catch(() => undefined),
+    ),
+  );
 }
 
 /**

@@ -31,7 +31,10 @@ import {
   validateTaskAssigneeAssignment,
 } from "@/helpers/task";
 import { resolveTaskEventActorFields } from "@/helpers/task-event-actor";
-import { applyGuardedTaskStatusUpdate } from "@/helpers/task-event-charge";
+import {
+  applyGuardedTaskStatusUpdate,
+  linkTaskEventCharge,
+} from "@/helpers/task-event-charge";
 import { recordTaskCommentMentions } from "@/helpers/task-event-mentions";
 import {
   notifyTaskParticipantsAdded,
@@ -325,11 +328,18 @@ function mountTaskEventRoute(
           ...(authenticationUrl !== undefined && { authenticationUrl }),
           channel,
           ...(cents !== undefined && { cents }),
-          transactionId,
           ...(chargedScope && { network: chargedScope.network }),
           ...actorData,
         },
       });
+      if (transactionId && chargedScope) {
+        await linkTaskEventCharge({
+          scope: chargedScope,
+          tx,
+          taskEventId: createdEvent.id,
+          transactionId,
+        });
+      }
 
       let taskPaymentClaimId: string | null = null;
       if (chargedMasumiPayment && masumiPayment !== undefined) {
@@ -436,6 +446,7 @@ function mountTaskEventRoute(
           // The SEO settlement receipt takes its credits and transactionId from
           // the shared event. Its debit lives in the billing network's ledger.
           requestsCharge && mode !== "seo-settlement",
+          chargedScope,
         ),
         addedParticipantUserIds,
         userId: task.ownerId,

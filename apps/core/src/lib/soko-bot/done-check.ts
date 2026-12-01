@@ -15,10 +15,12 @@ import {
   COMPLETION_DECIDER_EVENT,
   type CompletionDeciderContext,
   type CompletionReadSummary,
+  type CompletionReadyWaitSummary,
   type CompletionReceiptSummary,
   type CompletionRefusalSummary,
   decideCompletionWithJev,
   receiptToRuntimeEventData,
+  UNSENT_DRAFT_REPLY_REMINDER,
 } from "@/lib/soko-bot/completion-decider";
 import { isOwnerRequest } from "@/lib/soko-bot/owner-request";
 import {
@@ -324,11 +326,11 @@ async function receiptsDisagree(
   // is done only in words. A change on record, however it ended, is judged
   // by its receipt below (read back an unconfirmed one, never redo it).
   if (!saves.length && hasOwnChangeClaim(draft))
-    return `Your plan marks every step done and your reply says you made or changed something, but Core has no record of any change in this request. If the owner asked for that change in this request, make it now with the tools, or call update_plan (revision ${planRef.plan.revision}) and mark its step blocked with the reason. If they did not ask for it, or those are someone else's words, change nothing: reword the reply so it does not say you made a change, and say whose words they are.`;
+    return `Your plan marks every step done and your reply says you made or changed something, but Core has no record of any change in this request. If the owner asked for that change in this request, make it now with the tools, or call update_plan (revision ${planRef.plan.revision}) and mark its step blocked with the reason. If they did not ask for it, or those are someone else's words, change nothing: reword the reply so it does not say you made a change, and say whose words they are.\n${UNSENT_DRAFT_REPLY_REMINDER}`;
   const left = unsettled(saves);
   if (!left.length) return null;
   const lines = receiptLines(left);
-  return `Your plan marks every step done, but Core's receipts for this request show:\n${lines}\nBefore you answer, put each right. A save that did not happen: do it again if you can. One Core could not confirm: read back whether it happened, and never repeat it blind. A Studio job still running: wait_for it so its result follows. One you cannot put right: call update_plan (revision ${planRef.plan.revision}) and mark its step blocked with the reason. Then reply, saying plainly what did not happen.`;
+  return `Your plan marks every step done, but Core's receipts for this request show:\n${lines}\nBefore you answer, put each right. A save that did not happen: do it again if you can. One Core could not confirm: read back whether it happened, and never repeat it blind. A Studio job still running: wait_for it so its result follows. One you cannot put right: call update_plan (revision ${planRef.plan.revision}) and mark its step blocked with the reason. Then reply, saying plainly what did not happen.\n${UNSENT_DRAFT_REPLY_REMINDER}`;
 }
 
 const MAX_REQUEST_DEPTH = 6;
@@ -459,13 +461,39 @@ function artifactName(result: unknown): string | undefined {
     .slice(0, 80);
 }
 
-function receiptLabel(targetId: string | null, result: unknown): string {
+const pendingStrategyApprovalSchema = z.object({
+  notApplied: z.string().optional(),
+  upcomingPosts: z.string().optional(),
+});
+
+function isPendingStrategyApprovalResult(
+  capability: string | undefined,
+  result: unknown,
+): boolean {
+  if (capability !== "write_strategy") return false;
+  const parsed = pendingStrategyApprovalSchema.safeParse(result).data;
+  if (!parsed) return false;
+  return (
+    Boolean(parsed.notApplied?.trim()) ||
+    (typeof parsed.upcomingPosts === "string" &&
+      parsed.upcomingPosts.startsWith("unchanged:"))
+  );
+}
+
+function receiptLabel(
+  targetId: string | null,
+  result: unknown,
+  capability?: string,
+): string {
   const name = artifactName(result);
   // A strategy save has no ledger target; its version is what it made.
   const version = z.object({ versionId: z.string() }).safeParse(result)
     .data?.versionId;
   const id = targetId ?? version;
-  return [name ? `"${name}"` : null, id ? `id ${id}` : null]
+  const pendingApproval = isPendingStrategyApprovalResult(capability, result)
+    ? "pending owner approval"
+    : null;
+  return [name ? `"${name}"` : null, id ? `id ${id}` : null, pendingApproval]
     .filter(Boolean)
     .join(", ");
 }
@@ -639,7 +667,7 @@ async function savesSincePlan(
   const studioStatuses = await loadStudioJobStatuses(changeCalls);
   return changeCalls.map((call) => ({
     capability: call.capability,
-    label: receiptLabel(call.targetId, call.result),
+    label: receiptLabel(call.targetId, call.result, call.capability),
     names: receiptNames(call.result),
     outcome: receiptOutcome(call, studioStatuses),
     call,
@@ -696,9 +724,15 @@ async function ownerBlocker(turnId: string): Promise<boolean> {
   );
 }
 
+const waitForReadyResultSchema = z.object({
+  waiting: z.literal(false),
+  outcome: z.string().optional(),
+  note: z.string().optional(),
+});
+
 /**
- * Core write receipts, read summaries, and unresolved refusals across all
- * turns of a request, for the Jev completion decider (experiment E3).
+ * Core write receipts, read summaries, ready `wait_for` results, and unresolved
+ * refusals across all turns of a request, for the Jev completion decider (E3).
  */
 async function completionEvidence(
   turnId: string,
@@ -706,6 +740,7 @@ async function completionEvidence(
 ): Promise<{
   receipts: CompletionReceiptSummary[];
   readCalls: CompletionReadSummary[];
+  readyWaits: CompletionReadyWaitSummary[];
   pendingDecisionCount: number;
   unresolvedRefusals: CompletionRefusalSummary[];
 }> {
@@ -747,7 +782,7 @@ async function completionEvidence(
   const studioStatuses = await loadStudioJobStatuses(writeCalls);
   const receipts: CompletionReceiptSummary[] = writeCalls.map((call) => ({
     capability: call.capability,
-    label: receiptLabel(call.targetId, call.result),
+    label: receiptLabel(call.targetId, call.result, call.capability),
     outcome: receiptOutcome(call, studioStatuses),
     errorKind: call.errorKind,
     errorDetail: call.errorDetail,
@@ -772,6 +807,16 @@ async function completionEvidence(
   }
 
   const turnCalls = calls.filter((call) => call.turnId === turnId);
+  const readyWaits: CompletionReadyWaitSummary[] = [];
+  for (const call of turnCalls) {
+    if (call.capability !== "wait_for" || call.status !== "COMPLETED") continue;
+    const parsed = waitForReadyResultSchema.safeParse(call.result);
+    if (!parsed.success) continue;
+    readyWaits.push({
+      outcome: parsed.data.outcome ?? null,
+      note: parsed.data.note ?? null,
+    });
+  }
   const unresolvedRefusals: CompletionRefusalSummary[] = [];
   for (let index = 0; index < turnCalls.length; index++) {
     const call = turnCalls[index];
@@ -796,6 +841,7 @@ async function completionEvidence(
   return {
     receipts,
     readCalls: [...readsByCap.values()],
+    readyWaits,
     pendingDecisionCount,
     unresolvedRefusals,
   };
@@ -919,8 +965,8 @@ async function runPlanLoopDoneCheck(input: {
   if (!(await claim())) return null;
   const known = savedNote(saves, input.plan.revision);
   if (onOwner)
-    return `You are waiting on the owner, and your plan still lists open steps:\n${stepList(open, saves)}\n${known}Call update_plan (revision ${input.plan.revision}) and mark each step that needs their answer blocked, with blockedOn owner and the question as its reason. Do the steps that do not need it now. Then reply, asking your question again.`;
-  return `Your plan still lists open steps:\n${stepList(open, saves)}\n${known}Do what you can of the rest now. A step that waits on someone: call update_plan (revision ${input.plan.revision}) and mark it blocked, with blockedOn and a reason; one no longer needed: skipped, with a reason. Then reply.`;
+    return `You are waiting on the owner, and your plan still lists open steps:\n${stepList(open, saves)}\n${known}Call update_plan (revision ${input.plan.revision}) and mark each step that needs their answer blocked, with blockedOn owner and the question as its reason. Do the steps that do not need it now. Then reply, asking your question again.\n${UNSENT_DRAFT_REPLY_REMINDER}`;
+  return `Your plan still lists open steps:\n${stepList(open, saves)}\n${known}Do what you can of the rest now. A step that waits on someone: call update_plan (revision ${input.plan.revision}) and mark it blocked, with blockedOn and a reason; one no longer needed: skipped, with a reason. Then reply.\n${UNSENT_DRAFT_REPLY_REMINDER}`;
 }
 
 /**
@@ -1045,6 +1091,9 @@ export async function evaluateTurnDoneCheck(input: {
     openSteps: open,
     receipts: evidence.receipts,
     readCalls: evidence.readCalls,
+    ...(evidence.readyWaits.length > 0
+      ? { readyWaits: evidence.readyWaits }
+      : {}),
     pendingDecisionCount: evidence.pendingDecisionCount,
     unresolvedRefusals: evidence.unresolvedRefusals,
     waitingOnOthers: waiting,

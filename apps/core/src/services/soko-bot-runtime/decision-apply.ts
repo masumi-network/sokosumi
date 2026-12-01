@@ -3,9 +3,15 @@ import { AgentJobStatus } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { createAgentClient } from "@sokosumi/masumi";
 import { sokoBotProvideJobInputSchema as provideJobInputSchema } from "@sokosumi/soko-bot";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { createAgentJobForUser } from "@/helpers/job";
 import { networkStamp } from "@/helpers/preprod-control";
 import { jsonInput } from "@/helpers/prisma-json";
+import {
+  delegationJobLink,
+  lockDelegationJob,
+  readDelegationReservation,
+} from "@/helpers/soko-bot-delegation-job";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { createNetworkScope } from "@/lib/db/network-scope";
@@ -127,15 +133,21 @@ export async function applyDecision(
     if (decision.toolName === "hire_agent") {
       const { followUp, followUpAllows, ...hire } =
         parseHireAgentInput(proposal);
-      const existingDelegation = await prisma.sokoBotDelegation.findUnique({
-        where: {
-          turnId_toolCallId: {
-            turnId: decision.turnId,
-            toolCallId: decisionToolCallId,
-          },
-        },
-        select: { jobId: true, outcome: true, error: true },
-      });
+      // shortcut: the bot hires on Mainnet, as it did; slice 30-4 passes the turn's Network.
+      const scope = createNetworkScope("mainnet");
+      const existingDelegation = await readDelegationReservation(
+        scope,
+        receiptKey,
+        "replay",
+      );
+      if (
+        existingDelegation?.network != null &&
+        existingDelegation.network !== scope.network
+      ) {
+        throw new DetachedNetworkRefusal(
+          CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
+        );
+      }
       if (existingDelegation?.jobId) {
         await acknowledgeExternalReceipt(existingDelegation.jobId);
         return prisma.sokoBotPendingDecision.update({
@@ -155,8 +167,7 @@ export async function applyDecision(
         );
       }
       const job = await createAgentJobForUser({
-        // shortcut: the bot hires on Mainnet, as it did; slice 30-4 passes the turn's Network.
-        scope: createNetworkScope("mainnet"),
+        scope,
         owner: {
           ownerId: actingUserId,
           organizationId: workspace.organizationId,
@@ -225,6 +236,7 @@ export async function applyDecision(
                   toolCallId: decisionToolCallId,
                   outcome: "failed",
                   error: existingDelegation.error ?? null,
+                  OR: [{ network: scope.network }, { network: null }],
                 },
                 data: {
                   outcome: "processing",
@@ -235,6 +247,18 @@ export async function applyDecision(
                 },
               });
               if (reserved.count !== 1) {
+                const current = await tx.sokoBotDelegation.findUnique({
+                  where: { turnId_toolCallId: receiptKey },
+                  select: { network: true },
+                });
+                if (
+                  current?.network != null &&
+                  current.network !== scope.network
+                ) {
+                  throw new DetachedNetworkRefusal(
+                    CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
+                  );
+                }
                 failureDisposition = "retain";
                 throw new SokoBotRuntimeConflictError(
                   "Agent hire retry was already reserved",
@@ -307,7 +331,6 @@ export async function applyDecision(
           const attached = await tx.$executeRaw`
             UPDATE ${sharedTable("soko_bot_delegation")}
             SET "outcome" = 'accepted',
-                "jobId" = ${job.id},
                 "network" = COALESCE("network", ${actionContext.provenance.network}),
                 "error" = NULL,
                 "updatedAt" = ${new Date()}
@@ -317,6 +340,20 @@ export async function applyDecision(
               AND "error" = ${serializeSellerReservationMarker(marker)}
           `;
           if (attached !== 1) {
+            throw new SokoBotRuntimeConflictError(
+              "Agent hire reservation changed before local commit",
+            );
+          }
+          const linked = await tx.$executeRaw(
+            delegationJobLink({
+              scope,
+              turnId: decision.turnId,
+              toolCallId: decisionToolCallId,
+              jobId: job.id,
+              existing: "refuse",
+            }),
+          );
+          if (linked !== 1) {
             throw new SokoBotRuntimeConflictError(
               "Agent hire reservation changed before local commit",
             );
@@ -414,18 +451,36 @@ export async function applyDecision(
               );
             }
           } else {
+            // shortcut: the input goes to a Mainnet Job; slice 30-4 passes the turn's Network
+            const scope = createNetworkScope("mainnet");
+            const stamp = await networkStamp(actionContext.provenance, tx);
+            // Preserve the key-share lock previously acquired by the reservation's Job FK.
+            await tx.$queryRaw(lockDelegationJob(scope, event.job.id));
             await tx.sokoBotDelegation.create({
               data: {
-                ...(await networkStamp(actionContext.provenance, tx)),
+                ...stamp,
                 turnId: decision.turnId,
                 toolCallId: decisionToolCallId,
                 kind: "JOB",
                 action: "provide_job_input",
                 outcome: "processing",
-                jobId: event.job.id,
                 error: marker,
               },
             });
+            const linked = await tx.$executeRaw(
+              delegationJobLink({
+                scope,
+                turnId: decision.turnId,
+                toolCallId: decisionToolCallId,
+                jobId: event.job.id,
+                existing: "refuse",
+              }),
+            );
+            if (linked !== 1) {
+              throw new SokoBotRuntimeConflictError(
+                "Agent Job input reservation changed before local commit",
+              );
+            }
           }
         }, "Soko Bot input reservation collided with administrator control");
         // provide_input has no idempotency key. Only explicit rejection may

@@ -33,6 +33,10 @@ Actions that require this gate include:
 
 Use local fixtures or a non-production environment for CLI verification of product changes. Never substitute a production write target when local verification is unavailable.
 
+## Releases
+
+The CLI is released only through its Release PR and the CLI publish workflow; see [Release](./README.md#release). Never bump `package.json`, push a `cli-v*` tag or run `npm publish` by hand. Merging the Release PR publishes the GitHub release that `install.sh` and `sokosumi update` install from, so it needs the release owner's yes on the exact version.
+
 ## Portable skill
 
 The consumer skill for headless CLI work lives at [`skills/sokosumi/`](./skills/sokosumi/) (`npx skills add https://github.com/masumi-network/sokosumi --full-depth --skill sokosumi`). Keep it there as the single source. Repo-root `.agents/skills/sokosumi` and `.claude/skills/sokosumi` are symlinks to it; never install a copy at the repo root.

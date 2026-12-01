@@ -14,6 +14,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NetworkScope } from "@/lib/db/network-scope";
+import { linkFixtureEvents, setHistoricalEventDebit } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";
 
 import type { SpendInput, SpendResult } from "./spend";
@@ -102,16 +103,16 @@ describe.runIf(enabled)(
       // The Tasks whose events link these debits go first: the split test
       // layout has no key that would empty the link (ticket 29, slice 3).
       for (const name of ["mainnet", "preprod"] as const) {
-        const debits = await network
+        const links = await network
           .createNetworkScope(name)
-          .networkDb.transaction.findMany({
-            where: { userId: { in: userIds } },
-            select: { id: true },
+          .networkDb.taskEventCharge.findMany({
+            where: { transaction: { userId: { in: userIds } } },
+            select: { taskEventId: true },
           });
         await prisma.task.deleteMany({
           where: {
             events: {
-              some: { transactionId: { in: debits.map(({ id }) => id) } },
+              some: { id: { in: links.map((link) => link.taskEventId) } },
             },
           },
         });
@@ -635,15 +636,21 @@ describe.runIf(enabled)(
             transactionId: imageId,
           },
         });
-        await prisma.taskEvent.create({
+        const event = await prisma.taskEvent.create({
           data: {
             taskId,
-            transactionId: sharedId,
             network: "mainnet",
             cents: 3n * CREDIT,
             comment,
           },
         });
+        await linkFixtureEvents(prisma, [[event.id, sharedId]], "mainnet");
+        // A charge from before the link: its column alone is no charge.
+        const unlinked = await mainnet().networkDb.transaction.create({
+          data: { amount: -7n * CREDIT, userId: owner.id },
+        });
+        const old = await prisma.taskEvent.create({ data: { taskId } });
+        await setHistoricalEventDebit(prisma, old.id, unlinked.id);
       }, SETUP_TIMEOUT);
 
       async function data(path: string, onPreprod: boolean) {
@@ -796,16 +803,16 @@ describe.runIf(enabled)(
           ["mainnet", mainnetComment, 3n, -60_000],
           ["preprod", preprodComment, 4n, 0],
         ] as const) {
-          await prisma.taskEvent.create({
+          const event = await prisma.taskEvent.create({
             data: {
               taskId,
-              transactionId: sharedId,
               network,
               cents: cents * CREDIT,
               comment,
               createdAt: new Date(at + offset),
             },
           });
+          await linkFixtureEvents(prisma, [[event.id, sharedId]], network);
         }
       }, SETUP_TIMEOUT);
 

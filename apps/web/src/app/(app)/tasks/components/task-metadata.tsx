@@ -116,6 +116,8 @@ interface TaskMetadataProps {
   project: { id: string; name: string } | null;
   /** Rendered in a Schedule row when the Task came from a Task Schedule. */
   schedule?: ReactNode;
+  /** Under the assignee: their Company leave, when it matters. */
+  assigneeNote?: ReactNode;
   /** A row of its own (see {@link PropertyRow}): what the Task has cost. */
   credits?: ReactNode;
   /** A row of its own: the Task's participants, after the assignee. */
@@ -143,6 +145,7 @@ export function TaskMetadata({
   credits,
   participants,
   assigneeField,
+  assigneeNote,
   projectField,
   labels,
   statusFieldLabels,
@@ -279,6 +282,7 @@ export function TaskMetadata({
               )}
             </PropertyRow>
           )}
+          {assigneeNote}
         </Fragment>
 
         <Fragment key="participants">{participants}</Fragment>

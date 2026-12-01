@@ -1,4 +1,8 @@
-import { getSokoBotVersion, SOKO_BOT_SKILLS } from "@sokosumi/soko-bot";
+import {
+  getSokoBotVersion,
+  MARKETING_COUNCIL_ADVISOR_IDS,
+  SOKO_BOT_SKILLS,
+} from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const resolveSokoBotVersion = vi.fn();
@@ -218,6 +222,247 @@ describe("read_skill", () => {
     );
     expect(replayed.skill).toBe("gtm-channel-fit");
     expect(replayed.content).toBe(read.content);
+  });
+
+  it("gates trend-adaptation strictly behind profile=cmo and trendRadar=true", async () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    resolveSokoBotVersion.mockResolvedValue(cmoV29);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "trend-adaptation" }),
+    ).rejects.toThrow(/No skill "trend-adaptation"/);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "trend-adaptation" }),
+    ).rejects.not.toThrow(
+      /Writing skills, read the same way:.*trend-adaptation/,
+    );
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "trend-adaptation",
+      }),
+    ).rejects.toThrow(/Invalid option/);
+
+    const v40 = getSokoBotVersion("v40");
+    resolveSokoBotVersion.mockResolvedValue({ ...v40, trendRadar: true });
+    await expect(
+      readSkill(authorized("v40"), { skill: "trend-adaptation" }),
+    ).rejects.toThrow(/No skill "trend-adaptation"/);
+
+    resolveSokoBotVersion.mockResolvedValue({
+      ...cmoV29,
+      trendRadar: true,
+    });
+    const read = await readSkill(authorized("cmo-v29"), {
+      skill: "trend-adaptation",
+    });
+    expect(read.skill).toBe("trend-adaptation");
+    expect(read.content).toContain("Adapting breakout trends");
+
+    const replayed = await readSkillAgain(
+      authorized("cmo-v29"),
+      "read_writing_skill",
+      { skill: "trend-adaptation" },
+    );
+    expect(replayed.skill).toBe("trend-adaptation");
+    expect(replayed.content).toBe(read.content);
+  });
+
+  it("gates viral-storytelling and upgraded cmo-launch-video strictly behind profile=cmo and launchVideoStorytelling=true", async () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const baseLaunchVideo = SOKO_BOT_SKILLS.find(
+      (skill) => skill.id === "cmo-launch-video",
+    );
+
+    resolveSokoBotVersion.mockResolvedValue(cmoV29);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "viral-storytelling" }),
+    ).rejects.toThrow(/No skill "viral-storytelling"/);
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "viral-storytelling",
+      }),
+    ).rejects.toThrow(/Invalid option/);
+    const baseLaunchRead = await readSkill(authorized("cmo-v29"), {
+      skill: "cmo-launch-video",
+    });
+    expect(baseLaunchRead.content).toBe(baseLaunchVideo?.content);
+
+    const v40 = getSokoBotVersion("v40");
+    resolveSokoBotVersion.mockResolvedValue({
+      ...v40,
+      launchVideoStorytelling: true,
+    });
+    await expect(
+      readSkill(authorized("v40"), { skill: "viral-storytelling" }),
+    ).rejects.toThrow(/No skill "viral-storytelling"/);
+
+    resolveSokoBotVersion.mockResolvedValue({
+      ...cmoV29,
+      launchVideoStorytelling: true,
+    });
+    const playbook = await readSkill(authorized("cmo-v29"), {
+      skill: "viral-storytelling",
+    });
+    expect(playbook.skill).toBe("viral-storytelling");
+    expect(playbook.content).toContain("Short-form video storytelling");
+
+    const replayed = await readSkillAgain(
+      authorized("cmo-v29"),
+      "read_writing_skill",
+      { skill: "viral-storytelling" },
+    );
+    expect(replayed.skill).toBe("viral-storytelling");
+    expect(replayed.content).toBe(playbook.content);
+
+    const upgradedLaunchRead = await readSkill(authorized("cmo-v29"), {
+      skill: "cmo-launch-video",
+    });
+    expect(upgradedLaunchRead.content).not.toBe(baseLaunchVideo?.content);
+    expect(upgradedLaunchRead.content).toContain("viral-storytelling");
+    expect(upgradedLaunchRead.content).toContain("spring()");
+  });
+
+  it("gates marketing-council behind profile=cmo and marketingCouncil=true and loads only seated advisor dossiers", async () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const v40 = getSokoBotVersion("v40");
+
+    // Disabled on frozen cmo-v29 and non-CMO versions.
+    resolveSokoBotVersion.mockResolvedValue(cmoV29);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "marketing-council" }),
+    ).rejects.toThrow(/No skill "marketing-council"/);
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "marketing-council",
+      }),
+    ).rejects.toThrow(/Invalid option/);
+
+    resolveSokoBotVersion.mockResolvedValue({
+      ...v40,
+      marketingCouncil: true,
+    });
+    await expect(
+      readSkill(authorized("v40"), { skill: "marketing-council" }),
+    ).rejects.toThrow(/No skill "marketing-council"/);
+
+    // Enabled on opted-in CMO version: base read returns protocol only (progressive disclosure).
+    resolveSokoBotVersion.mockResolvedValue({
+      ...cmoV29,
+      marketingCouncil: true,
+    });
+    const protocolOnly = await readSkill(authorized("cmo-v29"), {
+      skill: "marketing-council",
+    });
+    expect(protocolOnly.skill).toBe("marketing-council");
+    expect(protocolOnly.content).toContain("# Marketing Council");
+    expect(protocolOnly.content).not.toContain("## Seated advisor dossiers");
+    expect(protocolOnly.content).not.toContain("## Core frameworks");
+
+    // Passing seated advisors appends ONLY those deduplicated dossiers in order.
+    const withSeated = await readSkill(authorized("cmo-v29"), {
+      skill: "marketing-council",
+      advisors: [
+        "april-dunford",
+        "alex-hormozi",
+        "byron-sharp",
+        "april-dunford",
+      ],
+    });
+    expect(withSeated.skill).toBe("marketing-council");
+    expect(withSeated.content).toContain("## Seated advisor dossiers");
+    expect(withSeated.content).toContain("# April Dunford");
+    expect(withSeated.content).toContain("# Alex Hormozi");
+    expect(withSeated.content).toContain("# Byron Sharp");
+    expect(withSeated.content).not.toContain("# Seth Godin");
+    expect(withSeated).toMatchObject({
+      advisors: ["april-dunford", "alex-hormozi", "byron-sharp"],
+    });
+
+    // read_writing_skill replay path returns identical seated dossier bundle.
+    const replayed = await readSkillAgain(
+      authorized("cmo-v29"),
+      "read_writing_skill",
+      {
+        skill: "marketing-council",
+        advisors: ["april-dunford", "alex-hormozi", "byron-sharp"],
+      },
+    );
+    expect(replayed.content).toBe(withSeated.content);
+
+    // Passing all 12 built-in advisors loads the full council in seating order.
+    const fullCouncil = await readSkill(authorized("cmo-v29"), {
+      skill: "marketing-council",
+      advisors: [...MARKETING_COUNCIL_ADVISOR_IDS],
+    });
+    expect(fullCouncil).toMatchObject({
+      skill: "marketing-council",
+      advisors: [...MARKETING_COUNCIL_ADVISOR_IDS],
+    });
+    expect(fullCouncil.content).toContain("# April Dunford");
+    expect(fullCouncil.content).toContain("# Seth Godin");
+    expect(fullCouncil.content).toContain("# David Ogilvy");
+    expect(fullCouncil.content).toContain("# Claude Hopkins");
+
+    // Passing advisors on any other skill or empty/unknown advisors fails closed.
+    await expect(
+      readSkill(authorized("cmo-v29"), {
+        skill: "linkedin",
+        advisors: ["april-dunford"],
+      }),
+    ).rejects.toThrow(/only supported when reading "marketing-council"/);
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "linkedin",
+        advisors: ["april-dunford"],
+      }),
+    ).rejects.toThrow(/only supported when reading "marketing-council"/);
+    await expect(
+      readSkill(authorized("cmo-v29"), {
+        skill: "cmo-launch-video",
+        advisors: ["april-dunford"],
+      }),
+    ).rejects.toThrow(/only supported when reading "marketing-council"/);
+    await expect(
+      readSkill(authorized("cmo-v29"), {
+        skill: "marketing-council",
+        advisors: [],
+      }),
+    ).rejects.toThrow();
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "marketing-council",
+        advisors: [],
+      }),
+    ).rejects.toThrow();
+    await expect(
+      readSkill(authorized("cmo-v29"), {
+        skill: "marketing-council",
+        advisors: ["not-an-advisor"],
+      }),
+    ).rejects.toThrow(/Invalid option/);
+  });
+
+  it("applies lean closeout and multi-post account guard on read_skill for v42 while keeping v40 and v41 unchanged", async () => {
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v40"));
+    const v40Skill = await readSkill(authorized("v40"), {
+      skill: "social-posting-account",
+    });
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v41"));
+    const v41Skill = await readSkill(authorized("v41"), {
+      skill: "social-posting-account",
+    });
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v42"));
+    const v42Skill = await readSkill(authorized("v42"), {
+      skill: "social-posting-account",
+    });
+
+    expect(v40Skill.content).toBe(v41Skill.content);
+    expect(v40Skill.content).not.toContain(
+      "never fire multiple create_social_post calls in parallel",
+    );
+    expect(v42Skill.content).toContain(
+      "never fire multiple create_social_post calls in parallel",
+    );
+    expect(v42Skill.content).toContain("offer to publish or schedule it");
   });
 });
 

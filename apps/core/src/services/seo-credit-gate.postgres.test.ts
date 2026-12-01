@@ -1158,11 +1158,15 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     };
     const charges = async (taskId: string) => {
       const events = await prisma.taskEvent.findMany({
-        where: { taskId, transactionId: { not: null } },
-        select: { transactionId: true },
+        where: { taskId },
+        select: { id: true },
       });
       return networkDatabase().transaction.findMany({
-        where: { id: { in: events.map((event) => event.transactionId!) } },
+        where: {
+          taskEventCharges: {
+            some: { taskEventId: { in: events.map((event) => event.id) } },
+          },
+        },
         select: { amount: true },
       });
     };

@@ -1,11 +1,15 @@
 import type { MarketingStrategy } from "@sokosumi/database";
 import {
   type BrandBrain,
+  CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
   type CmoSystemSchedule,
   cmoHighlightsTools,
   cmoReadsOnDemand,
   cmoRoutineSkipReason,
   cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
+  cmoUsesMarketingCouncil,
+  cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritesStrategyStep,
   cmoWritingSkills,
@@ -14,6 +18,8 @@ import {
 } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
 import { readDesignMdContent } from "@/lib/design-md-blob";
+import { recordCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   compactBrandBrain,
   parseBrandBrain,
@@ -49,6 +55,10 @@ import {
   calendarBounds,
   cmoWorkingStrategy,
 } from "@/services/cmo-strategy.service";
+import {
+  buildMonthlyTrendPacket,
+  buildWeeklyTrendPacket,
+} from "@/services/cmo-trend-packet.service";
 import {
   buildMonthlyExperimentLedger,
   buildWeeklyPerformancePacket,
@@ -241,6 +251,9 @@ export function fullCmoMarketingContext(
       return cmoWritingSkills(version.skills, {
         gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
         weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+        trendRadar: cmoUsesTrendRadar(version),
+        launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+        marketingCouncil: cmoUsesMarketingCouncil(version),
       }).map((skill) => ({
         id: skill.id,
         name: skill.name,
@@ -705,6 +718,56 @@ export async function buildCmoBeatPacket(
       });
       adaptationSections.push("", ledger.markdown);
     }
+  }
+  if (cmoUsesTrendRadar(version)) {
+    if (key === "cmo-monthly-strategy") {
+      const trends = await buildMonthlyTrendPacket({
+        projectId: cuso.projectId,
+        now,
+      }).catch((error) => {
+        recordCoreWarning(
+          {
+            operation: "cmo_trend_packet",
+            project: { id: cuso.projectId },
+          },
+          {
+            message: "Could not build monthly trend packet",
+            why: "Trend Radar packet query threw",
+            fix: "Monthly strategy continues without Trend Radar signals.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        );
+        return { markdown: "", breakoutCount: 0, risingFormatCount: 0 };
+      });
+      if (trends.markdown) {
+        adaptationSections.push("", trends.markdown);
+      }
+    } else if (key === "cmo-weekly-review") {
+      const trends = await buildWeeklyTrendPacket({
+        projectId: cuso.projectId,
+        now,
+      }).catch((error) => {
+        recordCoreWarning(
+          {
+            operation: "cmo_trend_packet",
+            project: { id: cuso.projectId },
+          },
+          {
+            message: "Could not build weekly trend packet",
+            why: "Trend Radar packet query threw",
+            fix: "Weekly review continues without Trend Radar signals.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        );
+        return { markdown: "", breakoutCount: 0, risingFormatCount: 0 };
+      });
+      if (trends.markdown) {
+        adaptationSections.push("", trends.markdown);
+      }
+    }
+  }
+  if (cmoUsesMarketingCouncil(version) && key === "cmo-monthly-strategy") {
+    adaptationSections.push("", CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST);
   }
   const lines = [
     `## Execution: ${

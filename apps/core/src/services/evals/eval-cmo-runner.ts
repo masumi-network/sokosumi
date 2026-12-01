@@ -15,6 +15,11 @@ import {
 } from "@/helpers/cmo-report-card";
 import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   cmoPlanLevel,
@@ -188,6 +193,12 @@ function brand(name: string) {
   return found;
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 /** The lane's Cuso Project pointed at the brand, with nothing an earlier case left. */
 async function pointCusoAt(
   lane: EvalLaneRecord,
@@ -231,7 +242,7 @@ async function pointCusoAt(
   await prisma.contactList.deleteMany({
     where: { createdBySokoBotId: lane.cusoBotId },
   });
-  await prisma.sokoBotSchedule.deleteMany({
+  await mainnetSchedules().sokoBotSchedule.deleteMany({
     where: { sokoBotId: lane.cusoBotId, systemKey: null },
   });
   if (brandBrain)

@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { DAY_MS } from "@/config/constants";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
 import type { LabScenario } from "@/services/soko-bot-lab-scenario.service";
@@ -78,6 +83,12 @@ export function isSchedulesCase(id: string): boolean {
   );
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 /**
  * The old bot schedule the move case starts from, with Mira granted to the
  * lane as for the agent-to-agent cases; Task Schedules of earlier runs go.
@@ -90,7 +101,7 @@ async function prepareMoveCase(lane: EvalLaneRecord): Promise<void> {
       creatorSokoBotId: lane.sokoBotId,
     },
   });
-  await prisma.sokoBotSchedule.create({
+  await mainnetSchedules().sokoBotSchedule.create({
     data: {
       network: "mainnet" satisfies Network,
       sokoBotId: lane.sokoBotId,
@@ -130,7 +141,7 @@ export async function prepareSchedulesCase(
     lastRunDaysAgo: number,
     failures: number,
   ) =>
-    prisma.sokoBotSchedule.create({
+    mainnetSchedules().sokoBotSchedule.create({
       data: {
         network: "mainnet" satisfies Network,
         sokoBotId: lane.sokoBotId,

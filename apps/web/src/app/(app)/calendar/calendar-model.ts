@@ -210,7 +210,10 @@ export interface Away {
   person: CalendarPerson | null;
   name: string;
   /** A leave kind, or `outOfOffice`. */
-  kind: CompanyLeaveCalendarItem["leaveKind"] | "outOfOffice";
+  kind:
+    | NonNullable<CompanyLeaveCalendarItem["leaveKind"]>
+    | "AWAY"
+    | "outOfOffice";
 }
 
 /** Who is away on a day: days away from Company and out of office from a calendar. */
@@ -226,7 +229,8 @@ export function awayOn(
         entry,
         person: entry.person ?? null,
         name: entry.personName,
-        kind: entry.leaveKind,
+        // A member sees a teammate's dates only, not the kind.
+        kind: entry.leaveKind ?? "AWAY",
       });
     } else if (isOutOfOffice(entry)) {
       const from = dayKeyOf(entry.scheduledAt, timeZone);

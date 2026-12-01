@@ -265,6 +265,12 @@ jobs:
       - *wait-postgres
       - *apply-migrations
 
+      # `first-rule.postgres.test.ts` compares today's layout with the split
+      # one in one process: it needs the migrated database as it is before the
+      # split, which the next step cannot give back.
+      - name: Copy the migrated database for the first-rule suite
+        run: docker exec postgres psql --username user --dbname postgres -c 'CREATE DATABASE sokosumi_today TEMPLATE sokosumi'
+
       # Test only, never a production path. Runs psql and pg_dump in the
       # container, whose versions match the server.
       - name: Split the database into shared, mainnet and preprod
@@ -280,6 +286,7 @@ jobs:
           DATABASE_SCHEMA_SHARED: shared
           DATABASE_SCHEMA_MAINNET: mainnet
           DATABASE_SCHEMA_PREPROD: preprod
+          FIRST_RULE_TODAY_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi_today"
         run: |
           SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
@@ -357,6 +364,13 @@ jobs:
         env:
           JOB_SYNC_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm --filter @sokosumi/database exec vitest run src/helpers/job-sync.postgres.test.ts
+
+      # Creates and drops its own uniquely named fixture databases; leaves
+      # `sokosumi` untouched.
+      - name: Test restricted Prisma client fixtures against PostgreSQL
+        env:
+          PRISMA_SUBSETS_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/prisma-subsets.postgres.test.ts
 
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base
@@ -442,6 +456,9 @@ jobs:
     steps:
       - *checkout
       - *setup
+
+      - name: Generate clients for the import inventory
+        run: pnpm exec turbo run prisma:generate --filter=@sokosumi/database
 
       - name: Run Tests
         run: pnpm ci:test

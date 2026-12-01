@@ -14,12 +14,20 @@ export interface CliCommandCatalogEntry {
   readonly noBody?: true;
   /** A DELETE whose operation takes a JSON body: the command needs --input-json like a write. */
   readonly body?: true;
+  /** Deprecated: still runs, but help leaves it out. */
+  readonly hidden?: true;
 }
 
 export const CLI_COMMAND_CATALOG = [
   { command: "discover", usage: "" },
   { command: "skills", usage: "" },
-  { command: "skills path", usage: "" },
+  // Deprecated in 2.1 (SOKD-574): remove in the next major release.
+  { command: "skills path", usage: "", hidden: true },
+  {
+    command: "skills install",
+    usage: "[--agent NAME] [--skill NAME|all] [--global|--project] [--yes]",
+  },
+  { command: "status", usage: "" },
   { command: "version", usage: "" },
   { command: "update", usage: "[--check] [--version X]" },
   { command: "config set", usage: "auto-update on|off" },
@@ -1324,6 +1332,38 @@ export const CLI_COMMAND_CATALOG = [
     command: "projects suggest-competitors",
     usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
     operation: "POST /projects/{id}/competitors/suggestions",
+    noBody: true,
+  },
+  {
+    command: "trends watchlist",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/trends/watchlist",
+  },
+  {
+    command: "trends add-source",
+    usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/trends/watchlist",
+  },
+  {
+    command: "trends remove-source",
+    usage: "PROJECT_ID SOURCE_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "DELETE /projects/{id}/trends/watchlist/{sourceId}",
+  },
+  {
+    command: "trends breakouts",
+    usage:
+      "PROJECT_ID [--query KEY=VALUE] [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/trends/breakouts",
+  },
+  {
+    command: "trends post",
+    usage: "PROJECT_ID POST_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/trends/posts/{postId}",
+  },
+  {
+    command: "trends refresh",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/trends/refresh",
     noBody: true,
   },
   {
@@ -2754,15 +2794,3 @@ type CliCommand = (typeof CLI_COMMAND_CATALOG)[number]["command"];
 export const CLI_COMMANDS: readonly CliCommand[] = CLI_COMMAND_CATALOG.map(
   (entry) => entry.command,
 );
-
-export function formatCliCommandHelpLines(): string {
-  return CLI_COMMAND_CATALOG.map((entry) =>
-    entry.usage
-      ? `  sokosumi ${entry.command} ${entry.usage}`
-      : `  sokosumi ${entry.command}`,
-  ).join("\n");
-}
-
-export function formatUnknownCommandUsage(): string {
-  return `Usage: sokosumi ${CLI_COMMANDS.join(" | ")}`;
-}

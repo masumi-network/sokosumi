@@ -46,7 +46,9 @@ import {
   type CusoTarget,
   cmoBusinessNameFromUrl,
   cmoRunIsSlow,
+  cmoRunnerUserId,
   findCusoForBot,
+  LIVE_CUSO_WHERE,
   ONBOARDING_TURN_PREFIX,
   requireCuso,
   startCmoTurn,
@@ -1001,4 +1003,238 @@ export async function startCmoOnboarding(input: {
   });
 
   return created;
+}
+
+export interface PendingCmoProjectProvision {
+  cuso: Cuso;
+  organizationId: string;
+  workspaceId: string;
+  projectId: string;
+  sharedRoomId: string | null;
+  sokoBotId: string;
+}
+
+/**
+ * Provisions a pending CMO.xyz workspace, Project, Cuso Soko Bot, and shared
+ * room for Polar-first agent registration (ADR 0088) WITHOUT starting Brand
+ * Brain research or burning any LLM tokens.
+ *
+ * Returns every created ID explicitly so the caller can compensate ONLY the
+ * exact resources created by this registration if checkout or key issuance fails.
+ *
+ * The new Soko Bot is placed in `PAUSED` status immediately so no turn,
+ * mention, or schedule can run until Polar activates the subscription (or an
+ * allowlisted tester grants Tester credits), at which point
+ * {@link startDeferredCmoResearchForProject} unpauses it and kicks off research.
+ */
+export async function provisionPendingCmoProject(input: {
+  userId: string;
+  websiteUrl: string;
+  timeZone?: string | undefined;
+}): Promise<PendingCmoProjectProvision> {
+  const businessName = cmoBusinessNameFromUrl(input.websiteUrl)
+    .slice(0, 50)
+    .padEnd(2, ".");
+  const workspace = await newOrganizationWorkspace({
+    userId: input.userId,
+    websiteUrl: input.websiteUrl,
+    businessName,
+  });
+  if (!workspace.organizationId) {
+    throw new Error("Cuso's workspace has no organization");
+  }
+  const organizationId = workspace.organizationId;
+
+  let projectId: string | null = null;
+  let sharedRoomId: string | null = null;
+  try {
+    const project = await prisma.project.create({
+      data: {
+        workspaceId: workspace.id,
+        name: cmoProjectName(businessName),
+        websiteUrl: input.websiteUrl,
+      },
+      select: { id: true },
+    });
+    projectId = project.id;
+
+    const { createSharedSokoBot } = await import(
+      "@/services/soko-bot-shared-create.service"
+    );
+    const bot = await createSharedSokoBot({
+      callerUserId: input.userId,
+      workspaceId: workspace.id,
+      projectId: project.id,
+      name: CUSO_NAME,
+      versionId: CMO_SOKO_BOT_VERSION_ID,
+      ...(input.timeZone ? { timezone: input.timeZone } : {}),
+    });
+    sharedRoomId = bot.sharedRoomId;
+    await prisma.sokoBot.update({
+      where: { id: bot.id },
+      data: { status: "PAUSED" },
+    });
+    const cuso = await findCusoForBot(bot.id);
+    if (!cuso) throw new Error("Cuso was not created");
+    return {
+      cuso,
+      organizationId,
+      workspaceId: workspace.id,
+      projectId: project.id,
+      sharedRoomId: bot.sharedRoomId,
+      sokoBotId: bot.id,
+    };
+  } catch (error) {
+    const cleanupErrors: unknown[] = [];
+    if (sharedRoomId) {
+      await prisma.chatRoom
+        .delete({ where: { id: sharedRoomId } })
+        .catch((cleanupErr) => cleanupErrors.push(cleanupErr));
+    }
+    if (projectId) {
+      await prisma.project
+        .delete({ where: { id: projectId } })
+        .catch((cleanupErr) => cleanupErrors.push(cleanupErr));
+    }
+    await prisma.organization
+      .delete({ where: { id: organizationId } })
+      .catch((cleanupErr) => cleanupErrors.push(cleanupErr));
+    if (cleanupErrors.length > 0) {
+      recordCoreWarning(
+        {
+          operation: "cmo_pending_provision_rollback",
+          organization: { id: organizationId },
+        },
+        {
+          message:
+            "Partial rollback failure while cleaning up pending CMO project",
+          why: "One or more created rows could not be deleted after provisioning failed",
+          fix: "Inspect warnings[].failure and verify no orphaned rows remain for this organization.",
+        },
+        { failure: messageSafeErrorFields(cleanupErrors[0]) },
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * Automatically activates pending CMO MCP agent tokens and starts Brand Brain
+ * research when a Polar-first MCP-registered Cuso receives its first active
+ * subscription payment or tester credits (ADR 0088).
+ *
+ * Safeguards:
+ * - Never overrides an administrative pause (`adminPausedAt !== null`).
+ * - Requires an explicit CMO MCP registration key on this Project so manually
+ *   paused non-MCP Cusos are never touched.
+ * - Uses a deterministic `clientTurnId` (`${ONBOARDING_TURN_PREFIX}${sokoBotId}`)
+ *   and reverts `status` back to `PAUSED` if `startCmoResearch` throws before
+ *   creating a turn, so duplicate webhooks or retries recover cleanly.
+ */
+export async function startDeferredCmoResearchForProject(
+  projectId: string,
+): Promise<{ started: boolean; turnId?: string }> {
+  const { activatePendingCmoAgentTokens, hasCmoMcpRegistrationKey } =
+    await import("@/lib/cmo-mcp/auth");
+
+  const hasMcpMarker = await hasCmoMcpRegistrationKey(projectId);
+  if (!hasMcpMarker) {
+    return { started: false };
+  }
+
+  // Promote any pending registration token once funding is confirmed.
+  await activatePendingCmoAgentTokens(projectId).catch(() => undefined);
+
+  const bot = await prisma.sokoBot.findFirst({
+    where: {
+      ...LIVE_CUSO_WHERE,
+      projectId,
+      adminPausedAt: null,
+      status: { in: ["PAUSED", "IDLE"] },
+    },
+    select: { id: true, status: true },
+  });
+  if (!bot) return { started: false };
+
+  const cuso = await findCusoForBot(bot.id);
+  if (!cuso || parseBrandBrain(cuso.brandBrain)) {
+    return { started: false };
+  }
+
+  const priorTurn = await newestResearchTurn(cuso.sokoBotId);
+  if (priorTurn) {
+    return { started: false };
+  }
+
+  const runnerUserId = await cmoRunnerUserId(cuso);
+  if (!runnerUserId) {
+    return { started: false };
+  }
+
+  let transitionedFromPaused = false;
+  if (bot.status === "PAUSED") {
+    const claimed = await prisma.sokoBot.updateMany({
+      where: {
+        id: cuso.sokoBotId,
+        ...LIVE_CUSO_WHERE,
+        adminPausedAt: null,
+        status: "PAUSED",
+      },
+      data: { status: "IDLE" },
+    });
+    if (claimed.count === 0) {
+      return { started: false };
+    }
+    transitionedFromPaused = true;
+  }
+
+  waitUntil(
+    runAsBackgroundWork(() => learnCmoBrandVisual(cuso).catch(() => undefined)),
+  );
+  waitUntil(
+    runAsBackgroundWork(() =>
+      captureCmoHomepage(cuso)
+        .then(() => documentCmoSitePages(cuso.sokoBotId))
+        .catch(() => undefined),
+    ),
+  );
+
+  try {
+    const started = await startCmoResearch(
+      cuso,
+      runnerUserId,
+      `${ONBOARDING_TURN_PREFIX}${cuso.sokoBotId}`,
+    );
+    return { started: true, turnId: started.turnId };
+  } catch (error) {
+    if (transitionedFromPaused) {
+      // Revert PAUSED when no research turn was created so a retried webhook
+      // or explicit retry can recover cleanly without stranding the owner.
+      const createdTurn = await newestResearchTurn(cuso.sokoBotId).catch(
+        () => null,
+      );
+      if (!createdTurn) {
+        await prisma.sokoBot
+          .updateMany({
+            where: {
+              id: cuso.sokoBotId,
+              status: "IDLE",
+              adminPausedAt: null,
+            },
+            data: { status: "PAUSED" },
+          })
+          .catch(() => undefined);
+      }
+    }
+    recordCoreWarning(
+      { operation: "cmo_deferred_research", sokoBot: { id: cuso.sokoBotId } },
+      {
+        message: "Deferred CMO research turn did not start after subscription",
+        why: "Starting the research turn failed",
+        fix: "Retry onboarding research for this Cuso. Check warnings[].failure for the error.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    return { started: false };
+  }
 }

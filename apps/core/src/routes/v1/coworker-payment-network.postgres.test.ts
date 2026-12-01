@@ -1,3 +1,4 @@
+import { fixtureChargeIds } from "@/test/charge-link";
 /**
  * A Coworker's three payments (a Task event's charge, an x402 payment, usage)
  * and the Network each is for, on a real PostgreSQL at the HTTP seam, with a
@@ -29,7 +30,11 @@ import { onSplitLayout } from "@/test/split-layout";
 
 const pools = vi.hoisted(() => [] as Pool[]);
 /** Statements Core's pool sent: the database client decides what a read is. */
-const sent = vi.hoisted(() => ({ statements: 0 }));
+const sent = vi.hoisted(() => ({
+  statements: 0,
+  observingPause: false,
+  pause: [] as { text: string; values: unknown }[],
+}));
 /** Work a request hands to `waitUntil`, awaited as part of that request. */
 const background = vi.hoisted(() => [] as Promise<unknown>[]);
 /** The low-balance alert a charge asks for, and the payment node's x402 call. */
@@ -51,6 +56,14 @@ vi.mock("@vercel/functions", async (importOriginal) => {
         const query = client.query.bind(client) as (...a: unknown[]) => unknown;
         (client as { query: unknown }).query = (...args: unknown[]) => {
           sent.statements += 1;
+          if (sent.observingPause) {
+            const [query, values] = args;
+            sent.pause.push(
+              typeof query === "string"
+                ? { text: query, values }
+                : (query as { text: string; values: unknown }),
+            );
+          }
           return query(...args);
         };
       });
@@ -202,6 +215,32 @@ function withUsageDebitAsWrittenNow(base: unknown): unknown {
                 USAGE_ROW_STATEMENTS_SAVED,
             }
           : answer,
+    ]),
+  );
+}
+
+/**
+ * Since ticket 54 a charge also writes its link (`task_event_charge`): one
+ * insert, directly after the charged event's. It is held to its place and its
+ * values in `helpers/task-credits-spend.postgres.test.ts` and
+ * `services/task-x402-payment-spend.postgres.test.ts`.
+ */
+const CHARGE_LINK_STATEMENTS = 1;
+const PAUSE_LINK_READ =
+  'SELECT "public"."task_event_charge"."taskEventId", "public"."task_event_charge"."network", "public"."task_event_charge"."transactionId" FROM "public"."task_event_charge" WHERE ("public"."task_event_charge"."taskEventId" = $1 AND "public"."task_event_charge"."network" = $2) OFFSET $3';
+/** The base's answers, with one more statement for each step that charged. */
+function withChargeLinks(
+  base: unknown,
+  charged: (step: string, answer: { body?: unknown }) => boolean,
+): unknown {
+  return Object.fromEntries(
+    Object.entries(
+      base as Record<string, { statements: number; body?: unknown }>,
+    ).map(([step, answer]) => [
+      step,
+      charged(step, answer)
+        ? { ...answer, statements: answer.statements + CHARGE_LINK_STATEMENTS }
+        : answer,
     ]),
   );
 }
@@ -452,17 +491,21 @@ function createWorld(loaded: Loaded, networks: readonly NetworkName[]) {
       }
       return {
         ...perNetwork,
-        events: await prisma.taskEvent.findMany({
-          where: { taskId: { in: taskIds } },
-          orderBy: { id: "asc" },
-          select: {
-            status: true,
-            cents: true,
-            network: true,
-            transactionId: true,
-            comment: true,
-          },
-        }),
+        events: (
+          await fixtureChargeIds(
+            await prisma.taskEvent.findMany({
+              where: { taskId: { in: taskIds } },
+              orderBy: { id: "asc" },
+              select: {
+                status: true,
+                cents: true,
+                network: true,
+                id: true,
+                comment: true,
+              },
+            }),
+          )
+        ).map(({ id: _id, ...event }) => event),
         tasks: await prisma.task.findMany({
           where: { id: { in: taskIds } },
           orderBy: { id: "asc" },
@@ -1057,13 +1100,33 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
           ];
           const answers: Record<string, unknown> = {};
           for (const [name, body, headers] of steps) {
-            answers[name] = await send(loaded, world, path, body, headers);
+            if (name === "credits over the balance" && !onSplitLayout) {
+              sent.pause = [];
+              sent.observingPause = true;
+              try {
+                answers[name] = await send(loaded, world, path, body, headers);
+                expect(
+                  sent.pause
+                    .filter((query) => query.text === PAUSE_LINK_READ)
+                    .map(({ values }) => values),
+                ).toEqual([[expect.any(String), null, "0"]]);
+              } finally {
+                sent.observingPause = false;
+              }
+            } else {
+              answers[name] = await send(loaded, world, path, body, headers);
+            }
           }
-          expectAsOnBase(baseKey("Task events"), answers, (base) => {
-            const expected = base as Record<
-              typeof commentOnly,
-              { statements: number }
-            >;
+          expectAsOnBase(baseKey("Task events"), answers, (recorded) => {
+            // A step charged when its answer names its debit. The payment
+            // sent again charges too, and rolls back when its claim is refused.
+            const expected = withChargeLinks(
+              recorded,
+              (step, answer) =>
+                step === "the first Masumi payment again" ||
+                typeof (answer.body as { data?: { transactionId?: unknown } })
+                  ?.data?.transactionId === "string",
+            ) as Record<typeof commentOnly, { statements: number }>;
             const comment = expected[commentOnly];
             return {
               ...expected,
@@ -1240,7 +1303,16 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
             outside.payX402.mockResolvedValue(node);
             answers[name] = await send(loaded, world, path, body, headers);
           }
-          expectAsOnBase("NETWORK=Mainnet, x402 payments", answers);
+          // The two fresh payments charged; every other step replays a key
+          // or is refused before its charge.
+          expectAsOnBase("NETWORK=Mainnet, x402 payments", answers, (base) =>
+            withChargeLinks(base, (step) =>
+              [
+                "a payment the node refuses, no header",
+                "a payment whose answer is lost, mainnet",
+              ].includes(step),
+            ),
+          );
         }),
     );
   },
@@ -1419,23 +1491,30 @@ describe.runIf(enabled && onSplitLayout)(
             expect(await refund.json()).toMatchObject({
               message: "You can only access your own jobs",
             });
-            for (const [path, body, token, kind] of [
+            // The receipt follows the rule the Coworker's payment was admitted
+            // by: this Task's billed party has Preprod, so it is served. The
+            // operator tools serve a Preprod scope under the claim fence: no
+            // claim with this id is the 409 of any missing claim.
+            for (const [path, body, token, status, kind] of [
               [
                 `/v1/tasks/${task}/jobs`,
                 { ...job, agentId: id },
                 (await world.coworker()).token,
+                403,
                 "preprod_access_required",
               ],
               [
                 `/v1/tasks/${task}/receipt`,
                 undefined,
                 (await world.coworker()).token,
-                "preprod_access_required",
+                200,
+                undefined,
               ],
               [
                 `/v1/tasks/${task}/x402-payments`,
                 agent.pay("preprod-proof"),
                 (await world.coworker()).token,
+                403,
                 "network_mismatch",
               ],
               ...(["retry", "refund", "resolve"] as const).map(
@@ -1444,7 +1523,8 @@ describe.runIf(enabled && onSplitLayout)(
                     `/v1/admin/task-payment-claims/${id}/${action}`,
                     { reason: "test" },
                     keys.preprod,
-                    "network_mismatch",
+                    409,
+                    undefined,
                   ] as const,
               ),
             ] as const) {
@@ -1461,7 +1541,7 @@ describe.runIf(enabled && onSplitLayout)(
                 path,
                 response.status,
                 (await response.json()).kind,
-              ]).toEqual([path, 403, kind]);
+              ]).toEqual([path, status, kind]);
             }
             expect(node.requests).toHaveLength(2);
             const replay = await send(

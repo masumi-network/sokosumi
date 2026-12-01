@@ -27,6 +27,7 @@ import {
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
+import type { TrendActions } from "../../lib/trends";
 import { VIEW_PATHS, type View, viewFromPath } from "../../lib/views";
 import { type AdActions, SearchAdControl } from "../ads";
 import { CusoFace } from "../cuso";
@@ -68,6 +69,7 @@ import { StrategyPage } from "./strategy-page";
 import { type ChangePlan, type OpenPortal } from "./subscription-card";
 import { TabBar } from "./tab-bar";
 import { TodayPage } from "./today-page";
+import { TrendsPage } from "./trends-page";
 import { UpgradeNotice } from "./upgrade-notice";
 
 export interface CmoAppActions
@@ -120,6 +122,7 @@ export interface CmoAppActions
     text: string,
   ) => Promise<DraftResult>;
   competitors: CompetitorActions;
+  trends: TrendActions;
   pictures: PictureActions;
   connectChannel: ConnectChannel;
   /** Signs in again to put another account in a connection's place. */
@@ -233,15 +236,21 @@ export function webOriginOf(overview: CmoOverview): string {
   return new URL(overview.connectChannelUrl).origin;
 }
 
+export const MARKETING_COUNCIL_STRATEGY_PROMPT =
+  "Convene the marketing council to stress-test our current strategy. Seat the advisors who disagree most, map where they agree and disagree, and recommend the sharpest changes before editing anything.";
+
 /** Starter replies for the moment the owner is in. */
 function suggestions(overview: CmoOverview): string[] {
   if (overview.strategy && !strategyApproved(overview)) {
-    return changeIdeas(overview).slice(0, 3);
+    return [
+      ...changeIdeas(overview).slice(0, 2),
+      "Ask the marketing council to stress-test this strategy",
+    ];
   }
   if (strategyApproved(overview)) {
     return [
       "Announce our new product tomorrow",
-      "What are you doing today?",
+      "Ask the marketing council to stress-test our strategy",
       "What worked best?",
     ];
   }
@@ -567,6 +576,7 @@ export function CmoApp({
               {lead &&
               view !== "seo" &&
               view !== "competitors" &&
+              view !== "trends" &&
               view !== "pictures" ? (
                 <PageLead
                   {...lead}
@@ -628,6 +638,11 @@ export function CmoApp({
                 <StrategyPage
                   overview={overview}
                   onOpenCalendar={() => go("calendar")}
+                  onAskCouncil={
+                    overview.strategy
+                      ? () => compose(MARKETING_COUNCIL_STRATEGY_PROMPT)
+                      : undefined
+                  }
                   onSetAds={async (monthly, currency) => {
                     const result = await actions.setAdBudget(monthly, currency);
                     if (result.overview) setOverview(result.overview);
@@ -677,6 +692,12 @@ export function CmoApp({
                 <CompetitorsPage
                   overview={overview}
                   actions={actions.competitors}
+                  compose={compose}
+                />
+              ) : view === "trends" ? (
+                <TrendsPage
+                  overview={overview}
+                  actions={actions.trends}
                   compose={compose}
                 />
               ) : view === "brain" ? (

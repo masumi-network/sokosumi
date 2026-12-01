@@ -4,3 +4,6 @@ node_modules
 
 # Generated Prisma client files (prisma generate)
 src/generated/
+
+# Publication staging stays beside the output for atomic renames.
+schemas/.client-subsets-*/

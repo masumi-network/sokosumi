@@ -12,6 +12,7 @@ import {
   brandBrainSchema,
 } from "@/schemas/brand-brain.schema";
 import { getBrandBrain, saveBrandBrain } from "@/services/brand-brain.service";
+import { trySeedProjectTrendWatchlist } from "@/services/trend-watchlist.service";
 
 import { requireWorkspaceProject } from "../access";
 import { mapBrandBrainForApi } from "./context";
@@ -50,6 +51,7 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
       userId,
     );
     await saveBrandBrain(projectId, c.req.valid("json"));
+    await trySeedProjectTrendWatchlist(projectId);
     return ok(c, mapBrandBrainForApi(await getBrandBrain(projectId)));
   });
 }

@@ -94,6 +94,12 @@ interface TurnStart {
   gtmChannelWeighting?: boolean;
   /** Opt-in CMO weekly metrics adaptation flag; an older Core sends none. */
   weeklyMetricsAdaptation?: boolean;
+  /** Opt-in CMO Trend Radar flag; an older Core sends none. */
+  trendRadar?: boolean;
+  /** Opt-in CMO launch video storytelling flag; an older Core sends none. */
+  launchVideoStorytelling?: boolean;
+  /** Opt-in CMO Marketing Council flag; an older Core sends none. */
+  marketingCouncil?: boolean;
   /** E8 deterministic stall detector; an older Core sends none. */
   stallDetector?: boolean;
   /** Core classifies tool failures into typed recovery notes (experiment E5). */
@@ -353,6 +359,12 @@ function buildTools(
     gtmChannelWeighting?: boolean;
     /** Opt-in CMO weekly metrics adaptation flag (extends `read_writing_skill` enum). */
     weeklyMetricsAdaptation?: boolean;
+    /** Opt-in CMO Trend Radar flag (extends `read_writing_skill` enum). */
+    trendRadar?: boolean;
+    /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
+    launchVideoStorytelling?: boolean;
+    /** Opt-in CMO Marketing Council flag (extends skill reader schemas with `advisors`). */
+    marketingCouncil?: boolean;
     /** Keep CoreRejected status/kind and emit typed tool errors (experiment E5). */
     typedToolErrors?: boolean;
     /** Core vs deferred split for the main loop; ignored for subagents. */
@@ -401,6 +413,9 @@ function buildTools(
     planLoop: options.planLoop,
     gtmChannelWeighting: options.gtmChannelWeighting,
     weeklyMetricsAdaptation: options.weeklyMetricsAdaptation,
+    trendRadar: options.trendRadar,
+    launchVideoStorytelling: options.launchVideoStorytelling,
+    marketingCouncil: options.marketingCouncil,
     typedToolErrors: options.typedToolErrors,
     executeCapability: async (capability, input, callOptions) => {
       const runLocal =
@@ -636,6 +651,9 @@ async function main(): Promise<void> {
         planLoop: start.planLoop,
         gtmChannelWeighting: start.gtmChannelWeighting,
         weeklyMetricsAdaptation: start.weeklyMetricsAdaptation,
+        trendRadar: start.trendRadar,
+        launchVideoStorytelling: start.launchVideoStorytelling,
+        marketingCouncil: start.marketingCouncil,
         typedToolErrors: start.typedToolErrors,
         deferredTools: start.deferredTools,
       },

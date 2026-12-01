@@ -4,11 +4,18 @@ import {
 } from "../cmo-gtm.js";
 import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
+import { cmoUsesTrendRadar } from "../trends.js";
 import {
   availableWritingSkills,
+  cmoUsesMarketingCouncil,
   WRITING_SKILLS,
 } from "../writing-skills/index.js";
 import { applyAutoResultCardsSkill } from "./auto-result-cards.js";
+import {
+  applyLaunchVideoStorytellingSkill,
+  CMO_LAUNCH_VIDEO_SKILL,
+  cmoUsesLaunchVideoStorytelling,
+} from "./cmo-launch-video-skill.js";
 import {
   cmoReadsPlaybooks,
   cmoUsesWeeklyMetricsAdaptation,
@@ -17,11 +24,16 @@ import {
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
 } from "./cmo-v26-skills.js";
-import { DECLINE_OPTIONS_RULE } from "./handoff-rules.js";
+import {
+  DECLINE_OPTIONS_RULE,
+  DECLINE_OPTIONS_V2_RULE,
+  LEAN_CLOSEOUT_AND_GROUNDING_RULE,
+  OWNER_CLOSEOUT_HYGIENE_RULE,
+} from "./handoff-rules.js";
 import { SKILL_INDEX, type SkillOccasion } from "./skill-index.js";
 import { SOKO_BOT_SKILLS } from "./skills.js";
 import type { SokoBotVersion } from "./types.js";
-import { sokoBotReadsPlaybooks } from "./v39-skills.js";
+import { applyLeanCloseoutSkill, sokoBotReadsPlaybooks } from "./v39-skills.js";
 
 /**
  * A narrower tool set some turns of a version get (cmo-v26's production run),
@@ -91,7 +103,15 @@ const UNREADABLE_NAME_KNOWN: Readonly<Record<string, string>> = {
 
 function skillContentForVersion(id: string, version: SokoBotVersion): string {
   const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
-  return skill ? applyAutoResultCardsSkill(skill, version).content : "";
+  return skill
+    ? applyLeanCloseoutSkill(
+        applyLaunchVideoStorytellingSkill(
+          applyAutoResultCardsSkill(skill, version),
+          version,
+        ),
+        version,
+      ).content
+    : "";
 }
 
 /** Skills the version's own texts name that read_skill would refuse. */
@@ -99,6 +119,9 @@ function unreadableSkillNames(version: SokoBotVersion): string[] {
   const readableWritingSkills = availableWritingSkills({
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+    marketingCouncil: cmoUsesMarketingCouncil(version),
   });
   const readable = new Set([
     ...version.skills,
@@ -190,8 +213,23 @@ export function versionIntegrityProblems(
   if (version.strongOwnerChat === true && !version.strongModel) {
     problems.push("strongOwnerChat requires strongModel");
   }
-  if (version.strongOwnerFollowUps === true && !version.strongModel) {
+  if (
+    version.strongOwnerFollowUps === true &&
+    !version.strongModel &&
+    !version.wakeModel
+  ) {
     problems.push("strongOwnerFollowUps requires strongModel");
+  }
+  if (version.wakeModel !== undefined) {
+    if (!/^[^/\s]+\/[^/\s]+$/.test(version.wakeModel)) {
+      problems.push("wakeModel must be a non-empty provider/model id");
+    }
+  }
+  if (
+    version.selectiveOwnerWakes === true &&
+    version.strongOwnerFollowUps !== true
+  ) {
+    problems.push("selectiveOwnerWakes requires strongOwnerFollowUps");
   }
   if (version.strongPostWriter === true) {
     if (version.profile !== "cmo") {
@@ -203,6 +241,35 @@ export function versionIntegrityProblems(
   }
   if (version.weeklyMetricsAdaptation === true && version.profile !== "cmo") {
     problems.push('weeklyMetricsAdaptation requires profile: "cmo"');
+  }
+  if (version.trendRadar === true) {
+    if (version.profile !== "cmo") {
+      problems.push('trendRadar requires profile: "cmo"');
+    }
+    if (!cmoReadsPlaybooks(version.skills)) {
+      problems.push('trendRadar requires "cmo-playbooks" skill');
+    }
+  }
+  if (version.launchVideoStorytelling === true) {
+    if (version.profile !== "cmo") {
+      problems.push('launchVideoStorytelling requires profile: "cmo"');
+    }
+    if (!cmoReadsPlaybooks(version.skills)) {
+      problems.push('launchVideoStorytelling requires "cmo-playbooks" skill');
+    }
+    if (!version.skills.includes(CMO_LAUNCH_VIDEO_SKILL)) {
+      problems.push(
+        'launchVideoStorytelling requires "cmo-launch-video" skill',
+      );
+    }
+  }
+  if (version.marketingCouncil === true) {
+    if (version.profile !== "cmo") {
+      problems.push('marketingCouncil requires profile: "cmo"');
+    }
+    if (!cmoReadsPlaybooks(version.skills)) {
+      problems.push('marketingCouncil requires "cmo-playbooks" skill');
+    }
   }
   const seen = new Set<string>();
   for (const id of version.skills) {
@@ -237,10 +304,45 @@ export function versionIntegrityProblems(
       }
     }
   }
+  if (version.declineOptions && version.declineOptionsV2) {
+    problems.push("declineOptions and declineOptionsV2 cannot both be set");
+  }
   if (version.declineOptions) {
     for (const tool of namedTools(DECLINE_OPTIONS_RULE)) {
       if (!everyTurnSet.has(tool)) {
         problems.push(`every turn: declineOptions names ${tool}, not offered`);
+      }
+    }
+  }
+  if (version.declineOptionsV2) {
+    for (const tool of namedTools(DECLINE_OPTIONS_V2_RULE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(
+          `every turn: declineOptionsV2 names ${tool}, not offered`,
+        );
+      }
+    }
+  }
+  if (version.ownerCloseoutHygiene && version.leanCloseoutAndGrounding) {
+    problems.push(
+      "ownerCloseoutHygiene and leanCloseoutAndGrounding cannot both be set",
+    );
+  }
+  if (version.ownerCloseoutHygiene) {
+    for (const tool of namedTools(OWNER_CLOSEOUT_HYGIENE_RULE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(
+          `every turn: ownerCloseoutHygiene names ${tool}, not offered`,
+        );
+      }
+    }
+  }
+  if (version.leanCloseoutAndGrounding) {
+    for (const tool of namedTools(LEAN_CLOSEOUT_AND_GROUNDING_RULE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(
+          `every turn: leanCloseoutAndGrounding names ${tool}, not offered`,
+        );
       }
     }
   }

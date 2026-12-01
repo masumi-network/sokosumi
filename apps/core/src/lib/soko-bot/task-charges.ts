@@ -16,7 +16,8 @@ export async function splitTaskChargeUnits(taskIds: readonly string[]) {
   >`
     SELECT event."taskId", debit.amount
     FROM ${sharedTable("taskEvent")} event
-    JOIN ${scope.networkTable("Transaction")} debit ON debit.id = event."transactionId"
+    JOIN ${scope.networkTable("task_event_charge")} link ON link."taskEventId" = event.id
+    JOIN ${scope.networkTable("Transaction")} debit ON debit.id = link."transactionId"
     WHERE event."taskId" = ANY(${[...taskIds]}::text[])
       AND (event.network IS NULL OR event.network = 'mainnet')
       AND debit.amount < 0
@@ -44,11 +45,17 @@ export async function taskCreditsCharged(
   const charged = new Map<string, number>();
   if (taskIds.length === 0) return charged;
   const events = await prisma.taskEvent.findMany({
-    where: { taskId: { in: [...taskIds] }, transaction: { amount: { lt: 0 } } },
-    select: { taskId: true, transaction: { select: { amount: true } } },
+    where: {
+      taskId: { in: [...taskIds] },
+      charge: { transaction: { amount: { lt: 0 } } },
+    },
+    select: {
+      taskId: true,
+      charge: { select: { transaction: { select: { amount: true } } } },
+    },
   });
   for (const event of events) {
-    const amount = event.transaction?.amount;
+    const amount = event.charge?.transaction.amount;
     if (amount == null) continue;
     charged.set(
       event.taskId,

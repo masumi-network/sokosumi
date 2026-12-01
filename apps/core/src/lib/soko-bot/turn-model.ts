@@ -11,7 +11,7 @@ import {
 /**
  * Why a turn runs on the model it does. Stored on the turn beside `modelId`.
  * `default` is the version's own model; every other reason is its stronger
- * one.
+ * or wake model.
  */
 export type TurnModelReason =
   | "default"
@@ -23,7 +23,8 @@ export type TurnModelReason =
   | "owner_chat"
   | "owner_followup"
   | "owner_schedule"
-  | "post_rewrite";
+  | "post_rewrite"
+  | "cmo_production";
 
 /**
  * Whether `clientTurnId` is a CMO month-review rewrite run (single or chunked:
@@ -61,9 +62,11 @@ export interface TurnModelInput {
     SokoBotVersion,
     | "model"
     | "strongModel"
+    | "wakeModel"
     | "profile"
     | "strongOwnerChat"
     | "strongOwnerFollowUps"
+    | "selectiveOwnerWakes"
     | "strongPostWriter"
   >;
   clientTurnId: string;
@@ -82,6 +85,14 @@ export interface TurnModelInput {
    * rhythms, mail syncs, or CMO production runs).
    */
   ownerFollowUp?: boolean;
+  /**
+   * True when an owner-originated `event:*` delegation wake carries either a
+   * `COMPLETED` change with a non-empty pending `followUp` plan or a
+   * `DECLINED` / `FAILED` change needing grounded decline-option handling.
+   * Checked when `version.selectiveOwnerWakes` is enabled so cancellations,
+   * no-followUp completions, and status pings stay on `version.model`.
+   */
+  ownerWakeEligibleFollowUp?: boolean;
   /**
    * Owner-authored non-system schedule run (`schedule.systemKey === null`;
    * never built-in dreaming, stand-up, briefing, or CMO system rhythms).
@@ -102,46 +113,105 @@ export function chooseTurnModel(input: TurnModelInput): {
   model: string;
   reason: TurnModelReason;
 } {
-  const strong = input.version.strongModel;
-  const reason = strong ? strongReason(input) : null;
-  return reason && strong
-    ? { model: strong, reason }
-    : { model: input.version.model, reason: "default" };
+  return (
+    selectTurnModel(input) ?? { model: input.version.model, reason: "default" }
+  );
 }
 
 /** Runs a bot started itself with `start_background_run`. */
 export const BACKGROUND_RUN_CLIENT_TURN_PREFIX = "background:";
+const WATCH_CLIENT_TURN_PREFIX = "watch:";
 
-function strongReason(input: TurnModelInput): TurnModelReason | null {
+function isWatchTurnId(clientTurnId: string): boolean {
+  return (
+    clientTurnId.startsWith(WATCH_CLIENT_TURN_PREFIX) &&
+    clientTurnId.length > WATCH_CLIENT_TURN_PREFIX.length
+  );
+}
+
+function isComplexScheduleClassification(
+  classification: Pick<TurnClassification, "complexity">,
+): boolean {
+  const complexity = classification.complexity;
+  if (!complexity) return false;
+  return (
+    complexity.label === "COMPLEX" ||
+    (complexity.probabilities.COMPLEX ?? 0) >= MIN_COMPLEX_PROBABILITY
+  );
+}
+
+function selectTurnModel(
+  input: TurnModelInput,
+): { model: string; reason: TurnModelReason } | null {
+  const strong = input.version.strongModel;
+  const wakeTarget = input.version.wakeModel ?? strong;
   // cmo-v25: Core's step writes on the strong model; the turn only calls it.
   if (cmoStrategyStepTurn(input.clientTurnId)) return null;
   // Every strategy turn: a plan, a patch, a Brand Brain fix or a finish round
   // (owner, 2026-11-21). Sol passed all 11 strategy cases, Luna 7.
-  if (input.clientTurnId.startsWith(STRATEGY_TURN_PREFIX)) return "strategy";
+  if (strong && input.clientTurnId.startsWith(STRATEGY_TURN_PREFIX)) {
+    return { model: strong, reason: "strategy" };
+  }
   if (
+    strong &&
     input.version.profile === "cmo" &&
     input.version.strongPostWriter === true &&
     isCmoMonthReviewRewriteTurn(input.clientTurnId)
-  )
-    return "post_rewrite";
+  ) {
+    return { model: strong, reason: "post_rewrite" };
+  }
   if (
+    strong &&
     input.background &&
     input.clientTurnId.startsWith(BACKGROUND_RUN_CLIENT_TURN_PREFIX)
-  )
-    return "background_run";
+  ) {
+    return { model: strong, reason: "background_run" };
+  }
   if (
     input.version.strongOwnerFollowUps === true &&
     !input.clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX)
   ) {
-    if (input.ownerFollowUp === true) return "owner_followup";
-    if (input.ownerSchedule === true && !input.background)
-      return "owner_schedule";
+    const selective = input.version.selectiveOwnerWakes === true;
+    const isWatch = isWatchTurnId(input.clientTurnId);
+    if (input.ownerFollowUp === true) {
+      if (isWatch) {
+        const chatFollowUpTarget = strong ?? wakeTarget;
+        if (chatFollowUpTarget) {
+          return { model: chatFollowUpTarget, reason: "owner_followup" };
+        }
+      } else if (
+        wakeTarget &&
+        (!selective || input.ownerWakeEligibleFollowUp === true)
+      ) {
+        return { model: wakeTarget, reason: "owner_followup" };
+      }
+    }
+    if (input.ownerSchedule === true && !input.background) {
+      if (
+        wakeTarget &&
+        (!selective || isComplexScheduleClassification(input.classification))
+      ) {
+        return { model: wakeTarget, reason: "owner_schedule" };
+      }
+    }
   }
-  if (input.preset) return null;
+  if (
+    input.version.profile === "cmo" &&
+    input.version.selectiveOwnerWakes === true &&
+    input.version.wakeModel &&
+    input.clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+    !isCmoMonthReviewRewriteTurn(input.clientTurnId)
+  ) {
+    return { model: input.version.wakeModel, reason: "cmo_production" };
+  }
+  if (!strong || input.preset) return null;
   const { route, complexity } = input.classification;
-  if (route === "HIRE_AGENT" || route === "MIXED") return "orchestration";
-  if ((complexity?.probabilities.COMPLEX ?? 0) >= MIN_COMPLEX_PROBABILITY)
-    return "complex";
+  if (route === "HIRE_AGENT" || route === "MIXED") {
+    return { model: strong, reason: "orchestration" };
+  }
+  if ((complexity?.probabilities.COMPLEX ?? 0) >= MIN_COMPLEX_PROBABILITY) {
+    return { model: strong, reason: "complex" };
+  }
   // Stay up while the conversation is complex; drop back on a message Jev
   // reads as simple or as a new subject.
   const previous = input.previous;
@@ -154,14 +224,16 @@ function strongReason(input: TurnModelInput): TurnModelReason | null {
     STRONG_REASONS.has(previous.modelReason) &&
     input.now.getTime() - previous.createdAt.getTime() <=
       COMPLEX_THREAD_WINDOW_MS
-  )
-    return "complex_thread";
+  ) {
+    return { model: strong, reason: "complex_thread" };
+  }
   if (
     input.version.strongOwnerChat === true &&
     input.ownerChat === true &&
     !input.background
-  )
-    return "owner_chat";
+  ) {
+    return { model: strong, reason: "owner_chat" };
+  }
   return null;
 }
 
@@ -204,8 +276,11 @@ export function turnReasoningEffortOptions(input: {
  * still one of its version's. Turns from before routing have none stored.
  */
 export function turnRunModel(
-  version: Pick<SokoBotVersion, "model" | "strongModel">,
+  version: Pick<SokoBotVersion, "model" | "strongModel" | "wakeModel">,
   modelId: string | null | undefined,
 ): string {
-  return modelId && modelId === version.strongModel ? modelId : version.model;
+  return modelId &&
+    (modelId === version.strongModel || modelId === version.wakeModel)
+    ? modelId
+    : version.model;
 }

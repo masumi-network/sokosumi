@@ -425,6 +425,17 @@ export async function runSokoBotMentionDispatch(params: {
             contextMessages,
           });
 
+    const delegatedByMcp =
+      typeof mention.message.metadata === "object" &&
+      mention.message.metadata !== null &&
+      !Array.isArray(mention.message.metadata) &&
+      (mention.message.metadata as Record<string, unknown>).source === "mcp";
+    const senderQualifier = delegatedByMcp
+      ? "via an external MCP agent, not directly from the owner"
+      : isPersonalSokoBot(bot)
+        ? "a teammate, not your owner"
+        : "a member of the team";
+
     const accept = async () => {
       const accepted = sokoBotControlPlane.startTurn({
         ...provenance,
@@ -437,13 +448,14 @@ export async function runSokoBotMentionDispatch(params: {
         clientTurnId,
         message: isOwner
           ? message
-          : `${mention.message.senderUser?.name ?? "A teammate"} (${isPersonalSokoBot(bot) ? "a teammate, not your owner" : "a member of the team"}) asked:\n${message}`,
+          : `${mention.message.senderUser?.name ?? "A teammate"} (${senderQualifier}) asked:\n${message}`,
         source: "CHAT",
         chat: {
           mentionId,
           responseMessageId,
           classifyMessage: message,
           said,
+          question: mention.message.content,
           askedByUserId: isOwner && !askedByBot ? null : userId,
           askedByBot,
           chainDepth,

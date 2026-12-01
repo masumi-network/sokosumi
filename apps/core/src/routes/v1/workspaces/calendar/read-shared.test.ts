@@ -120,6 +120,7 @@ describe("collapseRunsByDay", () => {
           leaveId: "66666666-6666-7666-8666-666666666666",
           personId: "77777777-7777-7777-8777-777777777777",
           personName: "Albina",
+          userId: null,
           leaveKind: "HOLIDAY",
           date: "2026-12-01",
           from: "2026-12-01",

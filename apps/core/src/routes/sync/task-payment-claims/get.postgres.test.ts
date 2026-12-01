@@ -55,6 +55,13 @@ import {
   observing,
 } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
+import {
+  fanOutsOf,
+  inSendOrder,
+  isControl,
+  planOf as planOfOn,
+  type Sent,
+} from "@/test/statement-log";
 
 type Deployment = "Mainnet" | "Preprod";
 type CreateAnswer = "ok" | "permanent" | "transient" | "throw";
@@ -456,75 +463,6 @@ async function rowsOf(network: Network) {
   };
 }
 
-type Sent = Awaited<ReturnType<typeof observing>>["log"][number];
-
-/**
- * Each statement as sent, its text as the driver sent it, with the
- * transaction it ran in (numbered by its BEGIN) or `null` outside one, split
- * into runs: reads outside a transaction that follow each other form one run
- * (the tick sends three at once), every other statement is a run of its own.
- */
-function runsOf(log: readonly Sent[]) {
-  const open = new Map<number, number>();
-  let begun = 0;
-  const entries = log.map((entry, index) => {
-    let transaction = open.get(entry.connection) ?? null;
-    if (/^\s*BEGIN\b/i.test(entry.text)) {
-      transaction = begun++;
-      open.set(entry.connection, transaction);
-    } else if (/^\s*(COMMIT|ROLLBACK)\b/i.test(entry.text)) {
-      open.delete(entry.connection);
-    }
-    return { index, entry, transaction };
-  });
-  const isLooseRead = (item: (typeof entries)[number]) =>
-    item.transaction === null && /^\s*SELECT\b/i.test(item.entry.text);
-  const runs: (typeof entries)[] = [];
-  for (const item of entries) {
-    const run = runs.at(-1);
-    if (run && isLooseRead(item) && run.every(isLooseRead)) run.push(item);
-    else runs.push([item]);
-  }
-  return runs;
-}
-
-/**
- * The statements in the order sent; within a run of reads outside a
- * transaction, whose order no caller depends on, sorted.
- */
-function inSendOrder(log: readonly Sent[]) {
-  const key = (statement: unknown) => JSON.stringify(statement);
-  return runsOf(log).flatMap((run) =>
-    run
-      .map(({ entry, transaction }) => ({
-        text: entry.text,
-        values: entry.values,
-        transaction,
-      }))
-      .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)),
-  );
-}
-
-/**
- * Each run of more than one read outside a transaction (the queue's three
- * reads): how many, on how many connections, and whether each was sent while
- * every earlier read of its run was still unanswered (`pendingAtSend`). Not
- * which connection: the pool's numbering changes as idle clients return.
- */
-function fanOutsOf(log: readonly Sent[]) {
-  return runsOf(log)
-    .filter((run) => run.length > 1)
-    .map((run) => ({
-      reads: run.length,
-      connections: new Set(run.map(({ entry }) => entry.connection)).size,
-      sentBeforeAnyAnswered: run.every(({ entry }, at) =>
-        run
-          .slice(0, at)
-          .every(({ index }) => entry.pendingAtSend?.includes(index)),
-      ),
-    }));
-}
-
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const FIXED = new Set<string>([
   ids.user,
@@ -783,43 +721,8 @@ function runs() {
   );
 }
 
-/**
- * What PostgreSQL plans for a statement: the tables it writes and reads, and
- * each write's operation.
- */
-async function planOf(text: string) {
-  const client = new Client({ connectionString: database.url });
-  await client.connect();
-  try {
-    const { rows } = await client.query(
-      `EXPLAIN (GENERIC_PLAN, VERBOSE, FORMAT JSON) ${text}`,
-    );
-    const writes: string[] = [];
-    const reads: string[] = [];
-    const modifies: { operation: string; table: string }[] = [];
-    const walk = (plan: Record<string, unknown>) => {
-      const relation = plan["Relation Name"];
-      if (typeof relation === "string") {
-        const name = `${String(plan.Schema)}.${relation}`;
-        if (plan["Node Type"] === "ModifyTable") {
-          writes.push(name);
-          modifies.push({ operation: String(plan.Operation), table: name });
-        } else reads.push(name);
-      }
-      for (const child of (plan.Plans as Record<string, unknown>[]) ?? [])
-        walk(child);
-    };
-    for (const entry of rows[0]["QUERY PLAN"] as { Plan: object }[])
-      walk(entry.Plan as Record<string, unknown>);
-    return { writes, reads, modifies };
-  } finally {
-    await client.end();
-  }
-}
-
-/** Transaction control, which PostgreSQL does not plan. */
-const isControl = (text: string) =>
-  /^(BEGIN|COMMIT|ROLLBACK)\b/i.test(text.trim());
+/** What PostgreSQL plans for a statement of this test's database. */
+const planOf = (text: string) => planOfOn(database.url, text);
 
 /** A PENDING Preprod claim that is due, its lease free. */
 const preprodClaim = (n: number, seed: Omit<ClaimSeed, "n" | "network"> = {}) =>

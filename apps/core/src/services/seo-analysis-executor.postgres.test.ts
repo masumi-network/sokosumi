@@ -298,14 +298,17 @@ describe.skipIf(!enabled)("Native SEO trusted executor with PostgreSQL", () => {
 
   it("keeps Mainnet defaults unavailable on Preview and without current registry usability", async () => {
     await withMainnetDefault(async () => {
-      for (const [network, deployment] of [
-        ["Mainnet", "preview"],
-        ["Preprod", "production"],
-      ] as const) {
+      for (const [network, deployment] of [["Mainnet", "preview"]] as const) {
         env.NETWORK = network;
         env.VERCEL_ENV = deployment;
         expect(await findSeoAnalysisExecutor(actor)).toBeNull();
       }
+      // The default belongs to the production deployment, whatever its NETWORK says.
+      env.NETWORK = "Preprod";
+      env.VERCEL_ENV = "production";
+      expect(await findSeoAnalysisExecutor(actor)).toMatchObject({
+        coworkerId: mainnetCoworkerId,
+      });
       env.NETWORK = "Mainnet";
       env.VERCEL_ENV = "production";
       for (const paused of [

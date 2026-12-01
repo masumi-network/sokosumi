@@ -3,9 +3,28 @@ import { FOUNDATION_WRITING_SKILLS } from "./foundations.js";
 import { GROWTH_WRITING_SKILLS } from "./growth.js";
 import { GTM_CHANNEL_FIT_WRITING_SKILL } from "./gtm-channel-fit.js";
 import { LONG_FORM_WRITING_SKILLS } from "./long-form.js";
+import {
+  CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
+  cmoUsesMarketingCouncil,
+  MARKETING_COUNCIL_SKILL_ID,
+  MARKETING_COUNCIL_WRITING_SKILL,
+  renderMarketingCouncilSkill,
+} from "./marketing-council.js";
+import {
+  formatMarketingCouncilAdvisors,
+  getMarketingCouncilAdvisor,
+  MARKETING_COUNCIL_ADVISOR_IDS,
+  MARKETING_COUNCIL_ADVISORS,
+  type MarketingCouncilAdvisor,
+  type MarketingCouncilAdvisorId,
+} from "./marketing-council-advisors.js";
 import { OUTREACH_WRITING_SKILLS } from "./outreach.js";
 import { PAGE_WRITING_SKILLS } from "./pages.js";
 import { SOCIAL_WRITING_SKILLS } from "./social.js";
+import {
+  TREND_ADAPTATION_SKILL_ID,
+  TREND_ADAPTATION_WRITING_SKILL,
+} from "./trend-adaptation.js";
 import type {
   WritingSkill,
   WritingSkillGroup,
@@ -13,12 +32,31 @@ import type {
   WritingSkillOptInOptions,
 } from "./types.js";
 import {
+  VIRAL_STORYTELLING_SKILL_ID,
+  VIRAL_STORYTELLING_WRITING_SKILL,
+} from "./viral-storytelling.js";
+import {
   WEEKLY_ADAPTATION_SKILL_ID,
   WEEKLY_ADAPTATION_WRITING_SKILL,
 } from "./weekly-adaptation.js";
 
 export {
+  CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
+  cmoUsesMarketingCouncil,
+  formatMarketingCouncilAdvisors,
   GTM_CHANNEL_FIT_WRITING_SKILL,
+  getMarketingCouncilAdvisor,
+  MARKETING_COUNCIL_ADVISOR_IDS,
+  MARKETING_COUNCIL_ADVISORS,
+  MARKETING_COUNCIL_SKILL_ID,
+  MARKETING_COUNCIL_WRITING_SKILL,
+  type MarketingCouncilAdvisor,
+  type MarketingCouncilAdvisorId,
+  renderMarketingCouncilSkill,
+  TREND_ADAPTATION_SKILL_ID,
+  TREND_ADAPTATION_WRITING_SKILL,
+  VIRAL_STORYTELLING_SKILL_ID,
+  VIRAL_STORYTELLING_WRITING_SKILL,
   WEEKLY_ADAPTATION_SKILL_ID,
   WEEKLY_ADAPTATION_WRITING_SKILL,
   type WritingSkillOptInFlag,
@@ -47,6 +85,9 @@ export const WRITING_SKILLS: readonly WritingSkill[] = [
   ...GROWTH_WRITING_SKILLS,
   GTM_CHANNEL_FIT_WRITING_SKILL,
   WEEKLY_ADAPTATION_WRITING_SKILL,
+  TREND_ADAPTATION_WRITING_SKILL,
+  VIRAL_STORYTELLING_WRITING_SKILL,
+  MARKETING_COUNCIL_WRITING_SKILL,
 ];
 
 /** Whether a writing skill is available under the given version opt-in flags. */

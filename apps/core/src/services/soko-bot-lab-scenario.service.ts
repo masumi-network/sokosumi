@@ -2,6 +2,10 @@ import {
   SOKO_BOT_SYSTEM_SCHEDULES,
   type SokoBotScenario,
 } from "@sokosumi/soko-bot";
+import {
+  delegationJobReadInclude,
+  withDelegationJobIds,
+} from "@/helpers/soko-bot-delegation-job";
 import prisma from "@/lib/db/prisma";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import {
@@ -181,7 +185,8 @@ export async function loadLabScenarioTurn(turnId: string) {
         select: {
           id: true,
           taskId: true,
-          jobId: true,
+          network: true,
+          ...delegationJobReadInclude(),
           action: true,
           outcome: true,
           followUp: true,
@@ -191,9 +196,11 @@ export async function loadLabScenarioTurn(turnId: string) {
       contextSnapshot: { select: { packet: true } },
     },
   });
-  const { pendingDecisions, contextSnapshot, ...rest } = turn;
+  const [{ pendingDecisions, contextSnapshot, ...rest }] =
+    await withDelegationJobIds([turn]);
   return {
     ...rest,
+    delegations: rest.delegations.map(({ network: _network, ...row }) => row),
     decisions: pendingDecisions,
     contextPacket: contextSnapshot?.packet ?? null,
     costUsd:

@@ -25,6 +25,11 @@ import {
 import { unprocessableEntity } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import { keepAnswers, sameQuestion } from "@/helpers/question-answers";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
 import {
@@ -602,6 +607,12 @@ export async function cmoTurnSawNoCalendar(turnId: string): Promise<boolean> {
   );
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 async function isMonthlyStrategyRhythm(turn: {
   source: string;
   clientTurnId: string;
@@ -609,7 +620,7 @@ async function isMonthlyStrategyRhythm(turn: {
   if (turn.source !== "SCHEDULE") return false;
   const scheduleId = /^schedule:([0-9a-f-]{36}):/.exec(turn.clientTurnId)?.[1];
   if (!scheduleId) return false;
-  const schedule = await prisma.sokoBotSchedule.findUnique({
+  const schedule = await mainnetSchedules().sokoBotSchedule.findUnique({
     where: { id: scheduleId },
     select: { systemKey: true },
   });
@@ -2017,6 +2028,27 @@ export async function saveCmoStrategy(
   // for what it is not changing: that keeps the stored value too. Changing
   // one channel's cadence once emptied the mix, campaigns and improvements.
   const before = parseMarketingPlan(base?.plan);
+  const stripUndraftedStatus = Boolean(options.turnId) && !options.executing;
+  const normalizeUndraftedStatuses = (
+    entries: CmoStrategySave["calendar"],
+  ): CmoStrategySave["calendar"] => {
+    if (!stripUndraftedStatus || !entries || entries.length === 0) {
+      return entries;
+    }
+    const beforeById = new Map(
+      (before?.calendar ?? []).map((entry) => [entry.id, entry] as const),
+    );
+    return entries.map((entry) => {
+      if (entry.status !== "draft") return entry;
+      const existing = beforeById.get(entry.id);
+      const hasExistingLiveDraft =
+        existing !== undefined &&
+        (existing.status === "draft" ||
+          Boolean(existing.socialPostId) ||
+          Boolean(existing.draft?.trim()));
+      return hasExistingLiveDraft ? entry : { ...entry, status: "idea" };
+    });
+  };
   const ownerAds =
     options.turnId && before?.ads?.setByOwner ? before.ads : undefined;
   const keepOwnerAds = <T extends MarketingStrategyPlan>(plan: T): T =>
@@ -2042,22 +2074,32 @@ export async function saveCmoStrategy(
       throw unprocessableEntity(
         "save_strategy saved nothing: patched is Core's record of what the last patch changed, and a save never sets it. Send each entry you change in calendar (its id and every field), and save again.",
       );
-    const canonicalCalendar = await canonicalizePatchCalendarIds(
-      db,
-      cuso.projectId,
-      before.calendar,
-      strategy.calendar ?? [],
-    );
+    const canonicalCalendar =
+      normalizeUndraftedStatuses(
+        await canonicalizePatchCalendarIds(
+          db,
+          cuso.projectId,
+          before.calendar,
+          strategy.calendar ?? [],
+        ),
+      ) ?? [];
     checkedCalendar = canonicalCalendar;
     const sent = options.turnId
       ? withoutDashes({ ...strategy, calendar: canonicalCalendar })
       : { ...strategy, calendar: canonicalCalendar };
     stored = keepOwnerAds({
-      ...patchPlan(before, withLineBreaks(sent), own ? before.patched : []),
+      ...patchPlan(
+        before,
+        withLineBreaks(sent),
+        own ? before.patched : [],
+        options.clear ? { clear: options.clear } : undefined,
+      ),
       fitted: undefined,
       applyLog: undefined,
     });
   } else {
+    const normalizedCalendar = normalizeUndraftedStatuses(strategy.calendar);
+    checkedCalendar = normalizedCalendar ?? [];
     const left = (value: unknown, key?: string) =>
       value === undefined ||
       (options.turnId !== undefined &&
@@ -2078,9 +2120,9 @@ export async function saveCmoStrategy(
         ),
       ),
       calendar:
-        strategy.calendar !== undefined &&
-        (calendarOnly || !left(strategy.calendar))
-          ? strategy.calendar
+        normalizedCalendar !== undefined &&
+        (calendarOnly || !left(normalizedCalendar))
+          ? normalizedCalendar
           : (before?.calendar ?? []),
       patched: [],
       fitted: undefined,
@@ -2372,18 +2414,126 @@ async function canonicalizePatchCalendarIds<
   return resolved;
 }
 
+function nonEmptyPatchString(value: string | undefined): string | undefined {
+  return value !== undefined && value.trim().length > 0 ? value : undefined;
+}
+
+function patchArrayField<T>(
+  sent: readonly T[] | undefined,
+  before: readonly T[],
+  allowEmpty: boolean,
+): T[] {
+  if (sent === undefined) return [...before];
+  if (sent.length === 0) return allowEmpty ? [] : [...before];
+  return [...sent];
+}
+
+function mergePatchMeasurement(
+  before: MarketingStrategyPlan["measurement"],
+  sent: CmoStrategySave["measurement"],
+  clearSet: ReadonlySet<string>,
+): CmoStrategySave["measurement"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  const clearAll = clearSet.has("measurement");
+  const experiment = sent.experiment
+    ? before.experiment
+      ? {
+          change:
+            nonEmptyPatchString(sent.experiment.change) ??
+            before.experiment.change,
+          expect:
+            nonEmptyPatchString(sent.experiment.expect) ??
+            before.experiment.expect,
+          judge:
+            nonEmptyPatchString(sent.experiment.judge) ??
+            before.experiment.judge,
+        }
+      : sent.experiment
+    : before.experiment;
+  return {
+    primary: nonEmptyPatchString(sent.primary) ?? before.primary,
+    supporting: patchArrayField(
+      sent.supporting,
+      before.supporting,
+      clearAll || clearSet.has("measurement.supporting"),
+    ),
+    tracking: patchArrayField(
+      sent.tracking,
+      before.tracking,
+      clearAll || clearSet.has("measurement.tracking"),
+    ),
+    rules: patchArrayField(
+      sent.rules,
+      before.rules,
+      clearAll || clearSet.has("measurement.rules"),
+    ),
+    sourceOfTruth:
+      nonEmptyPatchString(sent.sourceOfTruth) ?? before.sourceOfTruth,
+    ...(experiment ? { experiment } : {}),
+  };
+}
+
+function mergePatchOffer(
+  before: MarketingStrategyPlan["offer"],
+  sent: CmoStrategySave["offer"],
+  clearSet: ReadonlySet<string>,
+): CmoStrategySave["offer"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  return {
+    what: nonEmptyPatchString(sent.what) ?? before.what,
+    why: nonEmptyPatchString(sent.why) ?? before.why,
+    action: nonEmptyPatchString(sent.action) ?? before.action,
+    proof: patchArrayField(
+      sent.proof,
+      before.proof,
+      clearSet.has("offer") || clearSet.has("offer.proof"),
+    ),
+  };
+}
+
+function mergePatchAds(
+  before: MarketingStrategyPlan["ads"],
+  sent: CmoStrategySave["ads"],
+): CmoStrategySave["ads"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  const suggest = sent.suggest ?? before.suggest;
+  return {
+    monthly: sent.monthly ?? before.monthly,
+    currency: nonEmptyPatchString(sent.currency) ?? before.currency,
+    expect: nonEmptyPatchString(sent.expect) ?? before.expect,
+    without: nonEmptyPatchString(sent.without) ?? before.without,
+    // Preserve owner-set authorization even when partial patch input carries Zod-defaulted false.
+    setByOwner: sent.setByOwner || before.setByOwner,
+    ...(suggest ? { suggest } : {}),
+  };
+}
+
 /**
  * A patch on a plan: each sent entry replaces its own (keeping what it
  * leaves out, such as a draft), a new id is added, and every other entry and
- * plan field stays as it was. Each entry it changed keeps how it was before,
- * the first time across one turn's saves.
+ * plan field stays as it was. Nested `measurement`, `offer`, and `ads` objects
+ * merge field-by-field onto `before` so omitted or empty sub-fields never wipe
+ * existing settings (unless explicitly listed in `options.clear`, such as
+ * `"offer.proof"`). Each entry it changed keeps how it was before, the first
+ * time across one turn's saves.
  */
 export function patchPlan(
   before: MarketingStrategyPlan,
   sent: CmoStrategySave & { calendar: CmoStrategySave["calendar"] & {} },
   earlier: MarketingStrategyPlan["patched"],
+  options?: { clear?: readonly string[] },
 ): MarketingStrategyPlan {
-  const { calendar: entries, changes, ...fields } = sent;
+  const {
+    calendar: entries,
+    changes,
+    measurement,
+    offer,
+    ads,
+    ...fields
+  } = sent;
   const old = new Map(before.calendar.map((entry) => [entry.id, entry]));
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const addedThisTurn = new Set(
@@ -2430,9 +2580,22 @@ export function patchPlan(
     )
       patched.set(entry.id, { id: entry.id, was: was ?? null });
   }
+  const clearSet = new Set(options?.clear ?? []);
+  const mergedMeasurement = mergePatchMeasurement(
+    before.measurement,
+    measurement,
+    clearSet,
+  );
+  const mergedOffer = mergePatchOffer(before.offer, offer, clearSet);
+  const mergedAds = mergePatchAds(before.ads, ads);
   return marketingStrategyPlanSchema.parse({
     ...before,
     ...fields,
+    ...(mergedMeasurement !== undefined
+      ? { measurement: mergedMeasurement }
+      : {}),
+    ...(mergedOffer !== undefined ? { offer: mergedOffer } : {}),
+    ...(mergedAds !== undefined ? { ads: mergedAds } : {}),
     calendar,
     changes: changes ?? [],
     patched: [...patched.values()],
@@ -2624,6 +2787,7 @@ export async function applyCmoPlanAnswers(
 export async function pauseCmoCalendarEntry(
   input: CusoTarget & {
     entryId: string;
+    expectedRevision?: number;
   },
 ): Promise<void> {
   const cuso = await requireCuso(input);
@@ -2636,6 +2800,14 @@ export async function pauseCmoCalendarEntry(
   if (!post) {
     throw new CmoConflictError("Only a planned Social post can be paused");
   }
+  if (
+    input.expectedRevision !== undefined &&
+    post.revision !== input.expectedRevision
+  ) {
+    throw new CmoConflictError(
+      "This post changed before it could be paused; refresh and try again",
+    );
+  }
   if (post.status === "CANCELED") return;
   const { cancelSocialPost } = await import("@/services/social-posts.service");
   await cancelSocialPost({
@@ -2643,7 +2815,7 @@ export async function pauseCmoCalendarEntry(
     workspaceId: cuso.workspaceId,
     userId: input.userId,
     postId: input.entryId,
-    revision: post.revision,
+    revision: input.expectedRevision ?? post.revision,
   });
 }
 

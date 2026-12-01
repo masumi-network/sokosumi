@@ -127,7 +127,7 @@ describe("version integrity", () => {
       VERSIONS.filter((version) => version.strongOwnerChat === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["v40", "cmo-v29"]);
+    ).toEqual(["v40", "v41", "v42", "cmo-v29", "cmo-v30"]);
 
     const v33 = getSokoBotVersion("v33");
     expect(
@@ -167,7 +167,7 @@ describe("version integrity", () => {
       VERSIONS.filter((version) => version.strongPostWriter === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["cmo-v29"]);
+    ).toEqual(["cmo-v29", "cmo-v30"]);
 
     const v36 = getSokoBotVersion("v36");
     expect(
@@ -195,12 +195,12 @@ describe("version integrity", () => {
   });
 
   describe("cmoChatGuidance opt-in flag", () => {
-    it("is enabled only on cmo-v29 and stays disabled on every frozen version", () => {
+    it("is enabled only on cmo-v29 and cmo-v30 and stays disabled on every frozen version", () => {
       expect(
         VERSIONS.filter((version) => version.cmoChatGuidance === true).map(
           (version) => version.id,
         ),
-      ).toEqual(["cmo-v29"]);
+      ).toEqual(["cmo-v29", "cmo-v30"]);
     });
 
     it("appends general review and unconnected-channel guidance only on opted-in CMO versions", () => {
@@ -372,6 +372,21 @@ describe("version integrity", () => {
         expect(text).toContain(
           "state the old and new values clearly in your final reply",
         );
+        expect(text).toContain(
+          "at least two active or drafted social networks present in the workspace",
+        );
+        expect(text).toContain(
+          "adapt or replace suitable upcoming general slots on the calendar rather than only stacking extra posts on top",
+        );
+        expect(text).toContain(
+          "reusable asset (such as a video, customer story, or proof document)",
+        );
+        expect(text).toContain(
+          "explicitly stating whether anything still awaits approval (or that the update is applied and nothing awaits approval)",
+        );
+        expect(text).toContain(
+          'Never call a DRAFT post with a populated scheduledAt timestamp "unscheduled"',
+        );
         expect(text).toContain("report_update");
         expect(text).toMatch(
           /stop .*after report_update|after report_update.*stop/i,
@@ -408,7 +423,11 @@ describe("version integrity", () => {
 
       // Every frozen shipped CMO version (cmo-v1..cmo-v26) remains untouched.
       for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
-        if (version.id === "cmo-v28-apply" || version.id === "cmo-v29")
+        if (
+          version.id === "cmo-v28-apply" ||
+          version.id === "cmo-v29" ||
+          version.id === "cmo-v30"
+        )
           continue;
         expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);
         expect(composeSystemPrompt(version), version.id).not.toContain(

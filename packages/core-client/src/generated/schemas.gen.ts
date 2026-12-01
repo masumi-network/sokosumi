@@ -5452,6 +5452,12 @@ export const SokoBotTurnSchema = {
         userMessage: {
             type: 'string'
         },
+        question: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         resultPreviews: {
             type: 'array',
             items: {
@@ -36607,6 +36613,835 @@ export const ProjectCompetitorSuggestionsSchema = {
     ]
 } as const;
 
+export const ProjectTrendWatchlistSchema = {
+    type: 'object',
+    properties: {
+        sources: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectTrendSource'
+            }
+        },
+        maxSources: {
+            type: 'integer'
+        },
+        remainingSlots: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'sources',
+        'maxSources',
+        'remainingSlots'
+    ]
+} as const;
+
+export const ProjectTrendSourceSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        trendAccountId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        trackedCompetitorId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        role: {
+            type: 'string',
+            enum: [
+                'COMPETITOR',
+                'CATEGORY_CREATOR',
+                'NICHE_SEED'
+            ]
+        },
+        addedBy: {
+            type: 'string'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        account: {
+            $ref: '#/components/schemas/ProjectTrendAccount'
+        }
+    },
+    required: [
+        'id',
+        'projectId',
+        'trendAccountId',
+        'trackedCompetitorId',
+        'role',
+        'addedBy',
+        'createdAt',
+        'updatedAt',
+        'account'
+    ]
+} as const;
+
+export const ProjectTrendAccountSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        platform: {
+            type: 'string',
+            enum: [
+                'tiktok',
+                'instagram',
+                'x',
+                'linkedin',
+                'youtube',
+                'facebook',
+                'meta_ads'
+            ]
+        },
+        canonicalHandle: {
+            type: 'string'
+        },
+        externalAccountId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        displayName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        profileUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        followerCount: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'ACTIVE',
+                'NOT_FOUND',
+                'PRIVATE',
+                'PAUSED'
+            ]
+        },
+        baselinePostCount: {
+            type: 'integer'
+        },
+        medianPrimary: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        medianSecondary: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        baselineUpdatedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        lastPolledAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        nextPollAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        consecutiveErrors: {
+            type: 'integer'
+        },
+        nicheKeys: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'id',
+        'platform',
+        'canonicalHandle',
+        'externalAccountId',
+        'displayName',
+        'profileUrl',
+        'followerCount',
+        'status',
+        'baselinePostCount',
+        'medianPrimary',
+        'medianSecondary',
+        'baselineUpdatedAt',
+        'lastPolledAt',
+        'nextPollAt',
+        'consecutiveErrors',
+        'nicheKeys'
+    ]
+} as const;
+
+export const ProjectTrendSourceCreateSchema = {
+    type: 'object',
+    properties: {
+        platform: {
+            type: 'string',
+            enum: [
+                'tiktok',
+                'instagram',
+                'x',
+                'linkedin',
+                'youtube',
+                'facebook',
+                'meta_ads'
+            ]
+        },
+        handle: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300,
+            description: 'Social handle, channel ID, or profile URL on the chosen platform.'
+        },
+        role: {
+            type: 'string',
+            enum: [
+                'COMPETITOR',
+                'CATEGORY_CREATOR',
+                'NICHE_SEED'
+            ]
+        },
+        displayName: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 160
+        },
+        profileUrl: {
+            type: 'string',
+            maxLength: 500,
+            format: 'uri'
+        },
+        nicheKey: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 80
+        }
+    },
+    required: [
+        'platform',
+        'handle'
+    ]
+} as const;
+
+export const ProjectTrendSourceRemovedSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        trendAccountId: {
+            type: 'string',
+            format: 'uuid'
+        }
+    },
+    required: [
+        'id',
+        'trendAccountId'
+    ]
+} as const;
+
+export const ProjectTrendBreakoutsResponseSchema = {
+    type: 'object',
+    properties: {
+        breakouts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectTrendBreakout'
+            }
+        },
+        risingFormats: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectTrendRisingFormat'
+            }
+        }
+    },
+    required: [
+        'breakouts',
+        'risingFormats'
+    ]
+} as const;
+
+export const ProjectTrendBreakoutSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        trendAccountId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        platform: {
+            type: 'string',
+            enum: [
+                'tiktok',
+                'instagram',
+                'x',
+                'linkedin',
+                'youtube',
+                'facebook',
+                'meta_ads'
+            ]
+        },
+        externalPostId: {
+            type: 'string'
+        },
+        postUrl: {
+            type: 'string'
+        },
+        publishedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        format: {
+            type: 'string'
+        },
+        caption: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        thumbnailUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        durationSec: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        views: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        likes: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        comments: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        shares: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        saves: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        adActiveDays: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        adEuReach: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        primaryMetric: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        secondaryMetric: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        primaryMultiple: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        breakoutScore: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        isBreakout: {
+            type: 'boolean'
+        },
+        sourceScope: {
+            type: 'string',
+            enum: [
+                'watchlist',
+                'niche_peer'
+            ]
+        },
+        account: {
+            $ref: '#/components/schemas/ProjectTrendBreakoutAccount'
+        },
+        pattern: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ProjectTrendPattern'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'id',
+        'trendAccountId',
+        'platform',
+        'externalPostId',
+        'postUrl',
+        'publishedAt',
+        'format',
+        'caption',
+        'thumbnailUrl',
+        'durationSec',
+        'views',
+        'likes',
+        'comments',
+        'shares',
+        'saves',
+        'adActiveDays',
+        'adEuReach',
+        'primaryMetric',
+        'secondaryMetric',
+        'primaryMultiple',
+        'breakoutScore',
+        'isBreakout',
+        'sourceScope',
+        'account',
+        'pattern'
+    ]
+} as const;
+
+export const ProjectTrendBreakoutAccountSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        platform: {
+            type: 'string',
+            enum: [
+                'tiktok',
+                'instagram',
+                'x',
+                'linkedin',
+                'youtube',
+                'facebook',
+                'meta_ads'
+            ]
+        },
+        canonicalHandle: {
+            type: 'string'
+        },
+        displayName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        profileUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        followerCount: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        medianPrimary: {
+            type: [
+                'number',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'platform',
+        'canonicalHandle',
+        'displayName',
+        'profileUrl',
+        'followerCount',
+        'medianPrimary'
+    ]
+} as const;
+
+export const ProjectTrendPatternSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        patternTitle: {
+            type: 'string'
+        },
+        hookType: {
+            type: 'string',
+            enum: [
+                'contrarian_claim',
+                'curiosity_gap',
+                'numbered_list',
+                'before_after',
+                'problem_agitate',
+                'direct_demo',
+                'pov_story',
+                'social_proof',
+                'myth_bust',
+                'how_to_outcome',
+                'comparison_vs',
+                'question_challenge',
+                'data_surprise',
+                'behind_the_scenes',
+                'other'
+            ]
+        },
+        formatArchetype: {
+            type: 'string',
+            enum: [
+                'talking_head',
+                'screen_demo',
+                'split_screen',
+                'b_roll_voiceover',
+                'text_on_video',
+                'carousel_breakdown',
+                'annotated_screenshot',
+                'single_image_statement',
+                'long_text_story',
+                'thread_playbook',
+                'podcast_clip',
+                'skit_dialogue',
+                'ugc_testimonial',
+                'side_by_side_ad',
+                'other'
+            ]
+        },
+        hookTemplate: {
+            type: 'string'
+        },
+        structureSteps: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        visualMechanics: {
+            type: 'string'
+        },
+        ctaMechanism: {
+            type: 'string'
+        },
+        whyItWorked: {
+            type: 'string'
+        },
+        nicheTags: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        isNonRepeatableNoise: {
+            type: 'boolean'
+        },
+        extractionModel: {
+            type: 'string'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'patternTitle',
+        'hookType',
+        'formatArchetype',
+        'hookTemplate',
+        'structureSteps',
+        'visualMechanics',
+        'ctaMechanism',
+        'whyItWorked',
+        'nicheTags',
+        'isNonRepeatableNoise',
+        'extractionModel',
+        'createdAt'
+    ]
+} as const;
+
+export const ProjectTrendRisingFormatSchema = {
+    type: 'object',
+    properties: {
+        nicheKey: {
+            type: 'string'
+        },
+        platform: {
+            type: 'string',
+            enum: [
+                'tiktok',
+                'instagram',
+                'x',
+                'linkedin',
+                'youtube',
+                'facebook',
+                'meta_ads'
+            ]
+        },
+        formatArchetype: {
+            type: 'string',
+            enum: [
+                'talking_head',
+                'screen_demo',
+                'split_screen',
+                'b_roll_voiceover',
+                'text_on_video',
+                'carousel_breakdown',
+                'annotated_screenshot',
+                'single_image_statement',
+                'long_text_story',
+                'thread_playbook',
+                'podcast_clip',
+                'skit_dialogue',
+                'ugc_testimonial',
+                'side_by_side_ad',
+                'other'
+            ]
+        },
+        hookType: {
+            type: 'string',
+            enum: [
+                'contrarian_claim',
+                'curiosity_gap',
+                'numbered_list',
+                'before_after',
+                'problem_agitate',
+                'direct_demo',
+                'pov_story',
+                'social_proof',
+                'myth_bust',
+                'how_to_outcome',
+                'comparison_vs',
+                'question_challenge',
+                'data_surprise',
+                'behind_the_scenes',
+                'other'
+            ]
+        },
+        uniqueAccounts: {
+            type: 'integer'
+        },
+        breakoutCountLast14d: {
+            type: 'integer'
+        },
+        breakoutCountPrev14d: {
+            type: 'integer'
+        },
+        velocity: {
+            type: 'number'
+        },
+        medianBreakoutScore: {
+            type: 'number'
+        },
+        trendStatus: {
+            type: 'string',
+            enum: [
+                'rising',
+                'steady',
+                'emerging'
+            ]
+        }
+    },
+    required: [
+        'nicheKey',
+        'platform',
+        'formatArchetype',
+        'hookType',
+        'uniqueAccounts',
+        'breakoutCountLast14d',
+        'breakoutCountPrev14d',
+        'velocity',
+        'medianBreakoutScore',
+        'trendStatus'
+    ]
+} as const;
+
+export const ProjectTrendPostDetailSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ProjectTrendBreakout'
+        },
+        {
+            type: 'object',
+            properties: {
+                transcript: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                metricsRefreshedAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                }
+            },
+            required: [
+                'transcript',
+                'metricsRefreshedAt'
+            ]
+        }
+    ]
+} as const;
+
+export const ProjectTrendRefreshResponseSchema = {
+    type: 'object',
+    properties: {
+        claimed: {
+            type: 'integer'
+        },
+        polled: {
+            type: 'integer'
+        },
+        postsUpserted: {
+            type: 'integer'
+        },
+        breakoutsDetected: {
+            type: 'integer'
+        },
+        transcriptsFetched: {
+            type: 'integer'
+        },
+        patternsExtracted: {
+            type: 'integer'
+        },
+        extractionErrors: {
+            type: 'integer'
+        },
+        skippedNotConfigured: {
+            type: 'integer'
+        },
+        skippedCircuitOpen: {
+            type: 'integer'
+        },
+        markedNotFound: {
+            type: 'integer'
+        },
+        markedPrivate: {
+            type: 'integer'
+        },
+        paused: {
+            type: 'integer'
+        },
+        failed: {
+            type: 'integer'
+        },
+        skippedCooldown: {
+            type: 'integer'
+        },
+        skippedLeased: {
+            type: 'integer'
+        },
+        skippedInactive: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'claimed',
+        'polled',
+        'postsUpserted',
+        'breakoutsDetected',
+        'transcriptsFetched',
+        'patternsExtracted',
+        'extractionErrors',
+        'skippedNotConfigured',
+        'skippedCircuitOpen',
+        'markedNotFound',
+        'markedPrivate',
+        'paused',
+        'failed',
+        'skippedCooldown',
+        'skippedLeased',
+        'skippedInactive'
+    ]
+} as const;
+
 export const QuestionAnswerRequestSchema = {
     type: 'object',
     properties: {
@@ -43108,12 +43943,22 @@ export const CompanyLeaveCalendarItemSchema = {
         personName: {
             type: 'string'
         },
+        userId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         leaveKind: {
-            type: 'string',
+            type: [
+                'string',
+                'null'
+            ],
             enum: [
                 'HOLIDAY',
                 'SICK',
-                'OTHER'
+                'OTHER',
+                null
             ]
         },
         date: {
@@ -43169,6 +44014,7 @@ export const CompanyLeaveCalendarItemSchema = {
         'leaveId',
         'personId',
         'personName',
+        'userId',
         'leaveKind',
         'date',
         'from',

@@ -23,20 +23,26 @@ import {
 import {
   applicationRoles,
   type Check,
-  chargeNetworkCheck,
-  chargeNetworkCheckGate,
   historyJobTagsGate,
   layouts,
   ledger,
+  linkNetworkCheck,
+  linkNetworkCheckGate,
+  linkTables,
+  type Membership,
+  membershipCheck,
   nonemptyPreprodGate,
   orphanGate,
+  roleMemberships,
   sequenceChecksum,
   sokoBotCatchUpGate,
+  sokoBotScheduleTagsGate,
   statusCounts,
   summarizeTable,
   type TriggerProbeEvidence,
   taskEventTagsGate,
   taskPaymentClaimsGate,
+  triggerFiringChecks,
   triggerProbeKey,
   validatedKeysGate,
   writeSmoke,
@@ -49,10 +55,14 @@ import {
   type Time,
   type Timing,
 } from "./move.js";
+import type { ProbeSet } from "./write-probes.js";
 
 type Phase = "before" | "after" | "rollback";
 type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
+
+export { taskPaymentClaimsGate };
+
 export type HistoryGate = (db: Client) => Promise<Check[]>;
 export type Move = typeof move;
 type CrossingKey = readonly [
@@ -204,14 +214,16 @@ function compareInventory(
           ? [schema, "preprod"]
           : [schema];
     for (const target of targetSchemas) {
-      // Preprod's task_event_charge CHECK names Preprod: the one clone
-      // definition that differs from Mainnet's.
+      // Preprod's link CHECKs name Preprod: these are the clone
+      // definitions that differ from Mainnet's.
       const ownLiteral =
         !reverse &&
         target === "preprod" &&
         row.kind === "constraint" &&
-        row.table === "task_event_charge" &&
-        row.name === "task_event_charge_network_check";
+        linkTables.some(
+          (table) =>
+            row.table === table && row.name === `${table}_network_check`,
+        );
       const ref = row.details.reference;
       const owner = row.details.ownedBy;
       const parentSchema = (name: string, original: string) =>
@@ -243,7 +255,7 @@ function compareInventory(
       const actual = found.get(key);
       found.delete(key);
       if (ownLiteral)
-        expected.definitionChecksum = digest(chargeNetworkCheck("preprod"));
+        expected.definitionChecksum = digest(linkNetworkCheck("preprod"));
       if (!equivalent(expected, actual)) {
         const difference = actual
           ? Object.keys(expected)
@@ -461,31 +473,42 @@ function triggerCoverage(
   evidence: Map<string, TriggerProbeEvidence> | undefined,
 ) {
   const triggers = catalog.filter(({ kind }) => kind === "trigger");
-  const rows = triggers.map(({ schema, table, name }) => {
-    const key = triggerProbeKey(schema, table, name);
-    return { schema, key, count: evidence?.get(key) };
-  });
+  const rows = triggers.map(({ schema, table, name }) => ({
+    schema,
+    key: triggerProbeKey(schema, table, name),
+    count: evidence?.get(triggerProbeKey(schema, table, name)),
+  }));
+  const full = ({ count }: (typeof rows)[number]) =>
+    count &&
+    !count.notChecked &&
+    !count.problem &&
+    count.fired === count.expected;
   const original = rows.filter(({ schema }) => schema !== "preprod");
-  const fired = original.filter(({ count }) => count && count.completed > 0);
+  const copies = rows.filter(({ schema }) => schema === "preprod");
   return [
     "\n## Trigger write smoke coverage\n",
     ...(triggers.length
       ? [
-          `Confirmed a successful probe firing for ${fired.length} of ${original.length} original user triggers. The table also lists ${rows.length - original.length} Preprod copies.\n`,
+          `PostgreSQL counted every planned firing for ${original.filter(full).length} of ${original.length} original user triggers and ${copies.filter(full).length} of ${copies.length} Preprod copies.\n`,
           table(
             ["User trigger", "Evidence"],
-            rows.map(({ schema, key, count }) => [
-              key,
-              count && count.completed === count.expected
-                ? `Covered: ${count.completed}/${count.expected} planned firings completed.`
-                : !evidence
+            rows.map((row) => {
+              const { key, count } = row;
+              return [
+                key,
+                !evidence
                   ? "NOT CHECKED: Forward move and comparison must succeed before probes can run."
-                  : count
-                    ? `NOT CHECKED: ${count.completed}/${count.expected} planned firings completed. See the failed write probes above.`
-                    : schema === "preprod"
-                      ? "NOT CHECKED: This Preprod trigger has no probe on the empty cutover schema."
-                      : "NOT CHECKED: No write probe targets this trigger.",
-            ]),
+                  : !count
+                    ? "FAIL: No probe targets this trigger."
+                    : count.notChecked
+                      ? `NOT CHECKED: ${count.notChecked}.`
+                      : count.problem
+                        ? `FAIL: ${count.problem}.`
+                        : full(row)
+                          ? `Covered: ${count.fired}/${count.expected} ${count.paired ? "planned refusals shown by an enabled and a disabled attempt" : "planned firings counted by PostgreSQL"}.`
+                          : `FAIL: fired ${count.fired} of ${count.expected}.`,
+              ];
+            }),
           ),
         ]
       : ["NOT CHECKED: No user-trigger inventory was captured."]),
@@ -535,11 +558,10 @@ function renderReport(
     checkTable(gates),
     ...triggerCoverage(triggerCatalog, smokeEvidence),
     "\n## Coverage limits\n",
-    "- NOT CHECKED: Trigger semantics beyond the probe writes and application behavior beyond the selected login roles. Ticket 19 owns the replacement bodies.",
+    "- NOT CHECKED: Trigger semantics beyond firing, and application behavior beyond the selected login roles. Ticket 19 owns the replacement bodies. TRUNCATE is not probed.",
     "- NOT CHECKED: Ticket 54's crossing-key design and delete paths. The move retains native constraints.",
     "- NOT CHECKED: Ticket 33 share cutover, cursor and lock key changes, and ticket 18 fresh baselines and Prisma drift.",
     "- NOT CHECKED: Ticket 45 restore and populated two-Network behavior, including Preprod reopening, money writes and integration flows.",
-    "- NOT CHECKED: Role membership changes, including a successful GRANT of one role to another. The harness compares object ACLs and configured search paths. Memberships are cluster-wide and outside the database catalog comparison.",
     "- NOT CHECKED: Extension-member ACLs, other database-wide objects, and production-sized lock contention.",
     ...(!foreignKeys.length
       ? [
@@ -650,10 +672,12 @@ export async function rehearse(
     historyGate,
     expectedCrossingKeys,
     runMove = move,
+    probes,
   }: {
     historyGate: HistoryGate;
     expectedCrossingKeys: readonly CrossingKey[];
     runMove?: Move;
+    probes?: () => ProbeSet;
   },
 ) {
   const { mode, hosts, directory, roles } = parseArguments(args);
@@ -669,6 +693,7 @@ export async function rehearse(
   const gates: Check[] = [];
   let triggerCatalog: CatalogObject[] = [];
   let smokeEvidence: Map<string, TriggerProbeEvidence> | undefined;
+  let membershipsBefore: Membership[] = [];
   let historyRan = false;
   const time = recordTiming(timings);
   if (mode === "dry-run") {
@@ -753,11 +778,18 @@ export async function rehearse(
         beforeMetrics = await time(stage, () =>
           metrics(db, before, "before", asOf, log),
         );
+        stage = "Capture role memberships before";
+        membershipsBefore = await roleMemberships(
+          db,
+          appRoles.map(({ name }) => name),
+          [...new Set(before.map(({ schema }) => schema))],
+        );
         stage = "Check cutover gates before move";
         await time(stage, async () => {
           gates.push(
             await taskPaymentClaimsGate(db, layouts.public),
             await taskEventTagsGate(db, layouts.public),
+            await sokoBotScheduleTagsGate(db, layouts.public),
             await historyJobTagsGate(db, layouts.public),
             await sokoBotCatchUpGate(db, layouts.public),
             await orphanGate(db, crossingKeys(before)),
@@ -847,6 +879,17 @@ export async function rehearse(
         ),
       );
       if (!reverse) {
+        stage = "Compare role memberships";
+        comparisons.push(
+          membershipCheck(
+            membershipsBefore,
+            await roleMemberships(
+              db,
+              appRoles.map(({ name }) => name),
+              [...new Set(after.map(({ schema }) => schema))],
+            ),
+          ),
+        );
         stage = "Check cutover gates after move";
         await time(stage, async () => {
           const preprod = after.filter(
@@ -854,7 +897,12 @@ export async function rehearse(
           );
           gates.push(
             await nonemptyPreprodGate(db, preprod),
-            await chargeNetworkCheckGate(db),
+            await linkNetworkCheckGate(db, "task_event_charge", "taskEvent"),
+            await linkNetworkCheckGate(
+              db,
+              "soko_bot_delegation_job",
+              "soko_bot_delegation",
+            ),
             await validatedKeysGate(db),
             await orphanGate(
               db,
@@ -874,9 +922,19 @@ export async function rehearse(
     ) {
       stage = "Exercise trigger writes under application search paths";
       const { checks, evidence } = await time(stage, () =>
-        writeSmoke(db, appRoles),
+        writeSmoke(db, appRoles, probes),
       );
-      gates.push(...checks);
+      gates.push(
+        ...checks,
+        ...triggerFiringChecks(
+          triggerCatalog
+            .filter(({ kind }) => kind === "trigger")
+            .map(({ schema, table, name }) =>
+              triggerProbeKey(schema, table, name),
+            ),
+          evidence,
+        ),
+      );
       smokeEvidence = evidence;
       stage = "Analyze relocated tables";
       await time(stage, async () => {

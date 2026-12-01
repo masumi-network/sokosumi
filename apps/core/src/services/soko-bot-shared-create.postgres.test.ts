@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { testSchemaNames } from "@/test/split-layout";
 import { requestProjectClose } from "./project-close-lifecycle.service";
@@ -177,6 +178,9 @@ async function roomState(roomId: string) {
     },
   });
 }
+
+const mainnetSchedules = () =>
+  createNetworkScope("mainnet").networkDb.sokoBotSchedule;
 
 describe.skipIf(!enabled)("shared Soko Bot creation against PostgreSQL", () => {
   let fixture: Fixture;
@@ -473,7 +477,7 @@ describe.skipIf(!enabled)("shared Soko Bot creation against PostgreSQL", () => {
     expect(after.archivedAt).not.toBeNull();
     // Whichever of the rhythm insert and the close wins, the rhythms land.
     expect(
-      await prisma.sokoBotSchedule.count({
+      await mainnetSchedules().count({
         where: { sokoBotId: bot.id, systemKey: { not: null } },
       }),
     ).toBeGreaterThan(0);
@@ -490,10 +494,10 @@ describe.skipIf(!enabled)("shared Soko Bot creation against PostgreSQL", () => {
       projectId: null,
       name: "Deadlock bot",
     });
-    const rhythms = await prisma.sokoBotSchedule.count({
+    const rhythms = await mainnetSchedules().count({
       where: { sokoBotId: bot.id, systemKey: { not: null } },
     });
-    await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: bot.id } });
+    await mainnetSchedules().deleteMany({ where: { sokoBotId: bot.id } });
     if (!url) throw new Error("Missing integration database");
     const client = createPrismaClient(url, {
       schema: testSchemaNames().DATABASE_SCHEMA_SHARED,
@@ -532,7 +536,7 @@ describe.skipIf(!enabled)("shared Soko Bot creation against PostgreSQL", () => {
     expect(after.archivedAt).not.toBeNull();
     expect(rhythms).toBeGreaterThan(0);
     expect(
-      await prisma.sokoBotSchedule.count({
+      await mainnetSchedules().count({
         where: { sokoBotId: bot.id, systemKey: { not: null } },
       }),
     ).toBe(rhythms);

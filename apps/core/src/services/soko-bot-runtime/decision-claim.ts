@@ -1,4 +1,5 @@
 import type { Prisma, SokoBotTurn } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   isSokoBotPreprodCapability,
@@ -8,8 +9,13 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { serviceUnavailable } from "@/helpers/error";
 import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { networkStamp } from "@/helpers/preprod-control";
+import {
+  delegationJobLink,
+  lockDelegationJob,
+  readDelegationReservation,
+} from "@/helpers/soko-bot-delegation-job";
 import { findResolvableSokoBotDecision } from "@/helpers/soko-bot-management";
-import type { NetworkScope } from "@/lib/db/network-scope";
+import { assertMainnetScope, type NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
@@ -215,22 +221,11 @@ export async function prepareDecision(
 
   let resumeProcessing = false;
   if (decision.status === "PROCESSING") {
-    const existingDelegation = await prisma.sokoBotDelegation.findUnique({
-      where: {
-        turnId_toolCallId: {
-          turnId: decision.turnId,
-          toolCallId: decisionToolCallId,
-        },
-      },
-      select: {
-        action: true,
-        outcome: true,
-        taskId: true,
-        jobId: true,
-        network: true,
-        preprodGeneration: true,
-      },
-    });
+    const existingDelegation = await readDelegationReservation(
+      scope,
+      receiptKey,
+      decision.toolName === "hire_agent" ? "hireRecovery" : "otherRecovery",
+    );
     if (existingDelegation && scope.network === "preprod") {
       try {
         requireDetachedTurnProvenance(provenance, existingDelegation);
@@ -238,13 +233,7 @@ export async function prepareDecision(
         await handleRefusal(error);
       }
     }
-    if (
-      scope.network === "mainnet" &&
-      existingDelegation?.jobId &&
-      existingDelegation.network === "preprod"
-    ) {
-      await handleRefusal(stale());
-    }
+    // A Mainnet recovery has no evidence of a hire from a foreign tag alone.
     let recoveredEntityId = existingDelegation?.taskId ?? null;
     if (decision.toolName === "hire_agent") {
       recoveredEntityId = existingDelegation?.jobId ?? null;
@@ -299,17 +288,25 @@ export async function prepareDecision(
         const result = await serializableTransaction(async (tx) => {
           await networkStamp(provenance, tx);
           if (existingDelegation) {
-            const updated = await tx.sokoBotDelegation.updateMany({
-              where: {
-                ...receiptKey,
-                network: provenance.network,
-                preprodGeneration: provenance.expectedPreprodGeneration,
-                jobId: existingDelegation.jobId,
-                outcome: existingDelegation.outcome,
-              },
-              data: { outcome: "accepted", error: null },
-            });
-            if (updated.count !== 1) {
+            const sameJob =
+              existingDelegation.jobId === null
+                ? PrismaRaw.sql`IS NULL`
+                : PrismaRaw.sql`= ${existingDelegation.jobId}`;
+            const sameOutcome =
+              existingDelegation.outcome === null
+                ? PrismaRaw.sql`IS NULL`
+                : PrismaRaw.sql`= ${existingDelegation.outcome}`;
+            const updated = await tx.$executeRaw`
+              UPDATE ${sharedTable("soko_bot_delegation")} d
+              SET "outcome" = ${"accepted"}, "error" = ${null}, "updatedAt" = ${new Date()}
+              WHERE d."turnId" = ${receiptKey.turnId}::uuid AND d."toolCallId" = ${receiptKey.toolCallId}
+                AND d.network = ${provenance.network} AND d."preprodGeneration" = ${provenance.expectedPreprodGeneration}
+                AND (SELECT l."jobId" FROM ${scope.networkTable("soko_bot_delegation_job")} l
+                     WHERE l."delegationId" = d.id AND l.network = d.network)
+                  ${sameJob}
+                AND d.outcome ${sameOutcome}
+            `;
+            if (updated !== 1) {
               throw new SokoBotRuntimeConflictError(
                 "Soko Bot reservation changed during recovery",
               );
@@ -330,26 +327,9 @@ export async function prepareDecision(
         );
         return { done: true as const, result };
       }
+      assertMainnetScope(scope);
       if (externalDecision) await acknowledgeExternalReceipt(recoveredEntityId);
-      const [, recoveredDecision] = await prisma.$transaction([
-        decision.toolName === "hire_agent"
-          ? prisma.$executeRaw`
-              UPDATE ${sharedTable("soko_bot_delegation")}
-              SET "outcome" = 'accepted',
-                  "jobId" = ${recoveredEntityId},
-                  "network" = COALESCE("network", ${provenance.network}),
-                  "error" = NULL,
-                  "updatedAt" = ${new Date()}
-              WHERE "turnId" = ${decision.turnId}::uuid
-                AND "toolCallId" = ${decisionToolCallId}
-            `
-          : prisma.sokoBotDelegation.updateMany({
-              where: {
-                turnId: decision.turnId,
-                toolCallId: decisionToolCallId,
-              },
-              data: { outcome: "accepted", error: null },
-            }),
+      const resolve = () =>
         prisma.sokoBotPendingDecision.update({
           where: { id: decision.id },
           data: {
@@ -358,8 +338,44 @@ export async function prepareDecision(
             resolvedByUserId: decision.firstResolverUserId,
             resultingEntityId: recoveredEntityId,
           },
-        }),
-      ]);
+        });
+      const recoveredDecision =
+        decision.toolName === "hire_agent"
+          ? (
+              await prisma.$transaction([
+                prisma.$queryRaw(lockDelegationJob(scope, recoveredEntityId)),
+                prisma.$executeRaw`
+              UPDATE ${sharedTable("soko_bot_delegation")}
+              SET "outcome" = 'accepted',
+                  "network" = COALESCE("network", ${provenance.network}),
+                  "error" = NULL,
+                  "updatedAt" = ${new Date()}
+              WHERE "turnId" = ${decision.turnId}::uuid
+                AND "toolCallId" = ${decisionToolCallId}
+            `,
+                prisma.$executeRaw(
+                  delegationJobLink({
+                    scope,
+                    ...receiptKey,
+                    jobId: recoveredEntityId,
+                    existing: "keep",
+                  }),
+                ),
+                resolve(),
+              ])
+            )[3]
+          : (
+              await prisma.$transaction([
+                prisma.sokoBotDelegation.updateMany({
+                  where: {
+                    turnId: decision.turnId,
+                    toolCallId: decisionToolCallId,
+                  },
+                  data: { outcome: "accepted", error: null },
+                }),
+                resolve(),
+              ])
+            )[1];
       return { done: true as const, result: await recoveredDecision };
     }
     const taskTarget = [

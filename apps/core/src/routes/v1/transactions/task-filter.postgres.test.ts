@@ -15,6 +15,7 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { NETWORK_HEADER } from "@/middleware/network-scope";
+import { linkFixtureEvents, setHistoricalEventDebit } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";
 
 import transactionsApp from "./index";
@@ -45,6 +46,8 @@ const userIds = [memberA, memberB, outsider];
 const taskIds = [publicTaskId, privateTaskId, otherOrganizationTaskId];
 const transactionIds = taskIds.map(() => randomUUID());
 const eventIds = taskIds.map(() => randomUUID());
+/** A charge from before the link on the public Task: its column alone is no charge. */
+const unlinked = { transactionId: randomUUID(), eventId: randomUUID() };
 const billingScope = createNetworkScope("mainnet");
 
 /** 10^10 ledger units are one credit. */
@@ -175,18 +178,44 @@ describe.skipIf(!enabled)(
           data: {
             id: eventIds[index],
             taskId,
-            transactionId: transactionIds[index],
+            network: "mainnet",
             comment: "Agent run",
           },
         });
       }
+      await linkFixtureEvents(
+        prisma,
+        eventIds.map((id, i) => [id, transactionIds[i]]),
+      );
+      await billingScope.networkDb.transaction.create({
+        data: {
+          id: unlinked.transactionId,
+          amount: -3n * CREDIT,
+          userId: memberA,
+          organizationId,
+        },
+      });
+      await prisma.taskEvent.create({
+        data: {
+          id: unlinked.eventId,
+          taskId: publicTaskId,
+          comment: "Agent run",
+        },
+      });
+      await setHistoricalEventDebit(
+        prisma,
+        unlinked.eventId,
+        unlinked.transactionId,
+      );
     }, 60000);
 
     afterAll(async () => {
       if (!enabled) return;
-      await prisma.taskEvent.deleteMany({ where: { id: { in: eventIds } } });
+      await prisma.taskEvent.deleteMany({
+        where: { id: { in: [...eventIds, unlinked.eventId] } },
+      });
       await billingScope.networkDb.transaction.deleteMany({
-        where: { id: { in: transactionIds } },
+        where: { id: { in: [...transactionIds, unlinked.transactionId] } },
       });
       await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
       await prisma.workspace.deleteMany({

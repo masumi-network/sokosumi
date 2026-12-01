@@ -14,6 +14,12 @@ const {
   creditBucketFindManyMock: vi.fn(),
 }));
 
+// These Task charge fixtures model the shared layout's Prisma result.
+vi.mock("@/lib/db/network-scope", async (load) => ({
+  ...(await load<typeof import("@/lib/db/network-scope")>()),
+  networkUsesSharedSchema: () => true,
+}));
+
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({
     sokoBotUsage: { aggregate: usageAggregateMock },
@@ -55,10 +61,12 @@ describe("sokoBotUsageTotals", () => {
       {
         taskId: null,
         // 100 credits charged; 10 refunded to the Project (linked), 90 to the pool.
-        job: {
-          id: "job-1",
-          transaction: { amount: -1_000_000_000_000n },
-          refundedTransaction: { amount: 100_000_000_000n },
+        jobLink: {
+          job: {
+            id: "job-1",
+            transaction: { amount: -1_000_000_000_000n },
+            refundedTransaction: { amount: 100_000_000_000n },
+          },
         },
       },
     ]);
@@ -120,22 +128,29 @@ describe("sokoBotUsageTotals", () => {
     // 2 credits for its own turns.
     usageAggregateMock.mockResolvedValue({ _sum: { cents: 20_000_000_000n } });
     delegationFindManyMock.mockResolvedValue([
-      { taskId: "task-1", job: null },
+      { taskId: "task-1", jobLink: null },
       // Created and then assigned: the same Task counts once.
-      { taskId: "task-1", job: null },
+      { taskId: "task-1", jobLink: null },
       {
         taskId: null,
         // 30 credits charged, 5 refunded.
-        job: {
-          id: "job-2",
-          transaction: { amount: -300_000_000_000n },
-          refundedTransaction: { amount: 50_000_000_000n },
+        jobLink: {
+          job: {
+            id: "job-2",
+            transaction: { amount: -300_000_000_000n },
+            refundedTransaction: { amount: 50_000_000_000n },
+          },
         },
       },
     ]);
     // 116 credits charged on the Coworker Task.
     taskEventFindManyMock.mockResolvedValue([
-      { taskId: "task-1", transaction: { amount: -1_160_000_000_000n } },
+      {
+        taskId: "task-1",
+        charge: { transaction: { amount: -1_160_000_000_000n } },
+      },
+      // A charge from before the link: its column alone is no charge.
+      { taskId: "task-1", transactionId: "txn_old", charge: null },
     ]);
 
     const totals = await sokoBotUsageTotals("bot_1");

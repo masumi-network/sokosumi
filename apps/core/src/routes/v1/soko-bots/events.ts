@@ -11,7 +11,10 @@ import {
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
 import { mapTaskEvent } from "@/helpers/task";
-import { taskEventReadInclude } from "@/helpers/task-event-transactions";
+import {
+  taskEventReadInclude,
+  withTaskEventTransactions,
+} from "@/helpers/task-event-transactions";
 import { buildSokoBotScopeTaskWhere } from "@/helpers/task-visibility";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -74,7 +77,11 @@ export function mountSokoBotEventRoutes(app: OpenAPIHonoWithAuth): void {
       c,
       z
         .array(taskEventSchema)
-        .parse(pagedEvents.map((event) => mapTaskEvent(event))),
+        .parse(
+          (await withTaskEventTransactions(prisma, pagedEvents)).map((event) =>
+            mapTaskEvent(event),
+          ),
+        ),
       createPaginationMeta(pagedEvents, count, take, hasMore, cursor),
     );
   });

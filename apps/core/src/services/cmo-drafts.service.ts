@@ -392,9 +392,13 @@ export async function declineCmoDraft(input: DraftTarget): Promise<void> {
   });
 }
 
-/** The owner rewrites a draft's words; its picture or video stays. */
+/**
+ * Rewrites a draft's words while keeping its picture or video.
+ * Pass `agent: true` for MCP or automated edits so approved/scheduled posts
+ * return to `NEEDS_APPROVAL` for human review (ADR 0077).
+ */
 export async function editCmoDraft(
-  input: DraftTarget & { text: string },
+  input: DraftTarget & { text: string; agent?: boolean },
 ): Promise<void> {
   const cuso = await requireCuso(input);
   const workspace = await prisma.workspace.findUniqueOrThrow({
@@ -409,5 +413,6 @@ export async function editCmoDraft(
     postId: input.postId,
     revision: input.revision,
     text: input.text,
+    ...(input.agent ? { agent: true } : {}),
   });
 }

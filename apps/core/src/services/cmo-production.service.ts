@@ -23,6 +23,11 @@ import { waitUntil } from "@vercel/functions";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import { databaseNow } from "@/lib/db/database-now";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   emitCoreWarning,
@@ -1520,6 +1525,12 @@ export function kickCmoProduction(
   );
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 /**
  * Points Cuso's own rhythms at his runner, so they keep acting as a current
  * member once the person who hired him left the business (ADR 0061).
@@ -1527,7 +1538,7 @@ export function kickCmoProduction(
 async function keepCmoRhythmsWithRunner(cuso: Cuso): Promise<void> {
   const runnerId = await cmoRunnerUserId(cuso);
   if (!runnerId) return;
-  await prisma.sokoBotSchedule.updateMany({
+  await mainnetSchedules().sokoBotSchedule.updateMany({
     where: {
       sokoBotId: cuso.sokoBotId,
       systemKey: { in: SOKO_BOT_CMO_RHYTHMS.map((schedule) => schedule.key) },

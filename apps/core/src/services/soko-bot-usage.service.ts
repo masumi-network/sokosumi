@@ -82,13 +82,13 @@ async function splitDelegatedUnits(scope: MainnetScope, sokoBotId: string) {
       (SELECT amount FROM ${scope.networkTable("Transaction")} WHERE id = job."transactionId") AS charge,
       (SELECT amount FROM ${scope.networkTable("Transaction")} WHERE id = job."refundedTransactionId") AS refund
     FROM ${sharedTable("soko_bot_delegation")} d
-    LEFT JOIN ${scope.networkTable("Job")} job ON job.id = d."jobId"
-      AND (d.network IS NULL OR d.network = 'mainnet')
+    LEFT JOIN ${scope.networkTable("soko_bot_delegation_job")} l ON l."delegationId" = d.id AND l.network = d.network
+    LEFT JOIN ${scope.networkTable("Job")} job ON job.id = l."jobId"
     WHERE d."turnId" = ANY(ARRAY(
       SELECT id FROM ${sharedTable("soko_bot_turn")} WHERE "sokoBotId" = ${sokoBotId}::uuid
     ))
       AND ((d."taskId" IS NOT NULL AND d.action = ANY(${SPENDING_TASK_ACTIONS}::text[]))
-        OR (d."jobId" IS NOT NULL AND d.action = 'hire_agent'))
+        OR (l."jobId" IS NOT NULL AND d.action = 'hire_agent'))
   `;
   const taskIds = [
     ...new Set(delegations.flatMap(({ taskId }) => (taskId ? [taskId] : []))),
@@ -114,25 +114,36 @@ async function delegatedCreditsSpent(
   scope: MainnetScope,
   sokoBotId: string,
 ): Promise<number> {
-  const delegations = await prisma.sokoBotDelegation.findMany({
-    where: {
-      turn: { sokoBotId },
-      OR: [
-        { taskId: { not: null }, action: { in: SPENDING_TASK_ACTIONS } },
-        { jobId: { not: null }, action: "hire_agent" },
-      ],
-    },
-    select: {
-      taskId: true,
-      job: {
-        select: {
-          id: true,
-          transaction: { select: { amount: true } },
-          refundedTransaction: { select: { amount: true } },
+  const delegations = await prisma.sokoBotDelegation
+    .findMany({
+      where: {
+        turn: { sokoBotId },
+        OR: [
+          { taskId: { not: null }, action: { in: SPENDING_TASK_ACTIONS } },
+          { jobLink: { isNot: null }, action: "hire_agent" },
+        ],
+      },
+      select: {
+        taskId: true,
+        jobLink: {
+          select: {
+            job: {
+              select: {
+                id: true,
+                transaction: { select: { amount: true } },
+                refundedTransaction: { select: { amount: true } },
+              },
+            },
+          },
         },
       },
-    },
-  });
+    })
+    .then((rows) =>
+      rows.map(({ taskId, jobLink }) => ({
+        taskId,
+        job: jobLink?.job ?? null,
+      })),
+    );
   const taskIds = [
     ...new Set(delegations.flatMap((d) => (d.taskId ? [d.taskId] : []))),
   ];

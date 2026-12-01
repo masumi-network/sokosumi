@@ -31,6 +31,7 @@ export async function runAuthStatus({
   stdout = process.stdout,
   json = false,
   targetExplicit = false,
+  cliVersion,
 }: {
   env?: AuthEnvironment;
   config?: CliTargetConfig;
@@ -38,6 +39,8 @@ export async function runAuthStatus({
   stdout?: CommandOutput;
   json?: boolean;
   targetExplicit?: boolean;
+  /** `sokosumi status`: adds the CLI version, and a sign-in hint when signed out. */
+  cliVersion?: string;
 } = {}): Promise<AuthStatusResult> {
   const resolvedConfig = config || resolveCliConfig({ env });
   const manager =
@@ -68,11 +71,16 @@ export async function runAuthStatus({
     expiresAt: auth.expiresAt,
   };
   if (json) {
-    stdout.write(`${JSON.stringify(result)}\n`);
+    stdout.write(
+      `${JSON.stringify(cliVersion ? { version: cliVersion, ...result } : result)}\n`,
+    );
   } else {
+    if (cliVersion) stdout.write(`Sokosumi CLI ${cliVersion}\n`);
     stdout.write(
       `Authenticated: ${result.authenticated ? "yes" : "no"}\nMethod: ${result.authMethod || "none"}\nTarget: ${result.target}\nAPI URL: ${result.apiUrl}\nExpires: ${result.expiresAt || "unknown"}\n`,
     );
+    if (cliVersion && !result.authenticated)
+      stdout.write("Sign in with sokosumi auth login.\n");
   }
   return result;
 }

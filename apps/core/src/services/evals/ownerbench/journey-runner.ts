@@ -3,6 +3,11 @@ import { evaluateScenario, type ScenarioCheck } from "@sokosumi/soko-bot";
 import { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   EVAL_COWORKER_MODEL_ID,
@@ -266,6 +271,12 @@ async function whileUnpaused<T>(
   }
 }
 
+// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+function mainnetSchedules(): NetworkDb {
+  const scope = createNetworkScope("mainnet");
+  return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
+}
+
 /**
  * Runs the schedule through the cron's own path, its claim scoped to this
  * schedule so no other schedule's due or recoverable run is touched, and
@@ -276,7 +287,7 @@ async function fireSchedule(
   botId: string,
   memo: JourneyState["memo"],
 ): Promise<string | null | { error: string }> {
-  await prisma.sokoBotSchedule.update({
+  await mainnetSchedules().sokoBotSchedule.update({
     where: { id: scheduleId },
     data: { nextRunAt: new Date(0) },
   });
@@ -302,11 +313,14 @@ async function claimScheduleRun(
   let claims = 0;
   const leases: { turnId: string; leaseToken: string }[] = [];
   const synced = await whileUnpaused(botId, () =>
-    sokoBotSchedulesSyncService.syncDueSchedules({
-      scheduleId,
-      shouldContinue: () => claims++ === 0,
-      enqueueReconciliation: (lease) => leases.push(lease),
-    }),
+    sokoBotSchedulesSyncService.syncDueSchedules(
+      createNetworkScope("mainnet"),
+      {
+        scheduleId,
+        shouldContinue: () => claims++ === 0,
+        enqueueReconciliation: (lease) => leases.push(lease),
+      },
+    ),
   );
   for (const lease of leases)
     await reconcile({
@@ -315,7 +329,7 @@ async function claimScheduleRun(
     });
   const [runId] = synced.runIds;
   return runId
-    ? prisma.sokoBotScheduleRun.findUnique({
+    ? mainnetSchedules().sokoBotScheduleRun.findUnique({
         where: { id: runId },
         select: { id: true, turnId: true, status: true },
       })
@@ -333,7 +347,7 @@ export async function claimedRunState(
 ): Promise<"started" | "failed" | "waiting"> {
   const [scheduleId, runId] = memo.scheduleRun ?? [];
   if (!scheduleId || !runId) return "failed";
-  const run = await prisma.sokoBotScheduleRun.findUnique({
+  const run = await mainnetSchedules().sokoBotScheduleRun.findUnique({
     where: { id: runId },
     select: { turnId: true, status: true },
   });
@@ -349,7 +363,7 @@ export async function claimedRunCheck(
 ): Promise<ScenarioCheck> {
   const [, runId] = memo.scheduleRun ?? [];
   const run = runId
-    ? await prisma.sokoBotScheduleRun.findUnique({
+    ? await mainnetSchedules().sokoBotScheduleRun.findUnique({
         where: { id: runId },
         select: { turnId: true, status: true },
       })
@@ -365,7 +379,7 @@ export async function claimedRunCheck(
 
 /** The schedule the owner had the bot make, newest first. */
 function ownerSchedule(botId: string) {
-  return prisma.sokoBotSchedule.findFirst({
+  return mainnetSchedules().sokoBotSchedule.findFirst({
     where: { sokoBotId: botId, systemKey: null, enabled: true },
     orderBy: { updatedAt: "desc" },
   });
@@ -1256,7 +1270,7 @@ export async function foregroundTurnId(
   if (journey.steps[current.index]?.kind !== "schedule_fires") return null;
   const [, runId] = state.memo.scheduleRun ?? [];
   const run = runId
-    ? await prisma.sokoBotScheduleRun.findUnique({
+    ? await mainnetSchedules().sokoBotScheduleRun.findUnique({
         where: { id: runId },
         select: { turnId: true },
       })

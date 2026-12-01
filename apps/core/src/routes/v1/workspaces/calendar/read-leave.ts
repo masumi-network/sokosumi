@@ -4,6 +4,7 @@ import {
 } from "@/helpers/task-schedule";
 import prisma from "@/lib/db/prisma";
 import { companyLeaveCalendarItemSchema } from "@/schemas/workspace-calendar.schema";
+import { leaveVisibleWhere, managesCompany } from "@/services/company.service";
 
 import {
   type CalendarEntry,
@@ -16,20 +17,21 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Leave from the Company tab, one all-day entry per day away, for everyone
- * on the team: who is in is what the Calendar is for, so a member sees the
- * days away of every teammate here, while the Company tab keeps its own
- * rule (docs/adr/0089-one-calendar-with-layers.md). Each day sits at its
- * start in the caller's time zone.
+ * Leave from the Company tab, one all-day entry per day away: everyone's for
+ * the organization's owner and admins; for a member, teammates' who are
+ * still members, with their account name and dates only (the kind stays null
+ * unless it is their own).
+ * Each day sits at its start in the caller's time zone.
  */
 export const readLeave: CalendarReader = async (ctx) => {
-  const { workspaceId, query } = ctx;
+  const { workspaceId, userId, query } = ctx;
   const timeZone = query.timeZone ?? "UTC";
   const firstDay = toLocalDateKey(query.from, timeZone);
   const lastDay = toLocalDateKey(new Date(query.to.getTime() - 1), timeZone);
+  const manage = await managesCompany(workspaceId, userId);
   const rows = await prisma.companyLeave.findMany({
     where: {
-      workspaceId,
+      ...leaveVisibleWhere(workspaceId, manage),
       startsOn: { lte: new Date(lastDay) },
       endsOn: { gte: new Date(firstDay) },
     },
@@ -63,20 +65,18 @@ export const readLeave: CalendarReader = async (ctx) => {
           scheduledAt: scheduledAt.toISOString(),
           leaveId: row.id,
           personId: row.personId,
-          personName: row.person.name,
-          leaveKind: row.kind,
+          // A member sees a teammate's account name, not the Company record.
+          personName: manage
+            ? row.person.name
+            : (row.person.user?.name ?? row.person.name),
+          userId: row.person.userId,
+          leaveKind: manage || row.person.userId === userId ? row.kind : null,
           date,
           from,
           to,
           allDay: true,
           ...calendarEntrySource({ workspaceId, projectId: null }),
-          person: row.person.user
-            ? calendarPerson(row.person.user)
-            : {
-                id: `person:${row.personId}`,
-                name: row.person.name,
-                image: null,
-              },
+          person: calendarPerson(row.person.user),
         }),
       );
     }

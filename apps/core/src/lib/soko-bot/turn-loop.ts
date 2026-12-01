@@ -13,6 +13,9 @@ import {
   cmoSelfContainedChatReply,
   cmoShortFormAnswer,
   cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
+  cmoUsesMarketingCouncil,
+  cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   deferredToolsPromptSection,
   FIND_TOOL_NAME,
@@ -524,6 +527,12 @@ export interface PreparedTurn {
   gtmChannelWeighting?: boolean;
   /** Opt-in CMO weekly metrics adaptation flag (extends `read_writing_skill` enum). */
   weeklyMetricsAdaptation?: boolean;
+  /** Opt-in CMO Trend Radar flag (extends `read_writing_skill` enum). */
+  trendRadar?: boolean;
+  /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
+  launchVideoStorytelling?: boolean;
+  /** Opt-in CMO Marketing Council flag (extends skill reader schemas with `advisors`). */
+  marketingCouncil?: boolean;
   /** E8 deterministic stall detector in the runner loop; off when omitted. */
   stallDetector: boolean;
   /**
@@ -749,7 +758,8 @@ export function turnToolDescriptions(
   version: Pick<
     SokoBotVersion,
     "texts" | "autoResultCards" | "messaging" | "planLoop"
-  >,
+  > &
+    Partial<Pick<SokoBotVersion, "leanCloseoutAndGrounding">>,
   capabilities: readonly SokoBotCapability[],
 ): Partial<Record<SokoBotCapability, string>> {
   return {
@@ -1012,6 +1022,11 @@ export async function prepareTurn(
     ...(cmoUsesWeeklyMetricsAdaptation(version)
       ? { weeklyMetricsAdaptation: true }
       : {}),
+    ...(cmoUsesTrendRadar(version) ? { trendRadar: true } : {}),
+    ...(cmoUsesLaunchVideoStorytelling(version)
+      ? { launchVideoStorytelling: true }
+      : {}),
+    ...(cmoUsesMarketingCouncil(version) ? { marketingCouncil: true } : {}),
     stallDetector: version.stallDetector === true,
     typedToolErrors: version.typedToolErrors === true,
     completionDecider: version.completionDecider === true,

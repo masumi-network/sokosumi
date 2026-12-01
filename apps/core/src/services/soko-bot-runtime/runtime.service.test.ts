@@ -310,6 +310,12 @@ const {
   runtimeEventCreateMock: vi.fn(),
 }));
 
+// These Task charge fixtures model the shared layout's Prisma result.
+vi.mock("@/lib/db/network-scope", async (load) => ({
+  ...(await load<typeof import("@/lib/db/network-scope")>()),
+  networkUsesSharedSchema: () => true,
+}));
+
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
 // The repeats check embeds titles through the AI Gateway: a vector per text
 // keeps it offline, the same text the same vector.
@@ -822,6 +828,7 @@ vi.mock("@/lib/db/transaction", () => ({
           findMany: vi.fn().mockResolvedValue([]),
         },
         sokoBotDelegation: {
+          findUnique: delegationFindUniqueMock,
           create: delegationCreateMock,
           update: delegationUpdateMock,
           updateMany: transactionDelegationUpdateManyMock,
@@ -3004,8 +3011,16 @@ describe("SokoBotRuntimeService authorization", () => {
     taskCountMock.mockResolvedValue(1);
     // Two debits and a refund: only what was billed counts.
     taskChargeEventsMock.mockResolvedValueOnce([
-      { taskId: "task-1", transaction: { amount: -4_000_000_000_000n } },
-      { taskId: "task-1", transaction: { amount: -213_100_000_000n } },
+      {
+        taskId: "task-1",
+        charge: { transaction: { amount: -4_000_000_000_000n } },
+      },
+      {
+        taskId: "task-1",
+        charge: { transaction: { amount: -213_100_000_000n } },
+      },
+      // A charge from before the link: its column alone is no charge.
+      { taskId: "task-1", transactionId: "txn_old", charge: null },
     ]);
 
     const result = await new SokoBotRuntimeService().executeTool({
@@ -7849,6 +7864,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     delegationUpdateMock.mockResolvedValue({});
     delegationUpdateManyMock.mockResolvedValue({ count: 1 });
     hireAttachExecuteRawMock.mockResolvedValue(1);
+    subtaskMove.executeRaw.mockResolvedValue(1);
     transactionDelegationUpdateManyMock.mockResolvedValue({ count: 1 });
     transactionBotFindFirstMock.mockResolvedValue(botRow());
     createAgentClientMock.mockReturnValue({
@@ -8025,7 +8041,6 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
-      "job_1",
       "mainnet",
       expect.any(Date),
       SCOPE.turnId,
@@ -8034,6 +8049,11 @@ describe("SokoBotRuntimeService hire decisions", () => {
     );
     expect(sellerStartMock.mock.invocationCallOrder[0]).toBeLessThan(
       hireAttachExecuteRawMock.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
+      }),
     );
   });
 
@@ -8131,7 +8151,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
 
   it("recovers a processing decision from its exact Delegation Job link", async () => {
     decisionFindFirstMock.mockResolvedValue(hireDecision("PROCESSING"));
-    delegationFindUniqueMock.mockResolvedValue({ jobId: "job_1" });
+    delegationFindUniqueMock.mockResolvedValue({ jobLink: { jobId: "job_1" } });
 
     const resolved = await new SokoBotRuntimeService().resolveDecision(
       SCOPE.userId,
@@ -8146,11 +8166,19 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(createAgentJobForUserMock).not.toHaveBeenCalled();
     expect(jobInputFindManyMock).not.toHaveBeenCalled();
     expect(decisionUpdateManyMock).not.toHaveBeenCalled();
+    expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
+      }),
+    );
   });
 
   it("keeps an unlinked ambiguous processing hire recoverable", async () => {
     decisionFindFirstMock.mockResolvedValue(hireDecision("PROCESSING"));
-    delegationFindUniqueMock.mockResolvedValue({ jobId: null });
+    delegationFindUniqueMock.mockResolvedValue({
+      jobId: "column-only",
+      jobLink: null,
+    });
 
     await expect(
       new SokoBotRuntimeService().resolveDecision(
@@ -8175,7 +8203,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
       .digest("hex");
     decisionFindFirstMock.mockResolvedValue(hireDecision("PROCESSING"));
     delegationFindUniqueMock.mockResolvedValue({
-      jobId: null,
+      jobLink: null,
       outcome: "ambiguous",
       error: JSON.stringify({
         version: 1,
@@ -8544,6 +8572,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
         }),
       }),
     );
+    expect(subtaskMove.executeRaw).not.toHaveBeenCalled();
   });
 
   it("allows exactly one failed-reservation retry to cross the seller fence", async () => {
@@ -8624,6 +8653,11 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(decisionUpdateManyMock).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "EXPIRED" }),
+      }),
+    );
+    expect(subtaskMove.executeRaw).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
       }),
     );
   });
@@ -8860,8 +8894,16 @@ describe("SokoBotRuntimeService hire decisions", () => {
 
     const FAILED_HIRE = { jobId: null, outcome: "failed", error: null };
     it.each([
-      ["a recovered job", { jobId: "job_1" }, { jobId: "job_1" }],
-      ["a job found on the second look", FAILED_HIRE, { jobId: "job_1" }],
+      [
+        "a recovered job",
+        { jobLink: { jobId: "job_1" } },
+        { jobLink: { jobId: "job_1" } },
+      ],
+      [
+        "a job found on the second look",
+        FAILED_HIRE,
+        { jobLink: { jobId: "job_1" } },
+      ],
       ["a retried hire", FAILED_HIRE, FAILED_HIRE],
     ])(
       "keeps the member who claimed a decision when an admin resumes it with %s",
@@ -16168,6 +16210,19 @@ describe("Content Studio image tools", () => {
       status: "QUEUED",
       credits: 4,
       studioUrl: "/studio?projectId=project-1",
+      note: "Started. An image takes about a minute; check it with get_image.",
+    });
+  });
+
+  it("tells the model the image is ready now when generate_image returns SUCCEEDED synchronously", async () => {
+    images.create.mockResolvedValue({ id: "job-sync", status: "SUCCEEDED" });
+    const result = await generate(ownerChat, request, "call-sync");
+    expect(result).toMatchObject({
+      jobId: "job-sync",
+      status: "SUCCEEDED",
+      credits: 4,
+      studioUrl: "/studio?projectId=project-1",
+      note: "Ready now: call get_image in this turn for its fileId and link (do not call wait_for).",
     });
   });
 

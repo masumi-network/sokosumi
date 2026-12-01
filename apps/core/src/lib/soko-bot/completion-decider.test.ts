@@ -6,10 +6,12 @@ import {
   buildCompletionState,
   COMPLETION_DECIDER_POLICY_VERSION,
   type CompletionDeciderContext,
+  type CompletionDecisionReceipt,
   decideCompletionWithJev,
   inspectDraft,
   receiptToRuntimeEventData,
   selectBoundedReceipts,
+  UNSENT_DRAFT_REPLY_REMINDER,
 } from "./completion-decider";
 import type { evaluateWithJev, JevAnswer } from "./jev";
 
@@ -880,6 +882,121 @@ describe("completion-decider (experiment E3)", () => {
       expect((state.originatingOwnerRequest as string).length).toBe(1_200);
       expect((state.draftReply as string).length).toBe(2_500);
       expect(state.isFollowUpWake).toBe(true);
+    });
+
+    it("includes the unsent-draft warning in every buildCompletionBouncePrompt branch", () => {
+      const baseReceipt: CompletionDecisionReceipt = {
+        stage: "completion",
+        policyVersion: COMPLETION_DECIDER_POLICY_VERSION,
+        mode: "completion_decider",
+        candidates: ["finish", "continue", "ask_owner", "abstain"],
+        targetCandidates: ["gap:unread_context"],
+        choice: "continue",
+        chosenTarget: "gap:unread_context",
+        abstained: false,
+        probabilities: { continue: 0.9 },
+        targetProbabilities: { "gap:unread_context": 0.9 },
+        validation: "valid",
+        validationDetail: null,
+        fallback: false,
+        fallbackPolicy: null,
+        outcome: "continue",
+        bounced: true,
+        latencyMs: 10,
+        costUsd: 0.0001,
+        stateSummary: {
+          hasPlan: false,
+          openStepCount: 0,
+          receiptCount: 0,
+          waitingOnOthers: false,
+          ownerBlocker: false,
+          draftAsksOwner: false,
+          turnSource: "CHAT",
+          isFollowUpWake: false,
+        },
+      };
+
+      const noPlanBounce = buildCompletionBouncePrompt({
+        ctx: makeCtx(),
+        decision: {
+          receipt: baseReceipt,
+          action: "continue",
+          namedStep: null,
+          continueGap: "unread_context",
+          usePlanLoopFallback: false,
+        },
+        openStepsText: "",
+        savedNoteText: "",
+      });
+      expect(noPlanBounce).toContain(UNSENT_DRAFT_REPLY_REMINDER);
+
+      const openStepsCtx = makeCtx({
+        plan: {
+          requestId: "req-1",
+          revision: 2,
+          steps: [{ id: "s1", status: "pending", step: "Check Brand Brain" }],
+        },
+        openSteps: [{ id: "s1", status: "pending", step: "Check Brand Brain" }],
+      });
+      const openStepsBounce = buildCompletionBouncePrompt({
+        ctx: openStepsCtx,
+        decision: {
+          receipt: baseReceipt,
+          action: "continue",
+          namedStep: openStepsCtx.openSteps[0] ?? null,
+          continueGap: null,
+          usePlanLoopFallback: false,
+        },
+        openStepsText: "- s1 [pending] Check Brand Brain",
+        savedNoteText: "",
+      });
+      expect(openStepsBounce).toContain(UNSENT_DRAFT_REPLY_REMINDER);
+
+      const askOwnerBounce = buildCompletionBouncePrompt({
+        ctx: makeCtx(),
+        decision: {
+          receipt: {
+            ...baseReceipt,
+            choice: "ask_owner",
+            outcome: "ask_owner_bounce",
+          },
+          action: "ask_owner_bounce",
+          namedStep: null,
+          continueGap: null,
+          usePlanLoopFallback: false,
+        },
+        openStepsText: "",
+        savedNoteText: "",
+      });
+      expect(askOwnerBounce).toContain(UNSENT_DRAFT_REPLY_REMINDER);
+    });
+
+    it("clarifies that text-only plans/outlines/scripts in draftReply satisfy finish without write receipts", () => {
+      const { questions } = buildCompletionQuestions(
+        makeCtx({
+          request: "Outline a production plan only; do not run tools or save.",
+          draft: "1. Reuse Brand Brain look... 2. Capture flow...",
+          receipts: [],
+          readCalls: [
+            { capability: "read_skill", completedCount: 2, failedCount: 0 },
+          ],
+        }),
+      );
+      expect(questions.decision?.type).toBe("choice");
+      expect(questions.target?.type).toBe("choice");
+      if (questions.decision?.type === "choice") {
+        expect(questions.decision.criteria.finish).toContain(
+          "text-only plan/outline/script/copy written directly in draftReply (when no saved post, email draft, file, or workspace change was requested)",
+        );
+        expect(questions.decision.criteria.finish).toContain(
+          "saved proposal pending owner approval",
+        );
+      }
+      if (questions.target?.type === "choice") {
+        expect(questions.target.criteria["gap:incomplete_work"]).toContain(
+          "saved artifact or workspace change",
+        );
+      }
     });
   });
 });

@@ -8,6 +8,14 @@ export const SQL_TABLE_NAMES_FILE = fileURLToPath(
 export const GENERATE_COMMAND =
   "pnpm --filter @sokosumi/database generate:sql-table-names";
 
+function functionName(signature: string): string {
+  const match = /^([A-Za-z_][A-Za-z0-9_]*)\(.*\)$/.exec(signature);
+  if (!match?.[1]) {
+    throw new Error(`Not a function signature: ${JSON.stringify(signature)}`);
+  }
+  return match[1];
+}
+
 function union(name: string, doc: string, members: string[]): string {
   const lines = members.map((member) => `  | ${JSON.stringify(member)}`);
   return `/** ${doc} */\nexport type ${name} =\n${lines.join("\n")};\n`;
@@ -37,6 +45,9 @@ export function renderSqlTableNames(list: typeof networkTables): string {
       "An enum type in each Network's schema; every other enum is shared.",
       list.networkEnums,
     ),
+    union("NetworkFunctionName", "A SQL function in each Network's schema.", [
+      ...new Set(list.networkFunctions.map(functionName)),
+    ]),
   ].join("\n");
 }
 

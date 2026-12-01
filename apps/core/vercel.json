@@ -114,6 +114,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/preprod/jobs",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/sync/task-payment-claims",
       "schedule": "* * * * *"
     },
@@ -196,6 +200,10 @@
     {
       "path": "/sync/social-posts-publish",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/sync/trend-radar",
+      "schedule": "35 * * * *"
     }
   ]
 }

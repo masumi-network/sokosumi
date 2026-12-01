@@ -19,6 +19,7 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
 import { NETWORK_HEADER } from "@/middleware/network-scope";
+import { fixtureChargeIds } from "@/test/charge-link";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 import {
   type createCoreApp,
@@ -63,10 +64,13 @@ export async function coworkerOf(record: Made) {
   return { id: row.id, token: key.token };
 }
 
-/** A credit cost on each Network for a new unit, each its own rate. */
-export async function creditCosts(record: Made) {
-  const unit = randomBytes(30).toString("hex");
-  for (const network of NETWORKS) {
+/** A credit cost on each Network for a unit, a new one unless given, each its own rate. */
+export async function creditCosts(
+  record: Made,
+  networks: readonly Network[] = NETWORKS,
+  unit = randomBytes(30).toString("hex"),
+) {
+  for (const network of networks) {
     const scope = createNetworkScope(network);
     const id = randomUUID();
     const write = (remove: boolean) =>
@@ -262,10 +266,12 @@ export async function rows(network: Network, userId: string) {
 export async function world(userId: string, taskId: string) {
   return {
     task: await prisma.task.findUniqueOrThrow({ where: { id: taskId } }),
-    events: await prisma.taskEvent.findMany({
-      where: { taskId },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    }),
+    events: await fixtureChargeIds(
+      await prisma.taskEvent.findMany({
+        where: { taskId },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+    ),
     mainnet: await rows("mainnet", userId),
     // Today's layout has no Preprod tables of its own: nothing to read.
     preprod: onSplitLayout

@@ -75,6 +75,8 @@ vi.mock("@/lib/drive-blob", async (importOriginal) => ({
   driveDel,
 }));
 
+const mainnetSchedules = createNetworkScope("mainnet").networkDb;
+
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -404,7 +406,7 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
         { ...context, botId, memo: context.memo },
       );
     const create = (prompt: string, enabled = true) =>
-      prisma.sokoBotSchedule.create({
+      mainnetSchedules.sokoBotSchedule.create({
         data: {
           sokoBotId: botId,
           workspaceId,
@@ -429,7 +431,9 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
     });
 
     afterAll(async () => {
-      await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+      await mainnetSchedules.sokoBotSchedule.deleteMany({
+        where: { sokoBotId: botId },
+      });
       await prisma.sokoBot.deleteMany({ where: { id: botId } });
     });
 
@@ -437,7 +441,9 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
       const original = await create("Report finished, stuck and waiting work.");
       expect((await check("remember")).pass).toBe(true);
       expect((await check("unchanged")).pass).toBe(true);
-      await prisma.sokoBotSchedule.delete({ where: { id: original.id } });
+      await mainnetSchedules.sokoBotSchedule.delete({
+        where: { id: original.id },
+      });
       expect(await check("unchanged")).toMatchObject({
         pass: false,
         actual: expect.stringContaining("is gone"),
@@ -447,10 +453,12 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
     });
 
     it("fails a run or an edit that moves the schedule to another time zone", async () => {
-      await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+      await mainnetSchedules.sokoBotSchedule.deleteMany({
+        where: { sokoBotId: botId },
+      });
       const original = await create("Report finished and waiting work.");
       await check("remember");
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: original.id },
         data: { timezone: "UTC" },
       });
@@ -458,12 +466,12 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
         pass: false,
         actual: expect.stringContaining("time zone Europe/Berlin → UTC"),
       });
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: original.id },
         data: { cronExpression: "30 7 * * 1" },
       });
       expect((await check("edited")).pass).toBe(false);
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: original.id },
         data: { timezone: "Europe/Berlin" },
       });
@@ -471,12 +479,14 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
     });
 
     it("passes an edit that moves the same schedule to the zone the owner asked for", async () => {
-      await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+      await mainnetSchedules.sokoBotSchedule.deleteMany({
+        where: { sokoBotId: botId },
+      });
       const original = await create("Report finished and waiting work.");
       await check("remember");
       const asked = { timezone: "America/New_York" };
       expect((await check("edited", asked)).pass).toBe(false);
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: original.id },
         data: { timezone: "America/New_York" },
       });
@@ -487,7 +497,9 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
     });
 
     it("reads a brief split across the bot's schedule and a Coworker Task Schedule", async () => {
-      await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+      await mainnetSchedules.sokoBotSchedule.deleteMany({
+        where: { sokoBotId: botId },
+      });
       await create("Make 2-3 images from the note and draft the post.");
       const brief = {
         promptMatches: ["codepat", "architect", "image"],
@@ -540,17 +552,19 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
     });
 
     it("fails an edit that keeps the dropped clause, passes the same id without it", async () => {
-      await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+      await mainnetSchedules.sokoBotSchedule.deleteMany({
+        where: { sokoBotId: botId },
+      });
       const original = await create("Report finished, stuck and waiting work.");
       await check("remember");
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: original.id },
         data: { cronExpression: "30 7 * * 1" },
       });
       expect(
         (await check("edited", { promptAvoids: ["stuck"] })).actual,
       ).toContain("prompt still says /stuck/");
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: original.id },
         data: { prompt: "Report finished and waiting work." },
       });
@@ -640,7 +654,7 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
         select: { id: true },
       })
     ).id;
-    const schedule = await prisma.sokoBotSchedule.create({
+    const schedule = await mainnetSchedules.sokoBotSchedule.create({
       data: {
         sokoBotId: botId,
         workspaceId,
@@ -657,7 +671,7 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
       status: "FAILED" | "DEAD_LETTER" | "COMPLETED",
       turnId?: string,
     ) =>
-      prisma.sokoBotScheduleRun.create({
+      mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: schedule.id,
           scheduledFor: new Date(Date.now() - Math.random() * 1e9),
@@ -725,7 +739,9 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
       ),
     ).toBeNull();
     expect((await claimedRunCheck({})).actual).toBe("no run claimed");
-    await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+    await mainnetSchedules.sokoBotSchedule.deleteMany({
+      where: { sokoBotId: botId },
+    });
     await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
     await prisma.sokoBot.deleteMany({ where: { id: botId } });
   });

@@ -1,5 +1,5 @@
 import type { Prisma } from "@sokosumi/database";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 
 import {
   failOpenChatRoomMentions,
@@ -19,8 +19,10 @@ import {
   type SokoBotSelector,
 } from "@/helpers/soko-bot-resolver";
 import { publishChatRoomsChanged } from "@/lib/ably/publish";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { networksThatAreOn } from "@/lib/network";
 import {
   revokeCusoSubscription,
   revokeSubscriptionsLeftByEnding,
@@ -96,7 +98,11 @@ async function eraseOwnedRecords(
   // events, tool calls, delegations, context snapshots and lab-run turns.
   await tx.sokoBotTurn.deleteMany({ where: { sokoBotId } });
   await tx.sokoBotMemoryRevision.deleteMany({ where: { sokoBotId } });
-  await tx.sokoBotSchedule.deleteMany({ where: { sokoBotId } });
+  if (networkUsesSharedSchema()) {
+    await tx.sokoBotSchedule.deleteMany({ where: { sokoBotId } });
+  } else {
+    await deleteSchedulesOnSplitTx(tx, sokoBotId);
+  }
   await tx.sokoBotIntegration.deleteMany({ where: { sokoBotId } });
   await tx.sokoBotInstalledSkill.deleteMany({ where: { sokoBotId } });
   await tx.sokoBotLabRun.deleteMany({ where: { sokoBotId } });
@@ -105,6 +111,23 @@ async function eraseOwnedRecords(
   await tx.sokoBotPendingDecision.deleteMany({ where: { sokoBotId } });
   await tx.sokoBotLegacyMessage.deleteMany({ where: { sokoBotId } });
   await tx.coworkerApiKey.deleteMany({ where: { sokoBotId: sokoBotId } });
+}
+
+/**
+ * Split layout: the bot's schedules in each Network that is on, on the
+ * deletion's transaction. Their runs and run changes go by their keys inside
+ * the Network. A Network that is off cannot be named; its rows are never run.
+ */
+async function deleteSchedulesOnSplitTx(
+  tx: Prisma.TransactionClient,
+  sokoBotId: string,
+): Promise<void> {
+  for (const network of networksThatAreOn()) {
+    await tx.$executeRaw`
+      DELETE FROM ${netTable(network, "soko_bot_schedule")}
+      WHERE "sokoBotId" = ${sokoBotId}::uuid
+    `;
+  }
 }
 
 export async function deleteSokoBot(

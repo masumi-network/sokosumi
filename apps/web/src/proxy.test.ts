@@ -46,6 +46,21 @@ describe("proxy", () => {
     expect(getSessionCookieMock).not.toHaveBeenCalled();
   });
 
+  it.each(["/bots/seo-bot"])(
+    "serves the crawler info page without a session: %s",
+    async (path) => {
+      const { NextRequest } = await import("next/server");
+      const { proxy } = await import("./proxy");
+      getSessionCookieMock.mockReturnValue(null);
+      const response = await proxy(
+        new NextRequest(`https://app.example.com${path}`),
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("location")).toBeNull();
+      expect(getSessionCookieMock).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     ["/n/weekly/embed", null],
     ["/n/weekly/embed/", null],

@@ -12,13 +12,17 @@ import { composeSokoBotPersona, type SokoBotPersona } from "../persona.js";
 import {
   isSokoBotCmoCapability,
   isSokoBotCmoReadCapability,
+  isSokoBotCmoTrendCapability,
   isSokoBotCompetitorCapability,
   SOKO_BOT_CMO_CAPABILITIES,
+  SOKO_BOT_CMO_TREND_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
   type SokoBotCapability,
 } from "../policy.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
+import { cmoUsesTrendRadar } from "../trends.js";
 import {
+  cmoUsesMarketingCouncil,
   renderWritingSkill,
   WEEKLY_ADAPTATION_WRITING_SKILL,
 } from "../writing-skills/index.js";
@@ -28,6 +32,7 @@ import {
   applyAutoResultCardsToolDescription,
 } from "./auto-result-cards.js";
 import { cmoAppliesChanges } from "./cmo-apply-changes-skill.js";
+import { applyLaunchVideoStorytellingSkill } from "./cmo-launch-video-skill.js";
 import { CMO_MODEL_TRIALS } from "./cmo-model-trials.js";
 import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
 import { cmoWritesMonthAtOnce } from "./cmo-skills.js";
@@ -63,8 +68,15 @@ import { cmoWritesStrategyStep } from "./cmo-v25-skills.js";
 import { cmoV26 } from "./cmo-v26.js";
 import { cmoV28Apply } from "./cmo-v28-apply.js";
 import { cmoV29 } from "./cmo-v29.js";
+import { cmoV30 } from "./cmo-v30.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
-import { BUILD_ON_RESULT_RULE, DECLINE_OPTIONS_RULE } from "./handoff-rules.js";
+import {
+  BUILD_ON_RESULT_RULE,
+  DECLINE_OPTIONS_RULE,
+  DECLINE_OPTIONS_V2_RULE,
+  LEAN_CLOSEOUT_AND_GROUNDING_RULE,
+  OWNER_CLOSEOUT_HYGIENE_RULE,
+} from "./handoff-rules.js";
 import {
   skillIndexSection,
   splitSkillsForTurn,
@@ -115,7 +127,10 @@ import { v36 } from "./v36.js";
 import { v37 } from "./v37.js";
 import { v38 } from "./v38.js";
 import { v39 } from "./v39.js";
+import { applyLeanCloseoutSkill } from "./v39-skills.js";
 import { v40 } from "./v40.js";
+import { v41 } from "./v41.js";
+import { v42 } from "./v42.js";
 
 /** Newest last. To iterate, add `vN.ts` and append it here. */
 export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
@@ -159,6 +174,8 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v38,
   v39,
   v40,
+  v41,
+  v42,
 ];
 export const DEFAULT_SOKO_BOT_VERSION_ID = "v40";
 
@@ -192,10 +209,11 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV26,
   cmoV28Apply,
   cmoV29,
+  cmoV30,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */
-export const CMO_SOKO_BOT_VERSION_ID = cmoV29.id;
+export const CMO_SOKO_BOT_VERSION_ID = cmoV30.id;
 /**
  * Every Cuso version. A Cuso stays on the version he was hired on until he is
  * moved, so finding one means any of these, never only the newest.
@@ -233,14 +251,30 @@ export function cmoWhatsNew(
 }
 
 export type { SokoBotSkill, SokoBotVersion };
-export { applyAutoResultCardsSkill, getSokoBotSkill, SOKO_BOT_SKILLS };
+export {
+  applyAutoResultCardsSkill,
+  applyLaunchVideoStorytellingSkill,
+  applyLeanCloseoutSkill,
+  getSokoBotSkill,
+  SOKO_BOT_SKILLS,
+};
 
 /** One version skill as this version's bot reads it. */
 export function getSokoBotSkillForVersion(
   id: string,
-  version: Pick<SokoBotVersion, "autoResultCards" | "messaging">,
+  version: Pick<
+    SokoBotVersion,
+    "autoResultCards" | "messaging" | "profile" | "launchVideoStorytelling"
+  > &
+    Partial<Pick<SokoBotVersion, "leanCloseoutAndGrounding">>,
 ): SokoBotSkill {
-  return applyAutoResultCardsSkill(getSokoBotSkill(id), version);
+  return applyLeanCloseoutSkill(
+    applyLaunchVideoStorytellingSkill(
+      applyAutoResultCardsSkill(getSokoBotSkill(id), version),
+      version,
+    ),
+    version,
+  );
 }
 
 export function getSokoBotVersion(
@@ -310,7 +344,16 @@ const CMO_CONCISE_WRITE_STRATEGY_CHANGE_REWRITE: readonly [string, string] = [
 export function sokoBotToolDescription(
   capability: SokoBotCapability,
   version: Pick<SokoBotVersion, "texts" | "autoResultCards" | "messaging"> &
-    Partial<Pick<SokoBotVersion, "skills" | "cmoChatGuidance">>,
+    Partial<
+      Pick<
+        SokoBotVersion,
+        | "skills"
+        | "cmoChatGuidance"
+        | "profile"
+        | "marketingCouncil"
+        | "leanCloseoutAndGrounding"
+      >
+    >,
 ): string {
   const base =
     version.texts === "cmo"
@@ -343,6 +386,19 @@ export function sokoBotToolDescription(
     }
     rewritten = rewritten.replaceAll(from, to);
   }
+  if (
+    (capability === "read_writing_skill" || capability === "read_skill") &&
+    cmoUsesMarketingCouncil(version)
+  ) {
+    rewritten = `${rewritten} When reading marketing-council, pass advisors (1 to 12 advisor ids) to load only the seated advisors' dossiers.`;
+  }
+  if (
+    capability === "create_newsletter_issue" &&
+    version.leanCloseoutAndGrounding === true &&
+    version.texts !== "cmo"
+  ) {
+    rewritten = `${rewritten} Tell the owner where to review and approve the draft, state plainly that sending requires their approval, and keep all claims and examples strictly grounded in the provided sources.`;
+  }
   return applyAutoResultCardsToolDescription(capability, rewritten, version);
 }
 
@@ -362,6 +418,16 @@ export function sokoBotIdentity(
     : "You are Soko Bot, the owner's autonomous Sokosumi project manager. Your operating instructions arrive each turn as the versioned OPERATING INSTRUCTIONS block; follow them exactly.";
 }
 
+const CMO_STRATEGY_STEP_USE_WHEN =
+  "write_strategy failed and Core fell back to manual strategy saves, or explaining strategy design (do NOT load when write_strategy handles the change or for routine chat calendar or post edits).";
+
+const CMO_STRATEGY_STEP_SKILL_USE_WHEN_OVERRIDES: Readonly<
+  Record<string, string>
+> = {
+  "cmo-strategy-v22": CMO_STRATEGY_STEP_USE_WHEN,
+  "cmo-strategy-archetype": CMO_STRATEGY_STEP_USE_WHEN,
+};
+
 /**
  * The skills in the system prompt: every one in full, or for a version that
  * loads skills on demand, the every-turn ones and the index. That prompt is
@@ -376,12 +442,20 @@ function systemSkillsPrompt(
       getSokoBotSkillForVersion(id, version).content.trim(),
     );
   const { always, indexed } = splitSkillsForTurn(version, []);
+  const useWhenOverrides = {
+    ...(version.autoResultCards
+      ? AUTO_RESULT_CARDS_SKILL_USE_WHEN_OVERRIDES
+      : undefined),
+    ...(version.selectiveOwnerWakes === true &&
+    version.profile === "cmo" &&
+    cmoWritesStrategyStep(version.skills)
+      ? CMO_STRATEGY_STEP_SKILL_USE_WHEN_OVERRIDES
+      : undefined),
+  };
   const index = skillIndexSection(
     indexed.map((id) => getSokoBotSkillForVersion(id, version)),
     version.profile === "cmo",
-    version.autoResultCards
-      ? AUTO_RESULT_CARDS_SKILL_USE_WHEN_OVERRIDES
-      : undefined,
+    Object.keys(useWhenOverrides).length > 0 ? useWhenOverrides : undefined,
   );
   return [
     ...always.map((id) =>
@@ -411,7 +485,13 @@ export function cmoSelfContainedChatReply(
   );
 }
 
-export { BUILD_ON_RESULT_RULE, DECLINE_OPTIONS_RULE };
+export {
+  BUILD_ON_RESULT_RULE,
+  DECLINE_OPTIONS_RULE,
+  DECLINE_OPTIONS_V2_RULE,
+  LEAN_CLOSEOUT_AND_GROUNDING_RULE,
+  OWNER_CLOSEOUT_HYGIENE_RULE,
+};
 
 /**
  * Base prompt followed by the turn's skills: every skill in full, or for a
@@ -447,7 +527,12 @@ export function composeSystemPrompt(
       ? [CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE]
       : []),
     ...(version.declineOptions ? [DECLINE_OPTIONS_RULE] : []),
+    ...(version.declineOptionsV2 ? [DECLINE_OPTIONS_V2_RULE] : []),
     ...(version.buildOnResult ? [BUILD_ON_RESULT_RULE] : []),
+    ...(version.ownerCloseoutHygiene ? [OWNER_CLOSEOUT_HYGIENE_RULE] : []),
+    ...(version.leanCloseoutAndGrounding
+      ? [LEAN_CLOSEOUT_AND_GROUNDING_RULE]
+      : []),
     ...systemSkillsPrompt(version, turn),
     ...perBot.slice(1),
   ].join("\n\n");
@@ -529,6 +614,7 @@ export function applyVersionCapabilities(
     (capability) =>
       capability !== "read_skill" &&
       !isSokoBotCmoCapability(capability) &&
+      !isSokoBotCmoTrendCapability(capability) &&
       !(cmo && isSokoBotCompetitorCapability(capability)) &&
       !messagingTools.includes(capability) &&
       // Only a small packet (v38) has a map for read_context to read from.
@@ -559,6 +645,7 @@ export function applyVersionCapabilities(
             (!isSokoBotCmoReadCapability(capability) ||
               cmoReadsOnDemand(version.skills)),
         ),
+        ...(cmoUsesTrendRadar(version) ? SOKO_BOT_CMO_TREND_CAPABILITIES : []),
         ...SOKO_BOT_COMPETITOR_CAPABILITIES,
       ]
     : [...allowed, ...skillReads];

@@ -180,7 +180,7 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
   },
   "gtm-channel-fit": {
     useWhen:
-      "classifying a business model or weighting channels into primary, supporting, and syndicated tiers while preserving full monthly volume.",
+      "classifying a business model or setting primary, supporting, and syndicated channel tiers; do NOT load for routine calendar edits, post rewrites, or channel swaps.",
   },
   "cmo-asks-before-strategy-change": {
     useWhen:

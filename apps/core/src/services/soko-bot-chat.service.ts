@@ -71,6 +71,8 @@ const CAPABILITY_LABELS: Record<string, string> = {
   read_brand_brain: "Reading the Brand Brain",
   read_report: "Reading a report",
   read_competitor_moves: "Reading competitor moves",
+  read_trend_breakouts: "Reading breakout trends",
+  read_trend_post: "Reading breakout post details",
   handle_social_comment: "Replying to a comment",
   read_seo: "Reading the SEO numbers",
   research_keywords: "Researching keywords",

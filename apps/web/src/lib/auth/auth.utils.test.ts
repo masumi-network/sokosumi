@@ -99,6 +99,46 @@ describe("oauthRequestBrand", () => {
   it("keeps Sokosumi's look without a redirect", () => {
     expect(oauthRequestBrand("client_id=cmo")).toBeUndefined();
   });
+
+  it.each([
+    [
+      "loopback MCP callback",
+      "http://127.0.0.1:54321/callback",
+      "cmo:mcp offline_access",
+    ],
+    [
+      "third-party MCP callback",
+      "https://claude.ai/api/mcp/auth_callback",
+      "openid cmo:mcp offline_access",
+    ],
+  ])(
+    "gives CMO.xyz its look for %s with cmo:mcp scope",
+    (_label, redirectUri, scope) => {
+      const params = new URLSearchParams({
+        client_id: "dyn-mcp-client",
+        redirect_uri: redirectUri,
+        scope,
+      }).toString();
+      expect(oauthRequestBrand(params)).toBe("cmo");
+    },
+  );
+
+  it.each([
+    "openid sokosumi:mcp offline_access",
+    "openid sokosumi:api offline_access",
+    "cmo:mcp sokosumi:mcp",
+    "cmo:mcp sokosumi:api",
+  ])(
+    "keeps Sokosumi's look for third-party redirect with scope %s",
+    (scope) => {
+      const params = new URLSearchParams({
+        client_id: "dyn-mcp-client",
+        redirect_uri: "http://127.0.0.1:54321/callback",
+        scope,
+      }).toString();
+      expect(oauthRequestBrand(params)).toBeUndefined();
+    },
+  );
 });
 
 describe("oauthRequestSignsUpOnWebsite", () => {

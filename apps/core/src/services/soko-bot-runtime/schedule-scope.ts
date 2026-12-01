@@ -1,4 +1,4 @@
-import { type Prisma } from "@sokosumi/database";
+import type { Prisma, SokoBotScheduleRun } from "@sokosumi/database";
 import { computeJobStatus } from "@sokosumi/database/helpers";
 import { jobForStatusComputeSelect } from "@sokosumi/database/types/job";
 import {
@@ -16,7 +16,11 @@ import {
   sokoBotUpdateScheduleInputSchema as updateScheduleInputSchema,
 } from "@sokosumi/soko-bot";
 import { SokosumiJobStatus } from "@sokosumi/utils";
-import { createNetworkScope, type NetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import {
   attenuateForChildWork,
   isWatchClientTurnId,
@@ -507,6 +511,69 @@ export interface RequireScheduledRunMayEndOptions {
   ) => Promise<boolean>;
 }
 
+/**
+ * The run of a turn, with its schedule: Mainnet's tables, where every run
+ * lives until a registered cron makes Preprod's. Raw SQL on the split layout,
+ * where the turn's transaction is on the shared side.
+ */
+async function readRunOfTurn(
+  scope: NetworkScope,
+  tx: Prisma.TransactionClient,
+  turnId: string,
+) {
+  const [row] = await tx.$queryRaw<
+    {
+      runId: string;
+      status: SokoBotScheduleRun["status"];
+      id: string;
+      name: string;
+      prompt: string;
+      sokoBotId: string;
+      workspaceId: string;
+      completedRuns: number;
+      authority: unknown;
+    }[]
+  >`
+    SELECT r."id" AS "runId", r."status", s."id", s."name", s."prompt",
+      s."sokoBotId", s."workspaceId", s."completedRuns", s."authority"
+    FROM ${scope.networkTable("soko_bot_schedule_run")} r
+    JOIN ${scope.networkTable("soko_bot_schedule")} s ON s."id" = r."scheduleId"
+    WHERE r."turnId" = ${turnId}::uuid`;
+  if (!row) return null;
+  const { runId, status, ...schedule } = row;
+  const sokoBot = await tx.sokoBot.findUnique({
+    where: { id: schedule.sokoBotId },
+    select: {
+      userId: true,
+      archivedAt: true,
+      status: true,
+      adminPausedAt: true,
+      projectId: true,
+      versionId: true,
+    },
+  });
+  return { id: runId, status, schedule: { ...schedule, sokoBot } };
+}
+
+/** What `requireOwnScheduleScope` reads of the run's schedule; see `readRunOfTurn`. */
+async function readOwnScheduleOfTurn(
+  scope: NetworkScope,
+  tx: Prisma.TransactionClient,
+  turnId: string,
+) {
+  const [row] = await tx.$queryRaw<
+    { id: string; name: string; capabilityNames: string[] }[]
+  >`
+    SELECT s."id", s."name", s."capabilityNames"
+    FROM ${scope.networkTable("soko_bot_schedule_run")} r
+    JOIN ${scope.networkTable("soko_bot_schedule")} s ON s."id" = r."scheduleId"
+    WHERE r."turnId" = ${turnId}::uuid`;
+  return row ? { schedule: row } : null;
+}
+
+/** The split layout's reads, exported for their twin test. */
+export const scheduleScopeReads = { readRunOfTurn, readOwnScheduleOfTurn };
+
 async function readScheduleJobStatus(
   scope: NetworkScope,
   input: { jobId: string; workspaceId: string },
@@ -545,34 +612,39 @@ export async function requireScheduledRunMayEnd(
   if (!ends) return;
   const refusal =
     "A scheduled run doesn't delete or switch off schedules unless its owner authorized a stop rule that is now met. Report what you found and let the owner decide.";
-  const run = await tx.sokoBotScheduleRun.findUnique({
-    where: { turnId },
-    select: {
-      id: true,
-      status: true,
-      schedule: {
+  // shortcut: a run is found in Mainnet's tables until 30-5 registers a Preprod cron
+  const runScope = createNetworkScope("mainnet");
+  const net = sharedTxAsNetworkDb(runScope, tx);
+  const run = net
+    ? await net.sokoBotScheduleRun.findUnique({
+        where: { turnId },
         select: {
           id: true,
-          name: true,
-          prompt: true,
-          sokoBotId: true,
-          workspaceId: true,
-          completedRuns: true,
-          authority: true,
-          sokoBot: {
+          status: true,
+          schedule: {
             select: {
-              userId: true,
-              archivedAt: true,
-              status: true,
-              adminPausedAt: true,
-              projectId: true,
-              versionId: true,
+              id: true,
+              name: true,
+              prompt: true,
+              sokoBotId: true,
+              workspaceId: true,
+              completedRuns: true,
+              authority: true,
+              sokoBot: {
+                select: {
+                  userId: true,
+                  archivedAt: true,
+                  status: true,
+                  adminPausedAt: true,
+                  projectId: true,
+                  versionId: true,
+                },
+              },
             },
           },
         },
-      },
-    },
-  });
+      })
+    : await scheduleScopeReads.readRunOfTurn(runScope, tx, turnId);
   if (!run) throw new SokoBotRuntimeValidationError(refusal);
   const ref = (
     capability === "update_schedule"
@@ -680,12 +752,19 @@ export async function requireOwnScheduleScope(
     )
   )
     return;
-  const run = await tx.sokoBotScheduleRun.findUnique({
-    where: { turnId },
-    select: {
-      schedule: { select: { id: true, name: true, capabilityNames: true } },
-    },
-  });
+  // shortcut: a run is found in Mainnet's tables until 30-5 registers a Preprod cron
+  const runScope = createNetworkScope("mainnet");
+  const net = sharedTxAsNetworkDb(runScope, tx);
+  const run = net
+    ? await net.sokoBotScheduleRun.findUnique({
+        where: { turnId },
+        select: {
+          schedule: {
+            select: { id: true, name: true, capabilityNames: true },
+          },
+        },
+      })
+    : await scheduleScopeReads.readOwnScheduleOfTurn(runScope, tx, turnId);
   if (!run || run.schedule.capabilityNames.includes(capability)) return;
   const ref = (
     capability === "update_schedule"

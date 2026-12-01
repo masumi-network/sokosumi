@@ -112,6 +112,7 @@ it("lists the daily pages; the brand's pages open from its name", async () => {
     "Strategy",
     "Brand Brain",
     "Competitors",
+    "Trends",
     "SEO",
     "Channels",
     "Open acme.io",

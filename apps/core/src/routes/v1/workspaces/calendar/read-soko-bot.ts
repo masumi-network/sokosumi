@@ -1,9 +1,13 @@
-import type { SokoBotScheduleRunStatus } from "@sokosumi/database";
+import type { Prisma, SokoBotScheduleRunStatus } from "@sokosumi/database";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 
 import { getEnv } from "@/config/env";
 import { visibleSokoBotWhere } from "@/helpers/visible-soko-bots";
-import prisma from "@/lib/db/prisma";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import {
   type EffectiveRun,
   effectiveRuns,
@@ -28,6 +32,67 @@ const RUN_STATE = {
   DEAD_LETTER: "failed",
 } as const satisfies Record<SokoBotScheduleRunStatus, string>;
 
+// shortcut: the admin console and the Calendar read Mainnet's schedules until 30-5
+function mainnetScope(): NetworkScope {
+  return createNetworkScope("mainnet");
+}
+
+const SCHEDULE_FIELDS = {
+  id: true,
+  name: true,
+  enabled: true,
+  timezone: true,
+  cronExpression: true,
+  runOnce: true,
+  nextRunAt: true,
+  runChanges: { select: { originalAt: true, scheduledAt: true } },
+} as const satisfies Prisma.SokoBotScheduleSelect;
+
+const BOT_FIELDS = {
+  id: true,
+  name: true,
+  userId: true,
+  projectId: true,
+  versionId: true,
+  status: true,
+  proactivePaused: true,
+  project: { select: { name: true } },
+  user: { select: { id: true, name: true, image: true } },
+  createdByUser: { select: { id: true, name: true, image: true } },
+} as const satisfies Prisma.SokoBotSelect;
+
+/**
+ * Split layout: the bots the member may see from the shared side, then
+ * Mainnet's schedules of those bots, each joined to its bot: the object the
+ * relation read returns on today's layout. Unordered, as that read is.
+ */
+async function readSchedulesOnSplit(
+  scope: NetworkScope,
+  { workspaceId, userId, options }: Parameters<CalendarReader>[0],
+) {
+  const bots = await scope.sharedDb.sokoBot.findMany({
+    where: visibleSokoBotWhere(userId, workspaceId, options),
+    select: BOT_FIELDS,
+  });
+  if (bots.length === 0) return [];
+  const byId = new Map(bots.map((bot) => [bot.id, bot]));
+  const schedules = await scope.networkDb.sokoBotSchedule.findMany({
+    where: {
+      workspaceId,
+      systemKey: null,
+      taskId: null,
+      jobId: null,
+      sokoBotId: { in: [...byId.keys()] },
+    },
+    select: { ...SCHEDULE_FIELDS, sokoBotId: true },
+  });
+  return schedules.map(({ sokoBotId, ...schedule }) => ({
+    ...schedule,
+    // The read names only these bots' ids.
+    sokoBot: byId.get(sokoBotId) as (typeof bots)[number],
+  }));
+}
+
 /**
  * Soko Bot schedule runs the member may see: the ones still to come, from
  * `nextRunAt` and the cron, and the ones that already ran, from their run
@@ -48,39 +113,20 @@ const RUN_STATE = {
  */
 export const readSokoBot: CalendarReader = async (ctx) => {
   const { workspaceId, userId, query, options } = ctx;
-  const schedules = await prisma.sokoBotSchedule.findMany({
-    where: {
-      workspaceId,
-      systemKey: null,
-      taskId: null,
-      jobId: null,
-      sokoBot: visibleSokoBotWhere(userId, workspaceId, options),
-    },
-    select: {
-      id: true,
-      name: true,
-      enabled: true,
-      timezone: true,
-      cronExpression: true,
-      runOnce: true,
-      nextRunAt: true,
-      runChanges: { select: { originalAt: true, scheduledAt: true } },
-      sokoBot: {
-        select: {
-          id: true,
-          name: true,
-          userId: true,
-          projectId: true,
-          versionId: true,
-          status: true,
-          proactivePaused: true,
-          project: { select: { name: true } },
-          user: { select: { id: true, name: true, image: true } },
-          createdByUser: { select: { id: true, name: true, image: true } },
+  const scope = mainnetScope();
+  const net = sharedTxAsNetworkDb(scope, scope.sharedDb);
+  const schedules = net
+    ? await net.sokoBotSchedule.findMany({
+        where: {
+          workspaceId,
+          systemKey: null,
+          taskId: null,
+          jobId: null,
+          sokoBot: visibleSokoBotWhere(userId, workspaceId, options),
         },
-      },
-    },
-  });
+        select: { ...SCHEDULE_FIELDS, sokoBot: { select: BOT_FIELDS } },
+      })
+    : await readSchedulesOnSplit(scope, ctx);
   if (schedules.length === 0) return { items: [], total: 0 };
 
   const from = query.cursor
@@ -94,7 +140,9 @@ export const readSokoBot: CalendarReader = async (ctx) => {
   const byId = new Map(schedules.map((schedule) => [schedule.id, schedule]));
   // A page holds at most `limit` entries after the cursor, plus every
   // schedule's entry at the cursor's own time.
-  const pastRuns = await prisma.sokoBotScheduleRun.findMany({
+  const pastRuns = await (
+    sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
+  ).sokoBotScheduleRun.findMany({
     where: {
       scheduleId: { in: [...byId.keys()] },
       scheduledFor: { gte: from, lt: query.to },

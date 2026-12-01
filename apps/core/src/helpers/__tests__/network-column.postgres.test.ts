@@ -21,6 +21,7 @@ import {
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import { describe, expect, it } from "vitest";
+import { setHistoricalEventDebit } from "@/test/charge-link";
 
 import { onSplitLayout, rolledBack } from "@/test/split-layout";
 
@@ -182,8 +183,9 @@ describe.skipIf(!enabled)("the network column", () => {
       }));
       await tx.notification.createMany({ data: notifications });
       const charged = await tx.taskEvent.create({
-        data: { taskId, cents: 500n, transactionId },
+        data: { taskId, cents: 500n },
       });
+      await setHistoricalEventDebit(tx, charged.id, transactionId);
       const uncharged = await tx.taskEvent.create({ data: { taskId } });
 
       // The Task's own History row comes from its triggers: it must stay too.
@@ -294,23 +296,31 @@ describe.skipIf(!enabled)("the network column", () => {
         data: {
           taskId: current.taskId,
           cents: 500n,
-          transactionId: currentCharge,
           network: "mainnet",
         },
       });
 
-      // Both Tasks show the same spend in History.
+      await tx.$executeRaw`
+        INSERT INTO ${netTable("mainnet", "task_event_charge")} ("taskEventId", "network", "transactionId")
+        VALUES (${currentEvent.id}, 'mainnet', ${currentCharge})`;
+
+      // History counts a charge through its link (ticket 54, slice 4). The
+      // old release's event has no tag, so it cannot have a link, and counts
+      // nothing: the rollback rule. No release that old may serve again.
       const spend = await tx.history.findMany({
         where: {
           kind: HistoryKind.TASK,
           entityId: { in: [old.taskId, current.taskId] },
         },
-        select: { amount: true, network: true },
+        select: { entityId: true, amount: true, network: true },
       });
-      expect(spend).toEqual([
-        { amount: 500n, network: null },
-        { amount: 500n, network: null },
-      ]);
+      expect(spend).toHaveLength(2);
+      expect(spend).toEqual(
+        expect.arrayContaining([
+          { entityId: old.taskId, amount: 0n, network: null },
+          { entityId: current.taskId, amount: 500n, network: null },
+        ]),
+      );
 
       // Deleting a Transaction empties the pointer and leaves the Network.
       // The split test layout has no key from the event to Mainnet's
@@ -319,10 +329,9 @@ describe.skipIf(!enabled)("the network column", () => {
       await tx.$executeRaw`
         DELETE FROM ${netTable("mainnet", "Transaction")}
         WHERE "id" IN (${oldCharge}, ${currentCharge})`;
-      const events = await tx.taskEvent.findMany({
-        where: { id: { in: [oldEventId, currentEvent.id] } },
-        select: { id: true, transactionId: true, network: true },
-      });
+      const events =
+        await tx.$queryRaw`SELECT id, "transactionId", network FROM ${sharedTable("taskEvent")}
+        WHERE id IN (${oldEventId}, ${currentEvent.id})`;
       expect(events).toHaveLength(2);
       expect(events).toEqual(
         expect.arrayContaining([
@@ -333,7 +342,7 @@ describe.skipIf(!enabled)("the network column", () => {
           },
           {
             id: currentEvent.id,
-            transactionId: onSplitLayout ? currentCharge : null,
+            transactionId: null,
             network: "mainnet",
           },
         ]),

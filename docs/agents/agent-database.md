@@ -122,8 +122,8 @@ provision upserts disposable Better Auth credential accounts:
 | Email                 | Password       | Notes                                                                                                                                 |
 | --------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `admin@sokosumi.test` | `Password123!` | Platform admin (`role: admin`) + personal workspace + owner of `admin-fixture` org                                                    |
-| `alice@sokosumi.test` | `Password123!` | Regular user + personal workspace + owner of `alice-fixture` org                                                                      |
-| `bob@sokosumi.test`   | `Password123!` | Regular user + personal workspace + owner of `bob-fixture` org                                                                        |
+| `alice@sokosumi.test` | `Password123!` | Regular user + personal workspace + owner of `alice-fixture` org; no Preprod access                                                   |
+| `bob@sokosumi.test`   | `Password123!` | Regular user + personal workspace + owner of `bob-fixture` org; Preprod access (user and `bob-fixture`), used once Preprod is on      |
 | `zero@sokosumi.test`  | `Password123!` | Regular user with credential account only — **no** personal workspace, **no** organization / membership (identity-onboarding fixture) |
 
 Fixtures opt into personal workspace + org by default. Set `createPersonalWorkspace: false` and omit / null `organization` in `scripts/agent-db/fixtures.mjs` to seed a zero-workspace user. Org fixtures still get an **organization workspace** (`organization.slug` above) with the user as `member.role = owner`. Re-seed is idempotent on slug.

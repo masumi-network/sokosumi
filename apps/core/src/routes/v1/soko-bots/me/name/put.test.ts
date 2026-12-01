@@ -2,13 +2,21 @@ import { Hono } from "hono";
 import type { RequestIdVariables } from "hono/request-id";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getStateMock, memberFindFirstMock, resolveMock, updateManyMock } =
-  vi.hoisted(() => ({
-    getStateMock: vi.fn(),
-    memberFindFirstMock: vi.fn(),
-    resolveMock: vi.fn(),
-    updateManyMock: vi.fn(),
-  }));
+const {
+  getStateMock,
+  lockMock,
+  memberFindFirstMock,
+  resolveMock,
+  roomUpdateManyMock,
+  updateManyMock,
+} = vi.hoisted(() => ({
+  getStateMock: vi.fn(),
+  lockMock: vi.fn(),
+  memberFindFirstMock: vi.fn(),
+  resolveMock: vi.fn(),
+  roomUpdateManyMock: vi.fn(),
+  updateManyMock: vi.fn(),
+}));
 
 const USER_ID = "user_1";
 const WORKSPACE_ID = "01960001-0001-7001-8001-000000000010";
@@ -74,12 +82,21 @@ vi.mock("@/services/soko-bot-state.service", () => ({
   listSharedSokoBots: vi.fn(),
 }));
 
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
+vi.mock("@/lib/db/prisma", () => {
+  // Bot and room are written in one transaction, after the bot row is locked
+  // and read again (`lockMock` answers that read).
+  const tx = {
+    $queryRaw: lockMock,
     sokoBot: { updateMany: updateManyMock },
-    member: { findFirst: memberFindFirstMock },
-  },
-}));
+    chatRoom: { updateMany: roomUpdateManyMock },
+  };
+  return {
+    default: {
+      $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+      member: { findFirst: memberFindFirstMock },
+    },
+  };
+});
 
 import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
@@ -153,6 +170,8 @@ describe("PUT /me/name and /{sokoBotId}/name", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     updateManyMock.mockResolvedValue({ count: 1 });
+    roomUpdateManyMock.mockResolvedValue({ count: 1 });
+    lockMock.mockResolvedValue([{ name: "Atlas", sharedRoomId: null }]);
   });
 
   it("renames the owner's bot with the trimmed name", async () => {
@@ -235,16 +254,102 @@ describe("PUT /me/name and /{sokoBotId}/name", () => {
     });
   });
 
+  it("renames a shared bot's own room while it still carries the old name", async () => {
+    resolveMock.mockResolvedValue({
+      id: BOT_ID,
+      userId: null,
+      workspaceId: WORKSPACE_ID,
+      name: "Team Helper",
+      sharedRoomId: "room_1",
+    });
+    memberFindFirstMock.mockResolvedValue({ role: "owner" });
+    lockMock.mockResolvedValue([
+      { name: "Team Helper", sharedRoomId: "room_1" },
+    ]);
+    getStateMock.mockResolvedValue(botState("Studio Helper", null));
+
+    const response = await put(`/${BOT_ID}/name`, { name: "Studio Helper" });
+
+    expect(response.status).toBe(200);
+    // A room someone renamed by hand keeps its name.
+    expect(roomUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "room_1", name: "Team Helper" },
+      data: { name: "Studio Helper" },
+    });
+  });
+
+  it("matches the room against the name read under the lock, not the one read before it", async () => {
+    // Another admin renamed the bot to "Helper B" between this request's first
+    // read and its lock; the room carries "Helper B" now.
+    resolveMock.mockResolvedValue({
+      id: BOT_ID,
+      userId: null,
+      workspaceId: WORKSPACE_ID,
+      name: "Team Helper",
+      sharedRoomId: "room_1",
+    });
+    memberFindFirstMock.mockResolvedValue({ role: "admin" });
+    lockMock.mockResolvedValue([{ name: "Helper B", sharedRoomId: "room_1" }]);
+    getStateMock.mockResolvedValue(botState("Helper C", null));
+
+    const response = await put(`/${BOT_ID}/name`, { name: "Helper C" });
+
+    expect(response.status).toBe(200);
+    expect(roomUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "room_1", name: "Helper B" },
+      data: { name: "Helper C" },
+    });
+  });
+
+  it("fails the rename when the room write fails, so nothing is left half done", async () => {
+    resolveMock.mockResolvedValue({
+      id: BOT_ID,
+      userId: null,
+      workspaceId: WORKSPACE_ID,
+      name: "Team Helper",
+      sharedRoomId: "room_1",
+    });
+    memberFindFirstMock.mockResolvedValue({ role: "owner" });
+    lockMock.mockResolvedValue([
+      { name: "Team Helper", sharedRoomId: "room_1" },
+    ]);
+    roomUpdateManyMock.mockRejectedValue(new Error("room write failed"));
+
+    const response = await put(`/${BOT_ID}/name`, { name: "Studio Helper" });
+
+    // The transaction rolls the bot's own write back with it (the PostgreSQL
+    // case is in name.postgres.test.ts).
+    expect(response.status).toBe(500);
+    expect(getStateMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves rooms alone for a personal bot", async () => {
+    resolveMock.mockResolvedValue({
+      id: BOT_ID,
+      userId: USER_ID,
+      workspaceId: WORKSPACE_ID,
+      name: "Atlas",
+      sharedRoomId: null,
+    });
+    getStateMock.mockResolvedValue(botState("Atlas 2", USER_ID));
+
+    const response = await put("/me/name", { name: "Atlas 2" });
+
+    expect(response.status).toBe(200);
+    expect(roomUpdateManyMock).not.toHaveBeenCalled();
+  });
+
   it("answers 404 when the bot was archived meanwhile", async () => {
     resolveMock.mockResolvedValue({
       id: BOT_ID,
       userId: USER_ID,
       workspaceId: WORKSPACE_ID,
     });
-    updateManyMock.mockResolvedValue({ count: 0 });
+    lockMock.mockResolvedValue([]);
 
     const response = await put("/me/name", { name: "Atlas" });
 
     expect(response.status).toBe(404);
+    expect(updateManyMock).not.toHaveBeenCalled();
   });
 });

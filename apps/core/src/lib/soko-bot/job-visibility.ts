@@ -1,6 +1,10 @@
 import { TaskVisibility } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
-import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
+import {
+  netTable,
+  sharedTable,
+  sharedType,
+} from "@sokosumi/database/sql-tables";
 import {
   buildHumanTaskVisibilitySql,
   type SokoBotTurnReader,
@@ -22,9 +26,10 @@ export function buildSokoBotReaderJobVisibilitySql(
       AND j."workspaceId" = ${workspaceId}::uuid
       AND (
         EXISTS (
-          SELECT 1 FROM ${sharedTable("soko_bot_delegation")} d
+          SELECT 1 FROM ${netTable(network, "soko_bot_delegation_job")} link
+          JOIN ${sharedTable("soko_bot_delegation")} d ON d.id = link."delegationId" AND d.network = link.network
           JOIN ${sharedTable("soko_bot_turn")} turn ON turn.id = d."turnId"
-          WHERE d."jobId" = j.id AND d.network = ${network}
+          WHERE link."jobId" = j.id AND link.network = ${network}
             AND turn."sokoBotId" = ${sokoBotId}::uuid
         )
         OR EXISTS (

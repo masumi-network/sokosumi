@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import type { Pool } from "pg";
 import {
   afterAll,
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -13,11 +15,40 @@ const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
 
+// `ensureEvalLanes` reuses eval lane 1 when an earlier file made it in this
+// worker's database, so this file's outcome depended on what ran before it. A
+// copy of the migrated template, made before any Core module opens a pool,
+// holds no lane: the file makes the lane itself every time.
+const laneDatabase = await vi.hoisted(async () => {
+  const source =
+    process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
+  if (
+    process.env.RUN_DATABASE_INTEGRATION_TESTS !== "true" ||
+    !source?.startsWith("postgres")
+  )
+    return undefined;
+  const { copyPostgresTestDatabase } = await import(
+    "@/test/postgres-database-copy"
+  );
+  const copy = await copyPostgresTestDatabase(source, "eval_lane_test");
+  vi.stubEnv("DATABASE_URL", copy.url);
+  vi.stubEnv("DATABASE_URL_UNPOOLED", copy.url);
+  return copy;
+});
+const pools = vi.hoisted(() => [] as Pool[]);
+
 // The lanes are real; only the model, the credits and outside calls are not.
-vi.mock("@vercel/functions", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@vercel/functions")>()),
-  waitUntil: vi.fn(),
-}));
+vi.mock("@vercel/functions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@vercel/functions")>();
+  return {
+    ...actual,
+    waitUntil: vi.fn(),
+    attachDatabasePool: (pool: Pool) => {
+      pools.push(pool);
+      actual.attachDatabasePool(pool);
+    },
+  };
+});
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -67,6 +98,7 @@ import { withFixtureSchemas } from "@/test/split-layout";
 import mount from "./post";
 
 const CASE = "ambiguous-request";
+const originalVercelEnv = process.env.VERCEL_ENV;
 
 async function tick(): Promise<{ runId: string | null; completed: boolean }> {
   const app = new OpenAPIHonoWithAuth();
@@ -91,17 +123,33 @@ async function runState(runId: string) {
 describe.skipIf(!enabled)(
   "POST /admin/evals/tick on the database's lanes",
   () => {
+    beforeAll(async () => {
+      // Whatever ran before this file in the worker, its database holds no lane.
+      expect(
+        await prisma.organization.count({
+          where: { slug: "sokosumi-evals-1" },
+        }),
+      ).toBe(0);
+    });
+
     beforeEach(async () => {
       await prisma.evalRun.deleteMany({});
     });
 
+    // Not `unstubAllEnvs`: that would also give back the lane database's URLs.
     afterEach(() => {
-      vi.unstubAllEnvs();
+      vi.stubEnv("VERCEL_ENV", originalVercelEnv);
     });
 
     afterAll(async () => {
-      await prisma.evalRun.deleteMany({});
-      await prisma.$disconnect();
+      try {
+        await prisma.evalRun.deleteMany({});
+        await prisma.$disconnect();
+        await Promise.all(pools.map((pool) => pool.end()));
+      } finally {
+        vi.unstubAllEnvs();
+        await laneDatabase?.drop();
+      }
     });
 
     it("waits while another environment's run holds the lanes: its bot and turn stay as they are", async () => {

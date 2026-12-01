@@ -1,9 +1,18 @@
 # Sokosumi CLI
 
-[VERIFIED: `package.json`] This checkout defines npm package [`@masumi_network/sokosumi`](https://www.npmjs.com/package/@masumi_network/sokosumi), version `1.1.0`, with public access.
+[VERIFIED: `package.json`] This checkout defines npm package [`@masumi_network/sokosumi`](https://www.npmjs.com/package/@masumi_network/sokosumi), with public access. Its version is in `package.json`, which the Release PR bumps (see [Release](#release)).
 It requires Node.js 26 and packages `dist` and `skills`. The binary is `sokosumi`.
 Product intent is [`VISION.md`](./VISION.md). Contract is [`SPEC.md`](./SPEC.md).
 [VERIFIED: local documentation audit, 2026-09-30] This audit did not check registry publication or package installation.
+
+## Upgrading from 1.x
+
+2.0.0 changes four things that scripts written for 1.x may rely on:
+
+- `workspaces list` now lists every Workspace, including the personal one. Rows have `workspaceId, kind, name, organizationId, slug, role, preferred`; `createdAt` and `logo` are gone. Read `workspaceId`, filter on `kind == "organization"` for organizations, or use `organizations list me` for the old list.
+- `coworkers me` is removed. Use `runtime me --coworker-id ID` with that Coworker's stored key.
+- Node.js 26 is required (`engines.node` is `26.x`).
+- `coworkers api-key --name` is an error: use `--api-key-name NAME`. `runtime receipt` needs `--coworker-id ID` and refuses `--organization-slug`; to read a receipt as yourself, use `tasks receipt TASK_ID`.
 
 ## Product direction
 
@@ -101,12 +110,30 @@ Install the framework-neutral Skill from the repository:
 npx skills add https://github.com/masumi-network/sokosumi --full-depth --skill sokosumi
 ```
 
-[REPORTED: existing distribution instructions] This command installs Skill files only. Install the CLI separately with `npm i -g @masumi_network/sokosumi`, or build this checkout below.
+[REPORTED: existing distribution instructions] This command installs Skill files only. Install the CLI separately with `curl -fsSL https://www.sokosumi.com/cli/install.sh | sh` (the newest GitHub release tarball, checked against its `SHA256SUMS`; it needs Node.js 26 and npm), or build this checkout below. `npm i -g @masumi_network/sokosumi` installs the last version published to npm, which can be older than the newest GitHub release.
 
 [VERIFIED: `package.json`, `src/cli/commands/skills.ts`] The CLI package includes the Skills beside `dist`.
-Use `sokosumi skills --json` to list them, or `sokosumi skills path` to locate their directory.
-Load `sokosumi/SKILL.md` from that directory through the host's Skill loader. CLI installation does not configure that loader.
+Use `sokosumi skills --json` to list them with their folder (`skillsDir`) and paths. `sokosumi skills path` still prints the folder but is deprecated: it prints a notice on stderr and goes away in the next major release.
 See [distribution details](skills/sokosumi/references/distribution.md).
+
+### Install the Skills for your agents
+
+```bash
+sokosumi skills install                                  # in a terminal: asks which agents and which Skills
+sokosumi skills install --yes                            # every agent found, the sokosumi Skill
+sokosumi skills install --agent claude-code --agent codex --skill sokosumi --skill tasks
+sokosumi skills install --agent cursor --skill all --project
+```
+
+`skills install` copies the bundled Skills into each agent's Skill folder: `claude-code` (`.claude/skills`), `codex` (`.codex/skills`), `cursor` (`.cursor/skills`) and `agents`, the shared `.agents/skills` that `npx skills add` and other agents read. An agent counts as found when its folder (`~/.claude`, `~/.codex`, `~/.cursor`, `~/.agents`) exists.
+
+- In a terminal it asks which agents (found ones are the default) and which Skills (default: `sokosumi`).
+- `--agent NAME` and `--skill NAME` (both repeatable; `--skill all` for every Skill) choose without asking. `--yes` takes every agent found and the `sokosumi` Skill.
+- `--global` (the default) installs under your home folder; `--project` under the current folder.
+- Without a terminal and without `--agent` or `--yes`, it installs nothing and prints the agent folders it found and how to choose.
+- It prints each Skill with its path. Running it again replaces our copies. A Skill of the same name from somewhere else is left alone and reported as skipped.
+
+Every bundled `SKILL.md` carries `source: masumi-network` in its frontmatter `metadata`. `skills install` and `sokosumi update` only replace a copy whose name matches and that carries this marker (copies from 2.0.0 and earlier are matched by their description). The value names the publisher, not the product, because the `cuso` Skill must not mention Sokosumi.
 
 ## Update
 
@@ -118,9 +145,10 @@ sokosumi config set auto-update on
 ```
 
 `sokosumi update` installs `@masumi_network/sokosumi` with the package manager that installed the CLI: npm (including nvm, fnm, asdf and Homebrew Node), pnpm, bun or Volta. It never uses sudo. When it can't tell, it prints the exact command to run.
-It then refreshes the Skills: the bundled copy (`sokosumi skills path`) and each copy that `npx skills add` installed under `~/.agents`, `~/.claude`, `~/.codex`, `~/.cursor` or the same folders in the current directory. It lists each Skill it updated, with its path.
+A CLI installed by `install.sh` follows GitHub instead of npm: `install.sh` writes `.install-channel` (`github`) into the package folder, so `sokosumi update` reads the newest `cli-v*` GitHub release, downloads its tarball, checks it against the release's `SHA256SUMS` and installs it with `npm install -g`. An npm registry install replaces the package folder and drops the marker.
+It then refreshes the Skills: the bundled copy (`skillsDir` from `sokosumi skills --json`) and each installed copy in the agent Skill folders that `sokosumi skills install` uses (`.agents`, `.claude`, `.codex`, `.cursor`), under your home folder and the current folder. It never adds a missing Skill: `sokosumi skills install` does that. It lists each Skill it updated, with its path.
 
-Once a day at most, the CLI checks npm's `latest` tag in the background and caches it in `~/.sokosumi/update-check.json`. On a terminal it prints one line on stderr after the command. It never writes to stdout: with `--json` or no terminal, read `cliUpdate { current, latest, command }` from `sokosumi version --json` or `auth whoami --json`.
+Once a day at most, the CLI checks npm's `latest` tag (or, for an `install.sh` install, the newest GitHub release) in the background and caches it in `~/.sokosumi/update-check.json`. On a terminal it prints one line on stderr after the command. It never writes to stdout: with `--json` or no terminal, read `cliUpdate { current, latest, command }` from `sokosumi version --json` or `auth whoami --json`.
 Auto-update is off by default. `sokosumi config set auto-update on` (saved in `~/.sokosumi/config.json`) or `SOKOSUMI_AUTO_UPDATE=1` installs minor and patch releases in the background after a command. A major release asks first. It doesn't run for `--json` or `runtime` commands. `CI=1` or `SOKOSUMI_NO_UPDATE_CHECK=1` turns off every check.
 
 ## Run
@@ -137,7 +165,7 @@ Or:
 pnpm --filter @masumi_network/sokosumi sokosumi
 ```
 
-That opens the Ink screen. Choose a sign-in method with Up and Down, then press Enter. Use Esc to go back and q to quit. Choose browser OAuth or a user API key. Signed-in home lists Vendors, Workspaces, and Sign out. Use the headless commands below to register or connect a Coworker. OAuth opens Core `/signin`. Stored OAuth credentials and user API keys use the OS vault. Linux persistent auth needs Secret Service. If no vault is available, use `SOKOSUMI_API_KEY` or stdin for the current run.
+In a terminal, bare `sokosumi` and `sokosumi status` open the Ink screen. Without a terminal, bare `sokosumi` prints the help overview, and `sokosumi status` prints the CLI version and sign-in state (`--json` for agents, the `auth status` fields plus `version`). Choose a sign-in method with Up and Down, then press Enter. Use Esc to go back and q to quit. Choose browser OAuth or a user API key. Signed-in home lists Vendors, Workspaces, and Sign out. Use the headless commands below to register or connect a Coworker. OAuth opens Core `/signin`. Stored OAuth credentials and user API keys use the OS vault. Linux persistent auth needs Secret Service. If no vault is available, use `SOKOSUMI_API_KEY` or stdin for the current run.
 
 Headless:
 
@@ -312,10 +340,23 @@ Do not put API keys, OAuth tokens, refresh tokens, or client secrets in this fil
 
 Configuration precedence is flags, process environment, home preferences, local `.env`, then built-in defaults. The CLI reads `.env` from the current directory and `apps/cli/.env` when present. Hosted targets have built-in registered public IDs: mainnet `GxmewjdHVAaqUEglxWdyCqVFvnTASycj`, preprod `lqhckIfBGmFhBMyCkbhvUkXHiatZVXwR`; hosted OAuth uses Core auth at `<selected-api-url>/auth` (custom `authUrl` remains an override). Local `.env`, home config, and environment values remain optional overrides. Set `SOKOSUMI_MAINNET_OAUTH_CLIENT_ID`, `SOKOSUMI_PREPROD_OAUTH_CLIENT_ID`, generic `SOKOSUMI_OAUTH_CLIENT_ID`, or pass `--client-id` only when you need a different registered client. A custom `--api-url` has no built-in client: pass `--client-id` once at `auth login`; the CLI remembers it with that host's session, so later calls need only `--api-url`.
 
+## Release
+
+Releases go through Release Please, like the Mac app. Never bump `package.json`, write `CHANGELOG.md` or push a `cli-v*` tag by hand.
+
+1. Merge Conventional Commits that touch `apps/cli`. On each push to `main`, [`release.yml`](../../.github/workflows/release.yml) keeps one CLI Release PR open ([`release-please-config.json`](release-please-config.json), component `cli`). It bumps `package.json` and writes the `CHANGELOG.md` section: `fix` is a patch, `feat` a minor, `feat!` or a `BREAKING CHANGE:` footer a major. To force a version, set `release-as` in the config, and remove it after that release.
+2. Merging the Release PR publishes: it creates the `cli-v<version>` tag and GitHub release, and `install.sh` and `sokosumi update` move to it. Get the release owner's yes on the exact version first.
+3. The tag push runs [`cli-publish.yml`](../../.github/workflows/cli-publish.yml). It tests and builds the CLI, then [`scripts/attach-release.sh`](scripts/attach-release.sh) attaches `masumi_network-sokosumi-<version>.tgz` and `SHA256SUMS` to the release.
+4. Check: the release has both files and is marked Latest, and `curl -fsSL https://www.sokosumi.com/cli/install.sh | sh` installs it.
+
+If the run fails, rerun the failed job, or run CLI publish by hand with the tag. A rerun keeps a tarball the release already has.
+
+CI doesn't publish to npm yet, so the npm package stays on its last version until that is set up.
+
 ## Build from source
 
 [CORRECTION, VERIFIED: `package.json`] The earlier publication-disabled statement was stale.
-The manifest sets public npm access and version `1.1.0`. Use Node.js 26 for this source build.
+The manifest sets public npm access. Use Node.js 26 for this source build.
 
 To run the built binary directly:
 
@@ -323,6 +364,18 @@ To run the built binary directly:
 pnpm --filter @masumi_network/sokosumi build
 node apps/cli/dist/bin/sokosumi.js --help
 ```
+
+## Help
+
+```bash
+sokosumi help                  # one screen: how to start, the command groups, global options
+sokosumi help tasks            # the tasks commands and their options (same as sokosumi tasks --help)
+sokosumi help tasks comment    # one command (same as sokosumi tasks comment --help)
+sokosumi help --all            # every command, grouped
+sokosumi help --json           # every command as JSON, for agents
+```
+
+A mistyped command names the closest matches and points to `sokosumi help`; it never prints the whole list.
 
 Local Core (with a registered local OAuth client, if using OAuth):
 

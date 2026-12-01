@@ -12,9 +12,21 @@ import {
   it,
   vi,
 } from "vitest";
-import { quote, readCatalog, userSchemas } from "./catalog.js";
+import {
+  type CatalogObject,
+  quote,
+  readCatalog,
+  userSchemas,
+} from "./catalog.js";
+import {
+  applicationRoles,
+  orphanGate,
+  summarizeTable,
+  writeSmoke,
+} from "./checks.js";
 import { crossingKeys, move } from "./move.js";
 import { guardedUrl, type Move, rehearse } from "./runner.js";
+import { type ProbeSet, writeProbes } from "./write-probes.js";
 
 const host = "localhost";
 const databaseUrl = process.env.NETWORK_REHEARSAL_TEST_DATABASE_URL;
@@ -44,6 +56,7 @@ describe.skipIf(!databaseUrl)(
     const prefix = `rehearsal_${randomBytes(5).toString("hex")}`;
     const template = `${prefix}_seed`;
     const databases = new Set<string>();
+    const roles = new Set<string>();
     let base: URL;
     let admin: Client;
     let output: string;
@@ -101,6 +114,32 @@ describe.skipIf(!databaseUrl)(
           VALUES ('fixture-agent', now(), 'fixture-agent', 'Fixture', now(), 1, 1, 'fixture-pricing', true);
         INSERT INTO "Transaction"(id, amount, "userId", "updatedAt")
           VALUES ('fixture-transaction', 17, 'fixture-user', now());
+        -- Ticket 54: a schedule that follows a Job, a run bound to a turn, a
+        -- run change. The three tables move into the Network with the Job.
+        -- Tagged as the catch-up and the History backfill leave them.
+        INSERT INTO "Job"(id, "updatedAt", "agentId", "agentJobId", "jobType", "workspaceId")
+          VALUES ('fixture-job', now(), 'fixture-agent', 'fixture-job', 'FREE',
+            '00000000-0000-4000-8000-000000000040');
+        UPDATE history SET network = 'mainnet' WHERE kind = 'JOB' AND "entityId" = 'fixture-job';
+        INSERT INTO soko_bot(id, "updatedAt", "workspaceId")
+          VALUES ('00000000-0000-4000-8000-000000000050', now(),
+            '00000000-0000-4000-8000-000000000040');
+        INSERT INTO soko_bot_turn(id, "updatedAt", "sokoBotId", "workspaceId", source,
+          "clientTurnId", "userMessage", "capabilityNames", "deadlineAt", network)
+          VALUES ('00000000-0000-4000-8000-000000000051', now(),
+            '00000000-0000-4000-8000-000000000050', '00000000-0000-4000-8000-000000000040',
+            'SCHEDULE', 'fixture-turn', 'Fixture', '{}', now(), 'mainnet');
+        INSERT INTO soko_bot_schedule(id, "updatedAt", "sokoBotId", "workspaceId", name,
+          timezone, "cronExpression", prompt, "nextRunAt", "jobId", network)
+          VALUES ('00000000-0000-4000-8000-000000000052', now(),
+            '00000000-0000-4000-8000-000000000050', '00000000-0000-4000-8000-000000000040',
+            'Fixture', 'UTC', '* * * * *', 'Fixture', now(), 'fixture-job', 'mainnet');
+        INSERT INTO soko_bot_schedule_run(id, "updatedAt", "scheduleId", "turnId", "scheduledFor")
+          VALUES ('00000000-0000-4000-8000-000000000053', now(),
+            '00000000-0000-4000-8000-000000000052', '00000000-0000-4000-8000-000000000051', now());
+        INSERT INTO soko_bot_schedule_run_change(id, "updatedAt", "scheduleId", "originalAt")
+          VALUES ('00000000-0000-4000-8000-000000000054', now(),
+            '00000000-0000-4000-8000-000000000052', now());
       `);
         await db.query("BEGIN");
         expectedCrossingKeys = crossingKeys(
@@ -133,6 +172,9 @@ describe.skipIf(!databaseUrl)(
     afterAll(async () => {
       try {
         await dropDatabases(databases);
+        for (const role of roles) {
+          await admin.query(`DROP ROLE IF EXISTS ${quote(role)}`);
+        }
       } finally {
         await admin?.end();
         if (output) await rm(output, { force: true, recursive: true });
@@ -144,43 +186,104 @@ describe.skipIf(!databaseUrl)(
       database: string,
       directory: string,
       runMove?: Move,
+      options: { roles?: string[]; probes?: () => ProbeSet } = {},
     ) {
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       try {
         return await rehearse(
-          [mode, "--allow-host", base.hostname, "--output-dir", directory],
+          [
+            mode,
+            "--allow-host",
+            base.hostname,
+            "--output-dir",
+            directory,
+            ...(mode === "run"
+              ? (options.roles ?? []).flatMap((role) => ["--app-role", role])
+              : []),
+          ],
           url(database),
-          { expectedCrossingKeys, historyGate: async () => [], runMove },
+          {
+            expectedCrossingKeys,
+            historyGate: async () => [],
+            runMove,
+            probes: options.probes,
+          },
         );
       } finally {
         log.mockRestore();
       }
     }
 
-    async function prepareSmokeFixture(database: string) {
-      await withDatabase(database, (db) =>
-        db.query(`
-      -- The production skeleton intentionally keeps the legacy bodies.
-      -- These qualified fixture bodies let the positive control reach all writes.
-      CREATE OR REPLACE FUNCTION public.sync_history_from_task_event() RETURNS trigger
-        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM shared.task; RETURN NULL; END $$;
-      CREATE OR REPLACE FUNCTION public.sync_history_from_transaction() RETURNS trigger
-        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM shared."user"; RETURN NULL; END $$;
-      CREATE OR REPLACE FUNCTION public.sync_history_from_job() RETURNS trigger
-        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM shared.project; RETURN NULL; END $$;
-      CREATE OR REPLACE FUNCTION public.sync_history_from_job_event() RETURNS trigger
-        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM mainnet."Job"; RETURN NULL; END $$;
-      CREATE OR REPLACE FUNCTION public.sync_history_from_job_input() RETURNS trigger
-        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM mainnet."jobEvent"; RETURN NULL; END $$;
-      CREATE OR REPLACE FUNCTION public.sync_history_from_job_purchase() RETURNS trigger
-        LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM mainnet."Job"; RETURN NULL; END $$;
-      DO $$ BEGIN
-        EXECUTE replace(pg_get_functiondef('public.enforce_job_project_workspace_placement()'::regprocedure),
-          'FROM "project"', 'FROM shared."project"');
-      END $$;
-    `),
+    // The positive control: every trigger function keeps the write's effect
+    // (RETURN OLD for DELETE, RETURN NEW otherwise; AFTER and statement
+    // triggers ignore the value). Found by OID in pg_trigger, applied before
+    // the move so the catalog comparison still sees equal bodies. A function
+    // that refuses every write it fires on keeps its real body.
+    async function prepareSmokeFixture(
+      database: string,
+      keep = ["soko_bot_admin_action_append_only"],
+    ) {
+      await withDatabase(database, async (db) => {
+        const { rows } = await db.query<{ fn: string }>(
+          `SELECT DISTINCT t.tgfoid::regprocedure::text AS fn
+           FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+           WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace
+             AND t.tgname <> ALL($1)`,
+          [keep],
+        );
+        for (const { fn } of rows) {
+          await db.query(`CREATE OR REPLACE FUNCTION ${fn} RETURNS trigger LANGUAGE plpgsql
+            AS $$ BEGIN IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$`);
+        }
+      });
+    }
+
+    const probeKeys = (set: ProbeSet) =>
+      set.probes
+        .flatMap(({ schema, table, triggers }) =>
+          triggers.map(({ name }) => `${schema}.${table}.${name}`),
+        )
+        .toSorted();
+
+    async function triggerKeys(database: string) {
+      return withDatabase(database, async (db) =>
+        (
+          await db.query<{ key: string }>(`
+            SELECT n.nspname || '.' || c.relname || '.' || t.tgname AS key
+            FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE NOT t.tgisinternal AND n.nspname IN ('shared', 'mainnet', 'preprod')
+            `)
+        ).rows
+          .map(({ key }) => key)
+          .toSorted(),
       );
     }
+
+    it("audits the physical key of a historical Task event", async () => {
+      await withDatabase(template, async (db) => {
+        await db.query("BEGIN");
+        try {
+          const keys = crossingKeys(await readCatalog(db, ["public"]));
+          const eventKey = keys.filter(
+            ({ table, name }) =>
+              table === "taskEvent" && name === "taskEvent_transactionId_fkey",
+          );
+          expect(eventKey).toHaveLength(1);
+          await db.query("SET LOCAL session_replication_role = replica");
+          await db.query(
+            'INSERT INTO "taskEvent" (id, "taskId", "updatedAt", "transactionId") VALUES ($1,$2,now(),$3)',
+            ["physical-key-event", "fixture-task", "absent-debit"],
+          );
+          expect(await orphanGate(db, eventKey)).toMatchObject({
+            pass: false,
+            detail: "Expected zero. orphan_rows = 1",
+          });
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      });
+    });
 
     it("passes the seeded move, exercises the writes, and reverses to the original catalog", async () => {
       const database = await copy(`${prefix}_clean`);
@@ -188,14 +291,23 @@ describe.skipIf(!databaseUrl)(
       const directory = join(output, "clean");
       expect(await execute("run", database, directory)).toBe(0);
       const report = await readFile(join(directory, "report.md"), "utf8");
+      // One probe transaction per role and search path.
       expect(
-        report.match(
-          /INSERT, UPDATE and DELETE succeeded and were rolled back/g,
-        ),
-      ).toHaveLength(8);
+        report.match(/probe writes ran in savepoints and were rolled back/g),
+      ).toHaveLength(2);
       expect(report).toMatch(
-        /successful probe firing for 7 of \d+ original user triggers/,
+        /every planned firing for (\d+) of \1 original user triggers and (\d+) of \2 Preprod copies/,
       );
+      expect(report).toContain(
+        "every planned firing for 52 of 52 original user triggers and 11 of 11 Preprod copies",
+      );
+      for (const network of ["mainnet", "preprod"]) {
+        expect(report).toContain(
+          `"${network}"."task_event_charge"."history_task_event_charge_sync" | Covered: 6/6`,
+        );
+      }
+      expect(report).toContain("Every user trigger fired as planned | PASS");
+      expect(report).toContain("Role memberships | PASS");
       expect(report).toContain(
         '"mainnet"."Job"."job_project_workspace_placement" | Covered: 4/4',
       );
@@ -203,15 +315,54 @@ describe.skipIf(!databaseUrl)(
         '"mainnet"."jobInput"."history_job_input_sync" | Covered: 6/6',
       );
       expect(report).toContain(
-        '"preprod"."jobInput"."history_job_input_sync" | NOT CHECKED:',
+        '"preprod"."jobInput"."history_job_input_sync" | Covered: 6/6',
       );
+      expect(report).toContain(
+        '"shared"."soko_bot_admin_action"."soko_bot_admin_action_append_only" | Covered: 2/2',
+      );
+      expect(report).not.toMatch(/NOT CHECKED: No write probe/);
       for (const gate of [
         "Each Network's task_event_charge CHECK accepts only its own tag | PASS",
+        "Each Network's soko_bot_delegation_job CHECK accepts only its own tag | PASS",
         "Preprod is empty | PASS",
         "Orphans on catalogued keys | PASS",
+        "Preprod-tagged Soko Bot schedules | PASS",
       ]) {
         expect(report).toContain(gate);
       }
+      // Ticket 54: the schedule, its run and its run change are Mainnet's,
+      // its key to the Job points into Mainnet, and Preprod's copies are
+      // empty with keys of their own.
+      await withDatabase(database, async (db) => {
+        const { rows: counts } = await db.query(`
+          SELECT
+            (SELECT count(*)::int FROM mainnet.soko_bot_schedule WHERE "jobId" = 'fixture-job') AS mainnet_schedules,
+            (SELECT count(*)::int FROM mainnet.soko_bot_schedule_run WHERE "turnId" IS NOT NULL) AS mainnet_runs,
+            (SELECT count(*)::int FROM mainnet.soko_bot_schedule_run_change) AS mainnet_changes,
+            (SELECT count(*)::int FROM preprod.soko_bot_schedule) AS preprod_schedules,
+            (SELECT count(*)::int FROM preprod.soko_bot_schedule_run) AS preprod_runs,
+            (SELECT count(*)::int FROM preprod.soko_bot_schedule_run_change) AS preprod_changes
+        `);
+        expect(counts).toEqual([
+          {
+            mainnet_schedules: 1,
+            mainnet_runs: 1,
+            mainnet_changes: 1,
+            preprod_schedules: 0,
+            preprod_runs: 0,
+            preprod_changes: 0,
+          },
+        ]);
+        const { rows: keys } = await db.query(`
+          SELECT conrelid::regclass::text AS child, confrelid::regclass::text AS parent
+          FROM pg_constraint WHERE conname = 'soko_bot_schedule_jobId_fkey'
+          ORDER BY conrelid::regclass::text COLLATE "C"
+        `);
+        expect(keys).toEqual([
+          { child: "mainnet.soko_bot_schedule", parent: 'mainnet."Job"' },
+          { child: "preprod.soko_bot_schedule", parent: 'preprod."Job"' },
+        ]);
+      });
       expect(await execute("rollback", database, directory)).toBe(0);
       expect(
         await readFile(join(directory, "catalog.rollback.json"), "utf8"),
@@ -288,6 +439,14 @@ describe.skipIf(!databaseUrl)(
         /Orphans on catalogued keys \| FAIL \| Expected zero\. orphan_rows = 1/,
       ],
       [
+        "preprod_refresh",
+        // Preprod's copy of the link trigger's function refreshing a Task:
+        // only Mainnet's links count towards a Task's amount.
+        `CREATE OR REPLACE FUNCTION preprod.sync_history_from_task_event_charge() RETURNS trigger
+           LANGUAGE plpgsql AS $$ BEGIN PERFORM shared.upsert_history_task('fixture-task'); RETURN NULL; END $$`,
+        /function preprod\.sync_history_from_task_event_charge\(\) \| FAIL/,
+      ],
+      [
         "nonempty_charge_clone",
         // Before Preprod's CHECK gets its literal: the move refuses.
         `SET LOCAL session_replication_role = replica;
@@ -296,6 +455,27 @@ describe.skipIf(!databaseUrl)(
          SET LOCAL session_replication_role = origin`,
         /Preprod's task_event_charge is not empty: its CHECK literal is set only on the empty copy\./,
         "SELECT EXISTS (SELECT FROM preprod.task_event_charge) AS occupied",
+      ],
+      [
+        "job_wrong_literal",
+        `ALTER TABLE preprod.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check,
+          ADD CONSTRAINT soko_bot_delegation_job_network_check CHECK (network = 'mainnet')`,
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+      ],
+      [
+        "job_missing_check",
+        "ALTER TABLE mainnet.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check",
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+      ],
+      [
+        "nonempty_job_clone",
+        // Before Preprod's CHECK gets its literal: the move refuses.
+        `SET LOCAL session_replication_role = replica;
+         INSERT INTO preprod.soko_bot_delegation_job("delegationId", network, "jobId")
+           VALUES ('00000000-0000-7000-8000-000000000001', 'mainnet', 'fault-job');
+         SET LOCAL session_replication_role = origin`,
+        /Preprod's soko_bot_delegation_job is not empty: its CHECK literal is set only on the empty copy\./,
+        "SELECT EXISTS (SELECT FROM preprod.soko_bot_delegation_job) AS occupied",
       ],
     ])(
       "detects a %s fault injected just before commit",
@@ -333,13 +513,74 @@ describe.skipIf(!databaseUrl)(
       15_000,
     );
 
+    // Ticket 54: every schedule of today's layout lands in Mainnet's table.
+    // A Preprod-tagged one stops the rehearsal before the move, and inside
+    // the move before commit.
+    it("refuses a Preprod-tagged schedule before the move", async () => {
+      const database = await copy(`${prefix}_preprod_schedule`);
+      await prepareSmokeFixture(database);
+      await withDatabase(database, (db) =>
+        db.query(`UPDATE public.soko_bot_schedule SET network = 'preprod'`),
+      );
+      const directory = join(output, "preprod-schedule");
+      expect(await execute("run", database, directory)).toBe(1);
+      const report = await readFile(join(directory, "report.md"), "utf8");
+      expect(report).toContain(
+        "Preprod-tagged Soko Bot schedules | FAIL | Expected zero. preprod_soko_bot_schedules = 1",
+      );
+      expect(report).toContain("Pre-move gates failed. The move did not run.");
+    }, 15_000);
+
+    it("refuses a Preprod-tagged schedule in Mainnet's table before commit", async () => {
+      const database = await copy(`${prefix}_preprod_schedule_commit`);
+      await prepareSmokeFixture(database);
+      const directory = join(output, "preprod-schedule-commit");
+      let injected = false;
+      const corruptMove: Move = (db, time, mode, log, runId) =>
+        move(
+          new Proxy(db, {
+            get(target, key, receiver) {
+              if (key !== "query") return Reflect.get(target, key, receiver);
+              return async (sql: string, values?: unknown[]) => {
+                if (
+                  typeof sql === "string" &&
+                  sql.includes("preprod_soko_bot_schedules")
+                ) {
+                  await db.query(
+                    `UPDATE mainnet.soko_bot_schedule SET network = 'preprod'`,
+                  );
+                  injected = true;
+                }
+                return db.query(sql, values);
+              };
+            },
+          }),
+          time,
+          mode,
+          log,
+          runId,
+        );
+      expect(await execute("run", database, directory, corruptMove)).toBe(1);
+      expect(injected).toBe(true);
+      // The move rolls back and names the gate.
+      expect(await readFile(join(directory, "report.md"), "utf8")).toContain(
+        "Move schemas | FAIL | Preprod-tagged Soko Bot schedules: Expected zero. preprod_soko_bot_schedules = 1",
+      );
+    }, 15_000);
+
     it("reports the legacy trigger failures and the skipped writes", async () => {
       const database = await copy(`${prefix}_legacy`);
       const directory = join(output, "legacy");
       expect(await execute("run", database, directory)).toBe(1);
-      expect(await readFile(join(directory, "report.md"), "utf8")).toMatch(
-        /Trigger write smoke[^\n]*\| FAIL \| INSERT: operation failed \[\w+\]\. NOT CHECKED: UPDATE, DELETE/,
+      const report = await readFile(join(directory, "report.md"), "utf8");
+      // The legacy bodies read unqualified names: SQLSTATE only, no server text.
+      expect(report).toMatch(
+        /Trigger write smoke[^\n]*\| FAIL \| Create parent rows: operation failed \[\w+\]\./,
       );
+      expect(report).toMatch(
+        /NOT CHECKED: the parent rows or the probe session failed/,
+      );
+      expect(report).not.toMatch(/relation/);
     }, 15_000);
 
     it("fails when the Job input trigger cannot resolve the Job on the login path", async () => {
@@ -355,12 +596,334 @@ describe.skipIf(!databaseUrl)(
       expect(await execute("run", database, directory)).toBe(1);
       const report = await readFile(join(directory, "report.md"), "utf8");
       expect(report).toContain(
-        'login path, mainnet.Job | FAIL | INSERT "mainnet"."jobInput": operation failed [42P01]',
+        'login path | FAIL | insert "mainnet"."jobInput": operation failed [42P01]',
       );
+      // The schema path resolves the Job: three of the six planned firings.
       expect(report).toContain(
-        '"mainnet"."jobInput"."history_job_input_sync" | NOT CHECKED: 3/6',
+        '"mainnet"."jobInput"."history_job_input_sync" | FAIL: fired 3 of 6',
+      );
+      // The failed write is rolled back to its savepoint: later tables still run.
+      expect(report).toContain(
+        '"mainnet"."jobPurchase"."history_job_purchase_sync" | Covered: 6/6',
       );
     }, 15_000);
+
+    const smokeRow = (report: string, trigger: string) =>
+      report.split("\n").find((line) => line.startsWith(`| ${trigger} `));
+
+    it("has one probe for every user trigger of the moved database", async () => {
+      const database = await copy(`${prefix}_inventory`);
+      await prepareSmokeFixture(database);
+      expect(await execute("run", database, join(output, "inventory"))).toBe(0);
+      expect(probeKeys(writeProbes())).toEqual(await triggerKeys(database));
+    }, 15_000);
+
+    it.each([
+      [
+        "a trigger without a probe",
+        `CREATE FUNCTION public.t_extra_fn() RETURNS trigger LANGUAGE plpgsql
+           AS $$ BEGIN RETURN NEW; END $$;
+         CREATE TRIGGER t_extra BEFORE INSERT ON task
+           FOR EACH ROW EXECUTE FUNCTION public.t_extra_fn()`,
+        /No probe for "shared"\."task"\."t_extra"/,
+      ],
+      [
+        "a probe without its trigger",
+        "DROP TRIGGER calendar_contact_invalidation ON contact",
+        /Probe for a trigger that does not exist: "shared"\."contact"\."calendar_contact_invalidation"/,
+      ],
+    ])(
+      "fails the report with %s",
+      async (kind, fault, failure) => {
+        const database = await copy(`${prefix}_${kind.replaceAll(" ", "_")}`);
+        await prepareSmokeFixture(database);
+        await withDatabase(database, (db) => db.query(fault));
+        const directory = join(output, kind);
+        expect(await execute("run", database, directory)).toBe(1);
+        expect(await readFile(join(directory, "report.md"), "utf8")).toMatch(
+          failure,
+        );
+      },
+      15_000,
+    );
+
+    it("fails a trigger whose WHEN clause the probe values do not meet", async () => {
+      const database = await copy(`${prefix}_when`);
+      await prepareSmokeFixture(database);
+      const directory = join(output, "when");
+      const probes = () => {
+        const set = writeProbes();
+        const task = set.probes.find(({ table }) => table === "task")!;
+        const move = task.writes.find(({ name }) => name === "move_project")!;
+        // The Project does not change, so the WHEN clauses on it are false.
+        move.statement.text = move.statement.text
+          .replace('"projectId" = $1', '"projectId" = "projectId"')
+          .replace("$2", "$1");
+        move.statement.values = move.statement.values.slice(1);
+        return set;
+      };
+      expect(
+        await execute("run", database, directory, undefined, { probes }),
+      ).toBe(1);
+      const report = await readFile(join(directory, "report.md"), "utf8");
+      expect(
+        smokeRow(report, '"shared"."task"."task_alias_old_number"'),
+      ).toContain(
+        "FAIL: fired 0 times, not 1, for move_project under role 1, login path",
+      );
+      expect(report).toMatch(/# Network rehearsal — FAIL/);
+    }, 15_000);
+
+    it("fails a trigger that is disabled", async () => {
+      const database = await copy(`${prefix}_disabled`);
+      await prepareSmokeFixture(database);
+      // Disabled before the move, so the catalog comparison stays equal.
+      await withDatabase(database, (db) =>
+        db.query(
+          "ALTER TABLE contact DISABLE TRIGGER calendar_contact_invalidation",
+        ),
+      );
+      const directory = join(output, "disabled");
+      expect(await execute("run", database, directory)).toBe(1);
+      const report = await readFile(join(directory, "report.md"), "utf8");
+      expect(
+        smokeRow(report, '"shared"."contact"."calendar_contact_invalidation"'),
+      ).toContain("FAIL: the trigger is absent or disabled");
+    }, 15_000);
+
+    it("fails a trigger that fires more often than planned", async () => {
+      const database = await copy(`${prefix}_twice`);
+      await prepareSmokeFixture(database);
+      // The first call writes the row again, which fires the trigger a second time.
+      await withDatabase(database, (db) =>
+        db.query(`CREATE OR REPLACE FUNCTION public.invalidate_calendar_for_contact_change()
+          RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+            IF pg_trigger_depth() = 1 AND TG_OP <> 'DELETE' THEN
+              UPDATE shared.contact SET "updatedAt" = "updatedAt" WHERE id = NEW.id;
+            END IF;
+            RETURN NULL; END $$`),
+      );
+      const directory = join(output, "twice");
+      expect(await execute("run", database, directory)).toBe(1);
+      expect(
+        smokeRow(
+          await readFile(join(directory, "report.md"), "utf8"),
+          '"shared"."contact"."calendar_contact_invalidation"',
+        ),
+      ).toContain(
+        "FAIL: fired 2 times, not 1, for insert under role 1, login path",
+      );
+    }, 15_000);
+
+    it("fails a trigger that did not fire on one search path although extra firings on another make the sum right", async () => {
+      const database = await copy(`${prefix}_offset`);
+      await prepareSmokeFixture(database);
+      // Zero firings on the login path; on the schema path every write also
+      // updates a side row, which fires the trigger a second time: 0 + 6 = 6.
+      await withDatabase(database, (db) =>
+        db.query(`
+          INSERT INTO contact(id, "workspaceId", name, "updatedAt")
+            VALUES ('00000000-0000-4000-8000-000000000042',
+              '00000000-0000-4000-8000-000000000040', 'Side', now());
+          CREATE OR REPLACE FUNCTION public.invalidate_calendar_for_contact_change()
+            RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+              IF pg_trigger_depth() = 1 THEN
+                UPDATE shared.contact SET "updatedAt" = "updatedAt"
+                  WHERE id = '00000000-0000-4000-8000-000000000042';
+              END IF;
+              RETURN NULL; END $$;
+          DROP TRIGGER calendar_contact_invalidation ON contact;
+          CREATE TRIGGER calendar_contact_invalidation
+            AFTER INSERT OR DELETE OR UPDATE ON contact FOR EACH ROW
+            WHEN (current_setting('search_path') = '"shared"')
+            EXECUTE FUNCTION public.invalidate_calendar_for_contact_change()`),
+      );
+      const directory = join(output, "offset");
+      expect(await execute("run", database, directory)).toBe(1);
+      const report = await readFile(join(directory, "report.md"), "utf8");
+      expect(
+        smokeRow(report, '"shared"."contact"."calendar_contact_invalidation"'),
+      ).toMatch(/FAIL: fired 0 times, not 1, for .* under role 1, login path/);
+      expect(report).toMatch(
+        /Trigger probe "shared"."contact"."calendar_contact_invalidation"/,
+      );
+    }, 15_000);
+
+    it("refuses the append-only write only with its trigger enabled", async () => {
+      const database = await copy(`${prefix}_append_only`);
+      // Every function, the refusing one included, passes the write through.
+      await prepareSmokeFixture(database, []);
+      const directory = join(output, "append-only");
+      expect(await execute("run", database, directory)).toBe(1);
+      const report = await readFile(join(directory, "report.md"), "utf8");
+      expect(report).toContain(
+        'update "shared"."soko_bot_admin_action": accepted with the trigger enabled.',
+      );
+      expect(
+        smokeRow(
+          report,
+          '"shared"."soko_bot_admin_action"."soko_bot_admin_action_append_only"',
+        ),
+      ).toContain("FAIL: fired 0 of 2");
+    }, 15_000);
+
+    it("fails when the append-only write is refused with its trigger disabled too", async () => {
+      const database = await copy(`${prefix}_refused_twice`);
+      await prepareSmokeFixture(database);
+      // A constraint refuses the probe's write whatever the trigger does.
+      await withDatabase(database, (db) =>
+        db.query(
+          "ALTER TABLE soko_bot_admin_action ADD CONSTRAINT fixture_reason CHECK (reason = 'Probe')",
+        ),
+      );
+      const directory = join(output, "refused-twice");
+      expect(await execute("run", database, directory)).toBe(1);
+      expect(await readFile(join(directory, "report.md"), "utf8")).toContain(
+        'update "shared"."soko_bot_admin_action": refused also with the trigger disabled.',
+      );
+    }, 15_000);
+
+    it("marks every trigger NOT CHECKED when the role cannot count calls", async () => {
+      const database = await copy(`${prefix}_plain`);
+      await prepareSmokeFixture(database);
+      expect(await execute("run", database, join(output, "plain"))).toBe(0);
+      const role = `${prefix}_plain`;
+      const password = randomBytes(24).toString("hex");
+      await admin.query(
+        `CREATE ROLE ${quote(role)} LOGIN PASSWORD '${password}'`,
+      );
+      roles.add(role);
+      const asPlain = new URL(url(database));
+      asPlain.username = role;
+      asPlain.password = password;
+      const plain = new Client({ connectionString: asPlain.href });
+      await plain.connect();
+      try {
+        const { checks, evidence } = await writeSmoke(
+          plain,
+          await applicationRoles(plain, []),
+        );
+        expect(checks.some(({ pass }) => pass)).toBe(false);
+        expect(checks[0].detail).toContain(
+          "NOT CHECKED: PostgreSQL cannot count function calls for this role",
+        );
+        expect(evidence.size).toBe((await triggerKeys(database)).length);
+        for (const entry of evidence.values()) {
+          expect(entry.notChecked).toContain("cannot count function calls");
+        }
+      } finally {
+        await plain.end();
+      }
+    }, 15_000);
+
+    describe("role memberships", () => {
+      const grant = (database: string, sql: string, runMove = false) => {
+        if (!runMove) return withDatabase(database, (db) => db.query(sql));
+        const injected: Move = async (db, time, mode, log, runId) => {
+          const result = await move(db, time, mode, log, runId);
+          await db.query(sql);
+          return result;
+        };
+        return injected;
+      };
+      async function membership(sql: string, before = "", name = "member") {
+        const [app, other] = [
+          `${prefix}_${name}_app`,
+          `${prefix}_${name}_other`,
+        ];
+        for (const role of [app, other]) {
+          await admin.query(`CREATE ROLE ${quote(role)} LOGIN`);
+          roles.add(role);
+        }
+        const database = await copy(`${prefix}_${name}`);
+        if (before)
+          await grant(
+            database,
+            before
+              .replaceAll("$app", quote(app))
+              .replaceAll("$other", quote(other)),
+          );
+        const directory = join(output, name);
+        const exit = await execute(
+          "run",
+          database,
+          directory,
+          grant(
+            database,
+            sql
+              .replaceAll("$app", quote(app))
+              .replaceAll("$other", quote(other)),
+            true,
+          ) as Move,
+          { roles: [app] },
+        );
+        return {
+          exit,
+          app,
+          other,
+          report: await readFile(join(directory, "report.md"), "utf8"),
+        };
+      }
+
+      it("fails when a role is granted to a selected role after the move", async () => {
+        const { exit, app, other, report } = await membership(
+          "GRANT $other TO $app",
+          "",
+          "grant",
+        );
+        expect(exit).toBe(1);
+        expect(report).toContain(
+          `Role membership changed. added: ${other} granted to ${app} by `,
+        );
+      });
+
+      it("fails when an option of a membership changes", async () => {
+        const { exit, app, other, report } = await membership(
+          "GRANT $other TO $app WITH INHERIT FALSE",
+          "GRANT $other TO $app WITH INHERIT TRUE",
+          "option",
+        );
+        expect(exit).toBe(1);
+        expect(report).toContain(`changed: ${other} granted to ${app} by `);
+        expect(report).toMatch(/inherit true[^;]*became[^;]*inherit false/);
+      });
+
+      it("passes when no membership changes", async () => {
+        const { report } = await membership(
+          "SELECT 1",
+          "GRANT $other TO $app",
+          "same",
+        );
+        expect(report).toMatch(
+          /\| Role memberships \| PASS \| Equal before and after: [^|]*granted to/,
+        );
+      });
+    });
+
+    it("commits nothing", async () => {
+      const database = await copy(`${prefix}_commit`);
+      await prepareSmokeFixture(database);
+      expect(await execute("run", database, join(output, "commit"))).toBe(0);
+      await withDatabase(database, async (db) => {
+        const tables = async () => {
+          const { rows } = await db.query<{ schema: string; name: string }>(`
+            SELECT schemaname AS schema, tablename AS name FROM pg_catalog.pg_tables
+            WHERE schemaname IN ('shared', 'mainnet', 'preprod') ORDER BY 1, 2`);
+          const summaries: Record<string, unknown> = {};
+          for (const { schema, name } of rows) {
+            summaries[`${schema}.${name}`] = await summarizeTable(db, {
+              schema,
+              name,
+            } as CatalogObject);
+          }
+          return summaries;
+        };
+        const before = await tables();
+        const { checks } = await writeSmoke(db, await applicationRoles(db, []));
+        expect(checks.every(({ pass }) => pass)).toBe(true);
+        expect(await tables()).toEqual(before);
+      });
+    }, 30_000);
 
     it.each([
       ["foreign", "COMMENT ON SCHEMA mainnet IS NULL"],

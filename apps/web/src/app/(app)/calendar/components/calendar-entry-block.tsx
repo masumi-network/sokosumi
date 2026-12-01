@@ -276,7 +276,7 @@ export function EntryBlock({
         <span className="min-w-0 truncate">{title}</span>
         {variant === "strip" && entry.kind === "companyLeave" ? (
           <span className="min-w-0 truncate opacity-70">
-            · {t(`leaveKind.${entry.leaveKind}`)}
+            · {t(`leaveKind.${entry.leaveKind ?? "AWAY"}`)}
           </span>
         ) : null}
         {who}

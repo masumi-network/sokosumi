@@ -54,26 +54,28 @@ export function countCrossingKeyOrphans(db: DbClient): Promise<OrphanCount[]> {
         sharedTable(parent),
       ),
     ),
-    ...SHARED_TO_NETWORK_KEYS.map(
-      ([child, columns, parent, , , , , routing]) => {
-        const label = PrismaRaw.sql`${network}::text AS network, ${`${child}.${columns[0]}`}::text AS key`;
-        // These shared rows belong to Mainnet, so Preprod has none to check.
-        if (routing === "mainnet" && network === "preprod") {
-          return PrismaRaw.sql`SELECT ${label}, 0::bigint AS count`;
-        }
-        const filter =
-          routing === "tagged"
-            ? PrismaRaw.sql`AND COALESCE(c.network, 'mainnet') = ${network}`
-            : PrismaRaw.empty;
-        return countOrphans(
-          label,
-          sharedTable(child),
-          columns,
-          netTable(network, parent),
-          filter,
-        );
-      },
-    ),
+    ...SHARED_TO_NETWORK_KEYS.filter(
+      ([child, columns]) =>
+        !(child === "taskEvent" && columns[0] === "transactionId") &&
+        !(child === "soko_bot_delegation" && columns[0] === "jobId"),
+    ).map(([child, columns, parent, , , , , routing]) => {
+      const label = PrismaRaw.sql`${network}::text AS network, ${`${child}.${columns[0]}`}::text AS key`;
+      // These shared rows belong to Mainnet, so Preprod has none to check.
+      if (routing === "mainnet" && network === "preprod") {
+        return PrismaRaw.sql`SELECT ${label}, 0::bigint AS count`;
+      }
+      const filter =
+        routing === "tagged"
+          ? PrismaRaw.sql`AND COALESCE(c.network, 'mainnet') = ${network}`
+          : PrismaRaw.empty;
+      return countOrphans(
+        label,
+        sharedTable(child),
+        columns,
+        netTable(network, parent),
+        filter,
+      );
+    }),
   ]);
   return db.$queryRaw<OrphanCount[]>(
     PrismaRaw.sql`${PrismaRaw.join(queries, " UNION ALL ")} ORDER BY network, key`,

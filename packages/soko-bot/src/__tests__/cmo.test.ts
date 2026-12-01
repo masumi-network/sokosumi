@@ -184,8 +184,8 @@ describe("CMO version", () => {
     );
   });
 
-  it("makes cmo-v29 the version a new hire gets", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v29");
+  it("makes cmo-v30 the version a new hire gets", () => {
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v30");
   });
 
   it("has cmo-v8 build on cmo-v7 with claims, varied pictures and LinkedIn openings", () => {
@@ -603,6 +603,34 @@ describe("cmoSaveBrandBrainInputSchema", () => {
   it("rejects an empty questions list so it cannot wipe stored ones", () => {
     expect(
       cmoSaveBrandBrainInputSchema.safeParse({ questions: [] }).success,
+    ).toBe(false);
+  });
+
+  it("accepts partial brandBrain field updates without applying empty collection defaults", () => {
+    const parsed = cmoSaveBrandBrainInputSchema.safeParse({
+      brandBrain: {
+        offers: [
+          {
+            name: "Starter Plan",
+            what: "Shared workspace access for small teams.",
+            price: "$19/user/month billed yearly",
+          },
+        ],
+      },
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.brandBrain?.offers).toHaveLength(1);
+      expect(parsed.data.brandBrain?.competitors).toBeUndefined();
+      expect(parsed.data.brandBrain?.alternatives).toBeUndefined();
+      expect(parsed.data.brandBrain?.profile).toBeUndefined();
+      expect(parsed.data.brandBrain?.questions).toBeUndefined();
+    }
+  });
+
+  it("rejects an empty brandBrain object when no other update is sent", () => {
+    expect(
+      cmoSaveBrandBrainInputSchema.safeParse({ brandBrain: {} }).success,
     ).toBe(false);
   });
 

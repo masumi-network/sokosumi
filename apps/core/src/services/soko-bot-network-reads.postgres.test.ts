@@ -1,3 +1,7 @@
+import {
+  createFixtureDelegation,
+  setHistoricalDelegationJob,
+} from "@/test-fixtures/delegation-job-writes";
 import "@hono/zod-openapi";
 
 import { createHash } from "node:crypto";
@@ -1079,16 +1083,16 @@ describe.runIf(Boolean(privateDatabase))(
           },
         });
         const sharedTurn = await runningTurn(id(34), "mainnet", id(12));
-        await prisma.sokoBotDelegation.create({
-          data: {
+        await createFixtureDelegation(
+          {
             network: "mainnet",
             turnId: sharedTurn.id,
             toolCallId: "shared-hire",
             kind: "JOB",
             action: "hire_agent",
-            jobId: ACTION_JOB,
           },
-        });
+          ACTION_JOB,
+        );
         const sharedReader = sokoBotTurnReader(OWNER, "TEAMMATE", sharedScope);
         await expect(
           loadClassificationContext(mainnet, sharedReader, workspaceId, ""),
@@ -1135,7 +1139,7 @@ describe.runIf(Boolean(privateDatabase))(
           botVersionId: "v36",
           sharedBot: false,
         });
-        await prisma.sokoBotSchedule.create({
+        await mainnet.networkDb.sokoBotSchedule.create({
           data: {
             id: scheduleId,
             sokoBotId: id(11),
@@ -1469,18 +1473,21 @@ describe.runIf(Boolean(privateDatabase))(
         await runningTurn(personalTurn, "preprod");
         await runningTurn(preprodTurn, "preprod", id(12));
         await runningTurn(mainnetTurn, "mainnet", id(12));
-        await prisma.sokoBotDelegation.createMany({
-          data: [
-            { turnId: personalTurn, jobId: HIDDEN },
-            { turnId: preprodTurn, jobId: delegatedJobId },
-          ].map((delegation) => ({
-            network: "preprod",
-            toolCallId: "delegated-job",
-            kind: "JOB",
-            action: "hire_agent",
-            ...delegation,
-          })),
-        });
+        for (const [turnId, jobId] of [
+          [personalTurn, HIDDEN],
+          [preprodTurn, delegatedJobId],
+        ]) {
+          await createFixtureDelegation(
+            {
+              turnId,
+              network: "preprod",
+              toolCallId: "delegated-job",
+              kind: "JOB",
+              action: "hire_agent",
+            },
+            jobId,
+          );
+        }
         await expect(
           tool(preprodTurn, "get_job_status", { jobId: HIDDEN }, "other-bot"),
         ).resolves.toMatchObject({ result: null });
@@ -1527,16 +1534,14 @@ describe.runIf(Boolean(privateDatabase))(
           },
         });
         const sharedTurn = await runningTurn(id(61), "preprod", id(12));
-        await prisma.sokoBotDelegation.create({
-          data: {
-            network: "preprod",
-            turnId: sharedTurn.id,
-            toolCallId: "outside-job",
-            kind: "JOB",
-            action: "hire_agent",
-            jobId: OUTSIDE_JOB,
-          },
+        const outside = await createFixtureDelegation({
+          network: "preprod",
+          turnId: sharedTurn.id,
+          toolCallId: "outside-job",
+          kind: "JOB",
+          action: "hire_agent",
         });
+        await setHistoricalDelegationJob(outside.id, OUTSIDE_JOB);
         const sharedScope = { sokoBotId: id(12), workspaceId, projectId: null };
         for (const jobId of [movedJob.id, OUTSIDE_JOB]) {
           await expect(

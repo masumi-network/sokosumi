@@ -1622,6 +1622,40 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "POST /projects/{id}/competitors/suggestions": {
     argv: [...API, "projects", "suggest-competitors", "p-1"],
   },
+  "GET /projects/{id}/trends/watchlist": {
+    argv: [...API, "trends", "watchlist", "p-1"],
+  },
+  "POST /projects/{id}/trends/watchlist": {
+    argv: [
+      ...API,
+      "trends",
+      "add-source",
+      "p-1",
+      "--input-json",
+      '{"platform":"tiktok","handle":"@acme"}',
+    ],
+  },
+  "DELETE /projects/{id}/trends/watchlist/{sourceId}": {
+    argv: [...API, "trends", "remove-source", "p-1", "src-1"],
+  },
+  "GET /projects/{id}/trends/breakouts": {
+    argv: [
+      ...API,
+      "trends",
+      "breakouts",
+      "p-1",
+      "--query",
+      "platform=tiktok",
+      "--query",
+      "windowDays=14",
+    ],
+  },
+  "GET /projects/{id}/trends/posts/{postId}": {
+    argv: [...API, "trends", "post", "p-1", "post-1"],
+  },
+  "POST /projects/{id}/trends/refresh": {
+    argv: [...API, "trends", "refresh", "p-1"],
+  },
   "GET /projects/{id}/marketing-strategies": {
     argv: [...API, "projects", "strategies", "p-1"],
   },

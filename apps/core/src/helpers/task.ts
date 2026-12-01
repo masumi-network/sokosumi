@@ -112,16 +112,17 @@ export function mapTaskFile(file: TaskFileForMapping) {
   };
 }
 
-type TaskEventWithOptionalTransaction = Omit<
+type TaskEventWithOptionalCharge = Omit<
   TaskWithIncludes["events"][number],
-  "transaction"
+  "charge"
 > & {
+  charge?: { transactionId: string } | null;
   transaction?: {
     amount: bigint;
   } | null;
 };
 
-type TaskEventForMapping = TaskEventWithOptionalTransaction & {
+type TaskEventForMapping = TaskEventWithOptionalCharge & {
   user?: { id: string; name: string; image: string | null } | null;
   coworker?: {
     id: string;
@@ -291,6 +292,7 @@ export function mapTaskEvent(
 ) {
   const {
     cents,
+    charge,
     channel,
     user: _user,
     coworker: _coworker,
@@ -306,6 +308,7 @@ export function mapTaskEvent(
 
   return {
     ...rest,
+    transactionId: charge?.transactionId ?? null,
     ...(onBehalfOfUserId ? { userId: onBehalfOfUserId } : {}),
     sokoBotId: sokoBotId ?? null,
     channel,
@@ -509,7 +512,7 @@ function mapTaskBase(
     if (!taskEventCountsOn(event.network, "mainnet")) {
       return total;
     }
-    const amount = event.transaction?.amount;
+    const amount = event.charge?.transaction?.amount;
     if (amount === undefined || amount === null) {
       return total;
     }

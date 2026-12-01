@@ -900,6 +900,8 @@ async function observe(
     sideBySide?: readonly (readonly [number, number])[];
   } = {},
 ) {
+  while (state.background.length > 0)
+    await Promise.all(state.background.splice(0));
   const before = await rows(fixture);
   state.captured.splice(0);
   state.revoked.splice(0);
@@ -1113,6 +1115,8 @@ function inCase(
         await run();
       } finally {
         state.wakeFailsAfter = false;
+        while (state.background.length > 0)
+          await Promise.all(state.background.splice(0));
         await removeMade();
       }
       for (const [level, message, times] of (onSplitLayout

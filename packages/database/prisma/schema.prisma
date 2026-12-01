@@ -587,6 +587,7 @@ model Project {
   competitorSignals  CompetitorSignal[]
   competitorChecks   CompetitorCheck[]
   competitorFeeds    CompetitorFeed[]
+  trendSources       ProjectTrendSource[]
 
   adConnections     ProjectAdConnection[]
   adAccounts        ProjectAdAccount[]
@@ -1641,7 +1642,7 @@ model Transaction {
 
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")
-  taskEvents               TaskEvent[]       @relation("TransactionTaskEvent")
+  taskEvents               TaskEvent[]       @relation("TransactionTaskEvent") @ignore
   taskEventCharges         TaskEventCharge[]
   taskPaymentClaim         TaskPaymentClaim? @relation("TransactionTaskPaymentClaim")
   refundedTaskPaymentClaim TaskPaymentClaim? @relation("RefundedTransactionTaskPaymentClaim")
@@ -1884,7 +1885,8 @@ model Job {
   share PublicShare?
 
   events             JobEvent[]
-  sokoBotDelegations SokoBotDelegation[]
+  sokoBotDelegations SokoBotDelegation[] @ignore
+  delegationJobs     SokoBotDelegationJob[]
   sokoBotSchedules   SokoBotSchedule[]
 
   purchase JobPurchase?
@@ -2873,6 +2875,10 @@ model SokoBotTurn {
   judgedAt        DateTime?
   labRun          SokoBotLabRun?
   userMessage     String
+  /// What the person typed, for a turn a chat message started: written once at
+  /// dispatch, never rebuilt from the (editable) message. `userMessage` is
+  /// the prompt built around it. Null for other turns and older rows.
+  question        String?
   finalAnswer     String?
 
   classification       Json?
@@ -3300,8 +3306,8 @@ model SokoBotDelegation {
   taskId String?
   task   Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
-  jobId String?
-  job   Job?    @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  jobId String? @ignore
+  job   Job?    @relation(fields: [jobId], references: [id], onDelete: SetNull) @ignore
 
   /// Entity status the bot last reacted to; the events sync wakes the bot when it drifts.
   lastSeenStatus  String?
@@ -3321,10 +3327,29 @@ model SokoBotDelegation {
   /// created before OwnerAuthority persistence.
   authority      Json?
 
+  jobLink SokoBotDelegationJob?
+
+  @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@unique([turnId, toolCallId])
   @@index([taskId])
   @@index([jobId])
   @@map("soko_bot_delegation")
+}
+
+/// A delegation's Job link sits in the Network its tag names. The SQL-only CHECK
+/// `soko_bot_delegation_job_network_check` fixes network to the physical table's
+/// Network ('mainnet', or 'preprod' in Preprod). A writer must supply the tag.
+model SokoBotDelegationJob {
+  delegationId String            @db.Uuid
+  network      String
+  delegation   SokoBotDelegation @relation(fields: [delegationId, network], references: [id, network], onDelete: Cascade, onUpdate: NoAction)
+
+  jobId String
+  job   Job    @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([delegationId, network])
+  @@index([jobId])
+  @@map("soko_bot_delegation_job")
 }
 
 /// Durable spend reservation and settlement ledger keyed by OwnerAuthority
@@ -4173,8 +4198,8 @@ model TaskEvent {
   sokoBotId String?  @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: SetNull)
 
-  transactionId String?
-  transaction   Transaction? @relation("TransactionTaskEvent", fields: [transactionId], references: [id], onDelete: SetNull)
+  transactionId String? @ignore
+  transaction   Transaction? @relation("TransactionTaskEvent", fields: [transactionId], references: [id], onDelete: SetNull) @ignore
   /// "mainnet" or "preprod": the Network of this event's charge. It stays
   /// when the Transaction is deleted and `transactionId` is cleared. Null on
   /// an uncharged event, and on a row written before the column or by a

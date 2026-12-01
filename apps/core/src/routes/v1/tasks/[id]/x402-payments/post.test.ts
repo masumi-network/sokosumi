@@ -195,6 +195,8 @@ const SOKO_BOT_CONTEXT: AuthenticationContext = {
 interface TxMock {
   projectSeoAnalysis: { findUnique: ReturnType<typeof vi.fn> };
   $queryRaw: ReturnType<typeof vi.fn>;
+  /** The charge's link (`linkTaskEventCharge`): the only statement it executes raw. */
+  $executeRaw: ReturnType<typeof vi.fn>;
   taskX402Payment: {
     findUnique: ReturnType<typeof vi.fn>;
     create: ReturnType<typeof vi.fn>;
@@ -490,6 +492,7 @@ function createTxMock(): TxMock {
   return {
     // VERIFIED replay takes FOR UPDATE before returning the stored header.
     $queryRaw: vi.fn().mockResolvedValue([{ "?column?": 1 }]),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     projectSeoAnalysis: { findUnique: vi.fn().mockResolvedValue(null) },
     taskX402Payment: {
       findUnique: vi
@@ -649,11 +652,20 @@ describe("POST /{id}/x402-payments", () => {
         data: {
           taskId: TASK_ID,
           cents: CENTS_FOR_DEMAND,
-          transactionId: "txn_1",
           network: "mainnet",
           sokoBotId: SOKO_BOT_CONTEXT.sokoBotId,
         },
       });
+      // One link for the charge: the scope's table, the charge event, the
+      // scope's Network and the debit.
+      expect(tx.$executeRaw.mock.calls.map(([, ...bound]) => bound)).toEqual([
+        [
+          testNetworkScope().networkTable("task_event_charge"),
+          "evt_charge_1",
+          "mainnet",
+          "txn_1",
+        ],
+      ]);
     });
 
     it("rejects a delegated coworker after collaboration succeeds", async () => {
@@ -2274,7 +2286,6 @@ describe("POST /{id}/x402-payments", () => {
         data: {
           taskId: TASK_ID,
           cents: CENTS_FOR_DEMAND,
-          transactionId: "txn_1",
           network: "mainnet",
           coworkerId: COWORKER_ID,
         },
@@ -3829,6 +3840,8 @@ describe("POST /{id}/x402-payments", () => {
           cents: CENTS_FOR_DEMAND,
         },
       });
+      // The pause event has no debit: no link.
+      expect(tx.$executeRaw).not.toHaveBeenCalled();
       expect(tx.task.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: TASK_ID, status: TaskStatus.RUNNING },

@@ -196,6 +196,10 @@ export function resolveMobileAppBackTarget(
   if (pathname.startsWith("/ads/")) {
     return { href: adsListHref(searchParams), labelKey: "back" };
   }
+  // A shared bot's console is listed on Agents, like its own back link says.
+  if (pathname.startsWith("/soko-bots/")) {
+    return { href: "/agents", labelKey: "back" };
+  }
   if (
     YOU_HUB_CHILD_PATHS.some(
       (path) => pathname === path || pathname.startsWith(`${path}/`),

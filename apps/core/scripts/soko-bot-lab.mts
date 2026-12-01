@@ -14,6 +14,10 @@ import { writeFile } from "node:fs/promises";
 import { evaluateScenario, SOKO_BOT_SCENARIOS } from "@sokosumi/soko-bot";
 import { del } from "@vercel/blob";
 import { resolveWorkspaceForContextOrNotFound } from "@/helpers/personal-workspace-error";
+import {
+  createNetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { tombstoneDriveUploadResources } from "@/services/file-catalog.service";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
@@ -24,6 +28,11 @@ import {
 } from "@/services/soko-bot-lab-scenario.service";
 import { createSokoBotSchedule } from "@/services/soko-bot-schedule.service";
 import { listSokoBotVersions } from "@/services/soko-bot-version.service";
+
+// shortcut: the lab cleans Mainnet's schedules until 30-5
+const mainnet = createNetworkScope("mainnet");
+const mainnetSchedules =
+  sharedTxAsNetworkDb(mainnet, mainnet.sharedDb) ?? mainnet.networkDb;
 
 const args = process.argv.slice(2);
 function flag(name: string): string | undefined {
@@ -119,7 +128,7 @@ async function resetLabState(owner: {
   const seeded = SOKO_BOT_SCENARIOS.flatMap((scenario) =>
     (scenario.setup?.schedules ?? []).map((schedule) => schedule.name),
   );
-  const schedules = await prisma.sokoBotSchedule.deleteMany({
+  const schedules = await mainnetSchedules.sokoBotSchedule.deleteMany({
     where: {
       sokoBotId: owner.bot.id,
       systemKey: null,

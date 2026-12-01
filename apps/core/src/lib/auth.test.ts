@@ -3,6 +3,7 @@ import { inspect } from "node:util";
 import { MemberRole } from "@sokosumi/database";
 import { ENTERPRISE_SUBSCRIPTION_EXCLUSIVITY_MESSAGE } from "@sokosumi/database/helpers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CMO_MCP_API_KEY_CONFIG_ID } from "@/lib/cmo-mcp/token-prefix";
 import { expectCoreLog } from "@/test/core-log";
 
 interface AuthorizeReferenceConfig {
@@ -86,10 +87,14 @@ const {
   const prismaTaskX402PaymentFindFirstMock = vi.fn();
   const prismaSubscriptionFindFirstMock = vi.fn();
   const prismaEnterpriseContractFindFirstMock = vi.fn();
+  const prismaApikeyUpdateManyMock = vi.fn();
   const prismaMock = {
     __prisma: true,
     $transaction: (callback: (tx: unknown) => unknown) =>
       prismaTransactionMock(callback),
+    apikey: {
+      updateMany: prismaApikeyUpdateManyMock,
+    },
     user: {
       updateMany: prismaUserUpdateManyMock,
       findUnique: prismaUserFindUniqueMock,
@@ -468,6 +473,7 @@ describe("core auth config", () => {
     prismaMock.taskX402Payment.findFirst.mockResolvedValue(null);
     prismaMock.subscription.findFirst.mockResolvedValue(null);
     prismaMock.enterpriseContract.findFirst.mockResolvedValue(null);
+    prismaMock.apikey.updateMany.mockResolvedValue({ count: 0 });
     deleteStripeCustomerBestEffortMock.mockResolvedValue(undefined);
     prismaTransactionMock.mockImplementation(async (callback) =>
       callback({
@@ -1400,6 +1406,17 @@ describe("core auth config", () => {
         where,
         update: { revoked: now },
       });
+      expect(prismaMock.apikey.updateMany).toHaveBeenCalledWith({
+        where: {
+          referenceId: userId,
+          configId: CMO_MCP_API_KEY_CONFIG_ID,
+          enabled: true,
+        },
+        data: {
+          enabled: false,
+          updatedAt: now,
+        },
+      });
     }
 
     beforeEach(() => {
@@ -1519,6 +1536,7 @@ describe("core auth config", () => {
       await runAfterHook({ path: "/sign-out", returned: { success: true } });
 
       expect(updateMany).not.toHaveBeenCalled();
+      expect(prismaMock.apikey.updateMany).not.toHaveBeenCalled();
     });
 
     it("keeps app tokens when the current password is wrong", async () => {
@@ -1531,6 +1549,7 @@ describe("core auth config", () => {
       });
 
       expect(updateMany).not.toHaveBeenCalled();
+      expect(prismaMock.apikey.updateMany).not.toHaveBeenCalled();
     });
   });
 

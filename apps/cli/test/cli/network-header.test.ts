@@ -26,6 +26,7 @@ const PREPROD_ORIGIN = new URL(PREPROD_API_URL).origin;
 const NEVER_REACH_CORE: Readonly<Record<string, string>> = {
   skills: "prints the bundled skill list",
   "skills path": "prints a local path",
+  "skills install": "copies the bundled Skills into local agent folders",
   version: "prints the package version",
   update: "asks the package registry, never Core",
   "config set": "writes a home preference",
@@ -51,6 +52,7 @@ interface DispatchCase {
 const DISPATCH_CASES: Readonly<Record<string, DispatchCase>> = {
   discover: { argv: ["discover", "--json"], reachesCore: true },
   "auth status": { argv: ["auth", "status", "--json"], reachesCore: false },
+  status: { argv: ["status", "--json"], reachesCore: false },
   "coworkers provision": {
     argv: [
       "coworkers",

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type Ref, useRef, useState } from "react";
+import { DirectAway } from "@/app/chat/components/direct-away";
 import { useRoomWorkspaceName } from "@/app/chat/components/use-room-display-name";
 import { ROOM_HEADER_ACTIONS_SLOT } from "@/app/chat/components/use-room-panel-slide";
 import type { RoomReadReceipts } from "@/app/chat/hooks/use-room-read-receipts";
@@ -430,6 +431,9 @@ export function RoomHeaderChrome({
     isDirectRoom && !room.isGroupDirect && !room.isSelfDirect
       ? getDirectParticipants(room, currentUserId)[0]
       : undefined;
+  // A teammate on Company leave: the Direct's second line says until when.
+  const awayUserId =
+    directFace?.kind === "human" && !isRoomVisit ? directFace.id : null;
   const channelTitle = (
     <>
       <ChannelDiscoverabilityIcon
@@ -559,7 +563,8 @@ export function RoomHeaderChrome({
           // Starts under the title text: the title's px-1.5, its mark's box
           // and the gap after it.
           className="text-muted-foreground max-w-full truncate ps-10 pe-1.5 text-xs md:ps-8.5"
-          title={subtitle}
+          // The away line is short and its own text; the old subtitle would mislead.
+          title={awayUserId ? undefined : subtitle}
           data-testid="room-open-subtitle"
         >
           {isRoomVisit ? (
@@ -568,7 +573,11 @@ export function RoomHeaderChrome({
               organizationName={room.organizationName}
             />
           ) : null}
-          {subtitle}
+          {awayUserId ? (
+            <DirectAway userId={awayUserId} fallback={subtitle} />
+          ) : (
+            subtitle
+          )}
         </p>
       </div>
       {/* The row above clips at its padding edge. The threads badge hangs

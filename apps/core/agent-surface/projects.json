@@ -507,6 +507,30 @@
       "cli": "projects suggest-competitors",
       "mcp": "projects_suggest_competitors"
     },
+    "GET /projects/{id}/trends/watchlist": {
+      "cli": "trends watchlist",
+      "mcp": "projects_trends_watchlist"
+    },
+    "POST /projects/{id}/trends/watchlist": {
+      "cli": "trends add-source",
+      "mcp": "projects_trends_add_source"
+    },
+    "DELETE /projects/{id}/trends/watchlist/{sourceId}": {
+      "cli": "trends remove-source",
+      "mcp": "projects_trends_remove_source"
+    },
+    "GET /projects/{id}/trends/breakouts": {
+      "cli": "trends breakouts",
+      "mcp": "projects_trends_breakouts"
+    },
+    "GET /projects/{id}/trends/posts/{postId}": {
+      "cli": "trends post",
+      "mcp": "projects_trends_post"
+    },
+    "POST /projects/{id}/trends/refresh": {
+      "cli": "trends refresh",
+      "mcp": "projects_trends_refresh"
+    },
     "GET /projects/{id}/marketing-strategies": {
       "cli": "projects strategies",
       "mcp": "projects_strategies"

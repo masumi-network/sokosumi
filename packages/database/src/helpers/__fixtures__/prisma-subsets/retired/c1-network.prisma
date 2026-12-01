@@ -1,0 +1,112 @@
+enum SharedRole {
+  OWNER
+  MEMBER
+}
+
+enum NetworkJobKind {
+  FREE
+  PAID
+}
+
+model Workspace {
+  id   String     @id @default(uuid(7)) @db.Uuid
+  name String
+  role SharedRole @default(OWNER)
+
+  tasks            TaskEvent[]
+  competitorChecks CompetitorCheck[]
+  delegations      SokoBotDelegation[]
+  jobs             Job[]
+
+  @@ignore
+  @@map("workspace")
+}
+
+model TaskEvent {
+  id          String           @id @default(uuid(7))
+  workspaceId String           @db.Uuid
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  network     String?
+  charge      TaskEventCharge?
+
+  @@unique([id, network], map: "taskEvent_id_network_key")
+  @@ignore
+  @@map("taskEvent")
+}
+
+model CompetitorCheck {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  workspaceId   String       @db.Uuid
+  workspace     Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  day           String
+  transactionId String?      @unique
+  transaction   Transaction? @relation("TransactionCompetitorCheck", fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, day])
+  @@ignore
+  @@map("competitor_check")
+}
+
+model SokoBotDelegation {
+  id          String                @id @default(uuid(7)) @db.Uuid
+  workspaceId String                @db.Uuid
+  workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  network     String?
+  jobLink     SokoBotDelegationJob?
+
+  @@unique([id, network], map: "soko_bot_delegation_id_network_key")
+  @@ignore
+  @@map("soko_bot_delegation")
+}
+
+view WorkspaceSummary {
+  id   String @unique @db.Uuid
+  name String
+
+  @@ignore
+  @@map("workspace_summary")
+}
+
+model Job {
+  id             String                 @id @default(uuid(7))
+  workspaceId    String                 @db.Uuid
+  workspace      Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Restrict) @ignore
+  kind           NetworkJobKind         @default(PAID)
+  transactionId  String?                @unique
+  transaction    Transaction?           @relation("TransactionJob", fields: [transactionId], references: [id], onDelete: SetNull)
+  delegationJobs SokoBotDelegationJob[]
+
+  @@map("Job")
+}
+
+model Transaction {
+  id               String            @id @default(uuid(7))
+  amountCents      BigInt
+  job              Job?              @relation("TransactionJob")
+  taskEventCharges TaskEventCharge[]
+  competitorCheck  CompetitorCheck?  @relation("TransactionCompetitorCheck") @ignore
+
+  @@map("Transaction")
+}
+
+model TaskEventCharge {
+  taskEventId   String
+  network       String
+  taskEvent     TaskEvent   @relation(fields: [taskEventId, network], references: [id, network], onDelete: Cascade, onUpdate: NoAction) @ignore
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([taskEventId, network])
+  @@map("task_event_charge")
+}
+
+model SokoBotDelegationJob {
+  delegationId String            @db.Uuid
+  network      String
+  delegation   SokoBotDelegation @relation(fields: [delegationId, network], references: [id, network], onDelete: Cascade, onUpdate: NoAction) @ignore
+  jobId        String
+  job          Job               @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([delegationId, network])
+  @@map("soko_bot_delegation_job")
+}

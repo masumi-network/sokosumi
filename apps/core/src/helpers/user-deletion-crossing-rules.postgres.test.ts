@@ -130,6 +130,7 @@ async function keysWithAParentGone(
 // agree on it: an invalidation's id and its number from a sequence. Every
 // other value of every table is compared.
 const RUN_SPECIFIC: Record<string, string> = {
+  taskEvent: "to_jsonb(t) - 'transactionId'",
   calendar_invalidation_outbox:
     "(to_jsonb(t) - 'id' - 'calendarRevision') #- '{payload,calendarRevision}'",
 };
@@ -197,6 +198,9 @@ async function dropCrossingKeys(tx: Tx): Promise<number> {
   return statements.length;
 }
 
+// S4 stays until 54-15 removes it (open question 4); inside the Network the
+// database key does its work, so the statement changes no row.
+const KEPT_SCHEDULE_RULE = "soko_bot_schedule.jobId";
 describe.runIf(ON_POSTGRES)(
   "the account deletion and the crossing keys",
   () => {
@@ -298,6 +302,12 @@ describe.runIf(ON_POSTGRES)(
      */
     async function expectTheNamedRows(tx: Tx, { id }: DeletionWorld) {
       for (const network of networks) {
+        const links = await tx.$queryRaw<{ jobId: string }[]>`
+          SELECT "jobId" FROM ${netTable(network, "soko_bot_delegation_job")}
+          WHERE "delegationId" = ANY(${[id(`delegation.${network}`), id("delegation.twin")]}::uuid[])`;
+        expect(links).toEqual(
+          network === "mainnet" ? [{ jobId: id("job.twin") }] : [],
+        );
         for (const [table, { kept, gone }] of Object.entries(
           networkRowsAfterDeletion(network),
         ) as [
@@ -347,6 +357,10 @@ describe.runIf(ON_POSTGRES)(
               `ALTER TABLE "${names.DATABASE_SCHEMA_SHARED}"."taskEvent" ADD CONSTRAINT "taskEvent_transactionId_fkey" FOREIGN KEY ("transactionId") REFERENCES "${names.DATABASE_SCHEMA_MAINNET}"."Transaction"(id) ON UPDATE CASCADE ON DELETE SET NULL NOT VALID`,
             );
           };
+          const historicalColumns = () => tx.$queryRaw<
+            { id: string; debit: string | null }[]
+          >`
+            SELECT id, "transactionId" AS debit FROM ${sharedTable("taskEvent")} ORDER BY id`;
           await withTheEventDebitKey();
           seeded = await tableDigests(tx);
           parents = await referencedParents(tx, networks);
@@ -354,6 +368,7 @@ describe.runIf(ON_POSTGRES)(
           await deleteAccount(tx, ada, { rules: false });
           await expectTheNamedRows(tx, world);
           byTheKeys = await tableDigests(tx);
+          const physical = await historicalColumns();
           keysThatFired = await keysWithAParentGone(tx, parents);
           await backToTheWorld(tx);
           await withTheEventDebitKey();
@@ -362,6 +377,7 @@ describe.runIf(ON_POSTGRES)(
           changedBesideTheKeys = core.counts;
           await expectTheNamedRows(tx, world);
           byCoreBesideTheKeys = await tableDigests(tx);
+          expect(await historicalColumns()).toEqual(physical);
           await backToTheWorld(tx);
           await withTheEventDebitKey();
 
@@ -370,11 +386,24 @@ describe.runIf(ON_POSTGRES)(
           changedAlone = core.counts;
           await expectTheNamedRows(tx, world);
           byCoreAlone = await tableDigests(tx);
+          const stale = new Set(
+            networks.map((network) => world.id(`event.charged.${network}`)),
+          );
+          expect(await historicalColumns()).toEqual(
+            physical.map((row) =>
+              stale.has(row.id)
+                ? { ...row, debit: world.id("transaction.adaSpend") }
+                : row,
+            ),
+          );
           orphansByCoreAlone = await countOrphans(tx);
         }, preprod);
 
-        // 24 keys from each Network into shared, 8 from shared into Mainnet.
-        expect(droppedKeys).toBe(24 * networks.length + 8);
+        // 30 keys from each Network into shared, 7 from shared into Mainnet.
+        expect(droppedKeys).toBe(
+          NETWORK_TO_SHARED_KEYS.length * networks.length +
+            SHARED_TO_NETWORK_KEYS.length,
+        );
         expect(byTheKeys).not.toEqual(seeded);
         expect(byCoreBesideTheKeys).toEqual(byTheKeys);
         expect(byCoreAlone).toEqual(byTheKeys);
@@ -388,11 +417,17 @@ describe.runIf(ON_POSTGRES)(
         // Without them every statement does its key's work.
         const keys = [
           ...new Set(parents.map(({ key }) => key.split(" ")[1])),
+          KEPT_SCHEDULE_RULE,
         ].sort();
         expect(Object.keys(changedAlone).sort()).toEqual(keys);
         expect(
-          Object.entries(changedAlone).filter(([, rows]) => rows === 0),
+          Object.entries(changedAlone).filter(
+            ([key, rows]) => rows === 0 && key !== KEPT_SCHEDULE_RULE,
+          ),
         ).toEqual([]);
+        // The schedule's key to its Job is inside each Network and is not
+        // dropped: the database removed the schedules before the statement ran.
+        expect(changedAlone[KEPT_SCHEDULE_RULE]).toBe(0);
         expect(orphansByCoreAlone.filter(({ count }) => count > 0n)).toEqual(
           [],
         );
@@ -401,8 +436,8 @@ describe.runIf(ON_POSTGRES)(
         // every Network the key applies to: the deletion removed a row it
         // pointed at. A key added to the table without a row here fails this.
         expect(keysThatFired).toEqual(parents.map(({ key }) => key));
-        // 13 keys out of a Network and 8 into Mainnet; 3 of the 8 into Preprod.
-        expect(parents).toHaveLength(networks.length === 2 ? 37 : 21);
+        // The retired delegation Job key no longer belongs to account deletion.
+        expect(parents).toHaveLength(networks.length === 2 ? 31 : 18);
       },
       120_000,
     );

@@ -455,12 +455,8 @@ export async function applyJobRules(
 ): Promise<RuleCounts> {
   if (jobIds.length === 0) return {};
   return {
-    "soko_bot_delegation.jobId": await tx.$executeRaw`
-      UPDATE ${sharedTable("soko_bot_delegation")} SET "jobId" = NULL
-      WHERE "jobId" = ANY(${jobIds}) AND COALESCE("network", 'mainnet') = ${network}
-    `,
     "soko_bot_schedule.jobId": await tx.$executeRaw`
-      DELETE FROM ${sharedTable("soko_bot_schedule")}
+      DELETE FROM ${netTable(network, "soko_bot_schedule")}
       WHERE "jobId" = ANY(${jobIds}) AND COALESCE("network", 'mainnet') = ${network}
     `,
     ...(network === "mainnet"
@@ -498,14 +494,6 @@ export async function applyUserRules(
     add("Transaction.userId", transactions.length);
     if (transactions.length > 0) {
       const transactionIds = transactions.map((transaction) => transaction.id);
-      add(
-        "taskEvent.transactionId",
-        await tx.$executeRaw`
-          UPDATE ${sharedTable("taskEvent")} SET "transactionId" = NULL
-          WHERE COALESCE("network", 'mainnet') = ${network}
-            AND "transactionId" = ANY(${transactionIds})
-        `,
-      );
       if (network === "mainnet") {
         add(
           "competitor_check.transactionId",

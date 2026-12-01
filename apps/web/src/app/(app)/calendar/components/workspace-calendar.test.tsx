@@ -231,6 +231,7 @@ const ITEMS: WorkspaceCalendarEntry[] = [
     leaveId: "55555555-5555-7555-8555-555555555555",
     personId: "66666666-6666-7666-8666-666666666666",
     personName: "Albina",
+    userId: ALBINA.id,
     leaveKind: "HOLIDAY",
     date: "2026-12-02",
     from: "2026-12-02",

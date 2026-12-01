@@ -208,7 +208,6 @@ function buildTaskEventFixture(
     userId: null,
     coworkerId: null,
     sokoBotId: null,
-    transactionId: null,
     network: null,
     cents: null,
     user: null,
@@ -414,6 +413,25 @@ describe("mapTaskEvent", () => {
     });
     expect(mapped).not.toHaveProperty("user");
     expect(mapped).not.toHaveProperty("sokoBot");
+  });
+
+  it("answers the linked debit's id and no charge key", () => {
+    const mapped = mapTaskEvent(
+      buildTaskEventFixture({
+        transactionId: "txn_column",
+        network: "mainnet",
+        charge: { transactionId: "txn_link" },
+      }),
+    );
+    expect(mapped.transactionId).toBe("txn_link");
+    expect(mapped).not.toHaveProperty("charge");
+  });
+
+  it("answers no charge for a column without a link", () => {
+    const mapped = mapTaskEvent(
+      buildTaskEventFixture({ transactionId: "txn_old", charge: null }),
+    );
+    expect(mapped.transactionId).toBeNull();
   });
 });
 
@@ -1015,7 +1033,7 @@ describe("mapTask", () => {
             },
           },
           purchase: null,
-          transaction: null,
+          charge: null,
           events: [],
           ...defaultNestedJobUserOrg,
         },
@@ -1084,8 +1102,11 @@ describe("mapTask", () => {
           cents: convertCreditsToCents(2),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(2) * -1n,
+          charge: {
+            transactionId: "txn_cancel",
+            transaction: {
+              amount: convertCreditsToCents(2) * -1n,
+            },
           },
         },
         {
@@ -1102,7 +1123,7 @@ describe("mapTask", () => {
           transactionId: null,
           network: null,
           cents: null,
-          transaction: null,
+          charge: null,
           user: defaultTaskUser,
         },
         {
@@ -1120,8 +1141,11 @@ describe("mapTask", () => {
           network: null,
           cents: convertCreditsToCents(3),
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(3) * -1n,
+          charge: {
+            transactionId: "txn_complete",
+            transaction: {
+              amount: convertCreditsToCents(3) * -1n,
+            },
           },
           user: null,
         },
@@ -1186,7 +1210,10 @@ describe("mapTask", () => {
           cents: convertCreditsToCents(3),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: { amount: convertCreditsToCents(3) * -1n },
+          charge: {
+            transactionId: "txn_complete",
+            transaction: { amount: convertCreditsToCents(3) * -1n },
+          },
         },
         {
           id: "evt_topup",
@@ -1202,7 +1229,7 @@ describe("mapTask", () => {
           transactionId: null,
           network: null,
           cents: convertCreditsToCents(10),
-          transaction: null,
+          charge: null,
           user: defaultTaskUser,
         },
       ],
@@ -1265,8 +1292,11 @@ describe("mapTask", () => {
           cents: convertCreditsToCents(2),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(2) * -1n,
+          charge: {
+            transactionId: "txn_settled",
+            transaction: {
+              amount: convertCreditsToCents(2) * -1n,
+            },
           },
         },
         {
@@ -1285,7 +1315,7 @@ describe("mapTask", () => {
           cents: convertCreditsToCents(7),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: null,
+          charge: null,
         },
       ],
     } as unknown as TaskWithIncludes;
@@ -1346,8 +1376,11 @@ describe("mapTask", () => {
           cents: convertCreditsToCents(5),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(2) * -1n,
+          charge: {
+            transactionId: "txn_partial",
+            transaction: {
+              amount: convertCreditsToCents(2) * -1n,
+            },
           },
         },
       ],

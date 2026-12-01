@@ -174,7 +174,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 6>",
               "<time>",
@@ -183,7 +183,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 3>",
               "mainnet"
             ]
           },
@@ -960,7 +959,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 7>",
               "<time>",
@@ -969,7 +968,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 3>",
               "mainnet"
             ]
           },
@@ -1435,7 +1433,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -1444,7 +1442,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -2496,7 +2493,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -2505,7 +2502,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -3622,7 +3618,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 6>",
               "<time>",
@@ -3631,7 +3627,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 3>",
               "mainnet"
             ]
           },
@@ -4657,7 +4652,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 2>",
               "<time>",
@@ -5205,7 +5200,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -5214,7 +5209,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -5357,7 +5351,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -5366,7 +5360,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -5457,7 +5450,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 2>",
               "<time>",
@@ -6011,7 +6004,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -6020,7 +6013,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -6111,7 +6103,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 2>",
               "<time>",
@@ -6249,7 +6241,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -6258,7 +6250,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -6800,7 +6791,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 6>",
               "<time>",
@@ -6809,7 +6800,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 3>",
               "mainnet"
             ]
           },
@@ -7585,7 +7575,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 7>",
               "<time>",
@@ -7594,7 +7584,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 3>",
               "mainnet"
             ]
           },
@@ -8059,7 +8048,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -8068,7 +8057,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -9117,7 +9105,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -9126,7 +9114,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -10241,7 +10228,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 6>",
               "<time>",
@@ -10250,7 +10237,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 3>",
               "mainnet"
             ]
           },
@@ -11272,7 +11258,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 2>",
               "<time>",
@@ -11818,7 +11804,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -11827,7 +11813,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -11969,7 +11954,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -11978,7 +11963,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -12068,7 +12052,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 2>",
               "<time>",
@@ -12621,7 +12605,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -12630,7 +12614,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },
@@ -12720,7 +12703,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"public\".\"TaskStatus\"),$6,CAST($7::text AS \"public\".\"Channel\"),$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 2>",
               "<time>",
@@ -12857,7 +12840,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8,$9) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"transactionId\", \"public\".\"taskEvent\".\"network\"",
+            "sql": "INSERT INTO \"public\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"cents\",\"channel\",\"coworkerId\",\"network\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"Channel\"),$7,$8) RETURNING \"public\".\"taskEvent\".\"id\", \"public\".\"taskEvent\".\"createdAt\", \"public\".\"taskEvent\".\"updatedAt\", \"public\".\"taskEvent\".\"taskId\", \"public\".\"taskEvent\".\"status\"::text, \"public\".\"taskEvent\".\"comment\", \"public\".\"taskEvent\".\"cents\", \"public\".\"taskEvent\".\"authenticationUrl\", \"public\".\"taskEvent\".\"channel\"::text, \"public\".\"taskEvent\".\"userId\", \"public\".\"taskEvent\".\"coworkerId\", \"public\".\"taskEvent\".\"sokoBotId\", \"public\".\"taskEvent\".\"network\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -12866,7 +12849,6 @@
               "20000000000",
               "SOKOSUMI",
               "<coworker>",
-              "<id 2>",
               "mainnet"
             ]
           },

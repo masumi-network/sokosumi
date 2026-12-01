@@ -178,7 +178,7 @@ function buildFilterSql(
 function sharedReceiptJoins(scope: NetworkScope) {
   const { network } = scope;
   // The SQL form of `taskEventCountsOn`, inside the lateral, before its oldest-event pick: a Preprod event of an equal transaction id never lends a Mainnet entry its Task.
-  const taskEvent = PrismaRaw.sql`e."transactionId" = t."id" AND ${taskEventCountsOnSql("e", network)}`;
+  const taskEvent = PrismaRaw.sql`l."transactionId" = t."id" AND ${taskEventCountsOnSql("e", network)}`;
   if (ownsUntaggedSharedRows(network)) {
     return {
       taskEvent,
@@ -295,6 +295,7 @@ function buildLedgerSql(params: BuildTransactionHistoryParams): PrismaRaw.Sql {
     LEFT JOIN LATERAL (
       SELECT e."id", e."taskId", e."comment"
       FROM ${sharedTable("taskEvent")} AS e
+      JOIN ${params.billingScope.networkTable("task_event_charge")} AS l ON l."taskEventId" = e."id"
       WHERE ${shared.taskEvent}
       ORDER BY e."createdAt" ASC, e."id" ASC
       LIMIT 1
@@ -307,8 +308,8 @@ function buildLedgerSql(params: BuildTransactionHistoryParams): PrismaRaw.Sql {
     LEFT JOIN ${sharedTable("soko_bot")} AS sb ON sb."id" = sbu."sokoBotId"
     -- A usage row's reference is the turn it billed.
     LEFT JOIN ${sharedTable("soko_bot_turn")} AS sbt ON sbt."id"::TEXT = sbu."referenceId"
-    LEFT JOIN ${sharedTable("soko_bot_schedule_run")} AS sbr ON sbr."turnId" = sbt."id"
-    LEFT JOIN ${sharedTable("soko_bot_schedule")} AS sbs ON sbs."id" = sbr."scheduleId"
+    LEFT JOIN ${params.billingScope.networkTable("soko_bot_schedule_run")} AS sbr ON sbr."turnId" = sbt."id"
+    LEFT JOIN ${params.billingScope.networkTable("soko_bot_schedule")} AS sbs ON sbs."id" = sbr."scheduleId"
     LEFT JOIN ${sharedTable("contact_people_search")} AS cps ON ${shared.contacts}
     LEFT JOIN ${sharedTable("contact_list")} AS cl ON cl."id" = cps."listId"
     LEFT JOIN ${sharedTable("contact")} AS ct ON ct."id" = cps."contactId"

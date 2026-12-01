@@ -54,6 +54,7 @@ import {
   vi,
 } from "vitest";
 import type { NetworkDb } from "@/lib/db/network-scope";
+import { emptyTaskChargeRead } from "@/test/charge-link";
 import { expectCoreLog } from "@/test/core-log";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
@@ -1997,6 +1998,21 @@ describe.runIf(enabled && !onSplitLayout)(
               text,
               values,
             }));
+            if (
+              name === "move_task_noop" ||
+              name === "move_task_with_job_to_org_b"
+            ) {
+              // Restore the historical position of the debit after checking both relation reads.
+              const linkIndex = name === "move_task_noop" ? 48 : 63;
+              const debitIndex = name === "move_task_noop" ? 65 : 80;
+              expect(stmts[linkIndex], key).toEqual(emptyTaskChargeRead);
+              const [debit] = stmts.splice(debitIndex, 1);
+              expect(debit, key).toEqual({
+                text: 'SELECT "public"."Transaction"."id", "public"."Transaction"."amount" FROM "public"."Transaction" WHERE "public"."Transaction"."id" IN (NULL) OFFSET $1',
+                values: ["0"],
+              });
+              stmts.splice(linkIndex, 1, debit!);
+            }
             const entry: BaselineEntry = {
               status: res.status,
               body: sha256(
@@ -5389,6 +5405,8 @@ async function runRenameSchedule(
               statusHash: `sync-${key}`,
             } as never,
             () => {},
+            // The tick's fence is not this race's subject: it sends nothing.
+            async () => {},
           ),
         );
         await Promise.race([

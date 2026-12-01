@@ -1,13 +1,21 @@
 import {
   applyAutoResultCardsSkill,
+  applyLaunchVideoStorytellingSkill,
+  applyLeanCloseoutSkill,
   availableWritingSkills,
   cmoRevisedWritingSkills,
   cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
+  cmoUsesMarketingCouncil,
+  cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   isWritingSkillEnabled,
+  MARKETING_COUNCIL_ADVISOR_IDS,
+  MARKETING_COUNCIL_SKILL_ID,
+  type MarketingCouncilAdvisorId,
+  renderMarketingCouncilSkill,
   renderWritingSkill,
   SOKO_BOT_SKILLS,
-  SOKO_BOT_TOOL_INPUT_SCHEMAS,
   sokoBotReadsPlaybooks,
   sokoBotToolInputSchema,
   WRITING_SKILLS,
@@ -20,17 +28,31 @@ import {
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 
-const parsedSkillIdSchema = z.object({ skill: z.string() });
+const parsedSkillInputSchema = z.object({
+  skill: z.string(),
+  advisors: z
+    .array(z.enum(MARKETING_COUNCIL_ADVISOR_IDS))
+    .min(1)
+    .max(12)
+    .optional(),
+});
+
+function dedupeAdvisors(
+  advisors: readonly MarketingCouncilAdvisorId[] | undefined,
+): MarketingCouncilAdvisorId[] {
+  if (!advisors?.length) return [];
+  return [...new Set(advisors)];
+}
 
 /** Parses `read_writing_skill` input against the version's allowed skill enum. */
 export function parseReadWritingSkillInput(
   input: unknown,
   options: WritingSkillOptInOptions = {},
-): { skill: string } {
+): { skill: string; advisors?: MarketingCouncilAdvisorId[] } {
   const validated = sokoBotToolInputSchema("read_writing_skill", options).parse(
     input,
   );
-  return parsedSkillIdSchema.parse(validated);
+  return parsedSkillInputSchema.parse(validated);
 }
 
 /** One writing skill in full: how to write a network or kind of piece. */
@@ -38,7 +60,14 @@ export function readWritingSkill(
   id: string,
   versionSkills?: readonly string[],
   options: WritingSkillOptInOptions = {},
+  advisors?: readonly MarketingCouncilAdvisorId[],
 ) {
+  const selectedAdvisors = dedupeAdvisors(advisors);
+  if (selectedAdvisors.length > 0 && id !== MARKETING_COUNCIL_SKILL_ID) {
+    throw new SokoBotRuntimeValidationError(
+      'The advisors parameter is only supported when reading "marketing-council".',
+    );
+  }
   const revised = versionSkills
     ? cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS)
     : [];
@@ -46,6 +75,14 @@ export function readWritingSkill(
     revised.find((candidate) => candidate.id === id) ??
     WRITING_SKILLS.find((candidate) => candidate.id === id);
   if (!skill || !isWritingSkillEnabled(skill, options)) return null;
+  if (skill.id === MARKETING_COUNCIL_SKILL_ID && selectedAdvisors.length > 0) {
+    return {
+      skill: skill.id,
+      name: skill.name,
+      content: renderMarketingCouncilSkill(selectedAdvisors, skill),
+      advisors: selectedAdvisors,
+    };
+  }
   return {
     skill: skill.id,
     name: skill.name,
@@ -78,12 +115,16 @@ export async function readSkillAgain(
   const optIns: WritingSkillOptInOptions = {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+    marketingCouncil: cmoUsesMarketingCouncil(version),
   };
-  const { skill: id } = parseReadWritingSkillInput(input, optIns);
+  const { skill: id, advisors } = parseReadWritingSkillInput(input, optIns);
   const skill = readWritingSkill(
     id,
     version.profile === "cmo" ? version.skills : undefined,
     optIns,
+    advisors,
   );
   if (!skill) throw new SokoBotRuntimeValidationError("No such writing skill.");
   return skill;
@@ -94,12 +135,31 @@ export async function readSkillAgain(
  * writing skill, for versions whose prompt carries only a skill index.
  */
 export async function readSkill(authorized: SkillReadContext, input: unknown) {
-  const { skill: id } = SOKO_BOT_TOOL_INPUT_SCHEMAS.read_skill.parse(input);
   const version = await resolveSokoBotVersion(authorized.turn.versionId);
+  const optIns: WritingSkillOptInOptions = {
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+    marketingCouncil: cmoUsesMarketingCouncil(version),
+  };
+  const validated = sokoBotToolInputSchema("read_skill", optIns).parse(input);
+  const { skill: id, advisors } = parsedSkillInputSchema.parse(validated);
+  if (advisors?.length && id !== MARKETING_COUNCIL_SKILL_ID) {
+    throw new SokoBotRuntimeValidationError(
+      'The advisors parameter is only supported when reading "marketing-council".',
+    );
+  }
   if (version.skills.includes(id)) {
     const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
     if (skill) {
-      const resolved = applyAutoResultCardsSkill(skill, version);
+      const resolved = applyLeanCloseoutSkill(
+        applyLaunchVideoStorytellingSkill(
+          applyAutoResultCardsSkill(skill, version),
+          version,
+        ),
+        version,
+      );
       return {
         skill: resolved.id,
         name: resolved.name,
@@ -109,14 +169,10 @@ export async function readSkill(authorized: SkillReadContext, input: unknown) {
   }
   // Cuso reads every writing skill (with its version's revisions); a Soko Bot
   // with the playbooks (v39) reads only those, never the per-network post skills.
-  const optIns: WritingSkillOptInOptions = {
-    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
-    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
-  };
   const visibleWritingSkills = availableWritingSkills(optIns);
   const writing =
     version.profile === "cmo"
-      ? readWritingSkill(id, version.skills, optIns)
+      ? readWritingSkill(id, version.skills, optIns, advisors)
       : sokoBotReadsPlaybooks(version.skills) &&
           visibleWritingSkills.some(
             (skill) => skill.id === id && skill.group === "playbooks",
