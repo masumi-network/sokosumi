@@ -10081,6 +10081,7 @@
         "reorderHandle": "Reordenar {name}. Arrastra o pulsa las flechas arriba y abajo.",
         "mute": "Silenciar",
         "unmute": "Dejar de silenciar",
+        "settings": "Ajustes",
         "roomMenu": "Acciones del chat para {name}",
         "actionFailed": "No se pudo actualizar este chat. Inténtalo de nuevo.",
         "archiveHint": "Oculta el canal para todos. Restáuralo más tarde desde Archivados en la barra lateral.",

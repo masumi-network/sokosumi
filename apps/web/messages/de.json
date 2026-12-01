@@ -10081,6 +10081,7 @@
         "reorderHandle": "{name} verschieben. Ziehen oder Pfeiltasten nach oben und unten drücken.",
         "mute": "Stummschalten",
         "unmute": "Stummschaltung aufheben",
+        "settings": "Einstellungen",
         "roomMenu": "Chat-Aktionen für {name}",
         "actionFailed": "Dieser Chat konnte nicht aktualisiert werden. Bitte erneut versuchen.",
         "archiveHint": "Blendet den Kanal für alle aus. Später unter Archiviert in der Seitenleiste wiederherstellen.",

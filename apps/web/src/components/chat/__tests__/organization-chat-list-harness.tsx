@@ -398,6 +398,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuItem: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
+  DropdownMenuSeparator: () => <div data-slot="dropdown-menu-separator" />,
   DropdownMenuTrigger: ({ children }: { children: ReactNode }) => (
     <>{children}</>
   ),
