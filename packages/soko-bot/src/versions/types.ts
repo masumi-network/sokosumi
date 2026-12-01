@@ -55,12 +55,14 @@ export interface SokoBotVersion {
   wakeModel?: string;
   /**
    * Narrow `strongOwnerFollowUps` so routine non-CHAT wakes stay on `model`:
-   * `event:*` wakes upgrade only when an owner-originated delegation completed
-   * (`COMPLETED`) with a non-empty pending `followUp` plan (declines,
-   * failed/cancelled notices, and status pings stay on `model`), and owner
-   * schedules upgrade only when Jev classifies the schedule prompt as
-   * `COMPLEX`. Requires `strongOwnerFollowUps: true`. Omitted on all shipped
-   * versions until opted in.
+   * `event:*` wakes upgrade when an owner-originated delegation either
+   * completed (`COMPLETED`) with a non-empty pending `followUp` plan or was
+   * declined/failed (`DECLINED`/`FAILED`) so decline-option handling stays
+   * grounded, while cancellations, `COMPLETED` notices without a `followUp`,
+   * and non-terminal status pings stay on `model`. Owner schedules upgrade
+   * only when Jev classifies the schedule prompt as `COMPLEX`. Requires
+   * `strongOwnerFollowUps: true`. Omitted on all shipped versions until opted
+   * in.
    */
   selectiveOwnerWakes?: true;
   /**

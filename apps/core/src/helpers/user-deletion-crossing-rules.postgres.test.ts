@@ -376,8 +376,11 @@ describe.runIf(ON_POSTGRES)(
           orphansByCoreAlone = await countOrphans(tx);
         }, preprod);
 
-        // 29 keys from each Network into shared, 7 from shared into Mainnet.
-        expect(droppedKeys).toBe(29 * networks.length + 7);
+        // 30 keys from each Network into shared, 7 from shared into Mainnet.
+        expect(droppedKeys).toBe(
+          NETWORK_TO_SHARED_KEYS.length * networks.length +
+            SHARED_TO_NETWORK_KEYS.length,
+        );
         expect(byTheKeys).not.toEqual(seeded);
         expect(byCoreBesideTheKeys).toEqual(byTheKeys);
         expect(byCoreAlone).toEqual(byTheKeys);

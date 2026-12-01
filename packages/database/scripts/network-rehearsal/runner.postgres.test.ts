@@ -233,6 +233,7 @@ describe.skipIf(!databaseUrl)(
       );
       for (const gate of [
         "Each Network's task_event_charge CHECK accepts only its own tag | PASS",
+        "Each Network's soko_bot_delegation_job CHECK accepts only its own tag | PASS",
         "Preprod is empty | PASS",
         "Orphans on catalogued keys | PASS",
         "Preprod-tagged Soko Bot schedules | PASS",
@@ -356,6 +357,27 @@ describe.skipIf(!databaseUrl)(
          SET LOCAL session_replication_role = origin`,
         /Preprod's task_event_charge is not empty: its CHECK literal is set only on the empty copy\./,
         "SELECT EXISTS (SELECT FROM preprod.task_event_charge) AS occupied",
+      ],
+      [
+        "job_wrong_literal",
+        `ALTER TABLE preprod.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check,
+          ADD CONSTRAINT soko_bot_delegation_job_network_check CHECK (network = 'mainnet')`,
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+      ],
+      [
+        "job_missing_check",
+        "ALTER TABLE mainnet.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check",
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+      ],
+      [
+        "nonempty_job_clone",
+        // Before Preprod's CHECK gets its literal: the move refuses.
+        `SET LOCAL session_replication_role = replica;
+         INSERT INTO preprod.soko_bot_delegation_job("delegationId", network, "jobId")
+           VALUES ('00000000-0000-7000-8000-000000000001', 'mainnet', 'fault-job');
+         SET LOCAL session_replication_role = origin`,
+        /Preprod's soko_bot_delegation_job is not empty: its CHECK literal is set only on the empty copy\./,
+        "SELECT EXISTS (SELECT FROM preprod.soko_bot_delegation_job) AS occupied",
       ],
     ])(
       "detects a %s fault injected just before commit",

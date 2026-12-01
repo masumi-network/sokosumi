@@ -9826,6 +9826,156 @@ export type ProjectCompetitorSuggestions = {
     }>;
 };
 
+export type ProjectTrendWatchlist = {
+    sources: Array<ProjectTrendSource>;
+    maxSources: number;
+    remainingSlots: number;
+};
+
+export type ProjectTrendSource = {
+    id: string;
+    projectId: string;
+    trendAccountId: string;
+    trackedCompetitorId: string | null;
+    role: 'COMPETITOR' | 'CATEGORY_CREATOR' | 'NICHE_SEED';
+    addedBy: string;
+    createdAt: Date;
+    updatedAt: Date;
+    account: ProjectTrendAccount;
+};
+
+export type ProjectTrendAccount = {
+    id: string;
+    platform: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+    canonicalHandle: string;
+    externalAccountId: string | null;
+    displayName: string | null;
+    profileUrl: string | null;
+    followerCount: number | null;
+    status: 'ACTIVE' | 'NOT_FOUND' | 'PRIVATE' | 'PAUSED';
+    baselinePostCount: number;
+    medianPrimary: number | null;
+    medianSecondary: number | null;
+    baselineUpdatedAt: Date | null;
+    lastPolledAt: Date | null;
+    nextPollAt: Date | null;
+    consecutiveErrors: number;
+    nicheKeys: Array<string>;
+};
+
+export type ProjectTrendSourceCreate = {
+    platform: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+    /**
+     * Social handle, channel ID, or profile URL on the chosen platform.
+     */
+    handle: string;
+    role?: 'COMPETITOR' | 'CATEGORY_CREATOR' | 'NICHE_SEED';
+    displayName?: string;
+    profileUrl?: string;
+    nicheKey?: string;
+};
+
+export type ProjectTrendSourceRemoved = {
+    id: string;
+    trendAccountId: string;
+};
+
+export type ProjectTrendBreakoutsResponse = {
+    breakouts: Array<ProjectTrendBreakout>;
+    risingFormats: Array<ProjectTrendRisingFormat>;
+};
+
+export type ProjectTrendBreakout = {
+    id: string;
+    trendAccountId: string;
+    platform: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+    externalPostId: string;
+    postUrl: string;
+    publishedAt: Date;
+    format: string;
+    caption: string | null;
+    thumbnailUrl: string | null;
+    durationSec: number | null;
+    views: number | null;
+    likes: number | null;
+    comments: number | null;
+    shares: number | null;
+    saves: number | null;
+    adActiveDays: number | null;
+    adEuReach: number | null;
+    primaryMetric: number | null;
+    secondaryMetric: number | null;
+    primaryMultiple: number | null;
+    breakoutScore: number | null;
+    isBreakout: boolean;
+    sourceScope: 'watchlist' | 'niche_peer';
+    account: ProjectTrendBreakoutAccount;
+    pattern: ProjectTrendPattern | null;
+};
+
+export type ProjectTrendBreakoutAccount = {
+    id: string;
+    platform: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+    canonicalHandle: string;
+    displayName: string | null;
+    profileUrl: string | null;
+    followerCount: number | null;
+    medianPrimary: number | null;
+};
+
+export type ProjectTrendPattern = {
+    id: string;
+    patternTitle: string;
+    hookType: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
+    formatArchetype: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+    hookTemplate: string;
+    structureSteps: Array<string>;
+    visualMechanics: string;
+    ctaMechanism: string;
+    whyItWorked: string;
+    nicheTags: Array<string>;
+    isNonRepeatableNoise: boolean;
+    extractionModel: string;
+    createdAt: Date;
+};
+
+export type ProjectTrendRisingFormat = {
+    nicheKey: string;
+    platform: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+    formatArchetype: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+    hookType: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
+    uniqueAccounts: number;
+    breakoutCountLast14d: number;
+    breakoutCountPrev14d: number;
+    velocity: number;
+    medianBreakoutScore: number;
+    trendStatus: 'rising' | 'steady' | 'emerging';
+};
+
+export type ProjectTrendPostDetail = ProjectTrendBreakout & {
+    transcript: string | null;
+    metricsRefreshedAt: Date;
+};
+
+export type ProjectTrendRefreshResponse = {
+    claimed: number;
+    polled: number;
+    postsUpserted: number;
+    breakoutsDetected: number;
+    transcriptsFetched: number;
+    patternsExtracted: number;
+    extractionErrors: number;
+    skippedNotConfigured: number;
+    skippedCircuitOpen: number;
+    markedNotFound: number;
+    markedPrivate: number;
+    paused: number;
+    failed: number;
+    skippedCooldown: number;
+    skippedLeased: number;
+    skippedInactive: number;
+};
+
 export type QuestionAnswerRequest = {
     questionId: string;
     answer: 'yes' | 'no' | 'unsure';
@@ -69432,6 +69582,714 @@ export type SuggestProjectCompetitorsResponses = {
 };
 
 export type SuggestProjectCompetitorsResponse = SuggestProjectCompetitorsResponses[keyof SuggestProjectCompetitorsResponses];
+
+export type GetProjectTrendWatchlistData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/trends/watchlist';
+};
+
+export type GetProjectTrendWatchlistErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectTrendWatchlistError = GetProjectTrendWatchlistErrors[keyof GetProjectTrendWatchlistErrors];
+
+export type GetProjectTrendWatchlistResponses = {
+    /**
+     * Project Trend Radar watchlist
+     */
+    200: {
+        data: ProjectTrendWatchlist;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectTrendWatchlistResponse = GetProjectTrendWatchlistResponses[keyof GetProjectTrendWatchlistResponses];
+
+export type AddProjectTrendSourceData = {
+    body: ProjectTrendSourceCreate;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/trends/watchlist';
+};
+
+export type AddProjectTrendSourceErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Watchlist cap reached or CMO project is read-only
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid social handle, profile URL, or payload
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type AddProjectTrendSourceError = AddProjectTrendSourceErrors[keyof AddProjectTrendSourceErrors];
+
+export type AddProjectTrendSourceResponses = {
+    /**
+     * Trend source added to watchlist
+     */
+    201: {
+        data: ProjectTrendSource;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type AddProjectTrendSourceResponse = AddProjectTrendSourceResponses[keyof AddProjectTrendSourceResponses];
+
+export type RemoveProjectTrendSourceData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sourceId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/trends/watchlist/{sourceId}';
+};
+
+export type RemoveProjectTrendSourceErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * CMO project is read-only
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RemoveProjectTrendSourceError = RemoveProjectTrendSourceErrors[keyof RemoveProjectTrendSourceErrors];
+
+export type RemoveProjectTrendSourceResponses = {
+    /**
+     * Trend source removed from watchlist
+     */
+    200: {
+        data: ProjectTrendSourceRemoved;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RemoveProjectTrendSourceResponse = RemoveProjectTrendSourceResponses[keyof RemoveProjectTrendSourceResponses];
+
+export type ListProjectTrendBreakoutsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        platform?: 'tiktok' | 'instagram' | 'x' | 'linkedin' | 'youtube' | 'facebook' | 'meta_ads';
+        hookType?: 'contrarian_claim' | 'curiosity_gap' | 'numbered_list' | 'before_after' | 'problem_agitate' | 'direct_demo' | 'pov_story' | 'social_proof' | 'myth_bust' | 'how_to_outcome' | 'comparison_vs' | 'question_challenge' | 'data_surprise' | 'behind_the_scenes' | 'other';
+        formatArchetype?: 'talking_head' | 'screen_demo' | 'split_screen' | 'b_roll_voiceover' | 'text_on_video' | 'carousel_breakdown' | 'annotated_screenshot' | 'single_image_statement' | 'long_text_story' | 'thread_playbook' | 'podcast_clip' | 'skit_dialogue' | 'ugc_testimonial' | 'side_by_side_ad' | 'other';
+        windowDays?: number;
+        limit?: number;
+        includeNichePeers?: 'true' | 'false';
+    };
+    url: '/projects/{id}/trends/breakouts';
+};
+
+export type ListProjectTrendBreakoutsErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid query filters
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListProjectTrendBreakoutsError = ListProjectTrendBreakoutsErrors[keyof ListProjectTrendBreakoutsErrors];
+
+export type ListProjectTrendBreakoutsResponses = {
+    /**
+     * Breakout posts and rising formats
+     */
+    200: {
+        data: ProjectTrendBreakoutsResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListProjectTrendBreakoutsResponse = ListProjectTrendBreakoutsResponses[keyof ListProjectTrendBreakoutsResponses];
+
+export type GetProjectTrendPostData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        postId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/trends/posts/{postId}';
+};
+
+export type GetProjectTrendPostErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectTrendPostError = GetProjectTrendPostErrors[keyof GetProjectTrendPostErrors];
+
+export type GetProjectTrendPostResponses = {
+    /**
+     * Trend post detail
+     */
+    200: {
+        data: ProjectTrendPostDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectTrendPostResponse = GetProjectTrendPostResponses[keyof GetProjectTrendPostResponses];
+
+export type RefreshProjectTrendsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/trends/refresh';
+};
+
+export type RefreshProjectTrendsErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * CMO project is read-only
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RefreshProjectTrendsError = RefreshProjectTrendsErrors[keyof RefreshProjectTrendsErrors];
+
+export type RefreshProjectTrendsResponses = {
+    /**
+     * Trend Radar refresh summary
+     */
+    200: {
+        data: ProjectTrendRefreshResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RefreshProjectTrendsResponse = RefreshProjectTrendsResponses[keyof RefreshProjectTrendsResponses];
 
 export type ConfirmProjectBrandBrainData = {
     body?: never;

@@ -4009,10 +4009,10 @@ export class SokoBotControlPlane {
             clientTurnId.startsWith(DELEGATION_EVENT_TURN_PREFIX) &&
             input.ownerOriginatedFollowUp === true) ||
             (isWatchClientTurnId(clientTurnId) && source === "CHAT"));
-        const ownerCompletedFollowUp =
+        const ownerWakeEligibleFollowUp =
           ownerFollowUp &&
           source === "EVENT" &&
-          input.delegationCompletedWithFollowUp === true;
+          input.delegationRequiresWakeModel === true;
         const turnModel = chooseTurnModel({
           version,
           clientTurnId,
@@ -4024,7 +4024,7 @@ export class SokoBotControlPlane {
             input.userId !== null &&
             input.background === undefined,
           ownerFollowUp,
-          ownerCompletedFollowUp,
+          ownerWakeEligibleFollowUp,
           ownerSchedule,
           classification: classification.classification,
           previous: previousTurn,

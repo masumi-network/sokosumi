@@ -23,11 +23,12 @@ import {
 import {
   applicationRoles,
   type Check,
-  chargeNetworkCheck,
-  chargeNetworkCheckGate,
   historyJobTagsGate,
   layouts,
   ledger,
+  linkNetworkCheck,
+  linkNetworkCheckGate,
+  linkTables,
   nonemptyPreprodGate,
   orphanGate,
   sequenceChecksum,
@@ -205,14 +206,16 @@ function compareInventory(
           ? [schema, "preprod"]
           : [schema];
     for (const target of targetSchemas) {
-      // Preprod's task_event_charge CHECK names Preprod: the one clone
-      // definition that differs from Mainnet's.
+      // Preprod's link CHECKs name Preprod: these are the clone
+      // definitions that differ from Mainnet's.
       const ownLiteral =
         !reverse &&
         target === "preprod" &&
         row.kind === "constraint" &&
-        row.table === "task_event_charge" &&
-        row.name === "task_event_charge_network_check";
+        linkTables.some(
+          (table) =>
+            row.table === table && row.name === `${table}_network_check`,
+        );
       const ref = row.details.reference;
       const owner = row.details.ownedBy;
       const parentSchema = (name: string, original: string) =>
@@ -244,7 +247,7 @@ function compareInventory(
       const actual = found.get(key);
       found.delete(key);
       if (ownLiteral)
-        expected.definitionChecksum = digest(chargeNetworkCheck("preprod"));
+        expected.definitionChecksum = digest(linkNetworkCheck("preprod"));
       if (!equivalent(expected, actual)) {
         const difference = actual
           ? Object.keys(expected)
@@ -856,7 +859,12 @@ export async function rehearse(
           );
           gates.push(
             await nonemptyPreprodGate(db, preprod),
-            await chargeNetworkCheckGate(db),
+            await linkNetworkCheckGate(db, "task_event_charge", "taskEvent"),
+            await linkNetworkCheckGate(
+              db,
+              "soko_bot_delegation_job",
+              "soko_bot_delegation",
+            ),
             await validatedKeysGate(db),
             await orphanGate(
               db,

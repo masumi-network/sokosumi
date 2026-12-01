@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-
 import type { Prisma } from "@sokosumi/database";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
+import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Network } from "@/lib/network";
@@ -86,6 +86,13 @@ async function plantNetworkOrphans(
   await tx.$executeRaw`
     INSERT INTO ${netTable(network, "task_event_charge")} ("taskEventId", network, "transactionId")
     VALUES (${untagged}, ${network}, ${transaction})`;
+  const delegation = uuidv7();
+  await tx.$executeRaw`
+    INSERT INTO ${sharedTable("soko_bot_delegation")} (id, "updatedAt", "turnId", "toolCallId", kind, action, "jobId")
+    VALUES (${delegation}::uuid, now(), ${uuidv7()}::uuid, ${uuidv7()}, 'JOB', 'test', ${network === "mainnet" ? job : null})`;
+  await tx.$executeRaw`
+    INSERT INTO ${netTable(network, "soko_bot_delegation_job")} ("delegationId", network, "jobId")
+    VALUES (${delegation}::uuid, ${network}, ${job})`;
 }
 
 async function plantTaggedSharedOrphans(
@@ -147,7 +154,10 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       return countOrphans(tx);
     });
-    expect(counts).toHaveLength(onSplitLayout ? 72 : 36);
+    expect(counts).toHaveLength(
+      (NETWORK_TO_SHARED_KEYS.length + SHARED_TO_NETWORK_KEYS.length) *
+        (onSplitLayout ? 2 : 1),
+    );
     for (const row of counts) {
       expect(row.count, `${row.network} ${row.key}`).toBe(0n);
     }

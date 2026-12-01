@@ -463,26 +463,32 @@ describe("trend-query.service", () => {
       },
     ]);
 
+    // Non-UUID postId returns null immediately without hitting Prisma.
+    expect(
+      await getProjectTrendPostDetail(PROJECT_ID, "not-a-uuid"),
+    ).toBeNull();
+    expect(trendPostFindFirst).not.toHaveBeenCalled();
+
     // Post belonging to an account outside this project's watchlist/niche pool returns null.
+    const foreignPostId = "01960001-0001-7001-8001-000000000099";
     trendPostFindFirst.mockResolvedValueOnce(null);
-    const foreign = await getProjectTrendPostDetail(
-      PROJECT_ID,
-      "post-other-tenant",
-      { includeNichePeers: false },
-    );
+    const foreign = await getProjectTrendPostDetail(PROJECT_ID, foreignPostId, {
+      includeNichePeers: false,
+    });
     expect(foreign).toBeNull();
     expect(trendPostFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          id: "post-other-tenant",
+          id: foreignPostId,
           trendAccountId: { in: ["acct-watched"] },
         },
       }),
     );
 
     // Accessible post returns transcript + pattern + safe BigInt metrics.
+    const ownedPostId = "01960001-0001-7001-8001-000000000088";
     trendPostFindFirst.mockResolvedValueOnce({
-      id: "post-owned",
+      id: ownedPostId,
       trendAccountId: "acct-watched",
       platform: "YOUTUBE",
       externalPostId: "yt-1",
@@ -518,15 +524,51 @@ describe("trend-query.service", () => {
       pattern: null,
     });
 
-    const detail = await getProjectTrendPostDetail(PROJECT_ID, "post-owned", {
+    const detail = await getProjectTrendPostDetail(PROJECT_ID, ownedPostId, {
       includeNichePeers: false,
     });
     expect(detail).toMatchObject({
-      id: "post-owned",
+      id: ownedPostId,
       platform: "youtube",
       views: 150_000,
       transcript: "Full spoken script here.",
       sourceScope: "watchlist",
     });
+  });
+
+  it("filters out unextracted pattern:null rows in SQL when requirePattern is true", async () => {
+    projectTrendSourceFindMany.mockResolvedValue([
+      {
+        trendAccountId: "acct-watched",
+        trendAccount: { nicheLinks: [] },
+      },
+    ]);
+    trendPostFindMany.mockResolvedValue([]);
+
+    await listProjectBreakouts(PROJECT_ID, {
+      requirePattern: true,
+      includeNichePeers: false,
+      limit: 5,
+      now: NOW,
+    });
+
+    expect(trendPostFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 5,
+        where: expect.objectContaining({
+          trendAccountId: { in: ["acct-watched"] },
+          isBreakout: true,
+          AND: expect.arrayContaining([
+            {
+              pattern: {
+                is: {
+                  isNonRepeatableNoise: false,
+                },
+              },
+            },
+          ]),
+        }),
+      }),
+    );
   });
 });

@@ -6,6 +6,7 @@ import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { instagramHandle } from "@/lib/competitors/instagram";
 import prisma from "@/lib/db/prisma";
+import { trySyncCompetitorTrendSources } from "@/services/trend-watchlist.service";
 
 /**
  * The competitors a Project watches: the list members keep, and whether the
@@ -182,6 +183,7 @@ export async function addTrackedCompetitor(
   const nameKey = competitorNameKey(name);
   if (!nameKey) throw unprocessableEntity("Give the competitor a name");
   const fields = memberFields(input);
+  let competitorId = "";
   await inLockedCompetitorList(projectId, async (tx) => {
     await requireRoom(tx, projectId);
     const removed = await requireFreeName(tx, projectId, nameKey);
@@ -192,13 +194,20 @@ export async function addTrackedCompetitor(
       memberEditedAt: input.suggested ? null : new Date(),
       removedAt: null,
     };
-    if (removed)
+    if (removed) {
       await tx.trackedCompetitor.update({ where: { id: removed.id }, data });
-    else
-      await tx.trackedCompetitor.create({
+      competitorId = removed.id;
+    } else {
+      const created = await tx.trackedCompetitor.create({
         data: { projectId, nameKey, source: "MEMBER", ...data },
+        select: { id: true },
       });
+      competitorId = created.id;
+    }
   });
+  if (competitorId) {
+    await trySyncCompetitorTrendSources(projectId, competitorId);
+  }
 }
 
 async function requireTracked(
@@ -244,6 +253,7 @@ export async function updateTrackedCompetitor(
       },
     });
   });
+  await trySyncCompetitorTrendSources(projectId, id);
 }
 
 /**
@@ -265,6 +275,7 @@ export async function removeTrackedCompetitor(
       select: { removals: true },
     }));
   });
+  await trySyncCompetitorTrendSources(projectId, id);
   return removal;
 }
 
@@ -296,6 +307,7 @@ export async function restoreTrackedCompetitor(
       data: { removedAt: null },
     });
   });
+  await trySyncCompetitorTrendSources(projectId, id);
 }
 
 /**

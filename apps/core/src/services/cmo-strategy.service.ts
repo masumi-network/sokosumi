@@ -2028,6 +2028,27 @@ export async function saveCmoStrategy(
   // for what it is not changing: that keeps the stored value too. Changing
   // one channel's cadence once emptied the mix, campaigns and improvements.
   const before = parseMarketingPlan(base?.plan);
+  const stripUndraftedStatus = Boolean(options.turnId) && !options.executing;
+  const normalizeUndraftedStatuses = (
+    entries: CmoStrategySave["calendar"],
+  ): CmoStrategySave["calendar"] => {
+    if (!stripUndraftedStatus || !entries || entries.length === 0) {
+      return entries;
+    }
+    const beforeById = new Map(
+      (before?.calendar ?? []).map((entry) => [entry.id, entry] as const),
+    );
+    return entries.map((entry) => {
+      if (entry.status !== "draft") return entry;
+      const existing = beforeById.get(entry.id);
+      const hasExistingLiveDraft =
+        existing !== undefined &&
+        (existing.status === "draft" ||
+          Boolean(existing.socialPostId) ||
+          Boolean(existing.draft?.trim()));
+      return hasExistingLiveDraft ? entry : { ...entry, status: "idea" };
+    });
+  };
   const ownerAds =
     options.turnId && before?.ads?.setByOwner ? before.ads : undefined;
   const keepOwnerAds = <T extends MarketingStrategyPlan>(plan: T): T =>
@@ -2053,12 +2074,15 @@ export async function saveCmoStrategy(
       throw unprocessableEntity(
         "save_strategy saved nothing: patched is Core's record of what the last patch changed, and a save never sets it. Send each entry you change in calendar (its id and every field), and save again.",
       );
-    const canonicalCalendar = await canonicalizePatchCalendarIds(
-      db,
-      cuso.projectId,
-      before.calendar,
-      strategy.calendar ?? [],
-    );
+    const canonicalCalendar =
+      normalizeUndraftedStatuses(
+        await canonicalizePatchCalendarIds(
+          db,
+          cuso.projectId,
+          before.calendar,
+          strategy.calendar ?? [],
+        ),
+      ) ?? [];
     checkedCalendar = canonicalCalendar;
     const sent = options.turnId
       ? withoutDashes({ ...strategy, calendar: canonicalCalendar })
@@ -2074,6 +2098,8 @@ export async function saveCmoStrategy(
       applyLog: undefined,
     });
   } else {
+    const normalizedCalendar = normalizeUndraftedStatuses(strategy.calendar);
+    checkedCalendar = normalizedCalendar ?? [];
     const left = (value: unknown, key?: string) =>
       value === undefined ||
       (options.turnId !== undefined &&
@@ -2094,9 +2120,9 @@ export async function saveCmoStrategy(
         ),
       ),
       calendar:
-        strategy.calendar !== undefined &&
-        (calendarOnly || !left(strategy.calendar))
-          ? strategy.calendar
+        normalizedCalendar !== undefined &&
+        (calendarOnly || !left(normalizedCalendar))
+          ? normalizedCalendar
           : (before?.calendar ?? []),
       patched: [],
       fitted: undefined,
