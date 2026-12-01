@@ -407,7 +407,9 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
     expect(await taskCreditsCharged([assigned.id])).toEqual(
       new Map([[assigned.id, 3]]),
     );
-    expect((await sokoBotUsageTotals(randomUUID())).delegatedCredits).toBe(0);
+    const empty = await observing(() => sokoBotUsageTotals(randomUUID()));
+    expect(empty.outcome).toMatchObject({ delegatedCredits: 0 });
+    expect(empty.log).toHaveLength(onSplitLayout ? 3 : 7);
     for (const [scope, start, end] of [
       [{ ...bot, workspaceId: randomUUID() }, since, until],
       [bot, new Date("1990-01-01"), since],
