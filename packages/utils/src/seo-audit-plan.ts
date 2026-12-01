@@ -1,5 +1,3 @@
-/** The most pages one full audit reads, the focus page included. */
-const SEO_AUDIT_PLAN_MAX_PAGES = 10;
 /** The most focus pages, and so full audits, one request starts. */
 export const SEO_MAX_FOCUS_PAGES = 3;
 
@@ -27,8 +25,9 @@ const hostOf = (url: string): string | null => {
 
 /**
  * Splits selected pages into one full audit per focus page and one page check for the rest. A full audit reads pages
- * of one host only, so each secondary page joins a focus page on its exact host: the one it names as related, else the
- * first. A page with no focus page on its host, or past an audit's page limit, goes to the page check.
+ * of one host only, so each secondary page joins exactly one focus page on its exact host: the one it names as related,
+ * else the first of them in focus order. A page with no focus page on its host goes to the page check. With no focus
+ * page there is no full audit: a request without focus pages is a single audit that does not use this plan.
  */
 export function seoAuditPlan(
   pages: readonly SeoAuditPlanPage[],
@@ -43,7 +42,7 @@ export function seoAuditPlan(
     return { focusPageId, host: hostOf(page.url), pageIds: [focusPageId] };
   });
   const pageCheckPageIds: string[] = [];
-  for (const page of pages) {
+  for (const page of byId.values()) {
     if (focusPageIds.includes(page.id)) continue;
     const host = hostOf(page.url);
     const sameHost = audits.filter(
@@ -52,8 +51,7 @@ export function seoAuditPlan(
     const audit =
       sameHost.find((item) => item.focusPageId === page.relatedToPageId) ??
       sameHost[0];
-    if (audit && audit.pageIds.length < SEO_AUDIT_PLAN_MAX_PAGES)
-      audit.pageIds.push(page.id);
+    if (audit) audit.pageIds.push(page.id);
     else pageCheckPageIds.push(page.id);
   }
   return {

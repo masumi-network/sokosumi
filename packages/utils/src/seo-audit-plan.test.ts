@@ -72,13 +72,59 @@ describe("seoAuditPlan", () => {
     });
   });
 
-  it("moves pages past the audit limit to the page check", () => {
+  it("keeps every same-host page in one audit, past ten pages too", () => {
     const pages = Array.from({ length: 12 }, (_, index) =>
       page(`p${index}`, `https://a.example/${index}`),
     );
     const plan = seoAuditPlan(pages, ["p0"]);
-    expect(plan.audits[0]?.pageIds).toHaveLength(10);
-    expect(plan.pageCheckPageIds).toEqual(["p10", "p11"]);
+    expect(plan.audits).toEqual([
+      { focusPageId: "p0", pageIds: pages.map((item) => item.id) },
+    ]);
+    expect(plan.pageCheckPageIds).toEqual([]);
+  });
+
+  it("starts no full audit without a focus page", () => {
+    expect(
+      seoAuditPlan(
+        [page("a1", "https://a.example/"), page("b1", "https://b.example/")],
+        [],
+      ),
+    ).toEqual({ audits: [], pageCheckPageIds: ["a1", "b1"] });
+  });
+
+  it("sends every page to the page check when the other pages are on other hosts", () => {
+    expect(
+      seoAuditPlan(
+        [
+          page("b1", "https://b.example/"),
+          page("a1", "https://a.example/"),
+          page("b2", "https://b.example/2", "a1"),
+          page("c1", "https://c.example/"),
+        ],
+        ["a1"],
+      ),
+    ).toEqual({
+      audits: [{ focusPageId: "a1", pageIds: ["a1"] }],
+      pageCheckPageIds: ["b1", "b2", "c1"],
+    });
+  });
+
+  it("assigns a page listed twice once", () => {
+    expect(
+      seoAuditPlan(
+        [
+          page("a1", "https://a.example/"),
+          page("a2", "https://a.example/2"),
+          page("a2", "https://a.example/2"),
+          page("c1", "https://c.example/"),
+          page("c1", "https://c.example/"),
+        ],
+        ["a1"],
+      ),
+    ).toEqual({
+      audits: [{ focusPageId: "a1", pageIds: ["a1", "a2"] }],
+      pageCheckPageIds: ["c1"],
+    });
   });
 
   it("refuses a focus page that is not selected or listed twice", () => {
