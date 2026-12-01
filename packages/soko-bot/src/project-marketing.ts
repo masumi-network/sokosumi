@@ -272,7 +272,7 @@ export const CMO_CUSTOMER_QUOTE_KINDS = [
   "objection",
 ] as const;
 
-export const brandBrainSchema = z.object({
+const brandBrainFields = {
   /** One paragraph: what the business is and why customers choose it. */
   summary: longText,
   voice: z.object({
@@ -297,8 +297,7 @@ export const brandBrainSchema = z.object({
         url: z.string().url().max(500).optional(),
       }),
     )
-    .max(10)
-    .default([]),
+    .max(10),
   competitors: z.array(cmoCompanyLinkSchema).max(10),
   /**
    * Customers' exact words from reviews, forums and the site, so hooks and
@@ -315,7 +314,7 @@ export const brandBrainSchema = z.object({
     .max(12)
     .optional(),
   /** Well-known platforms, firms and tools a buyer also weighs, anywhere. */
-  alternatives: z.array(cmoCompanyLinkSchema).max(6).default([]),
+  alternatives: z.array(cmoCompanyLinkSchema).max(6),
   channels: z
     .array(
       z.object({
@@ -325,7 +324,7 @@ export const brandBrainSchema = z.object({
       }),
     )
     .max(12),
-  profile: cmoBrandProfileSchema.default({}),
+  profile: cmoBrandProfileSchema,
   reveal: cmoBrandRevealSchema.optional(),
   /** The marketing as it is today, before Cuso: the strategy's "before". */
   marketingToday: cmoMarketingTodaySchema.optional(),
@@ -340,9 +339,25 @@ export const brandBrainSchema = z.object({
    * after approving the Brand Brain. The answer is the owner's; Cuso only
    * asks.
    */
-  questions: z.array(cmoBrandQuestionSchema).max(6).default([]),
+  questions: z.array(cmoBrandQuestionSchema).max(6),
+};
+
+export const brandBrainSchema = z.object({
+  ...brandBrainFields,
+  offers: brandBrainFields.offers.default([]),
+  alternatives: brandBrainFields.alternatives.default([]),
+  profile: brandBrainFields.profile.default({}),
+  questions: brandBrainFields.questions.default([]),
 });
 export type BrandBrain = z.infer<typeof brandBrainSchema>;
+
+/**
+ * Partial Brand Brain essentials patch: omits `.default(...)` on collection
+ * fields so omitted keys stay `undefined` and merge non-destructively onto an
+ * existing Brand Brain without re-transcribing untouched fields.
+ */
+export const brandBrainPatchSchema = z.object(brandBrainFields).partial();
+export type BrandBrainPatch = z.infer<typeof brandBrainPatchSchema>;
 
 /**
  * The Brand Brain as Core stores and serves it: Cuso's essentials plus what

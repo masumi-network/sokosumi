@@ -24,6 +24,7 @@ const {
   cmoChangeOps,
   cmoPatchProductionEntryIds,
   hasSourceResultTruncation,
+  isCmoExternalSourceTool,
   loadTurnSourceExcerpts,
   ownerChatAuthorizesCandidate,
   ownerChatRequestsChange,
@@ -3291,5 +3292,180 @@ describe("cmoPatchProductionEntryIds", () => {
         now: NOW,
       }),
     ).toEqual(["ad-untouched"]);
+  });
+});
+
+describe("patch safety helpers and verifier prompts", () => {
+  const basePlan = marketingStrategyPlanSchema.parse({
+    month: "2026-12",
+    summary: "Grow team plan visits through clear examples.",
+    goals: ["More team visits"],
+    pillars: [{ name: "Product", share: 100 }],
+    channels: [
+      {
+        channel: "linkedin",
+        cadence: "2 posts a week",
+        why: "Reach ops leaders.",
+        role: "main",
+      },
+      {
+        channel: "google_ads",
+        cadence: "3 search ads this month",
+        why: "Capture active search intent.",
+        role: "side",
+      },
+    ],
+    calendar: [entry("e-1", "2026-12-05", "linkedin")],
+  });
+
+  it("omits cosmetic channels[].role migrations from summarizeCandidateChanges when channel names and cadences stay identical", () => {
+    const roleOnlyCandidate = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      channels: [
+        {
+          channel: "google_ads",
+          cadence: "3 search ads this month",
+          why: "Capture active search intent.",
+          role: "supporting",
+        },
+        {
+          channel: "linkedin",
+          cadence: "2 posts a week",
+          why: "Reach ops leaders.",
+          role: "primary",
+        },
+      ],
+    });
+    const cosmeticSummary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: roleOnlyCandidate,
+      ops: [],
+      timeZone: "UTC",
+    });
+    expect(cosmeticSummary.strategyFieldsChanged).not.toContain("channels");
+    expect(cosmeticSummary.strategyFieldUpdates.channels).toBeUndefined();
+
+    // Real cadence or channel additions MUST still be surfaced.
+    const realChannelChange = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      channels: [
+        ...basePlan.channels,
+        {
+          channel: "x",
+          cadence: "1 post a week",
+          why: "Added channel",
+          role: "primary",
+        },
+      ],
+    });
+    const realSummary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: realChannelChange,
+      ops: [],
+      timeZone: "UTC",
+    });
+    expect(realSummary.strategyFieldsChanged).toContain("channels");
+    expect(realSummary.strategyFieldUpdates.channels).toBeDefined();
+
+    // Substantive GTM tier flips (e.g. primary -> syndicated) MUST NOT be hidden.
+    const gtmBase = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      channels: [
+        {
+          channel: "linkedin",
+          cadence: "2 posts a week",
+          why: "Reach ops leaders.",
+          role: "primary",
+        },
+        {
+          channel: "google_ads",
+          cadence: "3 search ads this month",
+          why: "Capture active search intent.",
+          role: "supporting",
+        },
+      ],
+    });
+    const gtmTierFlip = marketingStrategyPlanSchema.parse({
+      ...gtmBase,
+      channels: [
+        {
+          channel: "linkedin",
+          cadence: "2 posts a week",
+          why: "Reach ops leaders.",
+          role: "syndicated",
+        },
+        {
+          channel: "google_ads",
+          cadence: "3 search ads this month",
+          why: "Capture active search intent.",
+          role: "supporting",
+        },
+      ],
+    });
+    const flipSummary = summarizeCandidateChanges({
+      basePlan: gtmBase,
+      candidatePlan: gtmTierFlip,
+      ops: [],
+      timeZone: "UTC",
+    });
+    expect(flipSummary.strategyFieldsChanged).toContain("channels");
+    expect(flipSummary.strategyFieldUpdates.channels).toBeDefined();
+
+    // Canonical reverse equivalence (primary -> main, supporting -> side) stays cosmetic.
+    const canonicalReverse = summarizeCandidateChanges({
+      basePlan: gtmBase,
+      candidatePlan: basePlan,
+      ops: [],
+      timeZone: "UTC",
+    });
+    expect(canonicalReverse.strategyFieldsChanged).not.toContain("channels");
+  });
+
+  it("guides ownerChatRequestsChange for clarifying replies and existing planned ad edits", async () => {
+    let capturedQuestions:
+      | Record<string, { instructions?: string }>
+      | undefined;
+    const stub: typeof evaluateWithJev = async (req) => {
+      capturedQuestions = req.questions;
+      return {
+        answers: new Map([
+          [
+            "asksToApplyChange",
+            { type: "boolean" as const, value: true, probability: 0.95 },
+          ],
+          [
+            "matchesOwnerRequest",
+            { type: "boolean" as const, value: true, probability: 0.92 },
+          ],
+        ]),
+        costUsd: 0.0001,
+      };
+    };
+
+    const verdict = await ownerChatRequestsChange(
+      {
+        ownerMessage: "It is our new routing feature. Goes live next Tuesday.",
+        previousAssistantReply: "What would you like to launch and when?",
+        proposedChange: "Plan a Tuesday launch arc across LinkedIn and X.",
+      },
+      stub,
+    );
+    expect(verdict.approved).toBe(true);
+    expect(capturedQuestions?.asksToApplyChange?.instructions).toContain(
+      "after the owner stated an active goal",
+    );
+    expect(capturedQuestions?.matchesOwnerRequest?.instructions).toContain(
+      "already-existing planned calendar entry",
+    );
+    expect(capturedQuestions?.matchesOwnerRequest?.instructions).toContain(
+      "existing planned unlaunched ad draft",
+    );
+  });
+
+  it("classifies external source tools separately from internal CMO context reads", () => {
+    expect(isCmoExternalSourceTool("web_fetch")).toBe(true);
+    expect(isCmoExternalSourceTool("read_file")).toBe(true);
+    expect(isCmoExternalSourceTool("read_calendar")).toBe(false);
+    expect(isCmoExternalSourceTool("list_social_posts")).toBe(false);
   });
 });

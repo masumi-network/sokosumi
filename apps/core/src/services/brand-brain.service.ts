@@ -5,6 +5,7 @@ import type {
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type BrandBrain,
+  brandBrainSchema,
   CMO_BRAND_SECTION_KEYS,
   type CmoBrandAnswer,
   type CmoBrandFinding,
@@ -134,7 +135,37 @@ export async function saveBrandBrain(
     });
     const before = parseBrandBrain(stored);
     const { reveal, marketingToday } = save;
-    const base = save.brandBrain ?? before;
+    let base: BrandBrain | StoredBrandBrainBody | null = before;
+    if (save.brandBrain) {
+      const {
+        profile: _sentProfile,
+        questions: _sentQuestions,
+        ...restSent
+      } = save.brandBrain;
+      const definedSent = Object.fromEntries(
+        Object.entries(restSent).filter(([, value]) => value !== undefined),
+      );
+      if (before) {
+        base = brandBrainSchema.parse({ ...before, ...definedSent });
+      } else {
+        const parsedInitial = brandBrainSchema.safeParse(save.brandBrain);
+        if (!parsedInitial.success) {
+          const missingFields = [
+            ...new Set(
+              parsedInitial.error.issues
+                .map((issue) => issue.path[0])
+                .filter((field): field is string => typeof field === "string"),
+            ),
+          ];
+          throw unprocessableEntity(
+            missingFields.length > 0
+              ? `Save the complete essentials in brandBrain first (missing or invalid: ${missingFields.join(", ")}).`
+              : "Save the complete essentials in brandBrain first.",
+          );
+        }
+        base = parsedInitial.data;
+      }
+    }
     const patchingQuestions = save.questions !== undefined;
     if (!base && (reveal || marketingToday || patchingQuestions)) {
       throw unprocessableEntity(

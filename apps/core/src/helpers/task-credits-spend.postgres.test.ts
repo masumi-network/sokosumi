@@ -9,7 +9,10 @@
  *
  * All of it is compared with `task-credits-spend.base.json`, which this file
  * wrote while it ran with `helpers/task-credits.ts` as it was before the
- * writer called the credits module (`4d353a8c8`, the parent of #8511):
+ * writer called the credits module (`4d353a8c8`, the parent of #8511). One
+ * statement is sent now that was not sent then, the link insert directly
+ * after each charged event's insert: it is taken out before comparing
+ * (`withoutTheLinks`), and the base file stays as recorded:
  * RECORD_TASK_CREDITS_SPEND_BASE=true RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/helpers/task-credits-spend.postgres.test.ts
  * Without `RECORD_TASK_CREDITS_SPEND_BASE` the same command compares. Each
  * layout has its own part of the file.
@@ -211,6 +214,10 @@ import {
 } from "@/services/contact-suggestions.service";
 import { inContactTransaction } from "@/services/contacts.service";
 import { markOutOfCreditsTasksAsToppedUp } from "@/services/task-topup.service";
+import {
+  chargeLinkNetwork,
+  transactionsWithoutChargeLinks,
+} from "@/test/charge-link";
 import { pngBytes } from "@/test/image-bytes";
 import { onSplitLayout } from "@/test/split-layout";
 import {
@@ -603,8 +610,10 @@ function statements(log: readonly SentStatement[]) {
  * (its ids numbered within it), and the transactions are a sorted list. Each
  * transaction's own order, values, boundaries and isolation level stay.
  */
-function interleavedStatements(log: readonly SentStatement[]) {
-  const { transactions, outsideTransactions } = statements(log);
+function interleavedStatements({
+  transactions,
+  outsideTransactions,
+}: ReturnType<typeof statements>) {
   return {
     transactions: transactions
       .map((transaction) => plain(transaction))
@@ -613,6 +622,27 @@ function interleavedStatements(log: readonly SentStatement[]) {
         return x < y ? -1 : x > y ? 1 : 0;
       }),
     outsideTransactions,
+  };
+}
+
+/**
+ * What was sent, without the one statement `origin/main` did not send: each
+ * charged event's link insert (`task_event_charge`), found by its digest and
+ * held to its place and values (`transactionsWithoutChargeLinks`).
+ */
+async function withoutTheLinks(
+  sentNow: ReturnType<typeof statements>,
+  events: readonly { id: string; transactionId: string | null }[],
+) {
+  expect(
+    Object.keys(sentNow.outsideTransactions).filter(chargeLinkNetwork),
+  ).toEqual([]);
+  return {
+    ...sentNow,
+    transactions: await transactionsWithoutChargeLinks(
+      sentNow.transactions,
+      events,
+    ),
   };
 }
 
@@ -777,14 +807,13 @@ async function observe(
       times.map(() => debit.createdAt.getTime()),
     );
   }
+  const sentNow = await withoutTheLinks(statements(sent.log), left.events);
   return plain({
     answer,
     lowBalanceAlerts: fixture.lowBalanceAlert.mock.calls.map(
       ([billed]) => billed,
     ),
-    statements: options.interleaved
-      ? interleavedStatements(sent.log)
-      : statements(sent.log),
+    statements: options.interleaved ? interleavedStatements(sentNow) : sentNow,
     rows: left,
   });
 }

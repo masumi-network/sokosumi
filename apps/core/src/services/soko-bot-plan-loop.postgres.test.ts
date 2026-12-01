@@ -817,6 +817,11 @@ describe.skipIf(!enabled)("planLoop against PostgreSQL", () => {
       receipts: { capability: string; extra: object }[],
     ) {
       const run = await turn("CHAT", chat);
+      // A later call counts as making an earlier one good only when its
+      // createdAt is strictly greater. The column defaults to the database
+      // clock in milliseconds, so receipts inserted back to back can share a
+      // millisecond and neither is later. Seed one millisecond apart, in order.
+      const first = Date.now() - receipts.length;
       for (const [n, receipt] of receipts.entries())
         await prisma.sokoBotToolCall.create({
           data: {
@@ -825,6 +830,7 @@ describe.skipIf(!enabled)("planLoop against PostgreSQL", () => {
             capability: receipt.capability,
             inputHash: `receipt-${n}`,
             status: "COMPLETED",
+            createdAt: new Date(first + n),
             ...receipt.extra,
           },
         });

@@ -135,7 +135,7 @@ jobs:
     # workflow_run is default-branch YAML. Skip failed/cancelled signals and
     # fork heads: a fork's signal has no trusted PR number. The script
     # re-checks the PR is closed and targets this repo. A fork PR's preview
-    # (from an approved `/deploy mainnet <sha>`) is removed by the daily
+    # (from an approved `/deploy <sha>`; `/deploy mainnet <sha>` still works) is removed by the daily
     # `reconcile` job instead.
     # Match the signal by path: its run-name (the PR number) replaces
     # workflow_run.name, so a name check never matches.

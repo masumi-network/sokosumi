@@ -143,12 +143,12 @@ function setup() {
   return { options, calls, branches, envs, deployments, pull, gitRefs };
 }
 
-test("bare /deploy replies with help without touching Neon or Vercel", async () => {
+test("an unknown word after /deploy replies with help without touching Neon or Vercel", async () => {
   const { options, calls } = setup();
   const comments: string[] = [];
   const result = await runPreviewDeployComment({
     ...options,
-    commentBody: "/deploy",
+    commentBody: "/deploy staging",
     isPullRequest: true,
     readPermission: async () => "write",
     postComment: async (body: string) => {
@@ -156,7 +156,7 @@ test("bare /deploy replies with help without touching Neon or Vercel", async () 
     },
   });
   assert.equal(result.kind, "usage");
-  assert.match(comments[0], /Usage:.*mainnet/);
+  assert.match(comments[0], /Usage: `\/deploy`/);
   assert.deepEqual(calls, []);
 });
 

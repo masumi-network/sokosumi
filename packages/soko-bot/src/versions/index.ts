@@ -28,6 +28,7 @@ import {
   applyAutoResultCardsToolDescription,
 } from "./auto-result-cards.js";
 import { cmoAppliesChanges } from "./cmo-apply-changes-skill.js";
+import { applyLaunchVideoStorytellingSkill } from "./cmo-launch-video-skill.js";
 import { CMO_MODEL_TRIALS } from "./cmo-model-trials.js";
 import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
 import { cmoWritesMonthAtOnce } from "./cmo-skills.js";
@@ -237,14 +238,25 @@ export function cmoWhatsNew(
 }
 
 export type { SokoBotSkill, SokoBotVersion };
-export { applyAutoResultCardsSkill, getSokoBotSkill, SOKO_BOT_SKILLS };
+export {
+  applyAutoResultCardsSkill,
+  applyLaunchVideoStorytellingSkill,
+  getSokoBotSkill,
+  SOKO_BOT_SKILLS,
+};
 
 /** One version skill as this version's bot reads it. */
 export function getSokoBotSkillForVersion(
   id: string,
-  version: Pick<SokoBotVersion, "autoResultCards" | "messaging">,
+  version: Pick<
+    SokoBotVersion,
+    "autoResultCards" | "messaging" | "profile" | "launchVideoStorytelling"
+  >,
 ): SokoBotSkill {
-  return applyAutoResultCardsSkill(getSokoBotSkill(id), version);
+  return applyLaunchVideoStorytellingSkill(
+    applyAutoResultCardsSkill(getSokoBotSkill(id), version),
+    version,
+  );
 }
 
 export function getSokoBotVersion(
