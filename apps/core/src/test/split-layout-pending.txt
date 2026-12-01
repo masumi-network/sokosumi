@@ -80,6 +80,5 @@ src/services/soko-bot-preprod-generation.postgres.test.ts 54  # the shared clien
 src/services/soko-bot-requester.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-schedule-resume.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-schedule-run-changes.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
-src/services/soko-bot-schedules-sync-scope.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/soko-bot-shared-create.postgres.test.ts 54  # the shared client reaches the Network table soko_bot_schedule
 src/services/studio-campaign.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
