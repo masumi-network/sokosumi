@@ -29,7 +29,8 @@ export function DataRoomChecklist({
   return (
     <section
       aria-labelledby={titleId}
-      className={cn(HOLDER_ITEM_CLASS, "grid gap-1 p-3")}
+      // min-w-0: a truncated file name must not widen the grid past a phone.
+      className={cn(HOLDER_ITEM_CLASS, "grid min-w-0 gap-1 p-3")}
     >
       <div className="flex flex-wrap items-baseline gap-x-2 px-1">
         <h3 id={titleId} className="text-sm font-semibold">
@@ -62,7 +63,7 @@ export function DataRoomChecklist({
           }
         }}
       />
-      <ul className="divide-border divide-y">
+      <ul className="divide-border min-w-0 divide-y">
         {items.map((item) => (
           <li
             key={item.id}
@@ -86,7 +87,12 @@ export function DataRoomChecklist({
                   {`: ${item.file ? t("present") : t("missing")}`}
                 </span>
               </span>
-              <span className="text-muted-foreground truncate text-xs">
+              <span
+                className={cn(
+                  "text-muted-foreground text-xs",
+                  item.file ? "truncate" : "text-pretty",
+                )}
+              >
                 {item.file ?? t(`items.${item.id}.hint`)}
               </span>
             </span>
