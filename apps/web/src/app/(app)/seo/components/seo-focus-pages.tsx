@@ -1,0 +1,158 @@
+"use client";
+
+import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { SEO_FULL_AUDIT_CREDITS, SEO_MAX_FOCUS_PAGES } from "@sokosumi/utils";
+import { Check, ChevronsUpDown } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { type seoFocusPlan, seoPagesByHost } from "./seo-focus-pages-model";
+
+type SeoFocusPage = ProjectSeoWorkspace["pages"][number];
+
+const pageName = (page: SeoFocusPage) => page.label || page.url;
+
+/** The focus pages of a one-off full audit: chips, a menu of the selected pages by host, and the pages the free check reads. */
+export function SeoFocusPages({
+  workspace,
+  focus,
+  plan,
+  onToggle,
+}: {
+  workspace: Pick<ProjectSeoWorkspace, "pages" | "scope">;
+  focus: readonly string[];
+  plan: ReturnType<typeof seoFocusPlan>;
+  onToggle: (pageId: string, checked: boolean) => void;
+}) {
+  const t = useTranslations("App.Seo.analysis.focus");
+  const pickerId = useId();
+  const helpId = useId();
+  const checkedId = useId();
+  const [open, setOpen] = useState(false);
+  const [showChecked, setShowChecked] = useState(false);
+  const groups = seoPagesByHost(workspace);
+  const atLimit = focus.length >= SEO_MAX_FOCUS_PAGES;
+  const chosen = focus.flatMap((id) => {
+    const page = workspace.pages.find((item) => item.id === id);
+    return page ? [page] : [];
+  });
+  return (
+    <div className="space-y-2">
+      <span className="text-sm font-medium" id={`${pickerId}-label`}>
+        {t("label")}
+      </span>
+      <ul className="flex flex-wrap gap-2">
+        {chosen.map((page) => (
+          <li
+            key={page.id}
+            title={page.url}
+            className="bg-background text-foreground inline-flex max-w-full items-center rounded-full pl-3 text-sm"
+          >
+            <span className="truncate">{pageName(page)}</span>
+            {/* The last focus page stays: a full audit starts on one. */}
+            <ChipRemoveButton
+              aria-label={t("remove", { page: pageName(page) })}
+              disabled={focus.length === 1}
+              onClick={() => onToggle(page.id, false)}
+            />
+          </li>
+        ))}
+      </ul>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            id={pickerId}
+            type="button"
+            variant="outline"
+            role="combobox"
+            aria-expanded={open}
+            aria-labelledby={`${pickerId}-label ${pickerId}`}
+            aria-describedby={helpId}
+            className="text-muted-foreground w-full min-w-0 justify-between gap-2 font-normal"
+          >
+            <span className="truncate">{t("choose")}</span>
+            <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-(--radix-popover-trigger-width) p-0"
+        >
+          <Command>
+            <CommandInput placeholder={t("search")} />
+            <CommandList>
+              <CommandEmpty>{t("empty")}</CommandEmpty>
+              {groups.map(({ host, pages }) => (
+                <CommandGroup key={host} heading={host}>
+                  {pages.map((page) => {
+                    const selected = focus.includes(page.id);
+                    return (
+                      <CommandItem
+                        key={page.id}
+                        value={`${page.id} ${pageName(page)} ${page.url}`}
+                        disabled={
+                          (atLimit && !selected) ||
+                          (selected && focus.length === 1)
+                        }
+                        aria-checked={selected}
+                        onSelect={() => onToggle(page.id, !selected)}
+                      >
+                        <Check
+                          className={cn("size-4", !selected && "opacity-0")}
+                        />
+                        <span className="truncate">{pageName(page)}</span>
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              ))}
+            </CommandList>
+            <p className="text-muted-foreground border-t px-3 py-2 text-xs">
+              {t("limit", { count: SEO_MAX_FOCUS_PAGES })}
+            </p>
+          </Command>
+        </PopoverContent>
+      </Popover>
+      <p className="text-muted-foreground text-sm" id={helpId}>
+        {t("help", { credits: SEO_FULL_AUDIT_CREDITS })}
+      </p>
+      {plan.pageCheckPages.length ? (
+        <div className="text-muted-foreground text-sm">
+          <span>{t("checked", { count: plan.pageCheckPages.length })}</span>
+          {" · "}
+          <button
+            type="button"
+            className="text-foreground underline-offset-4 hover:underline focus-visible:underline"
+            aria-expanded={showChecked}
+            aria-controls={checkedId}
+            onClick={() => setShowChecked((shown) => !shown)}
+          >
+            {t(showChecked ? "hide" : "show")}
+          </button>
+          <ul id={checkedId} hidden={!showChecked} className="mt-1 space-y-1">
+            {plan.pageCheckPages.map((page) => (
+              <li key={page.id} className="truncate" title={page.url}>
+                {page.url}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}

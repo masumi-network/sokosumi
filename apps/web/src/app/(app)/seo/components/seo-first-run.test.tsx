@@ -214,7 +214,7 @@ describe("SEO audit first run", () => {
       await screen.findByRole("button", { name: "Run full audit" }),
     );
     const start = await screen.findByRole("button", {
-      name: "Start full audit",
+      name: "Run full audit",
     });
     expect(start).toHaveAttribute("aria-busy", "true");
     await user.click(start);
@@ -253,7 +253,7 @@ describe("SEO audit first run", () => {
         await screen.findByRole("button", { name: "Run full audit" }),
       );
       await user.click(
-        await screen.findByRole("button", { name: "Start full audit" }),
+        await screen.findByRole("button", { name: "Run full audit" }),
       );
       return screen.findByRole("dialog", { name: "Search Console coverage" });
     }
@@ -1210,7 +1210,7 @@ describe("SEO audit first run", () => {
     await user.click(screen.getByRole("button", { name: copy.runFullAudit }));
     const submit = within(await screen.findByRole("dialog")).getByRole(
       "button",
-      { name: copy.analysis.start.audit_full },
+      { name: "Run full audit" },
     );
     await user.click(submit);
     expect(vi.mocked(mutateSeo).mock.calls[0][0]).toMatchObject({

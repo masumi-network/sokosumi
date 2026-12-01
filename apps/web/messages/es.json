@@ -14862,10 +14862,9 @@
         "htmlOnly": "Revisa el HTML de cada página seleccionada para detectar problemas como la falta de un título. No usa datos de búsqueda de pago ni modelos de IA.",
         "freePrice": "Gratis, 0 créditos",
         "freePricePerRun": "Gratis, 0 créditos por ejecución",
-        "fullNeedsOneHost": "Para iniciar una auditoría completa, selecciona páginas del mismo host.",
+        "fullNeedsOneHost": "Para programar una auditoría completa, selecciona páginas del mismo host.",
         "maxCredits": "Hasta {credits, plural, =1 {# crédito} other {# créditos}}",
         "maxCreditsPerRun": "Hasta {credits, plural, =1 {# crédito} other {# créditos}} por ejecución",
-        "fullAuditCredits": "Aproximadamente {credits, plural, =1 {# crédito} other {# créditos}}",
         "fullAuditCreditsPerRun": "Aproximadamente {credits, plural, =1 {# crédito} other {# créditos}} por ejecución",
         "htmlService": "Este servicio admite comprobaciones de páginas HTML. Los datos de búsqueda y las auditorías completas no están disponibles aquí.",
         "queued": "Comprobación solicitada",
@@ -14901,7 +14900,21 @@
         "lightCreditsPerRun": "Desde {credits, plural, =1 {# crédito} other {# créditos}} por ejecución",
         "includeGoogle": "Incluir datos de búsqueda de Google",
         "googleShared": "Quienes vean el informe también podrán ver los datos de Search Console incluidos.",
-        "paidUnavailable": "Esta comprobación necesita datos de búsqueda de pago, que el servicio de comprobaciones de este espacio de trabajo no ofrece. No se envió nada."
+        "paidUnavailable": "Esta comprobación necesita datos de búsqueda de pago, que el servicio de comprobaciones de este espacio de trabajo no ofrece. No se envió nada.",
+        "runFullAudits": "{count, plural, =1 {Iniciar auditoría completa} other {Iniciar # auditorías completas}}",
+        "fullAuditsPrice": "{count, plural, =1 {# auditoría completa} other {# auditorías completas}} · aproximadamente {credits, plural, =1 {# crédito} other {# créditos}}",
+        "focus": {
+          "label": "Páginas principales",
+          "help": "Cada página principal recibe su propia auditoría completa. Pagas lo que usa cada auditoría, como mínimo {credits} créditos por auditoría. Las comprobaciones de página son gratis.",
+          "choose": "Elegir páginas principales",
+          "search": "Buscar páginas",
+          "empty": "No se encontró ninguna página.",
+          "limit": "Hasta {count} páginas principales",
+          "remove": "Quitar {page}",
+          "checked": "+ {count, plural, =1 {# página comprobada} other {# páginas comprobadas}} como enlaces adicionales",
+          "show": "Mostrar",
+          "hide": "Ocultar"
+        }
       },
       "statistics": {
         "title": "Conexiones de Google",

@@ -9,7 +9,7 @@ import {
 import { seoTestWorkspace } from "./seo-test-fixture";
 
 describe("SEO header run action", () => {
-  it("opens on a full audit only where Core accepts one: paid data and pages on one host", () => {
+  it("opens on a full audit where paid data allows one, also for pages on several hosts", () => {
     const workspace = seoTestWorkspace();
     expect(seoRunAction(workspace)).toMatchObject({
       kind: "audit_full",
@@ -25,10 +25,10 @@ describe("SEO header run action", () => {
     // A page outside the selection does not count.
     expect(seoRunAction(workspace)?.kind).toBe("audit_full");
     workspace.scope.pageIds.push(other);
-    // Pages on several hosts with paid data: the Light audit is the run.
+    // Pages on several hosts with paid data: one full audit per focus page is the run.
     expect(seoRunAction(workspace)).toMatchObject({
-      kind: "audit_light",
-      label: "runLightAudit",
+      kind: "audit_full",
+      label: "runFullAudit",
     });
     workspace.availableActions.canUsePaidSearchData = false;
     expect(seoRunAction(workspace)).toMatchObject({
@@ -45,7 +45,7 @@ describe("SEO header run action", () => {
       "audit_light",
       "audit_lite",
     ]);
-    // Pages on several hosts: the run is the Light audit itself, so the menu holds the custom check.
+    // Pages on several hosts: the run is still the full audit, so the menu holds both other checks.
     const hosts = seoTestWorkspace();
     const other = "0c9c0f5e-2f0b-4d0e-9a57-3a4b1f6d2c11";
     hosts.pages.push({
@@ -55,8 +55,8 @@ describe("SEO header run action", () => {
     });
     hosts.scope.pageIds.push(other);
     expect(seoRunAction(hosts)).toMatchObject({
-      kind: "audit_light",
-      kinds: ["audit_lite"],
+      kind: "audit_full",
+      kinds: ["audit_light", "audit_lite"],
     });
     // Without paid search data the custom check has no keyword or backlink to choose: it would repeat the run.
     const free = seoTestWorkspace();

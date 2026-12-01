@@ -14862,10 +14862,9 @@
         "htmlOnly": "Prüft den HTML-Code jeder ausgewählten Seite auf Probleme wie einen fehlenden Seitentitel. Dafür werden weder kostenpflichtige Suchdaten noch KI-Modelle verwendet.",
         "freePrice": "Kostenlos, 0 Credits",
         "freePricePerRun": "Kostenlos, 0 Credits pro Durchlauf",
-        "fullNeedsOneHost": "Wähle für ein vollständiges Audit Seiten vom gleichen Host.",
+        "fullNeedsOneHost": "Wähle für ein geplantes vollständiges Audit Seiten vom gleichen Host.",
         "maxCredits": "Bis zu {credits, plural, =1 {# Credit} other {# Credits}}",
         "maxCreditsPerRun": "Bis zu {credits, plural, =1 {# Credit} other {# Credits}} pro Durchlauf",
-        "fullAuditCredits": "Etwa {credits, plural, =1 {# Credit} other {# Credits}}",
         "fullAuditCreditsPerRun": "Etwa {credits, plural, =1 {# Credit} other {# Credits}} pro Durchlauf",
         "htmlService": "Dieser Prüfdienst unterstützt HTML-Seitenprüfungen. Suchdaten und vollständige Audits sind hier nicht verfügbar.",
         "queued": "Prüfung angefragt",
@@ -14901,7 +14900,21 @@
         "lightCreditsPerRun": "Ab {credits, plural, =1 {# Credit} other {# Credits}} pro Ausführung",
         "includeGoogle": "Google-Suchdaten einbeziehen",
         "googleShared": "Wer den Bericht sehen kann, sieht auch die enthaltenen Search Console-Daten.",
-        "paidUnavailable": "Diese Prüfung braucht kostenpflichtige Suchdaten, die der Prüfdienst dieses Workspaces nicht bereitstellt. Es wurde nichts gesendet."
+        "paidUnavailable": "Diese Prüfung braucht kostenpflichtige Suchdaten, die der Prüfdienst dieses Workspaces nicht bereitstellt. Es wurde nichts gesendet.",
+        "runFullAudits": "{count, plural, =1 {Vollständiges Audit starten} other {# vollständige Audits starten}}",
+        "fullAuditsPrice": "{count, plural, =1 {# vollständiges Audit} other {# vollständige Audits}} · etwa {credits, plural, =1 {# Credit} other {# Credits}}",
+        "focus": {
+          "label": "Fokusseiten",
+          "help": "Jede Fokusseite erhält ein eigenes vollständiges Audit. Du zahlst, was jedes Audit verbraucht, mindestens {credits} Credits pro Audit. Seitenprüfungen sind kostenlos.",
+          "choose": "Fokusseiten wählen",
+          "search": "Seiten suchen",
+          "empty": "Keine Seite gefunden.",
+          "limit": "Bis zu {count} Fokusseiten",
+          "remove": "{page} entfernen",
+          "checked": "+ {count, plural, =1 {# Seite} other {# Seiten}} als zusätzliche Links geprüft",
+          "show": "Anzeigen",
+          "hide": "Ausblenden"
+        }
       },
       "statistics": {
         "title": "Google-Verbindungen",

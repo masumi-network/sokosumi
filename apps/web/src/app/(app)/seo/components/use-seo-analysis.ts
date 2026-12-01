@@ -10,6 +10,12 @@ import {
 import { TaskScheduleEndsMode } from "@/lib/types/task-schedule";
 import { briefForReview, selectedBriefPages } from "./seo-brief-model";
 import {
+  seoDefaultFocusPageIds,
+  seoFocusPlan,
+  seoSendsFocusPages,
+  seoToggleFocusPage,
+} from "./seo-focus-pages-model";
+import {
   allowedSeoChecks,
   analysisSeoBody,
   formLines,
@@ -37,7 +43,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
   const [chosenModules, setModules] = useState<string[]>(["page.inspect"]);
   const canUsePaidSearchData =
     model.data.availableActions.canUsePaidSearchData === true;
-  const checks = allowedSeoChecks(canUsePaidSearchData, workspace);
+  const checks = allowedSeoChecks(canUsePaidSearchData, workspace, monitor);
   const [chosenKind, setChosenKind] = useState<SeoCheckKind | null>(
     model.analysisKind,
   );
@@ -50,6 +56,16 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         : "page_check"
       : seoPrimaryCheck(checks));
   const light = kind === SEO_LIGHT_AUDIT_KIND;
+  const [focusPageIds, setFocusPageIds] = useState(() =>
+    seoDefaultFocusPageIds(workspace),
+  );
+  // A one-off full audit runs one audit per focus page; a schedule repeats one audit of one host.
+  const focusPlan =
+    !monitor && kind === "audit_full"
+      ? seoFocusPlan(workspace, focusPageIds)
+      : null;
+  const sendsFocus =
+    focusPlan !== null && seoSendsFocusPages(workspace, focusPageIds);
   // An opener names its check and the form keeps it: a check these pages or this service cannot run is refused.
   const refused = chosenKind !== null && !checks.includes(chosenKind);
   const modules = light
@@ -124,10 +140,11 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       return;
     }
     try {
-      const body = analysisSeoBody(form, {
-        ...workspace,
-        availableActions: model.data.availableActions,
-      });
+      const body = analysisSeoBody(
+        form,
+        { ...workspace, availableActions: model.data.availableActions },
+        monitor,
+      );
       const sharedBrief =
         !monitor && kind === "audit_full"
           ? selectedBriefPages(form, reviewBrief, workspace.scope.pageIds)
@@ -135,6 +152,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       const request = {
         ...body,
         ...(light && { lightAudit: true as const }),
+        ...(sendsFocus && { primaryPageIds: focusPageIds }),
         ...(reviewGoal?.changed && {
           setupGoal: {
             pageId: reviewGoal.pageId,
@@ -238,6 +256,11 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     ),
     light,
     refused,
+    focusPageIds,
+    toggleFocusPage: (pageId: string, checked: boolean) =>
+      setFocusPageIds((focus) => seoToggleFocusPage(focus, pageId, checked)),
+    focusPlan,
+    sendsFocus,
     reviewBrief,
     reviewGoal,
     staleGoal,

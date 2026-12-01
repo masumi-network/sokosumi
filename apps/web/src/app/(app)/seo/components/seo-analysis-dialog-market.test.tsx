@@ -163,14 +163,16 @@ describe("SEO check defaults", () => {
       dialog = showDialog(data);
     const summary = within(dialog).getByTestId("seo-analysis-summary");
     expect(
-      within(dialog).getByRole("heading", { name: "Full audit" }),
+      within(dialog).getByRole("heading", { name: "Run full audit" }),
     ).toBeVisible();
     expect(
       within(dialog).getByText(
         messages.App.Seo.analysis.publicLinkScope.replaceAll("{limit}", "10"),
       ),
     ).toBeVisible();
-    expect(within(dialog).getByText("Approximately 750 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("1 full audit · approximately 750 credits"),
+    ).toBeVisible();
     // The line says the pages: no device and no typed keyword are defaults, and the market sits under the fold.
     expect(summary).toHaveTextContent(/^All pages/);
     expect(summary).not.toHaveTextContent("Mobile");
@@ -202,7 +204,7 @@ describe("SEO check defaults", () => {
       }),
     ).toBeChecked();
     await user.click(
-      within(dialog).getByRole("button", { name: "Start full audit" }),
+      within(dialog).getByRole("button", { name: "Run full audit" }),
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     // Core still requires a market and both devices: the form sends the defaults, and no keyword.
@@ -237,7 +239,7 @@ describe("SEO check defaults", () => {
     );
     expect(await dialog.findByText(base + "guide")).toBeVisible();
     expect(dialog.queryByText(base + "profile/person")).toBeNull();
-    await user.click(dialog.getByRole("button", { name: "Start full audit" }));
+    await user.click(dialog.getByRole("button", { name: "Run full audit" }));
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
       kind: "audit_full",
@@ -303,7 +305,7 @@ describe("Search Console audit launch", () => {
         within(dialog).getByRole("button", {
           name: monitor
             ? messages.App.Seo.monitor.schedule.audit_full
-            : messages.App.Seo.analysis.start.audit_full,
+            : "Run full audit",
         }),
       );
       expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -314,7 +316,7 @@ describe("Search Console audit launch", () => {
       ).toHaveAccessibleDescription(
         monitor
           ? /Approximately 750 credits per run/
-          : /Approximately 750 credits/,
+          : /1 full audit · approximately 750 credits/,
       );
       expect(screen.queryByText(/private account diagnostic/)).toBeNull();
       expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
@@ -360,7 +362,7 @@ describe("uncertain audit launches", () => {
     const user = userEvent.setup();
     const dialog = showDialog(workspace());
     const start = within(dialog).getByRole("button", {
-      name: "Start full audit",
+      name: "Run full audit",
     });
     await user.click(start);
     await act(async () => finish());
@@ -409,7 +411,7 @@ describe("uncertain audit launches", () => {
       const start = within(dialog).getByRole("button", {
         name: monitor
           ? messages.App.Seo.monitor.schedule.audit_full
-          : messages.App.Seo.analysis.start.audit_full,
+          : "Run full audit",
       });
       expect(choice).toBeChecked();
       await user.click(start);
@@ -474,7 +476,7 @@ describe("uncertain audit launches", () => {
       const start = within(dialog).getByRole("button", {
         name: monitor
           ? messages.App.Seo.monitor.schedule.audit_full
-          : messages.App.Seo.analysis.start.audit_full,
+          : "Run full audit",
       });
       await user.click(start);
       await user.click(
@@ -504,7 +506,7 @@ describe("SEO check credits", () => {
     const user = userEvent.setup(),
       dialog = showDialog(workspace());
     await user.click(
-      within(dialog).getByRole("button", { name: "Start full audit" }),
+      within(dialog).getByRole("button", { name: "Run full audit" }),
     );
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith(
@@ -518,7 +520,9 @@ describe("full-audit price terms", () => {
   it("shows one price estimate and sends no price terms from the browser", async () => {
     const user = userEvent.setup(),
       dialog = showDialog(workspace());
-    expect(within(dialog).getByText("Approximately 750 credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("1 full audit · approximately 750 credits"),
+    ).toBeVisible();
     expect(dialog).not.toHaveTextContent(
       /api costs|there is no maximum|for example, usd/i,
     );
@@ -529,7 +533,7 @@ describe("full-audit price terms", () => {
       within(dialog).queryByRole("checkbox", { name: /price|credits/i }),
     ).toBeNull();
     await user.click(
-      within(dialog).getByRole("button", { name: "Start full audit" }),
+      within(dialog).getByRole("button", { name: "Run full audit" }),
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     const body = mutate.mock.calls[0][0].command.body;
@@ -649,7 +653,7 @@ describe("SEO check closed fields", () => {
       "Choose a single page or a group with up to 10 pages for this check.",
     );
     expect(
-      within(dialog).getByRole("button", { name: "Start full audit" }),
+      within(dialog).getByRole("button", { name: "Run full audit" }),
     ).toBeDisabled();
   });
 });
@@ -709,7 +713,50 @@ describe("SEO check market selection", () => {
     expect(keywords).toHaveValue("");
   });
 
-  it("opens on the Light audit where the pages use different hosts, and says why no full audit runs", () => {
+  it("opens on the full audit where the pages use different hosts: one audit per focus page, the rest checked for free", async () => {
+    const data = workspace();
+    const otherPage = {
+      ...data.pages[0],
+      id: "other-host-page",
+      url: "https://blog.example.com/",
+      label: "Blog",
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+    };
+    data.pages.push(otherPage);
+    data.scope.pageIds.push(otherPage.id);
+    const user = userEvent.setup();
+    const dialog = within(showDialog(data));
+    expect(
+      dialog.getByRole("heading", { name: "Run full audit" }),
+    ).toBeVisible();
+    expect(
+      dialog.queryByText(messages.App.Seo.analysis.fullNeedsOneHost),
+    ).toBeNull();
+    // The default focus is the first page that stands alone; the other site goes to the free page check.
+    expect(
+      dialog.getByText("+ 1 page checked as additional links"),
+    ).toBeVisible();
+    expect(
+      dialog.getByText("1 full audit · approximately 750 credits"),
+    ).toBeVisible();
+    await user.click(dialog.getByRole("combobox", { name: /Focus pages/ }));
+    await user.click(await screen.findByRole("option", { name: "Blog" }));
+    expect(
+      dialog.getByRole("heading", { name: "Run 2 full audits" }),
+    ).toBeVisible();
+    expect(
+      dialog.getByText("2 full audits · approximately 1,500 credits"),
+    ).toBeVisible();
+    expect(dialog.queryByText(/checked as additional links/)).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Run 2 full audits" }));
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      kind: "audit_full",
+      primaryPageIds: [data.pages[0].id, otherPage.id],
+    });
+  });
+
+  it("keeps a schedule of pages on different hosts off the full audit, and says why", () => {
     const data = workspace();
     const otherPage = {
       ...data.pages[0],
@@ -718,15 +765,13 @@ describe("SEO check market selection", () => {
     };
     data.pages.push(otherPage);
     data.scope.pageIds.push(otherPage.id);
-    const dialog = within(showDialog(data));
-    expect(dialog.getByRole("heading", { name: "Light audit" })).toBeVisible();
+    const dialog = within(showDialog(data, true));
+    expect(
+      dialog.getByRole("heading", { name: "Schedule light audit" }),
+    ).toBeVisible();
     expect(
       dialog.getByText(messages.App.Seo.analysis.fullNeedsOneHost),
     ).toBeVisible();
-    // The Light audit has no field: one line says what it reads, and the reader starts it.
-    expect(dialog.getByText(messages.App.Seo.analysis.lightOnly)).toBeVisible();
-    expect(dialog.queryByRole("button", { name: "Change options" })).toBeNull();
-    expect(dialog.getByText("From 150 credits")).toBeVisible();
   });
 
   it.each([false, true])(
@@ -955,7 +1000,7 @@ describe("SEO Light audit", () => {
     },
   );
 
-  it("is the run on paid pages of several hosts: page inspection and backlinks of the selected pages, at its floor price", async () => {
+  it("runs on paid pages of several hosts from the menu: page inspection and backlinks of the selected pages, at its floor price", async () => {
     const data = workspace();
     const otherPage = {
       ...data.pages[0],
@@ -972,7 +1017,7 @@ describe("SEO Light audit", () => {
       version: 1,
     } as (typeof data.competitors)[number]);
     const user = userEvent.setup();
-    const dialog = within(showDialog(data));
+    const dialog = within(showDialog(data, false, "audit_light"));
     expect(dialog.getByRole("heading", { name: "Light audit" })).toBeVisible();
     expect(dialog.getByText(messages.App.Seo.analysis.lightOnly)).toBeVisible();
     expect(dialog.getByText("From 150 credits")).toBeVisible();

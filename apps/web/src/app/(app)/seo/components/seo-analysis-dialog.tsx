@@ -34,6 +34,7 @@ import {
 } from "./seo-analysis-summary";
 import { SeoBriefDialog } from "./seo-brief-dialog";
 import { SeoBriefSummary } from "./seo-brief-summary";
+import { SeoFocusPages } from "./seo-focus-pages";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import {
   SEO_ANALYSIS_MODULES,
@@ -86,8 +87,11 @@ export function SeoAnalysisDialog({
   const noService = !form.serviceAvailable;
   // An opener named a check these pages or this service cannot run: the form says so and sends nothing.
   const blocked = noService || form.refused;
+  // A request that names focus pages runs an audit per site, so no one sitemap fits it.
   const sitemapSeed =
-    full && form.workspace.scope.pageIds.length < SEO_MAX_PAGES
+    full &&
+    !form.sendsFocus &&
+    form.workspace.scope.pageIds.length < SEO_MAX_PAGES
       ? seoScopePage(form.workspace)?.url
       : undefined;
   // The fold holds what a check can change: the sitemap of a full audit, the market of a check that reads one, the
@@ -116,28 +120,34 @@ export function SeoAnalysisDialog({
   // A full audit has no maximum, so its line never says "up to"; the Light audit names its floor and a focused check
   // its ceiling. The free HTML check says its price too: 0 credits, so the line never stays empty where a reader
   // looks for one.
-  const price = full
-    ? t(
-        monitor
-          ? "analysis.fullAuditCreditsPerRun"
-          : "analysis.fullAuditCredits",
-        { credits: SEO_FULL_AUDIT_CREDITS },
-      )
-    : light
-      ? t(monitor ? "analysis.lightCreditsPerRun" : "analysis.lightCredits", {
-          credits: SEO_LIGHT_AUDIT_MIN_CREDITS,
+  // A one-off full audit runs one audit per focus page, each at least the full audit's price.
+  const audits = form.focusPlan?.audits.length ?? 1;
+  const price = form.focusPlan
+    ? t("analysis.fullAuditsPrice", {
+        count: audits,
+        credits: form.focusPlan.credits,
+      })
+    : full
+      ? t("analysis.fullAuditCreditsPerRun", {
+          credits: SEO_FULL_AUDIT_CREDITS,
         })
-      : !form.usesPaidData
-        ? t(monitor ? "analysis.freePricePerRun" : "analysis.freePrice")
-        : maxCredits
-          ? t(monitor ? "analysis.maxCreditsPerRun" : "analysis.maxCredits", {
-              credits: maxCredits,
-            })
-          : null;
+      : light
+        ? t(monitor ? "analysis.lightCreditsPerRun" : "analysis.lightCredits", {
+            credits: SEO_LIGHT_AUDIT_MIN_CREDITS,
+          })
+        : !form.usesPaidData
+          ? t(monitor ? "analysis.freePricePerRun" : "analysis.freePrice")
+          : maxCredits
+            ? t(monitor ? "analysis.maxCreditsPerRun" : "analysis.maxCredits", {
+                credits: maxCredits,
+              })
+            : null;
   // The title names the check that starts, or the check that gets a schedule.
   const title = monitor
     ? t(`monitor.schedule.${form.kind}`)
-    : t(`analysis.${form.kind}`);
+    : full
+      ? t("analysis.runFullAudits", { count: audits })
+      : t(`analysis.${form.kind}`);
   // The keyword list of a check that reads one: a focused check keeps it under its fold, the custom check shows it.
   const keywordsField = (
     <SeoField
@@ -244,6 +254,14 @@ export function SeoAnalysisDialog({
               devices={picksDevices ? form.devices : []}
               keywords={form.wantsKeywords && !full ? market.keywords : null}
             />
+            {form.focusPlan ? (
+              <SeoFocusPages
+                workspace={form.workspace}
+                focus={form.focusPageIds}
+                plan={form.focusPlan}
+                onToggle={form.toggleFocusPage}
+              />
+            ) : null}
             {/* A schedule's commitment once: its runs and the price of one. */}
             {monitor ? (
               <p
@@ -289,7 +307,8 @@ export function SeoAnalysisDialog({
                 {t("setup.goal.unsupportedCheck")}
               </p>
             ) : null}
-            {full ? (
+            {/* The related pages of one audit: with focus pages each audit reads its own site's pages. */}
+            {full && !form.sendsFocus ? (
               <p className="text-muted-foreground text-sm">
                 {t("analysis.relatedPages", {
                   count: SEO_MAX_PAGES,
@@ -576,10 +595,12 @@ export function SeoAnalysisDialog({
               }
             >
               {monitor ? <CalendarClock /> : <Play />}
-              {/* The kind is in the button's name: "Start full audit", or "Schedule full audit" for a schedule. */}
+              {/* The kind is in the button's name: "Run 2 full audits", or "Schedule full audit" for a schedule. */}
               {monitor
                 ? t(`monitor.schedule.${form.kind}`)
-                : t(`analysis.start.${form.kind}`)}
+                : full
+                  ? title
+                  : t(`analysis.start.${form.kind}`)}
             </Button>
             {/* The price once, by the one button it is for: no label, no total, no fine print. A schedule says its
                 runs and its price in the summary card, so the footer stays empty there. Last in the markup so the

@@ -5164,12 +5164,12 @@ describe("SEO workspace integration", () => {
     await user.click(setup.getByRole("button", { name: "Run full audit" }));
     const review = within(await screen.findByRole("dialog"));
     expect(
-      review.getByRole("button", { name: "Start full audit" }),
+      review.getByRole("button", { name: "Run full audit" }),
     ).toBeEnabled();
     expect(saveGoal).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
 
-    await user.click(review.getByRole("button", { name: "Start full audit" }));
+    await user.click(review.getByRole("button", { name: "Run full audit" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     expect(mutate.mock.calls[0][0].command.body).not.toHaveProperty(
       "sharedBrief",
@@ -5223,7 +5223,7 @@ describe("SEO workspace integration", () => {
     expect(
       await review.findByRole("checkbox", { name: /Subscribe/ }),
     ).not.toBeChecked();
-    await user.click(review.getByRole("button", { name: "Start full audit" }));
+    await user.click(review.getByRole("button", { name: "Run full audit" }));
     expect(mutate).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     await user.click(setup.getByRole("button", { name: "Run full audit" }));
@@ -5311,9 +5311,7 @@ describe("SEO workspace integration", () => {
       );
       const review = within(await screen.findByRole("dialog"));
       expect(review.queryByRole("checkbox", { name: /Buy/ })).toBeNull();
-      await user.click(
-        review.getByRole("button", { name: "Start full audit" }),
-      );
+      await user.click(review.getByRole("button", { name: "Run full audit" }));
       await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
       const body = mutate.mock.calls[0][0].command.body;
       expect(body).not.toHaveProperty("setupGoal");
@@ -5387,7 +5385,7 @@ describe("SEO workspace integration", () => {
     await user.click(run);
     const confirm = within(await screen.findByRole("dialog")).getByRole(
       "button",
-      { name: "Start full audit" },
+      { name: "Run full audit" },
     );
     await user.click(confirm);
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
@@ -5446,7 +5444,7 @@ describe("SEO workspace integration", () => {
     expect(saveGoal).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
     mutate.mockResolvedValue({ ok: true, value: null });
-    await user.click(review.getByRole("button", { name: "Start full audit" }));
+    await user.click(review.getByRole("button", { name: "Run full audit" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     const body = mutate.mock.calls[0][0].command.body;
     expect(body.setupGoal).toEqual({
@@ -5507,9 +5505,7 @@ describe("SEO workspace integration", () => {
       await user.click(proposed);
       if (shareOtherPage)
         await user.click(dialog.getByRole("checkbox", { name: /Read/ }));
-      await user.click(
-        dialog.getByRole("button", { name: "Start full audit" }),
-      );
+      await user.click(dialog.getByRole("button", { name: "Run full audit" }));
       await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
       const body = mutate.mock.calls[0][0].command.body;
       if (shareOtherPage) {
@@ -5966,7 +5962,9 @@ describe("SEO workspace integration", () => {
       within(steps[2]).getByRole("button", { name: "Run full audit" }),
     );
     // The step's button opens the dialog on the check it names.
-    expect(screen.getByRole("dialog", { name: "Full audit" })).toBeVisible();
+    expect(
+      screen.getByRole("dialog", { name: "Run full audit" }),
+    ).toBeVisible();
     cleanup();
     workspace.analyses = [
       {

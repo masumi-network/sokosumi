@@ -14862,10 +14862,9 @@
         "htmlOnly": "Checks the HTML of each selected page for issues such as a missing title. Uses no paid search data or AI models.",
         "freePrice": "Free, 0 credits",
         "freePricePerRun": "Free, 0 credits per run",
-        "fullNeedsOneHost": "To run a full audit, select pages from the same host.",
+        "fullNeedsOneHost": "To schedule a full audit, select pages from the same host.",
         "maxCredits": "Up to {credits, plural, =1 {# credit} other {# credits}}",
         "maxCreditsPerRun": "Up to {credits, plural, =1 {# credit} other {# credits}} per run",
-        "fullAuditCredits": "Approximately {credits, plural, =1 {# credit} other {# credits}}",
         "fullAuditCreditsPerRun": "Approximately {credits, plural, =1 {# credit} other {# credits}} per run",
         "htmlService": "This check service supports HTML page checks. Search data and full audits are unavailable here.",
         "queued": "Check requested",
@@ -14901,7 +14900,21 @@
         "lightCreditsPerRun": "From {credits, plural, =1 {# credit} other {# credits}} per run",
         "includeGoogle": "Include Google search data",
         "googleShared": "Report viewers can see included Search Console data.",
-        "paidUnavailable": "This check needs paid search data, which this workspace's check service does not provide. Nothing was sent."
+        "paidUnavailable": "This check needs paid search data, which this workspace's check service does not provide. Nothing was sent.",
+        "runFullAudits": "{count, plural, =1 {Run full audit} other {Run # full audits}}",
+        "fullAuditsPrice": "{count, plural, =1 {# full audit} other {# full audits}} · approximately {credits, plural, =1 {# credit} other {# credits}}",
+        "focus": {
+          "label": "Focus pages",
+          "help": "Each focus page gets its own full audit. You pay what each audit uses, at least {credits} credits each. Page checks are free.",
+          "choose": "Choose focus pages",
+          "search": "Search pages",
+          "empty": "No page found.",
+          "limit": "Up to {count} focus pages",
+          "remove": "Remove {page}",
+          "checked": "+ {count, plural, =1 {# page} other {# pages}} checked as additional links",
+          "show": "Show",
+          "hide": "Hide"
+        }
       },
       "statistics": {
         "title": "Google connections",
