@@ -13591,7 +13591,8 @@
           "hint": "One record per person, skipping anyone already away on these days. Holiday counts against each allowance; Other does not.",
           "done": "{count, plural, =0 {Nobody recorded} one {Recorded for # person} other {Recorded for # people}}{skipped, plural, =0 {} other {, # already away}}{failed, plural, =0 {} other {, # failed}}.",
           "undo": "Undo"
-        }
+        },
+        "removeFor": "Remove days away for {name}"
       },
       "fundraising": {
         "roundsTitle": "Rounds",

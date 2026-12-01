@@ -60,6 +60,15 @@ export function HolidaysPanel({
       timeZone: "UTC",
     });
 
+  // Newest first; rows that start the same day (one closure) by name.
+  const leaveRows = company.leave
+    .map((row) => ({ row, name: personNameOf(company.people, row.personId) }))
+    .sort(
+      (a, b) =>
+        b.row.from.localeCompare(a.row.from) ||
+        (a.name ?? "").localeCompare(b.name ?? ""),
+    );
+
   async function exportCsv() {
     const csv = await run(() => companyService.leaveCsv());
     if (typeof csv !== "string") return;
@@ -138,7 +147,7 @@ export function HolidaysPanel({
           />
         ) : (
           <ul className="flex flex-col gap-2">
-            {company.leave.map((row) => (
+            {leaveRows.map(({ row, name }) => (
               <li
                 key={row.id}
                 className={cn(
@@ -146,28 +155,30 @@ export function HolidaysPanel({
                   "flex min-h-14 items-center gap-3 px-3 py-2",
                 )}
               >
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium">
-                    {personNameOf(company.people, row.personId)}
+                {/* Phone: dates under the name, so closure rows that share
+                    dates still show whose they are. */}
+                <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+                  <span className="flex min-w-0 flex-col sm:flex-1">
+                    <span className="truncate text-sm font-medium">{name}</span>
+                    <span className="text-muted-foreground truncate text-xs">
+                      {t(`kinds.${row.kind}`)}
+                      {row.note ? ` · ${row.note}` : ""}
+                    </span>
                   </span>
-                  <span className="text-muted-foreground truncate text-xs">
-                    {t(`kinds.${row.kind}`)}
-                    {row.note ? ` · ${row.note}` : ""}
-                  </span>
-                </span>
-                <span className="flex shrink-0 flex-col items-end text-xs tabular-nums">
-                  <span>
-                    {date(row.from)}
-                    {row.from !== row.to ? ` – ${date(row.to)}` : ""}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {t("days", { count: row.days })}
+                  <span className="flex shrink-0 flex-col text-xs tabular-nums sm:items-end">
+                    <span>
+                      {date(row.from)}
+                      {row.from !== row.to ? ` – ${date(row.to)}` : ""}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {t("days", { count: row.days })}
+                    </span>
                   </span>
                 </span>
                 <Button
                   size="icon"
                   variant="ghost"
-                  aria-label={tc("remove")}
+                  aria-label={t("removeFor", { name: name ?? "" })}
                   disabled={busy}
                   onClick={() =>
                     void run(() => companyService.removeLeave(row.id))

@@ -111,6 +111,29 @@ describe("HolidaysPanel company closure", () => {
     );
   });
 
+  it("lists one closure's rows by name under the newest dates", () => {
+    const base = company(true) as unknown as {
+      leave: Record<string, unknown>[];
+    };
+    const row = (id: string, personId: string, from: string) => ({
+      ...base.leave[0],
+      id,
+      personId,
+      from,
+      to: from,
+    });
+    base.leave = [
+      row("l1", "c", "2026-12-24"),
+      row("l2", "a", "2026-12-24"),
+      row("l3", "c", "2026-12-01"),
+    ];
+    render(<HolidaysPanel company={base as never} />);
+    const names = screen
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector("span span span")?.textContent);
+    expect(names).toEqual(["Ada", "Cy", "Cy"]);
+  });
+
   it("offers Everyone only to those who manage the Company", async () => {
     render(<HolidaysPanel company={company(false)} />);
     await openEveryone();
