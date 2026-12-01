@@ -142,6 +142,8 @@ describe("CreateProjectWizard", () => {
     expect(
       screen.getByText("App.Projects.Wizard.review.contextNote"),
     ).toBeInTheDocument();
+    // Steps describe themselves; a fixed dialog description repeated one.
+    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-describedby");
 
     await user.click(
       screen.getByRole("button", { name: "App.Projects.Wizard.nav.create" }),

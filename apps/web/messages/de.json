@@ -2897,9 +2897,9 @@
       "Briefing": {
         "label": "Briefing",
         "placeholder": "Beschreibe die Kampagne oder Initiative…",
-        "guidance": "Beschreibe Kampagne/Initiative: Ziele, Zielgruppe, Kanäle, Zeitplan, Ton & Stimme, KPIs, Must-haves / Must-avoids.",
+        "guidance": "Geh auf diese Punkte ein. Klicke auf einen, um ihn als Überschrift einzufügen.",
         "wordCount": "{count, plural, =0 {0 Wörter} =1 {1 Wort} other {# Wörter}}",
-        "encouragement": "Gute Briefings haben 300+ Wörter — je mehr du schreibst, desto besser wird jeder Task.",
+        "encouragement": "Gute Briefings haben 300+ Wörter.",
         "encouragementMet": "Starkes Briefing — jeder Task hat den nötigen Kontext.",
         "chips": {
           "goals": "Ziele",
@@ -2929,7 +2929,7 @@
         },
         "briefing": {
           "title": "Briefing schreiben",
-          "subtitle": "Je mehr du schreibst, desto besser wird jeder Task in diesem Projekt."
+          "subtitle": "Beschreibe, wofür dieses Projekt da ist und wie es klingen soll."
         },
         "review": {
           "title": "Prüfen und erstellen",
@@ -2943,9 +2943,11 @@
         },
         "brand": {
           "title": "Marke wird eingerichtet",
+          "titleReady": "Marke ist bereit",
+          "titleFailed": "Marke wurde nicht fertig",
           "fetching": "Marke wird geladen…",
-          "ready": "Marke ist bereit. Du kannst das Projekt jederzeit öffnen.",
-          "failed": "Die Marke konnte gerade nicht fertiggestellt werden. Du kannst es später im Projekt erneut versuchen.",
+          "ready": "Jeder Task in diesem Projekt nutzt sie.",
+          "failed": "Du kannst es auf der Projektseite erneut versuchen.",
           "logoFailed": "Logo konnte nicht geladen werden. Du kannst es später hinzufügen."
         },
         "nav": {
@@ -3743,7 +3745,7 @@
         "close": {
           "dialog": {
             "title": "Projekt schließen?",
-            "description": "Arbeit, die vor dem Schließungszeitpunkt geplant ist, wird abgeschlossen. Arbeit ab diesem Zeitpunkt wird abgebrochen und das Projekt kann nicht erneut geöffnet werden.",
+            "description": "Geplante Ausführungen, die schon fällig sind, laufen noch zu Ende. Alles, was für später geplant ist, wird abgebrochen. Ein geschlossenes Projekt kann nicht wieder geöffnet werden.",
             "scheduledPostsWarning": "{count, plural, one {# geplanter Beitrag wird abgebrochen.} other {# geplante Beiträge werden abgebrochen.}}",
             "reasonLabel": "Grund (optional)",
             "reasonPlaceholder": "Warum wird dieses Projekt geschlossen?",
@@ -3755,12 +3757,12 @@
           "status": {
             "CLOSING": {
               "title": "Projekt wird geschlossen",
-              "description": "{count, plural, =0 {Keine ausstehenden Ausführungen verbleiben} one {# ausstehende Ausführung verbleibt} other {# ausstehende Ausführungen verbleiben}} vor dem Schließungszeitpunkt {cutoff}. Arbeit ab diesem Zeitpunkt wird abgebrochen."
+              "description": "{count, plural, =0 {Wird abgeschlossen, dann unter „Geschlossen“.} one {# geplante Ausführung offen, dann unter „Geschlossen“.} other {# geplante Ausführungen offen, dann unter „Geschlossen“.}} Alles, was für später geplant ist, wird abgebrochen."
             },
             "CLOSE_FAILED": {
               "title": "Projektschließung erfordert Aufmerksamkeit",
-              "descriptionWithCancel": "Geplante Arbeit ist am Schließungszeitpunkt {cutoff} pausiert. Wiederhole die Schließung oder brich nur die blockierte ausstehende Arbeit ab.",
-              "descriptionRetryOnly": "Geplante Arbeit ist am Schließungszeitpunkt {cutoff} pausiert. Wiederhole die Schließung, um fortzufahren."
+              "descriptionWithCancel": "Das Schließen wurde angehalten, weil geplante Arbeit nicht fertig wurde. Versuche es erneut oder brich die blockierte Arbeit ab.",
+              "descriptionRetryOnly": "Das Schließen wurde angehalten, weil geplante Arbeit nicht fertig wurde. Versuche es erneut, um fortzufahren."
             },
             "CLOSED": {
               "title": "Projekt geschlossen",
@@ -3769,7 +3771,7 @@
           },
           "recovery": {
             "retryAction": "Schließung wiederholen",
-            "cancelOwedAction": "Ausstehende Arbeit abbrechen",
+            "cancelOwedAction": "Blockierte Arbeit abbrechen",
             "reasonLabel": "Grund",
             "reasonPlaceholder": "Begründe, warum diese Wiederherstellungsaktion nötig ist",
             "reasonRequired": "Gib einen Grund für diese Wiederherstellungsaktion ein.",
@@ -3778,11 +3780,11 @@
             "error": "Die Projektschließung konnte nicht fortgesetzt werden. Prüfe den aktuellen Status und versuche es erneut.",
             "retry": {
               "title": "Projektschließung wiederholen?",
-              "description": "Der Schließungsprozess versucht die blockierte geplante Arbeit ab demselben Schließungszeitpunkt erneut."
+              "description": "Sokosumi versucht die blockierte geplante Arbeit erneut."
             },
             "cancelOwed": {
-              "title": "Ausstehende Arbeit abbrechen?",
-              "description": "Nur die blockierte, vor dem Schließungszeitpunkt fällige Arbeit wird abgebrochen. Dies kann nicht rückgängig gemacht werden."
+              "title": "Blockierte Arbeit abbrechen?",
+              "description": "Nur die geplante Arbeit, die das Schließen blockiert, wird abgebrochen. Dies kann nicht rückgängig gemacht werden."
             }
           }
         },

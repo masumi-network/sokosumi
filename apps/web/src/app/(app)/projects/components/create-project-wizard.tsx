@@ -11,12 +11,7 @@ import { ProjectBrandSetup } from "@/app/projects/components/project-brand-setup
 import { ProjectBriefingField } from "@/app/projects/components/project-briefing-field";
 import { PROJECT_NAME_MAX_LENGTH } from "@/app/projects/project-briefing";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createProject } from "@/lib/actions/project/action";
@@ -160,13 +155,12 @@ export function CreateProjectWizard({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         data-testid="create-project-wizard"
+        // Each step names itself in its own heading and subtitle.
+        aria-describedby={undefined}
         onCloseAutoFocus={onCloseAutoFocus}
         className="bg-background top-0 left-0 grid h-dvh w-screen max-w-none! translate-x-0 translate-y-0 grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[50%] sm:left-[50%] sm:h-[720px] sm:max-h-[92dvh] sm:w-[calc(100vw-4rem)] sm:max-w-2xl! sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border [&>button]:top-5 [&>button]:right-5 sm:[&>button]:top-6 sm:[&>button]:right-6"
       >
         <DialogTitle className="sr-only">{t("Wizard.title")}</DialogTitle>
-        <DialogDescription className="sr-only">
-          {t("Wizard.briefing.subtitle")}
-        </DialogDescription>
 
         <div className="relative flex items-center px-6 py-5 sm:px-8 sm:py-6">
           <div className="absolute inset-x-0 top-0 flex h-[3px] gap-1">

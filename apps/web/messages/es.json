@@ -2897,9 +2897,9 @@
       "Briefing": {
         "label": "Briefing",
         "placeholder": "Describe la campaña o iniciativa…",
-        "guidance": "Describe la campaña/iniciativa: objetivos, audiencia, canales, calendario, tono y voz, KPIs, imprescindibles / a evitar.",
+        "guidance": "Cubre estos puntos. Haz clic en uno para añadirlo como título.",
         "wordCount": "{count, plural, =0 {0 palabras} =1 {1 palabra} other {# palabras}}",
-        "encouragement": "Los buenos briefings tienen más de 300 palabras — cuanto más escribas, mejor saldrá cada tarea.",
+        "encouragement": "Los buenos briefings tienen más de 300 palabras.",
         "encouragementMet": "Briefing sólido — cada tarea tendrá el contexto que necesita.",
         "chips": {
           "goals": "Objetivos",
@@ -2929,7 +2929,7 @@
         },
         "briefing": {
           "title": "Escribe el briefing",
-          "subtitle": "Cuanto más escribas, mejor saldrá cada tarea de este proyecto."
+          "subtitle": "Cuenta para qué es este proyecto y cómo debe sonar."
         },
         "review": {
           "title": "Revisar y crear",
@@ -2943,9 +2943,11 @@
         },
         "brand": {
           "title": "Configurando la marca",
+          "titleReady": "La marca está lista",
+          "titleFailed": "La marca no se terminó",
           "fetching": "Obteniendo la marca…",
-          "ready": "La marca está lista. Puedes abrir el proyecto cuando quieras.",
-          "failed": "No pudimos terminar la marca ahora. Puedes intentarlo más tarde en el proyecto.",
+          "ready": "Todas las tareas de este proyecto la usarán.",
+          "failed": "Puedes intentarlo de nuevo desde la página del proyecto.",
           "logoFailed": "No se pudo obtener el logo. Puedes añadirlo más tarde."
         },
         "nav": {
@@ -3743,7 +3745,7 @@
         "close": {
           "dialog": {
             "title": "¿Cerrar el proyecto?",
-            "description": "El trabajo programado antes del límite de cierre finalizará. El trabajo previsto a partir de ese momento se cancelará y el proyecto no podrá volver a abrirse.",
+            "description": "Las ejecuciones programadas que ya tocan terminan igualmente. Todo lo programado para después se cancela. Un proyecto cerrado no se puede volver a abrir.",
             "scheduledPostsWarning": "{count, plural, one {Se cancelará # publicación programada.} other {Se cancelarán # publicaciones programadas.}}",
             "reasonLabel": "Motivo (opcional)",
             "reasonPlaceholder": "¿Por qué se cierra este proyecto?",
@@ -3755,12 +3757,12 @@
           "status": {
             "CLOSING": {
               "title": "El proyecto se está cerrando",
-              "description": "{count, plural, =0 {No quedan ejecuciones pendientes} one {Queda # ejecución pendiente} other {Quedan # ejecuciones pendientes}} antes del límite de las {cutoff}. El trabajo previsto a partir de ese momento se está cancelando."
+              "description": "{count, plural, =0 {Terminando; luego pasa a Cerrados.} one {Queda # ejecución programada; luego pasa a Cerrados.} other {Quedan # ejecuciones programadas; luego pasa a Cerrados.}} Todo lo programado para después se cancela."
             },
             "CLOSE_FAILED": {
               "title": "El cierre del proyecto requiere atención",
-              "descriptionWithCancel": "El trabajo programado está pausado en el límite de las {cutoff}. Reintenta el cierre o cancela solo el trabajo pendiente bloqueado.",
-              "descriptionRetryOnly": "El trabajo programado está pausado en el límite de las {cutoff}. Reintenta el cierre para continuar."
+              "descriptionWithCancel": "El cierre se detuvo porque un trabajo programado no pudo terminar. Reintenta o cancela el trabajo bloqueado.",
+              "descriptionRetryOnly": "El cierre se detuvo porque un trabajo programado no pudo terminar. Reintenta para continuar."
             },
             "CLOSED": {
               "title": "Proyecto cerrado",
@@ -3769,7 +3771,7 @@
           },
           "recovery": {
             "retryAction": "Reintentar cierre",
-            "cancelOwedAction": "Cancelar trabajo pendiente",
+            "cancelOwedAction": "Cancelar trabajo bloqueado",
             "reasonLabel": "Motivo",
             "reasonPlaceholder": "Explica por qué se necesita esta acción de recuperación",
             "reasonRequired": "Introduce un motivo para esta acción de recuperación.",
@@ -3778,11 +3780,11 @@
             "error": "No se pudo reanudar el cierre del proyecto. Revisa su estado actual e inténtalo de nuevo.",
             "retry": {
               "title": "¿Reintentar el cierre del proyecto?",
-              "description": "El proceso de cierre volverá a intentar el trabajo programado bloqueado desde el mismo límite."
+              "description": "Sokosumi vuelve a intentar el trabajo programado bloqueado."
             },
             "cancelOwed": {
-              "title": "¿Cancelar el trabajo pendiente?",
-              "description": "Solo se cancelará el trabajo bloqueado que debía ejecutarse antes del límite. Esta acción no se puede deshacer."
+              "title": "¿Cancelar el trabajo bloqueado?",
+              "description": "Solo se cancela el trabajo programado que bloquea el cierre. Esta acción no se puede deshacer."
             }
           }
         },
