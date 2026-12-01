@@ -4389,7 +4389,7 @@ button.cal-card:hover {
   display: inline-block;
 }
 
-/* A 32px tap height that leaves the line of text as it was. */
+/* A 32px+ interactive tap area that leaves surrounding line height crisp. */
 .source-chip,
 .source-number {
   margin: -8px -4px;
@@ -4410,6 +4410,12 @@ button.cal-card:hover {
 }
 
 .source-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  margin: -8px -6px;
+  padding: 8px 6px;
   color: var(--foreground);
   font-size: 0.875rem;
 }
@@ -4891,7 +4897,9 @@ button.week-date {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px;
-  padding: 0;
+  width: 100%;
+  min-height: 32px;
+  padding: 2px 0;
   border: 0;
   background: none;
   color: inherit;
@@ -4999,8 +5007,13 @@ button.week-more.week-more-short {
 }
 
 button.week-more {
+  display: inline-flex;
+  align-items: center;
   justify-self: start;
-  padding: 0;
+  min-width: 32px;
+  min-height: 32px;
+  margin: -7px -6px;
+  padding: 7px 6px;
   border: 0;
   background: none;
   color: inherit;
@@ -5550,8 +5563,9 @@ button.week-more {
 
 .pictures-month select {
   min-width: 10rem;
+  min-height: 33px;
   max-width: 100%;
-  padding: 4px 14px;
+  padding: 4px 28px 4px 14px;
   border: var(--line-width-small) solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--card);
@@ -5776,14 +5790,24 @@ body:has(.app) > .cookie-panel {
 
 @media (max-width: 768px) {
   body:has(.cookie-panel) {
-    --cookie-bar-h: calc(145px + env(safe-area-inset-bottom));
+    --cookie-bar-h: calc(116px + env(safe-area-inset-bottom));
   }
 
   .cookie-panel {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    gap: 6px;
+    padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .cookie-copy {
+    gap: 2px 6px;
+  }
+
+  .cookie-panel h2,
+  .cookie-panel p {
+    font-size: 0.75rem;
+    line-height: 1rem;
   }
 
   .cookie-actions {
@@ -5796,10 +5820,21 @@ body:has(.app) > .cookie-panel {
 /* Docked top-right so the pill and expanded card never cover bottom CTAs, the composer, or the tab bar. */
 .live-gen-wrap {
   position: fixed;
-  top: 24px;
+  top: 16px;
   right: 24px;
   z-index: 5;
   max-width: calc(100vw - 32px);
+}
+
+@media (min-width: 861px) {
+  /* Keep page leads, asides, and status banners clear of the collapsed top-right pill (bottom edge 48px). */
+  .main:has(> .live-gen-wrap) > .scroll {
+    padding-top: 68px;
+  }
+
+  .main:has(> .live-gen-wrap) > .banner {
+    padding-right: 224px;
+  }
 }
 
 /* Step back while a modal sheet, dialog, or brand menu is open. */
@@ -6039,18 +6074,69 @@ body:has(.app) > .cookie-panel {
   gap: var(--space-3);
 }
 
-.trend-rising-item {
+button.trend-rising-item {
   display: grid;
+  justify-items: start;
+  align-content: start;
   gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
   padding: 14px 16px;
-  border: 1px solid var(--border);
+  border: var(--line-width-small) solid var(--line);
   border-radius: var(--radius-control);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    transform 150ms;
+}
+
+button.trend-rising-item:hover {
   background: var(--surface);
 }
 
+button.trend-rising-item:active {
+  transform: translate(var(--offset), var(--offset));
+  box-shadow: none;
+}
+
+button.trend-rising-item:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+button.trend-rising-item[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+button.trend-rising-item[aria-pressed="true"] .note {
+  color: var(--primary-foreground);
+}
+
+button.trend-rising-item[aria-pressed="true"] .tag:not([class*="net-"]) {
+  background: var(--card);
+  color: var(--foreground);
+}
+
 .trend-rising-name {
+  display: block;
   font-size: 0.875rem;
   line-height: 1.4;
+}
+
+.trend-format-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
 }
 
 .trend-feed {

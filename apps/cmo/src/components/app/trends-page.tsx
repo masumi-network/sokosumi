@@ -25,6 +25,7 @@ import { channelTone } from "../../lib/channels";
 import { trendsLead } from "../../lib/page-lead";
 import {
   buildAdaptWithCusoPrompt,
+  buildUseTrendInStrategyPrompt,
   formatBreakoutBadge,
   formatCompactNumber,
   formatPostMetrics,
@@ -74,6 +75,10 @@ function accountStatusTone(
   return null;
 }
 
+function risingFormatKey(item: ProjectTrendRisingFormat): string {
+  return `${item.platform}:${item.formatArchetype}:${item.hookType}`;
+}
+
 /**
  * What's working (Trend Radar): rising cross-account formats, breakout posts
  * with repeatable pattern breakdowns, 1-click adaptation with Cuso, and the
@@ -83,6 +88,8 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
   const { loadBreakouts, loadWatchlist } = actions;
   const [platform, setPlatform] = useState<TrendPlatform | null>(null);
   const [windowDays, setWindowDays] = useState<TrendWindowDays>(14);
+  const [selectedFormat, setSelectedFormat] =
+    useState<ProjectTrendRisingFormat | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -209,6 +216,17 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
     watchlistFailed,
   });
 
+  const selectedFormatKey = selectedFormat
+    ? risingFormatKey(selectedFormat)
+    : null;
+  const visibleBreakouts = selectedFormat
+    ? breakouts.filter(
+        (breakout) =>
+          breakout.platform === selectedFormat.platform &&
+          breakout.pattern?.formatArchetype === selectedFormat.formatArchetype,
+      )
+    : breakouts;
+
   return (
     <>
       <PageLead {...lead}>
@@ -253,7 +271,21 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
         ) : null}
 
         {risingFormats.length > 0 ? (
-          <RisingFormatsStrip items={risingFormats} />
+          <RisingFormatsStrip
+            items={risingFormats}
+            selectedKey={selectedFormatKey}
+            onToggle={(item) => {
+              const key = risingFormatKey(item);
+              if (selectedFormatKey === key) {
+                setSelectedFormat(null);
+                return;
+              }
+              setSelectedFormat(item);
+              if (platform !== null && platform !== item.platform) {
+                setPlatform(null);
+              }
+            }}
+          />
         ) : null}
 
         <section className="card trend-controls">
@@ -273,7 +305,12 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
                   type="button"
                   className="cal-filter"
                   aria-pressed={platform === key}
-                  onClick={() => setPlatform(key)}
+                  onClick={() => {
+                    setPlatform(key);
+                    if (selectedFormat && selectedFormat.platform !== key) {
+                      setSelectedFormat(null);
+                    }
+                  }}
                 >
                   <ChannelIcon channel={key} size={13} />
                   {trendPlatformLabel(key)}
@@ -298,6 +335,21 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
               ))}
             </div>
           </div>
+          {selectedFormat ? (
+            <div className="trend-format-filter">
+              <span className="note">
+                Showing {trendFormatLabel(selectedFormat.formatArchetype)} on{" "}
+                {trendPlatformLabel(selectedFormat.platform)}
+              </span>
+              <button
+                type="button"
+                className="button button-ghost button-small"
+                onClick={() => setSelectedFormat(null)}
+              >
+                Clear format filter
+              </button>
+            </div>
+          ) : null}
           {updatingFilters ? (
             <p className="note" role="status">
               Updating breakout posts…
@@ -319,21 +371,40 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
               Try again
             </button>
           </section>
-        ) : breakouts.length === 0 ? (
-          <TrendsEmpty
-            platform={platform}
-            windowDays={windowDays}
-            watchedCount={watchlist ? watchedSources.length : null}
-            maxSources={maxSources}
-            refreshing={refreshing}
-            onClearPlatform={() => setPlatform(null)}
-            onWidenWindow={() => setWindowDays(30)}
-            onAddAccount={handleJumpToAddAccount}
-            onRefresh={handleRefresh}
-          />
+        ) : visibleBreakouts.length === 0 ? (
+          selectedFormat && breakouts.length > 0 ? (
+            <section className="card">
+              <h3>
+                No {trendFormatLabel(selectedFormat.formatArchetype)} breakouts
+                shown
+              </h3>
+              <p className="muted">
+                None of the loaded breakout posts match that format right now.
+              </p>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                onClick={() => setSelectedFormat(null)}
+              >
+                Show all formats
+              </button>
+            </section>
+          ) : (
+            <TrendsEmpty
+              platform={platform}
+              windowDays={windowDays}
+              watchedCount={watchlist ? watchedSources.length : null}
+              maxSources={maxSources}
+              refreshing={refreshing}
+              onClearPlatform={() => setPlatform(null)}
+              onWidenWindow={() => setWindowDays(30)}
+              onAddAccount={handleJumpToAddAccount}
+              onRefresh={handleRefresh}
+            />
+          )
         ) : (
           <div className="trend-feed">
-            {breakouts.map((breakout) => (
+            {visibleBreakouts.map((breakout) => (
               <BreakoutCard
                 key={`${breakout.id}:${breakoutsLoaded?.version ?? 0}`}
                 breakout={breakout}
@@ -384,8 +455,12 @@ function TrendsLoading() {
 
 function RisingFormatsStrip({
   items,
+  selectedKey,
+  onToggle,
 }: {
   items: readonly ProjectTrendRisingFormat[];
+  selectedKey: string | null;
+  onToggle: (item: ProjectTrendRisingFormat) => void;
 }) {
   return (
     <section className="card trend-rising">
@@ -396,32 +471,39 @@ function RisingFormatsStrip({
         </span>
       </div>
       <div className="trend-rising-grid">
-        {items.map((item) => (
-          <div
-            key={`${item.nicheKey}:${item.platform}:${item.formatArchetype}:${item.hookType}`}
-            className="trend-rising-item"
-          >
-            <div className="trend-meta">
-              <span className={`tag net-${channelTone(item.platform)}`}>
-                <ChannelIcon channel={item.platform} size={12} />
-                {trendPlatformLabel(item.platform)}
+        {items.map((item) => {
+          const key = risingFormatKey(item);
+          const selected = selectedKey === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              className="trend-rising-item"
+              aria-pressed={selected}
+              onClick={() => onToggle(item)}
+            >
+              <span className="trend-meta">
+                <span className={`tag net-${channelTone(item.platform)}`}>
+                  <ChannelIcon channel={item.platform} size={12} />
+                  {trendPlatformLabel(item.platform)}
+                </span>
+                <span className="tag num">
+                  <TrendingUp size={12} aria-hidden="true" />
+                  {trendMomentumLabel(item.trendStatus, item.velocity)}
+                </span>
               </span>
-              <span className="tag num">
-                <TrendingUp size={12} aria-hidden="true" />
-                {trendMomentumLabel(item.trendStatus, item.velocity)}
+              <span className="trend-rising-name">
+                <b>{trendFormatLabel(item.formatArchetype)}</b>
+                <span className="note"> · {trendHookLabel(item.hookType)}</span>
               </span>
-            </div>
-            <p className="trend-rising-name">
-              <b>{trendFormatLabel(item.formatArchetype)}</b>
-              <span className="note"> · {trendHookLabel(item.hookType)}</span>
-            </p>
-            <p className="note num">
-              {item.uniqueAccounts} accounts · {item.breakoutCountLast14d}{" "}
-              {item.breakoutCountLast14d === 1 ? "breakout" : "breakouts"} in
-              14d
-            </p>
-          </div>
-        ))}
+              <span className="note num">
+                {item.uniqueAccounts} accounts · {item.breakoutCountLast14d}{" "}
+                {item.breakoutCountLast14d === 1 ? "breakout" : "breakouts"} in
+                14d
+              </span>
+            </button>
+          );
+        })}
       </div>
     </section>
   );
@@ -790,6 +872,15 @@ function BreakoutCard({
           }
         >
           Adapt this with {AGENT_NAME}
+        </button>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          onClick={() =>
+            compose(buildUseTrendInStrategyPrompt(breakout, businessName))
+          }
+        >
+          Use in strategy
         </button>
         {safeUrl ? (
           <a

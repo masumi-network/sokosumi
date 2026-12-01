@@ -32,8 +32,8 @@ interface TodayPageProps {
 }
 
 /**
- * Home: how far the month is, what goes out this week and, last, what needs
- * the owner, at a glance.
+ * Home: how far the month is, what goes out this week, urgent actions that
+ * need the owner, and recent comments.
  */
 export function TodayPage({
   overview,
@@ -99,10 +99,9 @@ export function TodayPage({
         <WeekStrip entries={entries} today={today} openEntry={openEntry} />
       </section>
 
-      <CommentsList comments={overview.comments} />
-
-      {/* Last, under Cuso's pointing hand at the sidebar's foot. */}
       <NeedsYouList items={needs} open={open} openEntry={openEntry} />
+
+      <CommentsList comments={overview.comments} />
     </div>
   );
 }
