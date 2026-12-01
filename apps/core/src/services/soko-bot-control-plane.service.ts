@@ -61,6 +61,10 @@ import {
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { cancelUnpublishedSocialPosts } from "@/helpers/social-post-quote";
+import {
+  delegationJobReadInclude,
+  withDelegationJobIds,
+} from "@/helpers/soko-bot-delegation-job";
 import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import {
   assertSokoBotManagement,
@@ -2256,7 +2260,7 @@ export class SokoBotControlPlane {
         take: 24,
       },
       events: { orderBy: { sequence: "asc" } },
-      delegations: true,
+      delegations: { include: delegationJobReadInclude() },
       pendingDecisions: {
         where: {
           OR: [
@@ -2286,18 +2290,20 @@ export class SokoBotControlPlane {
       where: { sokoBotId: bot.id },
     });
     return {
-      turns: turns.map(({ toolCalls, ...turn }) => ({
-        ...turn,
-        ...(turn.status === "COMPLETED" && toolCalls?.length
-          ? {
-              resultPreviews: chatResultDescriptors(
-                readPreparedResultSnapshots(
-                  toolCalls.map((call) => call.result),
+      turns: (await withDelegationJobIds(turns)).map(
+        ({ toolCalls, ...turn }) => ({
+          ...turn,
+          ...(turn.status === "COMPLETED" && toolCalls?.length
+            ? {
+                resultPreviews: chatResultDescriptors(
+                  readPreparedResultSnapshots(
+                    toolCalls.map((call) => call.result),
+                  ),
                 ),
-              ),
-            }
-          : {}),
-      })),
+              }
+            : {}),
+        }),
+      ),
       count,
       hasMore,
     };
@@ -2312,7 +2318,7 @@ export class SokoBotControlPlane {
       : { id: turnId, requestedByUserId: userId, sokoBot: { userId } };
     const turnInclude = {
       events: { orderBy: { sequence: "asc" } },
-      delegations: true,
+      delegations: { include: delegationJobReadInclude() },
       pendingDecisions: {
         where: {
           OR: [
@@ -2342,7 +2348,7 @@ export class SokoBotControlPlane {
               : null,
           );
     if (!turn) throw new SokoBotNotFoundError("Soko Bot turn not found");
-    const { contextSnapshot, ...rest } = turn;
+    const [{ contextSnapshot, ...rest }] = await withDelegationJobIds([turn]);
     return {
       ...rest,
       resultPreviews:
@@ -5759,7 +5765,7 @@ export class SokoBotControlPlane {
             orderBy: { createdAt: "asc" },
             omit: { turnId: true, generationId: true },
           },
-          delegations: true,
+          delegations: { include: delegationJobReadInclude() },
           pendingDecisions: true,
           // The packet is the whole model input, often hundreds of KB per
           // turn; the panel shows only the snapshot's metadata.
@@ -5827,6 +5833,7 @@ export class SokoBotControlPlane {
     const memoryRevisions = (bot.memoryRevisions ?? []).map(safeMemoryRevision);
     return redactAdminPresentation({
       ...bot,
+      turns: await withDelegationJobIds(bot.turns),
       memoryHash: memoryRevisions[0]?.hash ?? bot.memoryHash,
       memoryRevisions,
       adminActions,

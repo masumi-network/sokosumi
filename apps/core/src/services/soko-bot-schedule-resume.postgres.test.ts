@@ -548,7 +548,8 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       } else await fund(fixture);
 
       const { count } = await capture(() => retry(service, fixture));
-      expect(count).toBe(onSplitLayout ? 23 : 132);
+      // The public admin detail loads one batch of delegation Job links.
+      expect(count).toBe(onSplitLayout ? 23 : 133);
       expect(
         await prisma.sokoBotAdminAction.findMany({
           where: { sokoBotId: fixture.bot.id },

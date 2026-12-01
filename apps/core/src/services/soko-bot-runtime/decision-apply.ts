@@ -7,7 +7,10 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { createAgentJobForUser } from "@/helpers/job";
 import { networkStamp } from "@/helpers/preprod-control";
 import { jsonInput } from "@/helpers/prisma-json";
-import { delegationJobLink } from "@/helpers/soko-bot-delegation-job";
+import {
+  delegationJobLink,
+  readDelegationReservation,
+} from "@/helpers/soko-bot-delegation-job";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { createNetworkScope } from "@/lib/db/network-scope";
@@ -131,15 +134,11 @@ export async function applyDecision(
         parseHireAgentInput(proposal);
       // shortcut: the bot hires on Mainnet, as it did; slice 30-4 passes the turn's Network.
       const scope = createNetworkScope("mainnet");
-      const existingDelegation = await prisma.sokoBotDelegation.findUnique({
-        where: {
-          turnId_toolCallId: {
-            turnId: decision.turnId,
-            toolCallId: decisionToolCallId,
-          },
-        },
-        select: { jobId: true, outcome: true, error: true, network: true },
-      });
+      const existingDelegation = await readDelegationReservation(
+        scope,
+        receiptKey,
+        "replay",
+      );
       if (
         existingDelegation?.network != null &&
         existingDelegation.network !== scope.network

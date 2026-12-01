@@ -234,7 +234,7 @@ async function createTask(
   return task.id;
 }
 
-function delegate(
+async function delegate(
   turnId: string,
   network: Network | null,
   work:
@@ -243,7 +243,7 @@ function delegate(
     | { taskId: string; jobId: string },
   generation: number | null = network === "preprod" ? GENERATION : null,
 ) {
-  return prisma.sokoBotDelegation.create({
+  const row = await prisma.sokoBotDelegation.create({
     data: {
       turnId,
       toolCallId: randomUUID(),
@@ -255,6 +255,16 @@ function delegate(
       ...work,
     },
   });
+  if (
+    "jobId" in work &&
+    network &&
+    (network === "mainnet" || (flag.on && generation !== null))
+  ) {
+    await createNetworkScope(network).networkDb.sokoBotDelegationJob.create({
+      data: { delegationId: row.id, network, jobId: work.jobId },
+    });
+  }
+  return row;
 }
 
 const tick = (sokoBotId?: string) =>
@@ -428,6 +438,15 @@ async function seenJobDelegations(turnId: string, count: number) {
       lastSeenEventId: eventId,
     })),
   });
+  await createNetworkScope("mainnet").networkDb.sokoBotDelegationJob.createMany(
+    {
+      data: rows.map(({ id, jobId }) => ({
+        delegationId: id,
+        network: "mainnet",
+        jobId,
+      })),
+    },
+  );
   return { prefix, rows };
 }
 
@@ -461,7 +480,7 @@ afterEach(async () => {
 }, 60_000);
 
 describe("Mainnet, on each layout", () => {
-  it("wakes Mainnet and NULL-tagged Jobs from mainnet, and a preprod-tagged Task as Mainnet, in one wake", async () => {
+  it("wakes linked Mainnet Jobs and tagged Tasks together", async () => {
     const { botId, turnId } = await createBot(owner);
     const stranger = await createUser();
     const parent = await createTask({ name: "Parent Task", eventId: null });
@@ -502,7 +521,7 @@ describe("Mainnet, on each layout", () => {
     ];
     recordStarts();
 
-    expect(await tick(botId)).toMatchObject({ scanned: 6, woken: 1 });
+    expect(await tick(botId)).toMatchObject({ scanned: 5, woken: 1 });
     expect(starts).toHaveLength(1);
     const [start] = starts;
     expect(start.network).toBe("mainnet");
@@ -510,7 +529,7 @@ describe("Mainnet, on each layout", () => {
     expect(start.message).toContain(
       `Job "Tagged Mainnet Job" (id ${tagged.id}) is now COMPLETED`,
     );
-    expect(start.message).toContain(
+    expect(start.message).not.toContain(
       `Job "Legacy Job" (id ${legacy.id}) is now FAILED`,
     );
     expect(start.message).toContain(`Task "Preprod-tagged Task"`);
@@ -526,7 +545,6 @@ describe("Mainnet, on each layout", () => {
     ).toEqual(
       [
         { eventId: tagged.eventId, purpose: "JOB_EVENT", network: "mainnet" },
-        { eventId: legacy.eventId, purpose: "JOB_EVENT", network: "mainnet" },
         {
           eventId: `${statusOnly}:INPUT_REQUIRED`,
           purpose: "TASK_EVENT",
@@ -547,6 +565,32 @@ describe("Mainnet, on each layout", () => {
     expect((await row(rows[2].id)).lastSeenStatus).toBe("RUNNING");
     expect((await row(rows[3].id)).lastSeenStatus).toBe("RUNNING");
   });
+
+  it.each([false, true])(
+    "reads the linked Job event when the legacy ID is present %s",
+    async (present) => {
+      const { botId, turnId } = await createBot(owner);
+      const old = await createJob("mainnet", {
+        name: "Earlier",
+        status: "FAILED",
+      });
+      const linked = await createJob("mainnet", {
+        name: "Linked",
+        status: "COMPLETED",
+      });
+      const child = await delegate(turnId, "mainnet", { jobId: linked.id });
+      await prisma.sokoBotDelegation.update({
+        where: { id: child.id },
+        data: { jobId: present ? old.id : null },
+      });
+      recordStarts();
+      expect(await tick(botId)).toMatchObject({ scanned: 1, woken: 1 });
+      expect(starts[0].message).toContain(
+        `Job "Linked" (id ${linked.id}) is now COMPLETED`,
+      );
+      expect((await row(child.id)).lastSeenEventId).toBe(linked.eventId);
+    },
+  );
 
   it("enforces Mainnet Job ownership and parent visibility on dual-linked Task+Job rows", async () => {
     const { botId, turnId } = await createBot(owner);
@@ -575,13 +619,13 @@ describe("Mainnet, on each layout", () => {
 
     const foreignDual = await delegate(
       turnId,
-      "preprod",
+      "mainnet",
       { taskId: accessibleTask, jobId: otherOwnersJob.id },
       null,
     );
     const hiddenDual = await delegate(
       turnId,
-      "preprod",
+      "mainnet",
       { taskId: accessibleTask, jobId: hiddenParentJob.id },
       null,
     );
@@ -603,7 +647,7 @@ describe("Mainnet, on each layout", () => {
     });
     const ownDual = await delegate(
       turnId,
-      "preprod",
+      "mainnet",
       { taskId: accessibleTask, jobId: ownJob.id },
       null,
     );
@@ -623,6 +667,31 @@ describe("Mainnet, on each layout", () => {
     expect(await tick(botId)).toMatchObject({ scanned: 3, woken: 0 });
     expect(await row(foreignDual.id)).toEqual(beforeForeign);
     expect(await row(hiddenDual.id)).toEqual(beforeHidden);
+  });
+
+  it("reads a column-only Task delegation like a Task with no Job", async () => {
+    const { botId, turnId } = await createBot(owner);
+    const stranger = await createUser();
+    const taskId = await createTask({ name: "Shared dual Task" });
+    const foreign = await createJob("mainnet", { ownerId: stranger });
+    const privateTask = await createTask({
+      ownerId: stranger,
+      visibility: "PRIVATE",
+    });
+    const hidden = await createJob("mainnet", { taskId: privateTask });
+    const own = await createJob("mainnet");
+    const rows = [];
+    for (const job of [foreign, hidden, own]) {
+      rows.push(
+        await delegate(turnId, "preprod", { taskId, jobId: job.id }, null),
+      );
+    }
+    rows.push(await delegate(turnId, "preprod", { taskId }, null));
+    recordStarts();
+    expect(await tick(botId)).toMatchObject({ scanned: 4, woken: 1 });
+    expect(starts[0]?.eventBatch?.[0]?.delegationIds?.slice().sort()).toEqual(
+      rows.map((row) => row.id).sort(),
+    );
   });
 
   it("wakes each member of a shared bot for that member's own Jobs", async () => {
@@ -864,6 +933,13 @@ describe("Mainnet, on each layout", () => {
     await db.job.createMany({ data: jobData });
     await db.jobEvent.createMany({ data: eventData });
     await prisma.sokoBotDelegation.createMany({ data: delegationData });
+    await db.sokoBotDelegationJob.createMany({
+      data: delegationData.map(({ id, network, jobId }) => ({
+        delegationId: id,
+        network,
+        jobId,
+      })),
+    });
     recordStarts();
 
     const recorded = recordStatements();
@@ -906,6 +982,7 @@ describe("Mainnet, on each layout", () => {
               expect([...relationsUnder(limit)].sort()).toEqual([
                 "soko_bot",
                 "soko_bot_delegation",
+                "soko_bot_delegation_job",
                 "soko_bot_turn",
               ]);
           const read = rowsRead(plan);
@@ -1041,7 +1118,7 @@ describe("Mainnet, on each layout", () => {
     // Seen RUNNING Jobs whose delegations sort after the first page.
     const pageTwo = async (name: string, at: string) => {
       const job = await createJob("mainnet", { name, status: "RUNNING" });
-      await prisma.sokoBotDelegation.create({
+      const row = await prisma.sokoBotDelegation.create({
         data: {
           id: `${prefix}-0000-4000-8000-${at}`,
           turnId,
@@ -1053,6 +1130,9 @@ describe("Mainnet, on each layout", () => {
           lastSeenStatus: "RUNNING",
           lastSeenEventId: job.eventId,
         },
+      });
+      await db.sokoBotDelegationJob.create({
+        data: { delegationId: row.id, network: "mainnet", jobId: job.id },
       });
       return job;
     };
@@ -1372,7 +1452,7 @@ function rowsRead(plan: PlanNode) {
 async function waitingFirstRow() {
   const bot = await createBot(owner);
   const job = await createJob("mainnet", { name: "First in the scan" });
-  await prisma.sokoBotDelegation.create({
+  const row = await prisma.sokoBotDelegation.create({
     data: {
       id: `00000000-0000-0000-0000-${randomUUID().slice(-12)}`,
       turnId: bot.turnId,
@@ -1383,6 +1463,9 @@ async function waitingFirstRow() {
       lastSeenStatus: "RUNNING",
       jobId: job.id,
     },
+  });
+  await createNetworkScope("mainnet").networkDb.sokoBotDelegationJob.create({
+    data: { delegationId: row.id, network: "mainnet", jobId: job.id },
   });
   return bot;
 }
@@ -1707,7 +1790,18 @@ describe.runIf(!onSplitLayout)(
               ?.id?.gt;
             // Cloned: the scoped scan appends later pages to the first one.
             pairs.push([
-              structuredClone(page),
+              structuredClone(
+                (
+                  page as Array<
+                    (typeof page)[number] & {
+                      jobLink?: { job: unknown } | null;
+                    }
+                  >
+                ).map(({ jobLink, ...row }) => ({
+                  ...row,
+                  job: jobLink?.job ?? null,
+                })),
+              ),
               await readSplitDelegationPage(input, cursor),
             ]);
             return page;
@@ -1730,7 +1824,7 @@ describe.runIf(!onSplitLayout)(
       }
 
       expect(pairs.map(([page]) => (page as unknown[]).length)).toEqual([
-        500, 13, 4, 0,
+        500, 11, 3, 0,
       ]);
       for (const [relationLoader, splitStatement] of pairs)
         expect(splitStatement).toStrictEqual(relationLoader);
@@ -1781,6 +1875,61 @@ describe.runIf(!onSplitLayout)(
     });
   },
 );
+
+describe.runIf(onSplitLayout)("Mainnet page independence", () => {
+  it.each([false, true])(
+    "returns during Preprod maintenance with Preprod enabled %s",
+    async (enabled) => {
+      flag.on = enabled;
+      const { botId, turnId } = await createBot(owner);
+      const job = await createJob("mainnet");
+      const delegation = await delegate(turnId, "mainnet", { jobId: job.id });
+      const locker = new Client({ connectionString: process.env.DATABASE_URL });
+      const observer = new Client({
+        connectionString: process.env.DATABASE_URL,
+      });
+      await locker.connect();
+      await observer.connect();
+      try {
+        await locker.query("BEGIN");
+        const {
+          rows: [{ pid }],
+        } = await locker.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid",
+        );
+        await locker.query(
+          'LOCK TABLE preprod."Job", preprod."jobEvent", preprod.soko_bot_delegation_job IN ACCESS EXCLUSIVE MODE',
+        );
+        let finished = false;
+        const reading = readSplitDelegationPage({ sokoBotId: botId }).finally(
+          () => {
+            finished = true;
+          },
+        );
+        let waiting = false;
+        try {
+          while (!finished && !waiting) {
+            waiting = (
+              await observer.query<{ waiting: boolean }>(
+                "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))) AS waiting",
+                [pid],
+              )
+            ).rows[0].waiting;
+            if (!finished && !waiting)
+              await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+        } finally {
+          await locker.query("ROLLBACK");
+        }
+        expect((await reading).map((row) => row.id)).toEqual([delegation.id]);
+        expect(waiting).toBe(false);
+      } finally {
+        await locker.end();
+        await observer.end();
+      }
+    },
+  );
+});
 
 describe.runIf(onSplitLayout)(
   "the failed-turn lookup of a follow-up retry on split layout",
@@ -1976,6 +2125,15 @@ describe.runIf(onSplitLayout)(
           jobId: siblingJob.id,
         },
       });
+      await createNetworkScope("preprod").networkDb.sokoBotDelegationJob.create(
+        {
+          data: {
+            network: "preprod",
+            jobId: siblingJob.id,
+            delegationId: sibling.id,
+          },
+        },
+      );
       await setControl("open", String(GENERATION));
       const rows = async () => [await row(pending.id), await row(sibling.id)];
       const before = await rows();
@@ -2025,6 +2183,15 @@ describe.runIf(onSplitLayout)(
           jobId: siblingJob.id,
         },
       });
+      await createNetworkScope("preprod").networkDb.sokoBotDelegationJob.create(
+        {
+          data: {
+            network: "preprod",
+            jobId: siblingJob.id,
+            delegationId: sibling.id,
+          },
+        },
+      );
       await setControl("open", String(GENERATION));
       recordStarts(async (input) => {
         if (input.network === "preprod")
@@ -2088,6 +2255,15 @@ describe.runIf(onSplitLayout)(
           jobId: siblingJob.id,
         },
       });
+      await createNetworkScope("preprod").networkDb.sokoBotDelegationJob.create(
+        {
+          data: {
+            network: "preprod",
+            jobId: siblingJob.id,
+            delegationId: sibling.id,
+          },
+        },
+      );
       await setControl("open", String(GENERATION));
       // The sibling is deleted after admission commits, before its cursor write.
       recordStarts(() =>
@@ -2149,6 +2325,15 @@ describe.runIf(onSplitLayout)(
             jobId: preprodJob.id,
           })),
         });
+        await createNetworkScope(
+          "preprod",
+        ).networkDb.sokoBotDelegationJob.createMany({
+          data: Array.from({ length: preprodCount }, (_, index) => ({
+            delegationId: `00000000-0000-4000-8000-0000000${String(index + 1).padStart(5, "0")}`,
+            network: "preprod",
+            jobId: preprodJob.id,
+          })),
+        });
         const preprodRows = () =>
           prisma.sokoBotDelegation.findMany({
             where: { turnId: preprodBot.turnId, network: "preprod" },
@@ -2174,6 +2359,15 @@ describe.runIf(onSplitLayout)(
             jobId: seenJob.id,
           })),
         });
+        await createNetworkScope(
+          "mainnet",
+        ).networkDb.sokoBotDelegationJob.createMany({
+          data: Array.from({ length: 480 }, (_, index) => ({
+            delegationId: `00000000-0000-4000-8000-0000010${String(index + 1).padStart(5, "0")}`,
+            network: "mainnet",
+            jobId: seenJob.id,
+          })),
+        });
         const mainnetBots = new Set<string>();
         for (let index = 0; index < 20; index++) {
           workspaceId = randomUUID();
@@ -2181,7 +2375,7 @@ describe.runIf(onSplitLayout)(
           const bot = await createBot(user, user);
           mainnetBots.add(bot.botId);
           const job = await createJob("mainnet", { ownerId: user });
-          await prisma.sokoBotDelegation.create({
+          const row = await prisma.sokoBotDelegation.create({
             data: {
               id: `00000000-0000-4000-8000-0000020${String(index + 1).padStart(5, "0")}`,
               turnId: bot.turnId,
@@ -2192,6 +2386,11 @@ describe.runIf(onSplitLayout)(
               lastSeenStatus: "RUNNING",
               jobId: job.id,
             },
+          });
+          await createNetworkScope(
+            "mainnet",
+          ).networkDb.sokoBotDelegationJob.create({
+            data: { delegationId: row.id, network: "mainnet", jobId: job.id },
           });
         }
         // Admitted to the page, the Preprod bot's start is refused each tick.

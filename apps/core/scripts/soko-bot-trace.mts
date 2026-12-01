@@ -10,6 +10,10 @@
  *
  * Runs against whatever DATABASE_URL the environment supplies. Read-only.
  */
+import {
+  delegationJobReadInclude,
+  withDelegationJobIds,
+} from "@/helpers/soko-bot-delegation-job";
 import prisma from "@/lib/db/prisma";
 
 const args = process.argv.slice(2);
@@ -41,7 +45,7 @@ async function traceTurn(turnId: string): Promise<void> {
     include: {
       events: { orderBy: { sequence: "asc" } },
       toolCalls: { orderBy: { createdAt: "asc" } },
-      delegations: true,
+      delegations: { include: delegationJobReadInclude() },
     },
   });
   if (!turn) {
@@ -144,7 +148,8 @@ async function traceTurn(turnId: string): Promise<void> {
   }
   if (turn.delegations.length > 0) {
     console.log(`\ndelegations (${turn.delegations.length}):`);
-    for (const d of turn.delegations) {
+    const [display] = await withDelegationJobIds([turn]);
+    for (const d of display.delegations) {
       console.log(
         `  ${d.action ?? "?"} task=${d.taskId ?? "—"} job=${d.jobId ?? "—"} outcome=${d.outcome ?? "—"}`,
       );

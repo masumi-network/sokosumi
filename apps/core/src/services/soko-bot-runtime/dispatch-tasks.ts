@@ -280,6 +280,7 @@ export async function dispatchTasksTools(
       const job = mapJobWithStatus(row);
       const polling = await repeatedPollRefusal(authorized.turn.id, {
         kind: "JOB",
+        scope,
         jobId,
         status: job.status,
         changedAt: latestEventAt(row.events),

@@ -226,7 +226,11 @@ async function recorded<T>(
 }
 
 const TICK_TABLES = ["soko_bot_schedule"];
-const PURGE_TABLES = ["soko_bot_schedule", "soko_bot_schedule_run"];
+const PURGE_TABLES = [
+  "soko_bot_schedule",
+  "soko_bot_schedule_run",
+  "soko_bot_delegation_job",
+];
 
 describe.skipIf(!enabled)("the schedule cron's statements", () => {
   let userId: string;

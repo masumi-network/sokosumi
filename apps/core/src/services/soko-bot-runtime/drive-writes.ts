@@ -14,7 +14,10 @@ import {
   buildSokoBotReaderJobWhere,
   buildSokoBotReaderTaskWhere,
 } from "@/helpers/task-visibility";
-import type { NetworkScope } from "@/lib/db/network-scope";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   driveDel,
@@ -25,6 +28,7 @@ import {
   publicDriveUrl,
 } from "@/lib/drive-blob";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import { OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   activateDriveUploadResource,
@@ -391,23 +395,33 @@ async function isReadyFileOfReadWork(
           select: { id: true },
         })
       : null,
-    jobIds.length
-      ? networkScope.networkDb.blob.findFirst({
-          where: {
-            status: "READY",
-            fileUrl: url,
-            event: {
-              job: {
-                AND: [
-                  { id: { in: jobIds }, workspaceId },
-                  buildSokoBotReaderJobWhere(authorized.reader),
-                ],
+    jobIds.length === 0
+      ? null
+      : authorized.reader.sharedScope && !networkUsesSharedSchema()
+        ? networkScope.networkDb.$queryRaw<{ id: string }[]>`
+            SELECT b.id FROM ${networkScope.networkTable("blob")} b
+            JOIN ${networkScope.networkTable("jobEvent")} e ON e.id = b."eventId"
+            JOIN ${networkScope.networkTable("Job")} j ON j.id = e."jobId"
+            WHERE b.status = 'READY' AND b."fileUrl" = ${url}
+              AND j.id = ANY(${jobIds}::text[]) AND j."workspaceId" = ${workspaceId}::uuid
+              ${buildSokoBotReaderJobVisibilitySql(authorized.reader, networkScope.network)}
+            LIMIT 1
+          `.then(([file]) => file)
+        : networkScope.networkDb.blob.findFirst({
+            where: {
+              status: "READY",
+              fileUrl: url,
+              event: {
+                job: {
+                  AND: [
+                    { id: { in: jobIds }, workspaceId },
+                    buildSokoBotReaderJobWhere(authorized.reader),
+                  ],
+                },
               },
             },
-          },
-          select: { id: true },
-        })
-      : null,
+            select: { id: true },
+          }),
   ]);
   return Boolean(taskFile ?? jobFile);
 }

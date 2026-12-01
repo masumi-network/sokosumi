@@ -3,6 +3,9 @@ import type { Prisma } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { delegationJobLink } from "@/helpers/soko-bot-delegation-job";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
+
 import {
   buildSokoBotScopeJobWhere,
   buildSokoBotScopeTaskWhere,
@@ -92,7 +95,18 @@ async function withFixtures(
         const hire = async (sokoBotId: string, jobId: string) => {
           const turnId = randomUUID();
           await tx.$executeRaw`INSERT INTO soko_bot_turn (id, "updatedAt", "sokoBotId", "requestedByUserId", "workspaceId", source, "clientTurnId", "userMessage", "capabilityNames", "deadlineAt") VALUES (${turnId}::uuid, now(), ${sokoBotId}::uuid, ${MEMBER}, ${WS}::uuid, 'CHAT', ${turnId}, 'hire', ARRAY[]::text[], now())`;
-          await tx.$executeRaw`INSERT INTO soko_bot_delegation (id, "updatedAt", "turnId", "toolCallId", kind, action, "jobId") VALUES (${randomUUID()}::uuid, now(), ${turnId}::uuid, 'call', 'JOB', 'hire', ${jobId})`;
+          await tx.$executeRaw`INSERT INTO soko_bot_delegation (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "jobId") VALUES (${randomUUID()}::uuid, now(), ${turnId}::uuid, 'call', 'JOB', 'hire', 'mainnet', ${jobId})`;
+          expect(
+            await tx.$executeRaw(
+              delegationJobLink({
+                scope: testNetworkScope(),
+                turnId,
+                toolCallId: "call",
+                jobId,
+                existing: "refuse",
+              }),
+            ),
+          ).toBe(1);
         };
         await hire(BOT, JOBS.ownHire);
         await hire(OTHER_BOT, JOBS.otherBotHire);

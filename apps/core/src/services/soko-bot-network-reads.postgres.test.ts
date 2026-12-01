@@ -1079,13 +1079,20 @@ describe.runIf(Boolean(privateDatabase))(
           },
         });
         const sharedTurn = await runningTurn(id(34), "mainnet", id(12));
-        await prisma.sokoBotDelegation.create({
+        const mainHire = await prisma.sokoBotDelegation.create({
           data: {
             network: "mainnet",
             turnId: sharedTurn.id,
             toolCallId: "shared-hire",
             kind: "JOB",
             action: "hire_agent",
+            jobId: ACTION_JOB,
+          },
+        });
+        await mainnet.networkDb.sokoBotDelegationJob.create({
+          data: {
+            delegationId: mainHire.id,
+            network: "mainnet",
             jobId: ACTION_JOB,
           },
         });
@@ -1469,7 +1476,7 @@ describe.runIf(Boolean(privateDatabase))(
         await runningTurn(personalTurn, "preprod");
         await runningTurn(preprodTurn, "preprod", id(12));
         await runningTurn(mainnetTurn, "mainnet", id(12));
-        await prisma.sokoBotDelegation.createMany({
+        const hires = await prisma.sokoBotDelegation.createManyAndReturn({
           data: [
             { turnId: personalTurn, jobId: HIDDEN },
             { turnId: preprodTurn, jobId: delegatedJobId },
@@ -1479,6 +1486,13 @@ describe.runIf(Boolean(privateDatabase))(
             kind: "JOB",
             action: "hire_agent",
             ...delegation,
+          })),
+        });
+        await preprod.networkDb.sokoBotDelegationJob.createMany({
+          data: hires.map((hire) => ({
+            delegationId: hire.id,
+            network: "preprod",
+            jobId: hire.jobId!,
           })),
         });
         await expect(
