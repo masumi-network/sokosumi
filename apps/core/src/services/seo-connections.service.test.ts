@@ -370,6 +370,9 @@ describe("native SEO connection ownership", () => {
         where: { connectionId: "ca-google", finalizedAt: null },
         ...closed,
       });
+      // Expired now, not later: a future time would keep the retry on offer.
+      const [{ data }] = m.redeemed.mock.calls.at(-1) ?? [];
+      expect(data.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
     }
   });
 

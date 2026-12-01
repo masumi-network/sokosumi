@@ -689,7 +689,8 @@ export async function getComposioConnectedAccount(
     projectResponseError(response, "get Project social connection");
   return {
     id: body.id,
-    status: projectConnectionStatus(body.status ?? body.state?.status),
+    // An empty top-level status defers to the nested one.
+    status: projectConnectionStatus(body.status || body.state?.status),
     toolkitSlug,
     authConfigId: body.auth_config.id,
     connectorUserId: body.user_id ?? null,
