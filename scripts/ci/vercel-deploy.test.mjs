@@ -2204,6 +2204,7 @@ describe("the command grammar", () => {
     if (
       flags.some((flag) => !usable.has(flag)) ||
       new Set(shas).size > 1 ||
+      (distinct.size === 0 && shas.length > 1) ||
       [...distinct].some((word) => word !== "all" && !known.has(word)) ||
       (distinct.has("all") && distinct.size > 1)
     ) {

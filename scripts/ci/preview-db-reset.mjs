@@ -127,7 +127,7 @@ const RESET_DB_COMMAND = {
   apps: ["core"],
   redeploy: "Core redeploy",
   deployed: "redeployed Core",
-  retry: () => RESET_DB_EXAMPLES.run,
+  retry: RESET_DB_EXAMPLES.run,
 };
 
 /**
@@ -140,7 +140,7 @@ const DEPLOY_RESET_COMMAND = {
   apps: BASE_PREVIEW_APPS,
   redeploy: "preview deploy",
   deployed: "deployed the previews",
-  retry: () => DEPLOY_EXAMPLES.reset,
+  retry: DEPLOY_EXAMPLES.reset,
 };
 
 export function runPreviewDbResetComment(options) {
@@ -283,7 +283,7 @@ async function runResetCommand(options, command, usage) {
         }
         // A refusal repeats until its cause changes, for example a branch
         // with children.
-        const retry = `\`${command.retry([failed, ...untried])}\``;
+        const retry = `\`${command.retry}\``;
         notes.push(
           unfinished || busy
             ? `Comment ${retry} to try again.`

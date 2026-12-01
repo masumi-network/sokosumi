@@ -92,9 +92,11 @@ export function parseNetworkCommand(
   const all = tokens.slice(1).map((token) => token.toLowerCase());
   const force = allowForce && all.includes(FORCE_FLAG);
   const rest = force ? all.filter((token) => token !== FORCE_FLAG) : all;
-  const shas = [...new Set(rest.filter((token) => FULL_SHA.test(token)))];
+  const shaTokens = rest.filter((token) => FULL_SHA.test(token));
+  const shas = [...new Set(shaTokens)];
   const unique = [...new Set(rest.filter((token) => !FULL_SHA.test(token)))];
-  if (shas.length > 1) {
+  // Without a Network word the command takes at most one SHA token.
+  if (shas.length > 1 || (unique.length === 0 && shaTokens.length > 1)) {
     return { kind: "usage" };
   }
   const sha = shas[0] ?? null;
@@ -814,7 +816,7 @@ export async function runPullRequestCommand(options, command) {
   }
 
   // The old Preprod is frozen: answer, deploy nothing there, and keep any
-  // Mainnet part of the command (`all`, `mainnet preprod`).
+  // Mainnet part of the command (`mainnet preprod`).
   if (parsed.networks.includes("preprod")) {
     parsed.networks = parsed.networks.filter(
       (network) => network !== "preprod",
