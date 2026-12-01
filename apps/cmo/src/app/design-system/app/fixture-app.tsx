@@ -14,6 +14,14 @@ import {
   quietOverview,
   seo,
 } from "./fixtures";
+import {
+  emptyTrendBreakouts,
+  emptyTrendWatchlist,
+  trendBreakouts,
+  trendPostDetail,
+  trendRefreshSummary,
+  trendWatchlist,
+} from "./trends-fixture";
 
 /** Actions that change nothing: every call hands the same overview back. */
 export const fixtureActions: CmoAppActions = {
@@ -67,6 +75,32 @@ export const fixtureActions: CmoAppActions = {
     updateCompetitor: async () => ({ competitors, error: null }),
     removeCompetitor: async () => ({ competitors, error: null }),
     addMoveToStrategy: async () => ({ competitors, error: null }),
+  },
+  trends: {
+    loadWatchlist: async () => ({ watchlist: trendWatchlist, error: null }),
+    addSource: async () => ({
+      source: trendWatchlist.sources[0] ?? null,
+      watchlist: trendWatchlist,
+      error: null,
+    }),
+    removeSource: async (sourceId) => ({ removedId: sourceId, error: null }),
+    loadBreakouts: async (filters) => ({
+      data: {
+        risingFormats: filters.platform
+          ? trendBreakouts.risingFormats.filter(
+              (item) => item.platform === filters.platform,
+            )
+          : trendBreakouts.risingFormats,
+        breakouts: filters.platform
+          ? trendBreakouts.breakouts.filter(
+              (item) => item.platform === filters.platform,
+            )
+          : trendBreakouts.breakouts,
+      },
+      error: null,
+    }),
+    loadPost: async () => ({ post: trendPostDetail, error: null }),
+    refresh: async () => ({ summary: trendRefreshSummary, error: null }),
   },
   connectChannel: async () => ({ url: null, error: null }),
   addMailingList: async () => ({ overview, error: null }),
@@ -244,6 +278,19 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
     state === "loading"
       ? () => new Promise<null>(() => {})
       : async () => (state === "empty" ? noCompetitors : competitors);
+  const loadTrendWatchlist =
+    state === "loading"
+      ? () => new Promise<never>(() => {})
+      : async () => ({
+          watchlist: state === "empty" ? emptyTrendWatchlist : trendWatchlist,
+          error: null,
+        });
+  const loadTrendBreakouts =
+    state === "loading"
+      ? () => new Promise<never>(() => {})
+      : state === "empty"
+        ? async () => ({ data: emptyTrendBreakouts, error: null })
+        : fixtureActions.trends.loadBreakouts;
   return (
     <CmoApp
       overview={data.overview}
@@ -275,6 +322,11 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
           : {}),
         loadChatWork: async () => (view === "chat" ? chat.work : []),
         competitors: { ...fixtureActions.competitors, loadCompetitors },
+        trends: {
+          ...fixtureActions.trends,
+          loadWatchlist: loadTrendWatchlist,
+          loadBreakouts: loadTrendBreakouts,
+        },
       }}
     />
   );

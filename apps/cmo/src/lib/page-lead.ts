@@ -10,6 +10,7 @@ import { planningLine } from "./production";
 import { isSiteFix, trendLine } from "./seo-next";
 import { strategyApproved } from "./strategy";
 import { dayIn, monthEntries, monthProgress, waitingByNetwork } from "./today";
+import { type TrendPlatform, trendPlatformLabel } from "./trends";
 import type { View } from "./views";
 
 /**
@@ -287,4 +288,56 @@ export function competitorsLead(data: CmoCompetitors): PageLeadText {
             ? "One move this week."
             : `${moves} moves this week.`;
   return { kicker, title };
+}
+
+/** Trends' lead: breakout patterns and rising formats from watched accounts. */
+export function trendsLead(data: {
+  breakoutsCount: number;
+  risingCount: number;
+  watchedCount: number;
+  maxSources: number;
+  platform: TrendPlatform | null;
+  windowDays: number;
+}): PageLeadText {
+  const scope = [
+    "What's working",
+    data.platform ? trendPlatformLabel(data.platform) : null,
+    `last ${data.windowDays} days`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  if (data.watchedCount === 0 && data.breakoutsCount === 0) {
+    return {
+      kicker: "What's working",
+      title: "No accounts watched yet.",
+      line: `Watch up to ${data.maxSources} accounts in your market to spot repeatable post formats as they take off.`,
+    };
+  }
+
+  if (data.breakoutsCount > 0) {
+    const line =
+      data.risingCount > 0
+        ? `${count(data.risingCount, "rising format", "rising formats")} showing up across multiple accounts right now.`
+        : `Repeatable formats from your market, ready for ${AGENT_NAME} to adapt for your business.`;
+    return {
+      kicker: scope,
+      title: `${count(data.breakoutsCount, "breakout post", "breakout posts")} right now.`,
+      line,
+    };
+  }
+
+  if (data.platform) {
+    return {
+      kicker: scope,
+      title: `No breakout posts on ${trendPlatformLabel(data.platform)} yet.`,
+      line: "Try another network, widen the time window, or refresh your watchlist.",
+    };
+  }
+
+  return {
+    kicker: scope,
+    title: `Watching ${count(data.watchedCount, "account", "accounts")}.`,
+    line: "Breakout posts appear here once accounts are checked and a post beats its usual reach.",
+  };
 }

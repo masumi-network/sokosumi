@@ -4,6 +4,7 @@ import {
   type AvailableAdAccount,
   addCmoCompetitorForProject,
   addCmoCompetitorMoveToStrategyForProject,
+  addProjectTrendSource,
   answerCmoBrandBrainQuestionForProject,
   answerCmoMarketingStrategyQuestionForProject,
   applyCmoPlanAnswersForProject,
@@ -44,23 +45,29 @@ import {
   getCmoPicturesForProject,
   getCmoSeoForProject,
   getContactLists,
+  getProjectTrendPost,
+  getProjectTrendWatchlist,
   initiateCmoSocialConnectionForProject,
   launchCmoSearchAdForProject,
   listCmoAdCampaignsForProject,
   listCmoAdChoicesForProject,
   listCmoCusos,
   listCmoPlans,
+  listProjectTrendBreakouts,
   markCmoLandingPageLiveForProject,
   markCmoUpgradeSeenForProject,
   openCmoCustomerPortalForProject,
   type ProjectCompetitorCreate,
+  type ProjectTrendSourceCreate,
   pauseCmoCalendarEntryForProject,
   postChatsRoomsByIdMessages,
   postComposioCallbackComplete,
   postContactLists,
   postContactListsByIdImport,
   readCmoTikTokCreatorForDraft,
+  refreshProjectTrends,
   removeCmoCompetitorForProject,
+  removeProjectTrendSource,
   requestCmoArticleDraftForProject,
   requestCmoArticleIdeasForProject,
   requestCmoStrategyForProject,
@@ -115,6 +122,16 @@ import {
   skippedStepsCookie,
   withSkippedSteps,
 } from "../lib/skipped-steps";
+import {
+  describeTrendApiError,
+  type TrendAddSourceResult,
+  type TrendBreakoutFilters,
+  type TrendBreakoutsResult,
+  type TrendPostDetailResult,
+  type TrendRefreshResult,
+  type TrendRemoveSourceResult,
+  type TrendWatchlistResult,
+} from "../lib/trends";
 import { VIEW_PATHS } from "../lib/views";
 
 async function requireCore() {
@@ -1659,4 +1676,212 @@ export async function addCompetitorMoveToStrategy(
     }),
     "Could not add this to the strategy",
   );
+}
+
+async function trendWorkspace(projectId: string) {
+  const core = await requireCore();
+  const overview = await overviewOf(core, projectId);
+  if (!overview) return null;
+  return {
+    client: core.client,
+    headers: chatHeaders(core, overview),
+  };
+}
+
+/** Lists watched accounts and remaining slots for Trend Radar. */
+export async function loadTrendWatchlist(
+  projectId: string,
+): Promise<TrendWatchlistResult> {
+  try {
+    const workspace = await trendWorkspace(projectId);
+    if (!workspace) {
+      return {
+        watchlist: null,
+        error: describeTrendApiError("watchlist", 404, null),
+      };
+    }
+    const { data, error, response } = await getProjectTrendWatchlist({
+      ...workspace,
+      path: { id: projectId },
+    });
+    if (data) return { watchlist: data.data, error: null };
+    return {
+      watchlist: null,
+      error: describeTrendApiError("watchlist", response?.status, error),
+    };
+  } catch {
+    return {
+      watchlist: null,
+      error: describeTrendApiError("watchlist", undefined, null),
+    };
+  }
+}
+
+/** Adds an account to this Project's Trend Radar watchlist. */
+export async function addTrendSource(
+  projectId: string,
+  body: ProjectTrendSourceCreate,
+): Promise<TrendAddSourceResult> {
+  try {
+    const workspace = await trendWorkspace(projectId);
+    if (!workspace) {
+      return {
+        source: null,
+        watchlist: null,
+        error: describeTrendApiError("add", 404, null),
+      };
+    }
+    const { data, error, response } = await addProjectTrendSource({
+      ...workspace,
+      path: { id: projectId },
+      body,
+    });
+    if (!data) {
+      return {
+        source: null,
+        watchlist: null,
+        error: describeTrendApiError("add", response?.status, error),
+      };
+    }
+    const refreshed = await getProjectTrendWatchlist({
+      ...workspace,
+      path: { id: projectId },
+    }).catch(() => null);
+    return {
+      source: data.data,
+      watchlist: refreshed?.data?.data ?? null,
+      error: null,
+    };
+  } catch {
+    return {
+      source: null,
+      watchlist: null,
+      error: describeTrendApiError("add", undefined, null),
+    };
+  }
+}
+
+/** Removes an account from this Project's Trend Radar watchlist. */
+export async function removeTrendSource(
+  projectId: string,
+  sourceId: string,
+): Promise<TrendRemoveSourceResult> {
+  try {
+    const workspace = await trendWorkspace(projectId);
+    if (!workspace) {
+      return {
+        removedId: null,
+        error: describeTrendApiError("remove", 404, null),
+      };
+    }
+    const { data, error, response } = await removeProjectTrendSource({
+      ...workspace,
+      path: { id: projectId, sourceId },
+    });
+    if (data) return { removedId: data.data.id, error: null };
+    return {
+      removedId: null,
+      error: describeTrendApiError("remove", response?.status, error),
+    };
+  } catch {
+    return {
+      removedId: null,
+      error: describeTrendApiError("remove", undefined, null),
+    };
+  }
+}
+
+/** Lists breakout patterns and rising format clusters for the active filters. */
+export async function loadTrendBreakouts(
+  projectId: string,
+  filters: TrendBreakoutFilters = {},
+): Promise<TrendBreakoutsResult> {
+  try {
+    const workspace = await trendWorkspace(projectId);
+    if (!workspace) {
+      return {
+        data: null,
+        error: describeTrendApiError("breakouts", 404, null),
+      };
+    }
+    const { data, error, response } = await listProjectTrendBreakouts({
+      ...workspace,
+      path: { id: projectId },
+      query: {
+        ...(filters.platform ? { platform: filters.platform } : {}),
+        ...(filters.windowDays ? { windowDays: filters.windowDays } : {}),
+        limit: 30,
+        includeNichePeers: "true",
+      },
+    });
+    if (data) return { data: data.data, error: null };
+    return {
+      data: null,
+      error: describeTrendApiError("breakouts", response?.status, error),
+    };
+  } catch {
+    return {
+      data: null,
+      error: describeTrendApiError("breakouts", undefined, null),
+    };
+  }
+}
+
+/** Reads full details and transcript for one breakout post. */
+export async function loadTrendPost(
+  projectId: string,
+  postId: string,
+): Promise<TrendPostDetailResult> {
+  try {
+    const workspace = await trendWorkspace(projectId);
+    if (!workspace) {
+      return {
+        post: null,
+        error: describeTrendApiError("post", 404, null),
+      };
+    }
+    const { data, error, response } = await getProjectTrendPost({
+      ...workspace,
+      path: { id: projectId, postId },
+    });
+    if (data) return { post: data.data, error: null };
+    return {
+      post: null,
+      error: describeTrendApiError("post", response?.status, error),
+    };
+  } catch {
+    return {
+      post: null,
+      error: describeTrendApiError("post", undefined, null),
+    };
+  }
+}
+
+/** Triggers a bounded refresh across watched accounts. */
+export async function refreshTrends(
+  projectId: string,
+): Promise<TrendRefreshResult> {
+  try {
+    const workspace = await trendWorkspace(projectId);
+    if (!workspace) {
+      return {
+        summary: null,
+        error: describeTrendApiError("refresh", 404, null),
+      };
+    }
+    const { data, error, response } = await refreshProjectTrends({
+      ...workspace,
+      path: { id: projectId },
+    });
+    if (data) return { summary: data.data, error: null };
+    return {
+      summary: null,
+      error: describeTrendApiError("refresh", response?.status, error),
+    };
+  } catch {
+    return {
+      summary: null,
+      error: describeTrendApiError("refresh", undefined, null),
+    };
+  }
 }

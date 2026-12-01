@@ -52,13 +52,19 @@ const forProject = Object.fromEntries(
   ].map((name) => [name, vi.fn()]),
 );
 
-/** The standard chat and bot routes a Cuso action calls, by name. */
+/** The standard chat, bot and trend routes a Cuso action calls, by name. */
 const standardRoutes = Object.fromEntries(
   [
+    "addProjectTrendSource",
     "completeSokoBotIntegrationAuth",
     "getChatsRoomsByIdMessages",
+    "getProjectTrendPost",
+    "getProjectTrendWatchlist",
+    "listProjectTrendBreakouts",
     "postChatsRoomsByIdMessages",
     "postComposioCallbackComplete",
+    "refreshProjectTrends",
+    "removeProjectTrendSource",
   ].map((name) => [name, vi.fn()]),
 );
 
@@ -97,6 +103,7 @@ vi.mock("@sokosumi/core-client", () => ({
 
 const {
   addMailingList,
+  addTrendSource,
   answerBrandQuestion,
   answerPlanQuestion,
   applyPlanAnswers,
@@ -113,7 +120,12 @@ const {
   loadMessages,
   loadPieceText,
   loadState,
+  loadTrendBreakouts,
+  loadTrendPost,
+  loadTrendWatchlist,
   pauseEntry,
+  refreshTrends,
+  removeTrendSource,
   requestStrategy,
   retryLearning,
   revertUpdate,
@@ -1023,6 +1035,177 @@ describe("the Cuso on screen", () => {
     expect(await startTopUp("project-2")).toEqual({
       url: null,
       error: "A top-up needs an active CMO subscription",
+    });
+  });
+
+  describe("Trend Radar actions", () => {
+    const inBetaHeader = {
+      headers: { authorization: "Bearer t", "X-Organization-Slug": "beta" },
+    };
+
+    it("loads watchlist, breakouts and post detail in Cuso's organization workspace", async () => {
+      standardRoutes.getProjectTrendWatchlist.mockResolvedValue({
+        data: { data: { sources: [], maxSources: 15, remainingSlots: 15 } },
+        response: { status: 200 },
+      });
+      standardRoutes.listProjectTrendBreakouts.mockResolvedValue({
+        data: { data: { breakouts: [], risingFormats: [] } },
+        response: { status: 200 },
+      });
+      standardRoutes.getProjectTrendPost.mockResolvedValue({
+        data: { data: { id: "post-1", transcript: "hello" } },
+        response: { status: 200 },
+      });
+
+      const watchlist = await loadTrendWatchlist("project-2");
+      expect(watchlist).toEqual({
+        watchlist: { sources: [], maxSources: 15, remainingSlots: 15 },
+        error: null,
+      });
+      expect(standardRoutes.getProjectTrendWatchlist).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...inBetaHeader,
+          path: { id: "project-2" },
+        }),
+      );
+
+      const breakouts = await loadTrendBreakouts("project-2", {
+        platform: "tiktok",
+        windowDays: 7,
+      });
+      expect(breakouts).toEqual({
+        data: { breakouts: [], risingFormats: [] },
+        error: null,
+      });
+      expect(standardRoutes.listProjectTrendBreakouts).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...inBetaHeader,
+          path: { id: "project-2" },
+          query: {
+            platform: "tiktok",
+            windowDays: 7,
+            limit: 30,
+            includeNichePeers: "true",
+          },
+        }),
+      );
+
+      const post = await loadTrendPost("project-2", "post-1");
+      expect(post).toEqual({
+        post: { id: "post-1", transcript: "hello" },
+        error: null,
+      });
+      expect(standardRoutes.getProjectTrendPost).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...inBetaHeader,
+          path: { id: "project-2", postId: "post-1" },
+        }),
+      );
+    });
+
+    it("adds, removes and refreshes trend sources and maps 409, 422, 404 and network errors", async () => {
+      standardRoutes.addProjectTrendSource.mockResolvedValueOnce({
+        data: { data: { id: "src-1" } },
+        response: { status: 201 },
+      });
+      standardRoutes.getProjectTrendWatchlist.mockResolvedValueOnce({
+        data: {
+          data: {
+            sources: [{ id: "src-1" }],
+            maxSources: 15,
+            remainingSlots: 14,
+          },
+        },
+        response: { status: 200 },
+      });
+
+      const added = await addTrendSource("project-2", {
+        platform: "tiktok",
+        handle: "@creator",
+        role: "CATEGORY_CREATOR",
+      });
+      expect(added.error).toBeNull();
+      expect(added.watchlist?.remainingSlots).toBe(14);
+
+      // 409 cap reached
+      standardRoutes.addProjectTrendSource.mockResolvedValueOnce({
+        data: undefined,
+        error: { message: "Watchlist cap of 15 reached" },
+        response: { status: 409 },
+      });
+      const capped = await addTrendSource("project-2", {
+        platform: "tiktok",
+        handle: "@overflow",
+      });
+      expect(capped.error).toContain("15 accounts");
+
+      // 409 CMO read-only lock never mentions Sokosumi
+      standardRoutes.addProjectTrendSource.mockResolvedValueOnce({
+        data: undefined,
+        error: {
+          kind: "cmo_project_read_only",
+          message: "CMO project is read-only in Sokosumi",
+        },
+        response: { status: 409 },
+      });
+      const locked = await addTrendSource("project-2", {
+        platform: "x",
+        handle: "@locked",
+      });
+      expect(locked.error).toContain("Watchlist edits are turned off");
+      expect(locked.error?.toLowerCase()).not.toContain("sokosumi");
+
+      // 422 Preprod mainnet-only refusal
+      standardRoutes.listProjectTrendBreakouts.mockResolvedValueOnce({
+        data: undefined,
+        error: {
+          kind: "mainnet_only_feature",
+          message: "Only available on Mainnet",
+        },
+        response: { status: 422 },
+      });
+      const preprod = await loadTrendBreakouts("project-2");
+      expect(preprod.error).toContain("Preprod");
+
+      // Remove 200 and 404
+      standardRoutes.removeProjectTrendSource.mockResolvedValueOnce({
+        data: { data: { id: "src-1", trendAccountId: "acc-1" } },
+        response: { status: 200 },
+      });
+      expect(await removeTrendSource("project-2", "src-1")).toEqual({
+        removedId: "src-1",
+        error: null,
+      });
+
+      standardRoutes.removeProjectTrendSource.mockResolvedValueOnce({
+        data: undefined,
+        error: { message: "Not found" },
+        response: { status: 404 },
+      });
+      expect(await removeTrendSource("project-2", "missing")).toEqual({
+        removedId: null,
+        error: "That account is already off your watchlist.",
+      });
+
+      // Refresh success and network error
+      standardRoutes.refreshProjectTrends.mockResolvedValueOnce({
+        data: { data: { polled: 2, skippedCooldown: 1 } },
+        response: { status: 200 },
+      });
+      const refreshed = await refreshTrends("project-2");
+      expect(refreshed).toEqual({
+        summary: { polled: 2, skippedCooldown: 1 },
+        error: null,
+      });
+
+      standardRoutes.refreshProjectTrends.mockRejectedValueOnce(
+        new Error("ECONNRESET"),
+      );
+      const offline = await refreshTrends("project-2");
+      expect(offline).toEqual({
+        summary: null,
+        error: "Could not refresh your watchlist right now. Try again.",
+      });
     });
   });
 });

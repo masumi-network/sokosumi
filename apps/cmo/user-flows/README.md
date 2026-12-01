@@ -24,6 +24,7 @@ What an owner typically does with Cuso, from hiring on, and what they expect. Ro
 | [TikTok videos](tiktok-videos.md)                         | TikTok                              | Works; the owner confirms each video             |
 | [Comment replies](comment-replies.md)                     | Instagram, Facebook, YouTube        | Works; no LinkedIn or X                          |
 | [Reacting to news](news-reactions.md)                     | Any connected network               | Works                                            |
+| [What's working (Trends)](trends.md)                      | All social networks and Meta Ads    | Works; live watchlist writes await CMO routes    |
 | [Search ads](search-ads.md)                               | Google Ads                          | Works up to Launch; no Meta ads from CMO         |
 | [SEO pages](seo-pages.md)                                 | The owner's website                 | Weekly report, before and after, articles on ask |
 | [Newsletter](newsletter.md)                               | Email                               | Not finished: no sending from CMO                |

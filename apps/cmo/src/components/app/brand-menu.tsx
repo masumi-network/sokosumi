@@ -10,6 +10,7 @@ import {
   Search,
   Share2,
   Target,
+  TrendingUp,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
@@ -23,6 +24,7 @@ export const BRAND_PAGES = [
   ["strategy", "Strategy", Target],
   ["brain", "Brand Brain", Brain],
   ["competitors", "Competitors", Binoculars],
+  ["trends", "Trends", TrendingUp],
   ["seo", "SEO", Search],
   ["channels", "Channels", Share2],
 ] as const satisfies readonly (readonly [View, string, LucideIcon])[];
