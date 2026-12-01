@@ -756,6 +756,56 @@ describe("SEO check market selection", () => {
     });
   });
 
+  it("asks for the Search Console property of the focus page Core names, and retries the same request with it", async () => {
+    const data = workspace();
+    const otherPage = {
+      ...data.pages[0],
+      id: "other-host-page",
+      url: "https://blog.example.com/",
+      label: "Blog",
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+    };
+    data.pages.push(otherPage);
+    data.scope.pageIds.push(otherPage.id);
+    mutate.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "CONFLICT",
+        kind: "seo_gsc_property",
+        status: 409,
+        propertyChoice: {
+          focusPageId: otherPage.id,
+          propertyIds: ["sc-domain:example.com", "https://blog.example.com/"],
+        },
+      },
+    });
+    const user = userEvent.setup();
+    const dialog = within(showDialog(data));
+    await user.click(dialog.getByRole("combobox", { name: /Focus pages/ }));
+    await user.click(await screen.findByRole("option", { name: "Blog" }));
+    await user.click(dialog.getByRole("button", { name: "Run 2 full audits" }));
+    const choice = await screen.findByRole("radiogroup", {
+      name: /Search Console site for the audit of blog\.example\.com/,
+    });
+    const retry = screen.getByRole("button", { name: "Retry and start audit" });
+    expect(retry).toBeDisabled();
+    await user.click(
+      within(choice).getByRole("radio", { name: "https://blog.example.com/" }),
+    );
+    await user.click(retry);
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = mutate.mock.calls.map(
+      ([call]) => call.command.body,
+    );
+    expect(first.focusSearchConsoleProperties).toBeUndefined();
+    expect(second).toEqual({
+      ...first,
+      focusSearchConsoleProperties: [
+        { pageId: otherPage.id, propertyId: "https://blog.example.com/" },
+      ],
+    });
+  });
+
   it("keeps a schedule of pages on different hosts off the full audit, and says why", () => {
     const data = workspace();
     const otherPage = {

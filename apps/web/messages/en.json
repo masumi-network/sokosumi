@@ -14826,6 +14826,7 @@
           "notConnected": "Connect Search Console to check indexing and read search statistics for these pages.",
           "reconnect": "Choose or reconnect a Google account to use Search Console for these pages.",
           "property": "Choose a Search Console site that you can access. It must include every selected page.",
+          "focusProperty": "Choose the Search Console site for the audit of {site}. It must include every page of that audit.",
           "unavailable": "Sokosumi could not verify Search Console access. Try again.",
           "retry": "Retry and start audit",
           "retryMonitor": "Retry and create schedule",

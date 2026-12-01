@@ -622,8 +622,19 @@ export function SeoAnalysisDialog({
             price={price}
             selectingProperty={form.selectingProperty}
             disabled={form.staleGoal}
+            propertyChoice={form.propertyChoice}
             onClose={() => model.setDialog(null)}
-            onRetry={() => formElement.current?.requestSubmit()}
+            onRetry={(propertyId) => {
+              // A focus page's property goes with this submit: state set now reaches only the next render.
+              if (!form.propertyChoice || !propertyId)
+                formElement.current?.requestSubmit();
+              else if (formElement.current?.reportValidity())
+                void form.submit(
+                  new FormData(formElement.current),
+                  false,
+                  propertyId,
+                );
+            }}
             onLimited={() => {
               if (formElement.current?.reportValidity())
                 void form.submit(new FormData(formElement.current), true);

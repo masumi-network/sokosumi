@@ -14826,6 +14826,7 @@
           "notConnected": "Verbinde die Search Console, um die Indexierung zu prüfen und die Suchstatistiken für diese Seiten zu lesen.",
           "reconnect": "Wähle ein Google-Konto oder verbinde es erneut, um die Search Console für diese Seiten zu verwenden.",
           "property": "Wähle eine Search Console-Website, auf die du Zugriff hast. Sie muss alle ausgewählten Seiten enthalten.",
+          "focusProperty": "Wähle die Search Console-Website für das Audit von {site}. Sie muss alle Seiten dieses Audits enthalten.",
           "unavailable": "Sokosumi konnte den Zugriff auf die Search Console nicht prüfen. Versuche es erneut.",
           "retry": "Erneut prüfen und Audit starten",
           "retryMonitor": "Erneut prüfen und Zeitplan erstellen",

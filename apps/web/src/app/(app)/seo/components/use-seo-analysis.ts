@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import {
   type SearchConsoleWarning,
+  type SeoSearchConsolePropertyChoice,
   seoSearchConsoleWarning,
 } from "@/lib/seo/search-console-warning";
 import { TaskScheduleEndsMode } from "@/lib/types/task-schedule";
@@ -12,6 +13,7 @@ import { briefForReview, selectedBriefPages } from "./seo-brief-model";
 import {
   seoDefaultFocusPageIds,
   seoFocusPlan,
+  seoPageHost,
   seoSendsFocusPages,
   seoToggleFocusPage,
 } from "./seo-focus-pages-model";
@@ -123,10 +125,20 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
   const [warning, setWarning] = useState<{
     operationId: string;
     reason: SearchConsoleWarning;
+    choice?: SeoSearchConsolePropertyChoice;
   } | null>(null);
+  // The Search Console property the reader chose for the full audit of a focus page, kept across retries.
+  const [focusProperties, setFocusProperties] = useState<
+    { pageId: string; propertyId: string }[]
+  >([]);
   const selectingProperty =
     kind === "audit_full" && model.statisticsSync?.selectingSearchProperty;
-  async function submit(form: FormData, allowLimited = false) {
+  async function submit(
+    form: FormData,
+    allowLimited = false,
+    /** The property chosen for the focus page that Core named in its refusal. */
+    focusProperty?: string,
+  ) {
     if (staleGoal || (selectingProperty && !allowLimited)) return;
     if (!serviceAvailable) {
       toast.error(
@@ -183,12 +195,25 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       const operationId = monitor
         ? model.operationKey(JSON.stringify(["monitor", rule, analysisKey]))
         : analysisKey;
-      const handleRefusal = (kind: string | undefined) => {
+      const handleRefusal = (
+        kind: string | undefined,
+        choice?: SeoSearchConsolePropertyChoice,
+      ) => {
         const reason = seoSearchConsoleWarning(kind);
         if (!reason) return false;
-        setWarning({ operationId, reason });
+        setWarning({ operationId, reason, choice });
         return true;
       };
+      const named = warning?.choice;
+      const chosen = [
+        ...focusProperties.filter(
+          (entry) => entry.pageId !== named?.focusPageId,
+        ),
+        ...(named && focusProperty
+          ? [{ pageId: named.focusPageId, propertyId: focusProperty }]
+          : []),
+      ].filter((entry) => focusPageIds.includes(entry.pageId));
+      if (focusProperty) setFocusProperties(chosen);
       const property = model.statisticsSync?.searchConsolePropertyId;
       const analysis = {
         ...request,
@@ -201,6 +226,9 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
           }),
         ...(kind === "audit_full" &&
           property && { searchConsolePropertyId: property }),
+        ...(!allowLimited &&
+          sendsFocus &&
+          chosen.length > 0 && { focusSearchConsoleProperties: chosen }),
         ...(kind === "audit_full" &&
           allowLimited &&
           warning?.operationId === operationId && {
@@ -265,6 +293,18 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     reviewGoal,
     staleGoal,
     warning: warning?.reason,
+    /** The site whose full audit needs its own Search Console property, and the properties that cover it. */
+    propertyChoice: (() => {
+      const page = workspace.pages.find(
+        (item) => item.id === warning?.choice?.focusPageId,
+      );
+      return page && warning?.choice
+        ? {
+            site: seoPageHost(page.url),
+            propertyIds: warning.choice.propertyIds,
+          }
+        : undefined;
+    })(),
     serviceAvailable,
     selectingProperty,
     canUsePaidSearchData,

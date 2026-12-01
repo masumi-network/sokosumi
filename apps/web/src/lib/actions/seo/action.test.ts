@@ -465,6 +465,65 @@ it("returns only the safe refusal kind when Search Console access fails during l
   expect(result).not.toHaveProperty("error.message");
 });
 
+it("passes on the focus page and the properties of a batch audit's property refusal, and nothing else from the body", async () => {
+  const viewer = {
+    userId: "reader",
+    organizationId: "team",
+    sessionId: CURRENT_SESSION_ID,
+  };
+  const command = {
+    kind: "request_analysis",
+    body: { kind: "audit_full" },
+  } as SeoCommand;
+  requestAnalysisMock.mockRejectedValueOnce(
+    new CoreApiRequestError("Choose a property. Site: blog.example.com.", {
+      status: 409,
+      kind: "seo_gsc_property",
+      details: {
+        error: "Conflict",
+        message: "Choose a property. Site: blog.example.com.",
+        kind: "seo_gsc_property",
+        focusPageId: "page-2",
+        searchConsolePropertyIds: ["sc-domain:example.com"],
+      },
+    }),
+  );
+  const result = await mutateSeo({
+    owner: OWNER,
+    command,
+    briefViewer: viewer,
+  });
+  expect(result).toEqual({
+    ok: false,
+    error: {
+      code: expect.any(String),
+      kind: "seo_gsc_property",
+      status: 409,
+      propertyChoice: {
+        focusPageId: "page-2",
+        propertyIds: ["sc-domain:example.com"],
+      },
+    },
+  });
+  // A property refusal of one audit names no focus page: the one-property flow handles it.
+  requestAnalysisMock.mockRejectedValueOnce(
+    new CoreApiRequestError("Choose a property.", {
+      status: 409,
+      kind: "seo_gsc_property",
+      details: {
+        kind: "seo_gsc_property",
+        searchConsolePropertyIds: ["sc-domain:example.com"],
+      },
+    }),
+  );
+  const single = await mutateSeo({
+    owner: OWNER,
+    command,
+    briefViewer: viewer,
+  });
+  expect(single).not.toHaveProperty("error.propertyChoice");
+});
+
 it("binds a per-run coverage decision to the viewer's session and forwards only that Run's approval", async () => {
   const command = {
     kind: "monitor_run_now",

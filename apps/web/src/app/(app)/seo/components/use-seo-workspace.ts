@@ -31,7 +31,10 @@ import {
   seoViewerHeaders,
   seoWorkspaceOwner,
 } from "@/lib/seo/owner";
-import { seoSearchConsoleWarning } from "@/lib/seo/search-console-warning";
+import {
+  type SeoSearchConsolePropertyChoice,
+  seoSearchConsoleWarning,
+} from "@/lib/seo/search-console-warning";
 import { canSetBriefPage, type SeoSetupGoalChoice } from "./seo-brief-model";
 import { type SeoCheckKind, seoKeywordTargetPageId } from "./seo-form-model";
 import {
@@ -298,7 +301,10 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   async function execute(
     command: SeoCommand,
     success = t("saved"),
-    handleRefusal?: (kind: string | undefined) => boolean,
+    handleRefusal?: (
+      kind: string | undefined,
+      propertyChoice?: SeoSearchConsolePropertyChoice,
+    ) => boolean,
     onAnalysisAccepted?: (analyses: ProjectSeoWorkspace["analyses"]) => void,
   ) {
     if (pendingRef.current || activeSessionKey.current !== sessionKey)
@@ -372,7 +378,8 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         unconfirmed.current = null;
       }
       if (!response.ok) {
-        if (handleRefusal?.(response.error.kind)) return false;
+        if (handleRefusal?.(response.error.kind, response.error.propertyChoice))
+          return false;
         const reason = seoSearchConsoleWarning(response.error.kind);
         if (reason) {
           toast.error(t(`analysis.coverage.${reason}`));

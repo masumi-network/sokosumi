@@ -2,7 +2,7 @@
 
 import { KeyRound, ScanSearch } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +12,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { SearchConsoleWarning } from "@/lib/seo/search-console-warning";
 import { SeoStatisticsDialog } from "./seo-statistics-dialog";
 import { useSeoStatisticsProperties } from "./use-seo-statistics-properties";
@@ -24,6 +26,7 @@ export function SeoSearchConsoleWarning({
   price,
   selectingProperty = false,
   disabled = false,
+  propertyChoice,
   onClose,
   onRetry,
   onLimited,
@@ -34,6 +37,8 @@ export function SeoSearchConsoleWarning({
   price?: string | null;
   selectingProperty?: boolean;
   disabled?: boolean;
+  /** A batch audit names the site that needs its own property: the reader picks one of the properties that cover it. */
+  propertyChoice?: { site: string; propertyIds: string[] };
   onClose: () => void;
   onRetry: (propertyId?: string) => void;
   onLimited: () => void;
@@ -41,6 +46,8 @@ export function SeoSearchConsoleWarning({
   const t = useTranslations("App.Seo");
   const [repairing, setRepairing] = useState(false);
   const [reviewedConnection, setReviewedConnection] = useState(false);
+  const [focusProperty, setFocusProperty] = useState<string>();
+  const choiceId = useId();
   // A manual Run repairs its frozen pages for this Run alone.
   const [selectionContext] = useState(() =>
     mode === "manualRun" ? crypto.randomUUID() : undefined,
@@ -76,18 +83,58 @@ export function SeoSearchConsoleWarning({
               <KeyRound aria-hidden className="size-4" />
               {t("analysis.coverage.withSearch")}
             </h3>
-            <p className="text-muted-foreground text-sm" role="alert">
-              {t(`analysis.coverage.${reason}`)}
+            <p
+              id={choiceId}
+              className="text-muted-foreground text-sm"
+              role="alert"
+            >
+              {propertyChoice
+                ? t("analysis.coverage.focusProperty", {
+                    site: propertyChoice.site,
+                  })
+                : t(`analysis.coverage.${reason}`)}
             </p>
+            {propertyChoice ? (
+              <RadioGroup
+                aria-labelledby={choiceId}
+                value={focusProperty ?? ""}
+                onValueChange={setFocusProperty}
+                className="gap-2"
+              >
+                {propertyChoice.propertyIds.map((id, index) => (
+                  <div key={id} className="flex items-center gap-2">
+                    <RadioGroupItem value={id} id={`${choiceId}-${index}`} />
+                    <Label
+                      htmlFor={`${choiceId}-${index}`}
+                      className="font-normal break-all"
+                    >
+                      {id}
+                    </Label>
+                  </div>
+                ))}
+              </RadioGroup>
+            ) : null}
             <p className="text-muted-foreground text-sm">
               {t("analysis.coverage.privateConnection")}
             </p>
             <div className="flex flex-wrap gap-2">
+              {propertyChoice ? (
+                <Button
+                  type="button"
+                  loading={model.pending}
+                  disabled={model.pending || !focusProperty || disabled}
+                  onClick={() => onRetry(focusProperty)}
+                >
+                  {t("analysis.coverage.retry")}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 disabled={model.pending || selectingProperty}
                 variant={
-                  reason === "unavailable" || reviewedConnection
+                  propertyChoice ||
+                  reason === "unavailable" ||
+                  reviewedConnection
                     ? "outline"
                     : "primary"
                 }
@@ -98,7 +145,8 @@ export function SeoSearchConsoleWarning({
               >
                 {t("statistics.title")}
               </Button>
-              {reason === "unavailable" || reviewedConnection ? (
+              {!propertyChoice &&
+              (reason === "unavailable" || reviewedConnection) ? (
                 <Button
                   type="button"
                   loading={model.pending || selectingProperty}
