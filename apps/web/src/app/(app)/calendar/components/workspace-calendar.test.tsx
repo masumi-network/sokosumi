@@ -183,14 +183,15 @@ describe("WorkspaceCalendar", () => {
     const entries = within(week).getAllByTestId("calendar-entry");
     expect(entries.map((entry) => entry.getAttribute("data-kind"))).toEqual([
       "companyLeave",
-      "RUN",
       "meeting",
+      "RUN",
     ]);
-    expect(entries[2]).toHaveTextContent("meeting.busy");
-    expect(entries[2]).toHaveClass("calendar-block-busy");
-    expect(entries[1]).toHaveTextContent("entry.run");
-    // Overlapping at 09:00 and 09:10, the two share the column.
-    expect(entries[1].style.width).toBe("calc(50% - 4px)");
+    expect(entries[1]).toHaveTextContent("meeting.busy");
+    expect(entries[1]).toHaveClass("calendar-block-busy");
+    expect(entries[2]).toHaveTextContent("entry.run");
+    // A run and a meeting overlap at 09:00 and 09:10 but lane among their own kind.
+    expect(entries[1].style.width).toBe("calc(100% - 6px)");
+    expect(entries[2].style.width).toBe("calc(100% - 6px)");
   });
 
   it("switches views from the toolbar and the keyboard, through the URL", async () => {
@@ -229,7 +230,11 @@ describe("WorkspaceCalendar", () => {
 
   it("opens the detail panel on a click, closes it on Escape, and walks the rail keys", () => {
     renderCalendar("?view=week&timezone=UTC");
-    fireEvent.click(screen.getAllByTestId("calendar-entry")[1]);
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.dataset.kind === "RUN")!,
+    );
     const detail = screen.getByTestId("calendar-detail");
     expect(detail).toHaveTextContent("Competitor report");
     expect(

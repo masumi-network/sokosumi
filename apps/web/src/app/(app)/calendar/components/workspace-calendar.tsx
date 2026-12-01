@@ -206,13 +206,15 @@ function WorkspaceCalendarView({
     if (!shownTypes.includes(calendarTypeOf(entry))) return false;
     if (shownPeople && entry.person && !shownPeople.includes(entry.person.id))
       return false;
-    if (
-      preset === "social" &&
-      entry.kind === "socialPost" &&
-      state.postStatus &&
-      entry.status !== state.postStatus
-    )
-      return false;
+    if (entry.kind === "socialPost") {
+      // A canceled post is history; it shows only when asked for by status.
+      if (
+        state.postStatus
+          ? entry.status !== state.postStatus
+          : entry.status === "CANCELED"
+      )
+        return false;
+    }
     if (
       needle &&
       !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
@@ -499,10 +501,11 @@ function WorkspaceCalendarView({
   const hiddenTypes = preset
     ? []
     : availableTypes.filter((type) => !shownTypes.includes(type));
+  // A chip whenever the URL names people, even ids the team no longer has.
   const chosenPeople =
     shownPeople && shownPeople.length < people.length
       ? people.filter((person) => shownPeople.includes(person.id))
-      : [];
+      : null;
   const viewingAs = state.viewAs
     ? people.find((person) => person.id === state.viewAs)
     : null;
@@ -518,7 +521,7 @@ function WorkspaceCalendarView({
           },
         ]
       : []),
-    ...(chosenPeople.length
+    ...(chosenPeople
       ? [
           {
             key: "people",

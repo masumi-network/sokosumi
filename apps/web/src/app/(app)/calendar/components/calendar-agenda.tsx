@@ -44,10 +44,16 @@ export function CalendarAgenda({
     .reduce((sum, entry) => sum + runCount(entry), 0);
   const plans = entries
     .filter((entry) => !isLoop(entry) && entry.kind !== "companyLeave")
-    .sort((a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime());
-  const days = Map.groupBy(plans, (entry) =>
-    dayKeyOf(entry.scheduledAt, timeZone),
-  );
+    .sort(
+      (a, b) =>
+        Number(isAllDay(b)) - Number(isAllDay(a)) ||
+        a.scheduledAt.getTime() - b.scheduledAt.getTime(),
+    );
+  // An all-day event that began before today still runs today.
+  const days = Map.groupBy(plans, (entry) => {
+    const day = dayKeyOf(entry.scheduledAt, timeZone);
+    return day < todayKey ? todayKey : day;
+  });
   return (
     <div
       className="app-scrollbar flex-1 overflow-auto px-4 pt-2 pb-10"

@@ -107,6 +107,27 @@ describe("meetingAsSeen", () => {
     });
   });
 
+  it("leaves a teammate's all-day event out of a busy-only calendar", () => {
+    expect(
+      meetingAsSeen(
+        connection("BUSY"),
+        OWNER,
+        { ...event, allDay: true },
+        TEAMMATE,
+        WORKSPACE,
+      ),
+    ).toBeNull();
+    expect(
+      meetingAsSeen(
+        connection("SHARED"),
+        OWNER,
+        { ...event, allDay: true },
+        TEAMMATE,
+        WORKSPACE,
+      ),
+    ).toMatchObject({ allDay: true, title: "Board call" });
+  });
+
   it("gives a teammate the title of a shared calendar and still no guests", () => {
     expect(
       meetingAsSeen(connection("SHARED"), OWNER, event, TEAMMATE, WORKSPACE),

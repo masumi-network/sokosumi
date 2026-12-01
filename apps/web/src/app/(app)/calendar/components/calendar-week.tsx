@@ -9,6 +9,7 @@ import {
   HOUR_PX,
   hourOf,
   isAllDay,
+  isRun,
   isWeekend,
   lanes,
   leaveOn,
@@ -167,13 +168,18 @@ export function CalendarWeek({
           const timed = (byDay.get(day) ?? []).filter(
             (entry) => !isAllDay(entry),
           );
-          const placed = lanes(
-            timed.map((entry) => ({
+          // Runs share lanes with runs and plans with plans: a morning of
+          // loops must not squeeze the one meeting beside them.
+          const timedOf = (entries: WorkspaceCalendarEntry[]) =>
+            entries.map((entry) => ({
               entry,
               start: entry.scheduledAt.getTime(),
               end: entryEnd(entry).getTime(),
-            })),
-          );
+            }));
+          const placed = [
+            ...lanes(timedOf(timed.filter((entry) => !isRun(entry)))),
+            ...lanes(timedOf(timed.filter(isRun))),
+          ];
           return (
             <div
               className={cn(
@@ -207,7 +213,7 @@ export function CalendarWeek({
               {placed.map(({ entry, lane, lanes: count, start, end }) => {
                 const top = hourOf(entry.scheduledAt, timeZone) * HOUR_PX;
                 const height = Math.max(
-                  20,
+                  isRun(entry) ? 16 : 20,
                   ((end - start) / 3_600_000) * HOUR_PX - 2,
                 );
                 return (

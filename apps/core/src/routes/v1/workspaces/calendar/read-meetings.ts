@@ -112,6 +112,8 @@ export function meetingAsSeen(
     return null;
   if (!own && row.hiddenCalendarEventIds.includes(event.id)) return null;
   const busy = !own && row.calendarVisibility === CalendarVisibility.BUSY;
+  // A working location or a birthday blocks no time; busy-only shows timed events.
+  if (busy && event.allDay) return null;
   if (!isCalendarProvider(row.provider)) return null;
   return meetingCalendarItemSchema.parse({
     kind: "meeting",

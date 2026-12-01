@@ -77,11 +77,14 @@ export function CalendarTeam({
       className="app-scrollbar flex-1 overflow-auto"
       data-testid="calendar-team"
     >
-      <table className="w-full border-separate border-spacing-0">
+      <table className="w-max min-w-full table-fixed border-separate border-spacing-0">
         <thead>
           <tr>
             <th
-              className="bg-background border-border text-muted-foreground sticky start-0 top-0 z-20 border-b px-3 py-2 text-start text-2xs font-medium tracking-wide uppercase"
+              className={cn(
+                "bg-background border-border text-muted-foreground sticky start-0 top-0 z-20 border-b px-3 py-2 text-start text-2xs font-medium tracking-wide uppercase",
+                compact ? "w-28" : "w-48",
+              )}
               scope="col"
             >
               {t("team.person")}
@@ -90,7 +93,7 @@ export function CalendarTeam({
               <th
                 className={cn(
                   "bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-1 py-2 text-center text-2xs font-medium tracking-wide uppercase",
-                  compact ? "min-w-10" : "min-w-20",
+                  compact ? "w-12" : "w-24",
                 )}
                 key={day}
                 scope="col"
@@ -118,7 +121,7 @@ export function CalendarTeam({
               <td
                 className={cn(
                   "bg-background border-border sticky start-0 z-10 border-b align-top",
-                  compact ? "min-w-28 px-2 py-1.5" : "min-w-48 px-3 py-2",
+                  compact ? "px-2 py-1.5" : "px-3 py-2",
                 )}
               >
                 <div className="flex items-center gap-2 text-xs">
@@ -169,7 +172,7 @@ export function CalendarTeam({
                 return (
                   <td
                     className={cn(
-                      "border-border border-s border-b p-0.5 align-top",
+                      "border-border overflow-hidden border-s border-b p-0.5 align-top",
                       compact ? "h-11" : "h-16",
                       isWeekend(day) && "bg-muted",
                       day === todayKey && "bg-calendar-today",

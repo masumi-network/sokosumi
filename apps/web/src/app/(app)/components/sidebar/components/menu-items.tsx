@@ -91,9 +91,9 @@ function ScopedMenuItems({
     defaultForHref,
   }: SidebarDestination) {
     const label = t(labelKey);
-    const onPath = exact
-      ? navPathname === href
-      : isPathActive(navPathname, href);
+    // A query row is one view of its page, so a child path is another row.
+    const onPath =
+      exact || query ? navPathname === href : isPathActive(navPathname, href);
     // A row with a query is one view of a shared page: current only for its view.
     const isActive =
       onPath &&
