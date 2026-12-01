@@ -1227,7 +1227,7 @@ export async function updateSokoBotSchedule(
             data: { ...data, enabled: false },
           })
         : await splitUpdate({ enabled: false });
-      await fenceUnstartedScheduleRuns(tx, schedule.id, now);
+      await fenceUnstartedScheduleRunsInScope(scope, tx, schedule.id, now);
       return updated;
     }
     if (input.enabled === true && !currentlyEnabled) {
@@ -1678,20 +1678,6 @@ export async function verifyScheduleStopAuthority(
     authority: effective.authority,
     botAlive,
   };
-}
-
-async function fenceUnstartedScheduleRuns(
-  tx: Prisma.TransactionClient,
-  scheduleId: string,
-  now: Date,
-): Promise<void> {
-  await fenceUnstartedScheduleRunsInScope(
-    // shortcut: Mainnet's scope, 54-15b passes the schedule's
-    createNetworkScope("mainnet"),
-    tx,
-    scheduleId,
-    now,
-  );
 }
 
 /** The fence on the scope's table: Prisma's call on today's layout, the same rows by raw SQL on the same `tx` on the split layout. */

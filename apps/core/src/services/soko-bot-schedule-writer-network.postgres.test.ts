@@ -25,6 +25,7 @@ import {
 
 import * as env from "@/config/env";
 import { errorHandler } from "@/helpers/error-handler";
+import { jsonInput } from "@/helpers/prisma-json";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network-refusal";
 import { onSplitLayout } from "@/test/split-layout";
 
@@ -713,6 +714,56 @@ describe.skipIf(!enabled)("Soko Bot schedule writers by Network", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a Preprod edit that meets its count stop rule fences only its own Network's runs, with the same schedule id in both", async () => {
+    const mainnet = await sokoBotControlPlane.createSchedule({
+      network: "mainnet",
+      userId,
+      workspaceId,
+      sokoBotId: botId,
+      name: "Bounded",
+      timezone: "UTC",
+      cronExpression: "0 9 * * *",
+      prompt: "Bounded work.",
+      stopRule: { mode: "ends_after_runs", maxRuns: 1 },
+    });
+    await db("mainnet").sokoBotSchedule.update({
+      where: { id: mainnet.id },
+      data: { completedRuns: 1 },
+    });
+    await db("preprod").sokoBotSchedule.create({
+      data: {
+        ...mainnet,
+        authority: jsonInput(mainnet.authority),
+        network: "preprod",
+        preprodGeneration: GENERATION,
+        completedRuns: 1,
+      },
+    });
+    for (const network of ["mainnet", "preprod"] as const) {
+      await db(network).sokoBotScheduleRun.create({
+        data: {
+          scheduleId: mainnet.id,
+          scheduledFor: new Date(Date.now() + 60 * 60 * 1_000),
+          status: "PENDING",
+          prompt: "Queued work.",
+        },
+      });
+    }
+    const updated = await tool(preprodTurn(), "update_schedule", {
+      scheduleId: mainnet.id,
+      enabled: true,
+    });
+    expect(updated.enabled).toBe(false);
+    const statuses = async (network: "mainnet" | "preprod") =>
+      (
+        await db(network).sokoBotScheduleRun.findMany({
+          where: { scheduleId: mainnet.id },
+        })
+      ).map((run) => run.status);
+    expect(await statuses("preprod")).toEqual(["DEAD_LETTER"]);
+    expect(await statuses("mainnet")).toEqual(["PENDING"]);
   });
 
   it("a Preprod create while Preprod is off is refused as before the Network scope existed", async () => {
