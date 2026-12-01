@@ -998,6 +998,18 @@ async function runState(spec: StateSpec, template: string): Promise<StateRun> {
         );
         await step(credential, "5 events", "GET", `/v1/tasks/${taskId}/events`);
         await step(credential, "5 history", "GET", "/v1/history");
+        await step(
+          credential,
+          "5 history search",
+          "GET",
+          "/v1/history?q=First%20rule",
+        );
+        await step(
+          credential,
+          "5 history workspace",
+          "GET",
+          "/v1/history?scope=workspace",
+        );
       }
       // 6. A new API key through /auth/api-key/create without `network`.
       const minted = await step(
@@ -1242,17 +1254,6 @@ const KNOWN_DIFFERENCES: KnownDifference[] = [
       ...sweep(
         withJobAccess.filter((name) => name !== "session"),
         "GET /jobs/:id",
-      ),
-    ],
-  },
-  {
-    family: "History read of a Job",
-    owner: "none named",
-    since: "2026-12-01",
-    requests: [
-      ...sweep(withJobAccess, "GET /history"),
-      ...["session", "key-without-prefix", "first-party-oauth"].map(
-        (name) => `${name} journey 5 history`,
       ),
     ],
   },
@@ -1579,7 +1580,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       expect(KNOWN_DIFFERENCES.map((known) => known.family)).toEqual([
         "public Job share read",
         "Job share delete",
-        "History read of a Job",
       ]);
       for (const known of KNOWN_DIFFERENCES) {
         expect(known.since).toBe("2026-12-01");

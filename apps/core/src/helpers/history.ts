@@ -15,6 +15,8 @@ import {
 } from "@sokosumi/utils";
 import { getAgentIcon, getAgentName } from "@/helpers/agent";
 import { historyDescriptionMatch } from "@/helpers/seo-audit-search-hits";
+import { ownsUntaggedSharedRows } from "@/lib/credits/policy";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import type prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import { findImageModelForEndpoint } from "@/lib/image-studio/catalog";
@@ -49,12 +51,71 @@ export interface BuildHistoryWhereParams {
   types: HistoryKind[];
   userContext: UserContext;
   workspaceContext: WorkspaceContext;
+  /**
+   * On the split layout, the request's Job scope (`requestJobScope`), null
+   * when it is refused; absent on today's layout, where Jobs are read through
+   * the shared client and no Network predicate applies.
+   */
+  jobScope?: NetworkScope | null;
 }
 
 type HistoryPrismaClient = Pick<
   typeof prisma,
   "$queryRaw" | "history" | "job" | "task"
 >;
+
+/**
+ * Whose rows each History kind holds: "of a Network" rows belong to the
+ * Network they are tagged with, an untagged row to Mainnet; "shared" rows
+ * belong to no Network.
+ */
+export const HISTORY_KIND_ROWS: Record<HistoryKind, "shared" | "of a Network"> =
+  {
+    [HistoryKind.TASK]: "shared",
+    [HistoryKind.IMAGE]: "shared",
+    [HistoryKind.JOB]: "of a Network",
+  };
+
+function historyKindsOf(rows: "shared" | "of a Network") {
+  return Object.values(HistoryKind).filter(
+    (kind) => HISTORY_KIND_ROWS[kind] === rows,
+  );
+}
+
+/**
+ * History lists the rows of the request's Network: JOB rows of the request's
+ * Network (an untagged JOB row is Mainnet's) plus all non-JOB rows on either
+ * Network. A refused scope lists no row of a Network.
+ */
+function historyRowsOfRequestNetwork(
+  jobScope: NetworkScope | null,
+): Prisma.HistoryWhereInput {
+  const shared = { kind: { in: historyKindsOf("shared") } };
+  if (!jobScope) return shared;
+  const { network } = jobScope;
+  return {
+    OR: [
+      shared,
+      {
+        kind: { in: historyKindsOf("of a Network") },
+        ...(ownsUntaggedSharedRows(network)
+          ? { OR: [{ network: null }, { network }] }
+          : { network }),
+      },
+    ],
+  };
+}
+
+/**
+ * The client of a History request's Job reads: the shared client on today's
+ * layout, the request's Network on the split layout, none when that is refused.
+ */
+export function historyJobDb<C>(
+  jobScope: NetworkScope | null | undefined,
+  sharedClient: C,
+) {
+  return jobScope === undefined ? sharedClient : (jobScope?.networkDb ?? null);
+}
 
 const ARCHIVED_STATUS = "archived";
 const ACTIVE_STATUS = "active";
@@ -290,9 +351,9 @@ const RESULT_SEARCH_JOB_LIMIT = 200;
  */
 async function findJobIdsWithResultMatching(
   { q, scope, userContext, workspaceContext }: BuildHistoryWhereParams,
-  prismaClient: Pick<HistoryPrismaClient, "job">,
+  prismaClient: Pick<HistoryPrismaClient, "job"> | null,
 ): Promise<string[]> {
-  if (!q) return [];
+  if (!q || !prismaClient) return [];
 
   const jobs = await prismaClient.job.findMany({
     where: {
@@ -311,7 +372,8 @@ async function findJobIdsWithResultMatching(
 async function buildHumanHistoryVisibilityWhere(
   workspaceId: string,
   userId: string,
-  prismaClient: Pick<HistoryPrismaClient, "task" | "job">,
+  prismaClient: Pick<HistoryPrismaClient, "task">,
+  jobDb: Pick<HistoryPrismaClient, "job"> | null,
 ): Promise<Prisma.HistoryWhereInput> {
   const hiddenTasks = await prismaClient.task.findMany({
     where: {
@@ -327,13 +389,15 @@ async function buildHumanHistoryVisibilityWhere(
     return {};
   }
 
-  const hiddenJobs = await prismaClient.job.findMany({
-    where: {
-      workspaceId,
-      taskId: { in: hiddenTaskIds },
-    },
-    select: { id: true },
-  });
+  const hiddenJobs = jobDb
+    ? await jobDb.job.findMany({
+        where: {
+          workspaceId,
+          taskId: { in: hiddenTaskIds },
+        },
+        select: { id: true },
+      })
+    : [];
   const hiddenJobIds = hiddenJobs.map((job) => job.id);
 
   return {
@@ -401,6 +465,11 @@ export async function buildHistoryWhere(
   if (archivedFilter) {
     andClauses.unshift(archivedFilter);
   }
+  const { jobScope } = params;
+  const jobDb = historyJobDb(jobScope, prismaClient);
+  if (jobScope !== undefined) {
+    andClauses.push(historyRowsOfRequestNetwork(jobScope));
+  }
 
   if (params.statuses?.length) {
     const kindStatuses = params.statuses.filter(
@@ -409,10 +478,12 @@ export async function buildHistoryWhere(
     const jobStatuses = resolveJobStatusesForFilter(kindStatuses);
     const jobEntityIds =
       params.types.includes(HistoryKind.JOB) && jobStatuses.length > 0
-        ? await findJobHistoryEntityIdsMatchingStatuses(
-            { ...params, statuses: jobStatuses },
-            prismaClient,
-          )
+        ? jobDb
+          ? await findJobHistoryEntityIdsMatchingStatuses(
+              { ...params, statuses: jobStatuses },
+              prismaClient,
+            )
+          : []
         : undefined;
 
     andClauses.push(
@@ -426,13 +497,14 @@ export async function buildHistoryWhere(
         params.workspaceContext.workspaceId,
         params.userContext.userId,
         prismaClient,
+        jobDb,
       ),
     );
   }
 
   if (params.q) {
     const resultJobIds = params.types.includes(HistoryKind.JOB)
-      ? await findJobIdsWithResultMatching(params, prismaClient)
+      ? await findJobIdsWithResultMatching(params, jobDb)
       : [];
 
     // A hit inside a full audit's hidden `seo_audit` line is no hit.
@@ -457,7 +529,7 @@ export async function buildHistoryWhere(
 
 export async function loadComputedJobStatusByEntityId(
   entityIds: string[],
-  prismaClient: HistoryPrismaClient,
+  prismaClient: Pick<HistoryPrismaClient, "job">,
 ): Promise<Map<string, SokosumiJobStatus>> {
   if (entityIds.length === 0) {
     return new Map();
