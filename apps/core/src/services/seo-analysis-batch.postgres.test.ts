@@ -13,6 +13,7 @@ import {
 import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
 import { createSeoWorkspaceRouter } from "@/routes/v1/projects/[id]/seo";
+import mountTaskEvents from "@/routes/v1/tasks/[id]/events/post";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { testSchemaNames } from "@/test/split-layout";
 import {
@@ -250,6 +251,61 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
         ),
       ),
     );
+  });
+
+  it("lets the worker start and settle every child Task of a batch", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const worker = createTaskScheduleTestApp(
+      mountTaskEvents,
+      { actor: "coworker", coworkerId, vendorId },
+      null,
+    );
+    const expectedContext = {
+      ownerId: userId,
+      organizationId: null,
+      workspaceId,
+    };
+    const post = (taskId: string, path: string, body: object) =>
+      worker.request(
+        `http://localhost/${taskId}/events${path}`,
+        jsonRequest("POST", { expectedContext, ...body }),
+      );
+    for (const row of rows) {
+      const start = await post(row.taskId!, "/context-v1", {
+        status: "RUNNING",
+      });
+      expect(start.status, JSON.stringify(await start.clone().json())).toBe(
+        201,
+      );
+    }
+    const fullAuditCost = {
+      version: 1,
+      gatewayMicroUsd: 0,
+      directModelMicroUsd: 0,
+      dataForSeoMicroUsd: 0,
+      otherApiMicroUsd: 0,
+    };
+    for (const row of rows.filter((item) => item.kind === "audit_full"))
+      expect(
+        (
+          await post(row.taskId!, "/seo-settlement-v1", {
+            status: "COMPLETED",
+            credits: 750,
+            fullAuditCost,
+          })
+        ).status,
+      ).toBe(201);
+    const settled = await analyses();
+    for (const row of settled.filter((item) => item.kind === "audit_full"))
+      expect(row.request).toMatchObject({
+        fullAuditCost,
+        batch: (
+          rows.find((item) => item.id === row.id)?.request as {
+            batch: unknown;
+          }
+        ).batch,
+      });
   });
 
   it("creates nothing new when the same request is sent again", async () => {
