@@ -872,6 +872,7 @@ export function cmoNewNetworkProblems(
   brain: BrandBrain,
   connected: readonly string[] = [],
   earlier: MarketingStrategyPlan | null = null,
+  options: { gtmChannelWeighting?: boolean } = {},
 ): string[] {
   const found = [
     ...(brain.channels ?? []),
@@ -892,6 +893,12 @@ export function cmoNewNetworkProblems(
         earlierUnmarked.has(key)
       )
         return false;
+      if (
+        options.gtmChannelWeighting === true &&
+        channel.role === "syndicated"
+      ) {
+        return false;
+      }
       const known = [key, names[key]?.name.toLowerCase() ?? key];
       if (key === "x") known.push("twitter", "x (twitter)");
       return (
@@ -1050,7 +1057,7 @@ export function cmoTopVolumeProblems(
       }
     }
     problems.push(
-      `${key} has the cadence "${channel.cadence}"; at the top volume a ${channel.role === "side" ? "side" : "main"} ${key} takes ${topVolume(channel, channelFit).cadence}. Set it and plan its pieces, unless the owner asked for less.`,
+      `${key} has the cadence "${channel.cadence}"; at the top volume a ${channel.role ?? "main"} ${key} takes ${topVolume(channel, channelFit).cadence}. Set it and plan its pieces, unless the owner asked for less.`,
     );
   }
   return problems;
@@ -1878,9 +1885,9 @@ function roleProblems(
     if (!isSocialChannel(channel.channel)) return [];
     if (!channel.role)
       return [
-        `${channel.channel} has no role; set role main (where the main buyer and most of the audience are) or side (another buyer), from who is on each network.`,
+        `${channel.channel} has no role; set role main (where the main buyer and most of the audience are), side (another buyer), or primary, supporting, or syndicated when weighting channels by business model.`,
       ];
-    if (channel.role === "main") return [];
+    if (channel.role !== "side") return [];
     const problems: string[] = [];
     if (!channel.buyer?.trim())
       problems.push(

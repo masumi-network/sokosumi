@@ -233,6 +233,7 @@ export async function dispatchSchedulesTools(
             const row = await updateSokoBotSchedule(
               {
                 ...scope,
+                network: authorized.provenance.network,
                 ...scheduleInput,
                 ...(capabilityNames !== undefined
                   ? { capabilityNames, explicitCapabilities: true }
@@ -266,7 +267,11 @@ export async function dispatchSchedulesTools(
           } else {
             schedule = await deleteSokoBotSchedule(
               scope.userId,
-              { ...scope, ...scheduleIdInputSchema.parse(input.input) },
+              {
+                ...scope,
+                network: authorized.provenance.network,
+                ...scheduleIdInputSchema.parse(input.input),
+              },
               tx,
             );
           }

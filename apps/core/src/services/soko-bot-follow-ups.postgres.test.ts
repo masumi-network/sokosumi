@@ -818,6 +818,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       // Spent ones are already out of the bot's own list.
       const listed = (await listSchedules(
         {
+          scope: createNetworkScope("mainnet"),
           turn: { sokoBotId: botId, workspaceId, actingUserId: userId },
         } as unknown as AuthorizedSokoBotRuntime,
         {},
@@ -4697,6 +4698,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         "Explicitly deleted by owner",
       );
       await deleteSokoBotSchedule(userId, {
+        network: "mainnet",
         workspaceId,
         sokoBotId: botId,
         scheduleId: deletedByOwner.schedId,

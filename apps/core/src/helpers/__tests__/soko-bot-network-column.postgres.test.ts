@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { PrismaRaw } from "@sokosumi/database/client";
 import {
   createSqlTables,
   sqlTableLayoutFromEnv,
@@ -117,25 +118,25 @@ describe.skipIf(!enabled)("Soko Bot network migration", () => {
           },
           select: { id: true },
         });
-      const schedule = (
+      // The schedule is a Mainnet table, which this transaction reaches by raw SQL.
+      const schedule = async (
         link: { jobId?: string; taskId?: string } = {},
         network?: string,
-      ) =>
-        tx.sokoBotSchedule.create({
-          data: {
-            sokoBotId,
-            workspaceId,
-            updatedAt,
-            name: "Old schedule",
-            timezone: "UTC",
-            cronExpression: "0 * * * *",
-            prompt: "Check in",
-            nextRunAt: new Date(),
-            ...link,
-            ...(network === undefined ? {} : { network }),
-          },
-          select: { id: true },
-        });
+      ) => {
+        const [row] = await tx.$queryRaw<{ id: string }[]>`
+          INSERT INTO ${netTable("mainnet", "soko_bot_schedule")} (
+            "id", "updatedAt", "sokoBotId", "workspaceId", "name", "timezone",
+            "cronExpression", "prompt", "nextRunAt", "jobId", "taskId"
+            ${network === undefined ? PrismaRaw.empty : PrismaRaw.sql`, "network"`}
+          ) VALUES (
+            ${randomUUID()}::uuid, ${updatedAt}::timestamp, ${sokoBotId}::uuid,
+            ${workspaceId}::uuid, 'Old schedule', 'UTC', '0 * * * *', 'Check in',
+            ${new Date()}::timestamp, ${link.jobId ?? null}, ${link.taskId ?? null}
+            ${network === undefined ? PrismaRaw.empty : PrismaRaw.sql`, ${network}`}
+          )
+          RETURNING "id"`;
+        return { id: row!.id };
+      };
       const delegates = [
         await delegation({ jobId }),
         await delegation({ taskId }),
@@ -147,6 +148,10 @@ describe.skipIf(!enabled)("Soko Bot network migration", () => {
         await schedule(),
       ] as const;
 
+      const scheduleRows = (id: string) =>
+        tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM ${netTable("mainnet", "soko_bot_schedule")}
+          WHERE "id" = ${id}::uuid`;
       const readTags = async (
         table: (typeof TABLES)[number],
         ids: readonly { id: string }[],
@@ -193,7 +198,7 @@ describe.skipIf(!enabled)("Soko Bot network migration", () => {
       const validated = await tx.$queryRaw<{ conname: string }[]>`
         SELECT conname FROM pg_constraint
         WHERE contype = 'c' AND convalidated
-          AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = ${layout.shared})
+          AND connamespace IN (SELECT oid FROM pg_namespace WHERE nspname = ANY(${[layout.shared, layout.mainnet]}))
           AND conname = ANY(${TABLES.map((table) => `${table}_network_check`)})
         ORDER BY conname
       `;
@@ -223,17 +228,13 @@ describe.skipIf(!enabled)("Soko Bot network migration", () => {
       await expect(
         tx.sokoBotDelegation.findUnique({ where: { id: delegates[0].id } }),
       ).resolves.toMatchObject({ jobId: null, network: "mainnet" });
-      await expect(
-        tx.sokoBotSchedule.findUnique({ where: { id: schedules[0].id } }),
-      ).resolves.toBeNull();
+      await expect(scheduleRows(schedules[0].id)).resolves.toEqual([]);
 
       await tx.task.delete({ where: { id: taskId } });
       await expect(
         tx.sokoBotDelegation.findUnique({ where: { id: delegates[1].id } }),
       ).resolves.toMatchObject({ taskId: null, network: null });
-      await expect(
-        tx.sokoBotSchedule.findUnique({ where: { id: schedules[1].id } }),
-      ).resolves.toBeNull();
+      await expect(scheduleRows(schedules[1].id)).resolves.toEqual([]);
 
       await tx.sokoBotTurn.delete({ where: { id: turnId } });
       await expect(

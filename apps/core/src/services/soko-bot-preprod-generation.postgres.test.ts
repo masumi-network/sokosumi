@@ -94,6 +94,19 @@ const enabled =
 /** Loading Core's routes and services cold takes seconds; CI is slower. */
 const COLD_IMPORT_TIMEOUT_MS = 60_000;
 
+/** Custom schedules of a bot in either Network's table: a refused Preprod write leaves none in either. */
+async function customScheduleCount(sokoBotId: string) {
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
+  const counts = await Promise.all(
+    (["mainnet", "preprod"] as const).map((network) =>
+      createNetworkScope(network).networkDb.sokoBotSchedule.count({
+        where: { sokoBotId, systemKey: null },
+      }),
+    ),
+  );
+  return counts[0] + counts[1];
+}
+
 describe.skipIf(!enabled)(
   "Preprod generation and mention Network writers",
   () => {
@@ -427,10 +440,12 @@ describe.skipIf(!enabled)(
         { network: "mainnet", preprodGeneration: null },
       ]);
       await expect(
-        prisma.sokoBotSchedule.findMany({
-          where: { sokoBotId: fixture.bot.id, systemKey: null },
-          select: { network: true, preprodGeneration: true },
-        }),
+        (await import("@/lib/db/network-scope"))
+          .createNetworkScope("mainnet")
+          .networkDb.sokoBotSchedule.findMany({
+            where: { sokoBotId: fixture.bot.id, systemKey: null },
+            select: { network: true, preprodGeneration: true },
+          }),
       ).resolves.toEqual([{ network: "mainnet", preprodGeneration: null }]);
       if (turnId) {
         await expect(
@@ -1739,11 +1754,7 @@ describe.skipIf(!enabled)(
           expect(shouldReportHttpException(refusal as HTTPException)).toBe(
             false,
           );
-          await expect(
-            prisma.sokoBotSchedule.count({
-              where: { sokoBotId: fixture.bot.id, systemKey: null },
-            }),
-          ).resolves.toBe(0);
+          await expect(customScheduleCount(fixture.bot.id)).resolves.toBe(0);
           // A Mainnet mention in the same room is not held up.
           expect((await postMention(fixture)).status).toBe(201);
         },
@@ -1869,7 +1880,7 @@ describe.skipIf(!enabled)(
       const holdScheduleInserts = () =>
         holdOpen(
           (tx) =>
-            tx.$executeRaw`LOCK TABLE ${netTable("mainnet", "soko_bot_schedule")} IN SHARE MODE`,
+            tx.$executeRaw`LOCK TABLE ${netTable("preprod", "soko_bot_schedule")} IN SHARE MODE`,
         );
 
       it("lets a pause wait for a Preprod row being written, which keeps the generation it read", async () => {
@@ -1913,11 +1924,7 @@ describe.skipIf(!enabled)(
         await untilWaiting(1);
         await release();
         await expect(creating).rejects.toMatchObject({ status: 503 });
-        await expect(
-          prisma.sokoBotSchedule.count({
-            where: { sokoBotId: fixture.bot.id, systemKey: null },
-          }),
-        ).resolves.toBe(0);
+        await expect(customScheduleCount(fixture.bot.id)).resolves.toBe(0);
       });
 
       it.each([

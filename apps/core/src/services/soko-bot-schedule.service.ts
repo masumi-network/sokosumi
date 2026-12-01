@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@sokosumi/database";
+import type { Prisma, SokoBotSchedule } from "@sokosumi/database";
 import { hasAssignedOrganizationSeat } from "@sokosumi/database/helpers";
 import { netTable, netType, sharedTable } from "@sokosumi/database/sql-tables";
 import {
@@ -10,6 +10,7 @@ import {
   parseOwnerAuthority,
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
+import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
 import { conflict } from "@/helpers/error";
@@ -27,7 +28,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
-import type { Network } from "@/lib/network";
+import { isPreprodOn, type Network } from "@/lib/network";
 import { sokoBotScheduleActingUserId } from "@/lib/soko-bot/acting-user";
 import {
   checkScheduleFirstRunCapabilities,
@@ -219,6 +220,8 @@ export function resolveScheduleTiming(
 }
 
 export interface UpdateSokoBotScheduleInput {
+  /** The Network whose schedules the call reaches. */
+  network: Network;
   /** The member editing; null when a shared bot acts on its own. */
   userId: string | null;
   scheduleId?: string;
@@ -306,6 +309,7 @@ async function requireWatchedWork(
     "taskId" | "jobId" | "workspaceId" | "network" | "expectedPreprodGeneration"
   >,
   db: Prisma.TransactionClient | typeof prisma,
+  scope: NetworkScope,
 ) {
   if (input.taskId) {
     const task = await db.task.findFirst({
@@ -322,21 +326,306 @@ async function requireWatchedWork(
       where: { id: input.jobId, workspaceId: input.workspaceId },
       select: { id: true },
     } as const;
-    const job =
+    const net =
       input.network === "preprod" &&
       input.expectedPreprodGeneration !== undefined
-        ? (
-            await db.$queryRaw<{ id: string }[]>`
-              SELECT "id" FROM ${netTable("preprod", "Job")}
-              WHERE "id" = ${input.jobId}
-                AND "workspaceId" = ${input.workspaceId}::uuid`
-          )[0]
-        : await db.job.findFirst(query);
+        ? null
+        : sharedTxAsNetworkDb(scope, db);
+    const job = net
+      ? await net.job.findFirst(query)
+      : (
+          await db.$queryRaw<{ id: string }[]>`
+            SELECT "id" FROM ${scope.networkTable("Job")}
+            WHERE "id" = ${input.jobId}
+              AND "workspaceId" = ${input.workspaceId}::uuid`
+        )[0];
     if (!job)
       throw new SokoBotScheduleValidationError(
         "The Job to watch is not in this workspace",
       );
   }
+}
+
+/**
+ * The schedule's own statements on the split layout, where a shared-side
+ * transaction reaches a Network table by raw SQL only. Today's layout runs the
+ * Prisma call each one replaces. Each is sent where that call was sent, and
+ * none relies on a failing statement for an expected outcome.
+ */
+type ScheduleDb = Pick<Prisma.TransactionClient, "$queryRaw">;
+
+/** A Prisma `update`'s `updatedAt`: the application's clock. */
+const scheduleClock = () => new Date();
+
+async function readBuiltInRhythmNames(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  sokoBotId: string,
+) {
+  return db.$queryRaw<{ name: string }[]>`
+    SELECT "name" FROM ${scope.networkTable("soko_bot_schedule")}
+    WHERE "sokoBotId" = ${sokoBotId}::uuid AND "systemKey" IS NOT NULL
+    ORDER BY "createdAt", "id"`;
+}
+
+async function countActiveSchedules(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  sokoBotId: string,
+) {
+  const [row] = await db.$queryRaw<{ count: number }[]>`
+    SELECT count(*)::int AS "count" FROM ${scope.networkTable("soko_bot_schedule")}
+    WHERE "sokoBotId" = ${sokoBotId}::uuid AND "enabled" = true AND "systemKey" IS NULL`;
+  return row?.count ?? 0;
+}
+
+interface NewScheduleRow {
+  /** Minted before the row's time is taken. */
+  id: string;
+  network: Network;
+  preprodGeneration: number | null;
+  sokoBotId: string;
+  requestedByUserId: string | null;
+  workspaceId: string;
+  name: string;
+  timezone: string;
+  cronExpression: string;
+  runOnce: boolean;
+  prompt: string;
+  nextRunAt: Date;
+  capabilityNames: string[];
+  taskId: string | null;
+  jobId: string | null;
+  authority: OwnerAuthority | undefined;
+}
+
+async function insertSchedule(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  row: NewScheduleRow,
+) {
+  const updatedAt = scheduleClock();
+  const authority =
+    row.authority === undefined ? null : JSON.stringify(row.authority);
+  const [created] = await db.$queryRaw<SokoBotSchedule[]>`
+    INSERT INTO ${scope.networkTable("soko_bot_schedule")} (
+      "id", "updatedAt", "network", "preprodGeneration", "sokoBotId",
+      "requestedByUserId", "workspaceId", "name", "timezone", "cronExpression",
+      "runOnce", "prompt", "nextRunAt", "capabilityNames", "taskId", "jobId",
+      "authority"
+    ) VALUES (
+      ${row.id}::uuid, ${updatedAt}::timestamp, ${row.network},
+      ${row.preprodGeneration}::int, ${row.sokoBotId}::uuid,
+      ${row.requestedByUserId}, ${row.workspaceId}::uuid, ${row.name},
+      ${row.timezone}, ${row.cronExpression}, ${row.runOnce}::boolean,
+      ${row.prompt}, ${row.nextRunAt}::timestamp, ${row.capabilityNames}::text[],
+      ${row.taskId}, ${row.jobId}, ${authority}::jsonb
+    )
+    RETURNING *`;
+  return created!;
+}
+
+/**
+ * Schedules of one bot or workspace, oldest first: the member's own (those of
+ * the personal bots they own, `ownerUserId`) or a shared bot's. A schedule's
+ * bot always exists, so the join drops no row.
+ */
+async function readSchedules(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  where: {
+    id?: string;
+    ownerUserId?: string;
+    workspaceId?: string;
+    sokoBotId?: string;
+  },
+) {
+  return db.$queryRaw<SokoBotSchedule[]>`
+    SELECT s.* FROM ${scope.networkTable("soko_bot_schedule")} s
+    JOIN ${sharedTable("soko_bot")} b ON b."id" = s."sokoBotId"
+    WHERE (${where.id ?? null}::uuid IS NULL OR s."id" = ${where.id ?? null}::uuid)
+      AND (${where.ownerUserId ?? null}::text IS NULL OR b."userId" = ${where.ownerUserId ?? null})
+      AND (${where.workspaceId ?? null}::uuid IS NULL OR s."workspaceId" = ${where.workspaceId ?? null}::uuid)
+      AND (${where.sokoBotId ?? null}::uuid IS NULL OR s."sokoBotId" = ${where.sokoBotId ?? null}::uuid)
+    ORDER BY s."createdAt", s."id"`;
+}
+
+async function readScheduleById(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  id: string,
+) {
+  const [row] = await db.$queryRaw<SokoBotSchedule[]>`
+    SELECT * FROM ${scope.networkTable("soko_bot_schedule")}
+    WHERE "id" = ${id}::uuid`;
+  return row ?? null;
+}
+
+/** The row `updateSokoBotSchedule` re-reads under its lock; its bot is read apart. */
+async function readCurrentSchedule(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  id: string,
+) {
+  const row = await scheduleStatements.readScheduleById(scope, db, id);
+  if (!row) throw new SokoBotScheduleNotFoundError("Schedule not found.");
+  return { ...row, sokoBot: null };
+}
+
+interface RunChangeRow {
+  originalAt: Date;
+  scheduledAt: Date | null;
+}
+
+async function readRunChanges(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  scheduleId: string,
+) {
+  return db.$queryRaw<RunChangeRow[]>`
+    SELECT "originalAt", "scheduledAt"
+    FROM ${scope.networkTable("soko_bot_schedule_run_change")}
+    WHERE "scheduleId" = ${scheduleId}::uuid
+    ORDER BY "originalAt"`;
+}
+
+/** The columns an edit sets; one that is absent keeps its value. None is ever set to NULL. */
+interface ScheduleEdit {
+  name?: string;
+  enabled?: boolean;
+  consecutiveFailures?: number;
+  timezone?: string;
+  cronExpression?: string;
+  runOnce?: boolean;
+  prompt?: string;
+  capabilityNames?: string[];
+  authority?: OwnerAuthority;
+  nextRunAt?: Date;
+}
+
+async function editSchedule(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  id: string,
+  edit: ScheduleEdit,
+) {
+  const authority =
+    edit.authority === undefined ? null : JSON.stringify(edit.authority);
+  const [row] = await db.$queryRaw<SokoBotSchedule[]>`
+    UPDATE ${scope.networkTable("soko_bot_schedule")} SET
+      "name" = COALESCE(${edit.name ?? null}::text, "name"),
+      "enabled" = COALESCE(${edit.enabled ?? null}::boolean, "enabled"),
+      "consecutiveFailures" = COALESCE(${edit.consecutiveFailures ?? null}::int, "consecutiveFailures"),
+      "timezone" = COALESCE(${edit.timezone ?? null}::text, "timezone"),
+      "cronExpression" = COALESCE(${edit.cronExpression ?? null}::text, "cronExpression"),
+      "runOnce" = COALESCE(${edit.runOnce ?? null}::boolean, "runOnce"),
+      "prompt" = COALESCE(${edit.prompt ?? null}::text, "prompt"),
+      "capabilityNames" = COALESCE(${edit.capabilityNames ?? null}::text[], "capabilityNames"),
+      "authority" = COALESCE(${authority}::jsonb, "authority"),
+      "nextRunAt" = COALESCE(${edit.nextRunAt ?? null}::timestamp, "nextRunAt"),
+      "updatedAt" = ${scheduleClock()}::timestamp
+    WHERE "id" = ${id}::uuid
+    RETURNING *`;
+  return row!;
+}
+
+async function deleteRunChanges(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  scheduleId: string,
+  originalAt?: Date,
+) {
+  await db.$queryRaw`
+    DELETE FROM ${scope.networkTable("soko_bot_schedule_run_change")}
+    WHERE "scheduleId" = ${scheduleId}::uuid
+      AND (${originalAt ?? null}::timestamp IS NULL OR "originalAt" = ${originalAt ?? null}::timestamp)`;
+}
+
+async function setScheduleEnabled(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  id: string,
+  enabled: boolean,
+) {
+  const [row] = await db.$queryRaw<SokoBotSchedule[]>`
+    UPDATE ${scope.networkTable("soko_bot_schedule")}
+    SET "enabled" = ${enabled}::boolean, "updatedAt" = ${scheduleClock()}::timestamp
+    WHERE "id" = ${id}::uuid
+    RETURNING *`;
+  return row!;
+}
+
+async function moveOneTimeSchedule(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  id: string,
+  move: { nextRunAt: Date; cronExpression: string },
+) {
+  const [row] = await db.$queryRaw<SokoBotSchedule[]>`
+    UPDATE ${scope.networkTable("soko_bot_schedule")}
+    SET "enabled" = true, "nextRunAt" = ${move.nextRunAt}::timestamp,
+      "cronExpression" = ${move.cronExpression},
+      "updatedAt" = ${scheduleClock()}::timestamp
+    WHERE "id" = ${id}::uuid
+    RETURNING *`;
+  return row!;
+}
+
+async function setScheduleNextRun(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  id: string,
+  nextRunAt: Date,
+) {
+  const [row] = await db.$queryRaw<SokoBotSchedule[]>`
+    UPDATE ${scope.networkTable("soko_bot_schedule")}
+    SET "nextRunAt" = ${nextRunAt}::timestamp, "updatedAt" = ${scheduleClock()}::timestamp
+    WHERE "id" = ${id}::uuid
+    RETURNING *`;
+  return row!;
+}
+
+/** One run change per (schedule, originalAt): a second write replaces its time. */
+async function upsertRunChange(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  change: { scheduleId: string; originalAt: Date; scheduledAt: Date | null },
+) {
+  const id = uuidv7();
+  const updatedAt = scheduleClock();
+  await db.$queryRaw`
+    INSERT INTO ${scope.networkTable("soko_bot_schedule_run_change")}
+      ("id", "updatedAt", "scheduleId", "originalAt", "scheduledAt")
+    VALUES (${id}::uuid, ${updatedAt}::timestamp, ${change.scheduleId}::uuid,
+      ${change.originalAt}::timestamp, ${change.scheduledAt}::timestamp)
+    ON CONFLICT ("scheduleId", "originalAt")
+    DO UPDATE SET "scheduledAt" = EXCLUDED."scheduledAt", "updatedAt" = EXCLUDED."updatedAt"`;
+}
+
+async function deleteScheduleRow(
+  scope: NetworkScope,
+  db: ScheduleDb,
+  id: string,
+) {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    DELETE FROM ${scope.networkTable("soko_bot_schedule")}
+    WHERE "id" = ${id}::uuid
+    RETURNING "id"`;
+  if (rows.length === 0)
+    throw new SokoBotScheduleNotFoundError("Schedule not found.");
+}
+
+/**
+ * A Preprod create while Preprod is off is refused by `networkStamp`, as it
+ * always was, before the scope's own refusal.
+ */
+async function createScheduleScope(
+  input: CreateSokoBotScheduleInput,
+  db: ScheduleDb,
+): Promise<NetworkScope> {
+  if (input.network !== "mainnet" && !isPreprodOn())
+    await networkStamp(input, db);
+  return createNetworkScope(input.network);
 }
 
 /**
@@ -381,10 +670,11 @@ export async function createSokoBotSchedule(
           select: { id: true },
         });
   if (!workspace) throw new SokoBotScheduleNotFoundError("Workspace not found");
+  const scope = await createScheduleScope(input, db);
   const derivedPreprod =
     input.network === "preprod" &&
     input.expectedPreprodGeneration !== undefined;
-  if (!derivedPreprod) await requireWatchedWork(input, db);
+  if (!derivedPreprod) await requireWatchedWork(input, db, scope);
   const botDetails =
     input.resolveAuthority || (input.capabilityNames?.length ?? 0) > 0
       ? await db.sokoBot.findUnique({
@@ -400,10 +690,13 @@ export async function createSokoBotSchedule(
     // which compiles to ILIKE and treats `%`/`_` as SQL wildcards).
     // Custom schedules are never upserted by name — every create inserts a
     // new row, and edits go through updateSokoBotSchedule.
-    const builtIns = await tx.sokoBotSchedule.findMany({
-      where: { sokoBotId: bot.id, systemKey: { not: null } },
-      select: { name: true },
-    });
+    const net = sharedTxAsNetworkDb(scope, tx);
+    const builtIns = net
+      ? await net.sokoBotSchedule.findMany({
+          where: { sokoBotId: bot.id, systemKey: { not: null } },
+          select: { name: true },
+        })
+      : await scheduleStatements.readBuiltInRhythmNames(scope, tx, bot.id);
     const builtInMatch = builtIns.find(
       (row) => row.name.toLowerCase() === scheduleName.toLowerCase(),
     );
@@ -412,9 +705,11 @@ export async function createSokoBotSchedule(
         `"${builtInMatch.name}" is a built-in rhythm. Choose a different name for a custom schedule, or update the built-in rhythm's timing instead.`,
       );
     }
-    const activeCount = await tx.sokoBotSchedule.count({
-      where: { sokoBotId: bot.id, enabled: true, systemKey: null },
-    });
+    const activeCount = net
+      ? await net.sokoBotSchedule.count({
+          where: { sokoBotId: bot.id, enabled: true, systemKey: null },
+        })
+      : await scheduleStatements.countActiveSchedules(scope, tx, bot.id);
     if (activeCount >= MAX_ACTIVE_SOKO_BOT_SCHEDULES) {
       throw new SokoBotScheduleValidationError(
         `Soko Bot supports at most ${MAX_ACTIVE_SOKO_BOT_SCHEDULES} active schedules`,
@@ -460,8 +755,27 @@ export async function createSokoBotSchedule(
       }
     }
     const stamp = await networkStamp(input, tx);
-    if (derivedPreprod) await requireWatchedWork(input, tx);
-    return tx.sokoBotSchedule.create({
+    if (derivedPreprod) await requireWatchedWork(input, tx, scope);
+    if (!net) {
+      return scheduleStatements.insertSchedule(scope, tx, {
+        id: scheduleId ?? uuidv7(),
+        network: stamp.network,
+        preprodGeneration: stamp.preprodGeneration ?? null,
+        sokoBotId: bot.id,
+        requestedByUserId: input.userId,
+        workspaceId: input.workspaceId,
+        name: name.slice(0, 120),
+        timezone: input.timezone,
+        cronExpression,
+        runOnce,
+        prompt: prompt.slice(0, 20_000),
+        nextRunAt,
+        capabilityNames: [...(input.capabilityNames ?? [])],
+        ...link,
+        authority: nextAuthority,
+      });
+    }
+    return net.sokoBotSchedule.create({
       data: {
         ...stamp,
         ...(scheduleId ? { id: scheduleId } : {}),
@@ -513,6 +827,7 @@ async function sharedBotScheduleScope(
  * with each matching id so the caller can address the intended row by id.
  */
 async function findScheduleForUser(
+  scope: NetworkScope,
   userId: string | null,
   ref: {
     scheduleId?: string;
@@ -523,6 +838,7 @@ async function findScheduleForUser(
   transaction?: Prisma.TransactionClient,
 ) {
   const db = transaction ?? prisma;
+  const net = sharedTxAsNetworkDb(scope, db);
   // A member's own lookup reaches their personal bot's schedules, whoever
   // asked for them; a shared bot's schedules need the shared lookup below.
   const own =
@@ -539,20 +855,46 @@ async function findScheduleForUser(
     const byId = { OR: [{ id: ref.scheduleId }] };
     const schedule =
       own &&
-      (await db.sokoBotSchedule.findFirst({ where: { ...own, ...byId } }));
+      (net
+        ? await net.sokoBotSchedule.findFirst({ where: { ...own, ...byId } })
+        : (
+            await scheduleStatements.readSchedules(scope, db, {
+              id: ref.scheduleId,
+              ownerUserId: userId ?? undefined,
+              workspaceId: ref.workspaceId,
+              sokoBotId: ref.sokoBotId,
+            })
+          )[0]);
     if (schedule) return schedule;
     const shared = await sharedBotScheduleScope(userId, ref, db);
     const sharedSchedule =
       shared &&
-      (await db.sokoBotSchedule.findFirst({ where: { ...shared, ...byId } }));
+      (net
+        ? await net.sokoBotSchedule.findFirst({
+            where: { ...shared, ...byId },
+          })
+        : (
+            await scheduleStatements.readSchedules(scope, db, {
+              id: ref.scheduleId,
+              ...shared,
+            })
+          )[0]);
     if (sharedSchedule) return sharedSchedule;
-    const scope = shared ?? own;
-    const existing = scope
-      ? await db.sokoBotSchedule.findMany({
-          where: scope,
-          select: { id: true, name: true },
-          orderBy: { createdAt: "asc" },
-        })
+    const listed = shared ?? own;
+    const existing = listed
+      ? net
+        ? await net.sokoBotSchedule.findMany({
+            where: listed,
+            select: { id: true, name: true },
+            orderBy: { createdAt: "asc" },
+          })
+        : await scheduleStatements.readSchedules(scope, db, {
+            ...(shared ?? {
+              ownerUserId: userId ?? undefined,
+              workspaceId: ref.workspaceId,
+              sokoBotId: ref.sokoBotId,
+            }),
+          })
       : [];
     const hint =
       existing.length === 0
@@ -580,20 +922,28 @@ async function findScheduleForUser(
   };
 
   const ownRows = own
-    ? await db.sokoBotSchedule.findMany({
-        where: own,
-        orderBy: { createdAt: "asc" },
-      })
+    ? net
+      ? await net.sokoBotSchedule.findMany({
+          where: own,
+          orderBy: { createdAt: "asc" },
+        })
+      : await scheduleStatements.readSchedules(scope, db, {
+          ownerUserId: userId ?? undefined,
+          workspaceId: ref.workspaceId,
+          sokoBotId: ref.sokoBotId,
+        })
     : null;
   const ownMatch = ownRows ? matchLiteralName(ownRows) : null;
   if (ownMatch) return ownMatch;
 
   const shared = await sharedBotScheduleScope(userId, ref, db);
   const sharedRows = shared
-    ? await db.sokoBotSchedule.findMany({
-        where: shared,
-        orderBy: { createdAt: "asc" },
-      })
+    ? net
+      ? await net.sokoBotSchedule.findMany({
+          where: shared,
+          orderBy: { createdAt: "asc" },
+        })
+      : await scheduleStatements.readSchedules(scope, db, shared)
     : null;
   const sharedMatch = sharedRows ? matchLiteralName(sharedRows) : null;
   if (sharedMatch) return sharedMatch;
@@ -610,9 +960,11 @@ export async function updateSokoBotSchedule(
   input: UpdateSokoBotScheduleInput,
   transaction?: Prisma.TransactionClient,
 ) {
+  const scope = createNetworkScope(input.network);
   if (input.run) {
     const db = transaction ?? prisma;
     const schedule = await findScheduleForUser(
+      scope,
       input.userId,
       input,
       transaction,
@@ -622,24 +974,25 @@ export async function updateSokoBotSchedule(
       throw new SokoBotScheduleValidationError(
         `"${schedule.name}" is one of your built-in rhythms and stays as it is. For something the owner wants on a schedule, such as a reminder, create a separate schedule with create_schedule.`,
       );
-    return changeScheduleRun(schedule, input.run, transaction);
+    return changeScheduleRun(scope, schedule, input.run, transaction);
   }
 
   const mutate = async (tx: Prisma.TransactionClient) => {
-    const found = await findScheduleForUser(input.userId, input, tx);
+    const found = await findScheduleForUser(scope, input.userId, input, tx);
+    const net = sharedTxAsNetworkDb(scope, tx);
     // Lock the schedule row FIRST (same lock claimDueOccurrence and Calendar
     // run changes take) and re-read it before resolving authority or writing so
     // a concurrent UI stop-rule edit can never overwrite a teammate's downgrade.
-    // shortcut: Mainnet's table, 54-15 passes the scope
     await tx.$queryRaw`
-      SELECT "id" FROM ${netTable("mainnet", "soko_bot_schedule")}
+      SELECT "id" FROM ${scope.networkTable("soko_bot_schedule")}
       WHERE "id" = ${found.id}::uuid
       FOR UPDATE
     `;
-    const schedule =
-      typeof tx.sokoBotSchedule.findUnique === "function"
-        ? await tx.sokoBotSchedule.findUnique({ where: { id: found.id } })
-        : found;
+    const schedule = net
+      ? typeof net.sokoBotSchedule.findUnique === "function"
+        ? await net.sokoBotSchedule.findUnique({ where: { id: found.id } })
+        : found
+      : await scheduleStatements.readScheduleById(scope, tx, found.id);
     if (!schedule) {
       throw new SokoBotScheduleNotFoundError("Schedule not found.");
     }
@@ -701,10 +1054,12 @@ export async function updateSokoBotSchedule(
       reactivated && !timingChanged
         ? nextEffectiveRun(
             { cronExpression, timezone },
-            await tx.sokoBotScheduleRunChange.findMany({
-              where: { scheduleId: schedule.id },
-              select: { originalAt: true, scheduledAt: true },
-            }),
+            net
+              ? await net.sokoBotScheduleRunChange.findMany({
+                  where: { scheduleId: schedule.id },
+                  select: { originalAt: true, scheduledAt: true },
+                })
+              : await scheduleStatements.readRunChanges(scope, tx, schedule.id),
             now,
             nextRunAt,
           )
@@ -798,15 +1153,17 @@ export async function updateSokoBotSchedule(
     let countLimitAlreadyMet = false;
     let currentlyEnabled = schedule.enabled;
     if (checksCountLimit) {
-      const current = await tx.sokoBotSchedule.findUniqueOrThrow({
-        where: { id: schedule.id },
-        select: {
-          completedRuns: true,
-          enabled: true,
-          authority: true,
-          sokoBot: { select: SCHEDULE_STOP_AUTHORITY_BOT_SELECT },
-        },
-      });
+      const current = net
+        ? await net.sokoBotSchedule.findUniqueOrThrow({
+            where: { id: schedule.id },
+            select: {
+              completedRuns: true,
+              enabled: true,
+              authority: true,
+              sokoBot: { select: SCHEDULE_STOP_AUTHORITY_BOT_SELECT },
+            },
+          })
+        : await scheduleStatements.readCurrentSchedule(scope, tx, schedule.id);
       const liveCompletedRuns =
         typeof current.completedRuns === "number"
           ? current.completedRuns
@@ -841,29 +1198,61 @@ export async function updateSokoBotSchedule(
         );
       }
     }
+    // The split layout's edit: the plain columns, and the old timing's run
+    // changes deleted after the update, where Prisma's nested delete ran.
+    const splitUpdate = async (override?: { enabled: false }) => {
+      const {
+        runChanges: _runChanges,
+        authority: _authority,
+        ...columns
+      } = data;
+      const row = await scheduleStatements.editSchedule(
+        scope,
+        tx,
+        schedule.id,
+        {
+          ...columns,
+          ...(nextAuthority !== undefined ? { authority: nextAuthority } : {}),
+          ...override,
+        },
+      );
+      if (timingChanged)
+        await scheduleStatements.deleteRunChanges(scope, tx, schedule.id);
+      return row;
+    };
     if (countLimitAlreadyMet) {
-      const updated = await tx.sokoBotSchedule.update({
-        where: { id: schedule.id },
-        data: { ...data, enabled: false },
-      });
+      const updated = net
+        ? await net.sokoBotSchedule.update({
+            where: { id: schedule.id },
+            data: { ...data, enabled: false },
+          })
+        : await splitUpdate({ enabled: false });
       await fenceUnstartedScheduleRuns(tx, schedule.id, now);
       return updated;
     }
     if (input.enabled === true && !currentlyEnabled) {
-      const activeCount = await tx.sokoBotSchedule.count({
-        where: {
-          sokoBotId: schedule.sokoBotId,
-          enabled: true,
-          systemKey: null,
-        },
-      });
+      const activeCount = net
+        ? await net.sokoBotSchedule.count({
+            where: {
+              sokoBotId: schedule.sokoBotId,
+              enabled: true,
+              systemKey: null,
+            },
+          })
+        : await scheduleStatements.countActiveSchedules(
+            scope,
+            tx,
+            schedule.sokoBotId,
+          );
       if (activeCount >= MAX_ACTIVE_SOKO_BOT_SCHEDULES) {
         throw new SokoBotScheduleValidationError(
           `Soko Bot supports at most ${MAX_ACTIVE_SOKO_BOT_SCHEDULES} active schedules`,
         );
       }
     }
-    return tx.sokoBotSchedule.update({ where: { id: schedule.id }, data });
+    return net
+      ? net.sokoBotSchedule.update({ where: { id: schedule.id }, data })
+      : splitUpdate();
   };
   return transaction
     ? mutate(transaction)
@@ -898,6 +1287,7 @@ const STALE_RUN = "The run changed; reload to see it";
  * its schedule off with the time kept, and put back by switching it on.
  */
 async function changeScheduleRun(
+  scope: NetworkScope,
   schedule: {
     id: string;
     systemKey: string | null;
@@ -913,18 +1303,31 @@ async function changeScheduleRun(
     );
   }
   const mutate = async (tx: Prisma.TransactionClient) => {
-    // shortcut: Mainnet's table, 54-15 passes the scope
+    const net = sharedTxAsNetworkDb(scope, tx);
     await tx.$queryRaw`
-      SELECT "id" FROM ${netTable("mainnet", "soko_bot_schedule")}
+      SELECT "id" FROM ${scope.networkTable("soko_bot_schedule")}
       WHERE "id" = ${schedule.id}::uuid
       FOR UPDATE
     `;
-    const current = await tx.sokoBotSchedule.findUniqueOrThrow({
-      where: { id: schedule.id },
-      include: {
-        runChanges: { select: { originalAt: true, scheduledAt: true } },
-      },
-    });
+    const current = net
+      ? await net.sokoBotSchedule.findUniqueOrThrow({
+          where: { id: schedule.id },
+          include: {
+            runChanges: { select: { originalAt: true, scheduledAt: true } },
+          },
+        })
+      : {
+          ...(await scheduleStatements.readCurrentSchedule(
+            scope,
+            tx,
+            schedule.id,
+          )),
+          runChanges: await scheduleStatements.readRunChanges(
+            scope,
+            tx,
+            schedule.id,
+          ),
+        };
     const now = new Date();
     const horizon = new Date(now.getTime() + RUN_HORIZON_MS);
     const originalAt = new Date(change.originalAt);
@@ -944,31 +1347,41 @@ async function changeScheduleRun(
       }
       if (change.action === "skip") {
         if (!shownAt) throw conflict(STALE_RUN);
-        return tx.sokoBotSchedule.update({
-          where: { id: current.id },
-          data: { enabled: false },
-        });
+        return net
+          ? net.sokoBotSchedule.update({
+              where: { id: current.id },
+              data: { enabled: false },
+            })
+          : scheduleStatements.setScheduleEnabled(scope, tx, current.id, false);
       }
       // Switching a skipped run back on counts as activating the schedule.
       if (
         !shownAt &&
-        (await tx.sokoBotSchedule.count({
-          where: {
-            sokoBotId: current.sokoBotId,
-            enabled: true,
-            systemKey: null,
-          },
-        })) >= MAX_ACTIVE_SOKO_BOT_SCHEDULES
+        (net
+          ? await net.sokoBotSchedule.count({
+              where: {
+                sokoBotId: current.sokoBotId,
+                enabled: true,
+                systemKey: null,
+              },
+            })
+          : await scheduleStatements.countActiveSchedules(
+              scope,
+              tx,
+              current.sokoBotId,
+            )) >= MAX_ACTIVE_SOKO_BOT_SCHEDULES
       ) {
         throw new SokoBotScheduleValidationError(
           `Soko Bot supports at most ${MAX_ACTIVE_SOKO_BOT_SCHEDULES} active schedules`,
         );
       }
       if (change.action === "restore") {
-        return tx.sokoBotSchedule.update({
-          where: { id: current.id },
-          data: { enabled: true },
-        });
+        return net
+          ? net.sokoBotSchedule.update({
+              where: { id: current.id },
+              data: { enabled: true },
+            })
+          : scheduleStatements.setScheduleEnabled(scope, tx, current.id, true);
       }
       const at = new Date(change.scheduledAt ?? "");
       if (
@@ -981,14 +1394,19 @@ async function changeScheduleRun(
         );
       }
       // A one-time schedule's cron only mirrors its time for display.
-      return tx.sokoBotSchedule.update({
-        where: { id: current.id },
-        data: {
-          enabled: true,
-          nextRunAt: at,
-          cronExpression: wallClockCron(at, current.timezone),
-        },
-      });
+      return net
+        ? net.sokoBotSchedule.update({
+            where: { id: current.id },
+            data: {
+              enabled: true,
+              nextRunAt: at,
+              cronExpression: wallClockCron(at, current.timezone),
+            },
+          })
+        : scheduleStatements.moveOneTimeSchedule(scope, tx, current.id, {
+            nextRunAt: at,
+            cronExpression: wallClockCron(at, current.timezone),
+          });
     }
     if (!current.enabled) throw conflict(STALE_RUN);
 
@@ -1055,16 +1473,30 @@ async function changeScheduleRun(
       ? others
       : [...others, { originalAt, scheduledAt: target }];
     if (backAtItsTime) {
-      await tx.sokoBotScheduleRunChange.deleteMany({
-        where: { scheduleId: current.id, originalAt },
-      });
-    } else {
-      await tx.sokoBotScheduleRunChange.upsert({
+      if (net)
+        await net.sokoBotScheduleRunChange.deleteMany({
+          where: { scheduleId: current.id, originalAt },
+        });
+      else
+        await scheduleStatements.deleteRunChanges(
+          scope,
+          tx,
+          current.id,
+          originalAt,
+        );
+    } else if (net) {
+      await net.sokoBotScheduleRunChange.upsert({
         where: {
           scheduleId_originalAt: { scheduleId: current.id, originalAt },
         },
         create: { scheduleId: current.id, originalAt, scheduledAt: target },
         update: { scheduledAt: target },
+      });
+    } else {
+      await scheduleStatements.upsertRunChange(scope, tx, {
+        scheduleId: current.id,
+        originalAt,
+        scheduledAt: target,
       });
     }
     // A due run is the scheduler's: it walks on from there with these
@@ -1073,10 +1505,12 @@ async function changeScheduleRun(
       current.nextRunAt <= now
         ? current.nextRunAt
         : (nextEffectiveRun(current, changes, now) ?? current.nextRunAt);
-    return tx.sokoBotSchedule.update({
-      where: { id: current.id },
-      data: { nextRunAt },
-    });
+    return net
+      ? net.sokoBotSchedule.update({
+          where: { id: current.id },
+          data: { nextRunAt },
+        })
+      : scheduleStatements.setScheduleNextRun(scope, tx, current.id, nextRunAt);
   };
   // Serializable, as every activation is: switching a skipped one-time run
   // back on counts the active schedules, and two concurrent ones must not
@@ -1089,6 +1523,8 @@ async function changeScheduleRun(
 export async function deleteSokoBotSchedule(
   userId: string | null,
   ref: {
+    /** The Network whose schedules the call reaches. */
+    network: Network;
     scheduleId?: string;
     scheduleName?: string;
     workspaceId?: string;
@@ -1096,16 +1532,37 @@ export async function deleteSokoBotSchedule(
   },
   transaction?: Prisma.TransactionClient,
 ): Promise<{ id: string; name: string }> {
+  const scope = createNetworkScope(ref.network);
   const db = transaction ?? prisma;
-  const schedule = await findScheduleForUser(userId, ref, transaction);
+  const schedule = await findScheduleForUser(scope, userId, ref, transaction);
   if (schedule.systemKey) {
     throw new SokoBotScheduleValidationError(
       `"${schedule.name}" is a built-in rhythm: it can be paused (update_schedule with enabled false), not deleted. Pause it and tell the owner it is paused and can be turned back on.`,
     );
   }
-  await db.sokoBotSchedule.delete({ where: { id: schedule.id } });
+  const net = sharedTxAsNetworkDb(scope, db);
+  if (net) await net.sokoBotSchedule.delete({ where: { id: schedule.id } });
+  else await scheduleStatements.deleteScheduleRow(scope, db, schedule.id);
   return { id: schedule.id, name: schedule.name };
 }
+
+/** The split layout's statements, each beside the Prisma call it replaces; exported for their twin test. */
+export const scheduleStatements = {
+  readBuiltInRhythmNames,
+  readCurrentSchedule,
+  countActiveSchedules,
+  insertSchedule,
+  readSchedules,
+  readScheduleById,
+  readRunChanges,
+  editSchedule,
+  deleteRunChanges,
+  setScheduleEnabled,
+  moveOneTimeSchedule,
+  setScheduleNextRun,
+  upsertRunChange,
+  deleteScheduleRow,
+};
 
 export interface LiveScheduleStopAuthorityInput {
   schedule: {

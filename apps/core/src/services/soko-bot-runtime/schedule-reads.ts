@@ -1,9 +1,10 @@
-import type { Prisma } from "@sokosumi/database";
+import type { Prisma, SharedDb } from "@sokosumi/database";
 import {
   redactSokoBotSensitiveText,
   sokoBotListSchedulesInputSchema,
 } from "@sokosumi/soko-bot";
 import { visibleSokoBotWhere } from "@/helpers/visible-soko-bots";
+import { sharedTxAsNetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   canWriteTaskSchedule,
@@ -42,13 +43,66 @@ const contains = (word: string) => ({
   mode: "insensitive" as const,
 });
 
+/**
+ * The split layout's join of a schedule to its requester and its bot, which
+ * live on the shared side: both by id, in the rows' order.
+ */
+async function withShared<
+  T extends { requestedByUserId: string | null; sokoBotId: string },
+>(shared: SharedDb, rows: T[]) {
+  const userIds = [
+    ...new Set(rows.flatMap((row) => row.requestedByUserId ?? [])),
+  ];
+  const botIds = [...new Set(rows.map((row) => row.sokoBotId))];
+  const [users, bots] = await Promise.all([
+    shared.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, name: true },
+    }),
+    shared.sokoBot.findMany({
+      where: { id: { in: botIds } },
+      select: { id: true, name: true },
+    }),
+  ]);
+  const userName = new Map(users.map((user) => [user.id, user.name]));
+  const botName = new Map(bots.map((bot) => [bot.id, bot.name]));
+  return rows.map((row) => ({
+    ...row,
+    requestedBy:
+      row.requestedByUserId && userName.has(row.requestedByUserId)
+        ? { name: userName.get(row.requestedByUserId) as string }
+        : null,
+    sokoBot: { name: botName.get(row.sokoBotId) as string },
+  }));
+}
+
+/**
+ * The bots the member sees, as a filter on a schedule. A bot is on the shared
+ * side, so the split layout names their ids instead of joining.
+ */
+async function visibleBots(
+  authorized: AuthorizedSokoBotRuntime,
+  userId: string,
+  workspaceId: string,
+): Promise<Prisma.SokoBotScheduleWhereInput> {
+  const { scope } = authorized;
+  if (sharedTxAsNetworkDb(scope, scope.sharedDb))
+    return { sokoBot: visibleSokoBotWhere(userId, workspaceId) };
+  const bots = await scope.sharedDb.sokoBot.findMany({
+    where: visibleSokoBotWhere(userId, workspaceId),
+    select: { id: true },
+  });
+  return { sokoBotId: { in: bots.map((bot) => bot.id) } };
+}
+
 async function botSchedules(
   authorized: AuthorizedSokoBotRuntime,
   where: Prisma.SokoBotScheduleWhereInput,
   query: string | undefined,
 ) {
   const { sokoBotId, actingUserId } = authorized.turn;
-  const rows = await prisma.sokoBotSchedule.findMany({
+  const { scope } = authorized;
+  const args = {
     where: {
       AND: [
         where,
@@ -61,33 +115,49 @@ async function botSchedules(
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: LIMIT + 1,
-    select: {
-      id: true,
-      name: true,
-      enabled: true,
-      timezone: true,
-      cronExpression: true,
-      runOnce: true,
-      prompt: true,
-      systemKey: true,
-      createdAt: true,
-      nextRunAt: true,
-      lastRunAt: true,
-      consecutiveFailures: true,
-      taskId: true,
-      jobId: true,
-      sokoBotId: true,
-      requestedByUserId: true,
-      requestedBy: { select: { name: true } },
-      sokoBot: { select: { name: true } },
-      runs: {
-        where: { status: { in: ["COMPLETED", "FAILED", "DEAD_LETTER"] } },
-        orderBy: { scheduledFor: "desc" },
-        take: 1,
-        select: { status: true, errorKind: true },
-      },
-    },
-  });
+  } satisfies Prisma.SokoBotScheduleFindManyArgs;
+  const select = {
+    id: true,
+    name: true,
+    enabled: true,
+    timezone: true,
+    cronExpression: true,
+    runOnce: true,
+    prompt: true,
+    systemKey: true,
+    createdAt: true,
+    nextRunAt: true,
+    lastRunAt: true,
+    consecutiveFailures: true,
+    taskId: true,
+    jobId: true,
+    sokoBotId: true,
+    requestedByUserId: true,
+  } satisfies Prisma.SokoBotScheduleSelect;
+  const runs = {
+    where: { status: { in: ["COMPLETED", "FAILED", "DEAD_LETTER"] } },
+    orderBy: { scheduledFor: "desc" },
+    take: 1,
+    select: { status: true, errorKind: true },
+  } satisfies Prisma.SokoBotScheduleRunFindManyArgs;
+  const net = sharedTxAsNetworkDb(scope, scope.sharedDb);
+  const rows = net
+    ? await net.sokoBotSchedule.findMany({
+        ...args,
+        select: {
+          ...select,
+          requestedBy: { select: { name: true } },
+          sokoBot: { select: { name: true } },
+          runs,
+        },
+      })
+    : await withShared(
+        scope.sharedDb,
+        await scope.networkDb.sokoBotSchedule.findMany({
+          ...args,
+          select: { ...select, runs },
+        }),
+      );
   return {
     more: rows.length > LIMIT,
     schedules: rows.slice(0, LIMIT).map((row) => {
@@ -218,6 +288,7 @@ export async function listSchedules(
     throw new SokoBotRuntimeValidationError(
       "The workspace's schedules are read only on your owner's own turn; list yours with scope mine.",
     );
+  const visible = await visibleBots(authorized, actingUserId, workspaceId);
   const [bots, tasks] = await Promise.all([
     botSchedules(
       authorized,
@@ -231,7 +302,7 @@ export async function listSchedules(
             systemKey: null,
             taskId: null,
             jobId: null,
-            sokoBot: visibleSokoBotWhere(actingUserId, workspaceId),
+            ...visible,
           },
         ],
       },

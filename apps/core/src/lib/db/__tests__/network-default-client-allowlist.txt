@@ -26,12 +26,9 @@ apps/core/src/services/evals/ownerbench/journey-runner.ts
 apps/core/src/services/evals/ownerbench/journey-world.ts
 apps/core/src/services/marketing-strategy.service.ts
 apps/core/src/services/soko-bot-deletion.service.ts
-apps/core/src/services/soko-bot-proactive.service.ts
 apps/core/src/services/soko-bot-rhythms.service.ts
 apps/core/src/services/soko-bot-runtime/decision-apply.ts
 apps/core/src/services/soko-bot-runtime/decision-claim.ts
-apps/core/src/services/soko-bot-runtime/schedule-reads.ts
-apps/core/src/services/soko-bot-runtime/schedule-scope.ts
 apps/core/src/services/soko-bot-schedule.service.ts
 apps/core/src/services/soko-bot-schedules-sync.service.ts
 apps/core/src/services/task-x402-payment.finalize.ts

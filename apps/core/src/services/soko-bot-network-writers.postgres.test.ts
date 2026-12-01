@@ -728,14 +728,18 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
     });
     expect(response.status).toBe(201);
     await expect(
-      prisma.sokoBotSchedule.findFirstOrThrow({
-        where: { sokoBotId: bot.id, name: "Console schedule" },
-      }),
+      networkScopes
+        .createNetworkScope("mainnet")
+        .networkDb.sokoBotSchedule.findFirstOrThrow({
+          where: { sokoBotId: bot.id, name: "Console schedule" },
+        }),
     ).resolves.toMatchObject({ network: "mainnet" });
     await ensureSystemSchedules(bot);
-    const builtIns = await prisma.sokoBotSchedule.findMany({
-      where: { sokoBotId: bot.id, systemKey: { not: null } },
-    });
+    const builtIns = await networkScopes
+      .createNetworkScope("mainnet")
+      .networkDb.sokoBotSchedule.findMany({
+        where: { sokoBotId: bot.id, systemKey: { not: null } },
+      });
     expect(builtIns.length).toBeGreaterThan(0);
     expect(builtIns.every((schedule) => schedule.network === "mainnet")).toBe(
       true,
@@ -752,17 +756,21 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
         return { toolCallId: call.toolCallId, created: await call.result };
       },
     );
-    const watched = await prisma.sokoBotSchedule.findFirstOrThrow({
-      where: { sokoBotId: bot.id, taskId: task.id },
-    });
+    const watched = await networkScopes
+      .createNetworkScope("mainnet")
+      .networkDb.sokoBotSchedule.findFirstOrThrow({
+        where: { sokoBotId: bot.id, taskId: task.id },
+      });
     expect(watched.network).toBe("mainnet");
 
     async function expectLegacyShape(result: unknown, toolCallId: string) {
       // The same Prisma projection the tools returned before the column.
-      const legacyRow = await prisma.sokoBotSchedule.findUniqueOrThrow({
-        where: { id: watched.id },
-        omit: { network: true, preprodGeneration: true },
-      });
+      const legacyRow = await networkScopes
+        .createNetworkScope("mainnet")
+        .networkDb.sokoBotSchedule.findUniqueOrThrow({
+          where: { id: watched.id },
+          omit: { network: true, preprodGeneration: true },
+        });
       expect(result).toStrictEqual(legacyRow);
       const receipt = await prisma.sokoBotToolCall.findUniqueOrThrow({
         where: { turnId_toolCallId: { turnId: turn.id, toolCallId } },

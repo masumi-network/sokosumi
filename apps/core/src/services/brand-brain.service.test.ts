@@ -1351,4 +1351,82 @@ describe("compactBrandBrain", () => {
       },
     });
   });
+
+  it("persists optional gtmModel/salesMotion/priceTier while staying backward compatible with Brand Brains lacking them", async () => {
+    const legacyEssentials = {
+      summary: "Helps operations teams track supplier orders.",
+      voice: { tone: "Clear and steady", do: [], dont: [], examples: [] },
+      audience: ["Operations managers"],
+      products: ["OrderGrid"],
+      competitors: [],
+      channels: [],
+    };
+    brainFindUnique.mockResolvedValueOnce(null);
+    await saveBrandBrain(PROJECT_ID, { brandBrain: legacyEssentials });
+    const legacyBody = brainUpsert.mock.lastCall?.[0].create.body;
+    const legacyParsed = parseBrandBrain(legacyBody);
+    expect(legacyParsed?.gtmModel).toBeUndefined();
+    expect(compactBrandBrain(legacyParsed)).not.toHaveProperty("gtmModel");
+
+    brainFindUnique.mockResolvedValueOnce({
+      body: legacyBody,
+      updatedAt: new Date(),
+    });
+    await saveBrandBrain(PROJECT_ID, {
+      brandBrain: {
+        ...legacyEssentials,
+        gtmModel: "b2b_sales",
+        salesMotion: "sales_led",
+        priceTier: "high",
+      },
+    });
+    const classifiedBody = brainUpsert.mock.lastCall?.[0].update.body;
+    const classifiedParsed = parseBrandBrain(classifiedBody);
+    expect(classifiedParsed?.gtmModel).toBe("b2b_sales");
+    expect(classifiedParsed?.salesMotion).toBe("sales_led");
+    expect(classifiedParsed?.priceTier).toBe("high");
+    expect(compactBrandBrain(classifiedParsed)).toMatchObject({
+      gtmModel: "b2b_sales",
+      salesMotion: "sales_led",
+      priceTier: "high",
+    });
+
+    // Subsequent essentials save omitting gtmModel preserves stored classification.
+    brainFindUnique.mockResolvedValueOnce({
+      body: classifiedBody,
+      updatedAt: new Date(),
+    });
+    await saveBrandBrain(PROJECT_ID, {
+      brandBrain: {
+        ...legacyEssentials,
+        summary: "Updated summary for operations teams.",
+      },
+    });
+    const preservedBody = brainUpsert.mock.lastCall?.[0].update.body;
+    expect(parseBrandBrain(preservedBody)).toMatchObject({
+      summary: "Updated summary for operations teams.",
+      gtmModel: "b2b_sales",
+      salesMotion: "sales_led",
+      priceTier: "high",
+    });
+
+    // Explicit gtmModel update overrides the stored value.
+    brainFindUnique.mockResolvedValueOnce({
+      body: preservedBody,
+      updatedAt: new Date(),
+    });
+    await saveBrandBrain(PROJECT_ID, {
+      brandBrain: {
+        ...legacyEssentials,
+        gtmModel: "plg_saas",
+        salesMotion: "hybrid",
+      },
+    });
+    const updatedBody = brainUpsert.mock.lastCall?.[0].update.body;
+    expect(parseBrandBrain(updatedBody)).toMatchObject({
+      gtmModel: "plg_saas",
+      salesMotion: "hybrid",
+      priceTier: "high",
+    });
+  });
 });

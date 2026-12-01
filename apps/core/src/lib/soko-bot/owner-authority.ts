@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { type Prisma } from "@sokosumi/database";
+import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   assertDirectOwnerScheduleEdit,
   bindScheduleStopRule,
@@ -35,6 +36,10 @@ import {
   sokoBotFollowUpAllowsSchema,
 } from "@sokosumi/soko-bot";
 import { z } from "zod";
+import {
+  createNetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   ACTION_CAPABILITIES,
@@ -919,7 +924,8 @@ export interface TurnAuthorityNode extends OwnerRequestTurn {
 export type OwnerAuthorityTurnClient = Pick<
   Prisma.TransactionClient,
   "sokoBotTurn"
->;
+> &
+  Partial<Pick<Prisma.TransactionClient, "$queryRaw">>;
 
 export interface ResolvedTurnOwnerAuthority {
   turn: TurnAuthorityNode;
@@ -1996,6 +2002,118 @@ const SCHEDULE_SOCIAL_AUTHORITY_SELECT = {
   sokoBot: { select: { projectId: true } },
 } as const satisfies Prisma.SokoBotScheduleSelect;
 
+// shortcut: an owner's schedule authority is Mainnet's until 30-5
+function authorityScope() {
+  return createNetworkScope("mainnet");
+}
+
+type RawScheduleClient = Partial<Pick<Prisma.TransactionClient, "$queryRaw">>;
+
+function rawClient(client: RawScheduleClient) {
+  if (typeof client.$queryRaw !== "function")
+    throw new Error("The client cannot read a Network table");
+  return client as Pick<Prisma.TransactionClient, "$queryRaw">;
+}
+
+interface RawSocialSchedule {
+  id: string;
+  enabled: boolean;
+  runOnce: boolean;
+  lastRunAt: Date | null;
+  systemKey: string | null;
+  authority: unknown;
+  sokoBotId: string;
+  workspaceId: string;
+  requestedByUserId: string | null;
+  botProjectId: string | null;
+}
+
+/** The schedule as `SCHEDULE_SOCIAL_AUTHORITY_SELECT` and the turn's read select it. */
+function socialSchedule({ botProjectId, ...schedule }: RawSocialSchedule) {
+  return { ...schedule, sokoBot: { projectId: botProjectId } };
+}
+
+/** The schedule with its bot's Project, on the split layout, where the bot is a shared row. */
+async function readSocialSchedule(
+  client: RawScheduleClient,
+  where: { id: string; sokoBotId: string },
+) {
+  const scope = authorityScope();
+  const [row] = await rawClient(client).$queryRaw<RawSocialSchedule[]>`
+    SELECT s."id", s."enabled", s."runOnce", s."lastRunAt", s."systemKey",
+      s."authority", s."sokoBotId", s."workspaceId", s."requestedByUserId",
+      b."projectId" AS "botProjectId"
+    FROM ${scope.networkTable("soko_bot_schedule")} s
+    JOIN ${sharedTable("soko_bot")} b ON b."id" = s."sokoBotId"
+    WHERE s."id" = ${where.id}::uuid AND s."sokoBotId" = ${where.sokoBotId}::uuid`;
+  return row ? socialSchedule(row) : null;
+}
+
+/** A schedule run with its schedule, by the turn it ran or by its own id; the bot filter is optional. */
+async function readSocialScheduleRun(
+  client: RawScheduleClient,
+  where: { turnId?: string; runId?: string; sokoBotId?: string },
+) {
+  const scope = authorityScope();
+  const [row] = await rawClient(client).$queryRaw<
+    (RawSocialSchedule & { runId: string; scheduledFor: Date })[]
+  >`
+    SELECT r."id" AS "runId", r."scheduledFor", s."id", s."enabled", s."runOnce",
+      s."lastRunAt", s."systemKey", s."authority", s."sokoBotId",
+      s."workspaceId", s."requestedByUserId", b."projectId" AS "botProjectId"
+    FROM ${scope.networkTable("soko_bot_schedule_run")} r
+    JOIN ${scope.networkTable("soko_bot_schedule")} s ON s."id" = r."scheduleId"
+    JOIN ${sharedTable("soko_bot")} b ON b."id" = s."sokoBotId"
+    WHERE (${where.turnId ?? null}::uuid IS NULL OR r."turnId" = ${where.turnId ?? null}::uuid)
+      AND (${where.runId ?? null}::uuid IS NULL OR r."id" = ${where.runId ?? null}::uuid)
+      AND (${where.sokoBotId ?? null}::uuid IS NULL OR s."sokoBotId" = ${where.sokoBotId ?? null}::uuid)`;
+  if (!row) return null;
+  const { runId, scheduledFor, ...schedule } = row;
+  return { id: runId, scheduledFor, schedule: socialSchedule(schedule) };
+}
+
+/** The turn with its schedule run: the run is on the Network side, the turn on the shared one. */
+async function readScheduledTurn(
+  client: Partial<OwnerAuthorityTurnClient>,
+  turnId: string,
+) {
+  const row = await client.sokoBotTurn?.findUnique({
+    where: { id: turnId },
+    select: OWNER_AUTHORITY_TURN_SELECT,
+  });
+  return row
+    ? {
+        ...row,
+        scheduleRun: await authorityScheduleReads.readSocialScheduleRun(
+          client,
+          { turnId },
+        ),
+      }
+    : null;
+}
+
+/** The split layout's reads, exported for their twin test. */
+export const authorityScheduleReads = {
+  readSocialSchedule,
+  readSocialScheduleRun,
+  readScheduleLiveness,
+  readScheduledTurn,
+};
+
+/** The revoked-source read: the live state of each schedule a grant is bound to. */
+async function readScheduleLiveness(client: RawScheduleClient, ids: string[]) {
+  const scope = authorityScope();
+  return rawClient(client).$queryRaw<
+    Pick<
+      RawSocialSchedule,
+      "id" | "sokoBotId" | "enabled" | "runOnce" | "lastRunAt"
+    >[]
+  >`
+    SELECT "id", "sokoBotId", "enabled", "runOnce", "lastRunAt"
+    FROM ${scope.networkTable("soko_bot_schedule")}
+    WHERE "id" = ANY(${ids}::uuid[])`;
+}
+
 /**
  * Returns true when a `SokoBotSchedule` row is disabled as a revocation.
  * A one-time schedule (`runOnce: true`) flips `enabled: false` and sets
@@ -2017,7 +2135,10 @@ export function isScheduleRowRevoked(schedule: {
 }
 
 export type OwnerAuthorityRevocationClient = Partial<
-  Pick<Prisma.TransactionClient, "sokoBotTurn" | "sokoBotSchedule">
+  Pick<
+    Prisma.TransactionClient,
+    "sokoBotTurn" | "sokoBotSchedule" | "$queryRaw"
+  >
 >;
 
 export interface RevokedAuthoritySources {
@@ -2109,12 +2230,32 @@ export async function loadRevokedAuthoritySources(
   const revokedRootTurnKeys = new Set<string>();
 
   if (schedulePairs.size > 0) {
-    if (typeof client.sokoBotSchedule?.findMany === "function") {
-      const uniqueIds = [
-        ...new Set(
-          [...schedulePairs.values()].map((entry) => entry.scheduleId),
-        ),
-      ];
+    const markRevoked = (
+      rows: readonly {
+        id: string;
+        sokoBotId: string;
+        enabled: boolean;
+        runOnce: boolean;
+        lastRunAt: Date | null;
+      }[],
+    ) => {
+      const liveKeys = new Set(
+        rows
+          .filter((row) => !isScheduleRowRevoked(row))
+          .map((row) => `${row.sokoBotId}:${row.id}`),
+      );
+      for (const key of schedulePairs.keys()) {
+        if (!liveKeys.has(key)) revokedScheduleKeys.add(key);
+      }
+    };
+    const uniqueIds = [
+      ...new Set([...schedulePairs.values()].map((entry) => entry.scheduleId)),
+    ];
+    if (!networkUsesSharedSchema()) {
+      markRevoked(
+        await authorityScheduleReads.readScheduleLiveness(client, uniqueIds),
+      );
+    } else if (typeof client.sokoBotSchedule?.findMany === "function") {
       const rows = await client.sokoBotSchedule.findMany({
         where: { id: { in: uniqueIds } },
         select: {
@@ -2125,16 +2266,7 @@ export async function loadRevokedAuthoritySources(
           lastRunAt: true,
         },
       });
-      if (Array.isArray(rows)) {
-        const liveKeys = new Set(
-          rows
-            .filter((row) => !isScheduleRowRevoked(row))
-            .map((row) => `${row.sokoBotId}:${row.id}`),
-        );
-        for (const key of schedulePairs.keys()) {
-          if (!liveKeys.has(key)) revokedScheduleKeys.add(key);
-        }
-      }
+      if (Array.isArray(rows)) markRevoked(rows);
     } else if (typeof client.sokoBotSchedule?.findFirst === "function") {
       for (const [key, entry] of schedulePairs) {
         const row = await client.sokoBotSchedule.findFirst({
@@ -2367,15 +2499,23 @@ async function resolveScheduleRowForTurn(
       ),
     };
   }
-  if (typeof client.sokoBotScheduleRun?.findFirst === "function") {
-    const run = await client.sokoBotScheduleRun.findFirst({
-      where: { turnId: turn.id, schedule: { sokoBotId: turn.sokoBotId } },
-      select: {
-        id: true,
-        scheduledFor: true,
-        schedule: { select: SCHEDULE_SOCIAL_AUTHORITY_SELECT },
-      },
-    });
+  if (
+    !networkUsesSharedSchema() ||
+    typeof client.sokoBotScheduleRun?.findFirst === "function"
+  ) {
+    const run = !networkUsesSharedSchema()
+      ? await authorityScheduleReads.readSocialScheduleRun(client, {
+          turnId: turn.id,
+          sokoBotId: turn.sokoBotId,
+        })
+      : await client.sokoBotScheduleRun?.findFirst({
+          where: { turnId: turn.id, schedule: { sokoBotId: turn.sokoBotId } },
+          select: {
+            id: true,
+            scheduledFor: true,
+            schedule: { select: SCHEDULE_SOCIAL_AUTHORITY_SELECT },
+          },
+        });
     if (run?.schedule) {
       return {
         scheduleAuthority: await scheduleRowToSocialAuthority(
@@ -2419,12 +2559,18 @@ async function resolveScheduleRowForTurn(
   if (
     match?.[1] &&
     uuidSchema.safeParse(match[1]).success &&
-    typeof client.sokoBotSchedule?.findFirst === "function"
+    (!networkUsesSharedSchema() ||
+      typeof client.sokoBotSchedule?.findFirst === "function")
   ) {
-    const schedule = await client.sokoBotSchedule.findFirst({
-      where: { id: match[1], sokoBotId: turn.sokoBotId },
-      select: SCHEDULE_SOCIAL_AUTHORITY_SELECT,
-    });
+    const schedule = !networkUsesSharedSchema()
+      ? await authorityScheduleReads.readSocialSchedule(client, {
+          id: match[1],
+          sokoBotId: turn.sokoBotId,
+        })
+      : await client.sokoBotSchedule?.findFirst({
+          where: { id: match[1], sokoBotId: turn.sokoBotId },
+          select: SCHEDULE_SOCIAL_AUTHORITY_SELECT,
+        });
     if (schedule) {
       return {
         scheduleAuthority: await scheduleRowToSocialAuthority(
@@ -2503,7 +2649,8 @@ export async function resolveSocialWriteOrigin(
       if (
         !targetId ||
         !uuidSchema.safeParse(targetId).success ||
-        typeof client.sokoBotScheduleRun?.findFirst !== "function"
+        (networkUsesSharedSchema() &&
+          typeof client.sokoBotScheduleRun?.findFirst !== "function")
       ) {
         return {
           source: "SCHEDULE",
@@ -2514,14 +2661,19 @@ export async function resolveSocialWriteOrigin(
           watchAuthority: { kind: "none" },
         };
       }
-      const run = await client.sokoBotScheduleRun.findFirst({
-        where: { id: targetId, schedule: { sokoBotId: turn.sokoBotId } },
-        select: {
-          id: true,
-          scheduledFor: true,
-          schedule: { select: SCHEDULE_SOCIAL_AUTHORITY_SELECT },
-        },
-      });
+      const run = !networkUsesSharedSchema()
+        ? await authorityScheduleReads.readSocialScheduleRun(client, {
+            runId: targetId,
+            sokoBotId: turn.sokoBotId,
+          })
+        : await client.sokoBotScheduleRun?.findFirst({
+            where: { id: targetId, schedule: { sokoBotId: turn.sokoBotId } },
+            select: {
+              id: true,
+              scheduledFor: true,
+              schedule: { select: SCHEDULE_SOCIAL_AUTHORITY_SELECT },
+            },
+          });
       return {
         source: "SCHEDULE",
         scheduleAuthority: run?.schedule
@@ -2894,30 +3046,32 @@ export async function resolveWorkItemParentAuthority(
 
   if (turn.source === "SCHEDULE") {
     if (typeof client.sokoBotTurn?.findUnique === "function") {
-      const scheduled = await client.sokoBotTurn.findUnique({
-        where: { id: turn.id },
-        select: {
-          ...OWNER_AUTHORITY_TURN_SELECT,
-          scheduleRun: {
+      const scheduled = networkUsesSharedSchema()
+        ? await client.sokoBotTurn.findUnique({
+            where: { id: turn.id },
             select: {
-              scheduledFor: true,
-              schedule: {
+              ...OWNER_AUTHORITY_TURN_SELECT,
+              scheduleRun: {
                 select: {
-                  id: true,
-                  enabled: true,
-                  runOnce: true,
-                  lastRunAt: true,
-                  sokoBotId: true,
-                  workspaceId: true,
-                  requestedByUserId: true,
-                  systemKey: true,
-                  authority: true,
+                  scheduledFor: true,
+                  schedule: {
+                    select: {
+                      id: true,
+                      enabled: true,
+                      runOnce: true,
+                      lastRunAt: true,
+                      sokoBotId: true,
+                      workspaceId: true,
+                      requestedByUserId: true,
+                      systemKey: true,
+                      authority: true,
+                    },
+                  },
                 },
               },
             },
-          },
-        },
-      });
+          })
+        : await authorityScheduleReads.readScheduledTurn(client, turn.id);
       if (scheduled?.scheduleRun?.schedule) {
         if (
           await isScheduleAuthorityRevoked(

@@ -165,7 +165,12 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
 
   it("S1: locks the schedule row before an update", async () => {
     await recorded("s1-update", () =>
-      updateSokoBotSchedule({ userId, scheduleId, name: "Renamed check" }),
+      updateSokoBotSchedule({
+        network: "mainnet",
+        userId,
+        scheduleId,
+        name: "Renamed check",
+      }),
     );
     expect(
       await prisma.sokoBotSchedule.findUnique({
@@ -178,6 +183,7 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
   it("S1: locks the schedule row before a run change", async () => {
     await recorded("s1-run-change", () =>
       updateSokoBotSchedule({
+        network: "mainnet",
         userId,
         scheduleId,
         run: {

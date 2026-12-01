@@ -5465,8 +5465,9 @@ export class SokoBotControlPlane {
     );
   }
 
+  /** The console reaches Mainnet's schedules whatever Network the request names. */
   async updateSchedule(
-    input: UpdateSokoBotScheduleInput & {
+    input: Omit<UpdateSokoBotScheduleInput, "network"> & {
       stopRule?: OwnerAuthorityStopRuleInput;
     },
   ) {
@@ -5483,6 +5484,7 @@ export class SokoBotControlPlane {
     return translateScheduleErrors(() =>
       updateSokoBotSchedule({
         ...rest,
+        network: "mainnet",
         ...(rest.prompt === undefined
           ? {}
           : { capabilityNames: PERSON_SCHEDULE_CAPABILITIES }),
@@ -5498,7 +5500,11 @@ export class SokoBotControlPlane {
     bot: { workspaceId?: string; sokoBotId?: string } = {},
   ): Promise<void> {
     await translateScheduleErrors(() =>
-      deleteSokoBotSchedule(userId, { scheduleId, ...bot }),
+      deleteSokoBotSchedule(userId, {
+        network: "mainnet",
+        scheduleId,
+        ...bot,
+      }),
     );
   }
 
