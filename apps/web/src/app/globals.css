@@ -95,6 +95,8 @@
   --color-chart-3-quinary: var(--chart-3-quinary);
   --color-chart-4-quinary: var(--chart-4-quinary);
   --color-chart-5-quinary: var(--chart-5-quinary);
+  --color-sheet-selection: var(--sheet-selection);
+  --color-sheet-link: var(--sheet-link);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -362,6 +364,9 @@
   --chart-3-quinary: #fffbe8;
   --chart-4-quinary: #fbf9f5;
   --chart-5-quinary: #f2f2f2;
+  /* Table range selection: Iris at .10 over the page, frozen. */
+  --sheet-selection: #ffeeff;
+  --sheet-link: #2f5fa8; /* a quiet blue for link cells */
   --sidebar: #f5f5f5; /* Neutral 100 */
   --sidebar-foreground: #171717; /* Neutral 900 */
   --sidebar-primary: #ff51ff; /* Iris Flower */
@@ -464,6 +469,8 @@
   --chart-3-quinary: #221e0b;
   --chart-4-quinary: #1e1c18;
   --chart-5-quinary: #1a1a1a;
+  --sheet-selection: #2a1629; /* Iris at .14 over the page, frozen */
+  --sheet-link: #8fb3ef;
   --sidebar: #171717; /* Neutral 900 */
   --sidebar-foreground: #fafafa; /* Neutral 50 */
   --sidebar-primary: #d141d1; /* Dark Iris */

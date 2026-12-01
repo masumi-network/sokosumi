@@ -74,6 +74,7 @@ import { DirectRoomAvatarStack } from "./direct-room-avatar-stack";
 import {
   isDirectWithSokoBot,
   ownSokoBotIdOfDirect,
+  sokoBotSettingsHrefOfDirect,
 } from "./direct-room-participants";
 import {
   limitSidebarChannels,
@@ -461,6 +462,9 @@ export function OrganizationChatList({
       canManageSettings:
         !isOtherWorkspacePin &&
         canManageChannelSettings(room, isOrgOwnerOrAdmin),
+      sokoBotSettingsHref: isOtherWorkspacePin
+        ? null
+        : sokoBotSettingsHrefOfDirect(room, currentUserId),
       workspaceName: isOtherWorkspacePin ? roomWorkspaceName(room) : undefined,
     };
   }
@@ -554,6 +558,7 @@ export function OrganizationChatList({
               // The active workspace's role says nothing about this room. The
               // room works out its own once it opens (ADR-0061).
               canManageSettings={false}
+              sokoBotSettingsHref={null}
               elsewhere
             />
           ))}

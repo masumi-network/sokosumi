@@ -123,7 +123,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       assert.match(page.url(), /folder=E2E\+receipts|folder=E2E%20receipts/);
 
       // An archived table restores from its notice.
-      await page.goto(`${BASE_URL}/drive?view=tables`);
+      await page.goto(`${BASE_URL}/tables`);
       await page.getByRole("tab", { name: "Tables", selected: true }).waitFor();
       await page.getByRole("button", { name: "New table" }).click();
       const newTable = page.getByRole("dialog", { name: "New table" });
