@@ -21,6 +21,7 @@ import {
   CORE_API_ERROR_KINDS,
   getEmailLocale,
   OAUTH_PROVIDER_SCOPES,
+  OAUTH_SCOPE_CMO_MCP,
   OAUTH_SCOPE_MCP,
   resolveBetterAuthCookieName,
   resolveBetterAuthCookiePrefix,
@@ -64,6 +65,10 @@ import {
 import { deleteStripeCustomerBestEffort } from "@/helpers/stripe-customer-delete";
 import { prepareTasksForUserDeletion } from "@/helpers/user-deletion-tasks";
 import { canUserUsePreprod } from "@/helpers/user-workspaces";
+import {
+  cmoMcpOAuthResources,
+  cmoMcpResourceIdentifiers,
+} from "@/lib/cmo-mcp/resource";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
@@ -93,6 +98,7 @@ import {
   applyOAuthClientPolicy,
   clientRegistrationOptions,
   jwtKeyStoreOptions,
+  narrowRegisteredOAuthClientScopes,
   oauthRefreshTokenOptions,
   revokeUserOAuthTokens,
   signsInToCmo,
@@ -148,6 +154,7 @@ const apiKeyListBody = z.looseObject({
 const webAppBaseUrl = getWebAppBaseUrl();
 const betterAuthBaseUrl = getBetterAuthPublicBaseUrl();
 const mcpResource = mcpResourceIdentifier(betterAuthBaseUrl);
+const cmoMcpResources = cmoMcpResourceIdentifiers(betterAuthBaseUrl);
 const betterAuthCookiePrefixParams = {
   network: env.NETWORK,
   vercelEnv: env.VERCEL_ENV,
@@ -463,7 +470,7 @@ export const auth = betterAuth({
         await validateUpdatedUserName(ctx);
       }
 
-      return applyOAuthClientPolicy(ctx, mcpResource);
+      return applyOAuthClientPolicy(ctx, mcpResource, cmoMcpResources);
     }),
     after: createAuthMiddleware(async (ctx) => {
       if (ctx.path === "/api-key/list") {
@@ -505,10 +512,23 @@ export const auth = betterAuth({
         ctx.context.session &&
         !(ctx.context.returned instanceof APIError)
       ) {
-        await revokeUserOAuthTokens(
-          ctx.context.adapter,
-          ctx.context.session.user.id,
-        );
+        const userId = ctx.context.session.user.id;
+        try {
+          await revokeUserOAuthTokens(ctx.context.adapter, userId);
+        } finally {
+          const { revokeUserCmoAgentTokens } = await import(
+            "@/lib/cmo-mcp/auth"
+          );
+          await revokeUserCmoAgentTokens(userId);
+        }
+      }
+
+      const narrowedRegistration = await narrowRegisteredOAuthClientScopes(
+        ctx,
+        cmoMcpResources,
+      );
+      if (narrowedRegistration !== undefined) {
+        return narrowedRegistration;
       }
 
       await captureBetterAuthOAuthErrorURL(ctx.path);
@@ -534,7 +554,14 @@ export const auth = betterAuth({
       try {
         await context.internalAdapter.deleteUserSessions(user.id);
       } finally {
-        await revokeUserOAuthTokens(context.adapter, user.id);
+        try {
+          await revokeUserOAuthTokens(context.adapter, user.id);
+        } finally {
+          const { revokeUserCmoAgentTokens } = await import(
+            "@/lib/cmo-mcp/auth"
+          );
+          await revokeUserCmoAgentTokens(user.id);
+        }
       }
     },
     sendResetPassword: async ({ user, url }, request) => {
@@ -748,20 +775,23 @@ export const auth = betterAuth({
       // anyone is signed in. Answered only for a request this provider signed.
       allowPublicClientPrelogin: true,
       consentPage: `${webAppBaseUrl}/oauth/consent`,
-      scopes: [...OAUTH_PROVIDER_SCOPES, OAUTH_SCOPE_MCP],
+      scopes: [...OAUTH_PROVIDER_SCOPES, OAUTH_SCOPE_MCP, OAUTH_SCOPE_CMO_MCP],
       // A token requested with `resource={origin}/mcp` is a 15-minute JWT
-      // for Core's MCP server, never usable at `/v1` (ADR 0076). Per-client
-      // resource links stay enforced (the plugin default), so a client gets
-      // MCP tokens only once it is linked to the resource.
-      resources: [mcpOAuthResource(betterAuthBaseUrl)],
+      // for Core's MCP server, never usable at `/v1` (ADR 0076). Tokens for
+      // `/mcp/cmo` or `https://mcp.cmo.xyz` carry `cmo:mcp` and never work at
+      // `/mcp` or `/v1` (ADR 0088). Per-client resource links stay enforced.
+      resources: [
+        mcpOAuthResource(betterAuthBaseUrl),
+        ...cmoMcpOAuthResources(betterAuthBaseUrl),
+      ],
       // Each cold start writes the fields `mcpOAuthResource` sets (name,
       // access-token TTL, allowed scopes) onto the existing row, so a change
       // to them ships with the deploy. Columns it leaves out, such as
       // `disabled` or `refreshTokenTtl`, keep any edit made in the database.
       resourceSeedMode: "merge",
       // Open self-registration for MCP clients: public PKCE clients capped
-      // at the MCP scopes and linked to the MCP resource (ADR 0076).
-      ...clientRegistrationOptions(mcpResource),
+      // at the MCP scopes and linked to the MCP resource (ADR 0076, ADR 0088).
+      ...clientRegistrationOptions(mcpResource, cmoMcpResources),
       grantTypes: ["authorization_code", "refresh_token"],
       // Production keeps exact redirect URI matching (ADR 0045).
       ...(env.VERCEL_ENV === "preview"
