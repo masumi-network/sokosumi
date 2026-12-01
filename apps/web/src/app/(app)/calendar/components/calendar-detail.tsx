@@ -76,7 +76,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** A guest as a chip: the first letter and the name or address. */
-function GuestChip({ guest }: { guest: string }) {
+function GuestChip({ guest: raw }: { guest: string }) {
+  // "Name <a@b.c>": the name when there is one, else the address.
+  const guest = raw.replace(/\s*<[^>]+>\s*$/, "") || raw;
   return (
     <span className="bg-muted inline-flex h-6 max-w-full items-center gap-1 rounded-full ps-0.5 pe-2 text-2xs">
       <UserProfileAvatar className="size-4" name={guest} />
@@ -165,6 +167,7 @@ export function CalendarDetail({
         </div>
         <Button
           aria-label={t("detail.close")}
+          className="max-md:hidden"
           onClick={onClose}
           size="icon"
           variant="ghost"
