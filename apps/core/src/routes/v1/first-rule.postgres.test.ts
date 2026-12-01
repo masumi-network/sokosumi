@@ -884,6 +884,18 @@ async function runState(spec: StateSpec, template: string): Promise<StateRun> {
         );
         await step(credential, "5 events", "GET", `/v1/tasks/${taskId}/events`);
         await step(credential, "5 history", "GET", "/v1/history");
+        await step(
+          credential,
+          "5 history search",
+          "GET",
+          "/v1/history?q=First%20rule",
+        );
+        await step(
+          credential,
+          "5 history workspace",
+          "GET",
+          "/v1/history?scope=workspace",
+        );
       }
       // 6. A new API key through /auth/api-key/create without `network`.
       const minted = await step(
