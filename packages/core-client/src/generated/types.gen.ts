@@ -1289,6 +1289,7 @@ export type SokoBotTurn = {
     qualityModel?: string | null;
     judgedAt?: Date | null;
     userMessage: string;
+    question?: string | null;
     resultPreviews?: Array<ChatResultDescriptor>;
     finalAnswer: string | null;
     classification: {
@@ -5277,6 +5278,7 @@ export type DataRoom = {
     title: string | null;
     welcomeNote: string | null;
     company: DataRoomCompany | null;
+    companyFromProfile: boolean;
     logoFileId: string | null;
     allowedDomains: Array<string>;
     expiresAt: string | null;
@@ -6607,6 +6609,217 @@ export type ReleaseExportLeaseResponse = {
 
 export type ReleaseExportLeaseBody = {
     token: string;
+};
+
+export type Company = {
+    access: CompanyAccess;
+    profile: CompanyProfileRead;
+    people: Array<CompanyPerson>;
+    leave: Array<CompanyLeave>;
+    rounds: Array<CompanyRound>;
+    committedUsd: number | null;
+    fundraisingEnabled: boolean;
+    rooms: Array<{
+        id: string;
+        title: string;
+        folderPath: string;
+        lastVisitAt: Date | null;
+        viewsLast7Days: number;
+        openQuestions: number;
+        documents: Array<{
+            resourceId: string | null;
+            name: string;
+            path: string;
+            sizeBytes: number | null;
+            updatedAt: Date | null;
+        }>;
+    }>;
+    generatedAt: Date;
+};
+
+export type CompanyAccess = {
+    role: 'owner' | 'admin' | 'member';
+    manage: boolean;
+    compensation: boolean;
+};
+
+export type CompanyProfileRead = {
+    profile: CompanyProfile | null;
+    /**
+     * profile: stored. room: a draft copied from the newest data room, not stored until saved. none: nothing yet.
+     */
+    source: 'profile' | 'room' | 'none';
+};
+
+export type CompanyProfile = {
+    legal: DataRoomCompany;
+    tradingName?: string | null;
+    headcount?: number | null;
+    description?: string | null;
+};
+
+export type CompanyPerson = {
+    id: string | null;
+    name: string;
+    roleTitle: string | null;
+    startDate: string | null;
+    employmentType: string | null;
+    location: string | null;
+    userId: string | null;
+    managerId: string | null;
+    notes: string | null;
+    allowanceDays: number | null;
+    image: string | null;
+    remainingDays: number | null;
+    holidayDaysTaken: number;
+};
+
+export type CompanyLeave = {
+    id: string;
+    personId: string;
+    from: string;
+    to: string;
+    kind: CompanyLeaveKind;
+    note: string | null;
+    days: number;
+};
+
+export const CompanyLeaveKind = {
+    HOLIDAY: 'HOLIDAY',
+    SICK: 'SICK',
+    OTHER: 'OTHER'
+} as const;
+
+export type CompanyLeaveKind = typeof CompanyLeaveKind[keyof typeof CompanyLeaveKind];
+
+export type CompanyRound = {
+    id: string;
+    name: string;
+    targetUsd: number | null;
+    preMoneyUsd: number | null;
+    instrument: string | null;
+    status: CompanyRoundStatus;
+    closeDate: string | null;
+};
+
+export const CompanyRoundStatus = {
+    PLANNED: 'PLANNED',
+    OPEN: 'OPEN',
+    CLOSED: 'CLOSED'
+} as const;
+
+export type CompanyRoundStatus = typeof CompanyRoundStatus[keyof typeof CompanyRoundStatus];
+
+export type PutCompanyProfileRequest = {
+    legal: DataRoomCompany;
+    tradingName?: string | null;
+    headcount?: number | null;
+    description?: string | null;
+};
+
+export type CreateCompanyPersonRequest = {
+    name?: string;
+    roleTitle?: string | null;
+    startDate?: string | null;
+    employmentType?: string | null;
+    location?: string | null;
+    userId?: string | null;
+    managerId?: string | null;
+    notes?: string | null;
+    allowanceDays?: number | null;
+    email?: string | null;
+};
+
+export type CompanyPersonDetail = {
+    id: string | null;
+    name: string;
+    roleTitle: string | null;
+    startDate: string | null;
+    employmentType: string | null;
+    location: string | null;
+    userId: string | null;
+    managerId: string | null;
+    notes: string | null;
+    allowanceDays: number | null;
+    image: string | null;
+    remainingDays: number | null;
+    holidayDaysTaken: number;
+    email: string | null;
+    phone: string | null;
+    dateOfBirth: string | null;
+    idNumbers: string | null;
+    emergencyContact: string | null;
+    compensation?: CompanyCompensation;
+};
+
+export type CompanyCompensation = {
+    salary: number | null;
+    currency: string | null;
+    equity: string | null;
+    lastChangeAt: string | null;
+    history: Array<CompanyCompensationHistoryEntry>;
+    contractFileId: string | null;
+    contractFileName: string | null;
+};
+
+export type CompanyCompensationHistoryEntry = {
+    at: string;
+    salary: number | null;
+    currency: string | null;
+    equity: string | null;
+    note: string | null;
+};
+
+export type UpdateCompanyPersonRequest = {
+    name?: string;
+    roleTitle?: string | null;
+    startDate?: string | null;
+    employmentType?: string | null;
+    location?: string | null;
+    userId?: string | null;
+    managerId?: string | null;
+    notes?: string | null;
+    allowanceDays?: number | null;
+    email?: string | null;
+    phone?: string | null;
+    dateOfBirth?: string | null;
+    idNumbers?: string | null;
+    emergencyContact?: string | null;
+    compensation?: {
+        salary?: number | null;
+        currency?: string | null;
+        equity?: string | null;
+        lastChangeAt?: string | null;
+        history?: Array<CompanyCompensationHistoryEntry>;
+        contractFileId?: string | null;
+    };
+};
+
+export type CreateCompanyLeaveRequest = {
+    personId?: string;
+    userId?: string;
+    from: string;
+    to: string;
+    kind?: CompanyLeaveKind;
+    note?: string | null;
+};
+
+export type CreateCompanyRoundRequest = {
+    name: string;
+    targetUsd?: number | null;
+    preMoneyUsd?: number | null;
+    instrument?: string | null;
+    status?: CompanyRoundStatus;
+    closeDate?: string | null;
+};
+
+export type UpdateCompanyRoundRequest = {
+    name?: string;
+    targetUsd?: number | null;
+    preMoneyUsd?: number | null;
+    instrument?: string | null;
+    status?: CompanyRoundStatus;
+    closeDate?: string | null;
 };
 
 export type FundraisingAccess = {
@@ -10579,7 +10792,7 @@ export type WorkspaceCalendarEntry = {
     scheduledAt: Date;
     originalScheduledAt?: Date | null;
     originalAt?: Date;
-} & (WorkspaceCalendarItem | SocialPostCalendarItem | NewsletterIssueCalendarItem | ContactFollowUpCalendarItem | MarketingPieceCalendarItem | SokoBotRunCalendarItem);
+} & (WorkspaceCalendarItem | SocialPostCalendarItem | NewsletterIssueCalendarItem | ContactFollowUpCalendarItem | MarketingPieceCalendarItem | SokoBotRunCalendarItem | CompanyLeaveCalendarItem);
 
 export type WorkspaceCalendarItem = {
     /**
@@ -10788,6 +11001,24 @@ export type SokoBotRunCalendarItem = {
     sourceProjectId: string | null;
     sourceWorkspaceId: string;
     sourceType: 'WORKSPACE' | 'PROJECT';
+};
+
+export type CompanyLeaveCalendarItem = {
+    kind: 'companyLeave';
+    id: string;
+    scheduledAt: Date;
+    leaveId: string;
+    personId: string;
+    personName: string;
+    leaveKind: 'HOLIDAY' | 'SICK' | 'OTHER';
+    date: string;
+    from: string;
+    to: string;
+    allDay: true;
+    sourceId: string;
+    sourceProjectId: null;
+    sourceWorkspaceId: string;
+    sourceType: 'WORKSPACE';
 };
 
 export type ProjectCloseStatus = {
@@ -19983,7 +20214,7 @@ export type WorkspaceCalendarSourcesResponse = {
     /**
      * Calendar features this viewer may show. Web offers only these in the Show filter.
      */
-    features: Array<'tasks' | 'social' | 'newsletter' | 'contacts' | 'marketing' | 'sokoBot'>;
+    features: Array<'tasks' | 'social' | 'newsletter' | 'contacts' | 'marketing' | 'sokoBot' | 'leave'>;
 };
 
 export type WorkspaceCalendarSource = {
@@ -54817,6 +55048,1016 @@ export type AcquireExportLeaseResponses = {
 };
 
 export type AcquireExportLeaseResponse = AcquireExportLeaseResponses[keyof AcquireExportLeaseResponses];
+
+export type GetCompanyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/company';
+};
+
+export type GetCompanyErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCompanyError = GetCompanyErrors[keyof GetCompanyErrors];
+
+export type GetCompanyResponses = {
+    /**
+     * Company
+     */
+    200: {
+        data: Company;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCompanyResponse = GetCompanyResponses[keyof GetCompanyResponses];
+
+export type PutCompanyProfileData = {
+    body: PutCompanyProfileRequest;
+    path?: never;
+    query?: never;
+    url: '/company/profile';
+};
+
+export type PutCompanyProfileErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutCompanyProfileError = PutCompanyProfileErrors[keyof PutCompanyProfileErrors];
+
+export type PutCompanyProfileResponses = {
+    /**
+     * Profile
+     */
+    200: {
+        data: CompanyProfile;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutCompanyProfileResponse = PutCompanyProfileResponses[keyof PutCompanyProfileResponses];
+
+export type PostCompanyPeopleData = {
+    body: CreateCompanyPersonRequest;
+    path?: never;
+    query?: never;
+    url: '/company/people';
+};
+
+export type PostCompanyPeopleErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostCompanyPeopleError = PostCompanyPeopleErrors[keyof PostCompanyPeopleErrors];
+
+export type PostCompanyPeopleResponses = {
+    /**
+     * Person
+     */
+    201: {
+        data: CompanyPerson;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostCompanyPeopleResponse = PostCompanyPeopleResponses[keyof PostCompanyPeopleResponses];
+
+export type DeleteCompanyPeopleByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/people/{id}';
+};
+
+export type DeleteCompanyPeopleByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteCompanyPeopleByIdError = DeleteCompanyPeopleByIdErrors[keyof DeleteCompanyPeopleByIdErrors];
+
+export type DeleteCompanyPeopleByIdResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteCompanyPeopleByIdResponse = DeleteCompanyPeopleByIdResponses[keyof DeleteCompanyPeopleByIdResponses];
+
+export type GetCompanyPeopleByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/people/{id}';
+};
+
+export type GetCompanyPeopleByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCompanyPeopleByIdError = GetCompanyPeopleByIdErrors[keyof GetCompanyPeopleByIdErrors];
+
+export type GetCompanyPeopleByIdResponses = {
+    /**
+     * Person
+     */
+    200: {
+        data: CompanyPersonDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCompanyPeopleByIdResponse = GetCompanyPeopleByIdResponses[keyof GetCompanyPeopleByIdResponses];
+
+export type PatchCompanyPeopleByIdData = {
+    body: UpdateCompanyPersonRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/people/{id}';
+};
+
+export type PatchCompanyPeopleByIdErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchCompanyPeopleByIdError = PatchCompanyPeopleByIdErrors[keyof PatchCompanyPeopleByIdErrors];
+
+export type PatchCompanyPeopleByIdResponses = {
+    /**
+     * Person
+     */
+    200: {
+        data: CompanyPersonDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchCompanyPeopleByIdResponse = PatchCompanyPeopleByIdResponses[keyof PatchCompanyPeopleByIdResponses];
+
+export type GetCompanyLeaveExportCsvData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/company/leave/export.csv';
+};
+
+export type GetCompanyLeaveExportCsvErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCompanyLeaveExportCsvError = GetCompanyLeaveExportCsvErrors[keyof GetCompanyLeaveExportCsvErrors];
+
+export type GetCompanyLeaveExportCsvResponses = {
+    /**
+     * Leave as CSV
+     */
+    200: string;
+};
+
+export type GetCompanyLeaveExportCsvResponse = GetCompanyLeaveExportCsvResponses[keyof GetCompanyLeaveExportCsvResponses];
+
+export type PostCompanyLeaveData = {
+    body: CreateCompanyLeaveRequest;
+    path?: never;
+    query?: never;
+    url: '/company/leave';
+};
+
+export type PostCompanyLeaveErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostCompanyLeaveError = PostCompanyLeaveErrors[keyof PostCompanyLeaveErrors];
+
+export type PostCompanyLeaveResponses = {
+    /**
+     * Leave
+     */
+    201: {
+        data: CompanyLeave;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostCompanyLeaveResponse = PostCompanyLeaveResponses[keyof PostCompanyLeaveResponses];
+
+export type DeleteCompanyLeaveByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/leave/{id}';
+};
+
+export type DeleteCompanyLeaveByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteCompanyLeaveByIdError = DeleteCompanyLeaveByIdErrors[keyof DeleteCompanyLeaveByIdErrors];
+
+export type DeleteCompanyLeaveByIdResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteCompanyLeaveByIdResponse = DeleteCompanyLeaveByIdResponses[keyof DeleteCompanyLeaveByIdResponses];
+
+export type PostCompanyRoundsData = {
+    body: CreateCompanyRoundRequest;
+    path?: never;
+    query?: never;
+    url: '/company/rounds';
+};
+
+export type PostCompanyRoundsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostCompanyRoundsError = PostCompanyRoundsErrors[keyof PostCompanyRoundsErrors];
+
+export type PostCompanyRoundsResponses = {
+    /**
+     * Round
+     */
+    201: {
+        data: CompanyRound;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostCompanyRoundsResponse = PostCompanyRoundsResponses[keyof PostCompanyRoundsResponses];
+
+export type DeleteCompanyRoundsByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/rounds/{id}';
+};
+
+export type DeleteCompanyRoundsByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteCompanyRoundsByIdError = DeleteCompanyRoundsByIdErrors[keyof DeleteCompanyRoundsByIdErrors];
+
+export type DeleteCompanyRoundsByIdResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteCompanyRoundsByIdResponse = DeleteCompanyRoundsByIdResponses[keyof DeleteCompanyRoundsByIdResponses];
+
+export type PatchCompanyRoundsByIdData = {
+    body: UpdateCompanyRoundRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/company/rounds/{id}';
+};
+
+export type PatchCompanyRoundsByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchCompanyRoundsByIdError = PatchCompanyRoundsByIdErrors[keyof PatchCompanyRoundsByIdErrors];
+
+export type PatchCompanyRoundsByIdResponses = {
+    /**
+     * Round
+     */
+    200: {
+        data: CompanyRound;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchCompanyRoundsByIdResponse = PatchCompanyRoundsByIdResponses[keyof PatchCompanyRoundsByIdResponses];
 
 export type GetFundraisingAccessData = {
     body?: never;

@@ -110,7 +110,7 @@ export function DriveDataRoomDialog({
             <div className="flex flex-wrap gap-2">
               {room.storage !== "moving_out" ? (
                 <Button asChild>
-                  <Link href={`/drive/data-rooms/${room.id}`}>
+                  <Link href={`/company/data-rooms/${room.id}`}>
                     {t("manage")}
                   </Link>
                 </Button>
@@ -137,7 +137,7 @@ export function DriveDataRoomDialog({
                     store,
                     folderPath: folder.path,
                   });
-                  router.push(`/drive/data-rooms/${made.id}?invite=1`);
+                  router.push(`/company/data-rooms/${made.id}?invite=1`);
                 }, t("made"))
               }
             >

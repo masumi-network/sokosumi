@@ -219,6 +219,103 @@ describe("read_skill", () => {
     expect(replayed.skill).toBe("gtm-channel-fit");
     expect(replayed.content).toBe(read.content);
   });
+
+  it("gates trend-adaptation strictly behind profile=cmo and trendRadar=true", async () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    resolveSokoBotVersion.mockResolvedValue(cmoV29);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "trend-adaptation" }),
+    ).rejects.toThrow(/No skill "trend-adaptation"/);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "trend-adaptation" }),
+    ).rejects.not.toThrow(
+      /Writing skills, read the same way:.*trend-adaptation/,
+    );
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "trend-adaptation",
+      }),
+    ).rejects.toThrow(/Invalid option/);
+
+    const v40 = getSokoBotVersion("v40");
+    resolveSokoBotVersion.mockResolvedValue({ ...v40, trendRadar: true });
+    await expect(
+      readSkill(authorized("v40"), { skill: "trend-adaptation" }),
+    ).rejects.toThrow(/No skill "trend-adaptation"/);
+
+    resolveSokoBotVersion.mockResolvedValue({
+      ...cmoV29,
+      trendRadar: true,
+    });
+    const read = await readSkill(authorized("cmo-v29"), {
+      skill: "trend-adaptation",
+    });
+    expect(read.skill).toBe("trend-adaptation");
+    expect(read.content).toContain("Adapting breakout trends");
+
+    const replayed = await readSkillAgain(
+      authorized("cmo-v29"),
+      "read_writing_skill",
+      { skill: "trend-adaptation" },
+    );
+    expect(replayed.skill).toBe("trend-adaptation");
+    expect(replayed.content).toBe(read.content);
+  });
+
+  it("gates viral-storytelling and upgraded cmo-launch-video strictly behind profile=cmo and launchVideoStorytelling=true", async () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const baseLaunchVideo = SOKO_BOT_SKILLS.find(
+      (skill) => skill.id === "cmo-launch-video",
+    );
+
+    resolveSokoBotVersion.mockResolvedValue(cmoV29);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "viral-storytelling" }),
+    ).rejects.toThrow(/No skill "viral-storytelling"/);
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "viral-storytelling",
+      }),
+    ).rejects.toThrow(/Invalid option/);
+    const baseLaunchRead = await readSkill(authorized("cmo-v29"), {
+      skill: "cmo-launch-video",
+    });
+    expect(baseLaunchRead.content).toBe(baseLaunchVideo?.content);
+
+    const v40 = getSokoBotVersion("v40");
+    resolveSokoBotVersion.mockResolvedValue({
+      ...v40,
+      launchVideoStorytelling: true,
+    });
+    await expect(
+      readSkill(authorized("v40"), { skill: "viral-storytelling" }),
+    ).rejects.toThrow(/No skill "viral-storytelling"/);
+
+    resolveSokoBotVersion.mockResolvedValue({
+      ...cmoV29,
+      launchVideoStorytelling: true,
+    });
+    const playbook = await readSkill(authorized("cmo-v29"), {
+      skill: "viral-storytelling",
+    });
+    expect(playbook.skill).toBe("viral-storytelling");
+    expect(playbook.content).toContain("Short-form video storytelling");
+
+    const replayed = await readSkillAgain(
+      authorized("cmo-v29"),
+      "read_writing_skill",
+      { skill: "viral-storytelling" },
+    );
+    expect(replayed.skill).toBe("viral-storytelling");
+    expect(replayed.content).toBe(playbook.content);
+
+    const upgradedLaunchRead = await readSkill(authorized("cmo-v29"), {
+      skill: "cmo-launch-video",
+    });
+    expect(upgradedLaunchRead.content).not.toBe(baseLaunchVideo?.content);
+    expect(upgradedLaunchRead.content).toContain("viral-storytelling");
+    expect(upgradedLaunchRead.content).toContain("spring()");
+  });
 });
 
 describe("skillOccasions", () => {

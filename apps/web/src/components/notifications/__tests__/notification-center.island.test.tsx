@@ -1733,7 +1733,7 @@ describe("Notification Center Needs you view", () => {
       screen
         .getByRole("link", { name: /Is churn monthly\?/ })
         .getAttribute("href"),
-    ).toBe("/drive/data-rooms/room-1?tab=questions&question=q1");
+    ).toBe("/company/data-rooms/room-1?tab=questions&question=q1");
     expect(screen.queryByText("emptyNeedsYouState")).toBeNull();
   });
 

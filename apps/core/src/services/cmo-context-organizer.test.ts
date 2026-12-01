@@ -2,10 +2,22 @@ import {
   type BrandBrain,
   isSokoBotCapability,
   type MarketingStrategyPlan,
+  type SokoBotVersion,
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const scheduleFind = vi.hoisted(() => vi.fn());
+const versionOverride = vi.hoisted(() => ({
+  current: null as SokoBotVersion | null,
+}));
+vi.mock("@sokosumi/soko-bot", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@sokosumi/soko-bot")>();
+  return {
+    ...actual,
+    getSokoBotVersion: (id?: string | null) =>
+      versionOverride.current ?? actual.getSokoBotVersion(id),
+  };
+});
 vi.mock("@/lib/db/prisma", () => ({
   default: { sokoBotSchedule: { findUnique: scheduleFind } },
 }));
@@ -788,5 +800,69 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     expect(asked).not.toContain("change");
     expect(logOf(context).change).toBeUndefined();
     expect(context.core).not.toHaveProperty("toolsForThisTurn");
+  });
+
+  it("includes trend-adaptation in organized core writingSkills only when version.trendRadar is true", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    try {
+      versionOverride.current = { ...cmoV29 };
+      const withoutFlag = await organizeCmoContext({
+        sources: sources({ versionId: "cmo-v29" }),
+        turn: chat("What breakout hooks should we test?"),
+        now: NOW,
+        picker: async () => new Map(),
+      });
+      expect(JSON.stringify(withoutFlag.core)).not.toContain(
+        "trend-adaptation",
+      );
+
+      versionOverride.current = { ...cmoV29, trendRadar: true };
+      const withFlag = await organizeCmoContext({
+        sources: sources({ versionId: "cmo-v29" }),
+        turn: chat("What breakout hooks should we test?"),
+        now: NOW,
+        picker: async () => new Map(),
+      });
+      expect(withFlag.core).toMatchObject({
+        writingSkills: expect.arrayContaining([
+          expect.stringContaining("trend-adaptation: Use when "),
+        ]),
+      });
+    } finally {
+      versionOverride.current = null;
+    }
+  });
+
+  it("includes viral-storytelling in organized core writingSkills only when version.launchVideoStorytelling is true", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    try {
+      versionOverride.current = { ...cmoV29 };
+      const withoutFlag = await organizeCmoContext({
+        sources: sources({ versionId: "cmo-v29" }),
+        turn: chat("Make a launch video for our release."),
+        now: NOW,
+        picker: async () => new Map(),
+      });
+      expect(JSON.stringify(withoutFlag.core)).not.toContain(
+        "viral-storytelling",
+      );
+
+      versionOverride.current = { ...cmoV29, launchVideoStorytelling: true };
+      const withFlag = await organizeCmoContext({
+        sources: sources({ versionId: "cmo-v29" }),
+        turn: chat("Make a launch video for our release."),
+        now: NOW,
+        picker: async () => new Map(),
+      });
+      expect(withFlag.core).toMatchObject({
+        writingSkills: expect.arrayContaining([
+          expect.stringContaining("viral-storytelling: Use when "),
+        ]),
+      });
+    } finally {
+      versionOverride.current = null;
+    }
   });
 });

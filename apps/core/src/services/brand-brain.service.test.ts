@@ -1429,4 +1429,146 @@ describe("compactBrandBrain", () => {
       priceTier: "high",
     });
   });
+
+  it("merges partial brandBrain updates onto stored essentials without altering untouched competitors or reveal", async () => {
+    const storedBody = {
+      summary: "Workflow software for operations teams.",
+      voice: {
+        tone: "Clear and practical",
+        do: ["State exact prices"],
+        dont: ["Overpromise"],
+        examples: ["Automate handoffs in minutes."],
+      },
+      audience: ["Operations leads"],
+      products: ["FlowBoard"],
+      offers: [
+        {
+          name: "Team Plan",
+          what: "Shared queues and alerts",
+          price: "$12/user/month",
+        },
+      ],
+      competitors: [
+        {
+          name: "RivalOne",
+          url: "https://rivalone.example/",
+          note: "Founded 2006; 120 employees; Hamburg.",
+        },
+        {
+          name: "RivalTwo",
+          url: "https://rivaltwo.example/",
+          note: "Founded 2014; 45 employees; Austin.",
+        },
+      ],
+      alternatives: [{ name: "Spreadsheets", note: "Manual tracking" }],
+      channels: [{ name: "Website", url: "https://flowboard.example/" }],
+      voiceOfCustomer: [
+        { kind: "outcome" as const, quote: "Cut setup in half." },
+      ],
+      reveal: {
+        positioning: "Fast handoffs for ops teams",
+        insights: [],
+        buyers: [],
+      },
+      marketingToday: { summary: "Weekly blog posts.", channels: [] },
+      gtmModel: "plg_saas" as const,
+      salesMotion: "self_serve" as const,
+      priceTier: "low" as const,
+      questions: [
+        {
+          id: "q-self-serve",
+          question: "Do most teams start self-serve?",
+          statement: "Most teams start self-serve.",
+          section: "sales" as const,
+          answer: "yes" as const,
+        },
+      ],
+      promiseByOwner: true,
+      profile: {
+        pricing: {
+          headline: "Team Plan $12",
+          answer: "Team Plan is $12 per user monthly.",
+          findings: [],
+          openQuestions: [],
+        },
+      },
+    };
+    brainFindUnique.mockResolvedValueOnce({
+      body: storedBody,
+      updatedAt: new Date(),
+    });
+
+    await saveBrandBrain(
+      PROJECT_ID,
+      {
+        sections: {
+          pricing: {
+            headline: "Team Plan $15",
+            answer: "Team Plan is $15 per user monthly, billed yearly.",
+            findings: [
+              {
+                point: "Team Plan costs $15 per user per month, billed yearly.",
+                evidence: "fact",
+                confidence: "high",
+                sourceUrl: "https://flowboard.example/pricing",
+                asOf: "2026-12",
+              },
+            ],
+            openQuestions: [],
+          },
+        },
+        brandBrain: {
+          offers: [
+            {
+              name: "Team Plan",
+              what: "Shared queues and alerts",
+              price: "$15/user/month billed yearly",
+            },
+          ],
+        },
+      },
+      undefined,
+      { by: "cuso" },
+    );
+
+    const nextBody = brainUpsert.mock.lastCall?.[0].update.body;
+    const parsed = parseBrandBrain(nextBody);
+    expect(parsed?.offers).toEqual([
+      {
+        name: "Team Plan",
+        what: "Shared queues and alerts",
+        price: "$15/user/month billed yearly",
+      },
+    ]);
+    expect(parsed?.competitors).toEqual(storedBody.competitors);
+    expect(parsed?.voice).toEqual(storedBody.voice);
+    expect(parsed?.channels).toEqual(storedBody.channels);
+    expect(parsed?.alternatives).toEqual(storedBody.alternatives);
+    expect(parsed?.voiceOfCustomer).toEqual(storedBody.voiceOfCustomer);
+    expect(parsed?.reveal).toEqual(storedBody.reveal);
+    expect(parsed?.marketingToday).toEqual(storedBody.marketingToday);
+    expect(parsed?.gtmModel).toBe("plg_saas");
+    expect(parsed?.questions).toEqual(storedBody.questions);
+    expect(parsed?.promiseByOwner).toBe(true);
+    expect(parsed?.profile.pricing?.answer).toBe(
+      "Team Plan is $15 per user monthly, billed yearly.",
+    );
+  });
+
+  it("rejects an incomplete partial brandBrain on initial creation before essentials exist", async () => {
+    brainFindUnique.mockResolvedValueOnce(null);
+    await expect(
+      saveBrandBrain(PROJECT_ID, {
+        brandBrain: {
+          offers: [
+            {
+              name: "Team Plan",
+              what: "Shared queues",
+              price: "$15/user/month",
+            },
+          ],
+        },
+      }),
+    ).rejects.toThrow(/Save the complete essentials in brandBrain first/);
+  });
 });

@@ -1,0 +1,424 @@
+/**
+ * What the PostgreSQL tests of a Task charge's link share (ticket 54, slice
+ * 2): the one statement `linkTaskEventCharge` sends, found in a recording by
+ * its digest; PostgreSQL's own reading of a Task event insert; the counts
+ * that compare every link with its event; and rows of the shape charges had
+ * before the link existed.
+ */
+import { Client } from "pg";
+import { v7 as uuidv7 } from "uuid";
+import { expect } from "vitest";
+
+import type { Network } from "../lib/network";
+import { type Statement, statementDigest } from "./spend-comparison";
+import { onSplitLayout, testSchemaNames } from "./split-layout";
+
+/** The Networks whose tables this run has: Preprod's are Mainnet's on today's layout. */
+export const LINK_NETWORKS: readonly Network[] = onSplitLayout
+  ? ["mainnet", "preprod"]
+  : ["mainnet"];
+
+const names = testSchemaNames();
+const schemaOf = (network: Network) =>
+  network === "preprod"
+    ? names.DATABASE_SCHEMA_PREPROD
+    : names.DATABASE_SCHEMA_MAINNET;
+const sharedName = (table: string) =>
+  `"${names.DATABASE_SCHEMA_SHARED}"."${table}"`;
+const networkName = (network: Network, table: string) =>
+  `"${schemaOf(network)}"."${table}"`;
+
+/**
+ * The link insert as the driver sends it, with Mainnet's schema written as
+ * today's (`statementDigest` does the same to what it is given).
+ * `helpers/task-event-charge-link.postgres.test.ts` holds the helper to it.
+ */
+const LINK_INSERT =
+  'INSERT INTO "public"."task_event_charge" ("taskEventId", "network", "transactionId") VALUES ($1, $2, $3)';
+
+/** The digest of a Network's link insert. */
+export function chargeLinkDigest(network: Network): string {
+  return statementDigest(
+    network === "preprod"
+      ? LINK_INSERT.replace('"public".', `"${schemaOf("preprod")}".`)
+      : LINK_INSERT,
+  );
+}
+
+/** The Network whose link insert this statement is, by its digest. */
+export function chargeLinkNetwork(
+  sql: string | undefined,
+): Network | undefined {
+  if (sql === undefined) return undefined;
+  const digest = statementDigest(sql);
+  return LINK_NETWORKS.find((network) => chargeLinkDigest(network) === digest);
+}
+
+/** A client of its own, outside Core's pool, in autocommit. */
+async function withClient<T>(run: (db: Client) => Promise<T>): Promise<T> {
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  try {
+    return await run(db);
+  } finally {
+    await db.end();
+  }
+}
+
+interface InsertedEvent {
+  id: unknown;
+  network: unknown;
+  transactionId: unknown;
+}
+interface Plan {
+  "Node Type"?: string;
+  Operation?: string;
+  "Relation Name"?: string;
+  Output?: string[];
+  Plans?: Plan[];
+}
+interface InsertPlan {
+  relation: string;
+  /** One expression per column of the table, in the table's column order. */
+  row: string[];
+}
+/** Per statement text: the insert PostgreSQL plans for it, if it is one. */
+const insertPlans = new Map<string, InsertPlan | null>();
+
+/**
+ * The table a statement inserts into and the row it inserts, as PostgreSQL
+ * plans the statement: nothing is read from the SQL text. Null for any other
+ * statement.
+ */
+async function insertPlan(db: Client, sql: string): Promise<InsertPlan | null> {
+  const known = insertPlans.get(sql);
+  if (known !== undefined) return known;
+  let found: InsertPlan | null = null;
+  try {
+    const { rows } = await db.query(
+      `EXPLAIN (GENERIC_PLAN, VERBOSE, FORMAT JSON) ${sql}`,
+    );
+    const { Plan: plan } = (rows[0] as { "QUERY PLAN": [{ Plan: Plan }] })[
+      "QUERY PLAN"
+    ][0];
+    if (
+      plan["Node Type"] === "ModifyTable" &&
+      plan.Operation === "Insert" &&
+      plan["Relation Name"]
+    ) {
+      found = {
+        relation: plan["Relation Name"],
+        row: plan.Plans?.[0]?.Output ?? [],
+      };
+    }
+  } catch (error) {
+    // Not a statement with a plan (BEGIN, COMMIT, SET), or one whose
+    // parameter types only its bound values give: no insert.
+    const { code } = error as { code?: string };
+    if (code !== "42601" && code !== "42P18") throw error;
+  }
+  insertPlans.set(sql, found);
+  return found;
+}
+
+/** The table each statement inserts into, null for any other statement. */
+export async function insertedInto(
+  statements: readonly Statement[],
+): Promise<(string | null)[]> {
+  return withClient(async (db) => {
+    const relations: (string | null)[] = [];
+    for (const { sql } of statements) {
+      relations.push((await insertPlan(db, sql))?.relation ?? null);
+    }
+    return relations;
+  });
+}
+
+/** The Task event table's columns, in the table's column order. */
+let eventColumns: string[] | undefined;
+
+/**
+ * Whether the statement inserts one Task event, and with which id, tag and
+ * debit: the planned row holds a parameter where the statement binds one.
+ * Null for any other statement.
+ */
+async function insertedEvent(
+  db: Client,
+  statement: Statement,
+): Promise<InsertedEvent | null> {
+  const plan = await insertPlan(db, statement.sql);
+  if (plan?.relation !== "taskEvent") return null;
+  eventColumns ??= (
+    await db.query<{ attname: string }>(
+      `SELECT attname FROM pg_attribute
+       WHERE attrelid = $1::regclass AND attnum > 0 ORDER BY attnum`,
+      [sharedName("taskEvent")],
+    )
+  ).rows.map((column) => column.attname);
+  const bound = (column: string) => {
+    const expression = plan.row[eventColumns?.indexOf(column) ?? -1];
+    if (expression === "NULL::text") return null;
+    const parameter = /^\$(\d+)$/.exec(expression ?? "");
+    if (!parameter) {
+      throw new Error(
+        `A Task event insert sets "${column}" to ${expression}: ${statement.sql}`,
+      );
+    }
+    return statement.values[Number(parameter[1]) - 1];
+  };
+  return {
+    id: bound("id"),
+    network: bound("network"),
+    transactionId: bound("transactionId"),
+  };
+}
+
+export interface ChargeLink {
+  taskEventId: unknown;
+  network: unknown;
+  transactionId: unknown;
+}
+
+/**
+ * The transactions as recorded, without their link inserts, and the links
+ * taken out. Checked on the way: every Task event inserted with a debit is
+ * directly followed by one link insert, whose three values are that event's
+ * id, `network` and that event's debit id, and that event is tagged
+ * `network`, or by the ROLLBACK of an insert that was refused; no link insert
+ * stands anywhere else.
+ */
+export async function withoutChargeLinks<S extends Statement>(
+  transactions: S[][],
+  network: Network,
+): Promise<{ transactions: S[][]; links: ChargeLink[] }> {
+  const links: ChargeLink[] = [];
+  const kept = await withClient(async (db) => {
+    const out: S[][] = [];
+    for (const transaction of transactions) {
+      const rest: S[] = [];
+      for (const [at, statement] of transaction.entries()) {
+        const before = transaction[at - 1];
+        const event = before ? await insertedEvent(db, before) : null;
+        if (chargeLinkNetwork(statement.sql)) {
+          expect(
+            {
+              linkOf: chargeLinkNetwork(statement.sql),
+              values: statement.values,
+              tag: event?.network,
+            },
+            `the link insert at ${at} follows its event's insert`,
+          ).toEqual({
+            linkOf: network,
+            values: [event?.id, network, event?.transactionId],
+            tag: network,
+          });
+          expect(event?.transactionId).toEqual(expect.any(String));
+          links.push({
+            taskEventId: statement.values[0],
+            network: statement.values[1],
+            transactionId: statement.values[2],
+          });
+          continue;
+        }
+        // An event insert that PostgreSQL refused ends its transaction: the
+        // ROLLBACK is the next statement, and no link was due.
+        if (
+          event &&
+          event.transactionId !== null &&
+          statement.sql !== "ROLLBACK"
+        ) {
+          throw new Error(
+            `The Task event ${String(event.id)} was inserted with a debit and no link insert follows it`,
+          );
+        }
+        rest.push(statement);
+      }
+      const last = transaction.at(-1);
+      const lastEvent = last ? await insertedEvent(db, last) : null;
+      if (lastEvent && lastEvent.transactionId !== null) {
+        throw new Error("A transaction ends on a charged Task event's insert");
+      }
+      out.push(rest);
+    }
+    return out;
+  });
+  return { transactions: kept, links };
+}
+
+/**
+ * `withoutChargeLinks` for a recorded comparison with `origin/main`, which
+ * sent no link: the transactions without their link inserts, each held to
+ * its place and its values, and every event read back after them (`events`)
+ * has exactly its link row when it has a debit, and none when it has not.
+ */
+export async function transactionsWithoutChargeLinks<S extends Statement>(
+  transactions: S[][],
+  events: readonly { id: string; transactionId: string | null }[],
+  network: Network = "mainnet",
+): Promise<S[][]> {
+  const kept = await withoutChargeLinks(transactions, network);
+  const charged = events
+    .flatMap(({ id, transactionId }) =>
+      transactionId ? [{ taskEventId: id, transactionId }] : [],
+    )
+    .sort((a, b) => (a.taskEventId < b.taskEventId ? -1 : 1));
+  expect(await chargeLinksOf(events.map((event) => event.id))).toEqual({
+    ...Object.fromEntries(LINK_NETWORKS.map((on) => [on, []])),
+    [network]: charged,
+  });
+  return kept.transactions;
+}
+
+export interface ChargeLinkCounts {
+  charged_without_link: number;
+  link_differs_from_column: number;
+  link_differs_from_tag: number;
+}
+
+/**
+ * The gate's statement for a Network. Today's layout: every event against the
+ * one link table. The split layout: the events the Network's table links, and
+ * the events that are the Network's by their tag (no tag is Mainnet's).
+ */
+export function chargeLinkGateSql(network: Network): string {
+  return `SELECT
+  count(*) FILTER (WHERE e."transactionId" IS NOT NULL AND c."taskEventId" IS NULL AND e."createdAt" >= $1)::int AS charged_without_link,
+  count(*) FILTER (WHERE c."taskEventId" IS NOT NULL AND e."transactionId" IS DISTINCT FROM c."transactionId")::int AS link_differs_from_column,
+  count(*) FILTER (WHERE c."taskEventId" IS NOT NULL AND e."network" IS DISTINCT FROM c."network")::int AS link_differs_from_tag
+FROM ${sharedName("taskEvent")} e LEFT JOIN ${networkName(network, "task_event_charge")} c ON c."taskEventId" = e."id"${
+    onSplitLayout
+      ? `\nWHERE c."taskEventId" IS NOT NULL OR e."network" ${network === "preprod" ? "=" : "IS DISTINCT FROM"} 'preprod'`
+      : ""
+  }`;
+}
+
+/**
+ * Per Network of this run: charged events written since `since` without a
+ * link, links whose debit is not their event's, and links whose Network is
+ * not their event's tag. All zero when every charge wrote its link.
+ */
+export async function chargeLinkGate(
+  since: Date,
+): Promise<Partial<Record<Network, ChargeLinkCounts>>> {
+  return withClient(async (db) => {
+    const counts: Partial<Record<Network, ChargeLinkCounts>> = {};
+    for (const network of LINK_NETWORKS) {
+      const { rows } = await db.query<ChargeLinkCounts>(
+        chargeLinkGateSql(network),
+        [since],
+      );
+      counts[network] = rows[0];
+    }
+    return counts;
+  });
+}
+
+/** What `chargeLinkGate` answers when every charge wrote its link. */
+export const EVERY_CHARGE_LINKED = Object.fromEntries(
+  LINK_NETWORKS.map((network) => [
+    network,
+    {
+      charged_without_link: 0,
+      link_differs_from_column: 0,
+      link_differs_from_tag: 0,
+    },
+  ]),
+);
+
+/** Every link of the events, per Network of this run. */
+export async function chargeLinksOf(
+  taskEventIds: readonly string[],
+): Promise<Record<string, { taskEventId: string; transactionId: string }[]>> {
+  return withClient(async (db) => {
+    const found: Record<
+      string,
+      { taskEventId: string; transactionId: string }[]
+    > = {};
+    for (const network of LINK_NETWORKS) {
+      const { rows } = await db.query(
+        `SELECT "taskEventId", "transactionId" FROM ${networkName(network, "task_event_charge")}
+         WHERE "taskEventId" = ANY($1::text[]) AND "network" = $2 ORDER BY 1`,
+        [taskEventIds, network],
+      );
+      found[network] = rows;
+    }
+    return found;
+  });
+}
+
+/** How many links each Network's table holds. */
+export async function chargeLinkTotals(): Promise<Record<string, number>> {
+  return withClient(async (db) => {
+    const totals: Record<string, number> = {};
+    for (const network of LINK_NETWORKS) {
+      const { rows } = await db.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM ${networkName(network, "task_event_charge")}`,
+      );
+      totals[network] = rows[0]?.n ?? 0;
+    }
+    return totals;
+  });
+}
+
+/**
+ * Charged events as releases before the link wrote them, on a Task of their
+ * own, a day old: one without a tag and one tagged `mainnet`, each with its
+ * Mainnet debit in the column and no link. On the split layout Preprod holds
+ * a debit under each of the two ids as well, and a third event, tagged
+ * `preprod`, names the first id in its column, again without a link.
+ * `remove` deletes them.
+ */
+export async function seedChargesWithoutLinks(taskId: string, userId: string) {
+  const ids = {
+    untaggedEvent: uuidv7(),
+    mainnetEvent: uuidv7(),
+    preprodEvent: uuidv7(),
+    untaggedDebit: uuidv7(),
+    mainnetDebit: uuidv7(),
+  };
+  const debits = [ids.untaggedDebit, ids.mainnetDebit];
+  await withClient(async (db) => {
+    for (const network of LINK_NETWORKS) {
+      await db.query(
+        `INSERT INTO ${networkName(network, "Transaction")} (id, amount, "userId", "updatedAt")
+         SELECT id, -1, $2, now() FROM unnest($1::text[]) AS debit(id)`,
+        [debits, userId],
+      );
+    }
+    const events = [
+      [ids.untaggedEvent, ids.untaggedDebit, null],
+      [ids.mainnetEvent, ids.mainnetDebit, "mainnet"],
+      ...(onSplitLayout
+        ? [[ids.preprodEvent, ids.untaggedDebit, "preprod"]]
+        : []),
+    ];
+    for (const [id, debit, tag] of events) {
+      await db.query(
+        `INSERT INTO ${sharedName("taskEvent")} (id, "createdAt", "updatedAt", "taskId", cents, "transactionId", network)
+         VALUES ($1, now() - interval '1 day', now(), $2, 1, $3, $4)`,
+        [id, taskId, debit, tag],
+      );
+    }
+  });
+  return {
+    ...ids,
+    eventIds: [
+      ids.untaggedEvent,
+      ids.mainnetEvent,
+      ...(onSplitLayout ? [ids.preprodEvent] : []),
+    ],
+    remove: () =>
+      withClient(async (db) => {
+        await db.query(
+          `DELETE FROM ${sharedName("taskEvent")} WHERE id = ANY($1::text[])`,
+          [[ids.untaggedEvent, ids.mainnetEvent, ids.preprodEvent]],
+        );
+        for (const network of LINK_NETWORKS) {
+          await db.query(
+            `DELETE FROM ${networkName(network, "Transaction")} WHERE id = ANY($1::text[])`,
+            [debits],
+          );
+        }
+      }),
+  };
+}
