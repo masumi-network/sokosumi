@@ -304,7 +304,7 @@ const CHECK_CLOCK_TICK_MS = 60_000;
 
 function SeoAuditCheckStatus({ check }: { check: SeoAuditLastCheck }) {
   const t = useTranslations("App.Seo");
-  // A running check turns unfinished after its time limit, so the hydration-safe clock ticks each minute.
+  // A running check turns late after its time limit, so the hydration-safe clock ticks each minute.
   const state = seoAuditCheckState(
     check,
     useNow({ updateInterval: CHECK_CLOCK_TICK_MS }),
@@ -319,12 +319,10 @@ function SeoAuditCheckStatus({ check }: { check: SeoAuditLastCheck }) {
       </StatusBadge>
     );
   }
-  if (state === "failed" || state === "unfinished") {
+  if (state === "failed" || state === "late") {
     return (
       <StatusBadge tone={state === "failed" ? "danger" : "warning"}>
-        {t(
-          state === "failed" ? "audits.checkFailed" : "audits.checkUnfinished",
-        )}
+        {t(state === "failed" ? "audits.checkFailed" : "audits.checkLate")}
       </StatusBadge>
     );
   }

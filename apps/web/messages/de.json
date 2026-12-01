@@ -15117,7 +15117,7 @@
         "created": "Erstellt",
         "lastCheck": "Letzte Prüfung: {kind}",
         "checkFailed": "Letzte Prüfung fehlgeschlagen",
-        "checkUnfinished": "Letzte Prüfung nicht beendet",
+        "checkLate": "Letzte Prüfung dauert länger",
         "projectWorkspace": "SEO-Arbeitsbereich des Projekts",
         "emptyBody": "Erstelle ein Audit und füge die erste Seite hinzu. Weitere Seiten kannst du später hinzufügen.",
         "createHelp": "Füge die URL einer öffentlichen Seite hinzu. Weitere Seiten kannst du später hinzufügen.",

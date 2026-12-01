@@ -15117,7 +15117,7 @@
         "created": "Created",
         "lastCheck": "Last check: {kind}",
         "checkFailed": "Last check failed",
-        "checkUnfinished": "Last check did not finish",
+        "checkLate": "Last check runs late",
         "projectWorkspace": "Project SEO workspace",
         "emptyBody": "Create an audit and add its first page. You can add related pages later.",
         "createHelp": "Add a public page URL. You can add related pages later.",

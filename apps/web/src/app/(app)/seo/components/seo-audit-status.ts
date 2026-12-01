@@ -9,12 +9,13 @@ export type SeoAuditCheckState =
   | "queued"
   | "running"
   | "failed"
-  | "unfinished"
+  | "late"
   | "finished";
 
 /**
- * What the audit list says about an audit's newest check. A check still open after the longest check could run
- * did not finish: Core has no end for a check whose Task ended without a result.
+ * What the audit list says about an audit's newest check. A check still open after the longest check could run is
+ * late: its Task can still hold the slot, so the Audit can block a new check, and the list cannot tell it from a
+ * check that never ends.
  */
 export function seoAuditCheckState(
   check: SeoAuditLastCheck,
@@ -23,7 +24,7 @@ export function seoAuditCheckState(
   if (check.status === "completed") return "finished";
   if (check.status === "failed") return "failed";
   if (now.getTime() - new Date(check.createdAt).getTime() >= SEO_CHECK_STALE_MS)
-    return "unfinished";
+    return "late";
   // Core says "requested" until the agent's Task starts.
   return check.status === "requested" ? "queued" : "running";
 }
@@ -32,8 +33,8 @@ export function seoAuditCheckState(
 export const SEO_AUDIT_LIST_REFRESH_MS = 15_000;
 
 /**
- * When the Audit list reads again: only while an Audit's newest check is still requested or running. A check
- * that is `unfinished` never ends by itself, so it must not keep the list polling.
+ * When the Audit list reads again: only while an Audit's newest check is still open. A late check keeps the reads
+ * going, as the Audit page does while the check blocks a new one, so the list shows its end.
  */
 export function seoAuditListRefetchMs(
   audits: Pick<SeoAuditSummary, "lastCheck">[],
@@ -42,7 +43,9 @@ export function seoAuditListRefetchMs(
   return audits.some(
     ({ lastCheck }) =>
       lastCheck &&
-      ["queued", "running"].includes(seoAuditCheckState(lastCheck, now)),
+      ["queued", "running", "late"].includes(
+        seoAuditCheckState(lastCheck, now),
+      ),
   )
     ? SEO_AUDIT_LIST_REFRESH_MS
     : false;

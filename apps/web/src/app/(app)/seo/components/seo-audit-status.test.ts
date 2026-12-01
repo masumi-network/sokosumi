@@ -21,11 +21,9 @@ describe("seoAuditCheckState", () => {
     expect(seoAuditCheckState(check("running"), after(179))).toBe("running");
   });
 
-  it("says an open check did not finish after three hours", () => {
-    expect(seoAuditCheckState(check("running"), after(180))).toBe("unfinished");
-    expect(seoAuditCheckState(check("requested"), after(180))).toBe(
-      "unfinished",
-    );
+  it("says an open check runs late after three hours", () => {
+    expect(seoAuditCheckState(check("running"), after(180))).toBe("late");
+    expect(seoAuditCheckState(check("requested"), after(180))).toBe("late");
   });
 
   it("keeps a saved result or a failure whatever its age", () => {
@@ -49,16 +47,22 @@ describe("seoAuditListRefetchMs", () => {
     );
   });
 
-  it("stops when every check finished, failed or never ended", () => {
+  it("keeps reading while a late check can still block the Audit", () => {
+    expect(seoAuditListRefetchMs([audit(check("running"))], after(180))).toBe(
+      SEO_AUDIT_LIST_REFRESH_MS,
+    );
+    expect(seoAuditListRefetchMs([audit(check("requested"))], after(600))).toBe(
+      SEO_AUDIT_LIST_REFRESH_MS,
+    );
+  });
+
+  it("stops when every check finished or failed", () => {
     expect(
       seoAuditListRefetchMs(
         [audit(check("completed")), audit(check("failed")), audit(null)],
         after(1),
       ),
     ).toBe(false);
-    expect(seoAuditListRefetchMs([audit(check("running"))], after(180))).toBe(
-      false,
-    );
     expect(seoAuditListRefetchMs([], after(1))).toBe(false);
   });
 });
