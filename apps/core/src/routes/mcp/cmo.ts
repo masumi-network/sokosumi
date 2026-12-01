@@ -38,7 +38,11 @@ const PUBLIC_BOOTSTRAP_METHODS = new Set([
   "skills/get",
 ]);
 
-const PUBLIC_BOOTSTRAP_TOOLS = new Set(["cuso_register", "cuso_skills_read"]);
+const PUBLIC_BOOTSTRAP_TOOLS = new Set([
+  "cuso_plans",
+  "cuso_register",
+  "cuso_skills_read",
+]);
 
 /**
  * Allows unauthenticated MCP discovery, SEP-2640 skill inspection, and
@@ -68,6 +72,7 @@ function isUnauthenticatedBootstrapMessage(body: unknown): boolean {
     typeof params?.uri === "string"
   ) {
     return (
+      params.uri === "cuso://plans" ||
       params.uri === "skill://cuso" ||
       params.uri === "skill://cuso/" ||
       params.uri.startsWith("skill://cuso/")
