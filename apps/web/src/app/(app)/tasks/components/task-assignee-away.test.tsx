@@ -30,8 +30,25 @@ describe("TaskAssigneeAway", () => {
 
   it("names the whole stretch when it covers the due date", () => {
     render(intl(<TaskAssigneeAway away={AWAY} overDue variant="row" />));
+    // Exact spaces: Node's ICU puts thin spaces in a range and browsers do
+    // not, so a formatted range would break hydration.
     expect(
-      screen.getByText(/^Away Dec 8\s*–\s*12, including the due date$/),
+      screen.getByText("Away Dec 8 – Dec 12, including the due date"),
+    ).toBeInTheDocument();
+  });
+
+  it("names one day when the leave is a single day", () => {
+    render(
+      intl(
+        <TaskAssigneeAway
+          away={{ from: "2026-12-12", to: "2026-12-12" }}
+          overDue
+          variant="row"
+        />,
+      ),
+    );
+    expect(
+      screen.getByText("Away Dec 12, including the due date"),
     ).toBeInTheDocument();
   });
 });

@@ -23,16 +23,17 @@ export function TaskAssigneeAway({
 }) {
   const t = useTranslations("App.Tasks.Away");
   const format = useFormatter();
-  const until = format.dateTime(dueDayDate(away.to), DUE_DAY_FORMAT);
+  const day = (value: string) =>
+    format.dateTime(dueDayDate(value), DUE_DAY_FORMAT);
+  // Not `dateTimeRange`: Node's ICU puts thin spaces around the dash and
+  // browsers do not, so the server text would not hydrate.
+  const range =
+    away.from === away.to
+      ? day(away.to)
+      : `${day(away.from)} – ${day(away.to)}`;
   const text = overDue
-    ? t("overDue", {
-        range: format.dateTimeRange(
-          dueDayDate(away.from),
-          dueDayDate(away.to),
-          DUE_DAY_FORMAT,
-        ),
-      })
-    : t("until", { date: until });
+    ? t("overDue", { range })
+    : t("until", { date: day(away.to) });
 
   if (variant === "inline") {
     return (
