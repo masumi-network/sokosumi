@@ -5,7 +5,6 @@ import type {
   WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
 import {
   awayOn,
   dayKeyOf,
@@ -75,14 +74,9 @@ export function CalendarTeam({
 }) {
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
-  const [showAll, setShowAll] = useState(false);
   const days = allDays.filter((day) => !isWeekend(day));
-  const active = new Set(
-    entries.flatMap((entry) => (entry.person ? [entry.person.id] : [])),
-  );
-  const listed = people.filter(
-    (person) => showAll || person.id === currentUserId || active.has(person.id),
-  );
+  // Everyone the viewer added is a row, busy or not.
+  const listed = people;
 
   return (
     <div
@@ -234,15 +228,6 @@ export function CalendarTeam({
           })}
         </tbody>
       </table>
-      {people.length > listed.length ? (
-        <button
-          className="text-muted-foreground hover:text-foreground px-3 py-2 text-xs"
-          onClick={() => setShowAll(true)}
-          type="button"
-        >
-          {t("rail.showAll", { count: people.length })}
-        </button>
-      ) : null}
     </div>
   );
 }
