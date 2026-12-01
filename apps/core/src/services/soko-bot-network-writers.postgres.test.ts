@@ -77,13 +77,12 @@ const enabled =
 
 // Counts measured at the pool against origin/main on each layout.
 const mainnetStatements = {
-  "hire approval": [32, 32],
-  "input refusal": [32, 32],
-  "attach null": [31, 31],
-  "attach mainnet": [31, 31],
-  "attach preprod": [31, 31],
-  "recover null": [9, 9],
-  "recover mainnet": [9, 9],
+  "hire approval": [33, 33],
+  "input refusal": [33, 33],
+  "attach null": [32, 32],
+  "attach mainnet": [32, 32],
+  "recover null": [11, 11],
+  "recover mainnet": [11, 11],
   create_task: [55, 58],
   adopt: [6, 6],
   archive_task: [53, 56],
@@ -491,7 +490,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       ["mainnet", "mainnet"],
       ["preprod", "preprod"],
     ] as const)(
-      "accepts a reservation with Network %s as %s",
+      "honours the Mainnet fence for a reservation tagged %s",
       async (network, expected) => {
         const recovering = mode === "recover";
         const {
@@ -517,6 +516,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
         });
 
         if (!recovering) {
+          vi.mocked(createAgentJobForUser).mockClear();
           vi.mocked(createAgentJobForUser).mockImplementationOnce(
             async (input) => {
               await input.beforeSellerStart?.();
@@ -541,20 +541,23 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
               "soko_bot_turn: 0\nsoko_bot_delegation: 1\nsoko_bot_schedule: 0\n",
           });
         }
-        const label = `${mode} ${network}` as const;
-        if (label === "recover preprod") {
+        if (network === "preprod") {
           await expect(
             sokoBotRuntimeService.resolveDecision(userId, decision.id, true),
           ).rejects.toMatchObject({ kind: "soko_bot_network_stale" });
           await expect(reservation()).resolves.toMatchObject({
-            jobId,
+            jobId: recovering ? jobId : null,
             network,
-            outcome: "processing",
+            outcome: recovering ? "processing" : "failed",
           });
+          if (!recovering) {
+            expect(vi.mocked(createAgentJobForUser)).not.toHaveBeenCalled();
+            vi.mocked(createAgentJobForUser).mockReset();
+          }
           return;
         }
         await expect(
-          countMainnetStatements(label, () =>
+          countMainnetStatements(`${mode} ${network}`, () =>
             sokoBotRuntimeService.resolveDecision(userId, decision.id, true),
           ),
         ).resolves.toMatchObject({

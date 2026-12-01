@@ -822,6 +822,7 @@ vi.mock("@/lib/db/transaction", () => ({
           findMany: vi.fn().mockResolvedValue([]),
         },
         sokoBotDelegation: {
+          findUnique: delegationFindUniqueMock,
           create: delegationCreateMock,
           update: delegationUpdateMock,
           updateMany: transactionDelegationUpdateManyMock,
@@ -7849,6 +7850,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     delegationUpdateMock.mockResolvedValue({});
     delegationUpdateManyMock.mockResolvedValue({ count: 1 });
     hireAttachExecuteRawMock.mockResolvedValue(1);
+    subtaskMove.executeRaw.mockResolvedValue(1);
     transactionDelegationUpdateManyMock.mockResolvedValue({ count: 1 });
     transactionBotFindFirstMock.mockResolvedValue(botRow());
     createAgentClientMock.mockReturnValue({
@@ -8035,6 +8037,11 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(sellerStartMock.mock.invocationCallOrder[0]).toBeLessThan(
       hireAttachExecuteRawMock.mock.invocationCallOrder[0] ?? 0,
     );
+    expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
+      }),
+    );
   });
 
   it("charges a hire with its bot's Project, though the hire names none", async () => {
@@ -8146,6 +8153,11 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(createAgentJobForUserMock).not.toHaveBeenCalled();
     expect(jobInputFindManyMock).not.toHaveBeenCalled();
     expect(decisionUpdateManyMock).not.toHaveBeenCalled();
+    expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
+      }),
+    );
   });
 
   it("keeps an unlinked ambiguous processing hire recoverable", async () => {
@@ -8544,6 +8556,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
         }),
       }),
     );
+    expect(subtaskMove.executeRaw).not.toHaveBeenCalled();
   });
 
   it("allows exactly one failed-reservation retry to cross the seller fence", async () => {
@@ -8624,6 +8637,11 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(decisionUpdateManyMock).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "EXPIRED" }),
+      }),
+    );
+    expect(subtaskMove.executeRaw).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
       }),
     );
   });
