@@ -121,7 +121,7 @@ interface CrossingForeignKeyEntry {
   targetColumns: string[];
   onDelete: string;
   onUpdate: string;
-  status: "kept" | "retires in 54-7" | "retires in 54-13";
+  status: "kept" | "retires in 54-13";
 }
 
 function renderTemplate(
@@ -192,9 +192,6 @@ function retirementStatus(
   ownerModel: string,
   fieldName: string,
 ): CrossingForeignKeyEntry["status"] {
-  if (ownerModel === "TaskEvent" && fieldName === "transaction") {
-    return "retires in 54-7";
-  }
   if (ownerModel === "SokoBotDelegation" && fieldName === "job") {
     return "retires in 54-13";
   }
@@ -498,7 +495,7 @@ function buildPositiveProbeSource(
     if (phase === "current") {
       lines.push(
         "  void db.taskEvent.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet', transactionId: 'tx-1' },",
+        "    data: { workspaceId: ws.id, network: 'mainnet' },",
         "  });",
         "  void db.sokoBotDelegation.create({",
         "    data: { workspaceId: ws.id, network: 'mainnet', jobId: 'job-1' },",
@@ -517,6 +514,9 @@ function buildPositiveProbeSource(
     lines.push(
       "  const payloadCheck: Prisma.$WorkspacePayload | null = null;",
       "  void payloadCheck;",
+      "  // @ts-expect-error The debit belongs to TaskEventCharge.",
+      "  const debitField = { transactionId: true } satisfies Prisma.TaskEventSelect;",
+      "  void debitField;",
     );
   } else {
     lines.push(
@@ -1051,17 +1051,11 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
 
       // Guard the complete real crossing FK table (identities, column orders,
       // nullabilities, onDelete, onUpdate, and ticket-54 retirements).
-      // @ignore hides this physical FK from Prisma. 54-7 removes its entry with the column.
-      const physicalOnlyForeignKeys = new Set([
-        "taskEvent_transactionId_fkey",
-        "soko_bot_delegation_jobId_fkey",
-      ]);
       const exposedForeignKeys = expectedRealCrossingFks.filter(
-        (fk) => !physicalOnlyForeignKeys.has(fk.constraintName),
+        (fk) => fk.constraintName !== "soko_bot_delegation_jobId_fkey",
       );
-      expect(exposedForeignKeys).toHaveLength(
-        expectedRealCrossingFks.length - physicalOnlyForeignKeys.size,
-      );
+      expect(expectedRealCrossingFks).toHaveLength(36);
+      expect(exposedForeignKeys).toHaveLength(35);
       expect(inventory.crossingForeignKeys).toEqual(exposedForeignKeys);
       const retiredFks = inventory.crossingForeignKeys.filter(
         (fk) => fk.status !== "kept",

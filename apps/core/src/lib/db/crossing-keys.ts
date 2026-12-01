@@ -257,16 +257,6 @@ export const NETWORK_TO_SHARED_KEYS = [
 
 export const SHARED_TO_NETWORK_KEYS = [
   [
-    "taskEvent",
-    ["transactionId"],
-    "Transaction",
-    "SetNull",
-    "Cascade",
-    true,
-    [],
-    "tagged",
-  ],
-  [
     "soko_bot_delegation",
     ["jobId"],
     "Job",

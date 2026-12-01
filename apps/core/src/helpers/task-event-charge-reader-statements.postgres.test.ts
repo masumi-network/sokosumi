@@ -2,6 +2,14 @@ import "@hono/zod-openapi";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  if (!process.env.READER_FIXTURE_FILE) await useHistoricalTaskEventDatabase();
+});
+
 import { recordStatements } from "@/test/record-statements";
 import {
   postgres,

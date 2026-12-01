@@ -2,6 +2,14 @@ import { randomUUID } from "node:crypto";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
+
 import * as env from "@/config/env";
 import { errorHandler } from "@/helpers/error-handler";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";

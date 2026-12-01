@@ -3,6 +3,13 @@ import type { Prisma } from "@sokosumi/database";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
+
 import type { Network } from "@/lib/network";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 import {
