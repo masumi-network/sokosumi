@@ -358,6 +358,13 @@ jobs:
           JOB_SYNC_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm --filter @sokosumi/database exec vitest run src/helpers/job-sync.postgres.test.ts
 
+      # Creates and drops its own uniquely named fixture databases; leaves
+      # `sokosumi` untouched.
+      - name: Test restricted Prisma client fixtures against PostgreSQL
+        env:
+          PRISMA_SUBSETS_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/prisma-subsets.postgres.test.ts
+
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base
       # branch. On pull_request, HEAD is the PR merge commit. Its first parent
