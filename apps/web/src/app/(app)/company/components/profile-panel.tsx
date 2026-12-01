@@ -2,7 +2,7 @@
 import type { Company } from "@sokosumi/core-client";
 import { Pencil, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import {
   type CompanyDraft,
@@ -43,7 +43,14 @@ function sectionLabel(section: SectionKey): string {
  * with its facts. Each card edits in a sheet, so the page never turns into
  * one long form.
  */
-export function ProfilePanel({ company: initialData }: { company: Company }) {
+export function ProfilePanel({
+  company: initialData,
+  organization,
+}: {
+  company: Company;
+  /** The workspace's name, logo and DESIGN.md, rendered by the page. */
+  organization?: ReactNode;
+}) {
   const t = useTranslations("App.Company.profile");
   const company = useCompany(initialData).data ?? initialData;
   const { profile, source } = company.profile;
@@ -63,6 +70,7 @@ export function ProfilePanel({ company: initialData }: { company: Company }) {
 
   return (
     <div className="grid gap-4">
+      {organization}
       <div className={cn(HOLDER_CLASS, "p-3")}>
         <div
           className={cn(

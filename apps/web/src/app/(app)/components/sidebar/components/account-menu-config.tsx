@@ -117,6 +117,8 @@ export function getAccountNavItems({
     },
   ];
 
+  // The organization's billing, seats, spend and deletion. Its members live
+  // on Company › Team and its name on Company › Profile.
   if (activeOrganizationMember) {
     items.push({
       key: "organization",
