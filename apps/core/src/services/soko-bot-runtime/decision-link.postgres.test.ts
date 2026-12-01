@@ -17,6 +17,7 @@ import {
 import { delegationJobLink } from "@/helpers/soko-bot-delegation-job";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { sokoBotEventsSyncService } from "@/services/soko-bot-events-sync.service";
 import { expectCoreLog } from "@/test/core-log";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
@@ -27,6 +28,7 @@ import {
 import {
   checkDelegationJobGate,
   delegation,
+  delegationJobGateSql,
   link,
   net,
 } from "@/test-fixtures/delegation-job";
@@ -62,9 +64,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       await db?.end();
       await prisma.$disconnect();
     });
-    let expectedMissing = 0;
     beforeEach(async () => {
-      expectedMissing = 0;
       // Includes tagged and untagged old-shape hires, a sibling tool call and equal split Job IDs.
       world = await seedDecisionJob(db);
       vi.mocked(ssrfSafeFetch)
@@ -74,12 +74,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         );
       return async () => {
         try {
-          await checkDelegationJobGate(
-            db,
-            world.ids.turn,
-            "decision-link",
-            expectedMissing,
-          );
+          await checkDelegationJobGate(db, world.ids.turn, "decision-link");
         } finally {
           await world.cleanup();
         }
@@ -271,7 +266,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       "retries an old input reservation with link present %s without writing a link",
       async (present) => {
         useSplitInputDelegates();
-        expectedMissing = present ? 0 : 1;
         const input = await world.decision("provide_job_input");
         const row = await prisma.sokoBotDelegation.create({
           data: {
@@ -281,6 +275,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             network: "mainnet",
             jobId: world.ids.job,
             outcome: "failed",
+            createdAt: new Date("2000-01-01"),
             updatedAt: new Date("2000-01-01"),
           },
         });
@@ -302,15 +297,21 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         expect(after?.updatedAt.valueOf()).toBeGreaterThanOrEqual(
           promotion.valueOf(),
         );
-        const gate = (
-          await db.query(
-            `SELECT count(*) FILTER(WHERE d."jobId" IS NOT NULL AND l."delegationId" IS NULL AND d."updatedAt">=$2)::int AS job_without_link,
-        count(*) FILTER(WHERE l."delegationId" IS NOT NULL AND d."jobId" IS DISTINCT FROM l."jobId")::int AS link_differs_from_column,
-        count(*) FILTER(WHERE l."delegationId" IS NOT NULL AND d.network IS DISTINCT FROM l.network)::int AS link_differs_from_tag
-        FROM ${delegation} d LEFT JOIN ${link("mainnet")} l ON l."delegationId"=d.id WHERE d.id=$1`,
-            [row.id, promotion],
-          )
-        ).rows[0];
+        const event = await world.scope.networkDb.jobEvent.create({
+          data: { jobId: world.ids.job, status: "RUNNING" },
+        });
+        await sokoBotEventsSyncService.syncDelegatedWork({
+          sokoBotId: world.ids.bot,
+          turnIds: [world.ids.turn],
+          abortSignal: new AbortController().signal,
+          shouldContinue: () => true,
+        });
+        expect((await input.reservation())?.lastSeenEventId).toBe(event.id);
+        const query = delegationJobGateSql("mainnet", "id");
+        const gate = (await db.query(query, [promotion.toISOString(), row.id]))
+          .rows[0];
+        const allAges = (await db.query(query, ["-infinity", row.id])).rows[0];
+        expect(allAges.job_without_link).toBe(present ? 0 : 1);
         if (process.env.DECISION_GATE_OUT) {
           const { appendFileSync } = await import("node:fs");
           appendFileSync(
@@ -325,7 +326,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         }
         // Outcome-only retries refresh updatedAt even when the previous release wrote the Job.
         expect(gate).toEqual({
-          job_without_link: present ? 0 : 1,
+          job_without_link: 0,
+          column_names_missing_job: 0,
           link_differs_from_column: 0,
           link_differs_from_tag: 0,
         });
