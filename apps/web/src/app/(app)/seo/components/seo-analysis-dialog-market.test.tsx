@@ -1441,6 +1441,22 @@ describe("Search Console property of a focus page", () => {
     expect(third).toEqual(first);
   });
 
+  it("clears a picked property once the reader reviews the connections", async () => {
+    mutate.mockResolvedValueOnce(refusal("page-blog", BLOG));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    const choice = await screen.findByRole("radiogroup");
+    await user.click(within(choice).getByRole("radio", { name: BLOG[1] }));
+    await reviewConnections(user);
+    expect(screen.getByRole("radio", { name: BLOG[1] })).not.toBeChecked();
+    await user.click(
+      screen.getByRole("button", { name: "Retry and start audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = bodies();
+    expect(second).toEqual(first);
+  });
+
   it("drops a chosen property when Core refuses the access, not the property", async () => {
     mutate
       .mockResolvedValueOnce(refusal("page-blog", BLOG))

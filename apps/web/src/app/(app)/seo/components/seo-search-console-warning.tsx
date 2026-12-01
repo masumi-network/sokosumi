@@ -220,6 +220,8 @@ export function SeoSearchConsoleWarning({
             onClose={() => {
               setRepairing(false);
               setReviewedConnection(true);
+              // A property picked before the review may no longer be the one, as in the form.
+              setFocusProperty(undefined);
               onReviewed?.();
             }}
           />
