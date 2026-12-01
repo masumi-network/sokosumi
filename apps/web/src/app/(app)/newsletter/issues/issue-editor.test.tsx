@@ -32,6 +32,9 @@ const mocks = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   preview: vi.fn(),
 }));
+vi.mock("@/lib/auth/auth.client", () => ({
+  useSession: () => ({ data: null }),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
 }));

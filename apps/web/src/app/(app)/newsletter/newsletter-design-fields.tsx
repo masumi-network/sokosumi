@@ -26,6 +26,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { NewsletterSettingsValues } from "@/lib/schemas/newsletter";
 import { formatBytes } from "@/lib/utils/format-bytes";
+import { CompanyFooterButton } from "./company-footer-button";
 import { NewsletterImageUpload } from "./newsletter-image-upload";
 
 const FONTS = [
@@ -310,6 +311,16 @@ export function NewsletterDesignFields({
               <FormControl>
                 <Textarea {...field} rows={3} />
               </FormControl>
+              <CompanyFooterButton
+                value={field.value}
+                onChange={(text) =>
+                  form.setValue("footerText", text, {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  })
+                }
+                disabled={disabled}
+              />
               <FormMessage />
             </FormItem>
           )}

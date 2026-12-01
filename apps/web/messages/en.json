@@ -4635,6 +4635,15 @@
             "square": "Square",
             "rounded": "Rounded",
             "pill": "Pill"
+          },
+          "company": {
+            "use": "Use company details",
+            "filled": "Footer filled from your company profile",
+            "undo": "Undo",
+            "missing": "No company details yet. <link>Add them in Company</link>, then try again.",
+            "error": "Couldn't load your company details. Try again.",
+            "registration": "Registration: {value}",
+            "vat": "VAT ID: {value}"
           }
         }
       }

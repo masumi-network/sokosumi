@@ -8,6 +8,7 @@ import {
   getCompany,
   getCompanyLeaveExportCsv,
   getCompanyPeopleById,
+  getCompanyProfile,
   type PutCompanyProfileRequest,
   patchCompanyPeopleById,
   patchCompanyRoundsById,
@@ -28,6 +29,9 @@ function options() {
 export const companyService = {
   async get() {
     return (await getCompany({ ...options() })).data.data;
+  },
+  async profile() {
+    return (await getCompanyProfile({ ...options() })).data.data;
   },
   async putProfile(body: PutCompanyProfileRequest) {
     return (await putCompanyProfile({ ...options(), body })).data.data;

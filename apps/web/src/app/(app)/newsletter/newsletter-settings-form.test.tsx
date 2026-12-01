@@ -21,6 +21,9 @@ vi.mock("@/lib/actions/newsletter/action", () => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
 }));
+vi.mock("@/lib/auth/auth.client", () => ({
+  useSession: () => ({ data: null }),
+}));
 vi.mock("sonner", () => ({
   toast: { success: mocks.success, error: mocks.error },
 }));

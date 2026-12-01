@@ -4,6 +4,10 @@
       "cli": "company get",
       "mcp": "company_get"
     },
+    "GET /company/profile": {
+      "cli": "company get-profile",
+      "mcp": "company_get_profile"
+    },
     "PUT /company/profile": {
       "cli": "company set-profile",
       "mcp": "company_set_profile"

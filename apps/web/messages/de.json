@@ -4635,6 +4635,15 @@
             "square": "Eckig",
             "rounded": "Abgerundet",
             "pill": "Pille"
+          },
+          "company": {
+            "use": "Unternehmensdaten übernehmen",
+            "filled": "Fußzeile aus dem Unternehmensprofil übernommen",
+            "undo": "Rückgängig",
+            "missing": "Noch keine Unternehmensdaten. <link>Unter Unternehmen eintragen</link> und erneut versuchen.",
+            "error": "Unternehmensdaten konnten nicht geladen werden. Versuche es erneut.",
+            "registration": "Registrierung: {value}",
+            "vat": "USt-IdNr.: {value}"
           }
         }
       }

@@ -18,6 +18,9 @@ import { NEWSLETTER, NEWSLETTER_PROJECT_ID } from "@/test/newsletter";
 import { NewsletterSignupDesigner } from "./signup-form-designer";
 
 const mocks = vi.hoisted(() => ({ save: vi.fn(), subscribe: vi.fn() }));
+vi.mock("@/lib/auth/auth.client", () => ({
+  useSession: () => ({ data: null }),
+}));
 vi.mock("@/lib/actions/newsletter/action", () => ({
   saveNewsletterSettings: mocks.save,
 }));

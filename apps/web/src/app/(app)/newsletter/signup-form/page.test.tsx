@@ -25,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   settings: vi.fn(),
 }));
 
+vi.mock("@/lib/auth/auth.client", () => ({
+  useSession: () => ({ data: null }),
+}));
 vi.mock("@/i18n/client-message-boundary", () => ({
   ClientMessageBoundary: ({ children }: { children: ReactNode }) => children,
 }));
