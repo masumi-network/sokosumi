@@ -9,6 +9,7 @@ import {
   calendarEntrySource,
   NO_ENTRIES,
   pageInMemory,
+  usersById,
 } from "./read-shared.js";
 
 /** Newsletter issues at their scheduled time, else their sent time. */
@@ -47,9 +48,11 @@ export const readNewsletter: CalendarReader = async (ctx) => {
       sentAt: true,
       projectId: true,
       workspaceId: true,
+      creatorUserId: true,
       project: { select: { name: true } },
     },
   });
+  const creators = await usersById(issues.map((issue) => issue.creatorUserId));
   return pageInMemory(
     issues.flatMap((issue) => {
       const scheduledAt = issue.scheduledAt ?? issue.sentAt;
@@ -67,6 +70,9 @@ export const readNewsletter: CalendarReader = async (ctx) => {
                 workspaceId: issue.workspaceId,
                 projectId: issue.projectId,
               }),
+              person:
+                (issue.creatorUserId && creators.get(issue.creatorUserId)) ||
+                null,
             }),
           ]
         : [];

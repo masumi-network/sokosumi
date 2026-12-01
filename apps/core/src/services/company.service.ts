@@ -146,35 +146,6 @@ export function visiblePeopleWhere(
     : { workspaceId: actor.workspaceId, userId: actor.userId };
 }
 
-/**
- * The leave rows a user may see in a workspace, without the actor resolved:
- * all of them for the organization's owner or an admin, their own otherwise.
- * The Calendar reads with this.
- */
-export function leaveVisibleToUserWhere(
-  workspaceId: string,
-  userId: string,
-): Prisma.CompanyLeaveWhereInput {
-  return {
-    workspaceId,
-    OR: [
-      { person: { userId } },
-      {
-        workspace: {
-          organization: {
-            members: {
-              some: {
-                userId,
-                role: { in: [MemberRole.OWNER, MemberRole.ADMIN] },
-              },
-            },
-          },
-        },
-      },
-    ],
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Pure maths
 // ---------------------------------------------------------------------------

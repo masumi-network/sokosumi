@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, Suspense, useState } from "react";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
@@ -73,6 +73,7 @@ function ScopedMenuItems({
   const t = useTranslations("App.Sidebar.Content.MenuItems");
   const pathname = usePathname();
   const navPathname = useNavPathname();
+  const searchParams = useSearchParams();
   const { isMobile } = useSidebar();
   const markFeatureSeen = useMarkFeatureSeen();
 
@@ -86,18 +87,33 @@ function ScopedMenuItems({
     feature,
     prefetchContent,
     exact,
+    query,
+    defaultForHref,
   }: SidebarDestination) {
     const label = t(labelKey);
-    const isActive = exact
+    const onPath = exact
       ? navPathname === href
       : isPathActive(navPathname, href);
+    // A row with a query is one view of a shared page: current only for its view.
+    const isActive =
+      onPath &&
+      (!query ||
+        Object.entries(query).every(
+          ([key, value]) =>
+            searchParams.get(key) === value ||
+            (defaultForHref === true && searchParams.get(key) === null),
+        ));
+    const scoped = hrefFor(href);
+    const target = query
+      ? `${scoped}${scoped.includes("?") ? "&" : "?"}${new URLSearchParams(query)}`
+      : scoped;
 
     return (
       <SidebarMenuItem key={key}>
         <SidebarMenuButton asChild isActive={isActive}>
           <SheetClose asChild>
             <RestingIntentLink
-              href={hrefFor(href)}
+              href={target}
               // The list on screen needs no prefetch of its own content. A
               // task detail page still marks Tasks active, so match exactly.
               prefetchContent={prefetchContent === true && pathname !== href}

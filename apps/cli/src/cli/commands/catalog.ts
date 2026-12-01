@@ -623,6 +623,23 @@ export const CLI_COMMAND_CATALOG = [
     operation: "GET /workspaces/calendar/sources",
   },
   {
+    command: "workspaces calendar-connections",
+    usage: "[--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /workspaces/calendar/connections",
+  },
+  {
+    command: "workspaces set-calendar-visibility",
+    usage:
+      'CONNECTION_ID --input-json \'{"calendarVisibility":"SHARED"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "PATCH /workspaces/calendar/connections/{id}",
+  },
+  {
+    command: "workspaces hide-calendar-event",
+    usage:
+      'CONNECTION_ID --input-json \'{"eventId":"EVENT_ID"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "POST /workspaces/calendar/connections/{id}/hide",
+  },
+  {
     command: "workspaces social-posts",
     usage: "[--organization-slug WORKSPACE_SLUG]",
     operation: "GET /workspaces/social-posts",

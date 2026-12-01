@@ -15,6 +15,7 @@ import {
   type CalendarEntry,
   type CalendarReader,
   calendarEntrySource,
+  calendarPerson,
   pageInMemory,
 } from "./read-shared.js";
 
@@ -74,6 +75,8 @@ export const readSokoBot: CalendarReader = async (ctx) => {
           status: true,
           proactivePaused: true,
           project: { select: { name: true } },
+          user: { select: { id: true, name: true, image: true } },
+          createdByUser: { select: { id: true, name: true, image: true } },
         },
       },
     },
@@ -126,6 +129,8 @@ export const readSokoBot: CalendarReader = async (ctx) => {
       originalAt: originalAt.toISOString(),
       canChange: runState === "upcoming" && !cuso && at > now && at <= horizon,
       ...calendarEntrySource({ workspaceId, projectId: bot.projectId }),
+      // A personal bot runs for its owner; a shared one for whoever set it up.
+      person: calendarPerson(bot.user ?? bot.createdByUser),
     });
   }
 

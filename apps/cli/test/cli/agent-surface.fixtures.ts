@@ -642,6 +642,29 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "GET /workspaces/calendar/sources": {
     argv: [...API, "workspaces", "calendar-sources"],
   },
+  "GET /workspaces/calendar/connections": {
+    argv: [...API, "workspaces", "calendar-connections"],
+  },
+  "PATCH /workspaces/calendar/connections/{id}": {
+    argv: [
+      ...API,
+      "workspaces",
+      "set-calendar-visibility",
+      "11111111-1111-7111-8111-111111111111",
+      "--input-json",
+      '{"calendarVisibility":"SHARED"}',
+    ],
+  },
+  "POST /workspaces/calendar/connections/{id}/hide": {
+    argv: [
+      ...API,
+      "workspaces",
+      "hide-calendar-event",
+      "11111111-1111-7111-8111-111111111111",
+      "--input-json",
+      '{"eventId":"evt_1"}',
+    ],
+  },
   "GET /workspaces/social-posts": {
     argv: [...API, "workspaces", "social-posts"],
   },

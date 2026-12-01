@@ -17,20 +17,20 @@ import {
   workspaceCalendarEntrySchema,
   workspaceCalendarQuerySchema,
 } from "@/schemas/workspace-calendar.schema";
-
 import {
   getCalendarAccessWhere,
   parseWorkspaceCalendarQuery,
   readWorkspaceCalendar,
   requestsFeatures,
 } from "./read.js";
+import { assertCanViewAs } from "./read-meetings.js";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
     method: "get",
     path: "/calendar",
     description:
-      "List the Calendar of the active workspace: Task Schedule Runs (planned ones and the ones that created their Task) and Queued Tasks, plus the features asked for with `types`",
+      "List the Calendar of the active workspace: Task Schedule Runs (planned ones and the ones that created their Task) and Queued Tasks, plus the features asked for with `types` (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`.",
     tags: ["Workspaces"],
     request: {
       query: workspaceCalendarQuerySchema,
@@ -57,6 +57,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       requireUserAuthContext(c.var.authContext);
     }
     const workspaceContext = requireWorkspaceContext(c.var.workspaceContext);
+    if (query.viewAs && query.viewAs !== userContext.userId) {
+      await assertCanViewAs(
+        userContext.userId,
+        workspaceContext.organizationId,
+      );
+    }
     const calendarQuery = parseWorkspaceCalendarQuery(query);
     const project = query.projectId
       ? await prisma.project.findFirst({

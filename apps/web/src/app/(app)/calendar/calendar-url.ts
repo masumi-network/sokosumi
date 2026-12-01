@@ -4,15 +4,11 @@ import type { CalendarPageSearchParams } from "./load-calendar-page";
 // dropped from redirects.
 const CALENDAR_PARAMS = [
   "types",
-  "assigneeId",
-  "assigneeUserId",
+  "people",
+  "viewAs",
   "date",
   "projectId",
-  "scope",
-  "status",
   "postStatus",
-  "provider",
-  "showCanceled",
   "view",
   "timezone",
   // Legacy: became `types=social`.

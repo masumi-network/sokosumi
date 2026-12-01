@@ -6,16 +6,12 @@ describe("calendarUrl", () => {
   it("keeps every param the Calendar reads", () => {
     // Required<...> fails to compile when a param is added without being listed here.
     const all: Required<CalendarPageSearchParams> = {
-      assigneeId: "a",
-      assigneeUserId: "u",
       date: "2030-01-02",
       projectId: "p",
-      scope: "owned",
       types: "contacts",
-      status: "READY",
+      people: "u1,u2",
+      viewAs: "u2",
       postStatus: "FAILED",
-      provider: "x",
-      showCanceled: "true",
       view: "week",
       timezone: "UTC",
     };

@@ -4,35 +4,44 @@ import {
 } from "@/helpers/task-schedule";
 import prisma from "@/lib/db/prisma";
 import { companyLeaveCalendarItemSchema } from "@/schemas/workspace-calendar.schema";
-import { leaveVisibleToUserWhere } from "@/services/company.service";
 
 import {
   type CalendarEntry,
   type CalendarReader,
   calendarEntrySource,
+  calendarPerson,
   pageInMemory,
 } from "./read-shared.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Leave from the Company tab, one all-day entry per day away, for the people
- * the caller may see there: everyone for the organization's owner and
- * admins, themselves for a member. Each day sits at its start in the
- * caller's time zone.
+ * Leave from the Company tab, one all-day entry per day away, for everyone
+ * on the team: who is in is what the Calendar is for, so a member sees the
+ * days away of every teammate here, while the Company tab keeps its own
+ * rule (docs/adr/0089-one-calendar-with-layers.md). Each day sits at its
+ * start in the caller's time zone.
  */
 export const readLeave: CalendarReader = async (ctx) => {
-  const { workspaceId, userId, query } = ctx;
+  const { workspaceId, query } = ctx;
   const timeZone = query.timeZone ?? "UTC";
   const firstDay = toLocalDateKey(query.from, timeZone);
   const lastDay = toLocalDateKey(new Date(query.to.getTime() - 1), timeZone);
   const rows = await prisma.companyLeave.findMany({
     where: {
-      ...leaveVisibleToUserWhere(workspaceId, userId),
+      workspaceId,
       startsOn: { lte: new Date(lastDay) },
       endsOn: { gte: new Date(firstDay) },
     },
-    include: { person: { select: { name: true } } },
+    include: {
+      person: {
+        select: {
+          name: true,
+          userId: true,
+          user: { select: { id: true, name: true, image: true } },
+        },
+      },
+    },
   });
   const entries: CalendarEntry[] = [];
   for (const row of rows) {
@@ -61,6 +70,13 @@ export const readLeave: CalendarReader = async (ctx) => {
           to,
           allDay: true,
           ...calendarEntrySource({ workspaceId, projectId: null }),
+          person: row.person.user
+            ? calendarPerson(row.person.user)
+            : {
+                id: `person:${row.personId}`,
+                name: row.person.name,
+                image: null,
+              },
         }),
       );
     }

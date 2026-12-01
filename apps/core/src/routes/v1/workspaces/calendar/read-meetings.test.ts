@@ -1,0 +1,234 @@
+import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { integrationFindMany, memberFindUnique, fetchEvents } = vi.hoisted(
+  () => ({
+    integrationFindMany: vi.fn(),
+    memberFindUnique: vi.fn(),
+    fetchEvents: vi.fn(),
+  }),
+);
+
+vi.mock("@/lib/db/prisma", () => ({
+  default: {
+    sokoBotIntegration: { findMany: integrationFindMany },
+    member: { findUnique: memberFindUnique },
+  },
+}));
+vi.mock("@/services/soko-bot-integrations.service", async (load) => ({
+  ...(await load<object>()),
+  fetchCalendarEvents: fetchEvents,
+}));
+
+import { expectCoreLog } from "@/test/core-log";
+import {
+  assertCanViewAs,
+  clearMeetingsCache,
+  meetingAsSeen,
+  readMeetings,
+} from "./read-meetings";
+import type { CalendarReadContext } from "./read-shared";
+
+const WORKSPACE = "11111111-1111-7111-8111-111111111111";
+const CONNECTION = "22222222-2222-7222-8222-222222222222";
+const OWNER = { id: "user-owner", name: "Patrick", image: null };
+const TEAMMATE = "user-teammate";
+
+const event: SokoBotCalendarEvent = {
+  provider: "googlecalendar",
+  id: "evt-1",
+  title: "Board call",
+  startsAt: "2026-12-01T10:00:00.000Z",
+  endsAt: "2026-12-01T11:00:00.000Z",
+  allDay: false,
+  location: "Meet",
+  attendees: ["Sascha <sascha@example.com>"],
+  organizer: "Patrick <patrick@example.com>",
+  description: "Q4 numbers",
+  link: "https://calendar.google.com/e/1",
+};
+
+function connection(
+  calendarVisibility: "PRIVATE" | "BUSY" | "SHARED",
+  hidden: string[] = [],
+) {
+  return {
+    id: CONNECTION,
+    provider: "googlecalendar",
+    calendarVisibility,
+    hiddenCalendarEventIds: hidden,
+  };
+}
+
+describe("meetingAsSeen", () => {
+  it("gives the owner everything, the setting included", () => {
+    const seen = meetingAsSeen(
+      connection("BUSY"),
+      OWNER,
+      event,
+      OWNER.id,
+      WORKSPACE,
+    );
+    expect(seen).toMatchObject({
+      kind: "meeting",
+      own: true,
+      busy: false,
+      title: "Board call",
+      visibility: "BUSY",
+      guests: ["Sascha <sascha@example.com>"],
+      location: "Meet",
+      description: "Q4 numbers",
+      link: "https://calendar.google.com/e/1",
+      person: OWNER,
+    });
+  });
+
+  it("gives a teammate nothing of a private calendar", () => {
+    expect(
+      meetingAsSeen(connection("PRIVATE"), OWNER, event, TEAMMATE, WORKSPACE),
+    ).toBeNull();
+  });
+
+  it("gives a teammate a busy block: time and person, no title or guests", () => {
+    expect(
+      meetingAsSeen(connection("BUSY"), OWNER, event, TEAMMATE, WORKSPACE),
+    ).toMatchObject({
+      busy: true,
+      own: false,
+      title: null,
+      visibility: null,
+      guests: [],
+      location: null,
+      description: null,
+      link: null,
+      scheduledAt: "2026-12-01T10:00:00.000Z",
+      endsAt: "2026-12-01T11:00:00.000Z",
+      person: OWNER,
+    });
+  });
+
+  it("gives a teammate the title of a shared calendar and still no guests", () => {
+    expect(
+      meetingAsSeen(connection("SHARED"), OWNER, event, TEAMMATE, WORKSPACE),
+    ).toMatchObject({
+      busy: false,
+      title: "Board call",
+      guests: [],
+      description: null,
+      link: null,
+    });
+  });
+
+  it("hides a hidden event from teammates on any setting, not from the owner", () => {
+    expect(
+      meetingAsSeen(
+        connection("SHARED", ["evt-1"]),
+        OWNER,
+        event,
+        TEAMMATE,
+        WORKSPACE,
+      ),
+    ).toBeNull();
+    expect(
+      meetingAsSeen(
+        connection("SHARED", ["evt-1"]),
+        OWNER,
+        event,
+        OWNER.id,
+        WORKSPACE,
+      ),
+    ).not.toBeNull();
+  });
+});
+
+function ctx(userId: string, viewAs?: string): CalendarReadContext {
+  return {
+    workspaceId: WORKSPACE,
+    userId,
+    query: {
+      from: new Date("2026-12-01T00:00:00.000Z"),
+      to: new Date("2026-12-08T00:00:00.000Z"),
+      cursor: null,
+      requestedCursor: null,
+      limit: 100,
+      scope: "workspace",
+      viewAs,
+    },
+    options: {},
+  };
+}
+
+describe("readMeetings", () => {
+  beforeEach(() => {
+    clearMeetingsCache();
+    fetchEvents.mockReset();
+    integrationFindMany.mockReset();
+    integrationFindMany.mockResolvedValue([
+      {
+        id: CONNECTION,
+        sokoBotId: "33333333-3333-7333-8333-333333333333",
+        provider: "googlecalendar",
+        composioAccountId: "acc",
+        connectorUserId: null,
+        cursor: null,
+        calendarVisibility: "BUSY",
+        hiddenCalendarEventIds: [],
+        sokoBot: { user: OWNER },
+      },
+    ]);
+    fetchEvents.mockResolvedValue([event]);
+  });
+
+  it("reads each connection once per five minutes for the same range", async () => {
+    const first = await readMeetings(ctx(TEAMMATE));
+    const second = await readMeetings(ctx(OWNER.id));
+    expect(fetchEvents).toHaveBeenCalledTimes(1);
+    expect(first.items[0]).toMatchObject({ busy: true, title: null });
+    expect(second.items[0]).toMatchObject({ busy: false, title: "Board call" });
+  });
+
+  it("does not read a private calendar for a teammate at all", async () => {
+    integrationFindMany.mockResolvedValue([
+      {
+        id: CONNECTION,
+        sokoBotId: "33333333-3333-7333-8333-333333333333",
+        provider: "googlecalendar",
+        composioAccountId: "acc",
+        connectorUserId: null,
+        cursor: null,
+        calendarVisibility: "PRIVATE",
+        hiddenCalendarEventIds: [],
+        sokoBot: { user: OWNER },
+      },
+    ]);
+    expect((await readMeetings(ctx(TEAMMATE))).items).toEqual([]);
+    expect(fetchEvents).not.toHaveBeenCalled();
+  });
+
+  it("reads as the member named in viewAs", async () => {
+    const asTeammate = await readMeetings(ctx(OWNER.id, TEAMMATE));
+    expect(asTeammate.items[0]).toMatchObject({ busy: true, own: false });
+  });
+
+  it("answers an empty layer when the provider fails", async () => {
+    expectCoreLog("warn", "A connected calendar could not be read");
+    fetchEvents.mockRejectedValue(new Error("provider down"));
+    expect((await readMeetings(ctx(OWNER.id))).items).toEqual([]);
+  });
+});
+
+describe("assertCanViewAs", () => {
+  it("allows the owner and an admin, refuses a member and a personal workspace", async () => {
+    memberFindUnique.mockResolvedValue({ role: "owner" });
+    await expect(assertCanViewAs("u", "org")).resolves.toBeUndefined();
+    memberFindUnique.mockResolvedValue({ role: "admin" });
+    await expect(assertCanViewAs("u", "org")).resolves.toBeUndefined();
+    memberFindUnique.mockResolvedValue({ role: "member" });
+    await expect(assertCanViewAs("u", "org")).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(assertCanViewAs("u", null)).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+});

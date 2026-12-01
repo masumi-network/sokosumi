@@ -851,13 +851,19 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "workspaces_calendar",
     operation: "GET /workspaces/calendar",
     description:
-      "List the workspace Calendar between `from` and `to`: scheduled and queued Tasks, plus the `types` asked for (social, newsletter, contacts, marketing, sokoBot).",
+      "List the workspace Calendar between `from` and `to`: scheduled and queued Tasks, plus the `types` asked for (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`.",
   },
   {
     name: "workspaces_calendar_sources",
     operation: "GET /workspaces/calendar/sources",
     description:
-      "List the workspace's Calendar sources (the workspace and each Project) and the `types` this caller may ask the Calendar for.",
+      "List the workspace's Calendar sources (the workspace and each Project), the `types` this caller may ask the Calendar for, and the team (`people`).",
+  },
+  {
+    name: "workspaces_calendar_connections",
+    operation: "GET /workspaces/calendar/connections",
+    description:
+      "The caller's connected Google and Outlook calendars in the workspace and what teammates see of each: PRIVATE, BUSY or SHARED. Changing it is the person's own step in the Web app or CLI.",
   },
   {
     name: "workspaces_social_posts",

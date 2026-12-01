@@ -283,6 +283,7 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     to: "2026-12-01T00:00:00.000Z",
   },
   workspaces_calendar_sources: {},
+  workspaces_calendar_connections: {},
   workspaces_social_posts: {},
   workspaces_social_statistics: { id: "ws-1" },
   // SOKD-370: jobs, agents and account reads.

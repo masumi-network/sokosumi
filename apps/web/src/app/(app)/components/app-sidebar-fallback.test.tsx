@@ -66,7 +66,7 @@ describe("AppSidebarFallback", () => {
   it("renders the real nav links rather than placeholders", () => {
     renderFallback();
 
-    for (const href of ["/agents", "/tasks", "/calendar"]) {
+    for (const href of ["/agents", "/tasks", "/schedules"]) {
       expect(
         screen.getByRole("link", {
           name: (_, element) => element.getAttribute("href") === href,

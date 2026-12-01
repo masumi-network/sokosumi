@@ -9,6 +9,7 @@ import { socialPostCalendarItemSchema } from "@/schemas/workspace-calendar.schem
 import {
   type CalendarReader,
   calendarEntrySource,
+  calendarPerson,
   idFilterAtCursorTime,
 } from "./read-shared.js";
 
@@ -80,7 +81,7 @@ export const readSocial: CalendarReader = async ({
           select: { externalHandle: true, avatarUrl: true },
         },
         project: { select: { name: true } },
-        scheduledByUser: { select: { name: true, image: true } },
+        scheduledByUser: { select: { id: true, name: true, image: true } },
         attempts: {
           orderBy: { attempt: "desc" },
           take: 1,
@@ -133,6 +134,7 @@ export const readSocial: CalendarReader = async ({
         workspaceId: post.workspaceId,
         projectId: post.projectId,
       }),
+      person: calendarPerson(post.scheduledByUser),
     });
   });
   return { items: socialItems, total: postCount };

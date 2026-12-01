@@ -6,12 +6,16 @@ import {
   Building2,
   CalendarDays,
   CalendarOff,
+  CalendarRange,
   Clapperboard,
   FolderArchive,
   HardDrive,
   ImagePlus,
   Landmark,
   LayoutDashboard,
+  LayoutGrid,
+  Link2,
+  ListOrdered,
   ListTodo,
   LockKeyhole,
   Mail,
@@ -45,6 +49,7 @@ interface MenuItemConfig {
 /** The headings the nav's destinations sit under, in the order they show. */
 export const NAV_GROUPS = [
   { id: "work", Icon: Briefcase },
+  { id: "calendar", Icon: CalendarDays },
   { id: "records", Icon: FolderArchive },
   { id: "company", Icon: Building2 },
   { id: "marketing", Icon: PanelsTopLeft },
@@ -62,6 +67,14 @@ interface NavDestination extends MenuItemConfig {
   requiresNewsletter?: true;
   /** For the organization's owner and admins; a member has no business there. */
   requiresCompanyManage?: true;
+  /**
+   * A query the row adds to `href`: the Calendar's views are one page. The
+   * row is current when the page's `view` matches, or none is set and this
+   * is the default.
+   */
+  query?: Readonly<Record<string, string>>;
+  /** The row that is current on `href` without a query. */
+  defaultForHref?: true;
 }
 
 export const AGENTS_ROUTE = "/agents";
@@ -94,14 +107,49 @@ export const NAV_DESTINATIONS = [
     group: "work",
     prefetchContent: true,
   },
-  // Every dated feature is a filter on this one page.
+  // One calendar with layers (docs/adr/0089-one-calendar-with-layers.md):
+  // the four views are one page, each row a `view`.
   {
-    key: "calendar",
+    key: "calendar-week",
     href: "/calendar",
-    labelKey: "calendar",
-    Icon: CalendarDays,
-    group: "work",
+    query: { view: "week" },
+    defaultForHref: true,
+    labelKey: "calendarWeek",
+    Icon: CalendarRange,
+    group: "calendar",
     prefetchContent: true,
+  },
+  {
+    key: "calendar-month",
+    href: "/calendar",
+    query: { view: "month" },
+    labelKey: "calendarMonth",
+    Icon: LayoutGrid,
+    group: "calendar",
+  },
+  {
+    key: "calendar-team",
+    href: "/calendar",
+    query: { view: "team" },
+    labelKey: "calendarTeam",
+    Icon: Users,
+    group: "calendar",
+  },
+  {
+    key: "calendar-agenda",
+    href: "/calendar",
+    query: { view: "agenda" },
+    labelKey: "calendarAgenda",
+    Icon: ListOrdered,
+    group: "calendar",
+  },
+  {
+    key: "calendar-connections",
+    href: "/calendar/connections",
+    labelKey: "calendarConnections",
+    Icon: Link2,
+    group: "calendar",
+    exact: true,
   },
   // Workspace-wide like Files, so it is not scoped to the reader's project.
   {
