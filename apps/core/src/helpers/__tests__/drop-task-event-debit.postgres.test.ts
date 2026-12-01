@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { restoreEventDebitCatalog } from "@/test/historical-task-event-database";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
@@ -18,6 +18,7 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
   let db: Client;
   let copy: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
   let forward: string;
+  let writerPid: number;
 
   beforeAll(async () => {
     const source =
@@ -26,6 +27,8 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
     copy = await copyPostgresTestDatabase(source, "task_event_pick_test");
     db = new Client({ connectionString: copy.url });
     await db.connect();
+    writerPid = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+    await db.query("SET lock_timeout = '137ms'");
     const migrations = new URL(
       "../../../../../packages/database/prisma/migrations/",
       import.meta.url,
@@ -55,6 +58,35 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
     ).rows;
   }
 
+  const shared = `"${names.DATABASE_SCHEMA_SHARED}"`;
+
+  async function insertCharge(id: string) {
+    await db.query(
+      `INSERT INTO ${shared}."user"(id,name,email,"updatedAt","createdAt","emailVerified") VALUES($1,$1,$2,now(),now(),false)`,
+      [id, id + "@example.invalid"],
+    );
+    await db.query(
+      `INSERT INTO ${shared}.workspace(id,"updatedAt","userId") VALUES($1::uuid,now(),$2)`,
+      [id, id],
+    );
+    await db.query(
+      `INSERT INTO ${shared}.task(id,"updatedAt","workspaceId",name) VALUES($1,now(),$2::uuid,$1)`,
+      [id, id],
+    );
+    await db.query(
+      `INSERT INTO ${debit}(id,"updatedAt",amount) VALUES($1,now(),-17)`,
+      [id],
+    );
+    await db.query(
+      `INSERT INTO ${event}(id,"updatedAt","taskId",network,cents) VALUES($1,now(),$1,'mainnet',19)`,
+      [id],
+    );
+    await db.query(
+      `INSERT INTO ${link}("taskEventId",network,"transactionId") VALUES($1,'mainnet',$1)`,
+      [id],
+    );
+  }
+
   it.each(["debit", "event", "task"] as const)(
     "reconciles the charge and Task History after deleting its %s",
     async (deleted) => {
@@ -62,31 +94,7 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
       await db.query("BEGIN");
       try {
         expect(await catalog()).toEqual([]);
-        const shared = `"${names.DATABASE_SCHEMA_SHARED}"`;
-        await db.query(
-          `INSERT INTO ${shared}."user"(id,name,email,"updatedAt","createdAt","emailVerified") VALUES($1,$1,$2,now(),now(),false)`,
-          [id, id + "@example.invalid"],
-        );
-        await db.query(
-          `INSERT INTO ${shared}.workspace(id,"updatedAt","userId") VALUES($1::uuid,now(),$2)`,
-          [id, id],
-        );
-        await db.query(
-          `INSERT INTO ${shared}.task(id,"updatedAt","workspaceId",name) VALUES($1,now(),$2::uuid,$1)`,
-          [id, id],
-        );
-        await db.query(
-          `INSERT INTO ${debit}(id,"updatedAt",amount) VALUES($1,now(),-17)`,
-          [id],
-        );
-        await db.query(
-          `INSERT INTO ${event}(id,"updatedAt","taskId",network,cents) VALUES($1,now(),$1,'mainnet',19)`,
-          [id],
-        );
-        await db.query(
-          `INSERT INTO ${link}("taskEventId",network,"transactionId") VALUES($1,'mainnet',$1)`,
-          [id],
-        );
+        await insertCharge(id);
         const amount = async () =>
           (
             await db.query(
@@ -141,24 +149,39 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
     },
   );
 
-  it.runIf(!onSplitLayout)(
-    "requires the original debit index before retiring the column",
-    async () => {
+  async function expectOriginalTimeout() {
+    expect((await db.query("SHOW lock_timeout")).rows).toEqual([
+      { lock_timeout: "137ms" },
+    ]);
+  }
+
+  it.runIf(!onSplitLayout).each(["before", "after"])(
+    "preserves the timeout when the %s-drop catalog is inconsistent",
+    async (stage) => {
       await db.query("BEGIN");
       try {
-        await restoreEventDebitCatalog(db);
-        await db.query('DROP INDEX public."taskEvent_transactionId_idx"');
+        if (stage === "before") {
+          await restoreEventDebitCatalog(db);
+          await db.query('DROP INDEX public."taskEvent_transactionId_idx"');
+        } else {
+          await db.query(
+            'CREATE INDEX "taskEvent_transactionId_idx" ON public."taskEvent" (id)',
+          );
+        }
+        await db.query("SAVEPOINT inconsistent");
         await expect(db.query(forward)).rejects.toMatchObject({
           code: "55000",
         });
+        await db.query("ROLLBACK TO inconsistent");
+        await expectOriginalTimeout();
       } finally {
         await db.query("ROLLBACK");
       }
     },
   );
 
-  it.runIf(!onSplitLayout).each(['public."Transaction"', 'public."taskEvent"'])(
-    "refuses a reader of %s before changing the catalog",
+  it.runIf(!onSplitLayout).each([debit, event])(
+    "preserves the old catalog when a reader of %s outlasts all attempts",
     async (table) => {
       const holder = new Client({ connectionString: copy.url });
       await holder.connect();
@@ -169,13 +192,118 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
         await expect(db.query(forward)).rejects.toMatchObject({
           code: "55P03",
         });
+        await expectOriginalTimeout();
         expect(await catalog()).toEqual([{ attname: "transactionId" }]);
       } finally {
         await holder.end();
       }
       await db.query(forward);
+      await expectOriginalTimeout();
       await db.query(forward);
+      await expectOriginalTimeout();
       expect(await catalog()).toEqual([]);
+    },
+    30_000,
+  );
+
+  function runForward() {
+    return db.query(forward).then(
+      () => null,
+      (error: Error) => error,
+    );
+  }
+
+  async function expectRetrySleep(watch: Client, pid: number) {
+    const activity = await vi.waitUntil(
+      async () => {
+        await watch.query("SELECT pg_stat_clear_snapshot()");
+        const { rows } = await watch.query<{ wait_event: string }>(
+          `SELECT wait_event FROM pg_stat_activity WHERE pid = $1 AND state = 'active'
+         AND (wait_event_type = 'Lock' OR wait_event = 'PgSleep')`,
+          [pid],
+        );
+        return rows[0];
+      },
+      { interval: 5, timeout: 5000 },
+    );
+    expect(activity.wait_event).toBe("PgSleep");
+  }
+
+  it.runIf(!onSplitLayout)(
+    "admits readers of both tables between attempts and retires the column after release",
+    async () => {
+      const holder = new Client({ connectionString: copy.url });
+      const reader = new Client({ connectionString: copy.url });
+      await holder.connect();
+      await reader.connect();
+      try {
+        await restoreEventDebitCatalog(db);
+        await holder.query("BEGIN");
+        await holder.query(`LOCK TABLE ${event} IN ACCESS SHARE MODE`);
+        const applying = runForward();
+        await expectRetrySleep(reader, writerPid);
+        await reader.query("BEGIN");
+        await reader.query(
+          `SELECT (SELECT count(*) FROM ${debit}), (SELECT count(*) FROM ${event})`,
+        );
+        const { rows } = await reader.query(
+          `SELECT pid = pg_backend_pid() AS reader, mode, granted, pg_blocking_pids(pid) AS blockers
+           FROM pg_locks WHERE pid IN (pg_backend_pid(), $1) AND relation IN ($2::regclass, $3::regclass)`,
+          [writerPid, debit, event],
+        );
+        expect(rows).toEqual(
+          Array(2).fill({
+            reader: true,
+            mode: "AccessShareLock",
+            granted: true,
+            blockers: [],
+          }),
+        );
+        await reader.query("SELECT pg_sleep(2); COMMIT");
+        await holder.query("COMMIT");
+        expect(await applying).toBeNull();
+        await expectOriginalTimeout();
+        expect(await catalog()).toEqual([]);
+      } finally {
+        await holder.end();
+        await reader.end();
+      }
+    },
+    30_000,
+  );
+
+  it.runIf(!onSplitLayout)(
+    "checks a legacy value committed between lock attempts",
+    async () => {
+      const holder = new Client({ connectionString: copy.url });
+      await holder.connect();
+      try {
+        await restoreEventDebitCatalog(db);
+        const id = uuidv7();
+        await insertCharge(id);
+        await holder.query("BEGIN");
+        await holder.query(
+          `UPDATE ${event} SET "transactionId"=$1 WHERE id=$1`,
+          [id],
+        );
+        await holder.query(`DELETE FROM ${link} WHERE "taskEventId"=$1`, [id]);
+        const applying = runForward();
+        await expectRetrySleep(holder, writerPid);
+        await holder.query("COMMIT");
+        expect(await applying).toMatchObject({
+          code: "55000",
+          message: "A Task event debit has no matching Mainnet link",
+        });
+        await expectOriginalTimeout();
+        expect(await catalog()).toEqual([{ attname: "transactionId" }]);
+        await db.query(
+          `INSERT INTO ${link} ("taskEventId", network, "transactionId") VALUES ($1,'mainnet',$1)`,
+          [id],
+        );
+        await db.query(forward);
+      } finally {
+        await holder.end();
+      }
     },
   );
 });
