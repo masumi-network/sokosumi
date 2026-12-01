@@ -2,7 +2,12 @@ import {
   type AuthEnvironment,
   type AuthManager,
 } from "../auth/auth-manager.js";
-import { COWORKER_API_KEY_PREFIX, PREPROD_API_URL } from "../auth/config.js";
+import {
+  COWORKER_API_KEY_PREFIX,
+  PREPROD_API_URL,
+  type RequestNetwork,
+} from "../auth/config.js";
+import { networkErrorKind } from "../cli/errors.js";
 import { redactErrorMessage, redactSensitive } from "../error-redaction.js";
 
 export interface CoreHttpClientOptions {
@@ -13,6 +18,7 @@ export interface CoreHttpClientOptions {
   authBaseUrl?: string;
   clientSecret?: string;
   organizationSlug?: string;
+  network?: RequestNetwork;
   fetchImpl?: typeof fetch;
 }
 
@@ -29,6 +35,7 @@ interface HttpClientOptions {
   getToken: () => string | null | Promise<string | null>;
   fetchImpl: typeof fetch;
   organizationSlug?: string;
+  network?: RequestNetwork;
   rejectRedirects?: boolean;
   contextUserId?: string;
 }
@@ -58,14 +65,27 @@ function formatBody(body: unknown): string {
   }
 }
 
+/** Core's own sentence for a Network refusal, then the variable that named the Network. */
+function networkRefusalMessage(
+  body: unknown,
+  network: RequestNetwork | undefined,
+): string | undefined {
+  if (networkErrorKind(body) === undefined) return undefined;
+  const message = (body as { message?: unknown }).message;
+  if (typeof message !== "string") return undefined;
+  return `${message}\n${network ? `SOKOSUMI_NETWORK=${network}` : "SOKOSUMI_NETWORK is not set."}`;
+}
+
 export function createApiError(
   status: number,
   body: unknown,
   knownSecrets: readonly string[] = [],
+  network?: RequestNetwork,
 ): Error {
   const safeBody = redactSensitive(body, knownSecrets);
   const error = new Error(
-    `Core API request failed with status ${status}: ${formatBody(safeBody)}`,
+    networkRefusalMessage(safeBody, network) ??
+      `Core API request failed with status ${status}: ${formatBody(safeBody)}`,
   );
   error.name = "CoreApiError";
   Object.defineProperties(error, {
@@ -103,6 +123,7 @@ function createHttpClient({
   getToken,
   fetchImpl,
   organizationSlug,
+  network,
   rejectRedirects = false,
   contextUserId,
 }: HttpClientOptions): CoreHttpClient {
@@ -121,6 +142,7 @@ function createHttpClient({
       if (organizationSlug)
         headers.set("X-Organization-Slug", organizationSlug);
       if (contextUserId) headers.set("X-Context-User-Id", contextUserId);
+      if (network) headers.set("X-Sokosumi-Network", network);
       if (token) headers.set("Authorization", `Bearer ${token}`);
       if (body !== undefined) headers.set("Content-Type", "application/json");
       response = await fetchImpl(url, {
@@ -129,7 +151,20 @@ function createHttpClient({
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
         ...(rejectRedirects ? { redirect: "error" as const } : {}),
+        // fetch keeps custom headers across origins, so a request that
+        // names a Network is never redirected.
+        ...(network ? { redirect: "manual" as const } : {}),
       });
+      if (
+        network &&
+        response.status >= 300 &&
+        response.status < 400 &&
+        response.headers.has("location")
+      ) {
+        throw new Error(
+          `Core answered with a redirect (status ${response.status}). A request that names a Network (SOKOSUMI_NETWORK=${network}) is not sent anywhere else.`,
+        );
+      }
       if (
         rejectRedirects &&
         (response.redirected ||
@@ -143,7 +178,12 @@ function createHttpClient({
       throw new Error(redactErrorMessage(error, token ? [token] : []));
     }
     if (!response.ok) {
-      throw createApiError(response.status, parsedBody, token ? [token] : []);
+      throw createApiError(
+        response.status,
+        parsedBody,
+        token ? [token] : [],
+        network,
+      );
     }
     return parsedBody as T;
   }
@@ -170,6 +210,7 @@ export function createCoreHttpClient({
   authBaseUrl,
   clientSecret,
   organizationSlug,
+  network,
   fetchImpl = fetch,
 }: CoreHttpClientOptions): CoreHttpClient {
   return createHttpClient({
@@ -178,6 +219,7 @@ export function createCoreHttpClient({
       organizationSlug === undefined
         ? undefined
         : validateOrganizationSlug(organizationSlug),
+    network,
     getToken: () =>
       authManager.getAuthTokenAsync({
         authBaseUrl,

@@ -13892,6 +13892,7 @@
           "filter": {
             "label": "Keyword-Ideen filtern",
             "all": "Alle",
+            "recommended": "Empfohlen",
             "needsAssessment": "Bewertung fehlt",
             "hint": "Für diese Ideen hat noch keine Prüfung die Conversion-Chance geschätzt. Beurteile jede selbst: Wollen ihre Suchenden dein Produkt?"
           }
@@ -14811,9 +14812,10 @@
         "connectFailed": "{provider} konnte nicht verbunden werden. Versuche es erneut.",
         "disconnectFailed": "{provider} konnte nicht getrennt werden. Versuche es erneut.",
         "popupBlocked": "Erlaube Pop-ups für {provider} und versuche es erneut.",
-        "inFlight": "Schließe zuerst die Anmeldung im offenen Fenster ab.",
         "timeout": "Die Anmeldung hat zu lange gedauert. Versuche es erneut.",
-        "pending": "Schließe die Freigabe im Verbindungsfenster ab. Wiederhole danach bei Bedarf die Prüfung.",
+        "pending": "Die Google-Freigabe ist noch nicht abgeschlossen. Wenn du in Google freigegeben hast, wiederhole die Prüfung. Sonst starte die Verbindung neu.",
+        "pendingRestart": "Die Freigabe wurde nicht abgeschlossen. Starte die Verbindung neu.",
+        "waiting": "Schließe die Freigabe im Google-Fenster ab. Wenn du das Fenster geschlossen hast, starte die Verbindung neu.",
         "changeAccount": "Konto wechseln",
         "disconnectAccount": "Trennen",
         "resume": "{provider} erneut überprüfen",

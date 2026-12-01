@@ -65,6 +65,7 @@ import {
   writeWorkspaceFile,
 } from "./local-tools";
 import { runTurnLoop } from "./loop";
+import type { TurnStallEvent } from "./stall-detector";
 import { superviseRunner } from "./supervise";
 
 interface TurnStart {
@@ -89,6 +90,10 @@ interface TurnStart {
   preamble?: string;
   /** Core runs update_plan for the whole request; an older Core sends none. */
   planLoop?: boolean;
+  /** Opt-in CMO GTM channel-weighting flag; an older Core sends none. */
+  gtmChannelWeighting?: boolean;
+  /** E8 deterministic stall detector; an older Core sends none. */
+  stallDetector?: boolean;
   /** Core classifies tool failures into typed recovery notes (experiment E5). */
   typedToolErrors?: boolean;
   /** Jev completion decider (experiment E3): run doneCheck even without a plan. */
@@ -342,6 +347,8 @@ function buildTools(
     descriptions?: Partial<Record<SokoBotCapability, string>>;
     /** Core keeps the plan, so update_plan goes to Core. */
     planLoop?: boolean;
+    /** Opt-in CMO GTM channel-weighting flag (extends `read_writing_skill` enum). */
+    gtmChannelWeighting?: boolean;
     /** Keep CoreRejected status/kind and emit typed tool errors (experiment E5). */
     typedToolErrors?: boolean;
     /** Core vs deferred split for the main loop; ignored for subagents. */
@@ -388,6 +395,7 @@ function buildTools(
     deferredTools: options.forSubagent ? null : (options.deferredTools ?? null),
     descriptions: options.descriptions,
     planLoop: options.planLoop,
+    gtmChannelWeighting: options.gtmChannelWeighting,
     typedToolErrors: options.typedToolErrors,
     executeCapability: async (capability, input, callOptions) => {
       const runLocal =
@@ -556,6 +564,20 @@ async function reportReasoning(summary: string): Promise<void> {
   );
 }
 
+/**
+ * Reports a deterministic stall-detector nudge or stop to Core as a runtime
+ * event, matching in-process turns. Losing telemetry must not fail the turn.
+ */
+async function reportStall(event: TurnStallEvent): Promise<void> {
+  await callCore("/stall", {
+    pattern: event.pattern,
+    tools: [...event.tools],
+    count: event.count,
+    strike: event.strike,
+    action: event.action,
+  }).catch(() => undefined);
+}
+
 async function main(): Promise<void> {
   let start: TurnStart;
   try {
@@ -607,6 +629,7 @@ async function main(): Promise<void> {
         forSubagent: false,
         descriptions: start.toolDescriptions,
         planLoop: start.planLoop,
+        gtmChannelWeighting: start.gtmChannelWeighting,
         typedToolErrors: start.typedToolErrors,
         deferredTools: start.deferredTools,
       },
@@ -633,6 +656,11 @@ async function main(): Promise<void> {
           })
         ).text,
     );
+    const offeredCapabilities = start.deferredTools
+      ? start.deferredTools.granted.filter((capability) =>
+          start.capabilities.includes(capability),
+        )
+      : undefined;
     const { text, finishReason } = await runTurnLoop({
       model: gateway(start.model),
       system: start.system,
@@ -648,6 +676,9 @@ async function main(): Promise<void> {
       shortForms: start.shortForms ?? [],
       cacheKey: start.cacheKey,
       fullCacheKey: start.fullCacheKey,
+      stallDetector: Boolean(start.stallDetector),
+      ...(offeredCapabilities ? { offeredCapabilities } : {}),
+      ...(start.stallDetector ? { onStall: reportStall } : {}),
       ...(start.planLoop || start.completionDecider
         ? {
             plan: {

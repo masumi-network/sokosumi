@@ -81,6 +81,11 @@ const outside = vi.hoisted(() => ({
   chargeHeld: null as Held | null,
   /** The request's deferred purchase does not run: the claim stays as written. */
   deferPurchase: false,
+  /**
+   * Runs in a fence's `nth` stamp, in its transaction before its first
+   * statement (1: the claim's lease).
+   */
+  beforeStamp: null as null | { nth: number; run: () => Promise<unknown> },
 }));
 vi.mock("@vercel/functions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/functions")>()),
@@ -142,9 +147,16 @@ vi.mock("@/services/task-payment-claim.service", async (importOriginal) => {
     preprodClaimFence: (generation: number) => {
       if (!fence) throw new Error("No fence on this release");
       const real = fence(generation);
+      let stamps = 0;
       return {
         generation,
         stamp: async (tx: Parameters<typeof real.stamp>[0]) => {
+          stamps += 1;
+          const before = outside.beforeStamp;
+          if (before?.nth === stamps) {
+            outside.beforeStamp = null;
+            await before.run();
+          }
           const stamped = await real.stamp(tx);
           const held = outside.applyHeld;
           if (held && outside.node.length > 0) {
@@ -358,6 +370,7 @@ beforeEach(async () => {
   outside.operatorHeld = null;
   outside.chargeHeld = null;
   outside.deferPurchase = false;
+  outside.beforeStamp = null;
   if (enabled) await setControl("open", "10");
 });
 
@@ -810,6 +823,69 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
           ? [{ network: "preprod", call: "resolve" }]
           : []),
       ]);
+    },
+    CASE_TIMEOUT,
+  );
+
+  // The create is what buys: the request's worker reads the claim's fence
+  // once more just before it, in its own transaction.
+  it.each([
+    ["a raise", "sends no create"],
+    ["a pause", "still buys"],
+  ] as const)(
+    "the request's worker, %s committed between its lease and its create: %s",
+    async (change, _outcome) => {
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const reference = randomBytes(20).toString("hex");
+      // Stamp 1 is the lease's; stamp 2 comes before the create.
+      outside.beforeStamp = {
+        nth: 2,
+        run: () =>
+          change === "a raise"
+            ? raisePreprodGeneration()
+            : setPreprodPaused({
+                paused: true,
+                operatorId: "fixture-operator",
+                reason: "fixture pause",
+              }),
+      };
+      if (change === "a raise") expectCoreLog("warn", REFUSAL_LOG, 1);
+      expect(
+        (
+          await post(taskId, {
+            masumiPayment: payment(unit, "Preprod", reference),
+          })
+        ).status,
+      ).toBe(201);
+      expect(outside.beforeStamp).toBeNull();
+      const [claim] = (await rows("preprod", payer.id)).claims;
+      if (change === "a pause") {
+        expect(claim).toMatchObject({
+          status: "PURCHASED",
+          externalPurchaseId: "purchase-preprod",
+        });
+        expect(outside.node).toEqual([{ network: "preprod", call: "create" }]);
+        return;
+      }
+      // Leased once, nothing sent: the row stays as leased.
+      expect(claim).toMatchObject({
+        status: "PENDING",
+        attemptCount: 1,
+        processingToken: expect.any(String),
+        externalPurchaseId: null,
+      });
+      expect(outside.node).toEqual([]);
+      const fenceEvents = coreLogEvents().filter(
+        (event) => event.operation === "task_payment_claim_fence",
+      ) as { claimId?: string; warnings?: { details?: unknown }[] }[];
+      expect(fenceEvents).toHaveLength(1);
+      expect(fenceEvents[0]?.claimId).toBe(claim?.id);
+      expect(fenceEvents[0]?.warnings?.[0]?.details).toEqual({
+        blockchainIdentifier: reference,
+        preprodGeneration: 10,
+        reason: "soko_bot_network_stale",
+      });
     },
     CASE_TIMEOUT,
   );

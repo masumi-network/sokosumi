@@ -136,8 +136,18 @@ export function useComposioOAuthPopup() {
   const runPopupOAuth = useCallback(
     async <T>(
       action: (flow: ComposioOAuthPopupFlow) => Promise<T>,
+      options?: {
+        /**
+         * Close the window that waits and start again. The opener cannot tell whether
+         * that window is still open (see the COOP note above), so the user decides.
+         */
+        replace?: boolean;
+      },
     ): Promise<ComposioOAuthPopupRunResult<T>> => {
-      if (inFlightRef.current) return { kind: "in_flight" };
+      if (inFlightRef.current) {
+        if (!options?.replace) return { kind: "in_flight" };
+        cleanupFlow(activeFlowRef.current);
+      }
 
       const nonce = crypto.randomUUID();
       const popup = window.open(

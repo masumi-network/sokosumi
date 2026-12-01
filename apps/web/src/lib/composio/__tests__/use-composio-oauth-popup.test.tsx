@@ -139,4 +139,32 @@ describe("useComposioOAuthPopup", () => {
     ).resolves.toEqual({ kind: "completed", value: "next-flow" });
     expect(windowOpenMock).toHaveBeenCalledTimes(2);
   });
+
+  it("replaces a waiting flow: closes its window and cancels its wait", async () => {
+    const firstClose = vi.fn();
+    windowOpenMock.mockReturnValueOnce({
+      closed: false,
+      sessionStorage: { setItem: storeNonceMock },
+      close: firstClose,
+      focus: vi.fn(),
+      location: { href: "", replace: vi.fn() },
+      postMessage: vi.fn(),
+    } as unknown as Window);
+    const { result } = renderHook(() => useComposioOAuthPopup());
+
+    const first = result.current.runPopupOAuth((flow) =>
+      flow.waitForCallback(),
+    );
+    const second = await result.current.runPopupOAuth(async () => "next-flow", {
+      replace: true,
+    });
+
+    await expect(first).resolves.toEqual({
+      kind: "completed",
+      value: { kind: "cancelled" },
+    });
+    expect(firstClose).toHaveBeenCalled();
+    expect(second).toEqual({ kind: "completed", value: "next-flow" });
+    expect(windowOpenMock).toHaveBeenCalledTimes(2);
+  });
 });

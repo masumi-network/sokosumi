@@ -288,6 +288,7 @@ function getCoreClient(
       clientSecret: session.config.clientSecret,
       environment: session.env,
       organizationSlug,
+      network: session.network,
     })
   );
 }
@@ -345,6 +346,8 @@ export async function runCli(
             preprodDefault: coworkerRegistration || adminOnboarding,
             apiUrl: options["api-url"],
             authManager: dependencies.authManager,
+            // Help prints what main prints, whatever SOKOSUMI_NETWORK holds.
+            skipNetwork: true,
           }).config.apiUrl
         : "";
       await printCommandHelp({ row: commandRow, apiUrl, stdout });
@@ -519,6 +522,8 @@ export async function runCli(
       authUrl: options["auth-url"],
       clientId: options["client-id"],
       authManager: dependencies.authManager,
+      // The status screen names no Network yet (a later slice of ticket 36).
+      skipNetwork: positionals.length === 0,
     });
   } catch (error) {
     if (options.json)
