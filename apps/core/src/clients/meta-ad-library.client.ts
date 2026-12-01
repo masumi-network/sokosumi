@@ -90,6 +90,11 @@ export function metaAdLibraryPageUrl(pageId: string): string {
   return `https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=ALL&view_all_page_id=${encodeURIComponent(pageId)}`;
 }
 
+/** The Ad Library's own page for a single ad, for people to open. */
+export function metaAdLibraryAdUrl(adId: string): string {
+  return `https://www.facebook.com/ads/library/?id=${encodeURIComponent(adId)}`;
+}
+
 /**
  * Ads a company started running in the EU on or after `since`, from Meta's
  * Ad Library API. The search is by words, so only ads from a Facebook Page

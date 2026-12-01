@@ -59,6 +59,18 @@ export interface StartSokoBotTurnInput {
    */
   ownerSchedule?: OwnerSchedulePolicy;
   /**
+   * True when an `event:*` delegation wake carries at least one change
+   * originated by an owner's own non-system request (never a teammate, another
+   * assistant, an unowned shared-bot turn, or a system rhythm like `standup`).
+   */
+  ownerOriginatedFollowUp?: boolean;
+  /**
+   * True when an `event:*` delegation wake carries at least one
+   * owner-originated change that completed (`COMPLETED`) with a non-empty
+   * pending `followUp` plan. Checked when `selectiveOwnerWakes` is enabled.
+   */
+  delegationCompletedWithFollowUp?: boolean;
+  /**
    * A background run another turn started: it runs beside the bot's chat on
    * its own computer, with the tools in `presetRoute.capabilities`, and its
    * answer lands in `destinationRoomId`.
@@ -95,6 +107,11 @@ export interface StartSokoBotTurnInput {
      * older message never picks a calendar week.
      */
     said?: string;
+    /**
+     * The chat message as the person wrote it, without the quote line and
+     * file note `said` adds for the model. Kept on the turn for activity.
+     */
+    question?: string;
     /** Bot-to-bot hops behind this turn; see lib/soko-bot/chat-chain.ts. */
     chainDepth?: number;
   };

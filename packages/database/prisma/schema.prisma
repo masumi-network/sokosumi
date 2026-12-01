@@ -166,6 +166,10 @@ model Workspace {
   contactCompanyLists  ContactCompanyList[]
   fundraisingProspects FundraisingProspect[]
   fundraisingPortfolio FundraisingPortfolioCompany[]
+  companyProfile       CompanyProfile?
+  companyPeople        CompanyPerson[]
+  companyLeave         CompanyLeave[]
+  companyRounds        CompanyRound[]
 
   seoAudits            SeoAudit[]
   seoConnections       SeoConnection[]
@@ -583,6 +587,7 @@ model Project {
   competitorSignals  CompetitorSignal[]
   competitorChecks   CompetitorCheck[]
   competitorFeeds    CompetitorFeed[]
+  trendSources       ProjectTrendSource[]
 
   adConnections     ProjectAdConnection[]
   adAccounts        ProjectAdAccount[]
@@ -2857,6 +2862,10 @@ model SokoBotTurn {
   judgedAt        DateTime?
   labRun          SokoBotLabRun?
   userMessage     String
+  /// What the person typed, for a turn a chat message started: written once at
+  /// dispatch, never rebuilt from the (editable) message. `userMessage` is
+  /// the prompt built around it. Null for other turns and older rows.
+  question        String?
   finalAnswer     String?
 
   classification       Json?

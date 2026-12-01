@@ -12,6 +12,7 @@ import {
   toDataRoomDto,
   updateDataRoomRequestSchema,
 } from "@/schemas/data-room.schema";
+import { workspaceCompanyLegal } from "@/services/company.service";
 import { updateDataRoomSettings } from "@/services/data-room-members.service";
 
 const route = withCoworkerContextHeaderParameters(
@@ -57,6 +58,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         ? { expiresAt: expiresAt ? new Date(expiresAt) : null }
         : {}),
     });
-    return ok(c, dataRoomSchema.parse(toDataRoomDto(room)));
+    return ok(
+      c,
+      dataRoomSchema.parse(
+        toDataRoomDto(room, await workspaceCompanyLegal(room.workspaceId)),
+      ),
+    );
   });
 }

@@ -400,7 +400,7 @@ vi.mock("@/components/ui/document-viewer", () => ({
 }));
 
 import { toast } from "sonner";
-import { DataRoomClient } from "@/app/drive/data-rooms/[id]/data-room-client";
+import { DataRoomClient } from "@/app/company/data-rooms/[id]/data-room-client";
 import { DrivePageClient } from "@/app/drive/drive-page-client";
 import { DriveFilePicker } from "@/components/drive/drive-file-picker";
 import {
@@ -2895,6 +2895,7 @@ describe("one catalog, not two", () => {
         allowDownload: false,
         watermark: true,
         notifyOnFirstVisit: true,
+        companyFromProfile: false,
         storage: "private",
         token: "tok",
         createdByUserId: "user_1",

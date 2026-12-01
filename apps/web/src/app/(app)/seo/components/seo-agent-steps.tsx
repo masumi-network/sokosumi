@@ -199,7 +199,9 @@ export function SeoStepRow({
           </div>
         </div>
         {control ? (
-          <div className="max-w-full min-w-0 has-[p]:basis-full">{control}</div>
+          <div className="max-w-full min-w-0 has-[p:not(:empty)]:basis-full">
+            {control}
+          </div>
         ) : null}
       </div>
     </Shell>

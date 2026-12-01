@@ -11,7 +11,7 @@ const { getEnvMock, logSetMock } = vi.hoisted(() => ({
 // The real recorders keep their events at the drain seam.
 vi.mock("@/lib/evlog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/evlog")>()),
-  tryUseLogger: () => ({ set: logSetMock }),
+  tryUseLiveLogger: () => ({ set: logSetMock }),
 }));
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
 

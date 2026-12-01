@@ -84,6 +84,7 @@ import {
 import {
   AI_BUDGET_EXCEEDED,
   AI_BUDGET_EXCEEDED_MESSAGE,
+  AiGatewayBudgetError,
 } from "@/lib/ai-gateway-budget";
 import {
   aiGatewayBudgetScope,
@@ -159,6 +160,7 @@ import { reserveEventOccurrence } from "@/lib/soko-bot/event-inbox";
 import { safeEventText, safeReasoningSummary } from "@/lib/soko-bot/event-text";
 import { getSokoBotRuntime } from "@/lib/soko-bot/factory";
 import { recordModelCall, withModelCallTurn } from "@/lib/soko-bot/model-calls";
+import { isWatchClientTurnId } from "@/lib/soko-bot/owner-authority";
 import type { SokoBotTurnBudgetClass } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   capturePreference,
@@ -182,6 +184,8 @@ import {
   scheduleTurnProvenance,
 } from "@/lib/soko-bot/schedule-resume";
 import {
+  DELEGATION_EVENT_TURN_PREFIX,
+  isSystemTurnRoute,
   matchesReservedTurnMessage,
   PERSON_SCHEDULE_CAPABILITIES,
   withOwnScheduleTools,
@@ -3085,6 +3089,14 @@ export class SokoBotControlPlane {
       input.ownerSchedule && (source === "SCHEDULE" || source === "ADMIN_RETRY")
         ? input.ownerSchedule
         : null;
+    const ownerSchedule =
+      input.userId !== null &&
+      !askedByTeammate &&
+      !input.chat?.askedByBot &&
+      (input.chat?.chainDepth ?? 0) === 0 &&
+      input.background === undefined &&
+      !isSystemTurnRoute(input.presetRoute) &&
+      ownerSchedulePolicy !== null;
     const budgetClass: SokoBotTurnBudgetClass = input.background
       ? "background"
       : personAsked || input.personStarted
@@ -3154,6 +3166,47 @@ export class SokoBotControlPlane {
               pendingIntents: classifierPendingIntents,
             }),
         );
+    let scheduleProbeFailed = false;
+    if (
+      input.presetRoute &&
+      version.strongOwnerFollowUps === true &&
+      version.selectiveOwnerWakes === true &&
+      ownerSchedule
+    ) {
+      try {
+        const complexityProbe = await withEvaluationActor(
+          { userId: input.userId, sokoBotId: bot.id, clientTurnId, source },
+          () =>
+            this.classifier.classify(message, {
+              ...classifierContext,
+              ...(version.profile === "cmo" && version.cmoRouting
+                ? { cmoRouting: true }
+                : {}),
+              previousReply: null,
+              pendingIntents: [],
+            }),
+        );
+        scheduleProbeFailed = complexityProbe.failed;
+        if (
+          !complexityProbe.failed &&
+          complexityProbe.classification.complexity
+        ) {
+          classification.classification = {
+            ...classification.classification,
+            complexity: complexityProbe.classification.complexity,
+          };
+        }
+        if (complexityProbe.usage) {
+          classification.usage = complexityProbe.usage;
+        }
+        if (complexityProbe.model) {
+          classification.model = complexityProbe.model;
+          classification.latencyMs = complexityProbe.latencyMs;
+        }
+      } catch (error) {
+        if (error instanceof AiGatewayBudgetError) throw error;
+      }
+    }
     // Every Task the name matches is a candidate. Several matches used to
     // force CLARIFY, which turned "archive all my [TEST] tasks" into a
     // question; the bot sees the candidates and asks only when the owner
@@ -3563,6 +3616,21 @@ export class SokoBotControlPlane {
                 select: { id: true, version: true },
               }),
         );
+        const ownerFollowUp =
+          input.userId !== null &&
+          !askedByTeammate &&
+          !input.chat?.askedByBot &&
+          (input.chat?.chainDepth ?? 0) === 0 &&
+          !clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+          ((source === "EVENT" &&
+            input.background === undefined &&
+            clientTurnId.startsWith(DELEGATION_EVENT_TURN_PREFIX) &&
+            input.ownerOriginatedFollowUp === true) ||
+            (isWatchClientTurnId(clientTurnId) && source === "CHAT"));
+        const ownerCompletedFollowUp =
+          ownerFollowUp &&
+          source === "EVENT" &&
+          input.delegationCompletedWithFollowUp === true;
         const turnModel = chooseTurnModel({
           version,
           clientTurnId,
@@ -3573,6 +3641,9 @@ export class SokoBotControlPlane {
             !askedByTeammate &&
             input.userId !== null &&
             input.background === undefined,
+          ownerFollowUp,
+          ownerCompletedFollowUp,
+          ownerSchedule,
           classification: classification.classification,
           previous: previousTurn,
           now: reservedAt,
@@ -3602,6 +3673,7 @@ export class SokoBotControlPlane {
           modelReason: turnModel.reason,
           createdAt: reservedAt,
           userMessage: message,
+          question: input.chat?.question ?? null,
           destinationRoomId: destinationRoom?.id ?? null,
           ...(destinationAudience
             ? {
@@ -3917,7 +3989,7 @@ export class SokoBotControlPlane {
           providerMetadata: classification.usage?.providerMetadata,
           usage: classification.usage ?? undefined,
           costUsd: classification.usage?.costUsd ?? 0,
-          failed: classification.failed,
+          failed: classification.failed || scheduleProbeFailed,
         });
     } catch (error) {
       if (error instanceof DetachedNetworkRefusal || reserved) throw error;

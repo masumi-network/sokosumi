@@ -239,6 +239,27 @@ describe("Soko Bot mention dispatch", () => {
       }),
     );
   });
+  it("keeps what was typed as the question, without the quote or file note the bot gets", async () => {
+    const url =
+      "https://abc.public.blob.vercel-storage.com/users/u-1/chats/01a0f500-0000-7000-8000-000000000001/1-sign-in-x7Yq.png";
+    const content = `@bot-a:jev post this\n![1-sign-in.png](${url})`;
+    await runSokoBotMentionDispatch(
+      input({
+        content,
+        metadata: {
+          quote: {
+            messageId: "quoted-a",
+            authorName: "Alice",
+            snippet: "Launch risk is the vendor.",
+          },
+        },
+      }),
+    );
+    const [turn] = startTurn.mock.calls[0];
+    expect(turn.chat.said).toContain("Alice: Launch risk is the vendor.");
+    expect(turn.chat.said).toContain("Attached to this message");
+    expect(turn.chat.question).toBe(content);
+  });
   it("does not open another turn when the dispatch claim loses", async () => {
     claim.mockResolvedValue(null);
     await runSokoBotMentionDispatch(input());

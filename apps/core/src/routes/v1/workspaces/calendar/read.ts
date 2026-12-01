@@ -27,6 +27,7 @@ import {
 import { RUN_HORIZON_MS } from "@/services/task-schedule-runs.service";
 
 import { readContacts } from "./read-contacts.js";
+import { readLeave } from "./read-leave.js";
 import { readMarketing } from "./read-marketing.js";
 import { readNewsletter } from "./read-newsletter.js";
 import {
@@ -55,6 +56,7 @@ const READERS: Record<CalendarType, CalendarReader> = {
   contacts: readContacts,
   marketing: readMarketing,
   sokoBot: readSokoBot,
+  leave: readLeave,
 };
 
 export async function getCalendarAccessWhere(
@@ -251,6 +253,8 @@ export async function readWorkspaceCalendar(
     marketing: fromProjects && query.scope !== "owned",
     contacts: !options.projectId && !hasTaskOnlyFilter,
     sokoBot: !hasTaskOnlyFilter,
+    // Leave is the workspace's, like follow-ups.
+    leave: !options.projectId && !hasTaskOnlyFilter,
   };
   const types = requestedTypes(query).filter((type) => applies[type]);
 

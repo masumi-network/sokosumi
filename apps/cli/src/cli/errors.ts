@@ -66,10 +66,28 @@ export function classifyError(error: unknown): ClassifiedError {
   return { code: "UNKNOWN", exitCode: EXIT_CODES.UNKNOWN };
 }
 
+// Literals: the CLI has no dependency on `@sokosumi/utils` (Core's `CORE_API_ERROR_KINDS`).
+const NETWORK_ERROR_KINDS: readonly string[] = [
+  "preprod_off",
+  "preprod_access_required",
+  "api_key_network_mismatch",
+  "network_unknown",
+  "mainnet_only_feature",
+];
+
+/** The `kind` of a Core error body when it is one of the five Network refusals. */
+export function networkErrorKind(body: unknown): string | undefined {
+  const kind = (body as { kind?: unknown } | null | undefined)?.kind;
+  return typeof kind === "string" && NETWORK_ERROR_KINDS.includes(kind)
+    ? kind
+    : undefined;
+}
+
 interface JsonErrorPayload {
   error: string;
   code: ErrorCode;
   status?: number;
+  kind?: string;
 }
 
 export function buildJsonError(
@@ -77,7 +95,9 @@ export function buildJsonError(
   error: unknown,
 ): JsonErrorPayload {
   const { code, status } = classifyError(error);
-  return status === undefined
-    ? { error: message, code }
-    : { error: message, code, status };
+  if (status === undefined) return { error: message, code };
+  const kind = networkErrorKind((error as { body?: unknown }).body);
+  return kind === undefined
+    ? { error: message, code, status }
+    : { error: message, code, status, kind };
 }

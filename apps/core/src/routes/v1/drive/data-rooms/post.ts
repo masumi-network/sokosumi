@@ -15,6 +15,7 @@ import {
   dataRoomSchema,
   toDataRoomDto,
 } from "@/schemas/data-room.schema";
+import { workspaceCompanyLegal } from "@/services/company.service";
 import {
   createDataRoom,
   moveDataRoomFiles,
@@ -90,6 +91,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         ),
       ),
     );
-    return created(c, dataRoomSchema.parse(toDataRoomDto(room)));
+    return created(
+      c,
+      dataRoomSchema.parse(
+        toDataRoomDto(room, await workspaceCompanyLegal(room.workspaceId)),
+      ),
+    );
   });
 }

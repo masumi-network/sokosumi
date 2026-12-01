@@ -78,7 +78,10 @@ import {
   sokoBotUpdateAssignedTaskInputSchema,
   sokoBotUpdateTaskInputSchema,
 } from "./task-tool-contracts.js";
-import { WRITING_SKILLS } from "./writing-skills/index.js";
+import {
+  availableWritingSkillIds,
+  type WritingSkillOptInOptions,
+} from "./writing-skills/index.js";
 
 const emptyInputSchema = z.object({}).strict();
 const scalarInputValueSchema = z.union([
@@ -1543,14 +1546,37 @@ export type SokoBotPlanLoopUpdatePlanInput = z.infer<
 export const SOKO_BOT_PLAN_LOOP_UPDATE_PLAN_DESCRIPTION =
   "Write down or update your step-by-step plan for the owner's request, for work with several steps. The plan is kept for the whole request: background runs and follow-ups you get later on it start with it. Send the whole plan each time, with the revision of the plan you start from (from the last plan you were shown or the last update_plan result); omit it only for the first plan. If the plan has changed since, the update is refused with the newest plan: start again from that. Your first plan is what you agreed to do: later updates may change a step's status, reword it (keep its id), or add steps, but not drop one. A step that cannot be done now is blocked, with blockedOn (owner, coworker, agent or external) and a reason; a step no longer needed is skipped, with a reason. Keep exactly one step in_progress, and mark a step done only once a tool result shows it worked.";
 
+export interface SokoBotToolSchemaOptions extends WritingSkillOptInOptions {
+  planLoop?: boolean;
+}
+
+const defaultReadWritingSkillInputSchema = z.object({
+  skill: z.enum(availableWritingSkillIds()),
+});
+
+function readWritingSkillInputSchema(
+  options: WritingSkillOptInOptions = {},
+): z.ZodType {
+  return options.gtmChannelWeighting === true ||
+    options.weeklyMetricsAdaptation === true ||
+    options.trendRadar === true ||
+    options.launchVideoStorytelling === true
+    ? z.object({ skill: z.enum(availableWritingSkillIds(options)) })
+    : defaultReadWritingSkillInputSchema;
+}
+
 /** A tool's input schema as the turn's version offers it. */
 export function sokoBotToolInputSchema(
   capability: SokoBotCapability,
-  options: { planLoop?: boolean },
+  options: SokoBotToolSchemaOptions = {},
 ): z.ZodType {
-  return capability === "update_plan" && options.planLoop
-    ? sokoBotPlanLoopUpdatePlanInputSchema
-    : SOKO_BOT_TOOL_INPUT_SCHEMAS[capability];
+  if (capability === "update_plan" && options.planLoop) {
+    return sokoBotPlanLoopUpdatePlanInputSchema;
+  }
+  if (capability === "read_writing_skill") {
+    return readWritingSkillInputSchema(options);
+  }
+  return SOKO_BOT_TOOL_INPUT_SCHEMAS[capability];
 }
 
 const sokoBotRunSubagentInputSchema = z
@@ -1827,11 +1853,7 @@ export const SOKO_BOT_TOOL_INPUT_SCHEMAS = {
   save_brand_brain: cmoSaveBrandBrainInputSchema,
   search_exa: sokoBotSearchExaInputSchema,
   read_social_profile: z.object({ url: z.string().url().max(500) }),
-  read_writing_skill: z.object({
-    skill: z.enum(
-      WRITING_SKILLS.map((skill) => skill.id) as [string, ...string[]],
-    ),
-  }),
+  read_writing_skill: defaultReadWritingSkillInputSchema,
   read_skill: z.object({
     skill: z.string().trim().min(1).max(80),
   }),
@@ -2223,7 +2245,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
     "Act on one comment from list_social_comments: reply posts your reply under it in the brand's name (at most 300 characters, 280 on X, the brand voice, facts from the Brand Brain only); skip marks spam, bots or a thread a reply would not help; owner hands it to the owner (a complaint, refund, legal or press question, an angry customer, or anything you would have to guess) with a one-line note. Every reply is checked for safety before it posts; a refused reply goes to the owner instead. One reply per person per post.",
   ...COMPETITOR_TOOL_DESCRIPTIONS,
   save_brand_brain:
-    "Save the owner's Brand Brain. `sections` holds profile sections (company, offer, problems, customers, buyers, value, pricing, positioning, competition, sales, marketing, content, proof, reputation, momentum, opportunities), each a headline, an answer, findings with evidence, confidence, source, date and implication, and open questions; send them as you finish them. `brandBrain` holds the essentials (summary, voice with do/don't and example lines, audience, products, offers, competitors, channels), the reveal (positioning line, three insights, competitor map, buyers) and up to six yes/no questions for the owner; send it last, with the reveal and questions when you can. `reveal`, `questions` and `marketingToday` may also be sent alone, at the top level, to add to saved essentials; never re-send `brandBrain` for them. Each save merges: a section you send replaces that section, the rest stay. The owner sees and edits it in CMO; every content turn reads it from workspace.marketing.brandBrain.",
+    "Save the owner's Brand Brain. `sections` holds profile sections (company, offer, problems, customers, buyers, value, pricing, positioning, competition, sales, marketing, content, proof, reputation, momentum, opportunities), each a headline, an answer, findings with evidence, confidence, source, date and implication, and open questions; send them as you finish them. `brandBrain` holds the essentials (summary, voice with do/don't and example lines, audience, products, offers, competitors, channels), the reveal (positioning line, three insights, competitor map, buyers) and up to six yes/no questions for the owner; send full essentials on first creation, with the reveal and questions when you can. When updating an existing Brand Brain, send only the changed `sections` and changed `brandBrain` fields (such as `offers`); omit unchanged fields like `competitors`, `voice`, or `channels` so stored facts stay untouched. `reveal`, `questions` and `marketingToday` may also be sent alone, at the top level, to add to saved essentials; never re-send `brandBrain` for them. Each save merges: a section or `brandBrain` field you send replaces that field, and the rest stay. The owner sees and edits it in CMO; every content turn reads it from workspace.marketing.brandBrain.",
   save_strategy:
     "Save the marketing strategy for a month: the idea (who, position, how they are attracted, the offer, and the sentence joining them), the alternatives you weighed, the offer ladder, summary, goals, the objective as an outcome, the buying barrier, the content mix, the focus segment, the offer, channels with cadence, the pace, the ad budget, the funnel (each stage with its owner, what each channel does there and how often, and its measure), before and after per channel, improvements only the owner can make, campaigns, the weeks, measurement, questions (two to five yes/no checks of your biggest assumptions, which the owner answers after reading the strategy), the content calendar (keep entry ids stable; link imageFileId, slideFileIds, taskId when they exist; a google_ads search ad also carries searchAd: keywords, 3 to 15 headlines of at most 30 characters, 2 to 4 descriptions of at most 90, the finalUrl it sends people to, the location and language it targets, so the owner can launch it), and previews: one short sample each of a post, an ad, an SEO piece and a newsletter in the brand's voice. part says what the call replaces: plan (every field but the calendar), calendar (the whole calendar), pieces (only the entries you send, matched by id; a new id adds an entry and none is dropped), patch (only the calendar entries and strategy fields you send, into the strategy waiting for approval; every other entry and field stays exactly as saved) or all; fields outside the part stay as saved, so a long strategy goes in two short calls, plan then calendar. A save that breaks a hard rule (summary of at most 20 words, at least 16 pieces, approach and pillar shares within 7 points) saves nothing and names the rule. While you make or change pieces, save them with part pieces. Each turn that saves plan or calendar writes one new version of the Project's Marketing strategy; an owner or admin approves it before it runs, and the approved version keeps running until then. Pieces fill in the approved version: there each social entry is a Social post (its id is the post's), so pieces change its plan, date and draft words, a new social entry becomes a draft post and status skipped cancels it. A piece whose format has a picture or video carries visual (what it shows) and visualFileIds (brandPictures it is made from): Core makes the media from it, puts it on the post and schedules it on a connected network. Where find_style_references returns references, every picture also carries styleReferenceId (an id it returned, a different one per piece) and its words: headline for a single picture, slideHeadlines (one entry per slide) for a carousel. Core makes it in that old print's style with the brand's logo, colours and DESIGN.md, and sets the brandPictures named in visualFileIds inside the style: name one only when the picture must show that page, screen or product, and send visualFileIds empty otherwise. A talking_video piece carries script instead (the words a presenter speaks to camera: a hook first, one point, one next step, 150 to 400 characters, in the brand's voice and never as a customer), presenter (\"owner\" when ownerPresenter is in your context, otherwise a stock id: maya, jonas, aisha, leo, elena, david, mei or omar) and voice; Core makes the video from it. To put that one video on more networks, list them in the entry's alsoOn (other live networks with a talking_video format; never its own channel): Core makes the video once and keeps a post per network, each with its own caption, and it counts as one video. A post that needs no picture is scheduled with schedule_social_post.",
   report_update:

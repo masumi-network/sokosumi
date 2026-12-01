@@ -37,6 +37,33 @@ export interface SokoBotVersion {
    */
   strongOwnerChat?: true;
   /**
+   * Run owner-request follow-up wakes (`event:*` Coworker/Job updates,
+   * `watch:*` chat follow-ups) and owner-authored non-system schedules
+   * (`schedule.systemKey === null`) on `strongModel` (or `wakeModel` when set)
+   * instead of dropping back to `model`. Built-in system rhythms, mail syncs,
+   * dreaming, stand-ups, and CMO production runs stay on `model`. Requires
+   * `strongModel` or `wakeModel`. Omitted on all shipped versions until opted in.
+   */
+  strongOwnerFollowUps?: true;
+  /**
+   * Optional model for upgraded non-CHAT owner wakes (`event:*` and
+   * `schedule:*`) when `strongOwnerFollowUps` is enabled (for example
+   * `openai/gpt-6.1-terra` at half the list price of `gpt-6.2-sol`). Falls
+   * back to `strongModel` (or `model`) when omitted. Chat turns stay on
+   * `strongModel` / `model`. Omitted on all shipped versions until opted in.
+   */
+  wakeModel?: string;
+  /**
+   * Narrow `strongOwnerFollowUps` so routine non-CHAT wakes stay on `model`:
+   * `event:*` wakes upgrade only when an owner-originated delegation completed
+   * (`COMPLETED`) with a non-empty pending `followUp` plan (declines,
+   * failed/cancelled notices, and status pings stay on `model`), and owner
+   * schedules upgrade only when Jev classifies the schedule prompt as
+   * `COMPLEX`. Requires `strongOwnerFollowUps: true`. Omitted on all shipped
+   * versions until opted in.
+   */
+  selectiveOwnerWakes?: true;
+  /**
    * CMO only: run month post copywriting (`write_month_pieces`) and
    * month-review rewrite runs on `strongModel` (e.g. `openai/gpt-6.2-sol`)
    * at `reasoningEffort: "medium"`. Omitted on all frozen shipped versions
@@ -58,6 +85,13 @@ export interface SokoBotVersion {
    * Omitted: update_plan is the sandbox's own turn-local list, as before.
    */
   planLoop?: true;
+  /**
+   * E8 deterministic stall detector inside the runner loop: flags repeated
+   * identical successful calls, alternating A-B loops, and no-progress status
+   * polling with one corrective note and ends cleanly on a second fire.
+   * Omitted on all live and control versions.
+   */
+  stallDetector?: true;
   /**
    * Core classifies failed tool calls into a general failure class with one
    * safe recovery hint, delivered to the model as a fresh note after the tool
@@ -93,12 +127,43 @@ export interface SokoBotVersion {
    */
   parallelReads?: true;
   /**
+   * Appends `DECLINE_OPTIONS_RULE` to the static system prompt and lets Core's
+   * unattended-comment guard quote a Coworker's `FAILED` reason and point at
+   * concrete owner options instead of a generic status-chase refusal (E13).
+   * Omitted on all shipped versions until opted in.
+   */
+  declineOptions?: true;
+  /**
+   * Appends `BUILD_ON_RESULT_RULE` to the static system prompt so delivered
+   * Coworker, Agent, or teammate results flow straight into the owner's next
+   * step with a short caveat when sources are missing (E12). Omitted on all
+   * shipped versions until opted in.
+   */
+  buildOnResult?: true;
+  /**
+   * Appends `OWNER_CLOSEOUT_HYGIENE_RULE` to the static system prompt:
+   * attributes human-written Task descriptions/notes instead of stating them
+   * as verified progress, includes `nextRunAt` on schedule confirmations,
+   * keeps direct links on multi-item bullets, puts the full brief in delegated
+   * Task descriptions, and ends replies with explicit status and next steps.
+   * Omitted on all shipped versions until opted in.
+   */
+  ownerCloseoutHygiene?: true;
+  /**
    * CMO only: appends concise chat guidance covering post-level statistics
    * checks + confirmation on review asks, and plain disclosure + clarification
    * on exploratory questions about unconnected channels (while keeping explicit
    * preview planning unblocked). Omitted: existing Cuso prompt unchanged.
    */
   cmoChatGuidance?: true;
+  /**
+   * CMO only: enables GTM-model / buyer-aware channel weighting across Brand
+   * Brain classification, strategy generation, month copywriting, and the
+   * `gtm-channel-fit` playbook (tiering channels into primary, supporting, and
+   * syndicated while preserving full monthly post volumes). Omitted on all
+   * registered shipped versions until opted in.
+   */
+  gtmChannelWeighting?: true;
   /**
    * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
    * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
@@ -129,6 +194,27 @@ export interface SokoBotVersion {
    * taint-blocked. Omitted: existing unapproved-draft-only ceiling holds.
    */
   taintedOwnerPostOps?: true;
+  /**
+   * CMO only: injects a deterministic weekly performance rollup into
+   * `cmo-weekly-review` turns and a recent weekly experiment ledger into
+   * `cmo-monthly-strategy` turns, and exposes the `weekly-adaptation`
+   * playbook. Omitted on all live and frozen versions (`v1..v40`,
+   * `cmo-v1..cmo-v29`), where behavior and DB queries stay byte-identical.
+   */
+  weeklyMetricsAdaptation?: true;
+  /**
+   * CMO only: enables CMO Trend Radar breakout pattern adaptation and exposes
+   * the `trend-adaptation` playbook. Omitted on all live and frozen versions
+   * (`v1..v40`, `cmo-v1..cmo-v29`), where behavior stays byte-identical.
+   */
+  trendRadar?: true;
+  /**
+   * CMO only: upgrades `cmo-launch-video` with dynamic multi-page Remotion
+   * launch video craft and exposes the `viral-storytelling` writing playbook.
+   * Omitted on all live and frozen versions (`v1..v40`, `cmo-v1..cmo-v29`),
+   * where skill text, tool schemas, and behavior stay byte-identical.
+   */
+  launchVideoStorytelling?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */
