@@ -42,7 +42,7 @@ export function CalendarAgenda({
   timeZone: string;
   viewerId: string | null;
   selectedId: string | null;
-  onSelect: (entry: WorkspaceCalendarEntry) => void;
+  onSelect: (entry: WorkspaceCalendarEntry, from?: Element | null) => void;
   loops: ReadonlySet<string>;
   empty: React.ReactNode;
 }) {

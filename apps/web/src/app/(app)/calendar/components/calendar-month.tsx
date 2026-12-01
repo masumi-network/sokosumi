@@ -9,7 +9,6 @@ import {
   isFolded,
   isMarker,
   isOutOfOffice,
-  isWeekend,
   recurringMeetingIds,
 } from "@/app/calendar/calendar-model";
 import {
@@ -104,19 +103,18 @@ export function CalendarMonth({
             <div
               className={cn(
                 "border-border hover:bg-muted flex min-h-16 min-w-0 cursor-pointer flex-col gap-0.5 border-b p-1 md:min-h-24 md:p-1.5",
-                !day.startsWith(month) && "text-muted-foreground",
-                today && "bg-calendar-today",
-                isWeekend(day) && !today && "bg-muted/40",
+                !day.startsWith(month) && "opacity-40",
               )}
               data-day={day}
               key={day}
               onClick={() => onOpenDay(day)}
             >
-              <div className="mb-0.5 flex items-center justify-between ps-0.5 text-xs font-medium tabular-nums">
+              <div className="mb-0.5 flex flex-row-reverse items-center justify-between pe-0.5 text-xs tabular-nums">
                 <span
                   className={cn(
+                    "inline-grid size-5 place-items-center",
                     today &&
-                      "bg-foreground text-background -ms-0.5 inline-grid size-5 place-items-center rounded-full font-semibold",
+                      "bg-primary text-primary-foreground rounded-full font-semibold",
                   )}
                 >
                   {Number(day.slice(8, 10))}
@@ -142,7 +140,7 @@ export function CalendarMonth({
                   onSelect={onSelect}
                   selected={entry.id === selectedId}
                   timeZone={timeZone}
-                  variant="chip"
+                  variant="dot"
                   viewerId={viewerId}
                 />
               ))}
@@ -172,7 +170,7 @@ export function CalendarMonth({
                         onSelect={onSelect}
                         selected={entry.id === selectedId}
                         timeZone={timeZone}
-                        variant="chip"
+                        variant="dot"
                         viewerId={viewerId}
                       />
                     ))}

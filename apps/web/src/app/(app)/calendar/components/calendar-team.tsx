@@ -69,7 +69,7 @@ export function CalendarTeam({
   todayKey: string;
   timeZone: string;
   selectedId: string | null;
-  onSelect: (entry: WorkspaceCalendarEntry) => void;
+  onSelect: (entry: WorkspaceCalendarEntry, from?: Element | null) => void;
   onOpenDay: (day: string, personId: string) => void;
   compact: boolean;
 }) {
@@ -119,7 +119,7 @@ export function CalendarTeam({
                     className={cn(
                       "text-foreground grid size-5 min-w-5 place-items-center text-sm font-medium tabular-nums",
                       day === todayKey &&
-                        "bg-foreground text-background rounded-full",
+                        "bg-primary text-primary-foreground rounded-full",
                     )}
                   >
                     {Number(day.slice(8, 10))}
@@ -189,7 +189,6 @@ export function CalendarTeam({
                       className={cn(
                         "border-border hover:bg-quinary h-12 cursor-pointer border-b p-1.5 align-middle",
                         away && "calendar-hatched",
-                        day === todayKey && !away && "bg-calendar-today",
                       )}
                       data-day={day}
                       data-person={person.id}

@@ -20,6 +20,8 @@ export const CONNECTION_SELECT = {
   provider: true,
   calendarVisibility: true,
   hiddenCalendarEventIds: true,
+  status: true,
+  connectedAt: true,
 } as const;
 
 /** The caller's own connected calendars in this workspace: the ones on their personal bot. */
@@ -31,9 +33,19 @@ export function ownConnectionsWhere(workspaceId: string, userId: string) {
   };
 }
 
+/** Every calendar the caller connected, including ones that need a new sign-in; reads and writes use the active ones only. */
+export function listedConnectionsWhere(workspaceId: string, userId: string) {
+  return {
+    ...ownConnectionsWhere(workspaceId, userId),
+    status: { in: ["ACTIVE" as const, "FAILED" as const, "REVOKED" as const] },
+  };
+}
+
 export function connectionDto(row: {
   id: string;
   provider: string;
+  status: string;
+  connectedAt: Date | null;
   calendarVisibility: "PRIVATE" | "BUSY" | "SHARED";
   hiddenCalendarEventIds: string[];
 }) {
@@ -44,6 +56,8 @@ export function connectionDto(row: {
     name: PROVIDER_NAMES[row.provider],
     calendarVisibility: row.calendarVisibility,
     hiddenEventCount: row.hiddenCalendarEventIds.length,
+    status: row.status === "ACTIVE" ? "CONNECTED" : "NEEDS_RECONNECT",
+    connectedAt: row.connectedAt?.toISOString() ?? null,
   });
 }
 

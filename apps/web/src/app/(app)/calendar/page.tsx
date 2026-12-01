@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { CalendarCreateTaskModal } from "@/app/calendar/components/calendar-create-task-modal";
@@ -6,6 +7,7 @@ import { WorkspaceCalendar } from "@/app/calendar/components/workspace-calendar"
 import { SocialCalendarPreviewProvider } from "@/app/social/components/social-calendar-preview";
 import { CreateTaskModalProvider } from "@/app/tasks/components/create-task-modal";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
+import { CALENDAR_PREFS_COOKIE, parseCalendarPrefs } from "./calendar-prefs";
 import { calendarUrl } from "./calendar-url";
 import {
   type CalendarPageSearchParams,
@@ -44,6 +46,10 @@ export default async function CalendarPage({
     searchParams: Promise.resolve(params),
   });
 
+  const prefs = parseCalendarPrefs(
+    (await cookies()).get(CALENDAR_PREFS_COOKIE)?.value,
+  );
+
   return (
     <CreateTaskModalProvider>
       <RefreshPrefetchedPage />
@@ -60,6 +66,7 @@ export default async function CalendarPage({
           loadedView={page.view}
           newsletterEnabled={page.newsletterEnabled}
           people={page.people}
+          prefs={prefs}
           renderedTimezone={page.renderedTimezone}
           sources={page.sources}
           todayKey={page.todayKey}

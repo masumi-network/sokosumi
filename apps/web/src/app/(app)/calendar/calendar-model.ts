@@ -46,7 +46,11 @@ export function blockStyle(
     !entry.busy &&
     (entry.own || entry.person?.id === viewerId);
   return {
-    "--k": mine ? LAYER_COLOR.meetings : "var(--calendar-contact)",
+    "--k": mine
+      ? entry.provider === "outlook"
+        ? "var(--calendar-outlook)"
+        : "var(--calendar-google)"
+      : "var(--calendar-contact)",
   } as React.CSSProperties;
 }
 

@@ -12321,12 +12321,30 @@
         "help": "This help"
       },
       "connections": {
-        "title": "Connected calendars",
-        "description": "Your Google and Outlook calendars show on the Calendar as Meetings. Choose what teammates see of each; guests, notes and links never leave you.",
+        "title": "Calendarios conectados",
+        "description": "Calendarios que conectaste, aquí y para tu Soko Bot. Elige qué ve tu equipo de cada uno; invitados, notas y enlaces nunca salen de ti.",
         "none": "No calendar connected yet. Connect Google Calendar or Outlook for your Soko Bot and your meetings show here.",
         "connect": "Open your Soko Bot",
         "hiddenCount": "{count, plural, =0 {No hidden events} one {# hidden event} other {# hidden events}}",
-        "note": "Hide a single event from its detail panel on the Calendar. Roles never override these settings: what teammates see is your choice."
+        "note": "Oculta un evento suelto desde su ventana en el Calendario. Lo que ve tu equipo lo decides tú.",
+        "connected": "Conectado",
+        "needsReconnect": "Hay que reconectar",
+        "usedBy": "Soko Bot, Calendario",
+        "reconnect": "Reconectar",
+        "showInCalendar": "Mostrar en el Calendario",
+        "disconnect": "Desconectar",
+        "disconnectTitle": "¿Desconectar {name}?",
+        "disconnectBody": "Tu Soko Bot deja de leer y escribir este calendario y tus reuniones salen del Calendario. Puedes volver a conectarlo cuando quieras.",
+        "connectTitle": "Conectar un calendario",
+        "connectAction": "Conectar",
+        "provider": {
+          "googlecalendar": "Google Calendar",
+          "outlook": "Outlook Calendar"
+        },
+        "manageAll": "Gestionar todas las conexiones",
+        "connectFailed": "No se pudo iniciar el inicio de sesión.",
+        "disconnectFailed": "No se pudo desconectar.",
+        "disconnected": "{name} desconectado."
       },
       "fold": {
         "label": "Ejecuciones plegadas",
@@ -12372,18 +12390,24 @@
         "saved": "Guardado en {provider}.",
         "deleted": "Eliminado de tu calendario. {provider} avisa a los invitados.",
         "deleteTitle": "¿Eliminar «{title}»?",
-        "deleteBody": "El evento se quita de tu calendario de {provider} y se avisa a los invitados. Esto no se puede deshacer."
+        "deleteBody": "El evento se quita de tu calendario de {provider} y se avisa a los invitados. Esto no se puede deshacer.",
+        "guestSearch": "Añadir nombre o correo",
+        "addNotes": "Añadir notas"
       },
       "show": {
         "title": "Mostrar",
-        "automation": "Automatización",
-        "spreadHint": "Extender en la cuadrícula",
-        "spread": "Extender {layer} en la cuadrícula"
+        "people": "Personas",
+        "addPerson": "Añadir una persona",
+        "sokosumi": "Sokosumi",
+        "removePerson": "Quitar a {name}"
       },
-      "automation": {
-        "tasks": "Ejecuciones de tareas",
-        "sokoBot": "Ejecuciones del bot",
-        "social": "Publicaciones sociales"
+      "layerHint": {
+        "contacts": "Próximos pasos y seguimientos de Contactos",
+        "marketing": "Piezas planificadas del plan de marketing",
+        "newsletter": "Ediciones de tu boletín",
+        "tasks": "Tareas con hora de inicio y ejecuciones programadas",
+        "sokoBot": "Lo que ejecutan tus Soko Bots y cuándo",
+        "social": "Publicaciones programadas y publicadas"
       }
     },
     "You": {

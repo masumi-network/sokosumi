@@ -594,6 +594,13 @@ export const calendarConnectionSchema = z
     name: z.string().openapi({ example: "Google Calendar" }),
     calendarVisibility: calendarVisibilitySchema,
     hiddenEventCount: z.number().int().min(0),
+    status: z.enum(["CONNECTED", "NEEDS_RECONNECT"]).openapi({
+      description:
+        "CONNECTED reads and writes; NEEDS_RECONNECT lost access and shows no events until the owner signs in again",
+    }),
+    connectedAt: dateTimeSchema.nullable().openapi({
+      description: "When the account was last connected",
+    }),
   })
   .openapi("CalendarConnection");
 

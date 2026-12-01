@@ -4,7 +4,6 @@ import type {
   CalendarConnection,
   CalendarTeamPerson,
 } from "@sokosumi/core-client";
-import { X } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -103,6 +102,7 @@ export function CalendarEventForm({
   const report = (next: EventFormValues) =>
     onDraftChange?.({ date: next.date, start: next.start, end: next.end });
   const [email, setEmail] = useState("");
+  const [notesOpen, setNotesOpen] = useState(false);
   // What the sentence filled last, so a changed sentence may fill again and
   // a hand-set field is kept.
   const [filled, setFilled] = useState<{
@@ -188,6 +188,19 @@ export function CalendarEventForm({
   const members = people.filter(
     (person) => person.email && person.id !== input.viewerId,
   );
+  const query = email.trim().toLowerCase();
+  const suggestions = query
+    ? members.filter(
+        (person) =>
+          !values.guests.includes(person.email!) &&
+          `${person.name} ${person.email}`.toLowerCase().includes(query),
+      )
+    : [];
+  function addGuest(address: string) {
+    if (!values.guests.includes(address))
+      set("guests", [...values.guests, address]);
+    setEmail("");
+  }
   const landsElsewhere = Boolean(parse && parse.kind !== "meetings");
   const canSave =
     values.title.trim().length > 0 &&
@@ -200,25 +213,14 @@ export function CalendarEventForm({
       data-testid="calendar-event-form"
       style={layerStyle("meetings")}
     >
-      <div className="border-border flex items-center gap-2 border-b px-3.5 pt-3.5 pb-3">
-        <div className="text-muted-foreground flex flex-1 items-center gap-1.5 text-2xs font-medium tracking-wide uppercase">
-          <i
-            aria-hidden
-            className="calendar-swatch inline-block size-2 rounded-xs"
-          />
-          {t(editingId ? "form.editEvent" : "form.newEvent")}
-        </div>
-        <Button
-          aria-label={t("detail.close")}
-          onClick={onClose}
-          size="icon"
-          variant="ghost"
-        >
-          <X aria-hidden className="size-4" />
-        </Button>
-      </div>
       <form
-        className="grid gap-3 px-3.5 py-3 text-xs"
+        className="grid gap-3 p-4 text-xs"
+        onKeyDown={(event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.requestSubmit();
+          }
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (!canSave || busy) return;
@@ -341,71 +343,67 @@ export function CalendarEventForm({
                 </Select>
               )}
             </div>
-            <div className="grid gap-1">
+            <div className="grid gap-1.5">
               <span className="text-muted-foreground">{t("form.guests")}</span>
-              <div
-                className="flex flex-wrap gap-1"
-                data-testid="calendar-event-guests"
-              >
-                {values.guests.map((guest) => (
-                  <span
-                    className="bg-muted inline-flex h-7 items-center gap-0.5 rounded-full ps-2.5 pe-0 text-2xs"
-                    key={guest}
-                  >
-                    {members.find((person) => person.email === guest)?.name ??
-                      guest}
-                    <ChipRemoveButton
-                      aria-label={t("form.removeGuest", { guest })}
-                      className="size-7"
-                      onClick={() =>
-                        set(
-                          "guests",
-                          values.guests.filter((other) => other !== guest),
-                        )
-                      }
-                    />
-                  </span>
-                ))}
-                {members
-                  .filter((person) => !values.guests.includes(person.email!))
-                  .map((person) => (
-                    <button
-                      className="border-border text-muted-foreground hover:text-foreground h-7 rounded-full border px-2.5 text-2xs"
-                      key={person.id}
-                      onClick={() =>
-                        set("guests", [...values.guests, person.email!])
-                      }
-                      type="button"
-                    >
-                      {person.name.trim().split(/\s+/)[0]}
-                    </button>
-                  ))}
-              </div>
-              <div className="flex gap-1">
-                <Input
-                  aria-label={t("form.addEmail")}
-                  className="h-8"
-                  onChange={(event) => setEmail(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      addEmail();
-                    }
-                  }}
-                  placeholder={t("form.addEmail")}
-                  type="email"
-                  value={email}
-                />
-                <Button
-                  disabled={!email.trim()}
-                  onClick={addEmail}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
+              {values.guests.length > 0 ? (
+                <div
+                  className="flex flex-wrap gap-1"
+                  data-testid="calendar-event-guests"
                 >
-                  {t("form.add")}
-                </Button>
-              </div>
+                  {values.guests.map((guest) => (
+                    <span
+                      className="bg-muted inline-flex h-7 items-center gap-0.5 rounded-full ps-2.5 pe-0 text-2xs"
+                      key={guest}
+                    >
+                      {members.find((person) => person.email === guest)?.name ??
+                        guest}
+                      <ChipRemoveButton
+                        aria-label={t("form.removeGuest", { guest })}
+                        className="size-7"
+                        onClick={() =>
+                          set(
+                            "guests",
+                            values.guests.filter((other) => other !== guest),
+                          )
+                        }
+                      />
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              <Input
+                aria-label={t("form.addEmail")}
+                autoComplete="off"
+                className="h-8"
+                onChange={(event) => setEmail(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    if (suggestions[0]) addGuest(suggestions[0].email!);
+                    else addEmail();
+                  }
+                }}
+                placeholder={t("form.guestSearch")}
+                value={email}
+              />
+              {email.trim() && suggestions.length > 0 ? (
+                <ul className="border-border flex flex-col rounded-lg border p-1">
+                  {suggestions.slice(0, 4).map((person) => (
+                    <li key={person.id}>
+                      <button
+                        className="hover:bg-quinary flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start"
+                        onClick={() => addGuest(person.email!)}
+                        type="button"
+                      >
+                        <span className="truncate">{person.name}</span>
+                        <span className="text-muted-foreground truncate text-2xs">
+                          {person.email}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
             <label className="grid gap-1">
               <span className="text-muted-foreground">{t("form.where")}</span>
@@ -420,14 +418,25 @@ export function CalendarEventForm({
                 value={values.location}
               />
             </label>
-            <label className="grid gap-1">
-              <span className="text-muted-foreground">{t("form.notes")}</span>
-              <Textarea
-                className="min-h-14"
-                onChange={(event) => set("description", event.target.value)}
-                value={values.description}
-              />
-            </label>
+            {notesOpen || values.description ? (
+              <label className="grid gap-1">
+                <span className="text-muted-foreground">{t("form.notes")}</span>
+                <Textarea
+                  autoFocus={notesOpen}
+                  className="min-h-14"
+                  onChange={(event) => set("description", event.target.value)}
+                  value={values.description}
+                />
+              </label>
+            ) : (
+              <button
+                className="text-muted-foreground hover:text-foreground w-fit text-start"
+                onClick={() => setNotesOpen(true)}
+                type="button"
+              >
+                {t("form.addNotes")}
+              </button>
+            )}
           </>
         ) : null}
         {scopeError && providerName ? (
@@ -442,7 +451,10 @@ export function CalendarEventForm({
             </Link>
           </p>
         ) : null}
-        <div className="flex gap-1.5 pt-1">
+        <div className="flex justify-end gap-2 pt-1">
+          <Button onClick={onClose} size="sm" type="button" variant="ghost">
+            {t("form.cancel")}
+          </Button>
           <Button
             disabled={!canSave}
             loading={busy}
@@ -451,9 +463,6 @@ export function CalendarEventForm({
             variant="default"
           >
             {t(editingId ? "form.save" : "form.create")}
-          </Button>
-          <Button onClick={onClose} size="sm" type="button" variant="secondary">
-            {t("form.cancel")}
           </Button>
         </div>
         {!landsElsewhere && providerName ? (

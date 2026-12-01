@@ -1,16 +1,13 @@
 "use client";
 
 import type { CalendarTeamPerson } from "@sokosumi/core-client";
-import { SlidersHorizontal } from "lucide-react";
+import { ListFilter, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { layerStyle } from "@/app/calendar/calendar-model";
 import {
   type CalendarType,
-  FOLDABLE_TYPES,
-  type FoldableType,
+  SOKOSUMI_TYPES,
 } from "@/app/calendar/calendar-types";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Popover,
   PopoverContent,
@@ -24,132 +21,152 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
+import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 
 export interface CalendarShowProps {
   availableTypes: readonly CalendarType[];
-  shownTypes: readonly CalendarType[];
-  onTypesChange: (types: CalendarType[]) => void;
-  automation: boolean;
-  onAutomation: (on: boolean) => void;
-  folded: readonly FoldableType[];
-  onFoldChange: (folded: FoldableType[]) => void;
+  /** The Sokosumi layers switched on. */
+  layers: readonly CalendarType[];
+  onLayersChange: (layers: CalendarType[]) => void;
+  people: readonly CalendarTeamPerson[];
+  /** Teammates added next to the viewer. */
+  added: readonly string[];
+  currentUserId: string | null;
+  onPeopleChange: (ids: string[]) => void;
   agenda: boolean;
   onAgenda: (on: boolean) => void;
   /** Owner or admin: read the Calendar as a member sees it. */
   viewAs?: {
-    people: readonly CalendarTeamPerson[];
     value: string | null;
     onChange: (userId: string | null) => void;
-    currentUserId: string | null;
   };
 }
 
-const toggle = <T,>(list: readonly T[], item: T) =>
-  list.includes(item)
-    ? list.filter((other) => other !== item)
-    : [...list, item];
-
-function Dot({ type }: { type: CalendarType }) {
-  return (
-    <span
-      aria-hidden
-      className="calendar-swatch size-2 shrink-0 rounded-full"
-      style={layerStyle(type)}
-    />
-  );
-}
-
-/** The one popover that says what the calendar shows: layers, automation, the list view. */
+/** What the calendar shows beyond Me: people, then Sokosumi's own layers, all opt-in. */
 export function CalendarShow({
   availableTypes,
-  shownTypes,
-  onTypesChange,
-  automation,
-  onAutomation,
-  folded,
-  onFoldChange,
+  layers,
+  onLayersChange,
+  people,
+  added,
+  currentUserId,
+  onPeopleChange,
   agenda,
   onAgenda,
   viewAs,
 }: CalendarShowProps) {
   const t = useTranslations("App.Calendar");
+  const addable = people.filter(
+    (person) => person.id !== currentUserId && !added.includes(person.id),
+  );
+  const addedPeople = people.filter((person) => added.includes(person.id));
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button data-testid="calendar-show" size="sm" variant="ghost">
-          <SlidersHorizontal aria-hidden className="size-4" />
-          <span className="max-md:sr-only">{t("show.title")}</span>
+        <Button
+          aria-label={t("show.title")}
+          className="max-md:size-11"
+          data-testid="calendar-show"
+          size="icon"
+          variant="ghost"
+        >
+          <ListFilter aria-hidden className="size-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-72 p-2">
-        {availableTypes.map((type) => (
-          <label
-            className="hover:bg-quinary flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm"
-            key={type}
-          >
-            <Checkbox
-              checked={shownTypes.includes(type)}
-              onCheckedChange={() => onTypesChange(toggle(shownTypes, type))}
-            />
-            <Dot type={type} />
-            <span className="min-w-0 flex-1 truncate">
-              {t(`layer.${type}`)}
-            </span>
-          </label>
-        ))}
-        <div className="border-border mt-1 border-t pt-1">
-          <label className="flex min-h-8 cursor-pointer items-center justify-between gap-2 px-2 text-sm">
-            {t("show.automation")}
-            <Switch checked={automation} onCheckedChange={onAutomation} />
-          </label>
-          {automation ? (
-            <>
-              <p className="text-muted-foreground px-2 pb-1 text-xs">
-                {t("show.spreadHint")}
-              </p>
-              {FOLDABLE_TYPES.map((type) => (
-                <label
-                  className={cn(
-                    "hover:bg-quinary flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm",
-                  )}
-                  key={type}
-                >
-                  <Checkbox
-                    aria-label={t("show.spread", {
-                      layer: t(`automation.${type}`),
-                    })}
-                    checked={!folded.includes(type)}
-                    onCheckedChange={() => onFoldChange(toggle(folded, type))}
-                  />
-                  <Dot type={type} />
-                  <span className="min-w-0 flex-1 truncate">
-                    {t(`automation.${type}`)}
-                  </span>
-                </label>
-              ))}
-            </>
+      <PopoverContent align="end" className="calendar-popover w-80 p-4">
+        <h3 className="text-muted-foreground pb-2 text-xs font-medium">
+          {t("show.people")}
+        </h3>
+        <div className="flex flex-col gap-1 pb-3">
+          {addedPeople.map((person) => (
+            <div
+              className="flex min-h-8 items-center gap-2 text-sm"
+              key={person.id}
+            >
+              <UserProfileAvatar
+                image={person.image ?? undefined}
+                name={person.name}
+              />
+              <span className="min-w-0 flex-1 truncate">{person.name}</span>
+              <button
+                aria-label={t("show.removePerson", { name: person.name })}
+                className="text-muted-foreground hover:text-foreground rounded-full p-1"
+                onClick={() =>
+                  onPeopleChange(added.filter((id) => id !== person.id))
+                }
+                type="button"
+              >
+                <X aria-hidden className="size-3.5" />
+              </button>
+            </div>
+          ))}
+          {addable.length > 0 ? (
+            <Select
+              onValueChange={(id) => onPeopleChange([...added, id])}
+              value=""
+            >
+              <SelectTrigger className="h-8 w-full text-sm" size="sm">
+                <SelectValue placeholder={t("show.addPerson")} />
+              </SelectTrigger>
+              <SelectContent>
+                {addable.map((person) => (
+                  <SelectItem key={person.id} value={person.id}>
+                    {person.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : null}
         </div>
-        <div className="border-border mt-1 border-t pt-1">
-          <label className="flex min-h-8 cursor-pointer items-center justify-between gap-2 px-2 text-sm">
+        <h3 className="text-muted-foreground pb-2 text-xs font-medium">
+          {t("show.sokosumi")}
+        </h3>
+        <div className="flex flex-col">
+          {SOKOSUMI_TYPES.filter((type) => availableTypes.includes(type)).map(
+            (type) => (
+              <label
+                className="flex cursor-pointer items-center gap-3 py-1.5"
+                key={type}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm">{t(`layer.${type}`)}</span>
+                  <span className="text-muted-foreground block text-xs">
+                    {t(`layerHint.${type}`)}
+                  </span>
+                </span>
+                <Switch
+                  checked={layers.includes(type)}
+                  onCheckedChange={(on) =>
+                    onLayersChange(
+                      on
+                        ? [...layers, type]
+                        : layers.filter((other) => other !== type),
+                    )
+                  }
+                />
+              </label>
+            ),
+          )}
+        </div>
+        <div className="border-border mt-2 flex flex-col border-t pt-2">
+          <label className="flex min-h-8 cursor-pointer items-center justify-between gap-2 text-sm">
             {t("view.agenda")}
             <Switch checked={agenda} onCheckedChange={onAgenda} />
           </label>
           {viewAs ? (
-            <div className="flex min-h-8 items-center justify-between gap-2 px-2 text-sm">
+            <div className="flex min-h-8 items-center justify-between gap-2 text-sm">
               <span>{t("rail.viewAs")}</span>
               <Select
                 onValueChange={(value) =>
-                  viewAs.onChange(value === viewAs.currentUserId ? null : value)
+                  viewAs.onChange(value === currentUserId ? null : value)
                 }
-                value={viewAs.value ?? viewAs.currentUserId ?? undefined}
+                value={viewAs.value ?? currentUserId ?? undefined}
               >
                 <SelectTrigger className="h-7 w-36 text-xs" size="sm">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {viewAs.people
+                  {people
                     .filter((person) => !person.id.startsWith("person:"))
                     .map((person) => (
                       <SelectItem key={person.id} value={person.id}>

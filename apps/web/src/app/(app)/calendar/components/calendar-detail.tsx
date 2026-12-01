@@ -147,9 +147,9 @@ export function CalendarDetail({
       data-testid="calendar-detail"
       style={layerStyle(type)}
     >
-      <div className="border-border flex items-start gap-2 border-b px-3.5 pt-3.5 pb-3">
+      <div className="flex items-start gap-2 px-4 pt-4 pb-1">
         <div className="min-w-0 flex-1">
-          <div className="text-muted-foreground flex items-center gap-1.5 text-2xs font-medium tracking-wide uppercase">
+          <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
             <i
               aria-hidden
               className="calendar-swatch inline-block size-2 rounded-xs"
@@ -161,7 +161,7 @@ export function CalendarDetail({
               ? ` · ${t("entry.runs", { count: runCount(entry) })}`
               : ""}
           </div>
-          <h2 className="mt-1 text-base leading-5 font-semibold">
+          <h2 className="mt-1 text-lg leading-6 font-semibold tracking-tight">
             {isBusy(entry) ? t("meeting.busy") : entryTitle(entry)}
           </h2>
         </div>
@@ -175,7 +175,7 @@ export function CalendarDetail({
           <X aria-hidden className="size-4" />
         </Button>
       </div>
-      <dl className="grid grid-cols-[72px_1fr] gap-x-2.5 gap-y-2 px-3.5 py-3 text-xs">
+      <dl className="grid grid-cols-[72px_1fr] gap-x-2.5 gap-y-2 px-4 py-3 text-xs">
         <Row label={t("detail.when")}>{when}</Row>
         {status && entry.kind !== "meeting" ? (
           <Row label={t("detail.status")}>
@@ -247,7 +247,7 @@ export function CalendarDetail({
       </dl>
 
       {ownMeeting ? (
-        <div className="flex flex-wrap gap-1.5 px-3.5 pb-3">
+        <div className="flex flex-wrap gap-1.5 px-4 pb-3">
           {link ? (
             <Button asChild size="sm" variant="default">
               <a href={link} rel="noreferrer" target="_blank">
@@ -292,7 +292,7 @@ export function CalendarDetail({
       ) : null}
 
       {ownMeeting?.visibility ? (
-        <div className="px-3.5 pb-3">
+        <div className="px-4 pb-3">
           <p className="text-muted-foreground mb-1.5 text-2xs font-medium tracking-wide uppercase">
             {t("visibility.title")}
           </p>
@@ -321,7 +321,7 @@ export function CalendarDetail({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-1.5 px-3.5 pb-3.5">
+      <div className="flex flex-wrap gap-1.5 px-4 pb-4">
         {isChangeableRun(entry) ? (
           <>
             <Button
@@ -403,7 +403,7 @@ export function CalendarDetail({
       </div>
 
       {entry.kind === "meeting" ? (
-        <p className="text-muted-foreground px-3.5 pb-3.5 text-xs">
+        <p className="text-muted-foreground px-4 pb-4 text-xs">
           {entry.own
             ? t("detail.ownMeetingNote", {
                 provider: entry.provider === "outlook" ? "Outlook" : "Google",

@@ -19,7 +19,6 @@ import {
   isMarker,
   isOutOfOffice,
   isRun,
-  isWeekend,
   lanes,
   layerStyle,
   workingLocationOn,
@@ -57,16 +56,21 @@ export interface GridViewProps {
   timeZone: string;
   viewerId: string | null;
   selectedId: string | null;
-  onSelect: (entry: WorkspaceCalendarEntry) => void;
+  onSelect: (entry: WorkspaceCalendarEntry, from?: Element | null) => void;
   /** The ids of entries that are loops, and the layers folded right now. */
   loops: ReadonlySet<string>;
   folded: readonly FoldableType[];
-  onOpenFold: (day: string, type: FoldableType) => void;
+  onOpenFold: (day: string, type: FoldableType, from?: Element | null) => void;
 }
 
 export interface WeekProps extends GridViewProps {
   /** A click or a drag on empty time: `yyyy-MM-dd` and hours as fractions. */
-  onCreateRange: (day: string, startHour: number, endHour: number) => void;
+  onCreateRange: (
+    day: string,
+    startHour: number,
+    endHour: number,
+    rect?: DOMRect,
+  ) => void;
   /** An own meeting dropped on a day and hours (15-minute snap) after a move or a resize. */
   onMoveMeeting: (
     entry: MeetingCalendarItem,
@@ -162,8 +166,8 @@ export function CalendarWeek({
       (byDay.get(day) ?? []).some(isAllDay) ||
       foldCounts(entries, loops, folded, day, timeZone).length > 0,
   );
-  const select = (entry: WorkspaceCalendarEntry) => {
-    if (!dragged.current) onSelect(entry);
+  const select = (entry: WorkspaceCalendarEntry, from?: Element | null) => {
+    if (!dragged.current) onSelect(entry, from);
   };
   const weekday = (day: string) =>
     format.dateTime(new Date(`${day}T12:00:00Z`), {
@@ -252,10 +256,17 @@ export function CalendarWeek({
     if (!drag) return;
     const end = drag.moved ? drag.y1 : drag.y0 + HOUR_PX;
     setDrag(null);
+    const column = document.querySelector<HTMLElement>(
+      `[data-day="${drag.day}"][data-grid]`,
+    );
+    const box = column?.getBoundingClientRect();
     onCreateRange(
       drag.day,
       from + drag.y0 / HOUR_PX,
       Math.min(24, from + end / HOUR_PX),
+      box
+        ? new DOMRect(box.left, box.top + drag.y0, box.width, end - drag.y0)
+        : undefined,
     );
   });
 
@@ -287,7 +298,7 @@ export function CalendarWeek({
                   className={cn(
                     "inline-grid h-7 min-w-7 place-items-center text-lg leading-7 tabular-nums",
                     today
-                      ? "bg-foreground text-background rounded-full px-1 font-semibold"
+                      ? "bg-primary text-primary-foreground rounded-full px-1 font-semibold"
                       : "font-medium",
                   )}
                 >
@@ -366,7 +377,9 @@ export function CalendarWeek({
                       className="bg-muted text-muted-foreground hover:text-foreground inline-flex h-5 items-center rounded-full px-2 text-2xs whitespace-nowrap"
                       data-testid="calendar-fold-pill"
                       key={pill.type}
-                      onClick={() => onOpenFold(day, pill.type)}
+                      onClick={(event) =>
+                        onOpenFold(day, pill.type, event.currentTarget)
+                      }
                       type="button"
                     >
                       {t(pill.type === "social" ? "fold.posts" : "fold.runs", {
@@ -449,8 +462,6 @@ export function CalendarWeek({
             <div
               className={cn(
                 "calendar-hours border-border relative cursor-crosshair border-s",
-                day === todayKey && "bg-calendar-today",
-                isWeekend(day) && day !== todayKey && "bg-muted",
               )}
               data-day={day}
               data-grid=""

@@ -99,6 +99,11 @@ const ALBINA = {
   image: null,
   email: "albina@example.com",
 };
+const prefs = (layers: string[] = [], people: string[] = []) => ({
+  layers: layers as never[],
+  people,
+  hidden: [],
+});
 const CONNECTION = "44444444-4444-7444-8444-444444444444";
 
 function run(
@@ -256,6 +261,8 @@ function renderCalendar(
             name: "Google Calendar",
             calendarVisibility: "BUSY",
             hiddenEventCount: 0,
+            status: "CONNECTED",
+            connectedAt: null,
           },
         ]}
         currentUserId={PATRICK.id}
@@ -277,18 +284,18 @@ function renderCalendar(
 
 describe("WorkspaceCalendar", () => {
   beforeEach(() => {
+    document.cookie = "sokosumi.calendar=; path=/; max-age=0";
     isMobileMock.mockReturnValue(false);
     vi.stubGlobal("Intl", Intl);
   });
 
-  it("opens on Mine: the viewer's own time, no automation, the working location beside the day", () => {
+  it("opens on Me: only the viewer's own calendar, nothing of Sokosumi's, the working location beside the day", () => {
     renderCalendar("?view=week&timezone=UTC");
     const week = screen.getByTestId("calendar-week");
     const entries = within(week).getAllByTestId("calendar-entry");
-    // Albina's busy block and her days away are not Mine; the single plan and the own meeting are.
+    // Albina's busy block, the plan, the runs and her days away are all opt-in.
     expect(entries.map((entry) => entry.getAttribute("data-kind"))).toEqual([
       "meeting",
-      "RUN",
     ]);
     expect(entries[0]).toHaveTextContent("Board call");
     expect(within(week).queryByTestId("calendar-fold-pill")).toBeNull();
@@ -296,12 +303,13 @@ describe("WorkspaceCalendar", () => {
       within(week).getByTestId("calendar-working-location"),
     ).toHaveTextContent("header.home");
     expect(screen.queryByTestId("calendar-away")).toBeNull();
-    // No all-day lane to fill: nothing in it.
     expect(within(week).queryByText("week.allDay")).toBeNull();
   });
 
-  it("shows everyone's time with automation folded, the teammate's meeting as a hatched busy block", () => {
-    renderCalendar("?view=week&timezone=UTC&people=user-1,user-2");
+  it("adds a teammate and a layer: her busy block hatched, runs folded to a pill, the plan on the grid", () => {
+    renderCalendar("?view=week&timezone=UTC", {
+      prefs: prefs(["tasks"], ["user-2"]),
+    });
     const week = screen.getByTestId("calendar-week");
     const entries = within(week).getAllByTestId("calendar-entry");
     const busy = entries.find(
@@ -313,7 +321,6 @@ describe("WorkspaceCalendar", () => {
     expect(within(week).getByTestId("calendar-away")).toHaveTextContent(
       "Albina",
     );
-    // Automation is one pill a day; the single plan stays on the grid.
     expect(within(week).getByTestId("calendar-fold-pill")).toHaveTextContent(
       'fold.runs {"count":3}',
     );
@@ -323,7 +330,9 @@ describe("WorkspaceCalendar", () => {
   });
 
   it("spreads a layer's automation on the grid when the URL says so", () => {
-    renderCalendar("?view=week&timezone=UTC&auto=true&fold=sokoBot,social");
+    renderCalendar("?view=week&timezone=UTC&fold=sokoBot,social", {
+      prefs: prefs(["tasks"]),
+    });
     const week = screen.getByTestId("calendar-week");
     expect(within(week).queryByTestId("calendar-fold-pill")).toBeNull();
     expect(
@@ -333,8 +342,8 @@ describe("WorkspaceCalendar", () => {
     ).toHaveLength(4);
   });
 
-  it("opens the fold panel from a pill and spreads the layer from there", async () => {
-    renderCalendar("?view=week&timezone=UTC&auto=true");
+  it("opens the fold popover from a pill and spreads the layer from there", async () => {
+    renderCalendar("?view=week&timezone=UTC", { prefs: prefs(["tasks"]) });
     fireEvent.click(screen.getByTestId("calendar-fold-pill"));
     const panel = screen.getByTestId("calendar-fold-panel");
     expect(panel).toHaveTextContent("Daily loop hygiene");
@@ -344,13 +353,23 @@ describe("WorkspaceCalendar", () => {
     );
   });
 
-  it("turns automation on from the Show popover", async () => {
+  it("switches a Sokosumi layer on from Show, and remembers it in a cookie", async () => {
     renderCalendar("?view=week&timezone=UTC");
+    expect(
+      within(screen.getByTestId("calendar-week")).queryAllByTestId(
+        "calendar-entry",
+      ),
+    ).toHaveLength(1);
     fireEvent.click(screen.getByTestId("calendar-show"));
-    fireEvent.click(
-      await screen.findByRole("switch", { name: /show.automation/ }),
+    fireEvent.click(await screen.findByRole("switch", { name: /layer.tasks/ }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("calendar-week")).queryAllByTestId(
+          "calendar-entry",
+        ).length,
+      ).toBeGreaterThan(1),
     );
-    await waitFor(() => expect(urlUpdates.at(-1)?.get("auto")).toBe("true"));
+    expect(decodeURIComponent(document.cookie)).toContain('"layers":["tasks"]');
   });
 
   it("switches views from the toolbar and the keyboard, through the URL", async () => {
@@ -379,20 +398,21 @@ describe("WorkspaceCalendar", () => {
     );
   });
 
-  it("lists people in the sidebar and filters the grid by them", async () => {
-    renderCalendar("?view=week&timezone=UTC&types=tasks,leave&people=user-2");
-    // Hidden meetings and a people filter leave only Albina's days away.
+  it("lists added people in the sidebar; unchecking one takes her off the calendar", async () => {
+    renderCalendar("?view=week&timezone=UTC", {
+      prefs: prefs([], ["user-2"]),
+    });
     expect(screen.getByTestId("calendar-away")).toHaveTextContent("Albina");
-    expect(screen.queryAllByTestId("calendar-entry")).toHaveLength(0);
     const rail = screen.getByTestId("calendar-rail");
-    fireEvent.click(within(rail).getByRole("checkbox", { name: /Patrick/ }));
+    fireEvent.click(within(rail).getByRole("checkbox", { name: /Albina/ }));
     await waitFor(() =>
-      expect(urlUpdates.at(-1)?.get("people")).toBe("user-2,user-1"),
+      expect(screen.queryByTestId("calendar-away")).toBeNull(),
     );
+    expect(decodeURIComponent(document.cookie)).toContain('"people":[]');
   });
 
-  it("opens the detail panel on a click, closes it on Escape, and walks the keys", () => {
-    renderCalendar("?view=week&timezone=UTC");
+  it("opens the details in a popover on a click, closes it on Escape, and walks the keys", () => {
+    renderCalendar("?view=week&timezone=UTC", { prefs: prefs(["tasks"]) });
     fireEvent.click(
       screen
         .getAllByTestId("calendar-entry")
@@ -542,7 +562,9 @@ describe("WorkspaceCalendar", () => {
   });
 
   it("puts the Team view's people in rows with hour bars and days away hatched", async () => {
-    renderCalendar("?view=team&timezone=UTC&date=2026-12-01");
+    renderCalendar("?view=team&timezone=UTC&date=2026-12-01", {
+      prefs: prefs([], ["user-2"]),
+    });
     const team = screen.getByTestId("calendar-team");
     expect(within(team).getAllByRole("row")).toHaveLength(3); // header, two people
     const away = within(team).getByRole("button", {
@@ -560,7 +582,9 @@ describe("WorkspaceCalendar", () => {
   });
 
   it("lists plans and meetings in Agenda, never loops or busy rows, with a Join button", () => {
-    renderCalendar("?view=agenda&timezone=UTC&people=user-1,user-2");
+    renderCalendar("?view=agenda&timezone=UTC", {
+      prefs: prefs(["tasks"], ["user-2"]),
+    });
     const agenda = screen.getByTestId("calendar-agenda");
     const rows = within(agenda).getAllByTestId("calendar-agenda-row");
     expect(rows.map((row) => row.textContent)).not.toContain(
@@ -602,7 +626,9 @@ describe("WorkspaceCalendar", () => {
       within(rail).getByRole("checkbox", { name: "Google Calendar" }),
     );
     await waitFor(() =>
-      expect(urlUpdates.at(-1)?.get("hideCal")).toBe(CONNECTION),
+      expect(decodeURIComponent(document.cookie)).toContain(CONNECTION),
     );
+    // Switched off, the calendar's meetings leave the grid.
+    expect(screen.queryAllByTestId("calendar-entry")).toHaveLength(0);
   });
 });

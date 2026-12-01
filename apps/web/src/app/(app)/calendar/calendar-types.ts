@@ -102,3 +102,19 @@ export function calendarTypesQuery(selected: readonly CalendarType[]): string {
 export function isSocialOnly(types: readonly CalendarType[]): boolean {
   return types.length === 1 && types[0] === "social";
 }
+
+/** What Me always shows: the viewer's connected calendars and days away. */
+export const BASE_TYPES = [
+  "meetings",
+  "leave",
+] as const satisfies readonly CalendarType[];
+
+/** Everything else is Sokosumi's own and opt-in, switched on one by one. */
+export const SOKOSUMI_TYPES = [
+  "contacts",
+  "marketing",
+  "newsletter",
+  "tasks",
+  "sokoBot",
+  "social",
+] as const satisfies readonly CalendarType[];

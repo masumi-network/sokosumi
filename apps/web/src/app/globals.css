@@ -375,7 +375,7 @@
   /* Calendar layers (docs/adr/0089-one-calendar-with-layers.md): each
      colour is text on a block tinted by `--calendar-tint` of it over the
      card. Dark steps of the Masumi palette so they read on white. */
-  --calendar-tint: 12%;
+  --calendar-tint: 15%;
   --calendar-task: #171717; /* Neutral 900 */
   --calendar-bot: #b826b8; /* Iris, deepened to read as text */
   --calendar-social: #c94f00; /* Persimmon, deepened */
@@ -384,6 +384,8 @@
   --calendar-contact: #525252; /* Neutral 600 */
   --calendar-leave: #a3a3a3; /* Neutral 400 */
   --calendar-meeting: #3f5f8f; /* Slate */
+  --calendar-google: #2a62c9; /* Google calendar, deepened to read as text */
+  --calendar-outlook: #54627c; /* Outlook, slate */
   --calendar-today: #fcf7fc; /* Iris at 2% over white */
   --sidebar-foreground: #171717; /* Neutral 900 */
   --sidebar-primary: #ff51ff; /* Iris Flower */
@@ -487,7 +489,7 @@
   --chart-4-quinary: #1e1c18;
   --chart-5-quinary: #1a1a1a;
   --sidebar: #171717; /* Neutral 900 */
-  --calendar-tint: 22%;
+  --calendar-tint: 24%;
   --calendar-task: #ededed; /* Neutral 200 */
   --calendar-bot: #ff8dff; /* Iris, lightened */
   --calendar-social: #ff9b63; /* Persimmon, lightened */
@@ -496,6 +498,8 @@
   --calendar-contact: #c8c8c8; /* Neutral 300 */
   --calendar-leave: #9a9a9a; /* Neutral 400 */
   --calendar-meeting: #9ab7e6; /* Slate, lightened */
+  --calendar-google: #8db4ff;
+  --calendar-outlook: #b3bfd3;
   --calendar-today: #17101a; /* Iris at 5% over Neutral 950 */
   --sidebar-foreground: #fafafa; /* Neutral 50 */
   --sidebar-primary: #d141d1; /* Dark Iris */
@@ -1260,6 +1264,7 @@ time {
    bar on the left, no edge, no shadow. Busy blocks and days away are hatched. */
 .calendar-block {
   color: var(--k);
+  font-weight: 600;
   background: color-mix(in srgb, var(--k) var(--calendar-tint), var(--card));
 }
 /* Motion: 150ms ease-out, a 4px slide with a fade; none when asked not to. */
@@ -1296,6 +1301,45 @@ time {
     var(--card)
   );
 }
+/* A day's event in Month: a coloured dot and a line of text, no tint. */
+.calendar-block-plain {
+  color: var(--foreground);
+  background: none;
+  font-weight: 500;
+}
+.calendar-block-plain:hover {
+  background: var(--quinary);
+}
+/* A selected block deepens its tint; no ring. */
+.calendar-block-selected {
+  background: color-mix(
+    in srgb,
+    var(--k) calc(var(--calendar-tint) * 2),
+    var(--card)
+  );
+}
+/* The popover: Apple's translucent sheet with a hairline and a soft shadow. */
+@keyframes calendar-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.calendar-popover {
+  transform-origin: var(--radix-popover-content-transform-origin);
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+  background: color-mix(in srgb, var(--popover) 84%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow: 0 16px 48px -12px rgb(0 0 0 / 0.28);
+  animation: calendar-pop 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-popover {
+    animation: none;
+  }
+}
 /* All-day chips (birthdays, follow-ups) sit lighter than timed meetings. */
 .calendar-block-light {
   color: color-mix(in srgb, var(--k) 65%, var(--muted-foreground));
@@ -1304,9 +1348,6 @@ time {
     var(--k) calc(var(--calendar-tint) * 0.45),
     var(--card)
   );
-}
-.calendar-block-light::before {
-  opacity: 0.5;
 }
 /* The ghost of an event being dragged out on the grid. */
 .calendar-ghost {
@@ -1329,14 +1370,7 @@ time {
 .calendar-block:not(.absolute) {
   position: relative;
 }
-.calendar-block::before {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  width: 2px;
-  background: var(--k);
-}
+
 .calendar-block-busy {
   background: repeating-linear-gradient(
     135deg,

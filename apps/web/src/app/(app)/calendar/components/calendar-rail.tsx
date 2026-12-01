@@ -9,12 +9,7 @@ import { ChevronLeft, ChevronRight, Ellipsis, Plus } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
-import {
-  addDays,
-  dayKeyOf,
-  isMarker,
-  weekStartOf,
-} from "@/app/calendar/calendar-model";
+import { addDays, weekStartOf } from "@/app/calendar/calendar-model";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -85,10 +80,6 @@ export function CalendarRail({
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
   const [allPeople, setAllPeople] = useState(false);
-  const busyDays = new Set<string>();
-  for (const entry of entries) {
-    if (!isMarker(entry)) busyDays.add(dayKeyOf(entry.scheduledAt, timeZone));
-  }
   const first = `${miniMonth}-01`;
   const miniDays = Array.from({ length: 42 }, (_, index) =>
     addDays(weekStartOf(first), index),
@@ -162,9 +153,7 @@ export function CalendarRail({
                   out && "text-muted-foreground",
                   today && !selected && "font-semibold",
                   selected &&
-                    "bg-foreground text-background hover:bg-foreground",
-                  busyDays.has(day) &&
-                    "after:absolute after:bottom-0.5 after:start-1/2 after:size-0.75 after:-translate-x-1/2 after:rounded-full after:bg-current after:opacity-60",
+                    "bg-primary text-primary-foreground hover:bg-primary",
                 )}
                 key={day}
                 onClick={() => onPickDay(day)}

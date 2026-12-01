@@ -83060,6 +83060,23 @@ export const CalendarConnectionSchema = {
         hiddenEventCount: {
             type: 'integer',
             minimum: 0
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'CONNECTED',
+                'NEEDS_RECONNECT'
+            ],
+            description: 'CONNECTED reads and writes; NEEDS_RECONNECT lost access and shows no events until the owner signs in again'
+        },
+        connectedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When the account was last connected'
         }
     },
     required: [
@@ -83067,7 +83084,9 @@ export const CalendarConnectionSchema = {
         'provider',
         'name',
         'calendarVisibility',
-        'hiddenEventCount'
+        'hiddenEventCount',
+        'status',
+        'connectedAt'
     ]
 } as const;
 

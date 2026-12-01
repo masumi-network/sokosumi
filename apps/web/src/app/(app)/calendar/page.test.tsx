@@ -8,6 +8,9 @@ vi.mock("next-intl/server", () => ({
 const redirectMock = vi.fn();
 const loadWorkspaceCalendarPageMock = vi.fn();
 
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined }),
+}));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     redirectMock(url);

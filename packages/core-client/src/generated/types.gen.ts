@@ -20372,6 +20372,14 @@ export type CalendarConnection = {
      */
     calendarVisibility: 'PRIVATE' | 'BUSY' | 'SHARED';
     hiddenEventCount: number;
+    /**
+     * CONNECTED reads and writes; NEEDS_RECONNECT lost access and shows no events until the owner signs in again
+     */
+    status: 'CONNECTED' | 'NEEDS_RECONNECT';
+    /**
+     * When the account was last connected
+     */
+    connectedAt: Date | null;
 };
 
 export type UpdateCalendarConnectionRequest = {

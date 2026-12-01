@@ -44,6 +44,13 @@ import {
   SOCIAL_POST_STATUSES,
 } from "@/app/calendar/calendar-parsers";
 import {
+  type CalendarPrefs,
+  isBaseType,
+  layersShown,
+  NO_PREFS,
+  saveCalendarPrefs,
+} from "@/app/calendar/calendar-prefs";
+import {
   availableCalendarTypes,
   CALENDAR_VIEWS,
   type CalendarType,
@@ -51,7 +58,6 @@ import {
   calendarTypeOf,
   DEFAULT_FOLD,
   type FoldableType,
-  selectedCalendarTypes,
 } from "@/app/calendar/calendar-types";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
@@ -59,6 +65,11 @@ import { ConfirmRemove } from "@/app/company/components/confirm-remove";
 import { useCalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
 import { useCreateTaskModal } from "@/app/tasks/components/create-task-modal";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mobile-agenda-default";
@@ -121,6 +132,8 @@ export interface WorkspaceCalendarProps {
   lockedProjectId?: string;
   /** Social's tab and the Holidays embed: one layer, no rail. */
   preset?: CalendarEmbed;
+  /** What the person chose to see, from their cookie. */
+  prefs?: CalendarPrefs;
   /** The view an embed opens on. */
   defaultView?: CalendarView;
   calendarKey?: string;
@@ -195,6 +208,7 @@ function WorkspaceCalendarView({
   connections = [],
   lockedProjectId,
   preset: embed,
+  prefs = NO_PREFS,
   defaultView,
 }: WorkspaceCalendarProps) {
   const t = useTranslations("App.Calendar");
@@ -216,25 +230,41 @@ function WorkspaceCalendarView({
   const availableTypes = availableCalendarTypes(newsletterEnabled, {
     projectId: lockedProjectId ?? state.projectId,
   });
+  // Me: the viewer's connected calendars and days away. Everything of
+  // Sokosumi's own, and every teammate, is switched on one by one.
+  const [layers, setLayers] = useState<CalendarType[]>(
+    () => state.types?.filter((type) => !isBaseType(type)) ?? prefs.layers,
+  );
+  const [added, setAdded] = useState<string[]>(prefs.people);
+  const chosenLayers = layers;
   const shownTypes: readonly CalendarType[] = embed
     ? EMBED_TYPES[embed]
-    : selectedCalendarTypes(state.types, availableTypes);
-  // The viewer alone, unless the URL names people, the Team view is open or
-  // an old link asked for the team.
+    : layersShown(chosenLayers).filter((type) => availableTypes.includes(type));
   const everyone = people.map((person) => person.id);
-  const shownPeople: readonly string[] =
-    state.people ??
-    (embed || view === "team" || state.preset || !currentUserId
-      ? everyone
-      : [currentUserId]);
-  const justMe =
-    !embed && shownPeople.length === 1 && shownPeople[0] === currentUserId;
-  // Automation is off in Mine, folded everywhere else; a layer set to spread
-  // is the only way it reaches the grid.
-  const automation = state.auto ?? !justMe;
+  const addedPeople = state.people ?? added;
+  const shownPeople: readonly string[] = embed
+    ? everyone
+    : [
+        ...(currentUserId ? [currentUserId] : []),
+        ...addedPeople.filter(
+          (id) => id !== currentUserId && everyone.includes(id),
+        ),
+      ];
   const folded: readonly FoldableType[] =
     state.fold ?? (embed ? [] : DEFAULT_FOLD);
-  const hiddenCalendars = state.hideCal ?? [];
+  const [hiddenLocal, setHiddenLocal] = useState<string[]>(prefs.hidden);
+  const hiddenCalendars = state.hideCal ?? hiddenLocal;
+  function chooseLayers(next: CalendarType[]) {
+    setLayers(next);
+    saveCalendarPrefs({ layers: next, people: added, hidden: hiddenLocal });
+  }
+  function choosePeople(next: string[]) {
+    const others = next.filter((id) => id !== currentUserId);
+    setAdded(others);
+    saveCalendarPrefs({ layers, people: others, hidden: hiddenLocal });
+    // A link's own list gives way once the person edits theirs.
+    if (state.people) void setState({ people: null });
+  }
   const slot = useCalendarSidebarSlot();
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -257,6 +287,24 @@ function WorkspaceCalendarView({
     null,
   );
   const searchRef = useRef<HTMLInputElement>(null);
+  // What the popover hangs from: a block, a slot, a button; the middle of the screen without one.
+  const anchor = useRef<{ getBoundingClientRect: () => DOMRect } | null>(null);
+  const anchorTo = (source: Element | DOMRect | null | undefined) => {
+    anchor.current = source
+      ? {
+          getBoundingClientRect: () =>
+            source instanceof Element ? source.getBoundingClientRect() : source,
+        }
+      : {
+          getBoundingClientRect: () =>
+            new DOMRect(
+              window.innerWidth / 2 - 1,
+              window.innerHeight / 3,
+              2,
+              2,
+            ),
+        };
+  };
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [shownItems, changeShownRun] = useRunChanges(items);
   // A moved meeting shows at its new time at once; the refresh confirms it.
@@ -287,8 +335,6 @@ function WorkspaceCalendarView({
       if (deletedIds.includes(entry.id)) return false;
       if (!shownTypes.includes(calendarTypeOf(entry))) return false;
       if (entry.person && !shownPeople.includes(entry.person.id)) return false;
-      if ("automation" in entry && entry.automation && !automation)
-        return false;
       if (
         entry.kind === "meeting" &&
         hiddenCalendars.includes(entry.connectionId)
@@ -335,22 +381,18 @@ function WorkspaceCalendarView({
       ...options,
       timeZone: "UTC",
     });
-  const sameYear = (key: string) => key.slice(0, 4) === todayKey.slice(0, 4);
+  // The year sits beside the title in muted text, like Apple's.
+  const titleYear =
+    view === "agenda"
+      ? null
+      : (days[view === "month" ? 10 : days.length - 1] ?? cursor).slice(0, 4);
   const title =
     view === "month"
-      ? day(cursor, {
-          month: "long",
-          ...(sameYear(cursor) ? {} : { year: "numeric" }),
-        })
+      ? day(cursor, { month: "long" })
       : view === "agenda"
         ? t("toolbar.nextTwoWeeks")
         : view === "day"
-          ? day(cursor, {
-              weekday: "long",
-              month: "short",
-              day: "numeric",
-              ...(sameYear(cursor) ? {} : { year: "numeric" }),
-            })
+          ? day(cursor, { weekday: "long", month: "short", day: "numeric" })
           : `${day(days[0]!, { month: "short", day: "numeric" })} – ${day(
               days[days.length - 1]!,
               {
@@ -358,9 +400,6 @@ function WorkspaceCalendarView({
                   ? {}
                   : { month: "short" }),
                 day: "numeric",
-                ...(sameYear(days[days.length - 1]!)
-                  ? {}
-                  : { year: "numeric" }),
               },
             )}`;
 
@@ -400,11 +439,19 @@ function WorkspaceCalendarView({
 
   /** The form for a new event at a time, or for an existing one. */
   function openForm(
-    at: { day: string; start: number; end: number } | null = null,
+    at: {
+      day: string;
+      start: number;
+      end: number;
+      rect?: DOMRect;
+    } | null = null,
     editing: MeetingCalendarItem | null = null,
     copy = false,
+    from: Element | null = null,
   ) {
     if (embed === "social") return;
+    // An existing event keeps the popover where it is; a new one opens at the slot or the button.
+    if (!editing) anchorTo(at?.rect ?? from);
     setScopeError(false);
     setDraft(null);
     if (editing) {
@@ -890,8 +937,10 @@ function WorkspaceCalendarView({
         })()
       : null;
 
-  const select = (entry: WorkspaceCalendarEntry) =>
+  const select = (entry: WorkspaceCalendarEntry, from?: Element | null) => {
+    anchorTo(from);
     setPanel({ type: "entry", id: entry.id });
+  };
   const gridProps = {
     entries: visible,
     days,
@@ -902,16 +951,22 @@ function WorkspaceCalendarView({
     onSelect: select,
     loops,
     folded,
-    onOpenFold: (foldDay: string, layer: FoldableType) =>
-      setPanel({ type: "fold", day: foldDay, layer }),
+    onOpenFold: (
+      foldDay: string,
+      layer: FoldableType,
+      from?: Element | null,
+    ) => {
+      anchorTo(from);
+      setPanel({ type: "fold", day: foldDay, layer });
+    },
   };
   const viewNode =
     view === "week" || view === "day" ? (
       <CalendarWeek
         {...gridProps}
         draft={draftRange}
-        onCreateRange={(createDay, start, end) =>
-          openForm({ day: createDay, start, end })
+        onCreateRange={(createDay, start, end, rect) =>
+          openForm({ day: createDay, start, end, rect })
         }
         onMoveMeeting={(item, dayKey, start, end) =>
           void moveMeeting(item, dayKey, start, end)
@@ -960,6 +1015,7 @@ function WorkspaceCalendarView({
     panel?.type === "form" ? (
       <CalendarEventForm
         busy={formBusy}
+        className="bg-transparent"
         connections={connections}
         editingId={panel.editing?.eventId ?? null}
         initial={panel.initial}
@@ -973,6 +1029,7 @@ function WorkspaceCalendarView({
       />
     ) : panel?.type === "fold" ? (
       <CalendarFoldPanel
+        className="bg-transparent"
         day={panel.day}
         entries={visible.filter(
           (entry) =>
@@ -994,6 +1051,7 @@ function WorkspaceCalendarView({
     ) : selected ? (
       <CalendarDetail
         actions={detailActions}
+        className="bg-transparent"
         entry={selected}
         onClose={() => setPanel(null)}
         timeZone={timeZone}
@@ -1038,18 +1096,20 @@ function WorkspaceCalendarView({
               onConnectionVisibility={(connection, visibility) =>
                 void setConnectionVisibility(connection.id, visibility)
               }
-              onHiddenCalendarsChange={(ids) =>
-                void setState({ hideCal: ids.length > 0 ? ids : null })
-              }
+              onHiddenCalendarsChange={(ids) => {
+                setHiddenLocal(ids);
+                saveCalendarPrefs({ layers, people: added, hidden: ids });
+                if (state.hideCal) void setState({ hideCal: null });
+              }}
               onMiniMonth={(month) => go({ date: `${month}-01` })}
-              onPeopleChange={(ids) =>
-                void setState({ people: ids.length > 0 ? ids : null })
-              }
+              onPeopleChange={choosePeople}
               onPickDay={(dayKey) =>
                 go({ date: dayKey, view: view === "agenda" ? "day" : view })
               }
-              people={people}
-              shownPeople={shownPeople}
+              people={people.filter((person) =>
+                addedPeople.includes(person.id),
+              )}
+              shownPeople={addedPeople}
               timeZone={timeZone}
               todayKey={todayKey}
             />,
@@ -1058,37 +1118,14 @@ function WorkspaceCalendarView({
         : null}
 
       <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-1 px-2 py-2 md:px-3">
-          {view !== "agenda" ? (
-            <>
-              <Button
-                aria-label={t("previous")}
-                onClick={() => step(-1)}
-                size="icon"
-                variant="ghost"
-              >
-                <ChevronLeft aria-hidden className="size-4" />
-              </Button>
-              <Button
-                aria-label={t("next")}
-                disabled={!canForward}
-                onClick={() => step(1)}
-                size="icon"
-                variant="ghost"
-              >
-                <ChevronRight aria-hidden className="size-4" />
-              </Button>
-              <Button
-                onClick={() => go({ date: todayKey })}
-                size="sm"
-                variant="ghost"
-              >
-                {t("today")}
-              </Button>
-            </>
-          ) : null}
-          <h1 className="ms-1.5 min-w-0 text-base font-semibold tracking-tight whitespace-nowrap max-md:truncate">
+        <div className="flex h-13 shrink-0 items-center gap-2 px-3 md:px-4">
+          <h1 className="min-w-0 text-xl font-semibold tracking-tight whitespace-nowrap max-md:truncate">
             {title}
+            {titleYear ? (
+              <span className="text-muted-foreground ms-1.5 font-normal">
+                {titleYear}
+              </span>
+            ) : null}
             {viewingAs ? (
               <span className="text-muted-foreground ms-2 text-sm font-normal">
                 {t("chips.viewingAs", { name: viewingAs.name })}
@@ -1096,8 +1133,60 @@ function WorkspaceCalendarView({
             ) : null}
           </h1>
           <div aria-hidden className="min-w-2 flex-1" />
+          {view !== "agenda" ? (
+            <div className="bg-muted flex items-center rounded-lg p-0.5">
+              <Button
+                aria-label={t("previous")}
+                className="size-7 max-md:size-10"
+                onClick={() => step(-1)}
+                size="icon"
+                variant="ghost"
+              >
+                <ChevronLeft aria-hidden className="size-4" />
+              </Button>
+              <Button
+                className="h-7 px-2.5 text-sm max-md:h-10"
+                onClick={() => go({ date: todayKey })}
+                size="sm"
+                variant="ghost"
+              >
+                {t("today")}
+              </Button>
+              <Button
+                aria-label={t("next")}
+                className="size-7 max-md:size-10"
+                disabled={!canForward}
+                onClick={() => step(1)}
+                size="icon"
+                variant="ghost"
+              >
+                <ChevronRight aria-hidden className="size-4" />
+              </Button>
+            </div>
+          ) : null}
+          <ToggleGroup
+            aria-label={t("view.label")}
+            className="max-md:hidden"
+            data-testid="calendar-views"
+            onValueChange={(value) => {
+              const next = CALENDAR_VIEWS.find(
+                (candidate) => candidate === value,
+              );
+              if (next) setView(next);
+            }}
+            type="single"
+            value={view}
+          >
+            {(embed ? CALENDAR_VIEWS : DESKTOP_VIEWS)
+              .filter((candidate) => embed !== "social" || candidate !== "team")
+              .map((candidate) => (
+                <ToggleGroupItem key={candidate} value={candidate}>
+                  {t(`view.${candidate}`)}
+                </ToggleGroupItem>
+              ))}
+          </ToggleGroup>
           {searchOpen ? (
-            <label className="bg-muted text-muted-foreground flex h-8 shrink-0 items-center gap-1.5 rounded-md ps-2.5 pe-1 max-md:hidden">
+            <label className="bg-muted text-muted-foreground flex h-8 shrink-0 items-center gap-1.5 rounded-lg ps-2.5 pe-1 max-md:hidden">
               <Search aria-hidden className="size-4 shrink-0" />
               <input
                 aria-label={t("toolbar.search")}
@@ -1141,49 +1230,22 @@ function WorkspaceCalendarView({
               <Search aria-hidden className="size-4" />
             </Button>
           )}
-          <ToggleGroup
-            aria-label={t("view.label")}
-            className="max-md:hidden"
-            data-testid="calendar-views"
-            onValueChange={(value) => {
-              const next = CALENDAR_VIEWS.find(
-                (candidate) => candidate === value,
-              );
-              if (next) setView(next);
-            }}
-            type="single"
-            value={view}
-          >
-            {(embed ? CALENDAR_VIEWS : DESKTOP_VIEWS)
-              .filter((candidate) => embed !== "social" || candidate !== "team")
-              .map((candidate) => (
-                <ToggleGroupItem key={candidate} value={candidate}>
-                  {t(`view.${candidate}`)}
-                </ToggleGroupItem>
-              ))}
-          </ToggleGroup>
           {!embed ? (
             <CalendarShow
+              added={addedPeople}
               agenda={view === "agenda"}
-              automation={automation}
               availableTypes={availableTypes}
-              folded={folded}
+              currentUserId={currentUserId}
+              layers={layers}
               onAgenda={(on) => setView(on ? "agenda" : "week")}
-              onAutomation={(on) => void setState({ auto: on })}
-              onFoldChange={(next) => void setState({ fold: next })}
-              onTypesChange={(types) =>
-                void setState({
-                  types: types.length === availableTypes.length ? null : types,
-                })
-              }
-              shownTypes={shownTypes}
+              onLayersChange={chooseLayers}
+              onPeopleChange={choosePeople}
+              people={people}
               viewAs={
                 canViewAs && people.length > 1
                   ? {
-                      people,
                       value: state.viewAs,
                       onChange: (userId) => go({ viewAs: userId }),
-                      currentUserId,
                     }
                   : undefined
               }
@@ -1194,14 +1256,13 @@ function WorkspaceCalendarView({
               aria-label={t("toolbar.newEvent")}
               className="max-md:hidden"
               data-testid="calendar-new-event"
-              onClick={() => openForm()}
-              size="sm"
+              onClick={(event) =>
+                openForm(null, null, false, event.currentTarget)
+              }
+              size="icon"
               variant="default"
             >
               <Plus aria-hidden className="size-4" />
-              <span className="max-[1100px]:hidden">
-                {t("toolbar.newEvent")}
-              </span>
             </Button>
           ) : null}
         </div>
@@ -1299,9 +1360,29 @@ function WorkspaceCalendarView({
       </section>
 
       {panelNode && !isMobile ? (
-        <div className="border-border calendar-in flex w-[332px] shrink-0 flex-col border-s">
-          {panelNode}
-        </div>
+        <Popover
+          key={`${panel?.type}:${panel?.type === "entry" ? panel.id : ""}`}
+          onOpenChange={(open) => {
+            if (!open) setPanel(null);
+          }}
+          open
+        >
+          <PopoverAnchor
+            virtualRef={
+              anchor as React.RefObject<{ getBoundingClientRect(): DOMRect }>
+            }
+          />
+          <PopoverContent
+            align="start"
+            avoidCollisions
+            className="calendar-popover max-h-[min(640px,calc(100dvh-32px))] w-80 overflow-y-auto p-0"
+            collisionPadding={16}
+            side="right"
+            sideOffset={10}
+          >
+            {panelNode}
+          </PopoverContent>
+        </Popover>
       ) : null}
       {isMobile ? (
         <Sheet

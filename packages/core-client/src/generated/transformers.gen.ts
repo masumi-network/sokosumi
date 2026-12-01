@@ -7902,17 +7902,27 @@ export const getWorkspacesCalendarSourcesResponseTransformer = async (data: any)
     return data;
 };
 
+const calendarConnectionSchemaResponseTransformer = (data: any) => {
+    if (data.connectedAt) {
+        data.connectedAt = new Date(data.connectedAt);
+    }
+    return data;
+};
+
 export const getWorkspacesCalendarConnectionsResponseTransformer = async (data: any): Promise<GetWorkspacesCalendarConnectionsResponse> => {
+    data.data = data.data.map((item: any) => calendarConnectionSchemaResponseTransformer(item));
     data.meta.timestamp = new Date(data.meta.timestamp);
     return data;
 };
 
 export const patchWorkspacesCalendarConnectionsByIdResponseTransformer = async (data: any): Promise<PatchWorkspacesCalendarConnectionsByIdResponse> => {
+    data.data = calendarConnectionSchemaResponseTransformer(data.data);
     data.meta.timestamp = new Date(data.meta.timestamp);
     return data;
 };
 
 export const postWorkspacesCalendarConnectionsByIdHideResponseTransformer = async (data: any): Promise<PostWorkspacesCalendarConnectionsByIdHideResponse> => {
+    data.data = calendarConnectionSchemaResponseTransformer(data.data);
     data.meta.timestamp = new Date(data.meta.timestamp);
     return data;
 };

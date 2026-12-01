@@ -111,9 +111,9 @@ export function useEntryTime(timeZone: string) {
 interface EntryBlockProps {
   entry: WorkspaceCalendarEntry;
   /** `timed` sits on the hour grid, `strip` in the all-day lane, `chip` in a Month or Team cell. */
-  variant: "timed" | "strip" | "chip";
+  variant: "timed" | "strip" | "chip" | "dot";
   selected: boolean;
-  onSelect: (entry: WorkspaceCalendarEntry) => void;
+  onSelect: (entry: WorkspaceCalendarEntry, from?: Element | null) => void;
   timeZone: string;
   viewerId: string | null;
   style?: CSSProperties;
@@ -197,17 +197,17 @@ export function EntryBlock({
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      onSelect(entry);
+      onSelect(entry, event.currentTarget);
     }
   }
 
   const base = cn(
-    "calendar-block cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
+    "calendar-block cursor-pointer overflow-hidden rounded-lg text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
     isBusy(entry) && "calendar-block-busy",
     isAllDay(entry) && entry.kind !== "companyLeave" && "calendar-block-light",
     entry.kind === "companyLeave" && "calendar-block-busy",
     done && "opacity-60",
-    selected && "ring-2 ring-foreground ring-offset-1 ring-offset-background",
+    selected && "calendar-block-selected",
     className,
   );
   const common = {
@@ -219,7 +219,7 @@ export function EntryBlock({
     "data-kind": entry.kind,
     onClick: (event: React.MouseEvent) => {
       event.stopPropagation();
-      onSelect(entry);
+      onSelect(entry, event.currentTarget);
     },
     onPointerDown: (event: React.PointerEvent) => {
       event.stopPropagation();
@@ -235,6 +235,26 @@ export function EntryBlock({
         {...common}
         className={cn(base, "h-1.5 rounded-sm before:hidden calendar-swatch")}
       />
+    );
+  }
+
+  if (variant === "dot") {
+    return (
+      <div
+        {...common}
+        className={cn(
+          "calendar-block-plain flex h-5 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1 text-2xs leading-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring",
+          done && "opacity-60",
+        )}
+        title={`${time(entry.scheduledAt)} ${title}`}
+      >
+        <i
+          aria-hidden
+          className="calendar-swatch size-1.5 shrink-0 rounded-full"
+        />
+        <span className="min-w-0 truncate">{title}</span>
+        {who}
+      </div>
     );
   }
 

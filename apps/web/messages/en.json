@@ -12322,11 +12322,29 @@
       },
       "connections": {
         "title": "Connected calendars",
-        "description": "Your Google and Outlook calendars show on the Calendar as Meetings. Choose what teammates see of each; guests, notes and links never leave you.",
+        "description": "Calendars you connected, here and for your Soko Bot. Choose what teammates see of each; guests, notes and links never leave you.",
         "none": "No calendar connected yet. Connect Google Calendar or Outlook for your Soko Bot and your meetings show here.",
         "connect": "Open your Soko Bot",
         "hiddenCount": "{count, plural, =0 {No hidden events} one {# hidden event} other {# hidden events}}",
-        "note": "Hide a single event from its detail panel on the Calendar. Roles never override these settings: what teammates see is your choice."
+        "note": "Hide a single event from its popover on the Calendar. What teammates see is your choice.",
+        "connected": "Connected",
+        "needsReconnect": "Needs reconnect",
+        "usedBy": "Soko Bot, Calendar",
+        "reconnect": "Reconnect",
+        "showInCalendar": "Show in Calendar",
+        "disconnect": "Disconnect",
+        "disconnectTitle": "Disconnect {name}?",
+        "disconnectBody": "Your Soko Bot stops reading and writing this calendar, and your meetings leave the Calendar. You can connect it again any time.",
+        "connectTitle": "Connect a calendar",
+        "connectAction": "Connect",
+        "provider": {
+          "googlecalendar": "Google Calendar",
+          "outlook": "Outlook Calendar"
+        },
+        "manageAll": "Manage all connections",
+        "connectFailed": "Could not start the sign-in.",
+        "disconnectFailed": "Could not disconnect.",
+        "disconnected": "Disconnected {name}."
       },
       "fold": {
         "label": "Folded runs",
@@ -12372,18 +12390,24 @@
         "saved": "Saved to {provider}.",
         "deleted": "Deleted from your calendar. Guests are told by {provider}.",
         "deleteTitle": "Delete “{title}”?",
-        "deleteBody": "The event is removed from your {provider} calendar and guests are told. This cannot be undone."
+        "deleteBody": "The event is removed from your {provider} calendar and guests are told. This cannot be undone.",
+        "guestSearch": "Add a name or e-mail",
+        "addNotes": "Add notes"
       },
       "show": {
         "title": "Show",
-        "automation": "Automation",
-        "spreadHint": "Spread on the grid",
-        "spread": "Spread {layer} on the grid"
+        "people": "People",
+        "addPerson": "Add a person",
+        "sokosumi": "Sokosumi",
+        "removePerson": "Remove {name}"
       },
-      "automation": {
-        "tasks": "Task runs",
-        "sokoBot": "Bot runs",
-        "social": "Social posts"
+      "layerHint": {
+        "contacts": "Next steps and follow-up dates from Contacts",
+        "marketing": "Planned pieces from the marketing plan",
+        "newsletter": "Issues of your newsletter",
+        "tasks": "Tasks with a start time and schedule runs",
+        "sokoBot": "What your Soko Bots run and when",
+        "social": "Scheduled and published posts"
       }
     },
     "You": {

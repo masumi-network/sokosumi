@@ -9,7 +9,7 @@ import { calendarConnectionSchema } from "@/schemas/workspace-calendar.schema";
 import {
   CONNECTION_SELECT,
   connectionDto,
-  ownConnectionsWhere,
+  listedConnectionsWhere,
 } from "./shared.js";
 
 const route = createRoute({
@@ -33,7 +33,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const user = requireUserAuthContext(c.var.authContext);
     const workspace = requireWorkspaceContext(c.var.workspaceContext);
     const rows = await prisma.sokoBotIntegration.findMany({
-      where: ownConnectionsWhere(workspace.workspaceId, user.userId),
+      where: listedConnectionsWhere(workspace.workspaceId, user.userId),
       orderBy: [{ provider: "asc" }, { id: "asc" }],
       select: CONNECTION_SELECT,
     });
