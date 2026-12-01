@@ -1431,3 +1431,17 @@ export class SokoBotSchedulesSyncService {
 }
 
 export const sokoBotSchedulesSyncService = new SokoBotSchedulesSyncService();
+
+/** The split layout's statements of the cron, exported for their twin test only. */
+export const cronSplitStatements = {
+  recoverableRunOnSplit,
+  dueScheduleOnSplit,
+  readLockedScheduleOnSplitTx,
+  disableEnabledScheduleOnSplitTx,
+  disableUnschedulableOnSplitTx,
+  runChangesOnSplitTx,
+  advanceScheduleOnSplitTx,
+  insertClaimedRunOnSplitTx,
+  settleClaimedRunOnSplitTx,
+  countScheduleFailureOnSplitTx,
+};

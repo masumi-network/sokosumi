@@ -2161,3 +2161,6 @@ function finishedWatchedWorkOnSplit(
     LIMIT ${PURGE_BATCH}
   `;
 }
+
+/** The purge's split-layout pick, exported for its twin test only. */
+export const purgeSplitStatements = { finishedWatchedWorkOnSplit };
