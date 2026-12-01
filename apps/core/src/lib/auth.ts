@@ -49,7 +49,6 @@ import {
   getBetterAuthPublicBaseUrl,
   getEnv,
   getWebAppBaseUrl,
-  isExplicitPreprod,
   isProductionEnvironment,
 } from "@/config/env";
 import { sendEmailInBackground } from "@/helpers/background-email";
@@ -144,9 +143,6 @@ const ORGANIZATION_SEATS_CHANGE_NOT_ALLOWED =
 const EMAIL_CODE_EXPIRES_IN_SECONDS = 10 * 60;
 
 const env = getEnv();
-const userApiKeyPrefix = isExplicitPreprod(env)
-  ? undefined
-  : USER_API_KEY_PREFIXES.mainnet;
 const apiKeyNetwork = z.enum(NETWORKS).optional();
 const apiKeyListBody = z.looseObject({
   apiKeys: z.array(z.looseObject({ prefix: z.string().nullable() })),
@@ -729,9 +725,9 @@ export const auth = betterAuth({
     apiKey({
       configId: "default",
       references: "user",
-      defaultPrefix: userApiKeyPrefix,
+      defaultPrefix: USER_API_KEY_PREFIXES.mainnet,
       startingCharactersConfig: {
-        charactersLength: (userApiKeyPrefix?.length ?? 0) + 6,
+        charactersLength: USER_API_KEY_PREFIXES.mainnet.length + 6,
       },
       rateLimit: {
         enabled: true,
