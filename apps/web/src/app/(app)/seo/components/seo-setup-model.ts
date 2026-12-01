@@ -39,27 +39,64 @@ const newestAnalysis = (analyses: SeoAnalysis[]) =>
  */
 export const SEO_CHECK_STALE_MS = 3 * 60 * 60_000;
 
+type SeoCheck = Pick<
+  SeoAnalysis,
+  "id" | "kind" | "status" | "pageIds" | "createdAt"
+>;
+
 /** The order of checks in flight: a running check before a waiting one, a full audit before a page check. */
-const inFlightRank = (analysis: SeoAnalysis) =>
+const inFlightRank = (analysis: SeoCheck) =>
   (analysis.status === "running" ? 0 : 2) +
   (analysis.kind === "audit_full" ? 0 : 1);
 
+/** Core accepted the check and has not finished it in the last three hours. */
+const inFlight = (check: SeoCheck, now: Date) =>
+  (check.status === "requested" || check.status === "running") &&
+  now.getTime() - new Date(check.createdAt).getTime() < SEO_CHECK_STALE_MS;
+
+/** The checks of each batch, dated by the start of the batch. A page filter can hide their analyses. */
+const batchChecks = (
+  workspace: Pick<ProjectSeoWorkspace, "analysisBatches">,
+): SeoCheck[] =>
+  (workspace.analysisBatches ?? []).flatMap((batch) =>
+    batch.checks.map((check) => ({
+      id: check.analysisId,
+      kind: check.kind,
+      status: check.status,
+      pageIds: check.pageIds,
+      createdAt: batch.startedAt,
+    })),
+  );
+
+/** The read shows a check in flight, also one of a batch that the page filter hides: the page reads again soon. */
+export function seoChecksInFlight(
+  workspace: Pick<ProjectSeoWorkspace, "analyses" | "analysisBatches">,
+  now: Date,
+) {
+  return (
+    workspace.analyses.some(
+      (analysis) =>
+        analysis.status === "requested" || analysis.status === "running",
+    ) || batchChecks(workspace).some((check) => inFlight(check, now))
+  );
+}
+
 /**
  * The check in flight that the page dates: of the checks Core accepted and has not finished in the last three hours,
- * a running one before a waiting one, a full audit before a page check, then the newest. A batch starts several.
+ * a running one before a waiting one, a full audit before a page check, then the newest. A batch starts several,
+ * also on pages the filter hides: Core starts no new check while one of them runs.
  */
 export function seoRunningCheck(
   workspace: ProjectSeoWorkspace,
   now = new Date(),
-) {
+): SeoCheck | null {
+  const shown = new Set(workspace.analyses.map((analysis) => analysis.id));
   return (
-    workspace.analyses
-      .filter(
-        (analysis) =>
-          (analysis.status === "requested" || analysis.status === "running") &&
-          now.getTime() - new Date(analysis.createdAt).getTime() <
-            SEO_CHECK_STALE_MS,
-      )
+    [
+      ...workspace.analyses,
+      ...batchChecks(workspace).filter((check) => !shown.has(check.id)),
+    ]
+      .filter((check) => inFlight(check, now))
       .toSorted(
         (a, b) =>
           inFlightRank(a) - inFlightRank(b) ||
