@@ -186,12 +186,9 @@ function SeoConnectionControl({
   // Approval runs in a Google window, waits for a retry, or replaces the account.
   // The button then starts over.
   const restart = data?.status === "pending" || model.waiting || switching;
-  // A pending approval offers one action: its retry first, a new connection once Google refused the retry.
+  // A pending approval offers one action: its retry while it can resume, else a new connection.
   const resumable =
-    data?.canResume &&
-    data.pendingConnectionId &&
-    model.refused !== data.pendingConnectionId &&
-    !model.waiting;
+    data?.canResume && data.pendingConnectionId && !model.waiting;
   // One note at a time: the window that waits says more than the saved state.
   const note = model.waiting
     ? "connections.waiting"

@@ -87,8 +87,6 @@ export function useSeoConnection(
   // A new connection replaces one that waits. Until its window opens, the restart
   // stays in view: the control that took the press keeps focus.
   const [replacing, setReplacing] = useState(false);
-  // The pending approval whose retry Google refused: only a new connection can finish it now.
-  const [refused, setRefused] = useState<string | null>(null);
   // Each connection gets a number: a replaced one must not change the state of the next.
   const runRef = useRef(0);
   const alive = useSeoConnectionAlive();
@@ -211,6 +209,7 @@ export function useSeoConnection(
     busyRef.current = true;
     setBusy("resume");
     setError(null);
+    let refresh = false;
     try {
       const result = await finalizeSeoStatisticsAction({
         ...actor,
@@ -220,16 +219,15 @@ export function useSeoConnection(
       if (!alive.current) return;
       if (!result.ok) {
         const key = seoConnectionErrorKey(result.error);
-        // Google ended this approval: the control drops the retry and says to start again.
-        if (key === "consentFailed") setRefused(connectionId);
-        else
+        // Google ended this approval: Core closes it, and the refreshed status offers a new connection.
+        if (key !== "consentFailed")
           setError(
             t(key === "activationPending" ? "notReadyYet" : key, {
               provider: status.data?.name ?? provider,
             }),
           );
         // The attempt can have expired, or another window can have finished it.
-        await status.refetch();
+        refresh = true;
         return;
       }
       queryClient.setQueryData(queryKey, result.value);
@@ -246,6 +244,12 @@ export function useSeoConnection(
     } finally {
       busyRef.current = false;
       if (alive.current) setBusy(null);
+      // After busy clears: a button that the new status swaps in is enabled, so it keeps focus.
+      if (refresh)
+        void status.refetch().then((next) => {
+          if (alive.current && next.data?.status === "connected")
+            setError(null);
+        });
     }
   }
   async function disconnect() {
@@ -285,7 +289,6 @@ export function useSeoConnection(
     waiting,
     replacing,
     error,
-    refused,
     connect,
     resume,
     disconnect,

@@ -165,9 +165,11 @@ describe("native SEO connection consent", () => {
   it("swaps the retry for a new connection once Google ends the approval", async () => {
     m.status = "pending";
     m.resumable = true;
-    m.finalize.mockResolvedValue({
-      ok: false,
-      error: { code: "UNPROCESSABLE", status: 422 },
+    // Core closes the failed attempt, so the next status read has no approval left.
+    m.finalize.mockImplementation(async () => {
+      m.status = "not_connected";
+      m.resumable = false;
+      return { ok: false, error: { code: "UNPROCESSABLE", status: 422 } };
     });
     show();
     await userEvent.click(
@@ -176,7 +178,7 @@ describe("native SEO connection consent", () => {
       }),
     );
     const restart = await screen.findByRole("button", {
-      name: "Start a new Search Console connection",
+      name: "Connect Search Console",
     });
     expect(
       screen.queryByRole("button", {
@@ -223,6 +225,8 @@ describe("native SEO connection consent", () => {
       }),
     );
     expect(await screen.findByText("Search Console connected")).toBeVisible();
+    // The account is there: the retry's "not ready" error no longer applies.
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("keeps the retry and shows the error when the retry fails for another reason", async () => {
