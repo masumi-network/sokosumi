@@ -517,17 +517,19 @@ async function insertClaimedRunOnSplitTx(
     leaseExpiresAt: Date;
   },
 ) {
-  // The id before the row's time: one generator, in write order.
+  // The id before the row's time: one generator, in write order. One clock
+  // reading for both times, as Prisma binds them.
   const id = uuidv7();
+  const now = new Date();
   const [run] = await tx.$queryRaw<
     Prisma.SokoBotScheduleRunGetPayload<object>[]
   >`
     INSERT INTO ${scope.networkTable("soko_bot_schedule_run")}
       ("id", "scheduleId", "scheduledFor", "prompt", "status", "attempt",
-       "leaseToken", "leaseExpiresAt", "updatedAt")
+       "leaseToken", "leaseExpiresAt", "createdAt", "updatedAt")
     VALUES (${id}::uuid, ${data.scheduleId}::uuid, ${data.scheduledFor},
       ${data.prompt}, 'CLAIMED'::${netType(scope.network, "SokoBotScheduleRunStatus")},
-      ${data.attempt}, ${data.leaseToken}, ${data.leaseExpiresAt}, ${new Date()})
+      ${data.attempt}, ${data.leaseToken}, ${data.leaseExpiresAt}, ${now}, ${now})
     RETURNING *
   `;
   if (!run) throw new Error("The claimed run's insert returned no row");

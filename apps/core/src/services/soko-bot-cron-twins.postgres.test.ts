@@ -602,7 +602,7 @@ describe.skipIf(!enabled || !onSplitLayout)(
     let owner: Awaited<ReturnType<typeof seedOwner>>;
     let before: Map<string, unknown>;
 
-    /** Every row of the three tables this file seeded: a new row's id, `createdAt` and `updatedAt` as set; an old row's `updatedAt` as kept or set. */
+    /** Every row of the three tables this file seeded: a new row's id as new and its `updatedAt` as set; an old row's `updatedAt` as kept or set. */
     async function rowsOf(db: Pick<NetworkDb, "$queryRaw">): Promise<Rows> {
       const schedule = mainnet.networkTable("soko_bot_schedule");
       const run = mainnet.networkTable("soko_bot_schedule_run");
@@ -631,7 +631,7 @@ describe.skipIf(!enabled || !onSplitLayout)(
             t,
             ...rest,
             id: known ? row.id : "new",
-            createdAt: known ? createdAt : "set",
+            createdAt,
             updatedAt: before.get(row.id) === updatedAt ? "kept" : "set",
           };
         })
@@ -928,8 +928,8 @@ describe.skipIf(!enabled || !onSplitLayout)(
         return {
           ...rest,
           uuidV7: /^[0-9a-f]{8}-[0-9a-f]{4}-7/.test(runId),
-          createdAt: createdAt instanceof Date,
-          updatedAt: updatedAt.getTime() === NOW.getTime(),
+          createdAt: createdAt.getTime(),
+          updatedAt: updatedAt.getTime(),
         };
       };
       const { value } = await twins(
@@ -937,10 +937,11 @@ describe.skipIf(!enabled || !onSplitLayout)(
         async (tx) =>
           masked(await split.insertClaimedRunOnSplitTx(mainnet, tx, data)),
       );
+      // One clock reading for both times, as Prisma binds them.
       expect(value).toMatchObject({
         uuidV7: true,
-        createdAt: true,
-        updatedAt: true,
+        createdAt: NOW.getTime(),
+        updatedAt: NOW.getTime(),
         status: "CLAIMED",
       });
     });
