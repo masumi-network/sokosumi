@@ -802,8 +802,10 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     }>(toolsRes);
     expect(toolsText).not.toMatch(/sokosumi/i);
     expect(toolsText).not.toMatch(/\u2728|sparkles/i);
+    expect(toolsText).not.toContain("—");
+    expect(toolsText).not.toContain("–");
     const toolNames = toolsJson.result.tools.map((tool) => tool.name);
-    expect(toolNames).toHaveLength(15);
+    expect(toolNames).toHaveLength(22);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "cuso_register",
@@ -821,6 +823,13 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "cuso_draft_manage",
         "cuso_skills_read",
         "cuso_agent_tokens",
+        "cuso_trends_watchlist",
+        "cuso_trends_breakouts",
+        "cuso_trends_post_detail",
+        "cuso_trends_refresh",
+        "cuso_competitors",
+        "cuso_seo",
+        "cuso_billing_portal",
       ]),
     );
 
@@ -834,7 +843,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         }>;
       };
     }>(skillsRes);
-    expect(skillsJson.result.skills).toHaveLength(5);
+    expect(skillsJson.result.skills).toHaveLength(8);
     expect(skillsJson.result.skills[0]?.resources[0]?.digest).toMatch(
       /^sha256:[a-f0-9]{64}$/,
     );
@@ -848,6 +857,19 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       result: { skill: { uri: string; frontmatter: { name: string } } };
     }>(getSkillRes);
     expect(getSkillJson.result.skill.frontmatter.name).toBe("onboarding");
+
+    for (const slug of ["trend-radar", "competitors-and-seo", "launch-video"]) {
+      const phase2SkillRes = await postCmoMcp({
+        method: "skills/get",
+        params: { uri: `skill://cuso/${slug}/SKILL.md` },
+      });
+      expect(phase2SkillRes.status).toBe(200);
+      const { raw: phase2Raw, data: phase2Json } = await readMcpJson<{
+        result: { skill: { uri: string; frontmatter: { name: string } } };
+      }>(phase2SkillRes);
+      expect(phase2Json.result.skill.frontmatter.name).toBe(slug);
+      expect(phase2Raw).not.toMatch(/sokosumi|\u2728|—|–/i);
+    }
 
     const readSkillRes = await postCmoMcp({
       method: "resources/read",
@@ -871,13 +893,57 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     const { data: promptsJson } = await readMcpJson<{
       result: { prompts: Array<{ name: string }> };
     }>(promptsRes);
+    expect(promptsJson.result.prompts).toHaveLength(5);
     expect(promptsJson.result.prompts.map((p) => p.name)).toEqual(
       expect.arrayContaining([
         "onboard-cuso",
         "daily-cmo-briefing",
         "review-waiting-drafts",
+        "adapt-breakout-trend",
+        "weekly-marketing-review",
       ]),
     );
+
+    const templatesRes = await postCmoMcp({
+      method: "resources/templates/list",
+      params: {},
+    });
+    expect(templatesRes.status).toBe(200);
+    const { data: templatesJson } = await readMcpJson<{
+      result: { resourceTemplates: Array<{ uriTemplate: string }> };
+    }>(templatesRes);
+    expect(
+      templatesJson.result.resourceTemplates.map((item) => item.uriTemplate),
+    ).toEqual(
+      expect.arrayContaining([
+        "cuso://projects/{projectId}/trends/breakouts",
+        "cuso://projects/{projectId}/competitors",
+        "cuso://projects/{projectId}/seo",
+      ]),
+    );
+  });
+
+  it("challenges unauthenticated Phase 2 tool calls with RFC 9728 metadata", async () => {
+    for (const toolName of [
+      "cuso_trends_watchlist",
+      "cuso_trends_breakouts",
+      "cuso_trends_post_detail",
+      "cuso_trends_refresh",
+      "cuso_competitors",
+      "cuso_seo",
+      "cuso_billing_portal",
+    ]) {
+      const res = await postCmoMcp(
+        {
+          method: "tools/call",
+          params: { name: toolName, arguments: { projectId: PROJECT_A } },
+        },
+        { Host: "mcp.cmo.xyz" },
+        "https://mcp.cmo.xyz/",
+      );
+      expect(res.status).toBe(401);
+      expect(res.headers.get("WWW-Authenticate")).toContain('scope="cmo:mcp"');
+    }
   });
 
   it("challenges unauthenticated project calls with RFC 9728 metadata and supports custom host mcp.cmo.xyz", async () => {

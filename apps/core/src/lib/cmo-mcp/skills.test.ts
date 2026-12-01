@@ -11,16 +11,20 @@ import {
 } from "./skills";
 
 describe("CMO MCP SEP-2640 skills catalog", () => {
-  it("loads all 5 canonical skills cleanly under SEP-2640 strict validation", async () => {
+  it("loads all 8 canonical skills cleanly under SEP-2640 strict validation", async () => {
     const catalog = await getCmoMcpSkillCatalog();
 
     expect(catalog.entries).toHaveLength(CMO_MCP_SKILLS.length);
+    expect(catalog.entries).toHaveLength(8);
     expect(catalog.entries.map((entry) => entry.uri)).toEqual([
       "skill://cuso/channels-and-billing/SKILL.md",
       "skill://cuso/chat-and-async/SKILL.md",
+      "skill://cuso/competitors-and-seo/SKILL.md",
       "skill://cuso/daily-operations/SKILL.md",
+      "skill://cuso/launch-video/SKILL.md",
       "skill://cuso/onboarding/SKILL.md",
       "skill://cuso/strategy-and-calendar/SKILL.md",
+      "skill://cuso/trend-radar/SKILL.md",
     ]);
 
     for (const skill of CMO_MCP_SKILLS) {
@@ -45,16 +49,23 @@ describe("CMO MCP SEP-2640 skills catalog", () => {
       CMO_MCP_SKILLS.length,
     );
 
-    const onboarding = readCmoMcpSkills("onboarding");
-    expect(onboarding).toMatchObject({
-      slug: "onboarding",
-      uri: "skill://cuso/onboarding/SKILL.md",
-      digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
-    });
+    for (const slug of [
+      "onboarding",
+      "trend-radar",
+      "competitors-and-seo",
+      "launch-video",
+    ]) {
+      const skill = readCmoMcpSkills(slug);
+      expect(skill).toMatchObject({
+        slug,
+        uri: `skill://cuso/${slug}/SKILL.md`,
+        digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+      });
+    }
     expect(readCmoMcpSkills("nonexistent")).toBeNull();
   });
 
-  it("contains zero Sokosumi branding, sparkles, or em dashes across instructions, bundled skills, and CLI companion skill", () => {
+  it("contains zero Sokosumi branding, sparkles, or em/en dashes across instructions, bundled skills, and CLI companion skill", () => {
     const companionSkill = readFileSync(
       resolve(process.cwd(), "../../apps/cli/skills/cuso/SKILL.md"),
       "utf8",
@@ -68,6 +79,7 @@ describe("CMO MCP SEP-2640 skills catalog", () => {
       expect(text).not.toMatch(/sokosumi/i);
       expect(text).not.toMatch(/\u2728|sparkles/i);
       expect(text).not.toContain("—");
+      expect(text).not.toContain("–");
     }
     expect(companionSkill).toContain("https://mcp.cmo.xyz");
   });
