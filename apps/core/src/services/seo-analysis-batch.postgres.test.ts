@@ -578,6 +578,68 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     );
   });
 
+  it("skips the report payload query when the batch has no saved results", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    using findObservations = vi.spyOn(prisma.projectSeoObservation, "findMany");
+
+    const workspace = await getProjectSeoWorkspace(actor, {
+      pageIds: [ids.aHome],
+    });
+
+    expect(workspace.analysisBatches?.[0]?.checks).toHaveLength(3);
+    expect(findObservations).not.toHaveBeenCalledWith({
+      where: { id: { in: [] } },
+    });
+  });
+
+  it("uses the same newest Task report under every page filter", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const audit = (await analyses()).find((row) => focusOf(row) === ids.aHome)!;
+    const earlier = saved(
+      audit,
+      [pages.aHome, pages.aPricing],
+      [{ ...finding, pageUrl: pages.aHome }],
+      "2026-11-02T12:00:00.000Z",
+    );
+    const latestAt = "2026-11-03T12:00:00.000Z";
+    const tied = saved(
+      audit,
+      [pages.aHome, pages.aPricing],
+      [{ ...finding, pageUrl: pages.aHome }],
+      latestAt,
+    );
+    const winner = saved(audit, [pages.aPricing], [], latestAt);
+    const createdAt = new Date(latestAt);
+    await prisma.projectSeoObservation.createMany({
+      data: [
+        earlier,
+        { ...tied, createdAt: new Date(earlier.observedAt) },
+        {
+          ...tied,
+          id: "00000000-0000-4000-8000-000000000001",
+          sourceKey: randomUUID(),
+          artifactHash: randomUUID(),
+          createdAt,
+        },
+        {
+          ...winner,
+          id: "00000000-0000-4000-8000-000000000002",
+          pageIds: [ids.aPricing],
+          createdAt,
+        },
+      ],
+    });
+
+    for (const pageIds of [[ids.aHome], [ids.aPricing], [ids.cHome]]) {
+      const workspace = await getProjectSeoWorkspace(actor, { pageIds });
+      expect(
+        workspace.analysisBatches?.[0]?.checks.find(
+          (check) => check.analysisId === audit.id,
+        ),
+      ).toMatchObject({ savedAt: latestAt, issues: null });
+    }
+  });
+
   it("reports the check that blocks a new one under any page filter, also past three hours", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     const rows = await analyses();

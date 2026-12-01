@@ -16,6 +16,7 @@ import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
 import { indexAuditFindings } from "./project-seo-index-projection";
 import {
   normalizeSeoUrl,
+  SEO_EVIDENCE_ORDER,
   seoLinkedTaskWhere,
   seoOwnerWhere,
 } from "./project-seo-store";
@@ -67,8 +68,13 @@ function batchState(
   return failed ? "partial" : "completed";
 }
 
-/** The newest saved result of each Task. Only those payloads are read. */
-async function newestResults(actor: SeoActor, taskIds: string[]) {
+/** The newest saved result of each Task, independent of filters. Only those payloads are read. */
+async function newestResults(
+  actor: SeoActor,
+  taskIds: string[],
+  loaded: ProjectSeoObservation[],
+) {
+  if (!taskIds.length) return new Map<string, ProjectSeoObservation>();
   const rows = await prisma.projectSeoObservation.findMany({
     where: {
       ...seoOwnerWhere(actor),
@@ -77,14 +83,23 @@ async function newestResults(actor: SeoActor, taskIds: string[]) {
       kind: { in: BATCH_CHECK_KINDS },
     },
     select: { id: true, sourceTaskId: true },
-    orderBy: { observedAt: "desc" },
+    orderBy: SEO_EVIDENCE_ORDER,
+    distinct: ["sourceTaskId"],
   });
-  const newest = new Map<string | null, string>();
-  for (const row of rows)
-    if (!newest.has(row.sourceTaskId)) newest.set(row.sourceTaskId, row.id);
-  return prisma.projectSeoObservation.findMany({
-    where: { id: { in: [...newest.values()] } },
-  });
+  const loadedById = new Map(loaded.map((row) => [row.id, row]));
+  const missing = rows.flatMap(({ id }) => (loadedById.has(id) ? [] : [id]));
+  if (missing.length) {
+    const saved = await prisma.projectSeoObservation.findMany({
+      where: { id: { in: missing } },
+    });
+    for (const row of saved) loadedById.set(row.id, row);
+  }
+  return new Map(
+    rows.flatMap(({ id, sourceTaskId }) => {
+      const result = loadedById.get(id);
+      return sourceTaskId && result ? [[sourceTaskId, result] as const] : [];
+    }),
+  );
 }
 
 /**
@@ -134,15 +149,10 @@ export async function loadSeoAnalysisBatches(
     },
   });
   const taskIds = children.flatMap((row) => (row.taskId ? [row.taskId] : []));
-  const checkResults = loaded.filter(
-    (row) => row.ownerId === null && BATCH_CHECK_KINDS.includes(row.kind),
-  );
-  const savedTasks = new Set(checkResults.map((row) => row.sourceTaskId));
-  const missing = taskIds.filter((id) => !savedTasks.has(id));
   const auditTaskIds = children.flatMap((row) =>
     row.kind === "audit_full" && row.taskId ? [row.taskId] : [],
   );
-  const [tasks, saved, privateRows] = await Promise.all([
+  const [tasks, results, privateRows] = await Promise.all([
     prisma.task.findMany({
       where: {
         id: { in: taskIds },
@@ -150,7 +160,7 @@ export async function loadSeoAnalysisBatches(
       },
       select: { id: true, status: true },
     }),
-    missing.length ? newestResults(actor, missing) : [],
+    newestResults(actor, taskIds, loaded),
     // The Search Console issues the runs row adds to an audit, read for every audit of the batch.
     privateMetricsAllowed && includePrivateIndexing && auditTaskIds.length
       ? prisma.projectSeoObservation.findMany({
@@ -171,10 +181,6 @@ export async function loadSeoAnalysisBatches(
   ]);
   const taskStatus = new Map(tasks.map((task) => [task.id, task.status]));
   const urlOf = new Map(pages.map((page) => [page.id, page.url]));
-  // Newest first: the first saved result of a Task is its newest.
-  const results = [...checkResults, ...saved].sort(
-    (a, b) => b.observedAt.getTime() - a.observedAt.getTime(),
-  );
   return ids.map((id) => {
     const rows = children.filter(
       (row) => storedSeoAnalysisBatch(row.request)?.id === id,
@@ -182,9 +188,7 @@ export async function loadSeoAnalysisBatches(
     const checks = rows
       .filter((row) => BATCH_CHECK_KINDS.includes(row.kind))
       .map((row) => {
-        const result = row.taskId
-          ? results.find((item) => item.sourceTaskId === row.taskId)
-          : undefined;
+        const result = row.taskId ? results.get(row.taskId) : undefined;
         const pageUrls = new Set(
           row.pageIds.flatMap((pageId) => urlOf.get(pageId) ?? []),
         );
