@@ -12413,7 +12413,8 @@
         "deleteTitle": "Delete “{title}”?",
         "deleteBody": "The event is removed from your {provider} calendar and guests are told. This cannot be undone.",
         "guestSearch": "Add a name or e-mail",
-        "addNotes": "Add notes"
+        "addNotes": "Add notes",
+        "undo": "Undo"
       },
       "show": {
         "title": "Show",

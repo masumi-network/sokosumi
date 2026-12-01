@@ -529,6 +529,56 @@ describe("WorkspaceCalendar", () => {
     expect(screen.queryByTestId("calendar-detail")).toBeNull();
   });
 
+  it("moves an own meeting with ⌥ and the arrows, a quarter hour or a day at a time", async () => {
+    patchEventMock.mockResolvedValue({ data: {} });
+    patchEventMock.mockClear();
+    renderCalendar("?view=week&timezone=UTC");
+    const block = screen
+      .getAllByTestId("calendar-entry")
+      .find((entry) => entry.textContent?.includes("Board call"))!;
+    fireEvent.keyDown(block, { key: "ArrowDown", altKey: true });
+    await waitFor(() => expect(patchEventMock).toHaveBeenCalledTimes(1));
+    const first = patchEventMock.mock.calls[0]![0].body;
+    expect(first.startsAt.toISOString()).toBe("2026-12-01T14:15:00.000Z");
+    fireEvent.keyDown(block, { key: "ArrowRight", altKey: true });
+    await waitFor(() => expect(patchEventMock).toHaveBeenCalledTimes(2));
+    const second = patchEventMock.mock.calls[1]![0].body;
+    // The day moves on from where the first nudge left it.
+    expect(second.startsAt.toISOString()).toBe("2026-12-02T14:15:00.000Z");
+  });
+
+  it("puts a move back on ⌘Z", async () => {
+    patchEventMock.mockResolvedValue({ data: {} });
+    patchEventMock.mockClear();
+    renderCalendar("?view=week&timezone=UTC");
+    const block = screen
+      .getAllByTestId("calendar-entry")
+      .find((entry) => entry.textContent?.includes("Board call"))!;
+    fireEvent.keyDown(block, { key: "ArrowDown", altKey: true });
+    await waitFor(() => expect(patchEventMock).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(document, { key: "z", metaKey: true });
+    await waitFor(() => expect(patchEventMock).toHaveBeenCalledTimes(2));
+    expect(patchEventMock.mock.calls[1]![0].body.startsAt.toISOString()).toBe(
+      "2026-12-01T14:00:00.000Z",
+    );
+  });
+
+  it("walks to the previous entry with the arrows while a popover is open", () => {
+    renderCalendar("?view=week&timezone=UTC", { prefs: prefs(["tasks"]) });
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.textContent?.includes("Board call"))!,
+    );
+    expect(screen.getByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+    fireEvent.keyDown(document, { key: "ArrowLeft" });
+    expect(screen.getByTestId("calendar-detail")).not.toHaveTextContent(
+      "Board call",
+    );
+  });
+
   it("cancels a drag on Escape and writes nothing", () => {
     patchEventMock.mockClear();
     renderCalendar("?view=week&timezone=UTC");

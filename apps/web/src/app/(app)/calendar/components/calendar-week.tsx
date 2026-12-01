@@ -26,6 +26,14 @@ import {
 import type { FoldableType } from "@/app/calendar/calendar-types";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { cn } from "@/lib/utils";
+import {
+  boxAfterDrag,
+  type DragMode,
+  dragStarted,
+  EDGE_SCROLL_PX,
+  nudge,
+  snapDelta,
+} from "../calendar-drag";
 import { EntryBlock } from "./calendar-entry-block";
 
 const noop = () => () => {};
@@ -78,7 +86,11 @@ export interface WeekProps extends GridViewProps {
     day: string,
     startHour: number,
     endHour: number,
+    /** ⌥ held on drop: a copy, not a move. */
+    duplicate?: boolean,
   ) => void;
+  /** A click on a date number opens that day. */
+  onOpenDay?: (day: string) => void;
   /** Where the open new-event form sits, drawn as a provisional block. */
   draft?: { day: string; start: number; end: number } | null;
 }
@@ -86,8 +98,11 @@ export interface WeekProps extends GridViewProps {
 /** A meeting being moved or resized: `top` and `height` are in grid pixels. */
 interface Moving {
   entry: MeetingCalendarItem;
-  mode: "move" | "resize";
+  mode: DragMode;
+  /** ⌥ was held at the press: the drop copies. */
+  alt: boolean;
   day: string;
+  scroll0: number;
   x0: number;
   y0: number;
   top0: number;
@@ -124,8 +139,10 @@ export function CalendarWeek({
   onOpenFold,
   onCreateRange,
   onMoveMeeting,
+  onOpenDay,
   draft,
 }: WeekProps) {
+  const scroller = useRef<HTMLDivElement | null>(null);
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
   const hydrated = useHydrated();
@@ -185,6 +202,7 @@ export function CalendarWeek({
   }
   /** Opens a range with the focus hour a third of the way down; later renders keep the reader's place. */
   function openAtFocus(node: HTMLDivElement | null) {
+    scroller.current = node;
     if (!node) return;
     const key = `${days.length}:${days[0]}`;
     if (node.dataset.focused !== key) {
@@ -233,32 +251,39 @@ export function CalendarWeek({
   });
   useEventListener("document", "pointermove", (event) => {
     if (!moving) return;
-    // Snap the pointer's travel to the quarter hour.
-    const dy = Math.round((event.clientY - moving.y0) / SNAP_PX) * SNAP_PX;
+    const node = scroller.current;
+    // Near the top or bottom edge a drag scrolls the grid under it.
+    if (node && node.clientHeight > 0) {
+      const edge = node.getBoundingClientRect();
+      if (event.clientY > edge.bottom - EDGE_SCROLL_PX) node.scrollTop += 14;
+      else if (event.clientY < edge.top + HEAD_PX + EDGE_SCROLL_PX / 2)
+        node.scrollTop -= 14;
+    }
+    const travelled =
+      event.clientY - moving.y0 + ((node?.scrollTop ?? 0) - moving.scroll0);
     const column = (
       document.elementsFromPoint?.(event.clientX, event.clientY) ?? []
     ).find(
-      (node): node is HTMLElement =>
-        node instanceof HTMLElement && node.dataset.grid !== undefined,
+      (el): el is HTMLElement =>
+        el instanceof HTMLElement && el.dataset.grid !== undefined,
     );
-    const resize = moving.mode === "resize";
-    const day = resize ? moving.day : (column?.dataset.day ?? moving.day);
+    const box = boxAfterDrag(
+      moving.mode,
+      moving.top0,
+      moving.height0,
+      snapDelta(travelled),
+      gridHeight,
+    );
     setMoving({
       ...moving,
-      day,
-      top: resize
-        ? moving.top0
-        : Math.max(0, Math.min(gridHeight - moving.height0, moving.top0 + dy)),
-      height: resize
-        ? Math.max(
-            SNAP_PX,
-            Math.min(gridHeight - moving.top0, moving.height0 + dy),
-          )
-        : moving.height0,
+      day:
+        moving.mode === "move"
+          ? (column?.dataset.day ?? moving.day)
+          : moving.day,
+      ...box,
       moved:
         moving.moved ||
-        Math.abs(event.clientY - moving.y0) > 4 ||
-        Math.abs(event.clientX - moving.x0) > 4,
+        dragStarted(event.clientX - moving.x0, event.clientY - moving.y0),
     });
   });
   useEventListener("document", "pointerup", () => {
@@ -276,9 +301,11 @@ export function CalendarWeek({
       from + done.top / HOUR_PX,
       // A block is drawn 2px short of its hour so neighbours do not touch.
       from + (done.top + done.height + 2) / HOUR_PX,
+      done.alt && done.mode === "move",
     );
   });
   useEventListener("document", "keydown", (event) => {
+    if (drag && event.key === "Escape") setDrag(null);
     if (moving && event.key === "Escape") {
       event.stopPropagation();
       dragged.current = true;
@@ -348,16 +375,19 @@ export function CalendarWeek({
                   {weekday(day)}
                 </div>
                 <div className="mt-0.5 flex items-center gap-2">
-                  <span
+                  <button
                     className={cn(
-                      "inline-grid h-7 min-w-7 place-items-center text-lg leading-7 tabular-nums",
+                      "hover:bg-quinary inline-grid h-7 min-w-7 place-items-center rounded-full text-lg leading-7 tabular-nums",
                       today
-                        ? "bg-primary text-primary-foreground rounded-full px-1 font-medium"
+                        ? "bg-primary text-primary-foreground px-1 font-medium"
                         : "font-medium",
                     )}
+                    disabled={!onOpenDay || days.length === 1}
+                    onClick={() => onOpenDay?.(day)}
+                    type="button"
                   >
                     {Number(day.slice(8, 10))}
-                  </span>
+                  </button>
                   {location ? (
                     <span
                       className="text-muted-foreground inline-flex min-w-0 items-center gap-1 truncate text-xs"
@@ -477,13 +507,7 @@ export function CalendarWeek({
           {days.map((day) => {
             const timed = (byDay.get(day) ?? []).filter((entry) => {
               const start = hourOf(entry.scheduledAt, timeZone);
-              return (
-                !isAllDay(entry) &&
-                start >= from &&
-                start < to &&
-                // The meeting being dragged is drawn by its own preview.
-                !(moving?.moved && entry.id === moving.entry.id)
-              );
+              return !isAllDay(entry) && start >= from && start < to;
             });
             // Plans lane among plans. A run is a thin row that lanes only
             // with a run at the same minute: a chain of runs a quarter hour
@@ -560,6 +584,8 @@ export function CalendarWeek({
                               setMoving({
                                 entry: own,
                                 mode,
+                                alt: event.altKey,
+                                scroll0: scroller.current?.scrollTop ?? 0,
                                 day,
                                 x0: event.clientX,
                                 y0: event.clientY,
@@ -569,6 +595,31 @@ export function CalendarWeek({
                                 height,
                                 moved: false,
                               })
+                          : undefined
+                      }
+                      className={
+                        moving?.moved && entry.id === moving.entry.id
+                          ? "pointer-events-none opacity-40"
+                          : undefined
+                      }
+                      onNudge={
+                        own
+                          ? (dayDelta, minutes) => {
+                              const target = days[days.indexOf(day) + dayDelta];
+                              if (!target) return;
+                              const start = hourOf(entry.scheduledAt, timeZone);
+                              const moved = nudge(
+                                start,
+                                start + (height + 2) / HOUR_PX,
+                                minutes,
+                              );
+                              onMoveMeeting(
+                                own,
+                                target,
+                                moved.startHour,
+                                moved.endHour,
+                              );
+                            }
                           : undefined
                       }
                       onSelect={select}

@@ -123,7 +123,12 @@ interface EntryBlockProps {
   /** The block's height on the grid, to go single-line when short. */
   height?: number;
   /** Own timed meetings: a press on the body or the bottom edge starts a move or a resize. */
-  onDragStart?: (event: React.PointerEvent, mode: "move" | "resize") => void;
+  onDragStart?: (
+    event: React.PointerEvent,
+    mode: "move" | "resize" | "resize-start",
+  ) => void;
+  /** Own timed meetings: ⌥ with an arrow moves it by a quarter hour or a day. */
+  onNudge?: (days: number, minutes: number) => void;
 }
 
 /**
@@ -144,6 +149,7 @@ export function EntryBlock({
   compact = false,
   height,
   onDragStart,
+  onNudge,
 }: EntryBlockProps) {
   const format = useFormatter();
   const t = useTranslations("App.Calendar");
@@ -195,6 +201,19 @@ export function EntryBlock({
     .join(", ");
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (onNudge && event.altKey) {
+      const step = {
+        ArrowUp: [0, -15],
+        ArrowDown: [0, 15],
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+      }[event.key];
+      if (step) {
+        event.preventDefault();
+        onNudge(step[0]!, step[1]!);
+        return;
+      }
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onSelect(entry, event.currentTarget);
@@ -217,6 +236,7 @@ export function EntryBlock({
     "aria-pressed": selected,
     "data-testid": "calendar-entry",
     "data-kind": entry.kind,
+    "data-entry-id": entry.id,
     onClick: (event: React.MouseEvent) => {
       event.stopPropagation();
       onSelect(entry, event.currentTarget);
@@ -293,15 +313,26 @@ export function EntryBlock({
   const detail = !isBusy(entry) && !isRun(entry) ? entryDetail(entry) : null;
 
   const handle = onDragStart ? (
-    <span
-      aria-hidden
-      className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize"
-      data-resize=""
-      onPointerDown={(event) => {
-        event.stopPropagation();
-        if (event.button === 0) onDragStart(event, "resize");
-      }}
-    />
+    <>
+      <span
+        aria-hidden
+        className="absolute inset-x-0 top-0 h-1.5 cursor-ns-resize"
+        data-resize-start=""
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          if (event.button === 0) onDragStart(event, "resize-start");
+        }}
+      />
+      <span
+        aria-hidden
+        className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize"
+        data-resize=""
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          if (event.button === 0) onDragStart(event, "resize");
+        }}
+      />
+    </>
   ) : null;
 
   if (short) {

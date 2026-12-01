@@ -12413,7 +12413,8 @@
         "deleteTitle": "„{title}“ löschen?",
         "deleteBody": "Der Termin wird aus deinem {provider}-Kalender entfernt und Gäste werden informiert. Das lässt sich nicht rückgängig machen.",
         "guestSearch": "Name oder E-Mail hinzufügen",
-        "addNotes": "Notizen hinzufügen"
+        "addNotes": "Notizen hinzufügen",
+        "undo": "Rückgängig"
       },
       "show": {
         "title": "Anzeigen",

@@ -32,7 +32,9 @@ import {
   dayKeyOf,
   dayKeys,
   entryDetail,
+  entryEnd,
   entryTitle,
+  hourOf,
   isMarker,
   loopIds,
   majorityMonth,
@@ -300,6 +302,16 @@ function WorkspaceCalendarView({
     null,
   );
   const searchRef = useRef<HTMLInputElement>(null);
+  const lastMove = useRef<{
+    item: MeetingCalendarItem;
+    day: string;
+    start: number;
+    end: number;
+  } | null>(null);
+  /** The entry the popover last described: where focus goes when it closes. */
+  const lastEntryId = useRef<string | null>(null);
+  /** A typed title survives a click on the grid; Esc or Cancel ends it. */
+  const formDirty = useRef(false);
   // What the popover hangs from: a block, a slot, a button; the middle of the screen without one.
   const anchor = useRef<{ getBoundingClientRect: () => DOMRect } | null>(null);
   const anchorTo = (source: Element | DOMRect | null | undefined) => {
@@ -443,8 +455,9 @@ function WorkspaceCalendarView({
   }
   const span =
     view === "day" ? 1 : view === "team" ? AGENDA_DAYS : isMobile ? 3 : 7;
-  function step(direction: -1 | 1) {
-    if (view === "agenda") return;
+  /** The date a step lands on, or null past the horizon. */
+  function stepTarget(direction: -1 | 1): string | null {
+    if (view === "agenda") return null;
     let next: string;
     if (view === "month") {
       const date = new Date(`${cursor.slice(0, 7)}-01T12:00:00Z`);
@@ -453,8 +466,19 @@ function WorkspaceCalendarView({
     } else {
       next = addDays(cursor, direction * span);
     }
-    if (direction === 1 && next > latestDate) return;
-    go({ date: next });
+    return direction === 1 && next > latestDate ? null : next;
+  }
+  function step(direction: -1 | 1) {
+    const next = stepTarget(direction);
+    if (next) go({ date: next });
+  }
+  /** Hovering an arrow warms the neighbouring range, so the click lands fast. */
+  function prefetchStep(direction: -1 | 1) {
+    const next = stepTarget(direction);
+    if (!next) return;
+    const params = new URLSearchParams(window.location.search);
+    params.set("date", next);
+    router.prefetch(`${window.location.pathname}?${params}`);
   }
   const canForward =
     view !== "agenda" &&
@@ -481,7 +505,11 @@ function WorkspaceCalendarView({
   ) {
     if (embed === "social") return;
     // An existing event keeps the popover where it is; a new one opens at the slot or the button.
-    if (!editing) anchorTo(at?.rect ?? from);
+    if (!editing) {
+      anchorTo(at?.rect ?? from);
+      lastEntryId.current = null;
+    }
+    formDirty.current = false;
     setScopeError(false);
     setDraft(null);
     if (editing) {
@@ -530,10 +558,38 @@ function WorkspaceCalendarView({
   }
 
   useEventListener("document", "keydown", (event) => {
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === "z" &&
+      !isTypingTarget(event.target) &&
+      lastMove.current
+    ) {
+      event.preventDefault();
+      undoMove();
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (isTypingTarget(event.target)) {
       if (event.key === "Escape" && event.target instanceof HTMLElement)
         event.target.blur();
+      return;
+    }
+    // With a popover open, the arrows walk the entries and it follows.
+    if (panel?.type === "entry" && event.key.startsWith("Arrow")) {
+      const step =
+        event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+      const ordered = visible
+        .filter((entry) => !isMarker(entry) && entry.kind !== "companyLeave")
+        .sort((a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime());
+      const next = ordered[ordered.findIndex((e) => e.id === panel.id) + step];
+      if (next) {
+        event.preventDefault();
+        select(
+          next,
+          document.querySelector(`[data-entry-id="${CSS.escape(next.id)}"]`),
+        );
+      }
       return;
     }
     switch (event.key) {
@@ -597,6 +653,8 @@ function WorkspaceCalendarView({
     dayKey: string,
     startHour: number,
     endHour: number,
+    duplicate = false,
+    undoing = false,
   ) {
     const startsAt = zonedDateTimeLocalToUtc(
       `${dayKey}T${clock(startHour)}`,
@@ -607,6 +665,51 @@ function WorkspaceCalendarView({
       timeZone,
     );
     if (!startsAt || !endsAt) return;
+    const provider = item.provider === "outlook" ? "Outlook" : "Google";
+    if (duplicate) {
+      // ⌥-drag: a copy at the drop, the original stays.
+      try {
+        const copy = await postWorkspacesCalendarEvents({
+          client: getBrowserCoreClient(),
+          throwOnError: true,
+          body: {
+            connectionId: item.connectionId,
+            title: item.title ?? "",
+            startsAt,
+            endsAt,
+            timeZone,
+            guests: item.guests.map(addressOf),
+            location: item.location,
+            description: item.description,
+            conference: false,
+          },
+        });
+        const eventId = copy.data?.data?.eventId;
+        if (eventId)
+          setCreatedMeetings((current) => [
+            ...current,
+            {
+              ...item,
+              id: `meeting:${item.connectionId}:${eventId}`,
+              eventId,
+              scheduledAt: startsAt,
+              endsAt,
+            },
+          ]);
+        toast.success(t("form.created", { provider }));
+        router.refresh();
+      } catch (error) {
+        toast.error(errorMessage(error) ?? t("quickAdd.failed"));
+      }
+      return;
+    }
+    // What ⌘Z and the toast's Undo put back.
+    const before = {
+      day: dayKeyOf(item.scheduledAt, timeZone),
+      start: hourOf(item.scheduledAt, timeZone),
+      end: hourOf(entryEnd(item), timeZone) || 24,
+    };
+    if (!undoing) lastMove.current = { item, ...before };
     setMovedMeetings((current) => ({
       ...current,
       [item.id]: { startsAt, endsAt },
@@ -627,11 +730,11 @@ function WorkspaceCalendarView({
           description: item.description,
         },
       });
-      toast.success(
-        t("form.saved", {
-          provider: item.provider === "outlook" ? "Outlook" : "Google",
-        }),
-      );
+      toast.success(t("form.saved", { provider }), {
+        action: undoing
+          ? undefined
+          : { label: t("form.undo"), onClick: undoMove },
+      });
       router.refresh();
     } catch (error) {
       setMovedMeetings((current) => {
@@ -647,6 +750,25 @@ function WorkspaceCalendarView({
       );
     }
   }
+
+  /** Puts the last moved meeting back where it was. */
+  function undoMove() {
+    const last = lastMove.current;
+    if (!last) return;
+    lastMove.current = null;
+    void moveMeeting(
+      { ...last.item, ...(movedNow(last.item) ?? {}) },
+      last.day,
+      last.start,
+      last.end,
+      false,
+      true,
+    );
+  }
+  const movedNow = (item: MeetingCalendarItem) => {
+    const to = movedMeetings[item.id];
+    return to ? { scheduledAt: to.startsAt, endsAt: to.endsAt } : null;
+  };
 
   async function hideMeeting(item: MeetingCalendarItem) {
     try {
@@ -970,6 +1092,7 @@ function WorkspaceCalendarView({
 
   const select = (entry: WorkspaceCalendarEntry, from?: Element | null) => {
     anchorTo(from);
+    lastEntryId.current = entry.id;
     setPanel({ type: "entry", id: entry.id });
   };
   const gridProps = {
@@ -999,9 +1122,10 @@ function WorkspaceCalendarView({
         onCreateRange={(createDay, start, end, rect) =>
           openForm({ day: createDay, start, end, rect })
         }
-        onMoveMeeting={(item, dayKey, start, end) =>
-          void moveMeeting(item, dayKey, start, end)
+        onMoveMeeting={(item, dayKey, start, end, duplicate) =>
+          void moveMeeting(item, dayKey, start, end, duplicate)
         }
+        onOpenDay={(dayKey) => go({ view: "day", date: dayKey })}
       />
     ) : view === "month" ? (
       <CalendarMonth
@@ -1053,6 +1177,9 @@ function WorkspaceCalendarView({
         input={{ today: todayKey, people, viewerId: currentUserId }}
         key={`${panel.editing?.eventId ?? "new"}:${panel.initial.date}:${panel.initial.start}`}
         onClose={() => setPanel(null)}
+        onDirtyChange={(dirty) => {
+          formDirty.current = dirty;
+        }}
         onDraftChange={setDraft}
         onSubmit={submitForm}
         people={people}
@@ -1168,6 +1295,7 @@ function WorkspaceCalendarView({
               <Button
                 aria-label={t("previous")}
                 onClick={() => step(-1)}
+                onPointerEnter={() => prefetchStep(-1)}
                 size="icon"
                 variant="ghost"
               >
@@ -1185,6 +1313,7 @@ function WorkspaceCalendarView({
                 aria-label={t("next")}
                 disabled={!canForward}
                 onClick={() => step(1)}
+                onPointerEnter={() => prefetchStep(1)}
                 size="icon"
                 variant="ghost"
               >
@@ -1387,7 +1516,6 @@ function WorkspaceCalendarView({
 
       {panelNode && !isMobile ? (
         <Popover
-          key={`${panel?.type}:${panel?.type === "entry" ? panel.id : ""}`}
           onOpenChange={(open) => {
             if (!open) setPanel(null);
           }}
@@ -1403,6 +1531,21 @@ function WorkspaceCalendarView({
             avoidCollisions
             className="calendar-popover max-h-[min(640px,calc(100dvh-32px))] w-80 overflow-y-auto p-0"
             collisionPadding={16}
+            onCloseAutoFocus={(event) => {
+              // Back to the block it described, not the top of the page.
+              event.preventDefault();
+              const id = lastEntryId.current;
+              if (id)
+                document
+                  .querySelector<HTMLElement>(
+                    `[data-entry-id="${CSS.escape(id)}"]`,
+                  )
+                  ?.focus();
+            }}
+            onInteractOutside={(event) => {
+              if (panel?.type === "form" && formDirty.current)
+                event.preventDefault();
+            }}
             onOpenAutoFocus={(event) => {
               // A title field takes focus itself; a details card does not need a ring.
               if (panel?.type !== "form") event.preventDefault();

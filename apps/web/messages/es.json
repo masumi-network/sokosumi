@@ -12413,7 +12413,8 @@
         "deleteTitle": "¿Eliminar «{title}»?",
         "deleteBody": "El evento se quita de tu calendario de {provider} y se avisa a los invitados. Esto no se puede deshacer.",
         "guestSearch": "Añadir nombre o correo",
-        "addNotes": "Añadir notas"
+        "addNotes": "Añadir notas",
+        "undo": "Deshacer"
       },
       "show": {
         "title": "Mostrar",

@@ -50,6 +50,8 @@ export interface EventFormValues {
 }
 
 export interface EventFormProps {
+  /** Whether a title has been typed: a click elsewhere must not throw it away. */
+  onDirtyChange?: (dirty: boolean) => void;
   /** Where the event sits as the fields change, for the provisional block on the grid. */
   onDraftChange?: (
     draft: { date: string; start: string; end: string } | null,
@@ -95,6 +97,7 @@ export function CalendarEventForm({
   onSubmit,
   onClose,
   onDraftChange,
+  onDirtyChange,
   className,
 }: EventFormProps) {
   const t = useTranslations("App.Calendar");
@@ -144,6 +147,7 @@ export function CalendarEventForm({
   }
 
   function onTitle(title: string) {
+    onDirtyChange?.(title.trim().length > 0);
     const next = { ...values, title };
     const fill = { ...filled };
     const parsed = editingId ? null : parseQuickAdd(title, input);
