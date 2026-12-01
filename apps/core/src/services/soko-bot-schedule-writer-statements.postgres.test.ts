@@ -25,6 +25,8 @@ import { errorHandler } from "@/helpers/error-handler";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createNestedOpenAPIHono } from "@/lib/hono";
+import * as authority from "@/lib/soko-bot/owner-authority";
+import * as taint from "@/lib/soko-bot/owner-schedule-taint";
 import { mountSokoBotScheduleByIdRoutes } from "@/routes/v1/soko-bots/by-id/schedules";
 import mountDeleteMe from "@/routes/v1/soko-bots/me/schedules/[scheduleId]/delete";
 import mountPatchMe from "@/routes/v1/soko-bots/me/schedules/[scheduleId]/patch";
@@ -43,6 +45,13 @@ import * as scheduleService from "./soko-bot-schedule.service";
 
 const { createSokoBotSchedule } = scheduleService;
 const { requireOwnScheduleScope, requireScheduledRunMayEnd } = scheduleScope;
+const {
+  isScheduleAuthorityRevoked,
+  loadRevokedAuthoritySources,
+  resolveSocialWriteOrigin,
+  resolveWorkItemParentAuthority,
+} = authority;
+const { isVerifiedOwnerScheduleTurn } = taint;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -158,6 +167,8 @@ describe.skipIf(!enabled)("Soko Bot schedule writer statements", () => {
     for (const statements of [
       (scheduleService as Record<string, unknown>).scheduleStatements,
       (scheduleScope as Record<string, unknown>).scheduleScopeReads,
+      (authority as Record<string, unknown>).authorityScheduleReads,
+      (taint as Record<string, unknown>).taintScheduleReads,
     ] as (Statements | undefined)[]) {
       if (!statements) continue;
       for (const name of Object.keys(statements)) {
@@ -637,9 +648,16 @@ describe.skipIf(!enabled)("Soko Bot schedule writer statements", () => {
     ).toBe(rhythms);
   });
 
-  it("row 12: a scheduled turn finds its own schedule", async () => {
+  it("rows 12 and 13: the tools' authority, own-schedule and taint reads", async () => {
     const row = await seed("Owned", {
       resolveAuthority: undefined,
+    });
+    const via = await call("PATCH", `/me/schedules/${row.id}`, {
+      stopRule: { mode: "ends_after_runs", maxRuns: 1 },
+    });
+    expect(via.status, JSON.stringify(via.body)).toBe(200);
+    const stored = await prisma.sokoBotSchedule.findUniqueOrThrow({
+      where: { id: row.id },
     });
     const turn = await seedTurn("SCHEDULE", `schedule:${row.id}:slot-1`);
     await prisma.sokoBotScheduleRun.create({
@@ -679,6 +697,59 @@ describe.skipIf(!enabled)("Soko Bot schedule writer statements", () => {
           ),
         ).rejects.toThrow();
       });
+    });
+    await recorded("row13-authority-reads", async () => {
+      const revoked = await loadRevokedAuthoritySources([
+        {
+          origin: "schedule",
+          sokoBotId: botId,
+          scheduleId: row.id,
+          rootTurnId: undefined,
+        } as never,
+        {
+          origin: "schedule",
+          sokoBotId: botId,
+          scheduleId: randomUUID(),
+          rootTurnId: undefined,
+        } as never,
+      ]);
+      expect(revoked.revokedScheduleKeys.size).toBe(1);
+      expect(await isScheduleAuthorityRevoked(stored)).toBe(false);
+      const origin = await resolveSocialWriteOrigin({
+        id: turn.id,
+        sokoBotId: botId,
+        source: "SCHEDULE",
+        clientTurnId: turn.clientTurnId,
+      });
+      expect(origin.scheduleAuthority.kind).toBe("schedule");
+      await resolveWorkItemParentAuthority({
+        id: turn.id,
+        sokoBotId: botId,
+        workspaceId,
+        versionId: "v36",
+        source: "SCHEDULE",
+        clientTurnId: turn.clientTurnId,
+        parentTurnId: null,
+        askedByUserId: null,
+        requestedByUserId: userId,
+        actingUserId: userId,
+        chainDepth: 0,
+        botProjectId: null,
+      } as never);
+      const retry = await seedTurn("CHAT", `admin-retry:${randomUUID()}:op`);
+      await prisma.sokoBotTurn.update({
+        where: { id: retry.id },
+        data: { source: "ADMIN_RETRY" },
+      });
+      await resolveSocialWriteOrigin({
+        id: retry.id,
+        sokoBotId: botId,
+        source: "ADMIN_RETRY",
+        clientTurnId: `admin-schedule-retry:${randomUUID()}`,
+      });
+    });
+    await recorded("row13-taint-reads", async () => {
+      await isVerifiedOwnerScheduleTurn(turn.id);
     });
   });
 });

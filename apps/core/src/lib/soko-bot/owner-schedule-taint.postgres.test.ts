@@ -124,6 +124,8 @@ function stubContextPacket(): BuiltContextPacket {
   };
 }
 
+const mainnetDb = () => createNetworkScope("mainnet").networkDb;
+
 describe.skipIf(!enabled)(
   "owner-schedule taint serialization, legacy reservation, and stopRule preservation on PostgreSQL",
   () => {
@@ -215,7 +217,7 @@ describe.skipIf(!enabled)(
       const mainnet = createNetworkScope("mainnet").networkDb;
       if (botId) {
         await prisma.sokoBotWatch.deleteMany({ where: { sokoBotId: botId } });
-        await prisma.sokoBotSchedule.deleteMany({
+        await mainnet.sokoBotSchedule.deleteMany({
           where: { sokoBotId: botId },
         });
         await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
@@ -460,7 +462,7 @@ describe.skipIf(!enabled)(
     });
 
     it("binds a legacy SokoBotScheduleRun with prompt: null via expectedPrompt: null while keeping prompt null and allowedRoomIds empty", async () => {
-      const schedule = await prisma.sokoBotSchedule.create({
+      const schedule = await mainnetDb().sokoBotSchedule.create({
         data: {
           sokoBotId: botId,
           workspaceId,
@@ -474,7 +476,7 @@ describe.skipIf(!enabled)(
       });
       const scheduledFor = new Date("2026-11-28T18:00:00.000Z");
       const leaseToken = randomUUID();
-      const legacyRun = await prisma.sokoBotScheduleRun.create({
+      const legacyRun = await mainnetDb().sokoBotScheduleRun.create({
         data: {
           scheduleId: schedule.id,
           scheduledFor,
@@ -527,7 +529,7 @@ describe.skipIf(!enabled)(
         },
       });
 
-      const boundRun = await prisma.sokoBotScheduleRun.findUniqueOrThrow({
+      const boundRun = await mainnetDb().sokoBotScheduleRun.findUniqueOrThrow({
         where: { id: legacyRun.id },
         select: { turnId: true, prompt: true },
       });
@@ -548,7 +550,7 @@ describe.skipIf(!enabled)(
 
     it("enforces maxRuns: 4 cutoff on a teammate-downgraded schedule and preserves completedRuns through restoration", async () => {
       const rootTurnId = randomUUID();
-      const schedule = await prisma.sokoBotSchedule.create({
+      const schedule = await mainnetDb().sokoBotSchedule.create({
         data: {
           sokoBotId: botId,
           workspaceId,
@@ -631,11 +633,13 @@ describe.skipIf(!enabled)(
         sharedBot: false,
       })!;
 
-      const persistedDowngraded = await prisma.sokoBotSchedule.update({
-        where: { id: schedule.id },
-        data: { authority: jsonInput(downgradedAuthority) },
-        include: { sokoBot: { select: { userId: true } } },
-      });
+      const persistedDowngraded = {
+        ...(await mainnetDb().sokoBotSchedule.update({
+          where: { id: schedule.id },
+          data: { authority: jsonInput(downgradedAuthority) },
+        })),
+        sokoBot: { userId: ownerId },
+      };
       // Downgraded schedule MUST NOT qualify for owner budget or tainted delivery.
       expect(isOwnerAuthoredCustomSchedule(persistedDowngraded)).toBe(false);
 
@@ -644,7 +648,7 @@ describe.skipIf(!enabled)(
         recordCompletedScheduleRun(tx, schedule.id),
       );
       expect(run3.stopped).toBe(false);
-      const afterRun3 = await prisma.sokoBotSchedule.findUniqueOrThrow({
+      const afterRun3 = await mainnetDb().sokoBotSchedule.findUniqueOrThrow({
         where: { id: schedule.id },
         select: { completedRuns: true, enabled: true, nextRunAt: true },
       });
@@ -656,7 +660,7 @@ describe.skipIf(!enabled)(
         recordCompletedScheduleRun(tx, schedule.id),
       );
       expect(run4.stopped).toBe(true);
-      const afterRun4 = await prisma.sokoBotSchedule.findUniqueOrThrow({
+      const afterRun4 = await mainnetDb().sokoBotSchedule.findUniqueOrThrow({
         where: { id: schedule.id },
         select: { completedRuns: true, enabled: true },
       });
@@ -910,7 +914,9 @@ describe.skipIf(!enabled)(
         SokoBotTaintedActionError,
       );
       expect(
-        await prisma.sokoBotSchedule.count({ where: { sokoBotId: botId } }),
+        await mainnetDb().sokoBotSchedule.count({
+          where: { sokoBotId: botId },
+        }),
       ).toBe(0);
 
       // --- 2B. dispatchSchedules (create_schedule) Ordering B: schedule write
@@ -984,13 +990,15 @@ describe.skipIf(!enabled)(
       await schedBPromise;
       await taintSchedBPromise;
       expect(
-        await prisma.sokoBotSchedule.count({ where: { sokoBotId: botId } }),
+        await mainnetDb().sokoBotSchedule.count({
+          where: { sokoBotId: botId },
+        }),
       ).toBe(1);
     });
 
     it("serializes a concurrent owner UI stop-rule edit behind a teammate downgrade so the downgrade is never undone on PostgreSQL", async () => {
       const rootTurnId = randomUUID();
-      const schedule = await prisma.sokoBotSchedule.create({
+      const schedule = await mainnetDb().sokoBotSchedule.create({
         data: {
           sokoBotId: botId,
           workspaceId,
@@ -1038,7 +1046,7 @@ describe.skipIf(!enabled)(
           stopRule: { mode: "never" },
         },
       );
-      await prisma.sokoBotSchedule.update({
+      await mainnetDb().sokoBotSchedule.update({
         where: { id: schedule.id },
         data: { authority: jsonInput(initialAuthority) },
       });
@@ -1080,22 +1088,25 @@ describe.skipIf(!enabled)(
       })!;
 
       // Teammate holds FOR UPDATE and downgrades the schedule + changes prompt.
-      const teammatePromise = prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`
+      const teammatePromise = createNetworkScope("mainnet").netTransaction(
+        async (tx) => {
+          await tx.$queryRaw`
           SELECT "id" FROM ${netTable("mainnet", "soko_bot_schedule")}
           WHERE "id" = ${schedule.id}::uuid
           FOR UPDATE
         `;
-        await tx.sokoBotSchedule.update({
-          where: { id: schedule.id },
-          data: {
-            prompt: "Teammate prompt: post to #Finance.",
-            authority: jsonInput(downgradedAuthority),
-          },
-        });
-        teammateLocked.resolve();
-        await releaseTeammate.promise;
-      });
+          await tx.sokoBotSchedule.update({
+            where: { id: schedule.id },
+            data: {
+              prompt: "Teammate prompt: post to #Finance.",
+              authority: jsonInput(downgradedAuthority),
+            },
+          });
+          teammateLocked.resolve();
+          await releaseTeammate.promise;
+        },
+        "The teammate's schedule edit collided with another write",
+      );
       await teammateLocked.promise;
 
       // Owner concurrently edits ONLY stopRule via the UI path (no tx passed).
@@ -1118,9 +1129,8 @@ describe.skipIf(!enabled)(
       await teammatePromise;
       await ownerStopRulePromise;
 
-      const finalRow = await prisma.sokoBotSchedule.findUniqueOrThrow({
+      const finalRow = await mainnetDb().sokoBotSchedule.findUniqueOrThrow({
         where: { id: schedule.id },
-        include: { sokoBot: { select: { userId: true } } },
       });
       expect(finalRow.prompt).toBe("Teammate prompt: post to #Finance.");
       expect(finalRow.authority).toMatchObject({

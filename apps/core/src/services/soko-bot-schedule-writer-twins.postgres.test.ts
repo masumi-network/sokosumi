@@ -28,6 +28,11 @@ import {
 } from "vitest";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import {
+  authorityScheduleReads,
+  isScheduleRowRevoked,
+} from "@/lib/soko-bot/owner-authority";
+import { taintScheduleReads } from "@/lib/soko-bot/owner-schedule-taint";
 import { onSplitLayout } from "@/test/split-layout";
 
 import { scheduleScopeReads } from "./soko-bot-runtime/schedule-scope";
@@ -670,5 +675,151 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements, twin test", () => {
         }),
       });
     });
+  });
+
+  it("reads an owner's schedule authority as the Prisma reads do", async () => {
+    const select = {
+      id: true,
+      enabled: true,
+      runOnce: true,
+      lastRunAt: true,
+      systemKey: true,
+      authority: true,
+    } as const;
+    const expectedSchedule = await net().sokoBotSchedule.findFirst({
+      where: { id: nestedId, sokoBotId: botId },
+      select: {
+        ...select,
+        sokoBotId: true,
+        workspaceId: true,
+        requestedByUserId: true,
+      },
+    });
+    const botRow = await prisma.sokoBot.findUniqueOrThrow({
+      where: { id: botId },
+      select: { projectId: true },
+    });
+    const withBot = (row: object | null | undefined) =>
+      row ? { ...row, sokoBot: botRow } : null;
+    expect(
+      await authorityScheduleReads.readSocialSchedule(prisma, {
+        id: nestedId,
+        sokoBotId: botId,
+      }),
+    ).toEqual(withBot(expectedSchedule));
+    // Another bot's id never finds it.
+    expect(
+      await authorityScheduleReads.readSocialSchedule(prisma, {
+        id: nestedId,
+        sokoBotId: sharedBotId,
+      }),
+    ).toBeNull();
+
+    const run = await net().sokoBotScheduleRun.findFirst({
+      where: { turnId, schedule: { sokoBotId: botId } },
+      select: {
+        id: true,
+        scheduledFor: true,
+        schedule: {
+          select: {
+            ...select,
+            sokoBotId: true,
+            workspaceId: true,
+            requestedByUserId: true,
+          },
+        },
+      },
+    });
+    const viaTurn = await authorityScheduleReads.readSocialScheduleRun(prisma, {
+      turnId,
+      sokoBotId: botId,
+    });
+    expect(viaTurn).toEqual({
+      id: run?.id,
+      scheduledFor: run?.scheduledFor,
+      schedule: withBot(run?.schedule),
+    });
+    expect(
+      await authorityScheduleReads.readSocialScheduleRun(prisma, {
+        runId: run?.id,
+        sokoBotId: botId,
+      }),
+    ).toEqual(viaTurn);
+    expect(
+      await authorityScheduleReads.readSocialScheduleRun(prisma, {
+        turnId,
+        sokoBotId: sharedBotId,
+      }),
+    ).toBeNull();
+
+    const ids = [plainId, nestedId, ranId, disabledId, randomUUID()];
+    const live = await authorityScheduleReads.readScheduleLiveness(prisma, ids);
+    expect(live.sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+      (
+        await net().sokoBotSchedule.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true,
+            sokoBotId: true,
+            enabled: true,
+            runOnce: true,
+            lastRunAt: true,
+          },
+        })
+      ).sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    // A one-time schedule that ran is not revoked, a disabled recurring one is.
+    expect(
+      live.filter((row) => isScheduleRowRevoked(row)).map((row) => row.id),
+    ).toEqual([disabledId]);
+
+    const turn = await authorityScheduleReads.readScheduledTurn(prisma, turnId);
+    expect(turn?.scheduleRun?.schedule.id).toBe(plainId);
+    expect(turn?.scheduleRun?.scheduledFor).toEqual(ORIGINAL);
+    expect(
+      await authorityScheduleReads.readScheduledTurn(prisma, randomUUID()),
+    ).toBeNull();
+  });
+
+  it("reads a schedule for the taint check as the Prisma reads do", async () => {
+    const expected = await net().sokoBotSchedule.findFirst({
+      where: { id: nestedId, sokoBotId: botId },
+      select: {
+        id: true,
+        sokoBotId: true,
+        workspaceId: true,
+        name: true,
+        prompt: true,
+        systemKey: true,
+        requestedByUserId: true,
+        enabled: true,
+        runOnce: true,
+        lastRunAt: true,
+        authority: true,
+      },
+    });
+    expect(
+      await taintScheduleReads.readTaintSchedule(prisma, {
+        id: nestedId,
+        sokoBotId: botId,
+      }),
+    ).toEqual({ ...expected, sokoBot: { userId: ownerId } });
+    const run = await taintScheduleReads.readTaintRun(prisma, {
+      turnId,
+      sokoBotId: botId,
+    });
+    const expectedRun = await net().sokoBotScheduleRun.findFirst({
+      where: { turnId },
+      select: { prompt: true, createdAt: true },
+    });
+    expect(run).toMatchObject(expectedRun as object);
+    expect(run?.schedule.id).toBe(plainId);
+    expect(run?.schedule.sokoBot).toEqual({ userId: ownerId });
+    expect(
+      await taintScheduleReads.readTaintRun(prisma, {
+        turnId,
+        sokoBotId: sharedBotId,
+      }),
+    ).toBeNull();
   });
 });

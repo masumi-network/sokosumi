@@ -580,6 +580,87 @@ describe.skipIf(!enabled)("Soko Bot schedule writers by Network", () => {
     });
   });
 
+  it("the authority and taint reads find a schedule and its run in Mainnet's tables, through the client they are given", async () => {
+    const { runTurn } = await seedAuthoredRun();
+    const { resolveSocialWriteOrigin } = await import(
+      "@/lib/soko-bot/owner-authority"
+    );
+    const origin = await resolveSocialWriteOrigin({
+      id: runTurn.id,
+      sokoBotId: botId,
+      source: "SCHEDULE",
+      clientTurnId: runTurn.clientTurnId,
+    });
+    expect(origin.scheduleAuthority.kind).toBe("schedule");
+
+    // The client a read is given is the one it reads on: a schedule and its
+    // run written in a transaction still open are found there.
+    const { isVerifiedOwnerScheduleTurn } = await import(
+      "@/lib/soko-bot/owner-schedule-taint"
+    );
+    const openTurn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: botId,
+        requestedByUserId: userId,
+        workspaceId,
+        source: "SCHEDULE",
+        status: "RUNNING",
+        clientTurnId: `schedule:${randomUUID()}:slot`,
+        userMessage: "Work.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    await prisma.$transaction(async (tx) => {
+      const scope = networkScope.createNetworkScope("mainnet");
+      const row = await service.scheduleStatements.insertSchedule(scope, tx, {
+        id: randomUUID(),
+        network: "mainnet",
+        preprodGeneration: null,
+        sokoBotId: botId,
+        requestedByUserId: userId,
+        workspaceId,
+        name: "Uncommitted",
+        timezone: "UTC",
+        cronExpression: "0 9 * * *",
+        runOnce: false,
+        prompt: "Uncommitted.",
+        nextRunAt: new Date(Date.now() + 3_600_000),
+        capabilityNames: [],
+        taskId: null,
+        jobId: null,
+        authority: undefined,
+      });
+      await tx.$executeRaw`
+        INSERT INTO ${netTable("mainnet", "soko_bot_schedule_run")}
+          ("id", "updatedAt", "scheduleId", "scheduledFor", "turnId", "prompt")
+        VALUES (${randomUUID()}::uuid, NOW(), ${row.id}::uuid, NOW(),
+          ${openTurn.id}::uuid, 'Uncommitted.')`;
+      const seen = await resolveSocialWriteOrigin(
+        {
+          id: openTurn.id,
+          sokoBotId: botId,
+          source: "SCHEDULE",
+          clientTurnId: openTurn.clientTurnId,
+        },
+        tx,
+      );
+      expect(seen.scheduleAuthority.kind).not.toBe("unresolved");
+      const { taintScheduleReads } = await import(
+        "@/lib/soko-bot/owner-schedule-taint"
+      );
+      expect(
+        (
+          await taintScheduleReads.readTaintSchedule(tx, {
+            id: row.id,
+            sokoBotId: botId,
+          })
+        )?.name,
+      ).toBe("Uncommitted");
+      expect(await isVerifiedOwnerScheduleTurn(openTurn.id, tx)).toBe(false);
+    });
+  });
+
   it("row 9: a run that changed meanwhile is refused with 409, and the run changes of the Calendar work", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2030-01-07T00:30:00.000Z"));
