@@ -58,10 +58,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       // A Mainnet old-shape hire, a NULL-tagged sibling and equal Job IDs on split.
       ids = await seed(observer);
       await markHistoricalDelegations(observer, ids.turn);
-      await observer.query(`UPDATE ${delegation} SET "jobId"=$1 WHERE id=$2`, [
-        ids.job,
-        ids.mainnet,
-      ]);
       return async () => {
         for (const client of [writer, rival]) await client.query("ROLLBACK");
         for (const n of networks) {
@@ -159,7 +155,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         const call = freshDelegation ? "input" : "main";
         if (freshJob)
           await observer.query(
-            `UPDATE ${delegation} SET "jobId"=NULL,outcome='processing',error='fixture' WHERE id=$1`,
+            `UPDATE ${delegation} SET outcome='processing',error='fixture' WHERE id=$1`,
             [delegationId],
           );
         const conflictVisible =

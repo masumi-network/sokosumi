@@ -54,8 +54,6 @@ model SokoBotDelegation {
   workspaceId String                @db.Uuid
   workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   network     String?
-  jobId       String?
-  job         Job?                  @relation("DelegationOldJob", fields: [jobId], references: [id], onDelete: SetNull)
   jobLink     SokoBotDelegationJob?
 
   @@unique([id, network], map: "soko_bot_delegation_id_network_key")
@@ -78,7 +76,6 @@ model Job {
   kind               NetworkJobKind         @default(PAID)
   transactionId      String?                @unique
   transaction        Transaction?           @relation("TransactionJob", fields: [transactionId], references: [id], onDelete: SetNull)
-  sokoBotDelegations SokoBotDelegation[]    @relation("DelegationOldJob") @ignore
   delegationJobs     SokoBotDelegationJob[]
 
   @@map("Job")

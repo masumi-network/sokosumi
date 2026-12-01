@@ -256,12 +256,11 @@ async function seedHireDecision(status: "PENDING" | "PROCESSING" = "PENDING") {
     const [row] = await prisma.$queryRaw<
       {
         network: string | null;
-        jobId: string | null;
         linked: string | null;
         outcome: string;
       }[]
     >`
-      SELECT d.network,d."jobId",l."jobId" AS linked,d.outcome FROM ${sharedTable("soko_bot_delegation")} d
+      SELECT d.network,l."jobId" AS linked,d.outcome FROM ${sharedTable("soko_bot_delegation")} d
       LEFT JOIN ${networkTable("soko_bot_delegation_job")} l ON l."delegationId"=d.id AND l.network=d.network
       WHERE d."turnId"=${turn.id}::uuid AND d."toolCallId"=${"decision:" + target}`;
     return row;
@@ -308,8 +307,6 @@ async function seedHireReservation(
         network,
       },
     });
-    if (recovering && network !== "mainnet")
-      await tx.$executeRaw`UPDATE ${sharedTable("soko_bot_delegation")} SET "jobId"=${jobId} WHERE "turnId"=${turn.id}::uuid AND "toolCallId"=${"decision:" + decision.id}`;
     if (recovering && network === "mainnet") {
       expect(
         await tx.$executeRaw(
@@ -431,7 +428,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       await input.beforeSellerStart?.();
       expect(await reservation()).toMatchObject({
         network: "mainnet",
-        jobId: null,
+
         outcome: "processing",
       });
       // The mocked seller boundary supplies the persisted Job. Only its ID
@@ -456,7 +453,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
     ).resolves.toMatchObject({ status: "ACCEPTED", resultingEntityId: jobId });
     expect(await reservation()).toMatchObject({
       network: "mainnet",
-      jobId: null,
+
       linked: jobId,
       outcome: "accepted",
     });
@@ -517,7 +514,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
     ).rejects.toThrow("Seller fixture refused input");
     await expect(reservation(provide.id)).resolves.toMatchObject({
       network: "mainnet",
-      jobId: null,
+
       linked: jobId,
       outcome: "failed",
     });
@@ -566,7 +563,6 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
           sokoBotRuntimeService.resolveDecision(userId, decision.id, true),
         ).rejects.toMatchObject({ kind: "soko_bot_network_stale" });
         await expect(reservation()).resolves.toMatchObject({
-          jobId: null,
           network,
           outcome: "failed",
         });
@@ -585,7 +581,6 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
         resultingEntityId: jobId,
       });
       expect(await reservation()).toMatchObject({
-        jobId: null,
         linked: jobId,
         network: "mainnet",
         outcome: "accepted",
@@ -602,7 +597,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
   it.each([
     {
       network: null,
-      rule: "keeps an untagged PROCESSING hire with a Job column and no link ambiguous",
+      rule: "keeps an untagged PROCESSING hire without a link ambiguous",
     },
     {
       network: "preprod",
@@ -611,7 +606,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
   ] as const)(
     "$rule",
     async ({ network }) => {
-      const { userId, workspaceId, turn, decision, jobId, reservation } =
+      const { userId, workspaceId, turn, decision, reservation } =
         await seedHireReservation("recover", network);
       const count =
         network === null
@@ -639,7 +634,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
         expect(plan.writes).toEqual([]);
       }
       await expect(reservation()).resolves.toMatchObject({
-        jobId,
+        linked: null,
         network,
         outcome: "processing",
       });

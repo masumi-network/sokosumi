@@ -50,10 +50,6 @@ export async function seedDecisionJob(db: Client) {
     where: { id: ids.job },
     data: { ownerId: ids.user },
   });
-  await db.query(`UPDATE ${delegation} SET "jobId" = $1 WHERE id = $2`, [
-    ids.job,
-    ids.mainnet,
-  ]);
   await markHistoricalDelegations(db, ids.turn);
   await mainnet.agent.update({
     where: { id: ids.agent },
@@ -141,7 +137,7 @@ export async function seedDecisionJob(db: Client) {
         (
           await db.query<
             import("@sokosumi/database").SokoBotDelegation & {
-              jobId: string | null;
+              jobId?: string | null;
             }
           >(
             `SELECT * FROM ${delegation} WHERE "turnId"=$1 AND "toolCallId"=$2`,

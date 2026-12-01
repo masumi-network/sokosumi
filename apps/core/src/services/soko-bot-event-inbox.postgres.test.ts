@@ -10,7 +10,6 @@ import type { Network } from "@/lib/network";
 import { reserveEventOccurrence } from "@/lib/soko-bot/event-inbox";
 import { expectCoreLog } from "@/test/core-log";
 import { onSplitLayout } from "@/test/split-layout";
-import { setHistoricalDelegationJob } from "@/test-fixtures/delegation-job-writes";
 import * as billing from "./soko-bot-billing.service";
 import { sokoBotControlPlane } from "./soko-bot-control-plane.service";
 import { sokoBotEventsSyncService } from "./soko-bot-events-sync.service";
@@ -464,7 +463,6 @@ it("keeps the Mainnet-only scanner gated and consumes colliding physical Job eve
   const main = await source("JOB", "mainnet", jobId, eventId, true);
   const preJob = onSplitLayout ? await persistedJob("preprod") : null;
   const pre = await source("JOB", "preprod", jobId, eventId, onSplitLayout);
-  if (!preJob) await setHistoricalDelegationJob(pre.id, jobId);
   if (preJob) {
     const observations = [
       { ...main, job: mainJob },
