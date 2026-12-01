@@ -53149,6 +53149,12 @@ export const ProjectSeoWorkspaceSchema = {
                 $ref: '#/components/schemas/ProjectSeoAnalysis'
             }
         },
+        analysisBatches: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectSeoAnalysisBatch'
+            }
+        },
         auditSearchConsole: {
             type: 'array',
             items: {
@@ -60209,6 +60215,121 @@ export const ProjectSeoAnalysisSchema = {
         'pageIds',
         'scopeVersion',
         'createdAt'
+    ]
+} as const;
+
+export const ProjectSeoAnalysisBatchSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        state: {
+            type: 'string',
+            enum: [
+                'running',
+                'completed',
+                'partial',
+                'failed'
+            ]
+        },
+        startedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        checks: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    analysisId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    kind: {
+                        type: 'string',
+                        enum: [
+                            'audit_full',
+                            'page_check'
+                        ]
+                    },
+                    status: {
+                        type: 'string',
+                        enum: [
+                            'requested',
+                            'running',
+                            'completed',
+                            'failed'
+                        ]
+                    },
+                    taskId: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    pageIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            format: 'uuid'
+                        }
+                    },
+                    focusPageId: {
+                        anyOf: [
+                            {
+                                type: 'string',
+                                format: 'uuid'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    savedAt: {
+                        anyOf: [
+                            {
+                                type: 'string',
+                                format: 'date-time',
+                                example: '2021-01-01T00:00:00.000Z'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    issues: {
+                        anyOf: [
+                            {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    }
+                },
+                required: [
+                    'analysisId',
+                    'kind',
+                    'status',
+                    'taskId',
+                    'pageIds',
+                    'focusPageId',
+                    'savedAt',
+                    'issues'
+                ]
+            }
+        }
+    },
+    required: [
+        'id',
+        'state',
+        'startedAt',
+        'checks'
     ]
 } as const;
 

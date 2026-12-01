@@ -54,3 +54,33 @@ export const seoJobSchema = z
     primaryPageId: seoIdSchema.optional(),
   })
   .openapi("ProjectSeoAnalysis");
+
+const seoJobStatusSchema = seoJobSchema.shape.status;
+
+/**
+ * The checks one request of focus pages started, whatever the page and date filters of the read: every check of a
+ * batch with at least one check of the selected pages.
+ */
+export const seoAnalysisBatchSchema = z
+  .object({
+    id: seoIdSchema,
+    /** Running while a check runs; partial when some checks failed and the others finished. */
+    state: z.enum(["running", "completed", "partial", "failed"]),
+    startedAt: dateTimeSchema,
+    checks: z.array(
+      z.object({
+        analysisId: seoIdSchema,
+        kind: z.enum(["audit_full", "page_check"]),
+        status: seoJobStatusSchema,
+        taskId: z.string().nullable(),
+        pageIds: z.array(seoIdSchema),
+        /** The focus page of a full audit. Null for the page check. */
+        focusPageId: z.union([seoIdSchema, z.null()]),
+        /** When the check saved its result. Null until then. */
+        savedAt: z.union([dateTimeSchema, z.null()]),
+        /** Critical, major and minor findings on the pages of this check. Null without a result, or where it checked nothing. */
+        issues: z.union([z.number().int().nonnegative(), z.null()]),
+      }),
+    ),
+  })
+  .openapi("ProjectSeoAnalysisBatch");

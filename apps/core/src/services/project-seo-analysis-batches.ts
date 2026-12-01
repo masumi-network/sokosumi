@@ -1,0 +1,163 @@
+import type {
+  ProjectSeoAnalysis,
+  ProjectSeoObservation,
+} from "@sokosumi/database";
+import { seoIssueKey } from "@sokosumi/utils";
+import { internalServerError } from "@/helpers/error";
+import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
+import { scopedObservationChecks } from "@/helpers/seo-checklist-breakdown";
+import prisma from "@/lib/db/prisma";
+import { storedSeoAnalysisBatch } from "@/lib/seo/analysis-batch";
+import type {
+  ProjectSeoWorkspace,
+  SeoActor,
+} from "@/schemas/project-seo.schema";
+import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
+import {
+  normalizeSeoUrl,
+  seoLinkedTaskWhere,
+  seoOwnerWhere,
+} from "./project-seo-store";
+import { seoAnalysisStatus } from "./seo-analysis-status";
+
+type SeoAnalysisBatch = NonNullable<
+  ProjectSeoWorkspace["analysisBatches"]
+>[number];
+type SavedCheck = Pick<
+  ProjectSeoObservation,
+  "id" | "kind" | "ownerId" | "sourceTaskId" | "observedAt" | "payload"
+>;
+
+const BATCH_CHECK_KINDS = ["audit_full", "page_check"];
+
+/** The issues a check found on its own pages, as the runs row counts them: null where it checked nothing. */
+export function seoBatchCheckIssues(row: SavedCheck, pageUrls: Set<string>) {
+  const parsed = publicSeoPayloadSchema.safeParse(row.payload);
+  if (!parsed.success)
+    throw internalServerError("Stored SEO evidence is not readable");
+  const ownPage = (url: string) => pageUrls.has(normalizeSeoUrl(url));
+  const { coverage } = scopedObservationChecks(parsed.data, ownPage);
+  const issues = new Set(
+    parsed.data.findings
+      .filter(
+        (item) =>
+          SEO_ISSUE_SEVERITIES.has(item.severity) && ownPage(item.pageUrl),
+      )
+      .map((item) => seoIssueKey({ observationId: row.id, ...item })),
+  ).size;
+  const incomplete =
+    !coverage.checked || coverage.failed || coverage.modules?.failed;
+  return issues === 0 && incomplete ? null : issues;
+}
+
+function batchState(
+  statuses: SeoAnalysisBatch["checks"][number]["status"][],
+): SeoAnalysisBatch["state"] {
+  if (statuses.some((status) => status === "requested" || status === "running"))
+    return "running";
+  const failed = statuses.filter((status) => status === "failed").length;
+  if (failed === statuses.length) return "failed";
+  return failed ? "partial" : "completed";
+}
+
+/**
+ * Every check of each batch that has a check in `inView`, with its status and result. The page and date filters of
+ * the read do not cut a batch: its siblings, their Task status and their saved results are read again here, and the
+ * results the workspace already loaded are reused.
+ */
+export async function loadSeoAnalysisBatches(
+  actor: SeoActor,
+  inView: ProjectSeoAnalysis[],
+  loaded: SavedCheck[],
+  pages: { id: string; url: string }[],
+  privateMetricsAllowed: boolean,
+): Promise<SeoAnalysisBatch[]> {
+  const ids = [
+    ...new Set(
+      inView.flatMap((row) => storedSeoAnalysisBatch(row.request)?.id ?? []),
+    ),
+  ];
+  if (!ids.length) return [];
+  const children = await prisma.projectSeoAnalysis.findMany({
+    where: {
+      ...seoOwnerWhere(actor),
+      OR: ids.map((id) => ({ request: { path: ["batch", "id"], equals: id } })),
+    },
+  });
+  const taskIds = children.flatMap((row) => (row.taskId ? [row.taskId] : []));
+  const checkResults = loaded.filter(
+    (row) => row.ownerId === null && BATCH_CHECK_KINDS.includes(row.kind),
+  );
+  const savedTasks = new Set(checkResults.map((row) => row.sourceTaskId));
+  const missing = taskIds.filter((id) => !savedTasks.has(id));
+  const [tasks, saved] = await Promise.all([
+    prisma.task.findMany({
+      where: {
+        id: { in: taskIds },
+        ...seoLinkedTaskWhere(actor, privateMetricsAllowed),
+      },
+      select: { id: true, status: true },
+    }),
+    missing.length
+      ? prisma.projectSeoObservation.findMany({
+          where: {
+            ...seoOwnerWhere(actor),
+            ownerId: null,
+            sourceTaskId: { in: missing },
+            kind: { in: BATCH_CHECK_KINDS },
+          },
+          select: {
+            id: true,
+            kind: true,
+            ownerId: true,
+            sourceTaskId: true,
+            observedAt: true,
+            payload: true,
+          },
+          orderBy: { observedAt: "desc" },
+        })
+      : [],
+  ]);
+  const taskStatus = new Map(tasks.map((task) => [task.id, task.status]));
+  const urlOf = new Map(pages.map((page) => [page.id, page.url]));
+  // Newest first: the first saved result of a Task is its newest.
+  const results = [...checkResults, ...saved].sort(
+    (a, b) => b.observedAt.getTime() - a.observedAt.getTime(),
+  );
+  return ids.map((id) => {
+    const rows = children.filter(
+      (row) => storedSeoAnalysisBatch(row.request)?.id === id,
+    );
+    const checks = rows
+      .filter((row) => BATCH_CHECK_KINDS.includes(row.kind))
+      .map((row) => {
+        const result = row.taskId
+          ? results.find((item) => item.sourceTaskId === row.taskId)
+          : undefined;
+        const pageUrls = new Set(
+          row.pageIds.flatMap((pageId) => urlOf.get(pageId) ?? []),
+        );
+        return {
+          analysisId: row.id,
+          kind: row.kind as SeoAnalysisBatch["checks"][number]["kind"],
+          status: seoAnalysisStatus(
+            row.status,
+            row.taskId ? taskStatus.get(row.taskId) : undefined,
+          ) as SeoAnalysisBatch["checks"][number]["status"],
+          taskId: row.taskId,
+          pageIds: row.pageIds,
+          focusPageId: storedSeoAnalysisBatch(row.request)?.focusPageId ?? null,
+          savedAt: result ? result.observedAt.toISOString() : null,
+          issues: result ? seoBatchCheckIssues(result, pageUrls) : null,
+        };
+      });
+    return {
+      id,
+      state: batchState(checks.map((check) => check.status)),
+      startedAt: new Date(
+        Math.min(...rows.map((row) => row.createdAt.getTime())),
+      ).toISOString(),
+      checks,
+    };
+  });
+}

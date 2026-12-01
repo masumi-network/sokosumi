@@ -33,6 +33,7 @@ import {
 } from "@/schemas/seo-landing-outcomes.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { withSeoActionImpact } from "./project-seo-action-impact";
+import { loadSeoAnalysisBatches } from "./project-seo-analysis-batches";
 import { listProjectSeoMonitors } from "./project-seo-monitor.service";
 import { seoMonitorOfTasks } from "./project-seo-monitor-runs";
 import { projectSeoProjection } from "./project-seo-projection";
@@ -660,6 +661,13 @@ export async function getProjectSeoWorkspace(
         new Set(scope.pages.map((page) => page.url)),
       ))),
     ...(topicQueries && { privateTopicQueries: topicQueries }),
+    analysisBatches: await loadSeoAnalysisBatches(
+      actor,
+      analyses,
+      observations,
+      pages,
+      privateMetricsAllowed,
+    ),
     actions,
     runs: workspace.runs?.map((run) => ({
       ...run,

@@ -11,16 +11,21 @@ import {
   vi,
 } from "vitest";
 import { getEnv } from "@/config/env";
+import { parsePublicSeoArtifact } from "@/helpers/project-seo-report";
 import prisma from "@/lib/db/prisma";
 import { createSeoWorkspaceRouter } from "@/routes/v1/projects/[id]/seo";
 import mountTaskEvents from "@/routes/v1/tasks/[id]/events/post";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { testSchemaNames } from "@/test/split-layout";
+import { focusedReport, legacyReport } from "@/test-fixtures/project-seo";
 import {
   createTaskScheduleTestApp,
   jsonRequest,
 } from "@/test-fixtures/task-schedule-app";
-import { addProjectSeoPage } from "./project-seo.service";
+import {
+  addProjectSeoPage,
+  getProjectSeoWorkspace,
+} from "./project-seo.service";
 
 vi.mock("@/middleware/auth", async (original) => ({
   ...(await original<typeof import("@/middleware/auth")>()),
@@ -178,6 +183,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       ).id;
   });
   beforeEach(async () => {
+    await prisma.projectSeoObservation.deleteMany({ where: { auditId } });
     await prisma.projectSeoAnalysis.deleteMany({ where: { auditId } });
     await prisma.task.deleteMany({ where: { workspaceId } });
     await setBalance(1_500n);
@@ -325,6 +331,98 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
           }
         ).batch,
       });
+  });
+
+  it("reads every check of a batch when the page filter shows only one of them", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const focusOf = (row: (typeof rows)[number]) =>
+      (row.request as { batch: { focusPageId?: string } }).batch.focusPageId;
+    const aAudit = rows.find((row) => focusOf(row) === ids.aHome)!;
+    const bAudit = rows.find((row) => focusOf(row) === ids.bHome)!;
+    const check = rows.find((row) => row.kind === "page_check")!;
+    await prisma.task.update({
+      where: { id: bAudit.taskId! },
+      data: { status: "FAILED" },
+    });
+    const [finding] = parsePublicSeoArtifact(legacyReport()).findings;
+    const saved = (
+      row: (typeof rows)[number],
+      pageUrl: string,
+      findings: unknown[],
+      observedAt: string,
+    ) => ({
+      id: randomUUID(),
+      auditId,
+      source: "seo_coworker",
+      kind: row.kind,
+      sourceKey: randomUUID(),
+      sourceTaskId: row.taskId,
+      pageIds: row.pageIds,
+      artifactHash: randomUUID(),
+      payload: parsePublicSeoArtifact({
+        ...focusedReport(),
+        observedAt,
+        scope: { ...focusedReport().scope, pageUrls: [pageUrl] },
+        checks: [{ ...focusedReport().checks[0], pageUrl }],
+        findings,
+      }),
+      observedAt: new Date(observedAt),
+    });
+    await prisma.projectSeoObservation.createMany({
+      data: [
+        saved(
+          aAudit,
+          pages.aHome,
+          [{ ...finding, pageUrl: pages.aHome }],
+          "2026-11-02T12:00:00.000Z",
+        ),
+        saved(check, pages.cHome, [], "2026-11-03T12:00:00.000Z"),
+      ],
+    });
+    await prisma.projectSeoAnalysis.updateMany({
+      where: { id: { in: [aAudit.id, check.id] } },
+      data: { status: "completed" },
+    });
+
+    const workspace = await getProjectSeoWorkspace(actor, {
+      pageIds: [ids.aHome, ids.aPricing],
+      to: "2026-11-02",
+    });
+    const [batch] = workspace.analysisBatches ?? [];
+    expect(workspace.analysisBatches).toHaveLength(1);
+    expect(batch?.state).toBe("partial");
+    expect(
+      batch?.checks
+        .map(({ analysisId, status, savedAt, issues }) => ({
+          analysisId,
+          status,
+          savedAt,
+          issues,
+        }))
+        .sort((a, b) => a.analysisId.localeCompare(b.analysisId)),
+    ).toEqual(
+      [
+        {
+          analysisId: aAudit.id,
+          status: "completed",
+          savedAt: "2026-11-02T12:00:00.000Z",
+          issues: 1,
+        },
+        {
+          analysisId: bAudit.id,
+          status: "failed",
+          savedAt: null,
+          issues: null,
+        },
+        {
+          analysisId: check.id,
+          status: "completed",
+          savedAt: "2026-11-03T12:00:00.000Z",
+          issues: 0,
+        },
+      ].sort((a, b) => a.analysisId.localeCompare(b.analysisId)),
+    );
   });
 
   it("creates nothing new when the same request is sent again", async () => {

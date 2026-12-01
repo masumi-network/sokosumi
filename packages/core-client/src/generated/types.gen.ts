@@ -13491,6 +13491,7 @@ export type ProjectSeoWorkspace = {
     timeline: Array<ProjectSeoTimelineItem>;
     runs?: Array<ProjectSeoRun>;
     analyses: Array<ProjectSeoAnalysis>;
+    analysisBatches?: Array<ProjectSeoAnalysisBatch>;
     auditSearchConsole?: Array<{
         clicks: number | null;
         impressions: number | null;
@@ -14708,6 +14709,22 @@ export type ProjectSeoAnalysis = {
     createdAt: Date;
     batchId?: string;
     primaryPageId?: string;
+};
+
+export type ProjectSeoAnalysisBatch = {
+    id: string;
+    state: 'running' | 'completed' | 'partial' | 'failed';
+    startedAt: Date;
+    checks: Array<{
+        analysisId: string;
+        kind: 'audit_full' | 'page_check';
+        status: 'requested' | 'running' | 'completed' | 'failed';
+        taskId: string | null;
+        pageIds: Array<string>;
+        focusPageId: string | null;
+        savedAt: Date | null;
+        issues: number | null;
+    }>;
 };
 
 export type ProjectSeoMonitor = {

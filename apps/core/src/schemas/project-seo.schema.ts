@@ -13,6 +13,7 @@ import {
 import { SEO_SHARING_SCOPES } from "@/lib/seo/data-visibility";
 import { SEO_STATS_MAX_DAYS } from "@/lib/seo/native-statistics";
 import {
+  seoAnalysisBatchSchema,
   seoJobSchema,
   seoRunSchema,
   seoTimelineSchema,
@@ -716,6 +717,7 @@ export const projectSeoWorkspaceSchema = z
     /** Every check of the selected pages. The period does not cut this list. */
     runs: z.array(seoRunSchema).optional(),
     analyses: z.array(seoJobSchema),
+    analysisBatches: z.array(seoAnalysisBatchSchema).optional(),
     auditSearchConsole: z.array(seoAuditPerformanceSchema).optional(),
     auditSearchConsoleRetryTaskIds: z.array(z.string()).optional(),
     monitors: z.array(seoMonitorSchema),

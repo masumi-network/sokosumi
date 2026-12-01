@@ -5248,6 +5248,17 @@ const projectSeoAnalysisSchemaResponseTransformer = (data: any) => {
     return data;
 };
 
+const projectSeoAnalysisBatchSchemaResponseTransformer = (data: any) => {
+    data.startedAt = new Date(data.startedAt);
+    data.checks = data.checks.map((item: any) => {
+        if (item.savedAt) {
+            item.savedAt = new Date(item.savedAt);
+        }
+        return item;
+    });
+    return data;
+};
+
 const projectSeoMonitorRuleSchemaResponseTransformer = (data: any) => {
     if (data.anchorAt) {
         data.anchorAt = new Date(data.anchorAt);
@@ -5380,6 +5391,9 @@ const projectSeoWorkspaceSchemaResponseTransformer = (data: any) => {
         data.runs = data.runs.map((item: any) => projectSeoRunSchemaResponseTransformer(item));
     }
     data.analyses = data.analyses.map((item: any) => projectSeoAnalysisSchemaResponseTransformer(item));
+    if (data.analysisBatches) {
+        data.analysisBatches = data.analysisBatches.map((item: any) => projectSeoAnalysisBatchSchemaResponseTransformer(item));
+    }
     if (data.auditSearchConsole) {
         data.auditSearchConsole = data.auditSearchConsole.map((item: any) => {
             item.from = new Date(item.from);
