@@ -542,18 +542,15 @@ export async function loadComputedJobStatusByEntityId(
  * when that is a working Preprod scope (`requestJobScope`).
  */
 function historyNetworkScopes(requestScope: NetworkScope | null) {
-  return [
-    {
-      network: "mainnet" as const,
-      scope:
-        requestScope?.network === "mainnet"
-          ? requestScope
-          : createNetworkScope("mainnet"),
-    },
-    ...(requestScope?.network === "preprod"
-      ? [{ network: "preprod" as const, scope: requestScope }]
-      : []),
-  ];
+  return NETWORKS.flatMap((network) => {
+    if (requestScope?.network === network) {
+      return [{ network, scope: requestScope }];
+    }
+    // The Network that owns untagged rows (Mainnet) is read for every request.
+    return ownsUntaggedSharedRows(network)
+      ? [{ network, scope: createNetworkScope(network) }]
+      : [];
+  });
 }
 
 /** The History Job rows of these ids, when there are any, narrowed by `on`. */
