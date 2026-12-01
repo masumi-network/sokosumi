@@ -13,6 +13,7 @@ export const FIXTURE_PASSWORD = "Password123!";
  *   role: string,
  *   organization?: AuthFixtureOrganization | null,
  *   createPersonalWorkspace?: boolean,
+ *   preprodEnabled?: boolean,
  * }} AuthFixture
  */
 
@@ -44,6 +45,7 @@ export const AUTH_FIXTURES = [
       name: "Bob Fixture Org",
       slug: "bob-fixture",
     },
+    preprodEnabled: true,
   },
   {
     email: "zero@sokosumi.test",
@@ -70,4 +72,13 @@ export function fixtureWantsPersonalWorkspace(fixture) {
  */
 export function fixtureWantsOrganization(fixture) {
   return fixture.organization != null;
+}
+
+/**
+ * Whether this fixture, and its organization, may use Preprod once it is on.
+ * Defaults to false when omitted.
+ * @param {AuthFixture} fixture
+ */
+export function fixtureWantsPreprod(fixture) {
+  return fixture.preprodEnabled === true;
 }

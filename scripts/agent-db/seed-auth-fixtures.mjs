@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { NETWORK_TO_SHARED_KEYS } from "../../apps/core/src/lib/db/crossing-keys.ts";
 import { readState, readUrlsFile } from "./apply-env.mjs";
 import { assertAgentFixtureSafety } from "./assert-agent-database.mjs";
 import {
@@ -18,6 +19,7 @@ import {
   FIXTURE_PASSWORD,
   fixtureWantsOrganization,
   fixtureWantsPersonalWorkspace,
+  fixtureWantsPreprod,
 } from "./fixtures.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -27,7 +29,41 @@ function log(message) {
   console.log(`[agent-db] ${message}`);
 }
 
+const { v7: uuidv7 } = await importFromCore("uuid");
+
 const ZERO_WORKSPACE_RESET_SAVEPOINT = "zero_workspace_reset";
+
+/** Core validates the layout once before the seed connects. */
+async function parseLayout(env) {
+  const { networkLayoutSchema } = await import(
+    "../../apps/core/src/config/network-layout.ts"
+  );
+  const layout = networkLayoutSchema.safeParse(env);
+  if (!layout.success) {
+    throw new Error(
+      `Auth fixtures blocked: ${layout.error.issues
+        .map((issue) => [issue.path.join("."), issue.message].join(" "))
+        .join("; ")
+        .trim()}`,
+    );
+  }
+  return layout.data;
+}
+
+/** @param {Awaited<ReturnType<typeof parseLayout>>} layout @returns {SharedTable} */
+function sharedTableOf(layout) {
+  return (table) => `"${layout.DATABASE_SCHEMA_SHARED}"."${table}"`;
+}
+
+/** Each Network's schema once: one name on today's layout, two on the split. */
+function networkSchemasOf(layout) {
+  return [
+    ...new Set([
+      layout.DATABASE_SCHEMA_MAINNET,
+      layout.DATABASE_SCHEMA_PREPROD,
+    ]),
+  ];
+}
 
 /**
  * Names the shared tables of one layout with their schema,
@@ -42,41 +78,140 @@ const ZERO_WORKSPACE_RESET_SAVEPOINT = "zero_workspace_reset";
  * @returns {Promise<SharedTable>}
  */
 export async function sharedTableFor(env) {
-  const { networkLayoutSchema } = await import(
-    "../../apps/core/src/config/network-layout.ts"
-  );
-  const layout = networkLayoutSchema.safeParse(env);
-  if (!layout.success) {
-    throw new Error(
-      `Auth fixtures blocked: ${layout.error.issues
-        .map((issue) => [issue.path.join("."), issue.message].join(" "))
-        .join("; ")
-        .trim()}`,
-    );
-  }
-  return (table) => `"${layout.data.DATABASE_SCHEMA_SHARED}"."${table}"`;
+  return sharedTableOf(await parseLayout(env));
 }
 
 /**
- * @typedef {(table: "account" | "member" | "organization" | "session" | "user" | "workspace") => string} SharedTable
+ * The distinct schema names of the two Networks, from the same parse as
+ * `sharedTableFor`.
+ *
+ * @param {Record<string, string | undefined>} env
+ * @returns {Promise<string[]>}
  */
+export async function networkSchemasFor(env) {
+  return networkSchemasOf(await parseLayout(env));
+}
+
+/**
+ * @typedef {(table: "account" | "member" | "organization" | "preprod_access_change" | "project" | "session" | "soko_bot" | "user" | "workspace") => string} SharedTable
+ */
+
+/**
+ * @typedef {readonly [
+ *   child: string,
+ *   columns: readonly string[],
+ *   parent: string,
+ *   onDelete: string,
+ *   onUpdate: string,
+ *   nullable: boolean,
+ *   owners: readonly string[],
+ * ]} CrossingKey
+ */
+
+/**
+ * The keys a personal Workspace's delete owns, read from Core's list at run
+ * time. Refuses a key whose parent the seed does not read.
+ *
+ * @param {readonly CrossingKey[]} keys
+ */
+function personalWorkspaceKeys(keys) {
+  const owned = keys.filter(([, , , , , , owners]) =>
+    owners.includes("personal workspace"),
+  );
+  for (const [child, columns, parent] of owned) {
+    if (
+      !["workspace", "project", "soko_bot"].includes(parent) ||
+      columns.length !== 1
+    ) {
+      throw new Error(
+        `Auth fixtures blocked: the key ${child}(${columns.join(", ")}) to ${parent} is owned by a personal workspace delete, and the seed does not read that parent`,
+      );
+    }
+  }
+  return owned;
+}
+
+/**
+ * The ids a personal workspace's delete takes with it, as Core reads them
+ * (`workspaceProjectIds`, `workspaceBotIds`): its Projects, and the Soko Bots
+ * of those Projects or placed in the workspace itself.
+ *
+ * @param {import("pg").PoolClient | import("pg").Client} client
+ * @param {string} userId
+ * @param {SharedTable} sharedTable
+ */
+async function personalWorkspaceParents(client, userId, sharedTable) {
+  const workspaces = await client.query(
+    `SELECT id FROM ${sharedTable("workspace")} WHERE "userId" = $1`,
+    [userId],
+  );
+  const workspaceIds = (workspaces.rows ?? []).map((row) => row.id);
+  if (workspaceIds.length === 0) {
+    return { workspace: [], project: [], soko_bot: [] };
+  }
+  const projects = await client.query(
+    `SELECT id FROM ${sharedTable("project")} WHERE "workspaceId" = ANY($1::uuid[])`,
+    [workspaceIds],
+  );
+  const projectIds = (projects.rows ?? []).map((row) => row.id);
+  const bots = await client.query(
+    `SELECT id FROM ${sharedTable("soko_bot")}
+     WHERE "projectId" = ANY($1::uuid[]) OR "workspaceId" = ANY($2::uuid[])`,
+    [projectIds, workspaceIds],
+  );
+  return {
+    workspace: workspaceIds,
+    project: projectIds,
+    soko_bot: (bots.rows ?? []).map((row) => row.id),
+  };
+}
 
 /**
  * Best-effort delete of a personal workspace so zero fixtures stay durable.
  * Isolated via SAVEPOINT so Job/Task FK failures do not abort the rest of
  * the fixture transaction (admin/alice/bob password refresh still commits).
  *
+ * The workspace is deleted only after a complete read of every Network schema
+ * found no row that points at it, its Projects or its Soko Bots: a foreign
+ * key that crosses schemas cannot be relied on to refuse the delete. Any
+ * other outcome deletes nothing.
+ *
  * @param {import("pg").PoolClient | import("pg").Client} client
  * @param {{ userId: string, email: string }} fixtureUser
  * @param {SharedTable} sharedTable
+ * @param {string[]} networkSchemas The distinct schema of each Network.
+ * @param {readonly CrossingKey[]} [crossingKeys]
  */
 export async function resetUnwantedPersonalWorkspace(
   client,
   fixtureUser,
   sharedTable,
+  networkSchemas,
+  crossingKeys = NETWORK_TO_SHARED_KEYS,
 ) {
+  const keys = personalWorkspaceKeys(crossingKeys);
   try {
     await client.query(`SAVEPOINT ${ZERO_WORKSPACE_RESET_SAVEPOINT}`);
+    const parents = await personalWorkspaceParents(
+      client,
+      fixtureUser.userId,
+      sharedTable,
+    );
+    for (const schema of networkSchemas) {
+      for (const [child, [column], parent] of keys) {
+        const ids = parents[/** @type {keyof typeof parents} */ (parent)];
+        if (ids.length === 0) continue;
+        const found = await client.query(
+          `SELECT 1 FROM "${schema}"."${child}" WHERE "${column}" = ANY($1::uuid[]) LIMIT 1`,
+          [ids],
+        );
+        if (found.rowCount) {
+          throw new Error(
+            `a row of "${schema}"."${child}" (${column}) points at it`,
+          );
+        }
+      }
+    }
     await client.query(
       `DELETE FROM ${sharedTable("workspace")} WHERE "userId" = $1`,
       [fixtureUser.userId],
@@ -138,6 +273,62 @@ export async function clearUnwantedOrganizationMemberships(
   );
 }
 
+export const PREPROD_FIXTURE_REASON = "Agent auth fixture";
+
+/**
+ * Sets a fixture's Preprod flag, as `setPreprodAccess` does for the admin
+ * page: one conditional update, and a change record only when it changed the
+ * row, so a value the row already holds writes nothing.
+ *
+ * @param {import("pg").PoolClient | import("pg").Client} client
+ * @param {{ type: "user" | "organization", id: string }} target
+ * @param {boolean} wanted
+ * @param {string} operatorId The admin fixture's user id.
+ * @param {SharedTable} sharedTable
+ * @param {() => string} [newId] A UUID v7 for the change row.
+ */
+export async function setFixturePreprodAccess(
+  client,
+  target,
+  wanted,
+  operatorId,
+  sharedTable,
+  newId = uuidv7,
+) {
+  const table = sharedTable(target.type);
+  const updated = await client.query(
+    `UPDATE ${table} SET "preprodEnabled" = $2
+     WHERE id = $1 AND "preprodEnabled" = NOT $2
+     RETURNING id`,
+    [target.id, wanted],
+  );
+  if (updated.rowCount) {
+    await client.query(
+      `INSERT INTO ${sharedTable("preprod_access_change")}
+         (id, "createdAt", "targetType", "targetId", enabled, "operatorId", reason)
+       VALUES ($1, now(), $2, $3, $4, $5, $6)`,
+      [
+        newId(),
+        target.type,
+        target.id,
+        wanted,
+        operatorId,
+        PREPROD_FIXTURE_REASON,
+      ],
+    );
+    return { changed: true };
+  }
+  const row = await client.query(`SELECT id FROM ${table} WHERE id = $1`, [
+    target.id,
+  ]);
+  if (!row.rowCount) {
+    throw new Error(
+      `Auth fixtures: the ${target.type} row ${target.id} is gone`,
+    );
+  }
+  return { changed: false };
+}
+
 /**
  * Resolve packages that live under apps/core (not hoisted to root).
  * @param {string} specifier
@@ -155,8 +346,15 @@ async function importFromCore(specifier) {
  * @param {object} fixture
  * @param {string} passwordHash
  * @param {SharedTable} sharedTable
+ * @param {string[]} networkSchemas
  */
-async function upsertFixtureUser(client, fixture, passwordHash, sharedTable) {
+async function upsertFixtureUser(
+  client,
+  fixture,
+  passwordHash,
+  sharedTable,
+  networkSchemas,
+) {
   const existing = await client.query(
     `SELECT id FROM ${sharedTable("user")} WHERE email = $1 LIMIT 1`,
     [fixture.email],
@@ -230,6 +428,7 @@ async function upsertFixtureUser(client, fixture, passwordHash, sharedTable) {
     client,
     { userId, email: fixture.email },
     sharedTable,
+    networkSchemas,
   );
   return { userId, personalWorkspaceReset: reset.reset };
 }
@@ -350,7 +549,14 @@ export async function seedAuthFixtures(options = {}) {
     force,
   });
 
-  const sharedTable = await sharedTableFor(layoutEnv);
+  if (!AUTH_FIXTURES.some((fixture) => fixture.role === "admin")) {
+    throw new Error(
+      "Auth fixtures blocked: no admin fixture to record Preprod access changes as",
+    );
+  }
+  const layout = await parseLayout(layoutEnv);
+  const sharedTable = sharedTableOf(layout);
+  const networkSchemas = networkSchemasOf(layout);
 
   const [{ hashPassword }, { default: pg }] = await Promise.all([
     importFromCore("better-auth/crypto"),
@@ -364,13 +570,33 @@ export async function seedAuthFixtures(options = {}) {
   try {
     await client.query("BEGIN");
     const failedPersonalResets = [];
+    /** @type {string | undefined} */
+    let adminUserId;
+    const setPreprod = (target, fixture) => {
+      if (fixture.role === "admin") return;
+      if (!adminUserId) {
+        throw new Error(
+          "Auth fixtures: the admin fixture must be seeded first",
+        );
+      }
+      return setFixturePreprodAccess(
+        client,
+        target,
+        fixtureWantsPreprod(fixture),
+        adminUserId,
+        sharedTable,
+      );
+    };
     for (const fixture of AUTH_FIXTURES) {
       const { userId, personalWorkspaceReset } = await upsertFixtureUser(
         client,
         fixture,
         passwordHash,
         sharedTable,
+        networkSchemas,
       );
+      if (fixture.role === "admin") adminUserId ??= userId;
+      await setPreprod({ type: "user", id: userId }, fixture);
       if (personalWorkspaceReset === false) {
         failedPersonalResets.push(fixture.email);
       }
@@ -382,6 +608,7 @@ export async function seedAuthFixtures(options = {}) {
           organization,
           sharedTable,
         );
+        await setPreprod({ type: "organization", id: organizationId }, fixture);
         log(
           `Auth fixture ready: ${fixture.email} (org ${organization.slug}=${organizationId})`,
         );

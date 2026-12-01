@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, vi } from "vitest";
-
+import { NETWORK_TO_SHARED_KEYS } from "../../../apps/core/src/lib/db/crossing-keys.ts";
 import {
   applyUrlsToProcessEnv,
   readUrlsFile,
@@ -14,7 +15,11 @@ import {
   assertAgentBranchSafety,
   assertAgentFixtureSafety,
 } from "../assert-agent-database.mjs";
-import { AUTH_FIXTURES, FIXTURE_PASSWORD } from "../fixtures.mjs";
+import {
+  AUTH_FIXTURES,
+  FIXTURE_PASSWORD,
+  fixtureWantsPreprod,
+} from "../fixtures.mjs";
 import {
   agentBranchName,
   expiresAtIso,
@@ -33,8 +38,12 @@ import {
 import { provisionAgentBranch, runMigrations } from "../provision.mjs";
 import {
   clearUnwantedOrganizationMemberships,
+  networkSchemasFor,
+  PREPROD_FIXTURE_REASON,
   resetUnwantedPersonalWorkspace,
+  seedAuthFixtures,
   seedDatabase,
+  setFixturePreprodAccess,
   sharedTableFor,
   throwIfZeroWorkspaceResetFailed,
 } from "../seed-auth-fixtures.mjs";
@@ -419,6 +428,71 @@ describe("seedDatabase", () => {
   });
 });
 
+const ZERO = { userId: "user-zero", email: "zero@sokosumi.test" };
+const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111";
+const PROJECT_ID = "22222222-2222-4222-8222-222222222222";
+const BOT_ID = "33333333-3333-4333-8333-333333333333";
+
+/**
+ * A client that answers the reads of the workspace reset: the zero fixture
+ * owns one Workspace with one Project and one Soko Bot, and `answerRow(sql)`
+ * says which Network read finds a row.
+ */
+function workspaceClient(
+  queries,
+  { answerRow = () => false, fail = () => {} } = {},
+) {
+  return {
+    async query(sql, values) {
+      queries.push(values ? [sql, values] : sql);
+      fail(sql);
+      if (sql.startsWith('SELECT id FROM "shared"."workspace"')) {
+        return { rowCount: 1, rows: [{ id: WORKSPACE_ID }] };
+      }
+      if (sql.startsWith('SELECT id FROM "shared"."project"')) {
+        return { rowCount: 1, rows: [{ id: PROJECT_ID }] };
+      }
+      if (sql.startsWith('SELECT id FROM "shared"."soko_bot"')) {
+        return { rowCount: 1, rows: [{ id: BOT_ID }] };
+      }
+      if (sql.startsWith("SELECT 1 FROM")) {
+        return { rowCount: answerRow(sql) ? 1 : 0, rows: [] };
+      }
+      return { rowCount: 0, rows: [] };
+    },
+  };
+}
+
+const OWNED_KEYS = NETWORK_TO_SHARED_KEYS.filter(([, , , , , , owners]) =>
+  owners.includes("personal workspace"),
+);
+
+/** The reads of one Network schema, in Core's key order. */
+function networkReads(schema) {
+  const idsOf = {
+    workspace: WORKSPACE_ID,
+    project: PROJECT_ID,
+    soko_bot: BOT_ID,
+  };
+  return OWNED_KEYS.map(([child, [column], parent]) => [
+    `SELECT 1 FROM "${schema}"."${child}" WHERE "${column}" = ANY($1::uuid[]) LIMIT 1`,
+    [[idsOf[parent]]],
+  ]);
+}
+
+const ZERO_READS = [
+  ['SELECT id FROM "shared"."workspace" WHERE "userId" = $1', ["user-zero"]],
+  [
+    'SELECT id FROM "shared"."project" WHERE "workspaceId" = ANY($1::uuid[])',
+    [[WORKSPACE_ID]],
+  ],
+  [
+    `SELECT id FROM "shared"."soko_bot"
+     WHERE "projectId" = ANY($1::uuid[]) OR "workspaceId" = ANY($2::uuid[])`,
+    [[PROJECT_ID], [WORKSPACE_ID]],
+  ],
+];
+
 describe("resetUnwantedPersonalWorkspace", () => {
   const DELETE_WORKSPACE = [
     'DELETE FROM "shared"."workspace" WHERE "userId" = $1',
@@ -429,42 +503,450 @@ describe("resetUnwantedPersonalWorkspace", () => {
     const queries = [];
 
     const result = await resetUnwantedPersonalWorkspace(
-      recordingClient(queries),
-      { userId: "user-zero", email: "zero@sokosumi.test" },
+      workspaceClient(queries),
+      ZERO,
       await sharedTableFor(SPLIT_LAYOUT),
+      await networkSchemasFor(SPLIT_LAYOUT),
     );
 
     assert.equal(result.reset, true);
     assert.deepEqual(queries, [
       "SAVEPOINT zero_workspace_reset",
+      ...ZERO_READS,
+      ...networkReads("mainnet"),
+      ...networkReads("preprod"),
       DELETE_WORKSPACE,
       "RELEASE SAVEPOINT zero_workspace_reset",
     ]);
   });
 
+  it("reads today's one Network schema once", async () => {
+    const queries = [];
+    const networkSchemas = await networkSchemasFor({});
+
+    await resetUnwantedPersonalWorkspace(
+      workspaceClient(queries),
+      ZERO,
+      await sharedTableFor(SPLIT_LAYOUT),
+      networkSchemas,
+    );
+
+    assert.deepEqual(networkSchemas, ["public"]);
+    assert.equal(
+      queries.filter((query) => String(query[0]).startsWith("SELECT 1 FROM"))
+        .length,
+      OWNED_KEYS.length,
+    );
+  });
+
+  it("deletes nothing when a row of either Network points at the Workspace", async () => {
+    for (const schema of ["mainnet", "preprod"]) {
+      for (const [child, [column]] of OWNED_KEYS) {
+        const queries = [];
+        const logs = [];
+        vi.spyOn(console, "log").mockImplementation((line) => logs.push(line));
+
+        const result = await resetUnwantedPersonalWorkspace(
+          workspaceClient(queries, {
+            answerRow: (sql) =>
+              sql.includes(`"${schema}"."${child}" WHERE "${column}"`),
+          }),
+          ZERO,
+          await sharedTableFor(SPLIT_LAYOUT),
+          await networkSchemasFor(SPLIT_LAYOUT),
+        );
+
+        assert.equal(result.reset, false, `${schema} ${child}.${column}`);
+        assert.equal(
+          queries.some((query) => String(query[0]).startsWith("DELETE")),
+          false,
+        );
+        assert.equal(
+          queries.at(-1),
+          "ROLLBACK TO SAVEPOINT zero_workspace_reset",
+        );
+        const line = logs.join("\n");
+        assert.ok(line.includes(`"${schema}"."${child}"`), line);
+        assert.ok(line.includes(column), line);
+        for (const id of [WORKSPACE_ID, PROJECT_ID, BOT_ID, "user-zero"]) {
+          assert.equal(line.includes(id), false, line);
+        }
+        vi.restoreAllMocks();
+      }
+    }
+  });
+
+  it("deletes nothing when a read fails", async () => {
+    const queries = [];
+    const result = await resetUnwantedPersonalWorkspace(
+      workspaceClient(queries, {
+        fail: (sql) => {
+          if (sql.startsWith('SELECT id FROM "shared"."soko_bot"')) {
+            throw new Error("canceling statement due to statement timeout");
+          }
+        },
+      }),
+      ZERO,
+      await sharedTableFor(SPLIT_LAYOUT),
+      await networkSchemasFor(SPLIT_LAYOUT),
+    );
+
+    assert.equal(result.reset, false);
+    assert.equal(
+      queries.some((query) => String(query[0]).startsWith("DELETE")),
+      false,
+    );
+    assert.equal(queries.at(-1), "ROLLBACK TO SAVEPOINT zero_workspace_reset");
+  });
+
+  it("deletes nothing after any interrupted parent or Network read", async () => {
+    for (const [statement] of [
+      ...ZERO_READS,
+      ...networkReads("mainnet"),
+      ...networkReads("preprod"),
+    ]) {
+      const queries = [];
+      const result = await resetUnwantedPersonalWorkspace(
+        workspaceClient(queries, {
+          fail: (sql) => {
+            if (sql === statement) throw new Error("fixture read interrupted");
+          },
+        }),
+        ZERO,
+        await sharedTableFor(SPLIT_LAYOUT),
+        await networkSchemasFor(SPLIT_LAYOUT),
+      );
+      assert.equal(result.reset, false);
+      assert.equal(
+        queries.some((query) => query[0] === DELETE_WORKSPACE[0]),
+        false,
+      );
+      assert.equal(
+        queries.at(-1),
+        "ROLLBACK TO SAVEPOINT zero_workspace_reset",
+      );
+    }
+  });
+
+  it("sends no Network query for an empty parent list", async () => {
+    const queries = [];
+    const client = {
+      async query(sql, values) {
+        queries.push(values ? [sql, values] : sql);
+        return { rowCount: 0, rows: [] };
+      },
+    };
+    assert.deepEqual(
+      await resetUnwantedPersonalWorkspace(
+        client,
+        ZERO,
+        await sharedTableFor(SPLIT_LAYOUT),
+        await networkSchemasFor(SPLIT_LAYOUT),
+      ),
+      { reset: true },
+    );
+    assert.deepEqual(queries, [
+      "SAVEPOINT zero_workspace_reset",
+      ZERO_READS[0],
+      DELETE_WORKSPACE,
+      "RELEASE SAVEPOINT zero_workspace_reset",
+    ]);
+  });
+
+  it("refuses a key owned by a personal workspace delete whose parent it does not read", async () => {
+    const queries = [];
+    const unknown = [
+      ...OWNED_KEYS,
+      [
+        "Job",
+        ["creatorCoworkerId"],
+        "coworker",
+        "Restrict",
+        "Cascade",
+        true,
+        ["personal workspace"],
+      ],
+    ];
+
+    await assert.rejects(
+      resetUnwantedPersonalWorkspace(
+        workspaceClient(queries),
+        ZERO,
+        await sharedTableFor(SPLIT_LAYOUT),
+        await networkSchemasFor(SPLIT_LAYOUT),
+        unknown,
+      ),
+      /Job\(creatorCoworkerId\) to coworker/,
+    );
+    assert.deepEqual(queries, []);
+  });
+
+  it("reads the keys a personal workspace delete owns in Core's list", () => {
+    assert.deepEqual(
+      OWNED_KEYS.map(
+        ([child, [column], parent]) => `${child}.${column}>${parent}`,
+      ),
+      [
+        "Job.workspaceId>workspace",
+        "credit_bucket.projectId>project",
+        "Job.projectId>project",
+        "Job.creatorSokoBotId>soko_bot",
+        "soko_bot_usage.sokoBotId>soko_bot",
+      ],
+    );
+  });
+
   it("rolls back only the savepoint when delete hits an FK", async () => {
     const queries = [];
-    const client = recordingClient(queries, (sql) => {
-      if (sql === DELETE_WORKSPACE[0]) {
-        throw new Error(
-          'update or delete on table "workspace" violates foreign key constraint',
-        );
-      }
+    const client = workspaceClient(queries, {
+      fail: (sql) => {
+        if (sql === DELETE_WORKSPACE[0]) {
+          throw new Error(
+            'update or delete on table "workspace" violates foreign key constraint',
+          );
+        }
+      },
     });
 
     const result = await resetUnwantedPersonalWorkspace(
       client,
-      { userId: "user-zero", email: "zero@sokosumi.test" },
+      ZERO,
       await sharedTableFor(SPLIT_LAYOUT),
+      await networkSchemasFor(SPLIT_LAYOUT),
     );
 
     assert.equal(result.reset, false);
     // No bare ROLLBACK: the outer fixture transaction stays open.
     assert.deepEqual(queries, [
       "SAVEPOINT zero_workspace_reset",
+      ...ZERO_READS,
+      ...networkReads("mainnet"),
+      ...networkReads("preprod"),
       DELETE_WORKSPACE,
       "ROLLBACK TO SAVEPOINT zero_workspace_reset",
     ]);
+  });
+});
+
+describe("setFixturePreprodAccess", () => {
+  const NEW_ID = "0190c000-0000-7000-8000-000000000001";
+  const UPDATE = (
+    table,
+  ) => `UPDATE "shared"."${table}" SET "preprodEnabled" = $2
+     WHERE id = $1 AND "preprodEnabled" = NOT $2
+     RETURNING id`;
+
+  /** The row holds `current`; the update finds it only when it differs. */
+  function flagClient(queries, current) {
+    return {
+      async query(sql, values) {
+        queries.push([sql, values]);
+        if (sql.startsWith("UPDATE")) {
+          return { rowCount: current === values[1] ? 0 : 1 };
+        }
+        return { rowCount: 1 };
+      },
+    };
+  }
+
+  for (const type of ["user", "organization"]) {
+    for (const wanted of [true, false]) {
+      it(`a ${type}'s Preprod flag changes with its change record (wanted ${wanted})`, async () => {
+        const queries = [];
+
+        const result = await setFixturePreprodAccess(
+          flagClient(queries, !wanted),
+          { type, id: "target-1" },
+          wanted,
+          "admin-1",
+          await sharedTableFor(SPLIT_LAYOUT),
+          () => NEW_ID,
+        );
+
+        assert.equal(result.changed, true);
+        assert.equal(queries.length, 2);
+        assert.deepEqual(queries[0], [UPDATE(type), ["target-1", wanted]]);
+        assert.equal(
+          queries[1][0],
+          `INSERT INTO "shared"."preprod_access_change"
+         (id, "createdAt", "targetType", "targetId", enabled, "operatorId", reason)
+       VALUES ($1, now(), $2, $3, $4, $5, $6)`,
+        );
+        assert.deepEqual(queries[1][1], [
+          NEW_ID,
+          type,
+          "target-1",
+          wanted,
+          "admin-1",
+          PREPROD_FIXTURE_REASON,
+        ]);
+      });
+
+      it(`a ${type}'s flag that holds the wanted value writes no change record (wanted ${wanted})`, async () => {
+        const queries = [];
+
+        const result = await setFixturePreprodAccess(
+          flagClient(queries, wanted),
+          { type, id: "target-1" },
+          wanted,
+          "admin-1",
+          await sharedTableFor(SPLIT_LAYOUT),
+          () => NEW_ID,
+        );
+
+        assert.equal(result.changed, false);
+        assert.deepEqual(queries, [
+          [UPDATE(type), ["target-1", wanted]],
+          [`SELECT id FROM "shared"."${type}" WHERE id = $1`, ["target-1"]],
+        ]);
+        assert.equal(
+          queries.some(([sql]) => sql.startsWith("INSERT")),
+          false,
+        );
+      });
+    }
+  }
+
+  it("throws when the row is gone", async () => {
+    await assert.rejects(
+      setFixturePreprodAccess(
+        { query: async () => ({ rowCount: 0 }) },
+        { type: "user", id: "gone" },
+        true,
+        "admin-1",
+        await sharedTableFor(SPLIT_LAYOUT),
+        () => NEW_ID,
+      ),
+      /the user row gone is gone/,
+    );
+  });
+
+  it("gives exactly one non-admin fixture Preprod access, and not the default browser fixture", () => {
+    const wanting = AUTH_FIXTURES.filter(fixtureWantsPreprod);
+    assert.deepEqual(
+      wanting.map((fixture) => fixture.email),
+      ["bob@sokosumi.test"],
+    );
+    assert.equal(
+      wanting.some((fixture) => fixture.role === "admin"),
+      false,
+    );
+  });
+});
+
+describe("seedAuthFixtures Preprod access", () => {
+  function seedClient() {
+    const { Client } = createRequire(
+      new URL("../../../apps/core/package.json", import.meta.url),
+    )("pg");
+    const queries = [];
+    vi.spyOn(Client.prototype, "connect").mockResolvedValue();
+    vi.spyOn(Client.prototype, "end").mockResolvedValue();
+    vi.spyOn(Client.prototype, "query").mockImplementation(
+      async (sql, values) => {
+        queries.push([sql, values]);
+        if (sql.startsWith('SELECT id FROM "public"."user" WHERE email'))
+          return { rowCount: 1, rows: [{ id: values[0] }] };
+        if (sql.startsWith('SELECT id FROM "public"."organization" WHERE slug'))
+          return { rowCount: 1, rows: [{ id: values[0] }] };
+        if (sql.startsWith('SELECT id FROM "public"."account"'))
+          return { rowCount: 1, rows: [{ id: `account-${values[0]}` }] };
+        if (sql.includes('"preprodEnabled"'))
+          return { rowCount: 1, rows: [{ id: values[0] }] };
+        return { rowCount: 0, rows: [] };
+      },
+    );
+    for (const name of [
+      "DATABASE_SCHEMA_SHARED",
+      "DATABASE_SCHEMA_MAINNET",
+      "DATABASE_SCHEMA_PREPROD",
+    ])
+      vi.stubEnv(name, "public");
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "false");
+    vi.stubEnv("DATABASE_URL_UNPOOLED", "postgresql://user@127.0.0.1/fixture");
+    vi.stubEnv("CLOUD_AGENT_DB_SKIP_FIXTURES", "0");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    return queries;
+  }
+
+  it("records every non-admin fixture's user and Organization flag with the admin as operator", async () => {
+    const queries = seedClient();
+    await seedAuthFixtures({ localOnly: true, force: true });
+    const updates = queries.filter(([sql]) =>
+      sql.includes('SET "preprodEnabled"'),
+    );
+    assert.deepEqual(
+      updates.map(([, values]) => values),
+      [
+        ["alice@sokosumi.test", false],
+        ["alice-fixture", false],
+        ["bob@sokosumi.test", true],
+        ["bob-fixture", true],
+        ["zero@sokosumi.test", false],
+      ],
+    );
+    const changes = queries.filter(([sql]) =>
+      sql.startsWith('INSERT INTO "public"."preprod_access_change"'),
+    );
+    assert.deepEqual(
+      changes.map(([, values]) => values.slice(1)),
+      [
+        [
+          "user",
+          "alice@sokosumi.test",
+          false,
+          "admin@sokosumi.test",
+          "Agent auth fixture",
+        ],
+        [
+          "organization",
+          "alice-fixture",
+          false,
+          "admin@sokosumi.test",
+          "Agent auth fixture",
+        ],
+        [
+          "user",
+          "bob@sokosumi.test",
+          true,
+          "admin@sokosumi.test",
+          "Agent auth fixture",
+        ],
+        [
+          "organization",
+          "bob-fixture",
+          true,
+          "admin@sokosumi.test",
+          "Agent auth fixture",
+        ],
+        [
+          "user",
+          "zero@sokosumi.test",
+          false,
+          "admin@sokosumi.test",
+          "Agent auth fixture",
+        ],
+      ],
+    );
+    assert.equal(queries.at(-1)[0], "COMMIT");
+  });
+
+  it("requires an admin fixture before writing anything", async () => {
+    const queries = seedClient();
+    const fixtures = AUTH_FIXTURES.splice(
+      0,
+      AUTH_FIXTURES.length,
+      ...AUTH_FIXTURES.filter((fixture) => fixture.role !== "admin"),
+    );
+    try {
+      await assert.rejects(
+        seedAuthFixtures({ localOnly: true, force: true }),
+        /no admin fixture/,
+      );
+      assert.deepEqual(queries, []);
+    } finally {
+      AUTH_FIXTURES.splice(0, AUTH_FIXTURES.length, ...fixtures);
+    }
   });
 });
 

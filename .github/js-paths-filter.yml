@@ -50,6 +50,8 @@ local-env:
 
 agent-db:
   - "{scripts/agent-db/**,package.json,vitest.config.ts}"
+  - "apps/core/src/config/network-layout.ts"
+  - "apps/core/src/lib/db/crossing-keys.ts"
 
 # The brand guides the `Lint DESIGN.md` job checks, and the files that
 # define the job.
