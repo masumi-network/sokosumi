@@ -538,6 +538,19 @@ describe("seoRunBatches", () => {
     expect(ids([first], older("2026-11-19"))).toEqual([]);
     const running = { ...first, id: "batch-3", state: "running" as const };
     expect(ids([running, first], older("2026-11-19"))).toEqual(["batch-3"]);
+    // A range of dates has no one day in view: it shows each batch with a day inside it.
+    const range = (from: string, to: string | null) => ({
+      day: undefined,
+      latest: false,
+      from,
+      to,
+    });
+    expect(ids([first], range("2026-11-19", "2026-11-20"))).toEqual([
+      "batch-1",
+    ]);
+    expect(ids([first], range("2026-11-21", null))).toEqual(["batch-1"]);
+    expect(ids([first], range("2026-11-22", null))).toEqual([]);
+    expect(ids([first], range("2026-11-10", "2026-11-19"))).toEqual([]);
   });
 
   it("shows a failed batch without a result on the newest view, also before the first run and after older runs", () => {

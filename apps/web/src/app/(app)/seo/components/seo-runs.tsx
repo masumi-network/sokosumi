@@ -139,6 +139,8 @@ export function SeoRuns({
   const batchesInView = seoRunBatchesInView(batches, {
     day: inView?.day,
     latest: !model.filters.from && !model.filters.to,
+    from: model.filters.from,
+    to: model.filters.to,
   });
   if (!shown && !runButton && !showReports && !batchesInView.length)
     return null;

@@ -350,20 +350,29 @@ export function seoRunBatches(
 /**
  * The batches the runs card sums up, newest first: every batch with a day in view, and each batch that still runs
  * in time. On the newest view a batch not older than the newest day is in view too (also one with no result, or with
- * no day on the row yet). A batch that runs late shows only on its days, so it does not hide newer batches.
+ * no day on the row yet). A range of dates shows each batch with a day inside it. A batch that runs late shows only
+ * on its days, so it does not hide newer batches.
  */
 export function seoRunBatchesInView(
   batches: readonly SeoRunBatch[],
-  view: { day: string | undefined; latest: boolean },
+  view: {
+    day: string | undefined;
+    latest: boolean;
+    /** The start of a range of dates, with its end. A range has no one day in view. */
+    from?: string | null;
+    to?: string | null;
+  },
 ) {
-  const { day, latest } = view;
+  const { day, latest, from, to } = view;
   return batches.filter(
     (batch) =>
       (batch.state === "running" &&
         ![...batch.audits, batch.pageCheck].some((check) => check?.late)) ||
       (latest
         ? day === undefined || batch.day >= day
-        : day !== undefined && batch.days.includes(day)),
+        : from
+          ? batch.days.some((item) => item >= from && (!to || item <= to))
+          : day !== undefined && batch.days.includes(day)),
   );
 }
 
