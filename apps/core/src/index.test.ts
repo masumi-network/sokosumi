@@ -63,6 +63,14 @@ vi.mock("@/routes/sync/index", () => {
   return { default: new Hono() };
 });
 
+vi.mock("@/routes/mcp/cmo", () => {
+  const app = new Hono();
+  app.get("/", (c) => c.json({ surface: "cmo-mcp" }));
+  app.get("/callbacks/polar-done", (c) => c.text("polar-done"));
+
+  return { default: app };
+});
+
 vi.mock("@/routes/well-known/index", () => {
   const app = new Hono();
   app.get("/.well-known/oauth-authorization-server/auth", (c) =>
@@ -277,5 +285,41 @@ describe("core index", () => {
     expect(recoveredResponse.status).toBe(200);
     expect(await recoveredResponse.text()).toBe("# llms");
     expect(createMarkdownFromOpenApiMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("isolates mcp.cmo.xyz host routing to CMO MCP, callbacks, and allowed well-known metadata", async () => {
+    const fetchHandler = await loadFetchHandler();
+    const headers = { Host: "mcp.cmo.xyz" };
+
+    const rootResponse = await fetchHandler(
+      new Request("https://mcp.cmo.xyz/", { headers }),
+    );
+    expect(rootResponse.status).toBe(200);
+    expect(await rootResponse.json()).toEqual({ surface: "cmo-mcp" });
+
+    const callbackResponse = await fetchHandler(
+      new Request("https://mcp.cmo.xyz/callbacks/polar-done", { headers }),
+    );
+    expect(callbackResponse.status).toBe(200);
+    expect(await callbackResponse.text()).toBe("polar-done");
+
+    const metadataResponse = await fetchHandler(
+      new Request(
+        "https://mcp.cmo.xyz/.well-known/oauth-authorization-server/auth",
+        { headers },
+      ),
+    );
+    expect(metadataResponse.status).toBe(200);
+    expect(await metadataResponse.json()).toEqual({
+      issuer: "http://localhost:8787/auth",
+    });
+
+    const blockedV1Response = await fetchHandler(
+      new Request("https://mcp.cmo.xyz/v1/openapi.json", { headers }),
+    );
+    expect(blockedV1Response.status).toBe(404);
+    expect(await blockedV1Response.json()).toMatchObject({
+      kind: "route_not_found",
+    });
   });
 });

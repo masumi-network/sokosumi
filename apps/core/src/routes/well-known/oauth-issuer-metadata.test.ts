@@ -92,5 +92,19 @@ describe("well-known oauth issuer metadata integration", () => {
         bearer_methods_supported: ["header"],
       });
     }
+
+    // On the dedicated CMO MCP host, RFC 8414 advertises cmo:mcp instead of
+    // sokosumi:mcp so open-registration clients never combine the two scopes.
+    const cmoAuthServer = (await (
+      await app.request(
+        "https://mcp.cmo.xyz/.well-known/oauth-authorization-server/auth",
+        { headers: { Host: "mcp.cmo.xyz" } },
+      )
+    ).json()) as { scopes_supported: string[] };
+    expect(cmoAuthServer.scopes_supported).toEqual([
+      "openid",
+      "offline_access",
+      "cmo:mcp",
+    ]);
   }, 10_000);
 });

@@ -45,6 +45,7 @@ vi.mock("@/lib/db/prisma", () => {
   const tx = {
     $queryRaw: async () => [{ id: PROJECT_ID }],
     projectSocialConnectionIntent: {
+      findFirst: async () => null,
       findUnique: async ({
         where,
       }: {
@@ -137,11 +138,15 @@ vi.mock("@/lib/db/prisma", () => {
       },
     },
     projectSocialConnectionAudit: {
+      findFirst: async () => null,
       create: async ({ data }: { data: Record<string, unknown> }) => {
         const audit = { id: `audit-${h.audits.length + 1}`, ...data };
         h.audits.push(audit);
         return audit;
       },
+    },
+    socialPost: {
+      updateMany: async () => ({ count: 0 }),
     },
     project: {
       findFirst: async () => ({
