@@ -15,6 +15,7 @@ import {
   COMPLETION_DECIDER_EVENT,
   type CompletionDeciderContext,
   type CompletionReadSummary,
+  type CompletionReadyWaitSummary,
   type CompletionReceiptSummary,
   type CompletionRefusalSummary,
   decideCompletionWithJev,
@@ -723,9 +724,15 @@ async function ownerBlocker(turnId: string): Promise<boolean> {
   );
 }
 
+const waitForReadyResultSchema = z.object({
+  waiting: z.literal(false),
+  outcome: z.string().optional(),
+  note: z.string().optional(),
+});
+
 /**
- * Core write receipts, read summaries, and unresolved refusals across all
- * turns of a request, for the Jev completion decider (experiment E3).
+ * Core write receipts, read summaries, ready `wait_for` results, and unresolved
+ * refusals across all turns of a request, for the Jev completion decider (E3).
  */
 async function completionEvidence(
   turnId: string,
@@ -733,6 +740,7 @@ async function completionEvidence(
 ): Promise<{
   receipts: CompletionReceiptSummary[];
   readCalls: CompletionReadSummary[];
+  readyWaits: CompletionReadyWaitSummary[];
   pendingDecisionCount: number;
   unresolvedRefusals: CompletionRefusalSummary[];
 }> {
@@ -799,6 +807,16 @@ async function completionEvidence(
   }
 
   const turnCalls = calls.filter((call) => call.turnId === turnId);
+  const readyWaits: CompletionReadyWaitSummary[] = [];
+  for (const call of turnCalls) {
+    if (call.capability !== "wait_for" || call.status !== "COMPLETED") continue;
+    const parsed = waitForReadyResultSchema.safeParse(call.result);
+    if (!parsed.success) continue;
+    readyWaits.push({
+      outcome: parsed.data.outcome ?? null,
+      note: parsed.data.note ?? null,
+    });
+  }
   const unresolvedRefusals: CompletionRefusalSummary[] = [];
   for (let index = 0; index < turnCalls.length; index++) {
     const call = turnCalls[index];
@@ -823,6 +841,7 @@ async function completionEvidence(
   return {
     receipts,
     readCalls: [...readsByCap.values()],
+    readyWaits,
     pendingDecisionCount,
     unresolvedRefusals,
   };
@@ -1072,6 +1091,9 @@ export async function evaluateTurnDoneCheck(input: {
     openSteps: open,
     receipts: evidence.receipts,
     readCalls: evidence.readCalls,
+    ...(evidence.readyWaits.length > 0
+      ? { readyWaits: evidence.readyWaits }
+      : {}),
     pendingDecisionCount: evidence.pendingDecisionCount,
     unresolvedRefusals: evidence.unresolvedRefusals,
     waitingOnOthers: waiting,
