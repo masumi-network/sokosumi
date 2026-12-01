@@ -13,6 +13,7 @@ import {
   cmoSelfContainedChatReply,
   cmoShortFormAnswer,
   cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
   cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   deferredToolsPromptSection,
@@ -527,6 +528,8 @@ export interface PreparedTurn {
   weeklyMetricsAdaptation?: boolean;
   /** Opt-in CMO Trend Radar flag (extends `read_writing_skill` enum). */
   trendRadar?: boolean;
+  /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
+  launchVideoStorytelling?: boolean;
   /** E8 deterministic stall detector in the runner loop; off when omitted. */
   stallDetector: boolean;
   /**
@@ -1016,6 +1019,9 @@ export async function prepareTurn(
       ? { weeklyMetricsAdaptation: true }
       : {}),
     ...(cmoUsesTrendRadar(version) ? { trendRadar: true } : {}),
+    ...(cmoUsesLaunchVideoStorytelling(version)
+      ? { launchVideoStorytelling: true }
+      : {}),
     stallDetector: version.stallDetector === true,
     typedToolErrors: version.typedToolErrors === true,
     completionDecider: version.completionDecider === true,

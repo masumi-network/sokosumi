@@ -206,6 +206,30 @@ function withUsageDebitAsWrittenNow(base: unknown): unknown {
   );
 }
 
+/**
+ * Since ticket 54 a charge also writes its link (`task_event_charge`): one
+ * insert, directly after the charged event's. It is held to its place and its
+ * values in `helpers/task-credits-spend.postgres.test.ts` and
+ * `services/task-x402-payment-spend.postgres.test.ts`.
+ */
+const CHARGE_LINK_STATEMENTS = 1;
+/** The base's answers, with one more statement for each step that charged. */
+function withChargeLinks(
+  base: unknown,
+  charged: (step: string, answer: { body?: unknown }) => boolean,
+): unknown {
+  return Object.fromEntries(
+    Object.entries(
+      base as Record<string, { statements: number; body?: unknown }>,
+    ).map(([step, answer]) => [
+      step,
+      charged(step, answer)
+        ? { ...answer, statements: answer.statements + CHARGE_LINK_STATEMENTS }
+        : answer,
+    ]),
+  );
+}
+
 type NetworkName = "mainnet" | "preprod";
 
 /** Core's modules as a fresh start in this environment loads them. */
@@ -1059,11 +1083,16 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
           for (const [name, body, headers] of steps) {
             answers[name] = await send(loaded, world, path, body, headers);
           }
-          expectAsOnBase(baseKey("Task events"), answers, (base) => {
-            const expected = base as Record<
-              typeof commentOnly,
-              { statements: number }
-            >;
+          expectAsOnBase(baseKey("Task events"), answers, (recorded) => {
+            // A step charged when its answer names its debit. The payment
+            // sent again charges too, and rolls back when its claim is refused.
+            const expected = withChargeLinks(
+              recorded,
+              (step, answer) =>
+                step === "the first Masumi payment again" ||
+                typeof (answer.body as { data?: { transactionId?: unknown } })
+                  ?.data?.transactionId === "string",
+            ) as Record<typeof commentOnly, { statements: number }>;
             const comment = expected[commentOnly];
             return {
               ...expected,
@@ -1240,7 +1269,16 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
             outside.payX402.mockResolvedValue(node);
             answers[name] = await send(loaded, world, path, body, headers);
           }
-          expectAsOnBase("NETWORK=Mainnet, x402 payments", answers);
+          // The two fresh payments charged; every other step replays a key
+          // or is refused before its charge.
+          expectAsOnBase("NETWORK=Mainnet, x402 payments", answers, (base) =>
+            withChargeLinks(base, (step) =>
+              [
+                "a payment the node refuses, no header",
+                "a payment whose answer is lost, mainnet",
+              ].includes(step),
+            ),
+          );
         }),
     );
   },

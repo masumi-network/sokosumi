@@ -208,6 +208,13 @@ export interface SokoBotVersion {
    * (`v1..v40`, `cmo-v1..cmo-v29`), where behavior stays byte-identical.
    */
   trendRadar?: true;
+  /**
+   * CMO only: upgrades `cmo-launch-video` with dynamic multi-page Remotion
+   * launch video craft and exposes the `viral-storytelling` writing playbook.
+   * Omitted on all live and frozen versions (`v1..v40`, `cmo-v1..cmo-v29`),
+   * where skill text, tool schemas, and behavior stay byte-identical.
+   */
+  launchVideoStorytelling?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

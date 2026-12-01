@@ -22,6 +22,7 @@ import { isIdempotencyKeyUniqueConstraintError } from "@/helpers/prisma";
 import {
   applyGuardedTaskStatusUpdate,
   chargeTaskCreditsOrMarkOutOfCredits,
+  linkTaskEventCharge,
 } from "@/helpers/task-event-charge";
 import { buildX402AgentPricingListing } from "@/helpers/x402-agent-listing";
 import { verifyX402DemandAgainstAgentSources } from "@/helpers/x402-payment-verify";
@@ -456,6 +457,12 @@ async function runX402ChargePhase(
           network: scope.network,
           ...taskEventAttribution,
         },
+      });
+      await linkTaskEventCharge({
+        scope,
+        tx,
+        taskEventId: chargeEvent.id,
+        transactionId: charge.transactionId,
       });
 
       const signStartedAt = new Date();
