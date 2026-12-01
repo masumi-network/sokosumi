@@ -229,8 +229,34 @@ export function cmoStrategyStepSystem(
   ].join("\n\n");
 }
 
-const CHANNEL_OR_MIX_PATCH_RE =
-  /\b(?:cadence|posting\s+(?:frequency|pace|rate|volume)|posts?\s+(?:a|per)\s+week|weekly\s+(?:split|cadence|mix|total|posts?|volume)|channel\s+(?:mix|split|roles?|weighting|strategy)|rebalance\s+channels?|(?:primary|supporting|syndicated)\s+channels?|(?:more|less|fewer)\s+(?:posts?\s+)?(?:on|into)\b|put\s+more\s+into\b|shift\s+(?:posts?|cadence|volume|focus|effort|split)\b|(?:add|drop|remove|pause|stop\s+posting\s+on)\s+(?:a\s+|new\s+)?(?:channel|network)s?\b|(?:rebalance|change|adjust|update)\s+(?:the\s+)?(?:channel|posting)\s+(?:mix|split|cadence|pace|roles?)\b|pace)\b/i;
+const LIVE_NETWORK_PATTERN =
+  "(?:linkedin|instagram|facebook|tiktok|youtube|x|twitter)";
+
+const CHANNEL_OR_MIX_PATCH_RE = new RegExp(
+  [
+    "\\bcadence\\b",
+    "\\bposting\\s+(?:frequency|pace|rate|volume)\\b",
+    "\\bposts?\\s+(?:a|per)\\s+(?:week|day)\\b",
+    "\\b\\d+\\s*x\\s*(?:a|per|\\/)\\s*(?:week|wk|day|month)\\b",
+    "\\b(?:once|twice|\\d+\\s+times?)\\s+(?:a|per)\\s+(?:week|day)\\b",
+    "\\bweekly\\s+(?:split|cadence|mix|total|posts?|volume)\\b",
+    "\\bchannel\\s+(?:mix|split|roles?|weighting|strategy)\\b",
+    "\\brebalance\\s+(?:the\\s+)?channels?\\b",
+    "\\b(?:primary|supporting|syndicated)\\s+channels?\\b",
+    "\\b(?:more|less|fewer)\\s+(?:posts?|videos?|reels?|shorts?|content)\\s+(?:on|for|into)\\b",
+    `\\b(?:more|less|fewer|put\\s+more)\\s+(?:(?:posts?|volume|effort|focus)\\s+)?(?:on|into)\\s+(?:${LIVE_NETWORK_PATTERN}|channels?|networks?)\\b`,
+    "\\bshift\\s+(?:posts?|cadence|volume|split)\\b",
+    `\\bshift\\s+(?:focus|effort)\\s+(?:to|onto|toward|towards|into|away\\s+from)\\s+(?:${LIVE_NETWORK_PATTERN}|channels?|networks?)\\b`,
+    "\\b(?:add|drop|remove|pause|stop\\s+posting\\s+on)\\s+(?:a\\s+|new\\s+)?(?:channel|network)s?\\b",
+    `\\b(?:pause|drop|remove|stop\\s+posting\\s+on|quit\\s+posting\\s+on)\\s+(?:on\\s+)?${LIVE_NETWORK_PATTERN}\\b`,
+    `\\badd\\s+${LIVE_NETWORK_PATTERN}\\s+(?:as\\s+a\\s+(?:channel|network)|to\\s+(?:the\\s+)?(?:plan|strategy|channels?|mix))\\b`,
+    "\\b(?:rebalance|change|adjust|update)\\s+(?:the\\s+)?(?:channel|posting)\\s+(?:mix|split|cadence|pace|roles?)\\b",
+    "\\b(?:posting|publishing|plan|strategy|content|monthly|weekly|all[_\\s-]in|steady|light)\\s+pace\\b",
+    "\\b(?:change|switch|bump|increase|decrease|lower|raise|move|set|adjust|update)\\s+(?:the\\s+|our\\s+)?(?:posting\\s+|content\\s+)?pace\\b",
+    "\\bpace\\s+(?:to|from|down|up)\\b",
+  ].join("|"),
+  "i",
+);
 
 /**
  * Whether an owner's mid-month strategy patch explicitly asks to change
@@ -264,6 +290,17 @@ const gtmConnectedChannelsSchema = z.array(gtmConnectedChannelSchema);
 const MAX_PROMPT_SOURCE_EXCERPTS = 6;
 const MAX_PROMPT_SOURCE_EXCERPT_CHARS = 4_000;
 const MAX_PROMPT_SOURCE_TOTAL_CHARS = 12_000;
+const MAX_PROMPT_SOURCE_ATTR_CHARS = 160;
+const TURN_SOURCE_TAG_RE = /<\s*\/?\s*turn_source(?:\s[^<>]{0,80})?>/gi;
+
+function sanitizePromptSourceAttr(value: string): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f<>'"]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_PROMPT_SOURCE_ATTR_CHARS)
+    .toWellFormed();
+}
 
 function formatPromptSourceExcerpts(
   sourceExcerpts?: readonly CmoSourceReadExcerpt[],
@@ -277,15 +314,22 @@ function formatPromptSourceExcerpts(
     if (remaining < 200) break;
     const raw = excerpt.content
       .replaceAll("\u0000", "")
-      .replace(/<\/?turn_source\b[^>]*>/gi, "")
+      .replace(TURN_SOURCE_TAG_RE, "")
       .trim();
     if (!raw) continue;
     const cap = Math.min(MAX_PROMPT_SOURCE_EXCERPT_CHARS, remaining);
     const body =
-      raw.length > cap ? `${raw.slice(0, cap - 3).trimEnd()}...` : raw;
-    const targetAttr = excerpt.targetName ?? excerpt.target;
+      raw.length > cap
+        ? `${raw
+            .slice(0, cap - 3)
+            .toWellFormed()
+            .trimEnd()}...`
+        : raw.toWellFormed();
+    const toolAttr = sanitizePromptSourceAttr(excerpt.tool);
+    const rawTarget = excerpt.targetName ?? excerpt.target;
+    const targetAttr = rawTarget ? sanitizePromptSourceAttr(rawTarget) : "";
     const attrs = [
-      `tool=${JSON.stringify(excerpt.tool)}`,
+      `tool=${JSON.stringify(toolAttr)}`,
       ...(targetAttr ? [`source=${JSON.stringify(targetAttr)}`] : []),
       ...(excerpt.truncated ? ['truncated="true"'] : []),
     ].join(" ");
@@ -348,6 +392,7 @@ const COMMENT_EXCERPT_CHARS = 140;
 const BRIEF_EXCERPT_CHARS = 220;
 const OUTSIDE_PLAN_POST_CAP = 20;
 const OUTSIDE_PLAN_COPY_CHARS = 240;
+const MAX_PENDING_DRAFT_ENTRIES = 20;
 const CLIPPED_POST_ID_CAP = 20;
 const EXCERPT_GRAPHEMES = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -496,10 +541,14 @@ export function buildCmoStrategyChangeBrief(
     });
   const outsideMore = options.outsidePlanPostsMore ?? 0;
   const pendingDraft = options.pendingDraft;
-  const pendingLines = (pendingDraft?.entries ?? []).map(
-    (entry) =>
-      `- ${entry.id} · ${entry.date}${entry.time ? ` ${entry.time}` : ""} · ${entry.channel}/${entry.format} · ${entry.status} · ${entry.pillar ?? ""} · ${entry.title} (pending draft, not live yet)`,
-  );
+  const pendingAll = pendingDraft?.entries ?? [];
+  const pendingLines = pendingAll
+    .slice(0, MAX_PENDING_DRAFT_ENTRIES)
+    .map((entry) => {
+      const title = compactExcerptWithFlag(entry.title, 120).text;
+      return `- ${entry.id} · ${entry.date}${entry.time ? ` ${entry.time}` : ""} · ${entry.channel}/${entry.format} · ${entry.status} · ${entry.pillar ?? ""} · ${title} (pending draft, not live yet)`;
+    });
+  const pendingMore = Math.max(0, pendingAll.length - pendingLines.length);
   const brief = [
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words. In changes[], describe only changes made to this strategy plan; never claim that no standalone or outside-plan posts exist or needed moving.",
@@ -532,7 +581,7 @@ export function buildCmoStrategyChangeBrief(
     ...(pendingDraft && pendingLines.length > 0
       ? [
           "",
-          `Pending unapproved draft entries (${pendingLines.length} in newer draft version ${pendingDraft.versionId}, not yet in the live approved version ${pendingDraft.liveVersionId} that this patch targets):`,
+          `Pending unapproved draft entries (${pendingLines.length} shown${pendingMore > 0 ? `, ${pendingMore} more` : ""} in newer draft version ${pendingDraft.versionId}, not yet in the live approved version ${pendingDraft.liveVersionId} that this patch targets):`,
           ...pendingLines,
           "Important: this patch starts from the live approved version, so pending-only entries above will NOT remain in the saved strategy unless you include them explicitly in calendar. If the owner's request refers to updating, moving, or keeping those pending entries (for example adjusting dates or adding campaign support around a pending launch), include every referenced pending entry explicitly under its id in calendar so nothing is silently dropped; if the pending draft is unrelated to this request, leave it out and never claim it stayed in the live plan.",
         ]
@@ -1162,8 +1211,16 @@ export function pendingDraftEntries(
       live.time !== entry.time ||
       live.channel !== entry.channel ||
       live.format !== entry.format ||
+      live.status !== entry.status ||
       live.title !== entry.title ||
-      live.brief !== entry.brief
+      live.brief !== entry.brief ||
+      live.draft !== entry.draft ||
+      live.script !== entry.script ||
+      live.claim !== entry.claim ||
+      JSON.stringify(live.searchAd ?? null) !==
+        JSON.stringify(entry.searchAd ?? null) ||
+      JSON.stringify(live.alsoOn ?? null) !==
+        JSON.stringify(entry.alsoOn ?? null)
     );
   });
 }
@@ -1219,6 +1276,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
               strategyId: working?.approvedAt ? working.id : null,
               planIds,
               limit: OUTSIDE_PLAN_POST_CAP,
+              standaloneOnly: true,
             }).catch(() => ({
               items: [] as OutsidePlanUpcomingPost[],
               more: 0,
@@ -1235,9 +1293,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
         ),
       ])
     : ["UTC", { items: [] as OutsidePlanUpcomingPost[], more: 0 }, null, null];
-  const standaloneOutsidePosts = outsideSummary.items.filter(
-    (item) => !item.plannedEntryId && !item.videoCopyOf,
-  );
+  const standaloneOutsidePosts = outsideSummary.items;
   const pendingDraft: PendingDraftNotice | undefined = (() => {
     if (
       !approved ||
@@ -1578,6 +1634,8 @@ export async function listOutsidePlanUpcomingPosts(input: {
   planIds: ReadonlySet<string>;
   now?: Date;
   limit?: number;
+  /** Keep only standalone posts (exclude planned posts with firstComment and linked video copies) before slicing and computing `more`. */
+  standaloneOnly?: boolean;
 }): Promise<{
   items: OutsidePlanUpcomingPost[];
   more: number;
@@ -1700,7 +1758,10 @@ export async function listOutsidePlanUpcomingPosts(input: {
       plannedEntryId: undefined,
     });
   }
-  const items: OutsidePlanUpcomingPost[] = outside
+  const filtered = input.standaloneOnly
+    ? outside.filter((row) => !row.plannedEntryId && !row.videoCopyOf)
+    : outside;
+  const items: OutsidePlanUpcomingPost[] = filtered
     .slice(0, limit)
     .map(({ post, videoCopyOf, plannedEntryId }) => {
       const copy = compactExcerptWithFlag(post.text, OUTSIDE_PLAN_COPY_CHARS);
@@ -1721,7 +1782,7 @@ export async function listOutsidePlanUpcomingPosts(input: {
         ...(plannedEntryId ? { plannedEntryId } : {}),
       };
     });
-  return { items, more: Math.max(0, outside.length - items.length) };
+  return { items, more: Math.max(0, filtered.length - items.length) };
 }
 
 /**

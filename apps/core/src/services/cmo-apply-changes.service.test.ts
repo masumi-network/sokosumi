@@ -3366,6 +3366,59 @@ describe("patch safety helpers and verifier prompts", () => {
     });
     expect(realSummary.strategyFieldsChanged).toContain("channels");
     expect(realSummary.strategyFieldUpdates.channels).toBeDefined();
+
+    // Substantive GTM tier flips (e.g. primary -> syndicated) MUST NOT be hidden.
+    const gtmBase = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      channels: [
+        {
+          channel: "linkedin",
+          cadence: "2 posts a week",
+          why: "Reach ops leaders.",
+          role: "primary",
+        },
+        {
+          channel: "google_ads",
+          cadence: "3 search ads this month",
+          why: "Capture active search intent.",
+          role: "supporting",
+        },
+      ],
+    });
+    const gtmTierFlip = marketingStrategyPlanSchema.parse({
+      ...gtmBase,
+      channels: [
+        {
+          channel: "linkedin",
+          cadence: "2 posts a week",
+          why: "Reach ops leaders.",
+          role: "syndicated",
+        },
+        {
+          channel: "google_ads",
+          cadence: "3 search ads this month",
+          why: "Capture active search intent.",
+          role: "supporting",
+        },
+      ],
+    });
+    const flipSummary = summarizeCandidateChanges({
+      basePlan: gtmBase,
+      candidatePlan: gtmTierFlip,
+      ops: [],
+      timeZone: "UTC",
+    });
+    expect(flipSummary.strategyFieldsChanged).toContain("channels");
+    expect(flipSummary.strategyFieldUpdates.channels).toBeDefined();
+
+    // Canonical reverse equivalence (primary -> main, supporting -> side) stays cosmetic.
+    const canonicalReverse = summarizeCandidateChanges({
+      basePlan: gtmBase,
+      candidatePlan: basePlan,
+      ops: [],
+      timeZone: "UTC",
+    });
+    expect(canonicalReverse.strategyFieldsChanged).not.toContain("channels");
   });
 
   it("guides ownerChatRequestsChange for clarifying replies and existing planned ad edits", async () => {

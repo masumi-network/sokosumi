@@ -2053,7 +2053,12 @@ export async function saveCmoStrategy(
       ? withoutDashes({ ...strategy, calendar: canonicalCalendar })
       : { ...strategy, calendar: canonicalCalendar };
     stored = keepOwnerAds({
-      ...patchPlan(before, withLineBreaks(sent), own ? before.patched : []),
+      ...patchPlan(
+        before,
+        withLineBreaks(sent),
+        own ? before.patched : [],
+        options.clear ? { clear: options.clear } : undefined,
+      ),
       fitted: undefined,
       applyLog: undefined,
     });
@@ -2376,18 +2381,24 @@ function nonEmptyPatchString(value: string | undefined): string | undefined {
   return value !== undefined && value.trim().length > 0 ? value : undefined;
 }
 
-function nonEmptyPatchArray<T>(
-  value: readonly T[] | undefined,
-): T[] | undefined {
-  return value !== undefined && value.length > 0 ? [...value] : undefined;
+function patchArrayField<T>(
+  sent: readonly T[] | undefined,
+  before: readonly T[],
+  allowEmpty: boolean,
+): T[] {
+  if (sent === undefined) return [...before];
+  if (sent.length === 0) return allowEmpty ? [] : [...before];
+  return [...sent];
 }
 
 function mergePatchMeasurement(
   before: MarketingStrategyPlan["measurement"],
   sent: CmoStrategySave["measurement"],
+  clearSet: ReadonlySet<string>,
 ): CmoStrategySave["measurement"] {
   if (!sent) return before;
   if (!before) return sent;
+  const clearAll = clearSet.has("measurement");
   const experiment = sent.experiment
     ? before.experiment
       ? {
@@ -2405,9 +2416,21 @@ function mergePatchMeasurement(
     : before.experiment;
   return {
     primary: nonEmptyPatchString(sent.primary) ?? before.primary,
-    supporting: nonEmptyPatchArray(sent.supporting) ?? before.supporting,
-    tracking: nonEmptyPatchArray(sent.tracking) ?? before.tracking,
-    rules: nonEmptyPatchArray(sent.rules) ?? before.rules,
+    supporting: patchArrayField(
+      sent.supporting,
+      before.supporting,
+      clearAll || clearSet.has("measurement.supporting"),
+    ),
+    tracking: patchArrayField(
+      sent.tracking,
+      before.tracking,
+      clearAll || clearSet.has("measurement.tracking"),
+    ),
+    rules: patchArrayField(
+      sent.rules,
+      before.rules,
+      clearAll || clearSet.has("measurement.rules"),
+    ),
     sourceOfTruth:
       nonEmptyPatchString(sent.sourceOfTruth) ?? before.sourceOfTruth,
     ...(experiment ? { experiment } : {}),
@@ -2417,6 +2440,7 @@ function mergePatchMeasurement(
 function mergePatchOffer(
   before: MarketingStrategyPlan["offer"],
   sent: CmoStrategySave["offer"],
+  clearSet: ReadonlySet<string>,
 ): CmoStrategySave["offer"] {
   if (!sent) return before;
   if (!before) return sent;
@@ -2424,7 +2448,11 @@ function mergePatchOffer(
     what: nonEmptyPatchString(sent.what) ?? before.what,
     why: nonEmptyPatchString(sent.why) ?? before.why,
     action: nonEmptyPatchString(sent.action) ?? before.action,
-    proof: nonEmptyPatchArray(sent.proof) ?? before.proof,
+    proof: patchArrayField(
+      sent.proof,
+      before.proof,
+      clearSet.has("offer") || clearSet.has("offer.proof"),
+    ),
   };
 }
 
@@ -2440,7 +2468,8 @@ function mergePatchAds(
     currency: nonEmptyPatchString(sent.currency) ?? before.currency,
     expect: nonEmptyPatchString(sent.expect) ?? before.expect,
     without: nonEmptyPatchString(sent.without) ?? before.without,
-    setByOwner: sent.setByOwner ?? before.setByOwner,
+    // Preserve owner-set authorization even when partial patch input carries Zod-defaulted false.
+    setByOwner: sent.setByOwner || before.setByOwner,
     ...(suggest ? { suggest } : {}),
   };
 }
@@ -2450,13 +2479,15 @@ function mergePatchAds(
  * leaves out, such as a draft), a new id is added, and every other entry and
  * plan field stays as it was. Nested `measurement`, `offer`, and `ads` objects
  * merge field-by-field onto `before` so omitted or empty sub-fields never wipe
- * existing settings. Each entry it changed keeps how it was before, the first
+ * existing settings (unless explicitly listed in `options.clear`, such as
+ * `"offer.proof"`). Each entry it changed keeps how it was before, the first
  * time across one turn's saves.
  */
 export function patchPlan(
   before: MarketingStrategyPlan,
   sent: CmoStrategySave & { calendar: CmoStrategySave["calendar"] & {} },
   earlier: MarketingStrategyPlan["patched"],
+  options?: { clear?: readonly string[] },
 ): MarketingStrategyPlan {
   const {
     calendar: entries,
@@ -2512,11 +2543,13 @@ export function patchPlan(
     )
       patched.set(entry.id, { id: entry.id, was: was ?? null });
   }
+  const clearSet = new Set(options?.clear ?? []);
   const mergedMeasurement = mergePatchMeasurement(
     before.measurement,
     measurement,
+    clearSet,
   );
-  const mergedOffer = mergePatchOffer(before.offer, offer);
+  const mergedOffer = mergePatchOffer(before.offer, offer, clearSet);
   const mergedAds = mergePatchAds(before.ads, ads);
   return marketingStrategyPlanSchema.parse({
     ...before,

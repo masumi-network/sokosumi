@@ -2309,19 +2309,49 @@ function formatEntrySnapshot(
   return serializeSummaryValue(entry, state);
 }
 
+const GTM_CHANNEL_ROLES = new Set(["primary", "supporting", "syndicated"]);
+const LEGACY_CHANNEL_ROLES = new Set(["main", "side"]);
+
+function isCosmeticChannelRoleMigration(
+  baseRole: string | undefined,
+  candidateRole: string | undefined,
+): boolean {
+  if (baseRole === candidateRole) return true;
+  if (
+    (baseRole === undefined || LEGACY_CHANNEL_ROLES.has(baseRole)) &&
+    candidateRole !== undefined &&
+    GTM_CHANNEL_ROLES.has(candidateRole)
+  ) {
+    return true;
+  }
+  return (
+    (baseRole === "primary" && candidateRole === "main") ||
+    (baseRole === "supporting" && candidateRole === "side")
+  );
+}
+
 function channelsDifferOnlyInRole(
   baseChannels: MarketingStrategyPlan["channels"],
   candidateChannels: MarketingStrategyPlan["channels"],
 ): boolean {
   if (baseChannels.length !== candidateChannels.length) return false;
-  const normalize = (items: MarketingStrategyPlan["channels"]) =>
-    items
-      .map(({ role: _role, ...rest }) => rest)
-      .sort((a, b) => a.channel.localeCompare(b.channel));
-  return (
-    JSON.stringify(normalize(baseChannels)) ===
-    JSON.stringify(normalize(candidateChannels))
-  );
+  const sortByChannel = (items: MarketingStrategyPlan["channels"]) =>
+    [...items].sort((a, b) => a.channel.localeCompare(b.channel));
+  const sortedBase = sortByChannel(baseChannels);
+  const sortedCandidate = sortByChannel(candidateChannels);
+  for (let i = 0; i < sortedBase.length; i += 1) {
+    const baseItem = sortedBase[i]!;
+    const candidateItem = sortedCandidate[i]!;
+    const { role: baseRole, ...baseRest } = baseItem;
+    const { role: candidateRole, ...candidateRest } = candidateItem;
+    if (JSON.stringify(baseRest) !== JSON.stringify(candidateRest)) {
+      return false;
+    }
+    if (!isCosmeticChannelRoleMigration(baseRole, candidateRole)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**

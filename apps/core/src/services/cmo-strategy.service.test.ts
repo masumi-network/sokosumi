@@ -4199,5 +4199,41 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
     expect(patchedOfferAndAds.ads?.monthly).toBe(0);
     expect(patchedOfferAndAds.ads?.setByOwner).toBe(true);
     expect(patchedOfferAndAds.ads?.suggest).toEqual(base.ads?.suggest);
+
+    // Explicit clear allows emptying offer.proof or measurement.rules intentionally,
+    // and Zod-defaulted setByOwner: false on partial ads must never downgrade true.
+    const clearedAndPreserved = patchPlan(
+      patchedOfferAndAds,
+      {
+        calendar: [],
+        offer: {
+          what: "Team workflow pricing",
+          why: "Remove manual handoffs",
+          proof: [],
+          action: "View pricing",
+        },
+        measurement: {
+          primary: "Team plan visits",
+          supporting: [],
+          tracking: [],
+          rules: [],
+        },
+        ads: {
+          monthly: 100,
+          currency: "USD",
+          expect: "Targeted search clicks.",
+          without: "Organic only.",
+          setByOwner: false,
+        },
+      },
+      [],
+      { clear: ["offer.proof", "measurement.rules"] },
+    );
+    expect(clearedAndPreserved.offer?.proof).toEqual([]);
+    expect(clearedAndPreserved.measurement?.rules).toEqual([]);
+    expect(clearedAndPreserved.measurement?.supporting).toEqual(
+      base.measurement?.supporting,
+    );
+    expect(clearedAndPreserved.ads?.setByOwner).toBe(true);
   });
 });
