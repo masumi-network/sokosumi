@@ -400,6 +400,37 @@ export const CMO_WEEKLY_VERDICTS = [
   "investigate",
 ] as const;
 
+export const CMO_EXPERIMENT_OUTCOMES = [
+  "won",
+  "lost",
+  "inconclusive",
+  "none",
+] as const;
+export type CmoExperimentOutcome = (typeof CMO_EXPERIMENT_OUTCOMES)[number];
+
+/**
+ * Weekly experiment ledger entry recorded on `report_update(kind: "weekly")`.
+ * Grades the previous week's experiment first and records next week's focused
+ * test so later weekly reviews and monthly strategy runs can build on results.
+ */
+export const cmoWeeklyExperimentSchema = z.object({
+  priorOutcome: z
+    .enum(CMO_EXPERIMENT_OUTCOMES)
+    .describe(
+      "How last week's experiment turned out before starting a new one: won, lost, inconclusive, or none when there was no prior experiment.",
+    ),
+  hypothesis: shortText.describe(
+    "What you expect the change to improve and why, grounded in this week's numbers.",
+  ),
+  change: shortText.describe(
+    "The exact change being tested next week (at most two variables).",
+  ),
+  successMetric: shortText.describe(
+    "The concrete recorded number and threshold that proves the change worked.",
+  ),
+});
+export type CmoWeeklyExperiment = z.infer<typeof cmoWeeklyExperimentSchema>;
+
 /**
  * What Cuso reports after a daily run, a weekly review, or a request the
  * owner made in chat. CMO shows each one as a card in the chat.
@@ -429,6 +460,11 @@ export const cmoReportUpdateInputSchema = z.object({
   verdict: z.enum(CMO_WEEKLY_VERDICTS).optional(),
   /** Weekly: what the week taught, one line each; next month's plan reads them. */
   learnings: z.array(shortText).max(3).optional(),
+  /**
+   * Weekly: optional experiment ledger grading last week's experiment and
+   * logging next week's single testable change.
+   */
+  experiment: cmoWeeklyExperimentSchema.optional(),
 });
 export type CmoReportUpdateInput = z.infer<typeof cmoReportUpdateInputSchema>;
 

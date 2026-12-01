@@ -104,7 +104,13 @@ export const SEO_TOOLS = [
     name: "seo_audit_set_action_dismissed",
     operation: "PUT /seo/audits/{id}/actions/dismissal",
     description:
-      "Dismiss or restore one SEO recommendation. Pass its observationId and actionId in the body. Set dismissed to true to hide it or false to restore it.",
+      "Dismiss or restore one SEO recommendation. Pass its observationId and actionId in the body. Set dismissed to true to hide it or false to restore it. Add an optional reason (up to 280 characters) when dismissing.",
+  },
+  {
+    name: "seo_audit_set_review_dismissed",
+    operation: "PUT /seo/audits/{id}/review-dismissals",
+    description:
+      "Dismiss or restore an audit finding, plan step, or supporting recommendation. Supply its kind, observationId, targetId, and current view. Set dismissed to false to restore it. Add an optional reason (up to 280 characters) when dismissing.",
   },
   {
     name: "seo_audit_review_action",
@@ -242,7 +248,13 @@ export const SEO_TOOLS = [
     name: "seo_project_set_action_dismissed",
     operation: "PUT /projects/{id}/seo/actions/dismissal",
     description:
-      "Dismiss or restore one SEO recommendation. Pass its observationId and actionId in the body. Set dismissed to true to hide it or false to restore it.",
+      "Dismiss or restore one SEO recommendation. Pass its observationId and actionId in the body. Set dismissed to true to hide it or false to restore it. Add an optional reason (up to 280 characters) when dismissing.",
+  },
+  {
+    name: "seo_project_set_review_dismissed",
+    operation: "PUT /projects/{id}/seo/review-dismissals",
+    description:
+      "Dismiss or restore an audit finding, plan step, or supporting recommendation. Supply its kind, observationId, targetId, and current view. Set dismissed to false to restore it. Add an optional reason (up to 280 characters) when dismissing.",
   },
   {
     name: "seo_project_review_action",

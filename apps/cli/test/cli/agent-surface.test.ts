@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import test from "node:test";
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { test, vi } from "vitest";
 
 import { AuthManager } from "../../src/auth/auth-manager.js";
 import { CLI_COMMAND_CATALOG } from "../../src/cli/commands/catalog.js";
@@ -18,16 +19,22 @@ interface Manifest {
 }
 
 /** Every manifest row: [file, operation, cli]. */
-const ALL_ROWS = readdirSync(MANIFEST_DIR)
-  .filter((name) => name.endsWith(".json"))
-  .flatMap((name) => {
-    const manifest: Manifest = JSON.parse(
-      readFileSync(new URL(name, MANIFEST_DIR), "utf8"),
-    );
-    return Object.entries(manifest.operations ?? {}).map(
-      ([op, row]) => [name, op, row.cli] as const,
-    );
-  });
+const ALL_ROWS = (
+  await Promise.all(
+    readdirSync(MANIFEST_DIR)
+      .filter((name) => name.endsWith(".json"))
+      .map(async (name) => {
+        const manifestPath = fileURLToPath(new URL(name, MANIFEST_DIR));
+        const { default: manifest }: { default: Manifest } = await import(
+          manifestPath,
+          { with: { type: "json" } }
+        );
+        return Object.entries(manifest.operations ?? {}).map(
+          ([op, row]) => [name, op, row.cli] as const,
+        );
+      }),
+  )
+).flat();
 
 /** Every manifest row whose `cli` names a command. */
 const CLI_ROWS = ALL_ROWS.flatMap(([name, op, cli]) =>
@@ -80,20 +87,17 @@ function matches(operation: string, request: string): boolean {
 }
 
 /** Runs one fixture against mocked Core and returns the requests it made, as `METHOD /path`. */
-async function run(
-  t: test.TestContext,
-  fixture: CliSurfaceFixture,
-): Promise<string[] | Error> {
+async function run(fixture: CliSurfaceFixture): Promise<string[] | Error> {
   const requests: string[] = [];
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (input: string | URL | Request, init?: RequestInit) => {
-      const request = `${init?.method ?? "GET"} ${new URL(String(input)).pathname.replace(/^\/v1/, "")}`;
-      requests.push(request);
-      return Response.json((fixture.response ?? core)(request));
-    },
-  );
+  const fetchMock = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const request = `${init?.method ?? "GET"} ${new URL(String(input)).pathname.replace(/^\/v1/, "")}`;
+        requests.push(request);
+        return Response.json((fixture.response ?? core)(request));
+      },
+    );
   try {
     await runCli([...fixture.argv], {
       env: { SOKOSUMI_AUTH_TOKEN: "fixture-token" },
@@ -108,12 +112,12 @@ async function run(
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error));
   } finally {
-    t.mock.restoreAll();
+    fetchMock.mockRestore();
   }
   return requests;
 }
 
-test("every manifest CLI row has a fixture that runs its command and hits its operation", async (t) => {
+test("every manifest CLI row has a fixture that runs its command and hits its operation", async () => {
   const rows = new Map(CLI_ROWS.map(([name, op, cli]) => [op, { name, cli }]));
   assert.deepEqual(
     {
@@ -135,7 +139,7 @@ test("every manifest CLI row has a fixture that runs its command and hits its op
       failures.push(`${where}: fixture runs ${command}, not ${cli}`);
       continue;
     }
-    const requests = await run(t, fixture);
+    const requests = await run(fixture);
     if (requests instanceof Error)
       failures.push(`${where}: ${cli} failed: ${requests.message}`);
     else if (!requests.some((request) => matches(op, request)))

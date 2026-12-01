@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TeamStandupForm } from "./team-standup-form";
 
 const saveTeamStandup = vi.fn();
@@ -44,6 +44,17 @@ describe("TeamStandupForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     saveTeamStandup.mockResolvedValue({ ok: true, value: initial });
+    // The runtime lists about 420 zones, and finding one option by role walks all of them.
+    // `getTimezoneOptions` still adds UTC and the saved zone to this short list.
+    // Other keys keep the native answer, so a wrong key cannot pass as time zones.
+    const native = Intl.supportedValuesOf.bind(Intl);
+    vi.spyOn(Intl, "supportedValuesOf").mockImplementation((key) =>
+      key === "timeZone" ? ["America/New_York", "Europe/Berlin"] : native(key),
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("asks for the time with a time picker", () => {
@@ -96,6 +107,9 @@ describe("TeamStandupForm", () => {
     fireEvent.click(
       await screen.findByRole("option", { name: "Europe/Berlin" }),
     );
+    expect(
+      screen.getByRole("combobox", { name: "timezoneLabel" }),
+    ).toHaveTextContent("Europe/Berlin");
     fireEvent.click(screen.getByRole("combobox", { name: "timezoneLabel" }));
 
     expect(

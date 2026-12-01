@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Locator, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox, type Mailbox } from "./mailbox.ts";
@@ -50,11 +49,11 @@ async function fillUntilEnabled(
 }
 
 let browser: Browser;
-before(async () => {
+beforeAll(async () => {
   mkdirSync(RESULTS_DIR, { recursive: true });
   browser = await chromium.launch();
 });
-after(() => browser.close());
+afterAll(() => browser.close());
 
 async function signUp(page: Page, mailbox: Mailbox) {
   await page.goto(`${BASE_URL}/`);

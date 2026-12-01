@@ -1,7 +1,10 @@
 import { z } from "@hono/zod-openapi";
 import { newerSeoAuditVerdict, seoIndexReviewState } from "@sokosumi/utils";
+import type { PublicSeoPayload } from "@/helpers/project-seo-report";
+import { auditedSeoPageKey } from "@/helpers/project-seo-site-findings";
 import type { ProjectSeoWorkspace } from "@/schemas/project-seo.schema";
 import {
+  type SendSeoChat,
   type SeoChatAction,
   seoChatActionSchema,
   seoChatReplySchema,
@@ -55,6 +58,7 @@ const SEO_CHAT_DIAGNOSTIC_PRIORITY = Object.keys(
 ).length;
 
 export const SEO_CHAT_SYSTEM = `You are the SEO assistant inside an audit. You are a native part of the SEO workspace, not the user's personal project manager.
+When selectedPlan is present, answer about that dated report. Use its strategy, reasons and findings. Treat other workspace figures as separate measurements.
 Explain the selected pages, saved keywords, competitors, findings, traffic statistics and actions using only the supplied audit evidence. Say when data is missing or old. A zero, missing value and unmeasured value are different.
 A page's googleIndex gives the verdict and when it was read. VERDICT_UNSPECIFIED means Google gave no definite answer. If googleIndex is missing, use any dated findings or indexing notes for that page before answering.
 A keyword's observedPageUrl is the page associated with its observed result. Only ranked status with a measured position proves a ranking. targetPageUrl is the saved target; a saved target alone does not prove a ranking.
@@ -103,6 +107,67 @@ function chatEvidence(
     actions: workspace.actions.filter(
       (action) => !action.findingIds.some((id) => privateIds.has(id)),
     ),
+  };
+}
+
+/** Resolve a report reference against the same audience and page selection as the conversation. */
+export function selectedSeoChatPlan(
+  workspace: ProjectSeoWorkspace,
+  reference: NonNullable<SendSeoChat["plan"]>,
+  payload?: Pick<PublicSeoPayload, "actions" | "findings">,
+) {
+  const report = workspace.observations.find(
+    (row) => row.id === reference.observationId,
+  );
+  if (
+    !report?.auditPlan ||
+    (report.auditPlanAudience ?? "public") !== reference.audience
+  )
+    return;
+  const pageIds = new Set(workspace.scope.pageIds);
+  const urls = new Set(
+    workspace.pages
+      .filter((page) => pageIds.has(page.id))
+      .map((page) => auditedSeoPageKey(page.url)),
+  );
+  const findings = (payload?.findings ?? []).filter((row) =>
+    urls.has(auditedSeoPageKey(row.pageUrl)),
+  );
+  const actions = payload?.actions ?? [];
+  const linked = new Set(
+    report.auditPlan.steps.flatMap((step) => step.actionIds),
+  );
+  const findingIds = new Set(
+    actions
+      .filter((action) => linked.has(action.id))
+      .flatMap((action) => action.findingIds),
+  );
+  const { summary, strategy, alternative, revisit, steps } = report.auditPlan;
+  return {
+    observationId: report.id,
+    observedAt: report.observedAt,
+    summary,
+    strategy,
+    alternative,
+    revisit,
+    steps: steps.map(({ action, priority, why, order, nextCheck }) => ({
+      action,
+      priority,
+      why,
+      order,
+      nextCheck,
+    })),
+    findings: findings
+      .toSorted(
+        (a, b) => Number(findingIds.has(b.id)) - Number(findingIds.has(a.id)),
+      )
+      .slice(0, SEO_CHAT_FINDING_LIMIT)
+      .map((row) => ({
+        linkedToStep: findingIds.has(row.id),
+        title: clip(row.title),
+        pageUrl: row.pageUrl,
+        evidence: row.evidence.slice(0, SEO_CHAT_EVIDENCE_LIMIT).map(clip),
+      })),
   };
 }
 

@@ -105,9 +105,15 @@ export async function setSeoActionDismissed(
         visibility: ownerId ? "PRIVATE" : "SHARED",
         pageIds: [],
         artifactHash: sourceKey,
-        payload: {},
+        payload: input.reason ? { reason: input.reason } : {},
         observedAt: new Date(),
       },
     });
+    // A repeat dismissal with a new reason replaces the stored one.
+    if (input.reason)
+      await tx.projectSeoObservation.updateMany({
+        where,
+        data: { payload: { reason: input.reason } },
+      });
   }, "The SEO action changed. Please retry.");
 }

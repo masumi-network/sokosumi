@@ -79,6 +79,7 @@ export {
   hasConsumableEnterpriseContract,
   OrganizationSubscriptionExclusivityError,
 } from "./organization-subscription-exclusivity.js";
+export { repointReconnectedSocialPosts } from "./repoint-reconnected-social-posts.js";
 export {
   type RequeueEmptyCompanyLookupsOptions,
   requeueEmptyCompanyLookups,

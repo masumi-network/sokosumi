@@ -6,6 +6,7 @@ import {
   seoOverviewModel,
 } from "./seo-overview-model";
 import { seoStrategyRows } from "./seo-places-model";
+import { seoReviewDismissals } from "./seo-review-dismissals";
 import { isSeoRuleCheck } from "./seo-runs-model";
 import { latestSeoMeasurements } from "./seo-statistics-model";
 import { seoIssueScope } from "./seo-summary-model";
@@ -58,8 +59,12 @@ export function seoAgentBrief(workspace: ProjectSeoWorkspace, now: Date) {
   }));
   // The audit's strategy actions are one step that opens their list. It has no end,
   // so it comes after the work that has one.
-  // One row per place: the list it opens has that many rows.
-  const strategyRows = seoStrategyRows(workspace.strategy);
+  // One row per place: the list it opens has that many rows, without the ones the reader dismissed.
+  const reviewDismissals = seoReviewDismissals(workspace);
+  const strategyRows = seoStrategyRows(
+    workspace.strategy,
+    reviewDismissals.has,
+  );
   if (strategyRows.count) steps.push({ kind: "strategy", ...strategyRows });
   if (refresh && (staleSearch || !workspace.searchQueries))
     steps.push({

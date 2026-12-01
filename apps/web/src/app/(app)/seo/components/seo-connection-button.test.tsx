@@ -3,7 +3,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -316,7 +316,8 @@ describe("native SEO connection consent", () => {
     expect(alert.parentElement).toBe(text.parentElement);
     expect(text).toHaveClass("invisible");
     // The button gets no line under it: a line there puts the button on a row of its own.
-    expect(button.parentElement?.querySelector("p")).toBeNull();
+    // The empty status region under it stays, out of the layout, for later notes.
+    expect(button.parentElement?.querySelector("p:not(:empty)")).toBeNull();
   });
 
   it("disconnects through an explicit action and refreshes native status", async () => {
@@ -477,6 +478,84 @@ describe("native SEO connection consent", () => {
     ).toBeVisible();
     expect(m.disconnect).not.toHaveBeenCalled();
     expect(m.finalize).not.toHaveBeenCalled();
+  });
+
+  it("replaces the account chip with a focused restart while a switch waits, and shows the chip again when it ends", async () => {
+    m.status = "connected";
+    let end: (result: { kind: "cancelled" }) => void = () => {};
+    m.callback.mockImplementationOnce(
+      () => new Promise((resolve) => (end = resolve)),
+    );
+    show();
+    const chip = await screen.findByRole("button", {
+      name: "Search Console connected",
+    });
+    // The note region exists before the switch, so its first note is a change.
+    const region = screen.getByRole("status");
+    expect(region).toBeEmptyDOMElement();
+    await userEvent.click(chip);
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Switch account" }),
+    );
+    const restart = await screen.findByRole("button", {
+      name: "Start a new Search Console connection",
+    });
+    await waitFor(() =>
+      expect(region).toHaveTextContent(/If you closed that window/),
+    );
+    // Focus left with the chip: it lands on the restart, not on the page.
+    await waitFor(() => expect(restart).toHaveFocus());
+    expect(restart).not.toHaveAttribute("aria-disabled");
+    expect(
+      screen.getByText(/If you closed that window, start a new connection/),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Search Console connected" }),
+    ).toBeNull();
+    await act(async () => end({ kind: "cancelled" }));
+    expect(
+      await screen.findByRole("button", { name: "Search Console connected" }),
+    ).toBeVisible();
+    expect(m.initiate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the focused restart in view while a retry of a switch starts", async () => {
+    m.status = "connected";
+    m.callback.mockImplementation(() => new Promise(() => {}));
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Search Console connected" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Switch account" }),
+    );
+    const restart = await screen.findByRole("button", {
+      name: "Start a new Search Console connection",
+    });
+    await waitFor(() => expect(restart).toHaveFocus());
+    let initiated: (value: unknown) => void = () => {};
+    m.initiate.mockImplementationOnce(
+      () => new Promise((resolve) => (initiated = resolve)),
+    );
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(m.initiate).toHaveBeenCalledTimes(2));
+    // The retry has no window yet: the restart stays, busy, with the focus.
+    expect(restart).toBeInTheDocument();
+    expect(restart).toHaveFocus();
+    expect(restart).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.queryByRole("button", { name: "Search Console connected" }),
+    ).toBeNull();
+    await act(async () =>
+      initiated({
+        ok: true,
+        value: {
+          connectionId: "ca-search",
+          redirectUrl: "https://connect.composio.dev/two",
+        },
+      }),
+    );
+    expect(restart).toHaveFocus();
   });
 
   it("keeps a connected account in view when a later status read fails", async () => {

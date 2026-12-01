@@ -8,13 +8,19 @@ import {
   CMO_SHORTS_WRITING_GUIDE,
   CMO_VARIED_PIECE_WRITING_GUIDE,
   type CmoCalendarEntry,
+  cmoGtmChannelTierGuidance,
+  cmoGtmChannelTiers,
   cmoRevisedWritingSkills,
   cmoShortsWritingGuide,
+  cmoUsesGtmChannelWeighting,
   getSokoBotVersion,
   type MarketingStrategyPlan,
+  normalizeCmoChannelKey,
   PICTURE_KINDS,
   type PictureKind,
   REFERENCE_PURPOSES,
+  resolveCmoChannelTier,
+  SOCIAL_POSTS_PER_BATCH,
   type SokoBotVersion,
   WRITING_SKILLS,
   writingSkillsBrief,
@@ -81,6 +87,7 @@ import {
   cmoPraiseOnly,
   cmoProofPoints,
   cmoWriterPieces,
+  matchesCmoProductionEntryScope,
   readCmoProduction,
 } from "@/services/cmo-production.service";
 import {
@@ -332,6 +339,8 @@ export function cmoWriterSystem(input: {
   sitePages?: readonly string[];
   /** cmo-v21: the industry research, one line each with its source. */
   industry?: readonly string[];
+  /** Opt-in GTM-aware channel weighting: inject business model + channel tiers. */
+  gtmChannelWeighting?: boolean;
 }): string {
   const { strategy } = input;
   const live = strategy.calendar.filter((entry) => entry.status !== "skipped");
@@ -341,6 +350,32 @@ export function cmoWriterSystem(input: {
   const revisedSkills = input.versionSkills
     ? cmoRevisedWritingSkills(input.versionSkills, WRITING_SKILLS)
     : undefined;
+  const gtmSystemSection = (() => {
+    if (input.gtmChannelWeighting !== true) return "";
+    const model = input.brain?.gtmModel ?? null;
+    const channelTiers = (strategy.channels ?? [])
+      .map((channel) => {
+        const tier = resolveCmoChannelTier({
+          role: channel.role,
+          channel: channel.channel,
+          gtmModel: model,
+        });
+        return tier ? `${channel.channel}: ${tier}` : null;
+      })
+      .filter((line): line is string => line !== null);
+    if (!model && channelTiers.length === 0) return "";
+    const lines = ["Channel weighting and buyer focus:"];
+    if (model) {
+      const info = cmoGtmChannelTiers(model);
+      lines.push(
+        `- Business model: ${model} (${info.label}). ${info.writerGuidance}`,
+      );
+    }
+    if (channelTiers.length > 0) {
+      lines.push(`- Channel tiers: ${channelTiers.join("; ")}.`);
+    }
+    return lines.join("\n");
+  })();
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
     `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model" or "for illustrative purposes only") unless the Brand Brain explicitly requires one.`,
@@ -398,6 +433,7 @@ export function cmoWriterSystem(input: {
       campaigns: strategy.campaigns,
       contentLanguage: strategy.contentLanguage,
     }),
+    gtmSystemSection,
     `The mix, as planned: ${cmoMixLedger(strategy)}. Each piece keeps its approach.`,
     "Every piece of the month, so no two say the same thing:",
     ...live.map(
@@ -425,14 +461,16 @@ export function cmoChunkProof(
 }
 
 /** cmo-v20: what a chunk adds to its lines, beyond cmo-v6's. */
-interface ChunkExtras {
+export interface ChunkExtras {
   /** The chunk's network's writing skill, for that network alone. */
   skill?: string;
+  /** Opt-in GTM buyer archetype and channel-tier focus for this chunk's network. */
+  gtmGuidance?: string;
   /** Each offer piece's line: its action and where its link goes. */
   offers?: ReadonlyMap<string, string>;
 }
 
-function chunkPrompt(
+export function cmoChunkPrompt(
   chunk: readonly CmoPiece[],
   failedMedia: ReadonlySet<string>,
   refused: ReadonlyMap<string, { draft: string | null; reason: string }>,
@@ -442,6 +480,7 @@ function chunkPrompt(
 ): string {
   return [
     extras.skill ?? "",
+    extras.gtmGuidance ?? "",
     lead.length > 0
       ? [
           "Lead with this proof in these pieces, so the month spreads its customers and results (any other proof in your brief may follow):",
@@ -633,6 +672,7 @@ export async function writeCmoMonthPieces(
   authorized: AuthorizedSokoBotRuntime,
 ): Promise<{
   written: number;
+  handedBack?: string[];
   refused: CmoRefusedPiece[];
   blocked?: { id: string; title: string; waitingOn: string }[];
   left: number;
@@ -662,7 +702,6 @@ export async function writeCmoMonthPieces(
     version,
     approvedAt,
     strategy,
-    pending,
     failedMedia,
     postRevisions,
     unpublishedCopyIdsByParent,
@@ -759,31 +798,99 @@ export async function writeCmoMonthPieces(
       )
       .map((entry) => entry.id),
   );
-  const allWriterPieces = cmoWriterPieces(pending);
+  const shorts = cmoWritesShorts(authorized.turn.versionId);
+  const parentVideoReady = (
+    entry: Pick<
+      CmoCalendarEntry,
+      "format" | "channel" | "shortFormat" | "script" | "visual"
+    >,
+  ): boolean => {
+    if (cmoPieceIsTalking(entry)) return Boolean(entry.script?.trim());
+    if (shorts && cmoPieceIsVideo(entry))
+      return Boolean(
+        entry.shortFormat && entry.script?.trim() && entry.visual?.trim(),
+      );
+    return Boolean(entry.script?.trim() || entry.visual?.trim());
+  };
+  const readyParentIds = new Set(
+    strategy.calendar
+      .filter(
+        (entry) =>
+          !failedVisualParents.has(entry.id) && parentVideoReady(entry),
+      )
+      .map((entry) => entry.id),
+  );
+  // Pieces an earlier call of this turn handed back are Cuso's to fix: taking
+  // them again would write the same first page forever.
+  const handedBack = await handedBackThisTurn(authorized.turn.id);
+  const scopeIds = turnSnapshot?.entryIds
+    ? new Set(turnSnapshot.entryIds)
+    : null;
+  const scopePending = (readValue: Awaited<ReturnType<typeof read>>) =>
+    scopeIds
+      ? readValue.pending.filter((piece) =>
+          matchesCmoProductionEntryScope(
+            piece,
+            scopeIds,
+            readValue.pieceEntryIds,
+          ),
+        )
+      : readValue.pending;
+  const allWriterPieces = cmoWriterPieces(scopePending(readResult));
   const pendingIds = new Set(allWriterPieces.map((piece) => piece.id));
+  const waitingOnHandedBackParent = (piece: CmoPiece) =>
+    Boolean(
+      piece.videoOf &&
+        handedBack.has(piece.videoOf) &&
+        !readyParentIds.has(piece.videoOf),
+    );
   const waitingOnParent = (piece: CmoPiece) =>
     Boolean(
       piece.videoOf &&
         (pendingIds.has(piece.videoOf) ||
           failedVisualParents.has(piece.videoOf)),
     );
+  const eligiblePending = allWriterPieces.filter(
+    (piece) => !handedBack.has(piece.id) && !waitingOnHandedBackParent(piece),
+  );
   const orderedPending = [
-    ...allWriterPieces.filter((piece) => !waitingOnParent(piece)),
-    ...allWriterPieces.filter((piece) => waitingOnParent(piece)),
+    ...eligiblePending.filter((piece) => !waitingOnParent(piece)),
+    ...eligiblePending.filter((piece) => waitingOnParent(piece)),
   ];
   const batch = orderedPending.slice(0, PIECES_PER_CALL);
-  if (batch.length === 0)
+  if (batch.length === 0) {
+    const stillHandedBack = allWriterPieces.some((piece) =>
+      handedBack.has(piece.id),
+    );
+    const earlyBlocked = allWriterPieces.filter(
+      (piece) => !handedBack.has(piece.id) && waitingOnHandedBackParent(piece),
+    );
     return {
       written: 0,
       refused: [],
+      ...(earlyBlocked.length > 0
+        ? {
+            blocked: earlyBlocked.map((piece) => ({
+              id: piece.id,
+              title: piece.title,
+              waitingOn: piece.videoOf!,
+            })),
+          }
+        : {}),
       left: 0,
-      next: "Nothing is left for Core to write. Write the pieces your brief lists as yours, then report.",
+      next: stillHandedBack
+        ? earlyBlocked.length > 0
+          ? `Nothing new is left for Core to write. ${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report.`
+          : `Nothing new is left for Core to write. ${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`
+        : earlyBlocked.length > 0
+          ? "Write the replacement visual for the parent video pieces listed in your brief (save_strategy part pieces), then call write_month_pieces again for the dependent video copies waiting on them, then report."
+          : "Nothing is left for Core to write. Write the pieces your brief lists as yours, then report.",
     };
+  }
 
   const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
   const varied = cmoMakesVariedMonth(authorized.turn.versionId);
   const picksPictures = cmoPicksPictures(authorized.turn.versionId);
-  const shorts = cmoWritesShorts(authorized.turn.versionId);
   const praise = await cmoPraiseOnly(cmoProofPoints(brain));
   await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
   const proof = praise.points;
@@ -823,7 +930,15 @@ export async function writeCmoMonthPieces(
         writerInputFailed(null, authorized.turn.id, "industry"),
       )
     : null;
-  const versionSkills = getSokoBotVersion(authorized.turn.versionId).skills;
+  const botVersion = getSokoBotVersion(authorized.turn.versionId);
+  const versionSkills = botVersion.skills;
+  const gtmChannelWeighting = cmoUsesGtmChannelWeighting(botVersion);
+  const channelRoleOf = new Map(
+    (strategy.channels ?? []).map((channel) => [
+      normalizeCmoChannelKey(channel.channel),
+      channel.role,
+    ]),
+  );
   const system = cmoWriterSystem({
     businessName: cuso.businessName,
     strategy,
@@ -849,6 +964,7 @@ export async function writeCmoMonthPieces(
         )
       : undefined,
     industry: industry?.items.map(cmoIndustryLine),
+    ...(gtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
   });
   const skillOf = (channel: string) =>
     points
@@ -856,6 +972,14 @@ export async function writeCmoMonthPieces(
           [channel],
           cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS),
         )
+      : undefined;
+  const gtmGuidanceOf = (channel: string) =>
+    gtmChannelWeighting
+      ? cmoGtmChannelTierGuidance({
+          gtmModel: brain?.gtmModel ?? null,
+          channel,
+          role: channelRoleOf.get(normalizeCmoChannelKey(channel)),
+        }) || undefined
       : undefined;
   const byId = new Map(batch.map((piece) => [piece.id, piece]));
   // Every style reference the month already uses: each piece gets its own.
@@ -977,19 +1101,6 @@ export async function writeCmoMonthPieces(
       .filter((piece) => !piece.videoOf || !batchIds.has(piece.videoOf))
       .map((piece) => piece.id),
   );
-  const parentVideoReady = (
-    entry: Pick<
-      CmoCalendarEntry,
-      "format" | "channel" | "shortFormat" | "script" | "visual"
-    >,
-  ): boolean => {
-    if (cmoPieceIsTalking(entry)) return Boolean(entry.script?.trim());
-    if (shorts && cmoPieceIsVideo(entry))
-      return Boolean(
-        entry.shortFormat && entry.script?.trim() && entry.visual?.trim(),
-      );
-    return Boolean(entry.script?.trim() || entry.visual?.trim());
-  };
   const parentVideos = new Map<
     string,
     {
@@ -1395,8 +1506,9 @@ export async function writeCmoMonthPieces(
         request,
         modelId,
         system,
-        chunkPrompt(chunk, failedMedia, none, chunkLead, said, {
+        cmoChunkPrompt(chunk, failedMedia, none, chunkLead, said, {
           skill: skillOf(chunk[0]!.channel),
+          gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
           offers,
         }),
         deadline,
@@ -1433,8 +1545,9 @@ export async function writeCmoMonthPieces(
           request,
           modelId,
           system,
-          chunkPrompt(chunk, failedMedia, none, chunkLead, phase2Said, {
+          cmoChunkPrompt(chunk, failedMedia, none, chunkLead, phase2Said, {
             skill: skillOf(chunk[0]!.channel),
+            gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
             offers,
           }),
           deadline,
@@ -1523,8 +1636,9 @@ export async function writeCmoMonthPieces(
           request,
           modelId,
           system,
-          chunkPrompt(chunk, failedMedia, refused, lead, repairSaid, {
+          cmoChunkPrompt(chunk, failedMedia, refused, lead, repairSaid, {
             skill: skillOf(chunk[0]!.channel),
+            gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
             offers,
           }),
           deadline,
@@ -1617,8 +1731,14 @@ export async function writeCmoMonthPieces(
 
   // Core schedules what was saved and starts the pictures now, not at the
   // next sync.
-  await startCmoProduction(cuso.sokoBotId);
-  const after = cmoWriterPieces((await read()).pending);
+  if (turnSnapshot?.entryIds) {
+    await startCmoProduction(cuso.sokoBotId, {
+      onlyForEntryIds: turnSnapshot.entryIds,
+    });
+  } else {
+    await startCmoProduction(cuso.sokoBotId);
+  }
+  const after = cmoWriterPieces(scopePending(await read()));
   const written = batch.filter(
     (piece) => !after.some((left) => left.id === piece.id),
   ).length;
@@ -1626,14 +1746,21 @@ export async function writeCmoMonthPieces(
     Boolean(
       piece.videoOf &&
         (refused.has(piece.videoOf) ||
+          (handedBack.has(piece.videoOf) && !parentVideos.has(piece.videoOf)) ||
           (failedVisualParents.has(piece.videoOf) &&
             !parentVideos.has(piece.videoOf))),
     );
   const blocked = after.filter(
-    (piece) => !refused.has(piece.id) && blockedByParent(piece),
+    (piece) =>
+      !refused.has(piece.id) &&
+      !handedBack.has(piece.id) &&
+      blockedByParent(piece),
   );
   const left = after.filter(
-    (piece) => !refused.has(piece.id) && !blockedByParent(piece),
+    (piece) =>
+      !refused.has(piece.id) &&
+      !handedBack.has(piece.id) &&
+      !blockedByParent(piece),
   ).length;
   // Nothing written and nothing refused: every chunk failed, which is ours.
   if (written === 0 && refused.size === 0 && left > 0) {
@@ -1659,6 +1786,8 @@ export async function writeCmoMonthPieces(
   }
   return {
     written,
+    // Ids first: a stored receipt over 16 KB keeps only this list whole.
+    handedBack: [...refused.keys()],
     refused: [...refused].map(([id, why]) => ({
       id,
       title: byId.get(id)?.title ?? id,
@@ -1676,15 +1805,40 @@ export async function writeCmoMonthPieces(
     left,
     next:
       left > 0
-        ? "Call write_month_pieces again for the rest."
-        : refused.size > 0
+        ? "Call write_month_pieces again for the rest; it skips the pieces it handed back."
+        : refused.size > 0 || after.some((piece) => handedBack.has(piece.id))
           ? blocked.length > 0
-            ? "Fix each refused piece yourself (the refused Social posts' words in one update_social_posts call, revisions from get_social_post, save_strategy part pieces for its visual or script), then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report."
-            : "Fix each refused piece yourself (the refused Social posts' words in one update_social_posts call, revisions from get_social_post, save_strategy part pieces for its visual or script), then write the pieces your brief lists as yours and report."
+            ? `${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report.`
+            : `${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`
           : blocked.length > 0
             ? "Write the replacement visual for the parent video pieces listed in your brief (save_strategy part pieces), then call write_month_pieces again for the dependent video copies waiting on them, then report."
             : "Write the pieces your brief lists as yours, then report.",
   };
+}
+
+const FIX_REFUSED = `Fix each refused piece yourself: the refused Social posts' words with update_social_posts, at most ${SOCIAL_POSTS_PER_BATCH} a call (revisions from get_social_post), and save_strategy part pieces for a visual or script.`;
+
+/** The pieces this turn's earlier write_month_pieces calls handed back. */
+async function handedBackThisTurn(turnId: string): Promise<Set<string>> {
+  const calls = await prisma.sokoBotToolCall.findMany({
+    where: { turnId, capability: "write_month_pieces", status: "COMPLETED" },
+    select: { result: true },
+  });
+  return new Set(calls.flatMap((call) => cmoHandedBackIds(call.result)));
+}
+
+/** The piece ids a stored write_month_pieces receipt handed back. */
+export function cmoHandedBackIds(result: unknown): string[] {
+  const receipt = (result ?? {}) as { handedBack?: unknown; refused?: unknown };
+  if (Array.isArray(receipt.handedBack))
+    return receipt.handedBack.filter(
+      (id): id is string => typeof id === "string",
+    );
+  return Array.isArray(receipt.refused)
+    ? receipt.refused.flatMap((piece: { id?: unknown }) =>
+        typeof piece?.id === "string" ? [piece.id] : [],
+      )
+    : [];
 }
 
 /** The fields a pieces save names a piece by, as the brief gives them. */

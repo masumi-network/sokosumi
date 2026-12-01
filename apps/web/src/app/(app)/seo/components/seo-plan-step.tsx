@@ -1,15 +1,16 @@
 "use client";
 
-import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { Check, ChevronDown } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { SeoCopyButton, useSeoPlanStepInstructions } from "./seo-action-copy";
 import {
   type SeoPlanMessageModel,
   seoPlanExcerpt,
 } from "./seo-plan-message-model";
-import { SeoPageText, SeoSeverity } from "./seo-shared";
+import { SeoPageText, SeoPriority, SeoSeverity } from "./seo-shared";
+import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /** The state of a step whose actions the reader has started or finished, as the Actions tab names it. */
 const STATE_KEY = { done: "implemented", started: "task_created" } as const;
@@ -27,17 +28,21 @@ type SeoPlanStepItem = SeoPlanMessageModel["steps"][number];
 /**
  * One numbered step of the written SEO plan as one native disclosure: the summary toggles the step, and the
  * open body holds the ranked recommendation, its verification, supporting evidence and a copy of its instructions.
+ * The plan's lead already says a sentence the step repeats as its reason; the body leaves that one out.
  */
 export function SeoPlanStep({
   step,
   index,
   defaultOpen,
-  workspace,
+  lead,
+  model,
 }: {
   step: SeoPlanStepItem;
   index: number;
   defaultOpen: boolean;
-  workspace: ProjectSeoWorkspace;
+  /** The sentences the plan leads with: a reason that is one of them shows there, not here again. */
+  lead: string;
+  model: SeoWorkspaceModel;
 }) {
   const ui = useTranslations("App.Seo");
   const report = useSeoResultTranslations("App.Seo");
@@ -50,6 +55,23 @@ export function SeoPlanStep({
   ]
     .filter((line) => !RECORD_LINE.test(line))
     .slice(0, EVIDENCE_LINES);
+  const leadSentences = new Set(
+    Array.from(
+      new Intl.Segmenter("en", { granularity: "sentence" }).segment(lead),
+      (part) => part.segment.trim(),
+    ),
+  );
+  const repeated = (text: string) =>
+    Array.from(
+      new Intl.Segmenter("en", { granularity: "sentence" }).segment(text),
+      (part) => part.segment.trim(),
+    ).every((sentence) => leadSentences.has(sentence));
+  const { canEdit } = model.data.availableActions;
+  async function toggleDismissed() {
+    return step.review.kind === "action"
+      ? model.setActionDismissed(step.review.action, !step.dismissed)
+      : model.setReviewDismissed(step.review.target, !step.dismissed);
+  }
   return (
     <li className="border-border border-b">
       <details className="group min-w-0" open={defaultOpen}>
@@ -68,15 +90,24 @@ export function SeoPlanStep({
               {step.action}
             </h4>
             <span className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs empty:hidden">
+              {/* The rating is the worker's own, where it gave one: an unrated step shows none. The severity of the
+                  worst issue the step fixes is the check's own, and shows beside the rating, named apart. */}
+              {step.priority ? (
+                <SeoPriority priority={step.priority} labelled />
+              ) : null}
               {step.kind ? (
                 <span>{ui(`planMessage.kinds.${step.kind}`)}</span>
               ) : null}
-              {step.severity ? <SeoSeverity severity={step.severity} /> : null}
-              {step.state === "open" ? null : (
+              {step.severity ? (
+                <SeoSeverity severity={step.severity} labelled />
+              ) : null}
+              {step.dismissed ? (
+                <span>{ui("actions.dismissed.chip")}</span>
+              ) : step.state === "open" ? null : (
                 <span>{ui(`actions.${STATE_KEY[step.state]}`)}</span>
               )}
               {step.pageUrl ? (
-                <SeoPageText url={step.pageUrl} workspace={workspace} />
+                <SeoPageText url={step.pageUrl} workspace={model.data} />
               ) : null}
             </span>
           </span>
@@ -86,7 +117,7 @@ export function SeoPlanStep({
           />
         </summary>
         <div className="space-y-3 ps-9 pe-1 pt-1 pb-6 text-sm leading-relaxed break-words">
-          {reason.lead && (
+          {reason.lead && !repeated(reason.lead) && (
             <p lang="en" className="text-foreground max-w-prose">
               {reason.lead}
             </p>
@@ -168,14 +199,30 @@ export function SeoPlanStep({
               </ul>
             </div>
           )}
-          <SeoCopyButton
-            text={instructions}
-            label={ui("actions.copyInstructions")}
-            ariaLabel={ui("actions.copyInstructionsFor", {
-              title: step.action,
-            })}
-            className={TOUCH_CLASS}
-          />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <SeoCopyButton
+              text={instructions}
+              label={ui("actions.copyInstructions")}
+              ariaLabel={ui("actions.copyInstructionsFor", {
+                title: step.action,
+              })}
+              className={TOUCH_CLASS}
+            />
+            {canEdit ? (
+              // A quiet word under the facts, as in the action's dialog: the step's own controls are for the work.
+              <Button
+                size="sm"
+                variant="link"
+                className="text-muted-foreground px-0"
+                loading={model.pending}
+                onClick={() => void toggleDismissed()}
+              >
+                {step.dismissed
+                  ? ui("actions.dismissed.restore")
+                  : ui("actions.dismiss")}
+              </Button>
+            ) : null}
+          </div>
         </div>
       </details>
     </li>

@@ -1,10 +1,10 @@
 import { OpenAPIHono, z } from "@hono/zod-openapi";
 import { SOKO_BOT_TURN_TOKEN_HEADER } from "@sokosumi/soko-bot";
 import type { Context } from "hono";
-import { HTTPException } from "hono/http-exception";
-import { badRequest, unauthorized, unprocessableEntity } from "@/helpers/error";
+import { badRequest, unauthorized } from "@/helpers/error";
 import { databaseNow } from "@/lib/db/database-now";
 import { tryUseLogger } from "@/lib/evlog";
+import { toSandboxToolHttpException } from "@/lib/soko-bot/core-tool-error";
 import { runnerDiagnostic } from "@/lib/soko-bot/runner-log-events";
 import {
   type TurnTokenClaims,
@@ -18,6 +18,7 @@ import {
   recordSandboxAction,
   recordSandboxActionResult,
   recordSandboxReasoning,
+  recordSandboxStall,
   runSandboxTool,
   sandboxFileSource,
   sandboxPlanNote,
@@ -60,6 +61,14 @@ const completeSchema = z.object({
 const planSchema = z.object({ draft: z.string().max(200_000).optional() });
 /** One model step's reasoning summary, as the provider returned it. */
 const reasoningSchema = z.object({ text: z.string().min(1).max(20_000) });
+/** A deterministic stall-detector nudge or stop reported by the runner. */
+const stallSchema = z.object({
+  pattern: z.enum(["repeat_same", "alternating_ab", "poll_no_progress"]),
+  tools: z.array(z.string().min(1).max(80)).min(1).max(4),
+  count: z.number().int().min(1).max(1_000),
+  strike: z.number().int().min(1).max(10),
+  action: z.enum(["nudged", "stopped"]),
+});
 const failSchema = z.object({
   code: z.string().max(100),
   message: z.string().max(2_000),
@@ -100,10 +109,10 @@ app.post("/turns/:turnId/tools/:capability", async (c) => {
     });
     return c.json({ result: result ?? null });
   } catch (error) {
-    if (error instanceof HTTPException) throw error;
-    // A refused or failed tool is the model's to read, not a transport error.
-    throw unprocessableEntity(
-      error instanceof Error ? error.message : "Tool failed",
+    throw toSandboxToolHttpException(
+      error,
+      c.req.param("capability"),
+      call.input,
     );
   }
 });
@@ -154,6 +163,11 @@ app.post("/turns/:turnId/actions/result", async (c) => {
 app.post("/turns/:turnId/reasoning", async (c) => {
   const { text } = await parseJsonBody(c, reasoningSchema);
   await recordSandboxReasoning(c.get("turn"), text);
+  return c.json({ ok: true });
+});
+
+app.post("/turns/:turnId/stall", async (c) => {
+  await recordSandboxStall(c.get("turn"), await parseJsonBody(c, stallSchema));
   return c.json({ ok: true });
 });
 

@@ -1,10 +1,27 @@
+import {
+  CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
+  cmoUsesGtmChannelWeighting,
+} from "../cmo-gtm.js";
 import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
-import { WRITING_SKILLS } from "../writing-skills/index.js";
+import {
+  availableWritingSkills,
+  WRITING_SKILLS,
+} from "../writing-skills/index.js";
 import { applyAutoResultCardsSkill } from "./auto-result-cards.js";
+import {
+  cmoReadsPlaybooks,
+  cmoUsesWeeklyMetricsAdaptation,
+} from "./cmo-playbooks-skill.js";
+import {
+  CMO_PRODUCTION_TOOLS,
+  cmoCompactProduction,
+} from "./cmo-v26-skills.js";
+import { DECLINE_OPTIONS_RULE } from "./handoff-rules.js";
 import { SKILL_INDEX, type SkillOccasion } from "./skill-index.js";
 import { SOKO_BOT_SKILLS } from "./skills.js";
 import type { SokoBotVersion } from "./types.js";
+import { sokoBotReadsPlaybooks } from "./v39-skills.js";
 
 /**
  * A narrower tool set some turns of a version get (cmo-v26's production run),
@@ -16,10 +33,27 @@ export interface TurnToolProfile {
   appliesTo: (version: SokoBotVersion) => boolean;
   occasion: SkillOccasion;
   tools: readonly SokoBotCapability[];
+  /** `skill:tool` pairs a carried skill may name off this set, with why. */
+  namedWithoutOffer?: Readonly<Record<string, string>>;
 }
 
 /** Profiles that narrow a version's tools on some turns; versions add theirs. */
-export const TURN_TOOL_PROFILES: TurnToolProfile[] = [];
+export const TURN_TOOL_PROFILES: TurnToolProfile[] = [
+  {
+    id: "compact production",
+    appliesTo: (version) => cmoCompactProduction(version.skills),
+    occasion: "production",
+    tools: CMO_PRODUCTION_TOOLS,
+    // Every-turn texts in the byte-stable system prompt; a production run
+    // makes the month and gets a plain refusal if it reaches for these.
+    namedWithoutOffer: {
+      "cmo-core-writes-strategy:write_strategy":
+        "strategy changes belong to chat and strategy turns",
+      "cmo-tool-highlights:save_brand_brain":
+        "Brand Brain saves belong to chat and brand turns",
+    },
+  },
+];
 
 /**
  * Tool names a skill text may name without the turn offering them, each with
@@ -62,11 +96,19 @@ function skillContentForVersion(id: string, version: SokoBotVersion): string {
 
 /** Skills the version's own texts name that read_skill would refuse. */
 function unreadableSkillNames(version: SokoBotVersion): string[] {
+  const readableWritingSkills = availableWritingSkills({
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+  });
   const readable = new Set([
     ...version.skills,
     ...(version.profile === "cmo"
-      ? WRITING_SKILLS.map((skill) => skill.id)
-      : []),
+      ? readableWritingSkills.map((skill) => skill.id)
+      : sokoBotReadsPlaybooks(version.skills)
+        ? readableWritingSkills
+            .filter((skill) => skill.group === "playbooks")
+            .map((skill) => skill.id)
+        : []),
   ]);
   const texts: [string, string][] = [
     ["system prompt", version.systemPrompt],
@@ -105,6 +147,7 @@ function missingTools(
   tools: ReadonlySet<string>,
   scanNames: boolean,
   version: SokoBotVersion,
+  allowed: Readonly<Record<string, string>> = {},
 ): string[] {
   const problems: string[] = [];
   for (const id of skills) {
@@ -114,7 +157,11 @@ function missingTools(
     if (!scanNames) continue;
     const content = skillContentForVersion(id, version);
     for (const tool of namedTools(content))
-      if (!tools.has(tool) && !(tool in NAMED_WITHOUT_OFFER))
+      if (
+        !tools.has(tool) &&
+        !(tool in NAMED_WITHOUT_OFFER) &&
+        !(`${id}:${tool}` in allowed)
+      )
         problems.push(`${label}: ${id} names ${tool}, not offered`);
   }
   return problems;
@@ -143,6 +190,9 @@ export function versionIntegrityProblems(
   if (version.strongOwnerChat === true && !version.strongModel) {
     problems.push("strongOwnerChat requires strongModel");
   }
+  if (version.strongOwnerFollowUps === true && !version.strongModel) {
+    problems.push("strongOwnerFollowUps requires strongModel");
+  }
   if (version.strongPostWriter === true) {
     if (version.profile !== "cmo") {
       problems.push("strongPostWriter is only supported on CMO versions");
@@ -150,6 +200,9 @@ export function versionIntegrityProblems(
     if (!version.strongModel) {
       problems.push("strongPostWriter requires strongModel");
     }
+  }
+  if (version.weeklyMetricsAdaptation === true && version.profile !== "cmo") {
+    problems.push('weeklyMetricsAdaptation requires profile: "cmo"');
   }
   const seen = new Set<string>();
   for (const id of version.skills) {
@@ -166,6 +219,28 @@ export function versionIntegrityProblems(
     for (const tool of namedTools(CMO_CHAT_GUIDANCE)) {
       if (!everyTurnSet.has(tool)) {
         problems.push(`every turn: cmoChatGuidance names ${tool}, not offered`);
+      }
+    }
+  }
+  if (version.gtmChannelWeighting) {
+    if (version.profile !== "cmo") {
+      problems.push('gtmChannelWeighting requires profile: "cmo"');
+    }
+    if (!cmoReadsPlaybooks(version.skills)) {
+      problems.push('gtmChannelWeighting requires "cmo-playbooks" skill');
+    }
+    for (const tool of namedTools(CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(
+          `every turn: gtmChannelWeighting names ${tool}, not offered`,
+        );
+      }
+    }
+  }
+  if (version.declineOptions) {
+    for (const tool of namedTools(DECLINE_OPTIONS_RULE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(`every turn: declineOptions names ${tool}, not offered`);
       }
     }
   }
@@ -213,6 +288,7 @@ export function versionIntegrityProblems(
         new Set(profile.tools),
         true,
         version,
+        profile.namedWithoutOffer,
       ),
     );
   return problems;

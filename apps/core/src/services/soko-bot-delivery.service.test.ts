@@ -414,6 +414,28 @@ describe("durable delivery", () => {
     );
   });
 
+  it("suppresses a silent completed background EVENT turn so Nothing to add never posts to chat", async () => {
+    mocks.turn.mockResolvedValue(
+      turn({
+        source: "EVENT",
+        status: "COMPLETED",
+        finalAnswer: "Nothing to add.",
+        parentTurnId: "parent-chat-1",
+        backgroundTitle: "Background follow-up",
+        clientTurnId: "watch:turn-1",
+      }),
+    );
+    await enqueueSokoBotDelivery(prisma, "turn");
+    expect(mocks.upsertDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          status: "SUPPRESSED",
+          reason: "SILENT",
+        }),
+      }),
+    );
+  });
+
   it("keeps every round of a Cuso's strategy out of the chat: Core says once when it is ready", async () => {
     for (const clientTurnId of [
       "cmo:strategy:bot:1795249520088",

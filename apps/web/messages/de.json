@@ -701,6 +701,8 @@
           "inFlightTask": "Warte, bis laufende Tasks in dieser Organisation abgeschlossen sind, bevor du sie löschst."
         },
         "Blocked": {
+          "taskPaymentClaimPending": "Warte, bis ausstehende Task-Zahlungen abgeschlossen sind, bevor du diese Organisation löschst.",
+          "taskPaymentClaimReviewRequired": "Eine Task-Zahlung muss von einem Administrator geprüft werden, bevor du diese Organisation löschen kannst. Bitte kontaktiere den Support.",
           "title": "{organization} kann noch nicht gelöscht werden",
           "description": "Kläre zuerst diese Punkte. Danach kannst du sie hier löschen.",
           "close": "Schließen",
@@ -2663,17 +2665,20 @@
           "runSkipped": "Übersprungen",
           "taskRunNow": "Jetzt ausführen",
           "runMoved": "Verschoben",
+          "dueNow": "Jetzt fällig",
+          "dueNowHint": "Der Task ist unterwegs",
           "createdTasks": "Erstellte Tasks",
           "noCreatedTasks": "Noch keine Tasks erstellt.",
           "properties": "Eigenschaften",
           "state": "Status",
           "rule": "Wiederholung",
           "nextRun": "Nächster Lauf",
+          "thenRun": "Danach",
           "ends": "Endet",
           "assignee": "Zuständig",
           "project": "Projekt",
           "noProject": "Kein Projekt",
-          "released": "Bisherige Läufe",
+          "released": "Planmäßige Läufe bisher",
           "endsOn": "Am {date}",
           "endsAfter": "Nach {count, plural, one {# Lauf} other {# Läufen}}",
           "endsNever": "Nie"
@@ -3063,6 +3068,7 @@
         "title": "Social-Media-Beiträge",
         "newPost": "Neuer Beitrag",
         "moreActionsNamed": "Beitragsaktionen für {handle}",
+        "editNamed": "{handle} bearbeiten",
         "thisDraft": "diesen Entwurf",
         "noAccount": "Kein Konto",
         "outcomes": {
@@ -10709,6 +10715,7 @@
         "noCoworkerFits": "Noch passt kein Coworker dazu.",
         "createTask": "Task erstellen",
         "editTags": "Tags bearbeiten",
+        "showAllTags": "Alle anzeigen",
         "editTagsTitle": "Tags dieser Nachricht",
         "editTagsNote": "Alle in diesem Chat sehen deine Änderung.",
         "moreTags": "Weitere Tags",
@@ -13826,13 +13833,28 @@
           "matches_intent": "Der Indexstatus bei Google entspricht deiner Einstellung."
         },
         "goalControl": {
-          "handoff": "Mehr organische Sitzungen erreichten diese Seite. Die Zahl der Abschlüsse blieb gleich oder sank. Prüfe, wo Besucher vor dem Abschluss aussteigen.",
           "title": "Sitzungen mit {event}",
           "afterTask": "Aufgabe am {date} abgeschlossen",
-          "rates": "Organische Suche: {organic} von {organicSessions, number} Sitzungen. Direkt: {direct} von {directSessions, number} Sitzungen.",
-          "both_declined": "Die Zielrate sank in beiden Kanälen. Prüfe den Abschluss und vergleiche die Messung mit bestätigten Vorgängen, bevor du Suchinhalte änderst.",
-          "organic_declined": "Die organische Zielrate sank. Die direkte Rate blieb stabil, stieg oder sank um weniger als 20 %. Prüfe Geräte und Suchanfragen vor einem Texttest.",
-          "goal_held": "Die organische Zielrate blieb stabil, stieg oder sank um weniger als 20 %. Prüfe, welche anderen Schlüsselereignisse sich geändert haben.",
+          "verdict": {
+            "both_declined": "Die Prüfung meldet beide Zielraten um 20 % oder mehr gesunken.",
+            "organic_declined": "Die Prüfung meldet nur die organische Zielrate um 20 % oder mehr gesunken.",
+            "handoff": "Organische Sitzungen stiegen. Sitzungen mit diesem Ereignis nicht.",
+            "goal_held": "Die Prüfung meldet keinen Rückgang der organischen Zielrate um 20 % oder mehr."
+          },
+          "recommendations": {
+            "both_declined": "Prüfe den Abschluss. Vergleiche die Messung mit bestätigten Vorgängen, bevor du Suchinhalte änderst.",
+            "organic_declined": "Prüfe Geräte und Suchanfragen vor einem Texttest.",
+            "handoff": "Prüfe, wo Besucher vor dem Abschluss aussteigen.",
+            "goal_held": "Prüfe, welche anderen Schlüsselereignisse sich geändert haben."
+          },
+          "recommendation": "Empfohlene Prüfung:",
+          "period": "Zeitraum",
+          "organic": "Organische Suche",
+          "direct": "Direkt",
+          "earlier": "Früherer Zeitraum",
+          "selected": "Gewählter Zeitraum",
+          "ofSessions": "ca. {events, number} von {count, plural, one {# Sitzung} other {# Sitzungen}}",
+          "basis": "Jede Rate ist der Anteil der Sitzungen, die auf dieser Seite begannen und {event} erfassten. Die Anzahl ist die Rate mal die Sitzungen, gerundet. Der frühere Zeitraum ist gleich lang und endet am Tag vor dem gewählten.",
           "events": "{event} wurde in organischen Einstiegssitzungen {count, number} Mal erfasst.",
           "attribution": "Weitere Änderungen können diese Zahl beeinflussen. Vergleiche dieselbe Seite und dasselbe Ziel in vergleichbaren Zeiträumen.",
           "weekdayMix": "Einige Wochentage kommen in diesen Zeiträumen unterschiedlich oft vor. Prüfe das Muster nach Wochentag, bevor du etwas änderst."
@@ -14063,6 +14085,14 @@
         "keyword": "Keyword",
         "market": "Markt",
         "volume": "Suchen pro Monat",
+        "sort": {
+          "reset": "Empfohlene Reihenfolge wiederherstellen",
+          "recommended": "Empfohlene Reihenfolge",
+          "az": "{column}, A bis Z",
+          "za": "{column}, Z bis A",
+          "easiest": "{column}, leichteste zuerst",
+          "hardest": "{column}, schwerste zuerst"
+        },
         "volumeUnit": "{count, plural, one {Suche pro Monat} other {Suchen pro Monat}}",
         "position": "Position",
         "priority": "Priorität",
@@ -14185,7 +14215,14 @@
           },
           "short": "Ideen",
           "name": "Keyword-Ideen",
-          "more": "{count, plural, one {# weitere Idee anzeigen} other {# weitere Ideen anzeigen}}"
+          "more": "{count, plural, one {# weitere Idee anzeigen} other {# weitere Ideen anzeigen}}",
+          "filter": {
+            "label": "Keyword-Ideen filtern",
+            "all": "Alle",
+            "recommended": "Empfohlen",
+            "needsAssessment": "Bewertung fehlt",
+            "hint": "Für diese Ideen hat noch keine Prüfung die Conversion-Chance geschätzt. Beurteile jede selbst: Wollen ihre Suchenden dein Produkt?"
+          }
         },
         "addButton": "Keyword hinzufügen",
         "keywordAndPage": "Keyword und seine Seite",
@@ -14292,21 +14329,36 @@
         "shortlist": {
           "label": "Empfohlen",
           "chartKey": "Empfohlen · geschätzte zusätzliche Klicks auf Platz 10",
-          "summary": "{count, plural, one {# Idee wird empfohlen} other {# Ideen werden empfohlen}}: hohe Conversion-Chance, wenig Konkurrenz und Aussicht auf mehr Klicks.",
-          "none": "Keine Idee erfüllt alle drei Kriterien: hohe Conversion-Chance, wenig Konkurrenz und Aussicht auf mehr Klicks.",
+          "summary": "{count, plural, one {# Idee wird empfohlen} other {# Ideen werden empfohlen}}: hohe Conversion-Chance, wenig Konkurrenz und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",
+          "none": "Keine Idee in dieser Ansicht erfüllt alle drei Kriterien: hohe Conversion-Chance, wenig Konkurrenz und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",
+          "noEstimates": "Für keine Idee mit hoher Conversion-Chance und wenig Konkurrenz gibt es bisher eine Klickschätzung.",
+          "difficult": "{cause, select, needsAssessment {Keine Idee wird empfohlen, weil für die meisten Ideen noch keine Conversion-Chance geschätzt ist.} fit {Keine bewertete Idee hat eine hohe Conversion-Chance. Such nach Suchanfragen, die direkt nach dem Produkt fragen.} competition {Für keine Idee mit hoher Conversion-Chance ist wenig Konkurrenz bekannt. Such nach engeren, längeren Suchanfragen.} other {Für keine Idee mit hoher Conversion-Chance und wenig Konkurrenz sind auf Platz 3 mindestens {min, number} zusätzliche Klicks pro Monat geschätzt. Such nach verwandten Suchanfragen mit Luft nach oben.}}",
+          "badge": "Schwieriges Thema",
+          "articleIdeas": "Artikelideen anzeigen",
           "gain": "Geschätztes Plus auf Platz 10",
           "clicks": "{count, plural, =0 {0 Klicks/Monat} one {+# Klick/Monat} other {+# Klicks/Monat}}",
-          "lift": "{percent} mehr monatliche Klicks als aktuell geschätzt.",
-          "priority": "Hohe Conversion-Chance und geringe Schwierigkeit. Der mittlere Zuwachs für Ideen in diesem Markt beträgt {median, number} zusätzliche Klicks pro Monat.",
-          "fitUnknown": "Die Conversion-Chance wurde noch nicht bewertet.",
+          "priority": "Hohe Conversion-Chance, geringe Schwierigkeit und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",
+          "needsAssessment": "Bewertung fehlt: Die Conversion-Chance wurde noch nicht geschätzt.",
           "medium": "Die Conversion-Chance ist mittel.",
           "low": "Die Conversion-Chance ist niedrig.",
           "difficultyUnknown": "Die Schwierigkeit wurde noch nicht gemessen.",
           "competition": "Die Konkurrenz ist für eine Empfehlung zu stark.",
-          "gainUnknown": "Für Platz 10 fehlt eine Klickschätzung.",
-          "noGain": "Platz 10 verspricht keine zusätzlichen Klicks.",
-          "smallerGain": "Der Zuwachs liegt unter dem mittleren Schätzwert von {median, number} zusätzlichen Klicks pro Monat in diesem Markt.",
-          "smallerLift": "Der prozentuale Zuwachs liegt unter dem Median der Ideen mit einem Klick-Ausgangswert in diesem Markt."
+          "gainUnknown": "Für Platz 3 fehlt eine Klickschätzung.",
+          "noGain": "Platz 3 verspricht keine zusätzlichen Klicks.",
+          "smallGain": "Platz 3 brächte weniger als {min, number} zusätzliche Klicks pro Monat.",
+          "gainCondition": "Die Schätzung setzt voraus, dass die Seite den angegebenen Platz erreicht.",
+          "help": {
+            "title": "So entstehen Empfehlungen",
+            "criteria": "Das Audit empfiehlt eine Idee, wenn sie diese Bedingungen erfüllt.",
+            "fit": "Laut Audit führen Suchende wahrscheinlich die gewünschte Aktion auf dieser Seite aus.",
+            "difficulty": "Die gemessene Schwierigkeit liegt unter {limit} von 100.",
+            "gain": "Platz 3 brächte mindestens {min, number} zusätzliche Klicks pro Monat.",
+            "order": "Standardmäßig stehen empfohlene Ideen zuerst. Innerhalb jeder Gruppe stehen Ideen mit mehr zusätzlichen Klicks auf Platz 3 vorn, dann die mit mehr auf Platz 10. Wähle eine Spaltenüberschrift oder nutze auf dem Smartphone die Sortierauswahl."
+          },
+          "why": {
+            "recommended": "Warum diese Idee empfohlen wird",
+            "notRecommended": "Warum diese Idee nicht empfohlen wird"
+          }
         }
       },
       "competitors": {
@@ -14406,7 +14458,17 @@
           "restore": "Wiederherstellen",
           "saved": "Aktion ausgeblendet",
           "restored": "Aktion wiederhergestellt",
-          "note": "Ausgeblendet entfernt die Aktion nur aus den Listen. Sie ist damit nicht verifiziert: Die Prüfungen behalten, was sie gefunden haben, und eine spätere Prüfung kann sie erneut vorschlagen."
+          "note": "Ausgeblendet entfernt die Aktion nur aus den Listen. Sie ist damit nicht verifiziert: Die Prüfungen behalten, was sie gefunden haben, und eine spätere Prüfung kann sie erneut vorschlagen.",
+          "reviewSaved": "Ausgeblendet. Bleibt unter „Ausgeblendet“, und die Prüfungen behalten, was sie gefunden haben.",
+          "reviewRestored": "Wiederhergestellt",
+          "reasonSaved": "Grund gespeichert",
+          "reasonPrefix": "Grund:",
+          "reasonAdd": "Grund hinzufügen",
+          "reasonEdit": "Bearbeiten",
+          "reasonLabel": "Grund für das Verwerfen",
+          "reasonPlaceholder": "Warum trifft das nicht zu? Sichtbar für alle mit Zugriff auf diese Prüfung.",
+          "reasonSave": "Speichern",
+          "reasonCancel": "Abbrechen"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -14432,6 +14494,8 @@
         "filter": {
           "label": "Aktionen filtern",
           "all": "Alle",
+          "high": "Ernste Probleme",
+          "low": "Weitere Korrekturen",
           "suggestions": "Vorschläge"
         },
         "alternative": "Alternative",
@@ -14864,9 +14928,15 @@
         "minor": "Geringe Auswirkung"
       },
       "severityHint": {
-        "critical": "Die Seite kann nicht in den Suchergebnissen erscheinen.",
-        "major": "Eine Ranking-Regel von Google ist nicht erfüllt, oder die Seite verliert eine Suchfunktion.",
-        "minor": "Eine Regel für die Darstellung des Suchergebnisses oder für die Nutzererfahrung ist nicht erfüllt."
+        "critical": "Die höchste Einstufung der Prüfung für eine Regel, die die Seite nicht erfüllt. Ihre Wirkung auf die Suche ist nicht gemessen.",
+        "major": "Die mittlere Einstufung der Prüfung für eine Regel, die die Seite nicht erfüllt. Ihre Wirkung auf die Suche ist nicht gemessen.",
+        "minor": "Die niedrigste Einstufung der Prüfung für eine Regel, die die Seite nicht erfüllt. Ihre Wirkung auf die Suche ist nicht gemessen."
+      },
+      "issueSeverity": {
+        "label": "Schwere des Problems",
+        "critical": "Kritisch",
+        "major": "Hoch",
+        "minor": "Gering"
       },
       "priority": {
         "low": "Niedrig",
@@ -15069,9 +15139,10 @@
         "connectFailed": "{provider} konnte nicht verbunden werden. Versuche es erneut.",
         "disconnectFailed": "{provider} konnte nicht getrennt werden. Versuche es erneut.",
         "popupBlocked": "Erlaube Pop-ups für {provider} und versuche es erneut.",
-        "inFlight": "Schließe zuerst die Anmeldung im offenen Fenster ab.",
         "timeout": "Die Anmeldung hat zu lange gedauert. Versuche es erneut.",
-        "pending": "Schließe die Freigabe im Verbindungsfenster ab. Wiederhole danach bei Bedarf die Prüfung.",
+        "pending": "Die Google-Freigabe ist noch nicht abgeschlossen. Wenn du in Google freigegeben hast, wiederhole die Prüfung. Sonst starte die Verbindung neu.",
+        "pendingRestart": "Die Freigabe wurde nicht abgeschlossen. Starte die Verbindung neu.",
+        "waiting": "Schließe die Freigabe im Google-Fenster ab. Wenn du das Fenster geschlossen hast, starte die Verbindung neu.",
         "changeAccount": "Konto wechseln",
         "disconnectAccount": "Trennen",
         "resume": "{provider} erneut überprüfen",
@@ -15159,13 +15230,15 @@
         "pdfMissing": "Keine PDF für diese Prüfung",
         "reasoning": "Begründung",
         "direction": "Richtung:",
+        "alternative": "Erwogene Alternative:",
+        "whyNot": "Warum nicht:",
+        "revisit": "Später prüfen:",
         "steps": "Schritte des Plans",
         "order": "Warum an dieser Stelle:",
         "ideas": "Ideen zum Ausprobieren",
         "wording": "Vorgeschlagener Wortlaut",
         "check": "Woran du erkennst, dass es gewirkt hat",
         "window": "Zielmonat: {month}",
-        "rest": "{count, plural, one {# weitere Aktion} other {# weitere Aktionen}}",
         "more": "Mehr Details",
         "kinds": {
           "access": "Zugriff",
@@ -15175,13 +15248,24 @@
           "offsite": "Außerhalb der Website",
           "measure": "Messung"
         },
-        "ask": {
-          "title": "Fragen zu diesem Plan",
-          "how": "Wie fange ich an?",
-          "why": "Warum diese Reihenfolge?",
-          "howQuestion": "Wie setze ich den ersten Schritt meines Plans um: „{step}“?",
-          "whyQuestion": "Warum ist „{step}“ der erste Schritt meines Plans, vor den anderen Schritten?"
-        }
+        "moreSteps": "{count, plural, one {# weiterer Schritt} other {# weitere Schritte}}",
+        "moreStepsLabel": "Weitere Schritte des Plans",
+        "priorityName": "Priorität im Plan",
+        "priority": {
+          "high": "Hoch",
+          "medium": "Mittel",
+          "low": "Niedrig",
+          "uncertain": "Ungewiss"
+        },
+        "priorityHint": {
+          "high": "Erledige dies vor den anderen Schritten.",
+          "medium": "Erledige dies nach den Schritten mit hoher Priorität.",
+          "low": "Erledige dies, sobald die wichtigeren Schritte erledigt sind.",
+          "uncertain": "Die Belege haben nicht geklärt, wo dieser Schritt steht."
+        },
+        "remaining": "{count, plural, one {# weitere Empfehlung dieser Prüfung} other {# weitere Empfehlungen dieser Prüfung}}",
+        "discuss": "Diesen Plan besprechen",
+        "discussDraft": "Lass uns über den Plan sprechen, der mit „{step}“ beginnt."
       },
       "reportPlan": {
         "changedShort": "Seit dem letzten Bericht hat sich der erste Schritt geändert.",
@@ -15320,7 +15404,7 @@
         "statisticsMissing": "Statistiken sind nicht eingerichtet",
         "analyticsNotice": {
           "title": "Google Analytics ist nicht verbunden",
-          "impact": "Mit Analytics siehst du, wie viele Besuche auf deine geprüften Seiten entfallen."
+          "impact": "Nutze Besuche und Conversions, um die Ergebnisse des vollständigen Audits zu priorisieren."
         },
         "demand": {
           "title": "Geprüfte Keywords mit den meisten Suchen",
@@ -15404,6 +15488,19 @@
           "label": "Zuerst beheben",
           "new": "Bei der vorherigen Prüfung war diese Regel unauffällig.",
           "stillOpen": "Dieser Test ist bei beiden Prüfungen fehlgeschlagen."
+        },
+        "previousPlan": {
+          "label": "Priorität des letzten Audits",
+          "status": {
+            "cleared": "Das Problem ist in dieser Prüfung nicht mehr vorhanden. Wiederhole diese Korrektur nicht mehr und mach weiter.",
+            "still_open": "Das Problem ist weiterhin vorhanden. Prüfe die veröffentlichte Seite, bevor du eine weitere Korrektur versuchst.",
+            "partial": "Teilweise behoben, der Rest ist weiterhin vorhanden. Mach mit den restlichen Korrekturen weiter.",
+            "ranks_up": "Die Rankings sind gestiegen. Miss weiter, bevor du darauf aufbaust.",
+            "ranks_down": "Die Rankings sind gefallen. Überdenke den Ansatz.",
+            "ranks_mixed": "Die Rankings haben sich in beide Richtungen bewegt. Sieh dir die Ergebnisse pro Gerät und Anfrage an.",
+            "ranks_stable": "Die Rankings waren stabil. Vergleiche sie nach der nächsten Prüfung erneut.",
+            "unmeasured": "Diese Prüfung hat es nicht gemessen."
+          }
         },
         "baseline": "Diese Zahlen bilden die Grundlage für den nächsten Vergleich."
       },
@@ -16140,7 +16237,8 @@
         },
         "ideas": {
           "title": "Ideen für Artikel",
-          "help": "Suchen, die deine Nutzer machen, bevor sie das Produkt brauchen. Ein Artikel dazu bringt Leser, die es später brauchen könnten."
+          "help": "Suchen, die deine Nutzer machen, bevor sie das Produkt brauchen. Ein Artikel dazu bringt Leser, die es später brauchen könnten.",
+          "cause": "{cause, select, fit {Das Audit hat diese Themen gesucht, weil kein Keyword eine hohe Conversion-Chance hat.} competition {Das Audit hat diese Themen gesucht, weil kein Keyword mit hoher Conversion-Chance wenig Konkurrenz hat.} other {Das Audit hat diese Themen gesucht, weil kein Keyword mit hoher Conversion-Chance und wenig Konkurrenz genug zusätzliche Klicks bringt.}}"
         }
       },
       "pageSpeed": {

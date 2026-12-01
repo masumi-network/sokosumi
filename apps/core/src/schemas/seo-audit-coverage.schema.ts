@@ -117,6 +117,10 @@ export const seoObservationSchema = z
     planSignals: z.array(seoReportPlanSignal).optional(),
     /** The SEO worker's plan for this audit, when the view holds every page it names. */
     auditPlan: seoAuditPlanSchema.optional(),
+    /** Present only when the visible plan came from a Task file the viewer can read. */
+    auditPlanAudience: z.literal("task").optional(),
+    /** Whether the audit chat audience can read this Task plan. */
+    auditPlanChatAvailable: z.boolean().optional(),
     checklistBreakdown: seoChecklistBreakdown.optional(),
     pageSpeed: seoPageSpeed.optional(),
     pageSpeedRecoveryFileId: seoIdSchema.optional(),

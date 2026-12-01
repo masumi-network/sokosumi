@@ -37,6 +37,15 @@ export interface SokoBotVersion {
    */
   strongOwnerChat?: true;
   /**
+   * Run owner-request follow-up wakes (`event:*` Coworker/Job updates,
+   * `watch:*` chat follow-ups) and owner-authored non-system schedules
+   * (`schedule.systemKey === null`) on `strongModel` instead of dropping back
+   * to `model`. Built-in system rhythms, mail syncs, dreaming, stand-ups, and
+   * CMO production runs stay on `model`. Requires `strongModel`. Omitted on
+   * all shipped versions until opted in.
+   */
+  strongOwnerFollowUps?: true;
+  /**
    * CMO only: run month post copywriting (`write_month_pieces`) and
    * month-review rewrite runs on `strongModel` (e.g. `openai/gpt-6.2-sol`)
    * at `reasoningEffort: "medium"`. Omitted on all frozen shipped versions
@@ -58,6 +67,19 @@ export interface SokoBotVersion {
    * Omitted: update_plan is the sandbox's own turn-local list, as before.
    */
   planLoop?: true;
+  /**
+   * E8 deterministic stall detector inside the runner loop: flags repeated
+   * identical successful calls, alternating A-B loops, and no-progress status
+   * polling with one corrective note and ends cleanly on a second fire.
+   * Omitted on all live and control versions.
+   */
+  stallDetector?: true;
+  /**
+   * Core classifies failed tool calls into a general failure class with one
+   * safe recovery hint, delivered to the model as a fresh note after the tool
+   * error (experiment E5). Omitted: plain error messages only, as before.
+   */
+  typedToolErrors?: true;
   /**
    * Before a foreground turn answers, Jev picks finish / continue / ask_owner
    * from Core's receipts, the plan (when any), and the draft; continue sends
@@ -87,12 +109,34 @@ export interface SokoBotVersion {
    */
   parallelReads?: true;
   /**
+   * Appends `DECLINE_OPTIONS_RULE` to the static system prompt and lets Core's
+   * unattended-comment guard quote a Coworker's `FAILED` reason and point at
+   * concrete owner options instead of a generic status-chase refusal (E13).
+   * Omitted on all shipped versions until opted in.
+   */
+  declineOptions?: true;
+  /**
+   * Appends `BUILD_ON_RESULT_RULE` to the static system prompt so delivered
+   * Coworker, Agent, or teammate results flow straight into the owner's next
+   * step with a short caveat when sources are missing (E12). Omitted on all
+   * shipped versions until opted in.
+   */
+  buildOnResult?: true;
+  /**
    * CMO only: appends concise chat guidance covering post-level statistics
    * checks + confirmation on review asks, and plain disclosure + clarification
    * on exploratory questions about unconnected channels (while keeping explicit
    * preview planning unblocked). Omitted: existing Cuso prompt unchanged.
    */
   cmoChatGuidance?: true;
+  /**
+   * CMO only: enables GTM-model / buyer-aware channel weighting across Brand
+   * Brain classification, strategy generation, month copywriting, and the
+   * `gtm-channel-fit` playbook (tiering channels into primary, supporting, and
+   * syndicated while preserving full monthly post volumes). Omitted on all
+   * registered shipped versions until opted in.
+   */
+  gtmChannelWeighting?: true;
   /**
    * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
    * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
@@ -123,6 +167,14 @@ export interface SokoBotVersion {
    * taint-blocked. Omitted: existing unapproved-draft-only ceiling holds.
    */
   taintedOwnerPostOps?: true;
+  /**
+   * CMO only: injects a deterministic weekly performance rollup into
+   * `cmo-weekly-review` turns and a recent weekly experiment ledger into
+   * `cmo-monthly-strategy` turns, and exposes the `weekly-adaptation`
+   * playbook. Omitted on all live and frozen versions (`v1..v40`,
+   * `cmo-v1..cmo-v29`), where behavior and DB queries stay byte-identical.
+   */
+  weeklyMetricsAdaptation?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

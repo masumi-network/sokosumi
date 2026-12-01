@@ -1,16 +1,31 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import type { Prisma } from "@sokosumi/database";
 import {
+  CMO_GTM_MODELS,
+  CMO_PRICE_TIERS,
+  CMO_SALES_MOTIONS,
+  CMO_VIDEO_SHAPES_SKILL,
   type CmoCalendarEntry,
+  type CmoGtmModel,
   cmoAppliesChanges,
+  cmoGtmStrategyGuidance,
+  cmoUsesGtmChannelWeighting,
+  GTM_CHANNEL_FIT_WRITING_SKILL,
   getSokoBotVersion,
   type MarketingStrategyPlan,
+  renderWritingSkill,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   type SokoBotVersion,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import { waitUntil } from "@vercel/functions";
-import { generateText, type ModelMessage, tool } from "ai";
+import {
+  generateText,
+  type ModelMessage,
+  ToolChoiceViolationError,
+  tool,
+} from "ai";
 import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import prisma from "@/lib/db/prisma";
@@ -25,15 +40,18 @@ import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import {
   RuntimeEventLog,
   runtimeEvent,
   sokoBotToolCallTimeoutMs,
 } from "@/lib/soko-bot/turn-loop";
+import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   applyCmoChange,
   type CmoApplyOutcome,
   type CmoTurnSourceExcerpts,
+  formatProjectLocalDate,
   loadPreviousAssistantReply,
   loadTurnSourceExcerpts,
   ownerChatApproves,
@@ -41,10 +59,7 @@ import {
 } from "@/services/cmo-apply-changes.service";
 import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
 import { loadCmoMarketingContext } from "@/services/cmo-context.service";
-import {
-  findCusoForBot,
-  startCmoProductionForProject,
-} from "@/services/cmo-cuso.service";
+import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { CMO_MONTH_CALENDAR_MODEL } from "@/services/cmo-month-calendar.service";
 import {
   cmoCalendarLanguage,
@@ -60,6 +75,7 @@ import {
   listMarketingStrategyPosts,
   type MarketingStrategyPost,
   parseMarketingPlan,
+  planTimeZone,
   UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
 } from "@/services/marketing-strategy.service";
@@ -177,7 +193,12 @@ export type StepEnd =
 /** The strategy skills a version writes by, without the step's own. */
 function strategySkills(version: SokoBotVersion): string[] {
   return version.skills
-    .filter((id) => id.startsWith("cmo-strategy") || id === "cmo-industry")
+    .filter(
+      (id) =>
+        id.startsWith("cmo-strategy") ||
+        id === "cmo-industry" ||
+        id === CMO_VIDEO_SHAPES_SKILL,
+    )
     .flatMap((id) => {
       const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
       return skill ? [skill.content.trim()] : [];
@@ -194,16 +215,62 @@ export function cmoStrategyStepSystem(version: SokoBotVersion): string {
     `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
     "When Core sends back problems, answer once more with only what changes: each plan field you change, whole, and each calendar entry you change or add, whole under its id (status skipped drops one). Fix every problem named; change nothing else. toOwner is again what the owner hears about the strategy as it now stands (what it does first, or for a change what changed), never what you fixed.",
     ...strategySkills(version),
+    ...(cmoUsesGtmChannelWeighting(version)
+      ? [renderWritingSkill(GTM_CHANNEL_FIT_WRITING_SKILL)]
+      : []),
   ].join("\n\n");
 }
+
+const gtmBrandBrainSchema = z
+  .object({
+    gtmModel: z.enum(CMO_GTM_MODELS).nullish().catch(undefined),
+    salesMotion: z.enum(CMO_SALES_MOTIONS).nullish().catch(undefined),
+    priceTier: z.enum(CMO_PRICE_TIERS).nullish().catch(undefined),
+  })
+  .passthrough();
+
+const gtmConnectedChannelSchema = z
+  .object({
+    provider: z.string().nullish(),
+    network: z.string().nullish(),
+    channel: z.string().nullish(),
+    status: z.string().nullish(),
+  })
+  .passthrough();
+
+const gtmConnectedChannelsSchema = z.array(gtmConnectedChannelSchema);
 
 /** What the step writes from: the brief and the business's whole context. */
 export function cmoStrategyStepPrompt(
   brief: string,
   context: Record<string, unknown> | null,
+  options: { gtmChannelWeighting?: boolean } = {},
 ): string {
+  const gtmGuidance = (() => {
+    if (options.gtmChannelWeighting !== true) return "";
+    const parsedBrain = gtmBrandBrainSchema.safeParse(context?.brandBrain);
+    const brain = parsedBrain.success ? parsedBrain.data : null;
+    const parsedChannels = gtmConnectedChannelsSchema.safeParse(
+      context?.connectedChannels,
+    );
+    const connected = parsedChannels.success
+      ? parsedChannels.data
+          .filter((channel) => channel.status?.toUpperCase() === "ACTIVE")
+          .map(
+            (channel) => channel.provider ?? channel.network ?? channel.channel,
+          )
+          .filter((name): name is string => Boolean(name?.trim()))
+      : undefined;
+    return cmoGtmStrategyGuidance({
+      gtmModel: brain?.gtmModel ?? null,
+      salesMotion: brain?.salesMotion ?? null,
+      priceTier: brain?.priceTier ?? null,
+      connectedChannels: connected,
+    });
+  })();
   return [
     brief,
+    ...(gtmGuidance ? ["", gtmGuidance] : []),
     "",
     "Your context: the business, its Brand Brain, the industry research, its networks and the strategy as saved now.",
     JSON.stringify(context ?? {}),
@@ -290,6 +357,10 @@ export function buildCmoStrategyChangeBrief(
   businessName: string,
   change: string,
   calendar: readonly CmoChangeEntry[] = [],
+  options: {
+    gtmChannelWeighting?: boolean;
+    gtmModel?: CmoGtmModel | null;
+  } = {},
 ): CmoStrategyChangeBriefResult {
   let detailCharsLeft = MAX_CALENDAR_DETAIL_CHARS;
   let calendarDetailsTruncated = false;
@@ -332,8 +403,14 @@ export function buildCmoStrategyChangeBrief(
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words.",
     "When the request corrects a fact, change every field and entry that rests on it (only the strategy fields and upcoming entries whose content actually states or relies on that outdated fact; leave unrelated briefs and entries untouched), and never name what it corrected.",
+    "When updating pricing or offer facts on an existing strategy, audit offer.what, offer.action, and every item in offer.proof and remove or update any stale sibling claims (such as unconfirmed trial terms or legacy discounts) that the new source does not confirm.",
     "Only when the owner asks to plan or build a launch or campaign around a milestone date (for example, 'plan a December 15 launch'), treat that date as the campaign milestone—not a restriction limiting publication to that single day—and plan a full arc (a teaser before the milestone, a launch-day announcement on it, and a follow-up after it) across the active connected social channels (still respecting any explicit channel or date boundaries the owner sets). Otherwise, when the owner asks to edit, move, or add specific posts, channels, or publication dates (not a campaign arc), keep the change strictly to those named posts, channels, and dates.",
     "Include key owner-supplied facts, figures, and proof points in each added or rewritten entry's brief so newly created drafts carry them immediately.",
+    ...(options.gtmChannelWeighting === true
+      ? [
+          `Preserve full monthly post volume across all live networks and keep each channel's role (primary, supporting, or syndicated) aligned with the business model${options.gtmModel ? ` (${options.gtmModel})` : ""}; never nag the owner to connect low-fit unconnected syndicated channels.`,
+        ]
+      : []),
     "Do not write a new strategy or touch the Brand Brain.",
     ...(lines.length > 0
       ? [
@@ -514,15 +591,42 @@ export function cmoStrategyRepairPrompt(
 }
 
 /**
+ * Canonical entry IDs and linked primary Social post UUIDs (lowercased)
+ * already present on the base strategy before this turn.
+ */
+export function cmoBaseEntryIds(
+  plan: Pick<MarketingStrategyPlan, "calendar">,
+  calendar: readonly CmoChangeEntry[] = [],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const entry of plan.calendar) {
+    ids.add(entry.id);
+    if (entry.socialPostId) {
+      ids.add(entry.socialPostId.toLowerCase());
+    }
+  }
+  for (const item of calendar) {
+    if (item.outside || item.videoCopyOf) continue;
+    ids.add(item.entry.id);
+    if (item.entry.socialPostId) {
+      ids.add(item.entry.socialPostId.toLowerCase());
+    }
+  }
+  return ids;
+}
+
+/**
  * A try with its repair: each field the fix sends replaces the try's, each
  * entry replaces its own by id or is added. An entry the fix skips leaves a
- * new strategy's calendar; a patch keeps it skipped, which is how a patch
- * drops a saved entry.
+ * new strategy's calendar; a patch keeps it skipped for entries that already
+ * existed in the base strategy (which is how a patch drops a saved entry),
+ * while deleting newly added same-turn entries that a repair drops.
  */
 export function withStrategyFix(
   candidate: StrategyAnswer,
   fix: StrategyAnswer,
   keepSkipped = false,
+  baseEntryIds?: ReadonlySet<string>,
 ): StrategyAnswer {
   const { calendar, ...fields } = fix;
   const sent = Object.fromEntries(
@@ -536,11 +640,39 @@ export function withStrategyFix(
   const entries = new Map(
     (candidate.calendar ?? []).map((entry) => [entry.id, entry]),
   );
+  const baseEntryIdsLower =
+    baseEntryIds === undefined
+      ? undefined
+      : new Set([...baseEntryIds].map((id) => id.toLowerCase()));
+  const isBaseEntry = (id: string) =>
+    baseEntryIds !== undefined &&
+    (baseEntryIds.has(id) ||
+      (baseEntryIdsLower?.has(id.toLowerCase()) ?? false));
   for (const entry of calendar ?? []) {
-    if (entry.status === "skipped" && !keepSkipped) entries.delete(entry.id);
-    else entries.set(entry.id, { ...entries.get(entry.id), ...entry });
+    if (
+      entry.status === "skipped" &&
+      (!keepSkipped || (baseEntryIds !== undefined && !isBaseEntry(entry.id)))
+    ) {
+      entries.delete(entry.id);
+    } else {
+      entries.set(entry.id, { ...entries.get(entry.id), ...entry });
+    }
   }
   return { ...candidate, ...sent, calendar: [...entries.values()] };
+}
+
+const ANSWER_TOOL_RETRY_MIN_MS = 10_000;
+
+function isMissingAnswerToolError(error: unknown): boolean {
+  if (ToolChoiceViolationError.isInstance(error)) return true;
+  if (!(error instanceof Error)) return false;
+  return (
+    error.name === "AI_ToolChoiceViolationError" ||
+    error.name === "NoToolCallError" ||
+    error.name === "AI_NoToolCallError" ||
+    /did not contain a call to the required tool/i.test(error.message) ||
+    error.message === "The strategy call answered without a strategy"
+  );
 }
 
 export interface StepContext {
@@ -555,11 +687,23 @@ export interface StepContext {
   pinnedBaseVersionId?: string | null;
 }
 
+type StrategyGenerateResult = {
+  toolCalls: ReadonlyArray<{ toolName: string; input?: unknown }>;
+  response: { messages: ModelMessage[] };
+  usage?: { inputTokens?: unknown; outputTokens?: unknown };
+  providerMetadata?: unknown;
+};
+
 /** One answer of the strong model, charged to the turn like its steps. */
-async function answer(
-  context: StepContext,
+export async function answer(
+  context: Pick<StepContext, "startedAt"> & {
+    input: Pick<ExecuteSokoBotToolInput, "turnId" | "sessionId">;
+  },
   system: string,
   messages: ModelMessage[],
+  runGenerate: (
+    options: Parameters<typeof generateText>[0],
+  ) => Promise<StrategyGenerateResult> = generateText,
 ): Promise<{
   strategy: StrategyAnswer;
   toOwner: string;
@@ -572,44 +716,65 @@ async function answer(
     model: CMO_STRATEGY_STEP_MODEL,
     purpose: "cmo",
   });
-  const left = STEP_BUDGET_MS - (Date.now() - context.startedAt);
-  const result = await generateText({
-    ...request,
-    providerOptions: {
-      ...request.providerOptions,
-      openai: { reasoningEffort: "low" },
-    },
-    system,
-    messages,
-    tools: {
-      [ANSWER_TOOL]: tool({
-        description:
-          "The strategy, or for a repair or change only what changes, and the sentence for the owner.",
-        inputSchema: answerSchema,
-      }),
-    },
-    toolChoice: { type: "tool", toolName: ANSWER_TOOL },
-    maxOutputTokens: 32_000,
-    abortSignal: AbortSignal.timeout(Math.max(left, 5_000)),
-    telemetry: modelCallTelemetryFor("cmo-strategy-step"),
-  }).catch(rethrowAiGatewayFailure);
-  await new RuntimeEventLog(context.input.turnId, context.input.sessionId)
-    .append(
-      runtimeEvent("step.completed", {
-        modelId: CMO_STRATEGY_STEP_MODEL,
-        usage: gatewayCallUsage(result),
-      }),
-    )
-    .catch(() => undefined);
-  const call = result.toolCalls.find((item) => item.toolName === ANSWER_TOOL);
-  if (!call) throw new Error("The strategy call answered without a strategy");
-  const raw = (call.input ?? {}) as { strategy?: unknown; toOwner?: unknown };
-  const fitted = cmoFitStrategy(raw.strategy ?? {});
-  return {
-    ...fitted,
-    toOwner: typeof raw.toOwner === "string" ? raw.toOwner.trim() : "",
-    message: result.response.messages,
+  const callOnce = async (attemptMessages: ModelMessage[]) => {
+    const left = STEP_BUDGET_MS - (Date.now() - context.startedAt);
+    const result = await runGenerate({
+      ...request,
+      providerOptions: {
+        ...request.providerOptions,
+        openai: { reasoningEffort: "low" },
+      },
+      system,
+      messages: attemptMessages,
+      tools: {
+        [ANSWER_TOOL]: tool({
+          description:
+            "The strategy, or for a repair or change only what changes, and the sentence for the owner.",
+          inputSchema: answerSchema,
+        }),
+      },
+      toolChoice: { type: "tool", toolName: ANSWER_TOOL },
+      maxOutputTokens: 32_000,
+      abortSignal: AbortSignal.timeout(Math.max(left, 5_000)),
+      telemetry: modelCallTelemetryFor("cmo-strategy-step"),
+    }).catch(rethrowAiGatewayFailure);
+    await new RuntimeEventLog(context.input.turnId, context.input.sessionId)
+      .append(
+        runtimeEvent("step.completed", {
+          modelId: CMO_STRATEGY_STEP_MODEL,
+          usage: gatewayCallUsage(result),
+        }),
+      )
+      .catch(() => undefined);
+    const call = result.toolCalls.find((item) => item.toolName === ANSWER_TOOL);
+    if (!call) throw new Error("The strategy call answered without a strategy");
+    const raw = (call.input ?? {}) as { strategy?: unknown; toOwner?: unknown };
+    const fitted = cmoFitStrategy(raw.strategy ?? {});
+    return {
+      ...fitted,
+      toOwner: typeof raw.toOwner === "string" ? raw.toOwner.trim() : "",
+      message: result.response.messages,
+    };
   };
+  try {
+    return await callOnce(messages);
+  } catch (error) {
+    const remaining = STEP_BUDGET_MS - (Date.now() - context.startedAt);
+    if (
+      !isMissingAnswerToolError(error) ||
+      remaining < ANSWER_TOOL_RETRY_MIN_MS
+    ) {
+      throw error;
+    }
+    const retryMessages: ModelMessage[] = [
+      ...messages,
+      {
+        role: "user",
+        content: `Your previous response omitted the required ${ANSWER_TOOL} tool call. Respond now with a single ${ANSWER_TOOL} tool call containing both strategy and toOwner.`,
+      },
+    ];
+    return await callOnce(retryMessages);
+  }
 }
 
 const STRATEGY_SCHEMA =
@@ -898,11 +1063,21 @@ async function runStep(context: StepContext): Promise<StepEnd> {
           )
         : cmoChangeCalendar(plan.calendar, [])
       : [];
+  const gtmChannelWeighting = cmoUsesGtmChannelWeighting(version);
+  const brandBrain = gtmChannelWeighting
+    ? parseBrandBrain(cuso?.brandBrain)
+    : null;
   const briefResult = change
     ? buildCmoStrategyChangeBrief(
         cuso?.businessName ?? "the business",
         change,
         calendar,
+        gtmChannelWeighting
+          ? {
+              gtmChannelWeighting: true,
+              gtmModel: brandBrain?.gtmModel ?? null,
+            }
+          : undefined,
       )
     : null;
   const brief = briefResult?.brief ?? cmoStrategyBrief(turn.userMessage);
@@ -917,12 +1092,22 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   );
   const system = cmoStrategyStepSystem(version);
   const messages: ModelMessage[] = [
-    { role: "user", content: cmoStrategyStepPrompt(brief, context_) },
+    {
+      role: "user",
+      content: cmoStrategyStepPrompt(
+        brief,
+        context_,
+        gtmChannelWeighting ? { gtmChannelWeighting: true } : undefined,
+      ),
+    },
   ];
   const first = await answer(context, system, messages);
   let last = first.message;
   const result = await cmoRepairLoop({
     part: change ? "patch" : "all",
+    ...(change && plan
+      ? { baseEntryIds: cmoBaseEntryIds(plan, calendar) }
+      : {}),
     first,
     save: (round, strategy, issues, candidateId) =>
       cmoSaveAnswer(
@@ -1014,6 +1199,8 @@ export interface CmoStepAnswer {
  */
 export async function cmoRepairLoop(input: {
   part: "all" | "patch";
+  /** Entry IDs present in the base strategy before this turn; repair skips delete newly added IDs outside this set. */
+  baseEntryIds?: ReadonlySet<string>;
   first: CmoStepAnswer;
   /** Saves one try; its problems are the saved version's, checked whole, or why nothing was saved. */
   save: (
@@ -1028,7 +1215,7 @@ export async function cmoRepairLoop(input: {
   ) => Promise<CmoStepAnswer>;
   mayRepair: () => boolean;
 }): Promise<StepEnd> {
-  const { part, first } = input;
+  const { part, baseEntryIds, first } = input;
   // A new strategy's try is always whole. A change's try is the patch not
   // saved yet: a refused patch's corrections stay in it for the next try.
   let attempt = first.strategy;
@@ -1050,7 +1237,12 @@ export async function cmoRepairLoop(input: {
   ) {
     const fix = await input.repair(round, outcome.problems);
     const fitted = cmoFitStrategy(
-      withStrategyFix(attempt, fix.strategy, part === "patch"),
+      withStrategyFix(
+        attempt,
+        fix.strategy,
+        part === "patch",
+        saved ? undefined : baseEntryIds,
+      ),
     );
     attempt = fitted.strategy;
     outcome = await input.save(
@@ -1532,7 +1724,7 @@ export function cmoStrategyStepAnswer(
       ...(surfaceOutside ? outsideFields : {}),
       next: surfaceOutside
         ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${outsideNote}${clippedNote}${incompleteNote}`
-        : "The change is saved as a new strategy version that waits for the owner's approval; no upcoming post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.",
+        : "The change is saved as a new strategy version that waits for the owner's approval; this strategy version has not changed any planned posts yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that the strategy change takes effect once they approve it, and what else you did.",
     };
   }
   return {
@@ -1552,6 +1744,11 @@ export interface OwnerApplyGateResult {
   costUsd: number;
 }
 
+async function resolveCusoTimeZone(sokoBotId: string): Promise<string> {
+  const cuso = await findCusoForBot(sokoBotId);
+  return cuso ? planTimeZone(cuso.projectId) : "UTC";
+}
+
 /**
  * Decides before generation whether this chat change carries the owner's
  * direct approval (G1: top-level direct human owner/admin chat, never a
@@ -1565,14 +1762,19 @@ export async function resolveOwnerApplyGate(
       id: string;
       versionId: string | null;
       actingUserId: string | null;
+      sokoBotId?: string;
     };
     strategyTurn: boolean;
     change: string | null;
     ownerMessage: string;
+    /** Originating owner turn timestamp for resolving relative dates in intent check. */
+    ownerMessageAt?: Date;
   },
   deps: {
     approves?: typeof ownerChatApproves;
     previousReply?: typeof loadPreviousAssistantReply;
+    loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
+    loadTimeZone?: (sokoBotId: string) => Promise<string>;
     requestsChange?: typeof ownerChatRequestsChange;
   } = {},
 ): Promise<OwnerApplyGateResult> {
@@ -1588,13 +1790,30 @@ export async function resolveOwnerApplyGate(
   if (!(await approves(input.turn))) {
     return { apply: false, costUsd: 0 };
   }
-  const previousAssistantReply = await (
-    deps.previousReply ?? loadPreviousAssistantReply
-  )(input.turn.id);
+  const loadSources = deps.loadSourceExcerpts ?? loadTurnSourceExcerpts;
+  const loadTimeZone = deps.loadTimeZone ?? resolveCusoTimeZone;
+  const [previousAssistantReply, sourceReads, timeZone] = await Promise.all([
+    (deps.previousReply ?? loadPreviousAssistantReply)(input.turn.id),
+    loadSources(input.turn.id).catch(
+      (): CmoTurnSourceExcerpts | undefined => undefined,
+    ),
+    input.ownerMessageAt
+      ? input.turn.sokoBotId
+        ? loadTimeZone(input.turn.sokoBotId).catch(() => "UTC")
+        : Promise.resolve("UTC")
+      : Promise.resolve(undefined),
+  ]);
+  const currentDate =
+    input.ownerMessageAt && timeZone
+      ? formatProjectLocalDate(input.ownerMessageAt, timeZone)
+      : undefined;
   const intent = await (deps.requestsChange ?? ownerChatRequestsChange)({
     ownerMessage: input.ownerMessage,
     proposedChange: input.change,
     previousAssistantReply,
+    ...(sourceReads ? { sourceExcerpts: sourceReads.excerpts } : {}),
+    ...(currentDate ? { currentDate } : {}),
+    ...(timeZone ? { timeZone } : {}),
   });
   if (!intent.approved) {
     return {
@@ -1608,6 +1827,105 @@ export async function resolveOwnerApplyGate(
     ...(previousAssistantReply ? { previousAssistantReply } : {}),
     costUsd: intent.costUsd,
   };
+}
+
+export interface SyncChildSaveStrategyInput {
+  turnId: string;
+  parentToolCallId: string;
+  versionId: string;
+  receipts: string[];
+  refused: string[];
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Updates a child `save_strategy` tool-call result after `withOwnerApply`
+ * approves the same version, so the chronological tool-call log never keeps a
+ * stale `approved: false` / `"unchanged: ..."` receipt for an approved version.
+ */
+export function synchronizedSaveStrategyResult(
+  stored: unknown,
+  input: Pick<SyncChildSaveStrategyInput, "versionId" | "receipts" | "refused">,
+): Record<string, unknown> {
+  const base: Record<string, unknown> = isPlainRecord(stored)
+    ? { ...stored }
+    : {};
+  if (base.truncated === true) {
+    // Drop stale truncated preview text that may still quote approved:false or
+    // "unchanged: they follow this version once the owner approves it".
+    delete base.preview;
+  }
+  const upcomingPosts =
+    input.receipts.length > 0
+      ? "applied: upcoming posts updated to match this approved version"
+      : input.refused.length > 0
+        ? "applied: strategy approved, but planned post edits were refused (see postsNotChanged)"
+        : "checked: no upcoming plan post needed changes";
+  return {
+    ...base,
+    saved: typeof base.saved === "string" ? base.saved : "strategy",
+    versionId: input.versionId,
+    approved: true,
+    upcomingPosts,
+    ...(input.receipts.length > 0 ? { postsChanged: input.receipts } : {}),
+    ...(input.refused.length > 0 ? { postsNotChanged: input.refused } : {}),
+  };
+}
+
+interface ChildSaveStrategyStore {
+  findMany: (args: {
+    where: {
+      turnId: string;
+      capability: "save_strategy";
+      status: "COMPLETED";
+      toolCallId: { startsWith: string };
+    };
+    select: { id: true; targetId: true; result: true };
+  }) => Promise<
+    Array<{ id: string; targetId: string | null; result: unknown }>
+  >;
+  update: (args: {
+    where: { id: string };
+    data: { result: Prisma.InputJsonValue };
+  }) => Promise<unknown>;
+}
+
+/**
+ * Synchronizes completed child `save_strategy` rows recorded under this
+ * `write_strategy` call once `withOwnerApply` promotes `versionId` to approved.
+ */
+export async function syncChildSaveStrategyToolCalls(
+  input: SyncChildSaveStrategyInput,
+  store: ChildSaveStrategyStore = prisma.sokoBotToolCall,
+): Promise<number> {
+  const rows = await store.findMany({
+    where: {
+      turnId: input.turnId,
+      capability: "save_strategy",
+      status: "COMPLETED",
+      toolCallId: { startsWith: `${input.parentToolCallId}:save:` },
+    },
+    select: { id: true, targetId: true, result: true },
+  });
+  let updated = 0;
+  for (const row of rows) {
+    const matchesVersion =
+      row.targetId === input.versionId ||
+      (isPlainRecord(row.result) && row.result.versionId === input.versionId);
+    if (!matchesVersion) continue;
+    const nextResult = synchronizedSaveStrategyResult(row.result, input);
+    await store.update({
+      where: { id: row.id },
+      data: {
+        result: persistedToolResult(nextResult, "save_strategy"),
+      },
+    });
+    updated += 1;
+  }
+  return updated;
 }
 
 /**
@@ -1643,7 +1961,7 @@ export async function withOwnerApply(
       approvedAt?: Date | null;
     } | null>;
     loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
-    startProduction?: typeof startCmoProductionForProject;
+    syncChildSaveStrategyCalls?: typeof syncChildSaveStrategyToolCalls;
     listOutsidePlanPosts?: typeof listOutsidePlanUpcomingPosts;
   } = {},
 ): Promise<StepEnd> {
@@ -1920,17 +2238,25 @@ export async function withOwnerApply(
     | null
     | undefined;
   if (apply.applied) {
+    // Synchronize nested save_strategy tool-call rows recorded during this step
+    // so the turn log never retains a later approved:false receipt for the
+    // version that withOwnerApply just promoted to approved:true.
+    await (deps.syncChildSaveStrategyCalls ?? syncChildSaveStrategyToolCalls)({
+      turnId: turn.id,
+      parentToolCallId: input.toolInput.toolCallId,
+      versionId: end.versionId,
+      receipts: apply.receipts,
+      refused: apply.refused,
+    }).catch(() => undefined);
     try {
       knownVersion = await loadVersion(end.versionId);
     } catch {
       knownVersion = null;
     }
-    if (knownVersion && apply.receipts.length > 0) {
-      // New and rewritten drafts get their words and pictures from production.
-      await (deps.startProduction ?? startCmoProductionForProject)(
-        knownVersion.projectId,
-      ).catch(() => {});
-    }
+    // Production is deferred until after this foreground CHAT turn settles
+    // (afterCmoTurn -> startCmoProduction(..., { onlyIfPending: true })) so no
+    // concurrent EVENT run races CHAT's update_social_post/report_update calls
+    // or spawns when zero undrafted pieces remain.
   }
   const outside = apply.applied
     ? await loadOutside(end.versionId, knownVersion, {
@@ -2055,6 +2381,7 @@ export async function writeCmoStrategy(
           strategyTurn,
           change,
           ownerMessage: turn.userMessage,
+          ownerMessageAt: turn.createdAt,
         }).catch(
           (): OwnerApplyGateResult => ({
             apply: false,

@@ -2,7 +2,7 @@
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { SearchCheck } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
@@ -12,8 +12,11 @@ import { SeoCopyButton, useSeoActionInstructions } from "./seo-action-copy";
 import { SeoActionTaskButton, useSeoActionFinding } from "./seo-action-finding";
 import { SeoActionImpact } from "./seo-action-impact";
 import { SeoBriefFollowUp, SeoBriefPagePriority } from "./seo-brief-summary";
+import { SeoDismissalReason } from "./seo-dismissal-reason";
 import { seoFollowUpText } from "./seo-followup-review";
+import { SeoFindingList } from "./seo-overview";
 import { type SeoIssueSeverity, seoOverviewModel } from "./seo-overview-model";
+import { seoActionPlanPriority } from "./seo-report-plan-model";
 import {
   SEO_SEVERITY_MARK_CLASS,
   SeoFoldSummary,
@@ -27,8 +30,8 @@ import { useSeoActionCheck } from "./use-seo-action-check";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
- * The tint of the impact chip and the found line follows the impact: the orange of an issue, the grey of a minor
- * one or a suggestion, as the dot of the impact label.
+ * The tint of the severity chip and the found line follows the severity: the orange of an issue, the grey of a minor
+ * one or a suggestion, as the dot of the severity label.
  */
 const TINT: Record<SeoIssueSeverity | "none", { fill: string; edge: string }> =
   {
@@ -53,6 +56,7 @@ export function SeoActionDetail({
   severity: SeoIssueSeverity | null;
 }) {
   const t = useTranslations("App.Seo");
+  const locale = useLocale();
   const format = useFormatter();
   const report = useSeoResultTranslations("App.Seo");
   const finding = useSeoActionFinding(action, model);
@@ -71,6 +75,8 @@ export function SeoActionDetail({
     observations.push(report("actions.rankingEvidence"));
   const overview = seoOverviewModel(model.data);
   const problem = overview.actionProblem(action);
+  // The issues the action fixes, each with its own evidence and its own Dismiss: the action stays.
+  const findings = overview.actionFindings(action);
   const page = model.data.pages.find((item) => item.url === action.pageUrl);
   const followUp = model.brief?.data?.followUps?.find(
     (item) => item.pageId === page?.id,
@@ -82,6 +88,8 @@ export function SeoActionDetail({
   const effort = `${report("actions.effort")}: ${report(`priority.${action.effort}`)}`;
   // Dismissed is a reader's decision, not a state a check confirmed: it says so apart from the status chips.
   const dismissed = action.dismissed === true;
+  // The plan's own rating of the step this action belongs to. A dismissed action is no step of the plan any more.
+  const priority = dismissed ? null : seoActionPlanPriority(model.data, action);
   return (
     <>
       {/* The top padding keeps the close button clear of the title. */}
@@ -124,21 +132,30 @@ export function SeoActionDetail({
             ],
           ]}
         />
-        {/* The impact, the state and the effort describe the action; they stand under its page, not over its title. */}
+        {/* The severity of the issue, the plan's rating of its step, the state and the effort describe the action;
+            they stand under its page, not over its title. */}
         <div lang="en" className="flex flex-wrap items-center gap-1.5">
           {severity ? (
             <Chip
-              title={report(`severityHint.${severity}`)}
               className={tint.fill}
               mark={SEO_SEVERITY_MARK_CLASS[severity]}
             >
-              {report(`severity.${severity}`)}
+              {report("issueSeverity.label")}:{" "}
+              {report(`issueSeverity.${severity}`)}
             </Chip>
           ) : (
             <Chip className="text-muted-foreground border">
               {report(`actions.kind.${action.kind}`)}
             </Chip>
           )}
+          {priority ? (
+            <Chip className="text-muted-foreground border">
+              <span lang={locale}>
+                {t("planMessage.priorityName")}:{" "}
+                {t(`planMessage.priority.${priority}`)}
+              </span>
+            </Chip>
+          ) : null}
           {action.status !== "recommended" &&
           action.status !== "needs_review" ? (
             <Chip className="text-muted-foreground border">
@@ -165,9 +182,7 @@ export function SeoActionDetail({
             </Chip>
           ) : null}
           {action.effort !== "unknown" && (
-            <Chip className="bg-muted text-muted-foreground" title={effort}>
-              {effort}
-            </Chip>
+            <Chip className="bg-muted text-muted-foreground">{effort}</Chip>
           )}
           {dismissed && (
             <Chip className="text-muted-foreground border border-dashed">
@@ -175,29 +190,45 @@ export function SeoActionDetail({
             </Chip>
           )}
         </div>
+        {/* What each level means, in words: a touch and a keyboard cannot hover a caption for its hint. */}
+        {severity || priority ? (
+          <div className="text-muted-foreground space-y-0.5 text-xs">
+            {severity ? (
+              <p lang="en">{report(`severityHint.${severity}`)}</p>
+            ) : null}
+            {priority ? (
+              <p lang={locale}>{t(`planMessage.priorityHint.${priority}`)}</p>
+            ) : null}
+          </div>
+        ) : null}
         {/* The words keep a dismissed action from reading as verified: the check still finds the issue. */}
-        {dismissed && (
+        {dismissed && action.status !== "verified" && (
           <p className="text-muted-foreground text-xs">
             {t("actions.dismissed.note")}
           </p>
         )}
+        {dismissed && (
+          <SeoDismissalReason
+            reason={action.dismissedReason}
+            canEdit={model.data.availableActions.canEdit}
+            pending={model.pending}
+            onSave={(reason) => model.setActionDismissed(action, true, reason)}
+          />
+        )}
         {/* A quiet word under the facts, not a fourth button in the bar: the bar is for the work. Dismiss only
             with the edit right, and never in place of a verification; Restore is the way back. */}
-        {model.data.availableActions.canEdit &&
-          (dismissed || action.status !== "verified") && (
-            <Button
-              type="button"
-              size="sm"
-              variant="link"
-              className="text-muted-foreground h-auto p-0 text-xs"
-              loading={model.pending}
-              onClick={() => void model.setActionDismissed(action, !dismissed)}
-            >
-              {dismissed
-                ? t("actions.dismissed.restore")
-                : t("actions.dismiss")}
-            </Button>
-          )}
+        {model.data.availableActions.canEdit && (
+          <Button
+            type="button"
+            size="sm"
+            variant="link"
+            className="text-muted-foreground h-auto p-0 text-xs"
+            loading={model.pending}
+            onClick={() => void model.setActionDismissed(action, !dismissed)}
+          >
+            {dismissed ? t("actions.dismissed.restore") : t("actions.dismiss")}
+          </Button>
+        )}
       </div>
       {/* The body gives up its room first, down to a floor: on a very short screen the whole dialog scrolls, so
           the buttons at the foot stay in reach. */}
@@ -220,6 +251,16 @@ export function SeoActionDetail({
             {problem?.footnote ? ` ${problem.footnote}` : null}
           </p>
         )}
+        {findings.length ? (
+          <DetailPart title={report("overview.findings")}>
+            {/* The dialog's head names the action's page: the rows need not repeat its link. */}
+            <SeoFindingList
+              model={model}
+              findings={findings}
+              showPage={false}
+            />
+          </DetailPart>
+        ) : null}
         {/* The change and the draft come first after the finding: they are what the owner acts on. The goal, the
             impact and the later review are its reasons and its measurements, and follow. Before and after stack, so a
             long title reads on whole lines and the two boxes start at the same edge. */}

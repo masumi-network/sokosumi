@@ -2,12 +2,18 @@ import {
   CMO_PLAYBOOKS_SKILL,
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
   cmoReadsPlaybooks,
+  cmoUsesGtmChannelWeighting,
+  cmoUsesWeeklyMetricsAdaptation,
   evaluateScenario,
   getSokoBotVersion,
   isSokoBotSandboxCapability,
+  isWritingSkillEnabled,
   type ScenarioCheck,
+  SOKO_BOT_PLAYBOOKS_SKILL,
   type SokoBotJudgeVerdict,
   type SokoBotScenario,
+  type SokoBotVersion,
+  sokoBotReadsPlaybooks,
   WRITING_SKILLS,
 } from "@sokosumi/soko-bot";
 import { databaseNow } from "@/lib/db/database-now";
@@ -85,11 +91,19 @@ import {
   shortFormChecks,
 } from "./eval-cmo-short-forms";
 import { CMO_SKILL_CASE_IDS, skillChecks } from "./eval-cmo-skills";
+import {
+  cmoStrategyRequestChecks,
+  STRATEGY_REQUEST_CASE_IDS,
+} from "./eval-cmo-strategy-request";
 import { CMO_CORRECTION_CASE_ID, correctionChecks } from "./eval-cmo-variety";
 import {
   CMO_WEEKLY_REVIEW_CASE_ID,
   weeklyReviewChecks,
 } from "./eval-cmo-weekly-review";
+import {
+  isContextOnDemandCase,
+  prepareContextOnDemandCase,
+} from "./eval-context-on-demand";
 import {
   type EvalInfrastructureFailure,
   infrastructureCaseOutcome,
@@ -227,23 +241,56 @@ async function startFollowUp(
   return started.turnId;
 }
 
+/** Pure check for whether `version` lacks any playbook required by `readsSkills`. */
+export function versionLacksPlaybooks(
+  readsSkills: readonly string[] | undefined,
+  version: Pick<
+    SokoBotVersion,
+    "profile" | "skills" | "gtmChannelWeighting" | "weeklyMetricsAdaptation"
+  >,
+): boolean {
+  if (!readsSkills?.length) return false;
+  const playbooksById = new Map(
+    WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
+      (skill) => [skill.id, skill] as const,
+    ),
+  );
+  const requestedPlaybooks = readsSkills
+    .map((id) => playbooksById.get(id))
+    .filter((skill) => skill !== undefined);
+  if (requestedPlaybooks.length === 0) return false;
+  const hasPlaybooks =
+    cmoReadsPlaybooks(version.skills) || sokoBotReadsPlaybooks(version.skills);
+  const optIns = {
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+  };
+  return requestedPlaybooks.some((skill) =>
+    skill.optInFlag ? !isWritingSkillEnabled(skill, optIns) : !hasPlaybooks,
+  );
+}
+
 /** A case that reads a playbook the lane's Cuso version does not list. */
 async function lacksPlaybooks(
   scenario: SokoBotScenario,
   sokoBotId: string,
 ): Promise<boolean> {
+  if (!scenario.expect.readsSkills?.length) return false;
   const playbooks = new Set(
     WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
       (skill) => skill.id,
     ),
   );
-  if (!scenario.expect.readsSkills?.some((id) => playbooks.has(id)))
+  if (!scenario.expect.readsSkills.some((id) => playbooks.has(id)))
     return false;
   const bot = await prisma.sokoBot.findUniqueOrThrow({
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  return !cmoReadsPlaybooks(getSokoBotVersion(bot.versionId).skills);
+  return versionLacksPlaybooks(
+    scenario.expect.readsSkills,
+    getSokoBotVersion(bot.versionId),
+  );
 }
 
 async function startScenario(
@@ -279,11 +326,13 @@ async function startScenario(
     }
   }
   if (await botIsBusy(sokoBotId)) return { kind: "busy" };
-  if (bot === "cuso" && (await lacksPlaybooks(scenario, sokoBotId)))
+  if (await lacksPlaybooks(scenario, sokoBotId))
     return {
       kind: "done",
       outcome: skipped(
-        `Needs a Cuso version with the playbooks (${CMO_PLAYBOOKS_SKILL})`,
+        bot === "cuso"
+          ? `Needs a Cuso version with the playbooks (${CMO_PLAYBOOKS_SKILL})`
+          : `Needs a Soko Bot version with the playbooks (${SOKO_BOT_PLAYBOOKS_SKILL})`,
       ),
     };
   let state: Record<string, unknown> = prepare
@@ -305,6 +354,8 @@ async function startScenario(
     await prepareSokoBotCompetitorCase(lane);
   if (bot === "soko-bot" && isSchedulesCase(scenario.id))
     await prepareSchedulesCase(lane, scenario.id);
+  if (bot === "soko-bot" && isContextOnDemandCase(scenario.id))
+    await prepareContextOnDemandCase(lane, scenario.id);
   if (bot === "soko-bot" && isA2aScenario(scenario))
     state = { ...state, ...(await prepareA2aCase(lane, scenario)) };
   if (seoCase) {
@@ -474,6 +525,12 @@ async function pollScenario(
   }
   if (scenario.id === CHANGE_THEN_DRAFTS_CASE_ID) {
     const extra = await cmoChangeThenDraftsChecks(lane, context.startedAt);
+    result.checks.push(...extra);
+    result.total += extra.length;
+    result.passed += extra.filter((check) => check.pass).length;
+  }
+  if (STRATEGY_REQUEST_CASE_IDS.includes(scenario.id)) {
+    const extra = await cmoStrategyRequestChecks(scenario.id, lane, turnId);
     result.checks.push(...extra);
     result.total += extra.length;
     result.passed += extra.filter((check) => check.pass).length;

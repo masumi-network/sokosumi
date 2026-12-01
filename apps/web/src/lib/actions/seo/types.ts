@@ -12,6 +12,7 @@ import type {
   SaveProjectSeoCompetitorRequest,
   SaveProjectSeoKeywordRequest,
   SetProjectSeoActionDismissedRequest,
+  SetProjectSeoReviewDismissedRequest,
   SyncProjectSeoStatisticsRequest,
   TaskScheduleRuleReplacement,
   UpdateProjectSeoScopeRequest,
@@ -52,6 +53,7 @@ export type SeoCommand =
   | { kind: "save_competitor"; body: SaveProjectSeoCompetitorRequest }
   | { kind: "acknowledge_review"; body: AcknowledgeProjectSeoReviewRequest }
   | ({ kind: "set_action_dismissed" } & SetProjectSeoActionDismissedRequest)
+  | { kind: "set_review_dismissed"; body: SetProjectSeoReviewDismissedRequest }
   | { kind: "create_action_task"; body: CreateProjectSeoActionTaskRequest }
   | { kind: "sync_statistics"; body: SyncProjectSeoStatisticsRequest };
 

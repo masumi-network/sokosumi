@@ -41,7 +41,6 @@ import {
   loadSeoRankSources,
 } from "./project-seo-rank-sources";
 import { seoRankKeys, withSeoRankings } from "./project-seo-rankings";
-import { loadSeoRunDiffBaselines } from "./project-seo-run-diff-baselines";
 import { loadSeoBrandTerms } from "./project-seo-settings.service";
 import {
   canConfirmSeoCompetitor,
@@ -52,8 +51,6 @@ import {
   requireSeoOwner,
   requireSeoPages,
   resolveSeoScope,
-  SEO_EVIDENCE_ORDER,
-  SEO_WORKSPACE_EVIDENCE_LIMIT,
   type SeoMutationHooks,
   seoLinkedTaskWhere,
   seoOwnerData,
@@ -65,10 +62,10 @@ import { readSeoActionState } from "./seo-action-review-store";
 import { readAuditPerformanceSummaries } from "./seo-audit-performance-summary";
 import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
 import { seoDispatchInputs } from "./seo-crawl-next.service";
-import { projectLegacyIndexingProvenance } from "./seo-indexing-provenance";
 import { loadPrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
 import { privateTopicQueries } from "./seo-private-topic-queries";
 import { loadSeoReviewHistory } from "./seo-recommendation-history";
+import { loadSeoWorkspaceObservations } from "./seo-workspace-observations";
 
 export async function addProjectSeoPage(
   actor: SeoActor,
@@ -421,91 +418,13 @@ export async function recordNativeSeoMetrics(
       );
 }
 
-/** Native metric snapshots: the newest syncs the workspace shows. */
-const SEO_WORKSPACE_METRICS_LIMIT = 100;
-
-/**
- * Loads public evidence and private metric snapshots with separate caps, so
- * frequent syncs never push an audit out of the bounded history. Rows come
- * newest first, as the projection expects.
- */
-async function loadSeoWorkspaceObservations(
-  actor: SeoActor,
-  pageIds: string[],
-  privateMetricsAllowed: boolean,
-  includePrivateIndexing: boolean,
-) {
-  // Settings rows cover no page, so the page filter keeps them out.
-  const where = { ...seoOwnerWhere(actor), pageIds: { hasSome: pageIds } };
-  const [evidence, metrics] = await Promise.all([
-    prisma.projectSeoObservation.findMany({
-      where: { ...where, ownerId: null },
-      orderBy: SEO_EVIDENCE_ORDER,
-      take: SEO_WORKSPACE_EVIDENCE_LIMIT,
-    }),
-    privateMetricsAllowed
-      ? prisma.projectSeoObservation.findMany({
-          where: {
-            ...where,
-            kind: "metrics",
-            visibility: seoVisibilityFor(actor),
-            ...(actor.organizationId
-              ? { ownerId: { not: null } }
-              : { ownerId: actor.userId }),
-          },
-          orderBy: { observedAt: "desc" },
-          take: SEO_WORKSPACE_METRICS_LIMIT,
-        })
-      : [],
-  ]);
-  const diffBaselines = await loadSeoRunDiffBaselines(
-    where,
-    evidence,
-    SEO_WORKSPACE_EVIDENCE_LIMIT,
-  );
-  const taskIds = evidence.flatMap((row) =>
-    row.kind === "audit_full" && row.sourceTaskId ? [row.sourceTaskId] : [],
-  );
-  // One newest private assessment per loaded audit. Unrelated syncs cannot evict its Console findings.
-  const indexing =
-    privateMetricsAllowed && includePrivateIndexing && taskIds.length
-      ? await prisma.projectSeoObservation.findMany({
-          where: {
-            ...where,
-            kind: { in: ["index_triage", "site_evidence", "index_inspection"] },
-            ownerId: actor.userId,
-            visibility: "PRIVATE",
-            sourceTaskId: { in: taskIds },
-          },
-          orderBy: [
-            { observedAt: "desc" },
-            { createdAt: "desc" },
-            { id: "desc" },
-          ],
-          distinct: ["sourceTaskId", "kind"],
-          take: SEO_WORKSPACE_EVIDENCE_LIMIT * 3,
-        })
-      : [];
-  return {
-    observations: [
-      ...evidence,
-      ...metrics,
-      ...(await projectLegacyIndexingProvenance(actor, indexing)),
-    ].sort((a, b) => b.observedAt.getTime() - a.observedAt.getTime()),
-    historyLimited:
-      evidence.length >= SEO_WORKSPACE_EVIDENCE_LIMIT ||
-      metrics.length >= SEO_WORKSPACE_METRICS_LIMIT,
-    evidenceLimited: evidence.length >= SEO_WORKSPACE_EVIDENCE_LIMIT,
-    diffBaselines,
-  };
-}
-
 export async function getProjectSeoWorkspace(
   actor: SeoActor,
   query: SeoWorkspaceQuery = {},
   options: {
     includePrivateIndexing?: boolean;
     includePrivateReviews?: boolean;
+    includeTaskPlans?: boolean | "shared_chat";
     includeAuditPerformance?: boolean;
     /** The caller's window length. The audit performance read brings the default one. */
     actionImpact?: { days?: number; ownerId?: string };
@@ -518,7 +437,7 @@ export async function getProjectSeoWorkspace(
   const [
     pages,
     scopes,
-    { observations, historyLimited, evidenceLimited, diffBaselines },
+    { observations, historyLimited, evidenceLimited, diffBaselines, taskPlans },
     keywords,
     competitors,
     analyses,
@@ -540,6 +459,7 @@ export async function getProjectSeoWorkspace(
       scope.pageIds,
       privateMetricsAllowed,
       options.includePrivateIndexing !== false,
+      options.includeTaskPlans ?? false,
     ),
     prisma.projectSeoKeyword.findMany({
       where: seoOwnerWhere(actor),
@@ -701,6 +621,15 @@ export async function getProjectSeoWorkspace(
       : undefined;
   const monitored = {
     ...workspace,
+    observations: workspace.observations.map((row) =>
+      row.auditPlan && taskPlans.has(row.id)
+        ? {
+            ...row,
+            auditPlanAudience: "task" as const,
+            auditPlanChatAvailable: taskPlans.get(row.id)?.chatAvailable,
+          }
+        : row,
+    ),
     ...(options.includeAuditPerformance &&
       privateMetricsAllowed &&
       !actor.sokoBotId &&

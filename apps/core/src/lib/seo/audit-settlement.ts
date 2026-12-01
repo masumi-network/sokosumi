@@ -134,6 +134,7 @@ export async function prepareAuditSettlement(
   body: AuditPayment,
   boundWorker: boolean,
   onApprovedCompletion?: () => void,
+  onSeoAnalysis?: () => void,
 ) {
   if (
     !body.fullAuditCost &&
@@ -146,6 +147,7 @@ export async function prepareAuditSettlement(
     where: { taskId: task.id },
     select: { id: true, kind: true, request: true },
   });
+  if (analysis) onSeoAnalysis?.();
   const request = analysis?.request;
   if (
     body.status === "COMPLETED" &&

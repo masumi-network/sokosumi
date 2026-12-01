@@ -2,13 +2,36 @@ import { describe, expect, it } from "vitest";
 
 import { citationsIn } from "./citations";
 import {
+  PROVIDER_INBOX_PAGE_TOKEN,
   persistedToolResult,
   storableJsonValue,
+  TOOL_RESULT_MAX_BYTES,
   truncateUtf8,
 } from "./persisted-value";
 import { RECORDED_SAVES } from "./turn-loop";
 
 describe("persistedToolResult", () => {
+  it("keeps the inbox cursor on a truncated page and redacts same-named mail fields", () => {
+    const cursor = "pm_abcdefghijkl";
+    const page = {
+      messages: [{ nextPageToken: cursor }],
+      nextPageToken: cursor,
+      [PROVIDER_INBOX_PAGE_TOKEN]: cursor,
+    };
+    expect(persistedToolResult(page, "search_inbox")).toMatchObject({
+      messages: [{ nextPageToken: "[Sensitive value removed]" }],
+      nextPageToken: cursor,
+    });
+    const stored = persistedToolResult(
+      { ...page, note: "x".repeat(TOOL_RESULT_MAX_BYTES) },
+      "search_inbox",
+    );
+    expect(stored).toMatchObject({ truncated: true, nextPageToken: cursor });
+    expect(Buffer.byteLength(JSON.stringify(stored))).toBeLessThanOrEqual(
+      TOOL_RESULT_MAX_BYTES,
+    );
+  });
+
   it("drops NUL and lone surrogates Postgres jsonb refuses", () => {
     const stored = JSON.stringify(
       persistedToolResult({
@@ -63,6 +86,58 @@ describe("persistedToolResult", () => {
     expect(Buffer.byteLength(JSON.stringify(stored))).toBeLessThanOrEqual(
       16_384,
     );
+  });
+
+  it("keeps handed-back ids whole only on a month writer receipt", () => {
+    const receipt = {
+      handedBack: ["p1", "p2"],
+      refused: Array.from({ length: 30 }, () => ({ reason: "x".repeat(800) })),
+    };
+    expect(persistedToolResult(receipt, "write_month_pieces")).toMatchObject({
+      handedBack: ["p1", "p2"],
+    });
+    expect(persistedToolResult(receipt, "read_calendar")).not.toHaveProperty(
+      "handedBack",
+    );
+  });
+
+  it("stays within 16 KB when the handed-back ids alone would not fit", () => {
+    const ids = Array.from(
+      { length: 100 },
+      (_, n) => `${n}-${"é".repeat(200)}`,
+    );
+    const stored = persistedToolResult(
+      { handedBack: ids, refused: [] },
+      "write_month_pieces",
+    );
+
+    expect(Buffer.byteLength(JSON.stringify(stored))).toBeLessThanOrEqual(
+      16_384,
+    );
+    expect(stored).toMatchObject({ handedBack: expect.any(Array) });
+    if (
+      !stored ||
+      typeof stored !== "object" ||
+      !("handedBack" in stored) ||
+      !Array.isArray(stored.handedBack)
+    ) {
+      throw new Error("Expected stored receipt with handedBack array");
+    }
+    expect(stored.handedBack.length).toBeGreaterThan(0);
+    expect(stored.handedBack.length).toBeLessThan(100);
+    expect(stored.handedBack).toEqual(ids.slice(0, stored.handedBack.length));
+  });
+
+  it("redacts untrusted nextCursor fields even on a calendar read", () => {
+    const secret = "pm_abcdefghijkl";
+    const stored = persistedToolResult(
+      { nextCursor: secret, pieces: [{ nextCursor: secret }] },
+      "read_calendar",
+    );
+    expect(stored).toEqual({
+      nextCursor: "[Sensitive value removed]",
+      pieces: [{ nextCursor: "[Sensitive value removed]" }],
+    });
   });
 
   it("stores a small result as it is", () => {

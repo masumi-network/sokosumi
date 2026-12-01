@@ -221,6 +221,32 @@ describe("keyword reach sections of a site report", () => {
     expect(empty?.rivalKeywords).toBeUndefined();
   });
 
+  it("keeps the labeled verdict cause that asked for article ideas, and no other", () => {
+    const ideas = { ideas: [idea], note: null };
+    const difficult = (cause: string) => ({ status: "difficult", cause });
+    expect(
+      imported({ articleIdeas: ideas, keywordVerdict: difficult("fit") })
+        ?.articleIdeasCause,
+    ).toBe("fit");
+    // "unassessed" asks for no ideas; a passing keyword and an unknown cause name none, and the ideas still import.
+    for (const keywordVerdict of [
+      difficult("unassessed"),
+      { status: "recommended", count: 2 },
+      difficult("price"),
+    ]) {
+      const strategy = imported({ articleIdeas: ideas, keywordVerdict });
+      expect(strategy?.articleIdeas).toHaveLength(1);
+      expect(strategy?.articleIdeasCause).toBeUndefined();
+    }
+    // A cause without ideas has nothing to explain.
+    expect(
+      imported({
+        articleIdeas: { note: "no topic" },
+        keywordVerdict: difficult("demand"),
+      })?.articleIdeasCause,
+    ).toBeUndefined();
+  });
+
   it("reads the site's topic words as the SEO bot does (its rival-keywords tests)", () => {
     expect(seoTopicWords(pages(SITE_KEYWORDS))).toEqual(["macbook", "battery"]);
     expect(

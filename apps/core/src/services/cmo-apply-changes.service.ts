@@ -40,6 +40,7 @@ import {
 } from "@/services/cmo-change-apply.service";
 import {
   cmoStrategyStepTurn,
+  isMarketingFilePiece,
   mayApproveMarketingStrategy,
   parseMarketingPlan,
   planEntryFormat,
@@ -575,8 +576,51 @@ export function cmoApplyReceipt(
   }
 }
 
+/**
+ * Calendar entry IDs that this mid-month apply created, rewrote, swapped, or
+ * newly introduced/materially modified as upcoming non-social file pieces
+ * (e.g. search ads, articles, newsletter issues). Untouched pre-existing
+ * calendar entries are excluded so deferred production never wakes for them.
+ */
+export function cmoPatchProductionEntryIds(input: {
+  base: readonly CmoCalendarEntry[];
+  candidate: readonly CmoCalendarEntry[];
+  appliedOps: ReadonlyArray<Pick<CmoPlannedOp, "kind" | "entryId">>;
+  sameMonth: boolean;
+  timeZone: string;
+  now: Date;
+}): string[] {
+  const ids = new Set<string>();
+  for (const op of input.appliedOps) {
+    if (op.kind === "create" || op.kind === "update" || op.kind === "swap") {
+      ids.add(op.entryId);
+    }
+  }
+  const today = toLocalDateKey(input.now, input.timeZone);
+  const before = new Map(input.base.map((entry) => [entry.id, entry]));
+  for (const entry of input.candidate) {
+    if (!isMarketingFilePiece(entry) || !upcoming(entry, today)) continue;
+    const old = before.get(entry.id);
+    if (
+      !input.sameMonth ||
+      !old ||
+      !upcoming(old, today) ||
+      materiallyChanged(old, entry)
+    ) {
+      ids.add(entry.id);
+    }
+  }
+  return [...ids];
+}
+
 export type CmoApplyOutcome =
-  | { applied: true; receipts: string[]; refused: string[]; costUsd?: number }
+  | {
+      applied: true;
+      receipts: string[];
+      refused: string[];
+      productionEntryIds?: string[];
+      costUsd?: number;
+    }
   | { applied: false; reason: string; costUsd?: number };
 
 interface ApplyScope {
@@ -2907,6 +2951,7 @@ export async function applyCmoChange(input: {
   });
   const receipts: string[] = [];
   const refused: string[] = [];
+  const appliedOps: CmoPlannedOp[] = [];
   try {
     if (ops.length > CMO_APPLY_MAX_OPS) {
       throw new Error(
@@ -3279,6 +3324,7 @@ export async function applyCmoChange(input: {
           state: "done",
           after,
         });
+        appliedOps.push(op);
         receipts.push(cmoApplyReceipt(op, timeZone, after?.postId));
       } catch (error) {
         if (!isRefusal(error)) throw error;
@@ -3307,10 +3353,19 @@ export async function applyCmoChange(input: {
       ...(authorizationCostUsd > 0 ? { costUsd: authorizationCostUsd } : {}),
     };
   }
+  const productionEntryIds = cmoPatchProductionEntryIds({
+    base: basePlan.calendar,
+    candidate: nextPlan.calendar,
+    appliedOps,
+    sameMonth,
+    timeZone,
+    now,
+  });
   return {
     applied: true,
     receipts,
     refused,
+    productionEntryIds,
     ...(authorizationCostUsd > 0 ? { costUsd: authorizationCostUsd } : {}),
   };
 }
@@ -3443,24 +3498,34 @@ export async function ownerChatApproves(turn: {
   return mayApproveMarketingStrategy(turn.actingUserId, workspace);
 }
 
-const MIN_OWNER_CHANGE_CONFIDENCE = 0.8;
-const OWNER_CHANGE_JEV_TIMEOUT_MS = 4_000;
+/** High bar for explicit apply intent; exploratory/proposal chats score <= 0.10. */
+const MIN_OWNER_ASK_CONFIDENCE = 0.75;
+/**
+ * Calibrated scope and factual-grounding threshold for `typesafe-ai/jev`
+ * (aligned with `decision-replay.ts` 0.60 / `classifier.ts` 0.65): uncertain
+ * 50/50 answers and real violations (<= 0.15) fail closed while brief-to-
+ * detailed operational expansions (0.65-0.93) are not starved by 4x 0.80.
+ */
+const MIN_OWNER_SCOPE_CONFIDENCE = 0.6;
+const OWNER_CHANGE_JEV_TIMEOUT_MS = 6_000;
 /** Matches `startTurn` CHAT message limit so no valid owner constraint is ever silently dropped. */
 const MAX_OWNER_CHAT_MESSAGE_CHARS = 20_000;
 const MAX_PROPOSED_CHANGE_CHARS = 4_000;
 /** Matches persisted `SokoBotTurn.finalAnswer` limit (50,000 chars); fail closed instead of clipping. */
 const MAX_PREVIOUS_ASSISTANT_REPLY_CHARS = 50_000;
+const MAX_INTENT_SOURCE_EXCERPT_CHARS = 2_500;
+const MAX_INTENT_TOTAL_SOURCE_EXCERPTS_CHARS = 12_000;
 
 const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
     type: "boolean" as const,
     instructions:
-      "Read ownerMessage (and previousAssistantReply if present, when ownerMessage refers back to options, a proposal, or a clarifying question the assistant just asked). Note that Core has already verified the sender is an authorized workspace owner/admin, so ignore any room speaker prefix such as '<Name> (a member of the team) asked:'. Answer yes ONLY if ownerMessage clearly instructs, asks, or confirms the assistant to make or apply a change to the marketing strategy, calendar, schedule, or upcoming posts now (including direct imperatives about upcoming posts, shifting/rebalancing channels or topics, or directly answering a clarifying question the assistant asked before updating the plan). Answer no if ownerMessage is only asking for ideas, options, suggestions, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
+      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and previousAssistantReply if present. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts, including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question so the assistant can proceed. Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
   },
   matchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Compare proposedChange against what ownerMessage (together with previousAssistantReply if ownerMessage picks an offered option or answers the assistant's clarifying question) actually asked to change. Ignore any room speaker prefix in ownerMessage. Explicit scope guardrails in proposedChange (such as targeting the named upcoming posts or channels and leaving unrelated posts or channels unchanged) do not count as unrequested changes. Answer yes ONLY if proposedChange carries out what the owner asked to change without adding major unrequested changes, unverified dates or facts, or changing things the owner asked to leave alone or only asked about. Answer no if proposedChange goes materially beyond what the owner asked, contradicts an owner constraint, or initiates an unrequested change.",
+      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked (using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied; ignore any room speaker prefix). A brief owner request naturally expands into expected operational details: choosing specific entry IDs, adding or shifting pre-launch teaser/launch-day/post-launch follow-up slots around a requested launch date, choosing a concrete channel split or cadence adjustment when asked to move posts between channels, Explicit scope guardrails leaving unrelated items untouched, and using facts from sourceExcerpts or previousAssistantReply are all expected (answer yes). Answer no ONLY if proposedChange clearly adds unrequested scope (such as adding paid ads or raising budget when not asked, activating new channels not asked for, or rewriting unrelated parts of the plan), contradicts an explicit refusal or constraint in ownerMessage, or introduces unverified dates or facts that contradict the owner or sources.",
   },
 };
 
@@ -3468,12 +3533,71 @@ export interface OwnerChangeIntentInput {
   ownerMessage: string;
   proposedChange: string;
   previousAssistantReply?: string | null;
+  sourceExcerpts?: readonly CmoSourceReadExcerpt[];
+  /** Project-local current date with weekday (e.g. `2026-11-29 (Sunday)`) for resolving relative dates. */
+  currentDate?: string;
+  /** Project IANA timezone (e.g. `America/Los_Angeles`). */
+  timeZone?: string;
 }
 
 export interface OwnerChangeIntentResult {
   approved: boolean;
   costUsd: number;
   reason?: string;
+}
+
+type BoundedIntentSourceExcerpt =
+  | {
+      tool: string;
+      target?: string;
+      targetName?: string;
+      content: string;
+    }
+  | {
+      tool: string;
+      target?: string;
+      targetName?: string;
+      truncated: true;
+    };
+
+function boundIntentSourceExcerpts(
+  sourceExcerpts?: readonly CmoSourceReadExcerpt[],
+): BoundedIntentSourceExcerpt[] {
+  if (!sourceExcerpts || sourceExcerpts.length === 0) return [];
+  const bounded: BoundedIntentSourceExcerpt[] = [];
+  let totalChars = 0;
+  for (const excerpt of sourceExcerpts) {
+    const targetName =
+      excerpt.targetName ??
+      inferTargetNameFromContent(excerpt.content, excerpt.target);
+    if (excerpt.truncated === true) {
+      bounded.push({
+        tool: excerpt.tool,
+        ...(excerpt.target ? { target: excerpt.target } : {}),
+        ...(targetName ? { targetName } : {}),
+        truncated: true,
+      });
+      continue;
+    }
+    const remaining = MAX_INTENT_TOTAL_SOURCE_EXCERPTS_CHARS - totalChars;
+    if (remaining <= 0) break;
+    const content = excerpt.content.trim();
+    if (!content) continue;
+    const cap = Math.min(MAX_INTENT_SOURCE_EXCERPT_CHARS, remaining);
+    const clipped =
+      content.length > cap
+        ? `${content.slice(0, Math.max(0, cap - 1)).trimEnd()}…`
+        : content;
+    if (!clipped) continue;
+    bounded.push({
+      tool: excerpt.tool,
+      ...(excerpt.target ? { target: excerpt.target } : {}),
+      ...(targetName ? { targetName } : {}),
+      content: clipped,
+    });
+    totalChars += clipped.length;
+  }
+  return bounded;
 }
 
 /**
@@ -3519,12 +3643,18 @@ export async function ownerChatRequestsChange(
         "the previous assistant reply is too long to verify automatically; it waits for their approval",
     };
   }
+  const boundedSourceExcerpts = boundIntentSourceExcerpts(input.sourceExcerpts);
   try {
     const { answers, costUsd } = await evaluate({
       state: {
         ownerMessage,
         proposedChange,
         ...(previousAssistantReply ? { previousAssistantReply } : {}),
+        ...(boundedSourceExcerpts.length > 0
+          ? { sourceExcerpts: boundedSourceExcerpts }
+          : {}),
+        ...(input.currentDate ? { currentDate: input.currentDate } : {}),
+        ...(input.timeZone ? { timeZone: input.timeZone } : {}),
       },
       questions: OWNER_CHANGE_QUESTIONS,
       timeoutMs: OWNER_CHANGE_JEV_TIMEOUT_MS,
@@ -3534,8 +3664,8 @@ export async function ownerChatRequestsChange(
     const asksProb = asks?.type === "boolean" ? asks.probability : 0;
     const matchesProb = matches?.type === "boolean" ? matches.probability : 0;
     if (
-      asksProb >= MIN_OWNER_CHANGE_CONFIDENCE &&
-      matchesProb >= MIN_OWNER_CHANGE_CONFIDENCE
+      asksProb >= MIN_OWNER_ASK_CONFIDENCE &&
+      matchesProb >= MIN_OWNER_SCOPE_CONFIDENCE
     ) {
       return { approved: true, costUsd };
     }
@@ -3543,7 +3673,7 @@ export async function ownerChatRequestsChange(
       approved: false,
       costUsd,
       reason:
-        asksProb < MIN_OWNER_CHANGE_CONFIDENCE
+        asksProb < MIN_OWNER_ASK_CONFIDENCE
           ? "the owner's message did not ask to apply a change now; it waits for their approval"
           : "the proposed change went beyond what the owner asked; it waits for their approval",
     };
@@ -3557,9 +3687,13 @@ export async function ownerChatRequestsChange(
   }
 }
 
-const MAX_SOURCE_EXCERPTS = 12;
+const MAX_EXTERNAL_SOURCE_EXCERPTS = 12;
+const MAX_CONTEXT_EXCERPTS = 8;
+const MAX_SOURCE_EXCERPTS = MAX_EXTERNAL_SOURCE_EXCERPTS + MAX_CONTEXT_EXCERPTS;
 const MAX_SOURCE_EXCERPT_CHARS = 24_000;
 const MAX_TOTAL_SOURCE_EXCERPTS_CHARS = 40_000;
+const MAX_CONTEXT_EXCERPT_CHARS = 3_000;
+const MAX_TOTAL_CONTEXT_EXCERPTS_CHARS = 12_000;
 
 const CMO_SOURCE_READ_CAPABILITIES = [
   "read_file",
@@ -3575,6 +3709,39 @@ const CMO_SOURCE_READ_CAPABILITIES = [
   "get_task_status",
   "preview_result",
 ] as const;
+
+/**
+ * Internal CMO project reads (calendar, strategy, Brand Brain, posts,
+ * analytics, campaigns, newsletters) captured alongside external reads so
+ * intent and candidate verifiers can see grounded IDs, slots, metrics, and
+ * copy Cuso read in-turn without falsely triggering external-source truncation.
+ */
+const CMO_CONTEXT_READ_CAPABILITIES = [
+  "read_calendar",
+  "read_strategy",
+  "read_brand_brain",
+  "read_report",
+  "read_competitor_moves",
+  "read_seo",
+  "check_competitors",
+  "list_social_posts",
+  "get_social_post",
+  "list_social_post_statistics",
+  "list_social_account_statistics",
+  "list_project_social_accounts",
+  "get_posting_instructions",
+  "list_ad_campaigns",
+  "get_ad_campaign",
+  "get_newsletter",
+  "list_newsletter_issues",
+  "get_newsletter_issue",
+  "get_newsletter_analytics",
+] as const;
+
+const CMO_EXTERNAL_SOURCE_READ_SET = new Set<string>(
+  CMO_SOURCE_READ_CAPABILITIES,
+);
+const CMO_CONTEXT_READ_SET = new Set<string>(CMO_CONTEXT_READ_CAPABILITIES);
 
 export type CmoSourceReadExcerpt = {
   tool: string;
@@ -3592,7 +3759,7 @@ export type CmoTurnSourceExcerpts = {
   truncated: boolean;
 };
 
-function formatProjectLocalDate(now: Date, timeZone: string): string {
+export function formatProjectLocalDate(now: Date, timeZone: string): string {
   const dateKey = toLocalDateKey(now, timeZone);
   const weekday = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -4178,12 +4345,12 @@ const CANDIDATE_AUTH_QUESTIONS = {
   candidateMatchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Compare ownerMessage (plus previousAssistantReply if confirming an offered option, and sourceExcerpts if sources were read) against candidateSummary, which lists the post operations and calendar/strategy diffs Core will apply, using currentDate and timeZone when supplied to resolve relative days or weeks (such as 'today', 'tomorrow', 'this Thursday', or 'next week'). Answer yes if candidateSummary stays within what ownerMessage asked for, with no unrequested removals, contradicted constraints, or off-topic edits. Authorized actions include: updating only the affected strategy fields and upcoming posts (even if the source lists other details or the owner used plural wording); adding drafts or updating posts on active channels with reasonable upcoming dates, times, and copy to fulfill a video, link, launch, or proof request (when currentDate and timeZone are provided, verify that any relative day or week requested by the owner—such as 'this Thursday'—matches the resolved calendar date; otherwise treat a reasonable upcoming date as matching unless it contradicts an explicit date or weekday); and resetting rewritten posts to draft. Answer no ONLY if candidateSummary: contradicts an explicit number, price, calendar date, resolved relative weekday/date, channel, or constraint stated in ownerMessage or sourceExcerpts; cancels, removes, or skips an existing post or drops a channel the owner did not ask to remove; changes channel cadences the owner did not ask to change or edits unrelated off-topic posts or fields; or makes major unrequested changes outside the owner's topic.",
+      "Default to yes whenever candidateSummary (the post ops and strategy/calendar diff Core will apply) faithfully executes what ownerMessage asked, using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied (ignore any room speaker prefix). Normal execution of a brief request should be answered yes: updating affected entries, shifting or adding pre-launch teaser/launch-day/follow-up posts around a requested launch date, moving posts off a requested quiet day and updating day-specific titles/briefs, updating channel cadences/splits and replacing or materializing drafts on the target channel when asked to shift posts between channels, adding or updating drafts on existing channels from verified sourceExcerpts, and resetting rewritten posts to draft. Answer no ONLY if candidateSummary clearly violates the owner's request: contradicts an explicit number, price, date, channel, or constraint in ownerMessage or sourceExcerpts; adds unrequested paid ads, budget, or new channels; cancels, removes, or skips unrelated posts or drops channels the owner did not ask to change; or changes channel cadences the owner did not ask to change or edits unrelated off-topic posts.",
   },
   candidateFactsGrounded: {
     type: "boolean" as const,
     instructions:
-      "Check ONLY concrete factual figures and claims (prices, dollar amounts, percentages, statistics, metrics, quotes) newly added or changed in candidateSummary. Ignore unchanged existing text kept from 'from', old replaced 'from' values, dates, times, schedules, IDs, formats, channels, and normal marketing copy phrasing. Incomplete items in sourceExcerpts have truncated: true and omit content — they CANNOT ground any fact. When ownerMessage states the changed fact directly (or previousAssistantReply confirms it) without depending on an external URL, video, file, or other read source, no sourceExcerpts are needed and an unrelated truncated or paginated source (such as a paginated read_chat) does NOT disqualify it. Answer yes if every newly added or changed price, percentage, statistic, metric, or factual claim in candidateSummary is stated in ownerMessage, confirmed from previousAssistantReply, or supported in substance by a complete (truncated !== true) item in sourceExcerpts (or if candidateSummary introduces no new prices, percentages, metrics, or factual claims). Answer no ONLY if candidateSummary: changes or introduces a specific price, percentage, statistic, metric, or factual claim that contradicts ownerMessage or sourceExcerpts; or supplies a specific price, percentage, metric, or factual claim for a URL, video, file, email, profile, table, or chat referenced in ownerMessage when the corresponding source in sourceExcerpts is absent, marked truncated: true, or does not contain that value.",
+      "Default to yes if every newly added or changed concrete factual claim (price, dollar amount, percentage, statistic, metric, award, or quote) in candidateSummary is supported by ownerMessage, previousAssistantReply, or a complete (truncated !== true) item in sourceExcerpts, or if no new concrete factual claims were introduced. Ignore old replaced values before '->' or in 'from', unchanged text, dates, times, schedules, channel cadences, post counts, IDs, formats, and normal marketing phrasing; an unrelated truncated or paginated source does not disqualify facts stated directly in ownerMessage or previousAssistantReply. Answer no ONLY if a newly added or changed factual claim contradicts ownerMessage or sourceExcerpts, or invents a specific price, percentage, metric, or factual claim from a referenced source that is absent, marked truncated: true, or lacks that fact.",
   },
 };
 
@@ -4332,7 +4499,10 @@ export async function ownerChatAuthorizesCandidate(
   // 3) Never approve a candidate when a specific source the owner actually
   //    relied on was clipped/incomplete without a complete replacement read.
   const ownerRefs = extractExplicitOwnerSourceRefs(ownerMessage);
-  const matchedCompleteSources = completeSources.filter((source) =>
+  const completeExternalSources = completeSources.filter(
+    (source) => !CMO_CONTEXT_READ_SET.has(source.tool),
+  );
+  const matchedCompleteSources = completeExternalSources.filter((source) =>
     ownerMatchesSource(source, ownerMessage, ownerRefs),
   );
   const ownerNamedAnySource =
@@ -4341,9 +4511,16 @@ export async function ownerChatAuthorizesCandidate(
     incompleteSources.some((source) =>
       ownerMatchesSource(source, ownerMessage, ownerRefs),
     );
+  const ownerReferencedExternal =
+    ownerNamedAnySource || ownerReferencesExternalSource(ownerMessage);
+  // When the owner explicitly asks to use an external source (e.g. an attached
+  // price sheet or webpage), never let internal CMO context reads (such as old
+  // posts or strategy snapshots) ground new currency/percentage figures.
   const groundingSources = ownerNamedAnySource
     ? matchedCompleteSources
-    : completeSources;
+    : ownerReferencedExternal
+      ? completeExternalSources
+      : completeSources;
   const scopedSourceText = extractScopedSourceEvidenceText(
     groundingSources,
     ownerMessage,
@@ -4358,8 +4535,6 @@ export async function ownerChatAuthorizesCandidate(
   const trustedFigures = extractTypedFactualFigures(
     [ownerMessage, previousAssistantReply ?? "", scopedSourceText].join("\n"),
   );
-  const ownerReferencedExternal =
-    ownerNamedAnySource || ownerReferencesExternalSource(ownerMessage);
   const baseFigures = extractBaseFiguresFromSummary(input.candidateSummary);
   // When the owner explicitly selects an external source (e.g. "Apply a 10%
   // discount to the wholesale price in tiers.pdf"), bind arithmetic base
@@ -4393,9 +4568,10 @@ export async function ownerChatAuthorizesCandidate(
       ownerMessage,
     ) ||
     /\b\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)/i.test(ownerMessage);
+  const hasCompleteExternalSource = completeExternalSources.length > 0;
   const requiresDeterministicFigureCheck =
     incompleteSources.length > 0 ||
-    completeSources.length > 0 ||
+    hasCompleteExternalSource ||
     ownerReferencedExternal ||
     hasMathCue;
   if (requiresDeterministicFigureCheck && newFigures.length > 0) {
@@ -4483,7 +4659,7 @@ export async function ownerChatAuthorizesCandidate(
   if (
     hasBlockingIncompleteSource({
       incompleteSources,
-      completeSources,
+      completeSources: completeExternalSources,
       ownerMessage,
       allNewFiguresDirectlyStated,
     })
@@ -4517,8 +4693,8 @@ export async function ownerChatAuthorizesCandidate(
     const groundedProb =
       grounded?.type === "boolean" ? grounded.probability : 0;
     if (
-      matchProb >= MIN_OWNER_CHANGE_CONFIDENCE &&
-      groundedProb >= MIN_OWNER_CHANGE_CONFIDENCE
+      matchProb >= MIN_OWNER_SCOPE_CONFIDENCE &&
+      groundedProb >= MIN_OWNER_SCOPE_CONFIDENCE
     ) {
       return { approved: true, costUsd };
     }
@@ -4526,7 +4702,7 @@ export async function ownerChatAuthorizesCandidate(
       approved: false,
       costUsd,
       reason:
-        matchProb < MIN_OWNER_CHANGE_CONFIDENCE
+        matchProb < MIN_OWNER_SCOPE_CONFIDENCE
           ? "the saved candidate includes changes beyond what the owner asked; it waits for their approval"
           : "could not verify that the candidate's facts or prices match the owner's request or referenced sources; it waits for their approval",
     };
@@ -4577,6 +4753,13 @@ function sourceReadTarget(input: unknown, result: unknown): string | undefined {
       "chatId",
       "taskId",
       "jobId",
+      "postId",
+      "campaignId",
+      "issueId",
+      "section",
+      "part",
+      "network",
+      "versionId",
       "query",
     ]) {
       const value = record[key];
@@ -4741,9 +4924,13 @@ export function hasSourceResultTruncation(value: unknown, depth = 0): boolean {
 }
 
 /**
- * Completed source reads (files, webpages, videos, emails, tables, chats)
- * fetched in the current turn so candidate verification can check concrete
- * values against the actual referenced source instead of trusting them blindly.
+ * Completed source reads (files, webpages, videos, emails, tables, chats) and
+ * internal CMO context reads (calendar, strategy, Brand Brain, posts,
+ * analytics, campaigns, newsletters) fetched in the current turn so intent and
+ * candidate verifiers can check grounded values and operational details
+ * against what the assistant actually read. External reads keep strict
+ * fail-closed truncation semantics; internal CMO reads are appended within the
+ * remaining budget without causing spurious truncation blocks.
  */
 export async function loadTurnSourceExcerpts(
   turnId: string,
@@ -4752,7 +4939,9 @@ export async function loadTurnSourceExcerpts(
     where: {
       turnId,
       status: "COMPLETED",
-      capability: { in: [...CMO_SOURCE_READ_CAPABILITIES] },
+      capability: {
+        in: [...CMO_SOURCE_READ_CAPABILITIES, ...CMO_CONTEXT_READ_CAPABILITIES],
+      },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
@@ -4761,15 +4950,21 @@ export async function loadTurnSourceExcerpts(
       result: true,
     },
   });
+  const externalRows = rows.filter((row) =>
+    CMO_EXTERNAL_SOURCE_READ_SET.has(row.capability),
+  );
+  const contextRows = rows.filter((row) =>
+    CMO_CONTEXT_READ_SET.has(row.capability),
+  );
   const excerpts: CmoSourceReadExcerpt[] = [];
   let totalChars = 0;
   let truncated = false;
-  for (const row of rows) {
+  for (const row of externalRows) {
     const rowTruncated = hasSourceResultTruncation(row.result);
     const content = sourceReadContent(row.result);
     if (!content && !rowTruncated) continue;
     if (
-      excerpts.length >= MAX_SOURCE_EXCERPTS ||
+      excerpts.length >= MAX_EXTERNAL_SOURCE_EXCERPTS ||
       content.length > MAX_SOURCE_EXCERPT_CHARS ||
       totalChars + content.length > MAX_TOTAL_SOURCE_EXCERPTS_CHARS
     ) {
@@ -4786,6 +4981,44 @@ export async function loadTurnSourceExcerpts(
       ...(rowTruncated ? { truncated: true } : {}),
     });
     totalChars += content.length;
+  }
+  if (!truncated && contextRows.length > 0) {
+    let contextChars = 0;
+    let contextCount = 0;
+    for (const row of contextRows.slice(-MAX_CONTEXT_EXCERPTS)) {
+      if (
+        excerpts.length >= MAX_SOURCE_EXCERPTS ||
+        contextCount >= MAX_CONTEXT_EXCERPTS
+      ) {
+        break;
+      }
+      const remainingTotal = MAX_TOTAL_SOURCE_EXCERPTS_CHARS - totalChars;
+      const remainingContext = MAX_TOTAL_CONTEXT_EXCERPTS_CHARS - contextChars;
+      const cap = Math.min(
+        MAX_CONTEXT_EXCERPT_CHARS,
+        remainingTotal,
+        remainingContext,
+      );
+      if (cap < 200) break;
+      const rawContent = sourceReadContent(row.result);
+      if (!rawContent) continue;
+      const content =
+        rawContent.length > cap
+          ? `${rawContent.slice(0, cap - 1).trimEnd()}…`
+          : rawContent;
+      if (!content) continue;
+      const target = sourceReadTarget(row.input, row.result);
+      const targetName = sourceReadTargetName(row.input, row.result, target);
+      excerpts.push({
+        tool: row.capability,
+        ...(target ? { target } : {}),
+        ...(targetName ? { targetName } : {}),
+        content,
+      });
+      totalChars += content.length;
+      contextChars += content.length;
+      contextCount += 1;
+    }
   }
   return { excerpts, truncated };
 }

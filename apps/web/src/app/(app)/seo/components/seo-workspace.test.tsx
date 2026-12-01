@@ -1,4 +1,5 @@
 import type {
+  ProjectSeoAction,
   ProjectSeoWorkspace,
   SeoAuditChatHistory,
   SyncProjectSeoStatisticsRequest,
@@ -905,7 +906,7 @@ describe("SEO workspace integration", () => {
     const row = screen.getByRole("button", {
       name: /^Make the markup price match the page/,
     });
-    expect(within(row).getByText("High impact")).toBeVisible();
+    expect(within(row).getByText("Issue severity: High")).toBeVisible();
     // The row names the page and what the check found in one line; the reasons wait in the dialog.
     expect(within(row).getByText("Home")).toBeVisible();
     expect(row).not.toHaveTextContent("The markup says 6.99");
@@ -1118,7 +1119,7 @@ describe("SEO workspace integration", () => {
       within(filters)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["All4", "High impact2", "Low impact1", "Suggestions1"]);
+    ).toEqual(["All4", "Serious issues2", "Other fixes1", "Suggestions1"]);
     expect(
       within(filters).getByRole("button", { name: "All 4" }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -1137,11 +1138,11 @@ describe("SEO workspace integration", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(
-      within(filters).getByRole("button", { name: "High impact 2" }),
+      within(filters).getByRole("button", { name: "Serious issues 2" }),
     );
     expect(titles()).toEqual(["Fix one", "Fix two"]);
     await user.click(
-      within(filters).getByRole("button", { name: "Low impact 1" }),
+      within(filters).getByRole("button", { name: "Other fixes 1" }),
     );
     expect(titles()).toEqual(["Fix three"]);
     // Suggestions alone keep the line that says they are no errors.
@@ -9595,18 +9596,30 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   ];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) =>
-      url.endsWith("/chat")
-        ? Response.json({ sharing: "personal", turns: [] })
-        : connectedSeoResponse(workspace, url),
-    ),
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/chat")) return connectedSeoResponse(workspace, url);
+      if (init?.method === "POST")
+        return Response.json({
+          id: "selected-plan-reply",
+          question: "Why start here?",
+          response: "Check the offer on the published page.",
+          status: "completed",
+          actions: [],
+          scope: workspace.scope,
+          createdAt: audit.observedAt,
+        });
+      return Response.json({ sharing: "personal", turns: [] });
+    }),
   );
   renderWorkspace(workspace);
   const card = within(
     await screen.findByRole("region", { name: "Plan for this check" }),
   );
+  // The plan leads with two sentences: the evidence, then the direction it points.
   expect(
-    card.getByText("The audit found two prices on the home page."),
+    card.getByText(
+      "The audit found two prices on the home page. Make the page say one thing before any new content.",
+    ),
   ).toBeVisible();
   // The written plan is the one result of the tab: no second plan, no verdict, no row for an action.
   // No copy of the whole plan: each step holds the instructions for its own action.
@@ -9615,7 +9628,13 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   ).toBeNull();
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
   expect(screen.queryByTestId("seo-agent-verdict")).toBeNull();
-  expect(screen.queryByText("Shorten the page title")).toBeNull();
+  // The action no step names is no step: it waits under the plan, in the fold of remaining recommendations.
+  expect(screen.getAllByText("Shorten the page title")).toHaveLength(1);
+  expect(
+    within(screen.getByTestId("seo-plan-remaining")).getByText(
+      "Shorten the page title",
+    ),
+  ).not.toBeVisible();
   // The search figures and the chart sit above the plan, outside it.
   const search = screen.getByRole("region", { name: "Search performance" });
   expect(
@@ -9657,17 +9676,13 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     screen.getByRole("heading", { name: "The agent proposes" }),
   ).toBeVisible();
-  // The worker's direction sits under the reasoning disclosure.
-  const reasoning = card.getByText("Reasoning").closest("details")!;
-  expect(reasoning.open).toBe(false);
-  expect(
-    card.queryByText("Make the page say one thing before any new content."),
-  ).not.toBeVisible();
-  await user.click(within(reasoning).getByText("Reasoning"));
-  expect(
-    card.getByText("Make the page say one thing before any new content."),
-  ).toBeVisible();
-  expect(card.queryByText("A price that changes each week.")).toBeNull();
+  // Both texts are whole in the lead: the closed reasoning fold holds the revisit note alone.
+  const reasoningFold = card.getByText("Reasoning").closest("details")!;
+  expect(reasoningFold.open).toBe(false);
+  expect(reasoningFold).toHaveTextContent(
+    "Revisit: A price that changes each week.",
+  );
+  expect(card.getByText("A price that changes each week.")).not.toBeVisible();
   const steps = within(card.getByRole("list", { name: "Steps of the plan" }));
   expect(
     steps.getAllByRole("heading").map((heading) => heading.textContent),
@@ -9692,8 +9707,8 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     within(firstFold).getByText("The next audit reads one price."),
   ).toBeVisible();
-  // The step takes the rating of the issue its action fixes.
-  expect(steps.getByText("High impact")).toBeVisible();
+  // The step takes the rating of the issue its action fixes, named as the issue's severity.
+  expect(steps.getByText("Issue severity: High")).toBeVisible();
   const writePlan = vi.spyOn(navigator.clipboard, "writeText");
   await user.click(
     within(firstFold).getByRole("button", {
@@ -9722,12 +9737,33 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     within(firstFold).queryByRole("button", { name: "Open action details" }),
   ).toBeNull();
   // A question about the plan names its first step. It goes into the chat field: nothing is sent.
-  await user.click(card.getByRole("button", { name: "Why this order?" }));
+  expect(card.queryByRole("button", { name: "How do I start?" })).toBeNull();
+  expect(card.queryByRole("button", { name: "Why this order?" })).toBeNull();
+  await user.click(card.getByRole("button", { name: "Discuss this plan" }));
   expect(
     within(await screen.findByRole("dialog")).getByLabelText("Your question"),
-  ).toHaveValue(
-    "Why is “Give the page one price” the first step of my plan, before the other steps?",
-  );
+  ).toHaveDisplayValue(/Give the page one price/);
+  expect(
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([url, init]) =>
+          String(url).includes("/chat") && init?.method === "POST",
+      ),
+  ).toHaveLength(0);
+  const sheet = within(screen.getByRole("dialog"));
+  await user.clear(sheet.getByLabelText("Your question"));
+  await user.type(sheet.getByLabelText("Your question"), "Why start here?");
+  await user.click(sheet.getByRole("button", { name: "Send question" }));
+  const sent = vi
+    .mocked(fetch)
+    .mock.calls.find(
+      ([url, init]) => String(url).includes("/chat") && init?.method === "POST",
+    );
+  expect(JSON.parse(String(sent?.[1]?.body))).toMatchObject({
+    question: "Why start here?",
+    plan: { observationId: audit.id, audience: "public" },
+  });
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   // An earlier report shows in the plan block, with or without a written plan.
@@ -9738,17 +9774,59 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     screen.queryByRole("region", { name: "Plan for this check" }),
   ).toBeNull();
+  // The earlier report's written plan has its reasoning in the fold and one way to discuss it, as an unsent draft.
+  await user.click(within(block).getByText("Why this plan?"));
+  expect(
+    within(block).getByText("A price that changes each week."),
+  ).toBeVisible();
+  expect(
+    within(block).getByText(
+      "Make the page say one thing before any new content.",
+    ),
+  ).toBeVisible();
+  await user.click(
+    within(block).getByRole("button", { name: "Discuss this plan" }),
+  );
+  expect(
+    within(await screen.findByRole("dialog")).getByLabelText("Your question"),
+  ).toHaveDisplayValue(/Give the page one price/);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await user.click(within(block).getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2026/ }));
-  // The action no step names is one press away, on its tab.
+  // The action no step names is one press away, under the plan: its row opens the action on its tab.
+  const remaining = await screen.findByTestId("seo-plan-remaining");
+  expect(
+    within(remaining).getByText("1 more recommendation from this check"),
+  ).toBeVisible();
   await user.click(
-    await screen.findByRole("button", { name: "1 more action" }),
+    within(remaining).getByText("1 more recommendation from this check"),
   );
+  await user.click(
+    within(remaining).getByRole("button", { name: /Shorten the page title/ }),
+  );
+  // The row opens the action in its dialog on the Actions tab; the open dialog hides the rest from the tree.
+  expect(
+    within(await screen.findByRole("dialog")).getByText(
+      "Shorten the page title",
+    ),
+  ).toBeVisible();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
-  expect(screen.getByText("Shorten the page title")).toBeVisible();
+  // The way back to the plan keeps the fold's rows for the next visit.
+  await user.click(screen.getByRole("tab", { name: "Agent" }));
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name: "Agent" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    ),
+  );
+  expect(screen.getByTestId("seo-plan-remaining")).toBeInTheDocument();
+
   cleanup();
   // With a written plan and no other proposal, the tab does not say that nothing waits.
   workspace.availableActions = {
@@ -9774,6 +9852,654 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(screen.getByTestId("seo-agent-figures")).toBeVisible();
   expect(screen.queryByRole("list", { name: "The agent proposes" })).toBeNull();
   expect(screen.queryByText(messages.App.Seo.agent.nothingNext)).toBeNull();
+});
+
+it.each([true, false])(
+  "offers historical Task plan discussion only when its chat audience can read it (%s)",
+  async (chatAvailable) => {
+    const user = userEvent.setup(),
+      workspace = seoTestCheckedAudit();
+    const audit = workspace.observations[0]!;
+    audit.kind = "audit_full";
+    audit.planCandidates = [];
+    audit.auditPlan = {
+      summary: "The audit found two prices on the home page.",
+      steps: [
+        {
+          action: "Newest step",
+          why: "Why.",
+          nextCheck: "Check.",
+          actionIds: [],
+        },
+      ],
+    };
+    workspace.observations.push({
+      ...audit,
+      id: "f2222222-2222-4222-8222-222222222222",
+      artifactHash: "earlier-task-report",
+      observedAt: new Date("2025-12-03T12:00:00Z"),
+      auditPlanAudience: "task",
+      auditPlanChatAvailable: chatAvailable,
+      planCandidates: [
+        {
+          kind: "content" as const,
+          pageUrl: workspace.pages[0]!.url,
+          title: "Explain battery condition in Settings.",
+          reason: "The earlier report found setup questions.",
+          evidence: [],
+        },
+      ],
+      auditPlan: {
+        summary: "A private summary.",
+        alternative: {
+          option: "Rewrite the whole template",
+          whyNot: "It touches every page.",
+        },
+        steps: [
+          {
+            action: "Private customer step",
+            why: "Why.",
+            nextCheck: "Check.",
+            actionIds: [],
+          },
+        ],
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/chat")
+          ? Response.json({ sharing: "personal", turns: [] })
+          : connectedSeoResponse(workspace, url),
+      ),
+    );
+    renderWorkspace(workspace);
+    const card = within(
+      await screen.findByRole("region", { name: "Plan for this check" }),
+    );
+    await user.click(card.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /2025/ }));
+    const block = within(
+      await screen.findByRole("region", { name: "Recommended plan" }),
+    );
+    await user.click(block.getByText("Why this plan?"));
+    expect(block.getByText("Rewrite the whole template")).toBeVisible();
+    expect(block.getByText("It touches every page.")).toBeVisible();
+    if (!chatAvailable) {
+      expect(
+        block.queryByRole("button", { name: "Discuss this plan" }),
+      ).toBeNull();
+      return;
+    }
+    await user.click(block.getByRole("button", { name: "Discuss this plan" }));
+    const question = within(await screen.findByRole("dialog")).getByLabelText(
+      "Your question",
+    );
+    expect(question).toHaveDisplayValue("Discuss this plan");
+    expect((question as HTMLTextAreaElement).value).not.toContain("Private");
+  },
+);
+
+describe("an earlier report whose written plan has no supported action left", () => {
+  const earlierId = "f3333333-3333-4333-8333-333333333333";
+  async function openEarlier(
+    mutate: (
+      earlier: ReturnType<typeof seoTestCheckedAudit>["observations"][number],
+      pageUrl: string,
+    ) => void,
+  ) {
+    const user = userEvent.setup(),
+      workspace = seoTestCheckedAudit();
+    const audit = workspace.observations[0]!;
+    audit.kind = "audit_full";
+    audit.planCandidates = [];
+    audit.auditPlan = {
+      summary: "The audit found two prices on the home page.",
+      steps: [
+        {
+          action: "Newest step",
+          why: "Why.",
+          nextCheck: "Check.",
+          actionIds: [],
+        },
+      ],
+    };
+    const earlier = {
+      ...audit,
+      id: earlierId,
+      artifactHash: "earlier-written-only",
+      observedAt: new Date("2025-12-03T12:00:00Z"),
+      planCandidates: [],
+      auditPlan: {
+        summary: "A private summary.",
+        alternative: {
+          option: "Rewrite the whole template",
+          whyNot: "It touches every page.",
+        },
+        steps: [
+          {
+            action: "Private customer step",
+            why: "Why.",
+            nextCheck: "Check.",
+            actionIds: [],
+          },
+        ],
+      },
+    };
+    mutate(earlier, workspace.pages[0]!.url);
+    workspace.observations.push(earlier);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/chat")
+          ? Response.json({ sharing: "personal", turns: [] })
+          : connectedSeoResponse(workspace, url),
+      ),
+    );
+    renderWorkspace(workspace);
+    const card = within(
+      await screen.findByRole("region", { name: "Plan for this check" }),
+    );
+    await user.click(card.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /2025/ }));
+    return {
+      user,
+      block: within(
+        await screen.findByRole("region", { name: "Recommended plan" }),
+      ),
+    };
+  }
+
+  it("keeps its summary, reasoning and generic Discuss draft instead of the empty message", async () => {
+    const { user, block } = await openEarlier((earlier) => {
+      earlier.auditPlanAudience = "task";
+    });
+    expect(block.getByText("A private summary.")).toBeVisible();
+    expect(block.queryByText(/no supported next action/)).toBeNull();
+    await user.click(block.getByText("Why this plan?"));
+    expect(block.getByText("Rewrite the whole template")).toBeVisible();
+    await user.click(block.getByRole("button", { name: "Discuss this plan" }));
+    const question = within(await screen.findByRole("dialog")).getByLabelText(
+      "Your question",
+    );
+    expect(question).toHaveDisplayValue("Discuss this plan");
+  });
+
+  it("shows a computed alternative that repeats the written one once", async () => {
+    const { user, block } = await openEarlier((earlier, pageUrl) => {
+      earlier.planCandidates = [
+        {
+          kind: "content" as const,
+          pageUrl,
+          title: "Explain battery condition in Settings.",
+          reason: "The earlier report found setup questions.",
+          evidence: [],
+          alternative: "Rewrite the whole template",
+        },
+      ];
+    });
+    await user.click(block.getByText("Why this plan?"));
+    expect(block.getAllByText("Rewrite the whole template")).toHaveLength(1);
+  });
+
+  it("keeps the empty message for a report with no written plan", async () => {
+    const { block } = await openEarlier((earlier) => {
+      earlier.auditPlan = undefined;
+    });
+    expect(block.getByText(/no supported next action/)).toBeVisible();
+  });
+});
+
+it("shows the first three steps and the rest on request, rates a step only where the worker did, and dismisses a step as a plan step", async () => {
+  const user = userEvent.setup(),
+    workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  const step = (action: string, priority?: "high" | "uncertain") => ({
+    action,
+    why: `Why ${action.toLowerCase()}.`,
+    nextCheck: `Check ${action.toLowerCase()}.`,
+    actionIds: [],
+    ...(priority && { priority }),
+  });
+  audit.auditPlan = {
+    summary: "The audit found two prices on the home page.",
+    steps: [
+      step("Give the page one price", "high"),
+      step("Read the next audit"),
+      step("Write a guide", "uncertain"),
+      step("Fourth step"),
+      step("Fifth step"),
+    ],
+  };
+  // Core confirms each decision in the next read: the dismissal is part of the workspace it returns.
+  const dismiss = vi.fn(
+    async (request: { command: { body: { dismissed: boolean } } }) => {
+      workspace.reviewDismissals = request.command.body.dismissed
+        ? [
+            {
+              kind: "plan_step",
+              observationId: audit.id,
+              targetId: "1",
+            },
+          ]
+        : undefined;
+      return { ok: true, value: null };
+    },
+  );
+  mutate.mockImplementation(dismiss);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json({ sharing: "personal", turns: [] })
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace);
+  const card = within(
+    await screen.findByRole("region", { name: "Plan for this check" }),
+  );
+  const steps = within(card.getByRole("list", { name: "Steps of the plan" }));
+  expect(
+    steps.getAllByRole("heading").map((heading) => heading.textContent),
+  ).toEqual([
+    "Give the page one price",
+    "Read the next audit",
+    "Write a guide",
+  ]);
+  // The worker's rating shows where it gave one, named as the plan's; an unrated step shows none, and never reads as low.
+  expect(steps.getByText("Plan priority: High")).toBeVisible();
+  expect(steps.getByText("Plan priority: Uncertain")).toBeVisible();
+  expect(steps.getAllByText(/priority/)).toHaveLength(2);
+  expect(
+    within(
+      steps.getByText("Read the next audit").closest("details")!,
+    ).queryByText(/priority/),
+  ).toBeNull();
+  expect(screen.queryByText(/Plan priority: Low/)).toBeNull();
+  // The rest of the steps wait one fold away, in the plan's order and numbering.
+  const more = card.getByText("2 more steps").closest("details")!;
+  expect(more.open).toBe(false);
+  await user.click(within(more).getByText("2 more steps"));
+  const rest = within(
+    card.getByRole("list", { name: "More steps of the plan" }),
+  );
+  expect(
+    rest.getAllByRole("heading").map((heading) => heading.textContent),
+  ).toEqual(["Fourth step", "Fifth step"]);
+  // A step without an action is dismissed as a plan step, with the view the plan was read in.
+  const second = steps.getByText("Read the next audit").closest("details")!;
+  await user.click(within(second).getByText("Read the next audit"));
+  await user.click(within(second).getByRole("button", { name: "Dismiss" }));
+  expect(mutate.mock.lastCall?.[0].command).toEqual({
+    kind: "set_review_dismissed",
+    body: {
+      kind: "plan_step",
+      observationId: audit.id,
+      targetId: "1",
+      dismissed: true,
+      view: { scopeId: workspace.scope.id },
+    },
+  });
+  await waitFor(() =>
+    expect(
+      within(card.getByRole("list", { name: "Steps of the plan" })).queryByText(
+        "Read the next audit",
+      ),
+    ).toBeNull(),
+  );
+  // The step left the plan and stands once in the fold of dismissed steps, with its Restore.
+  const fold = card.getByText("Dismissed (1)").closest("details")!;
+  expect(card.getAllByText("Read the next audit")).toHaveLength(1);
+  await user.click(within(fold).getByText("Dismissed (1)"));
+  await user.click(within(fold).getByRole("button", { name: "Restore" }));
+  expect(mutate.mock.lastCall?.[0].command).toMatchObject({
+    kind: "set_review_dismissed",
+    body: { targetId: "1", dismissed: false },
+  });
+  await waitFor(() => expect(card.queryByText("Dismissed (1)")).toBeNull());
+  expect(
+    within(card.getByRole("list", { name: "Steps of the plan" })).getByText(
+      "Read the next audit",
+    ),
+  ).toBeVisible();
+});
+
+it("dismisses a finding from its row, names each of its devices to Core, and keeps it once in a fold for its Restore", async () => {
+  const user = userEvent.setup(),
+    workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  const pageUrl = workspace.pages[0]!.url;
+  const finding = (id: string, device: "mobile" | "desktop") => ({
+    id,
+    observationId: audit.id,
+    pageUrl,
+    device,
+    rowId: "O-01",
+    title: "Public page issue",
+    severity: "minor" as const,
+    evidence: ["The public page is missing a description."],
+    sourceRef: `public-page:${id}`,
+    observedAt: audit.observedAt,
+  });
+  workspace.findings = [
+    finding("mobile", "mobile"),
+    finding("desktop", "desktop"),
+  ];
+  const dismiss = vi.fn(
+    async (request: {
+      command: { body: { dismissed: boolean; reason?: string } };
+    }) => {
+      workspace.reviewDismissals = request.command.body.dismissed
+        ? ["mobile", "desktop"].map((id) => ({
+            kind: "finding" as const,
+            observationId: audit.id,
+            targetId: id,
+            reason: request.command.body.reason,
+          }))
+        : undefined;
+      return { ok: true, value: null };
+    },
+  );
+  mutate.mockImplementation(dismiss);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
+  );
+  renderWorkspace(workspace, "?tab=actions");
+  const section = screen
+    .getByRole("heading", { name: "Audit findings" })
+    .closest("section")!;
+  const row = within(section)
+    .getByText("Public page issue")
+    .closest("details")!;
+  await user.click(within(row).getByText("Public page issue"));
+  await user.click(within(row).getByRole("button", { name: "Dismiss" }));
+  // One issue row on two devices: each finding is its own decision at Core.
+  expect(dismiss.mock.calls.map(([request]) => request.command.body)).toEqual([
+    {
+      kind: "finding",
+      observationId: audit.id,
+      targetId: "mobile",
+      additionalFindingIds: ["desktop"],
+      dismissed: true,
+      view: { scopeId: workspace.scope.id },
+    },
+  ]);
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("heading", { name: "Audit findings" }),
+    ).toBeNull(),
+  );
+  // The fold counts the issue once, apart from the lists the checks still show.
+  const fold = screen.getByTestId("seo-dismissed-findings");
+  expect(within(fold).getByText("Dismissed (1)")).toBeVisible();
+  expect(within(fold).getAllByText("Public page issue")).toHaveLength(1);
+  await user.click(within(fold).getByText("Dismissed (1)"));
+  // The reason is optional and comes after the dismissal, from the same fold.
+  await user.click(within(fold).getByRole("button", { name: "Add a reason" }));
+  await user.type(
+    within(fold).getByRole("textbox", { name: "Reason for dismissing" }),
+    "Handled by the CMS template",
+  );
+  await user.click(within(fold).getByRole("button", { name: "Save" }));
+  expect(dismiss.mock.lastCall?.[0].command.body).toMatchObject({
+    targetId: "mobile",
+    dismissed: true,
+    reason: "Handled by the CMS template",
+  });
+  await waitFor(() =>
+    expect(within(fold).getByText(/Handled by the CMS template/)).toBeVisible(),
+  );
+  await user.click(within(fold).getByRole("button", { name: "Restore" }));
+  expect(dismiss.mock.lastCall?.[0].command.body).toMatchObject({
+    targetId: "mobile",
+    additionalFindingIds: ["desktop"],
+    dismissed: false,
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: "Audit findings" }),
+    ).toBeVisible(),
+  );
+  expect(screen.queryByTestId("seo-dismissed-findings")).toBeNull();
+});
+
+it("lists every waiting recommendation of the selected check under the plan, without a cap, and follows a report switch", async () => {
+  const user = userEvent.setup(),
+    workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  audit.sourceTaskId = "task-new";
+  audit.auditPlan = {
+    summary: "Fix the home page first.",
+    steps: [
+      {
+        action: "Give the page one price",
+        why: "Two prices.",
+        nextCheck: "One price.",
+        actionIds: ["linked"],
+      },
+      {
+        action: "Two fixes together",
+        why: "Why.",
+        nextCheck: "Check.",
+        actionIds: ["c1", "c2"],
+      },
+    ],
+  };
+  const earlier = {
+    ...audit,
+    id: "e1111111-1111-4111-8111-111111111111",
+    artifactHash: "earlier-report",
+    observedAt: new Date("2025-12-03T12:00:00Z"),
+    sourceTaskId: "task-earlier",
+    auditPlan: {
+      summary: "The earlier check.",
+      steps: [
+        {
+          action: "Earlier step",
+          why: "Why.",
+          nextCheck: "Check.",
+          actionIds: [],
+        },
+      ],
+    },
+  };
+  workspace.observations.push(earlier);
+  const pageUrl = workspace.pages[0]!.url;
+  const action = (
+    id: string,
+    observationId: string,
+    over: Partial<ProjectSeoAction> = {},
+  ): ProjectSeoAction => ({
+    id,
+    observationId,
+    pageUrl,
+    findingIds: [],
+    title: `Recommendation ${id}`,
+    why: "Why.",
+    effort: "low",
+    expectedEffect: "Effect.",
+    edit: null,
+    taskId: null,
+    status: "recommended",
+    kind: "fix",
+    evidence: [],
+    ...over,
+  });
+  workspace.actions = [
+    action("linked", audit.id),
+    action("c1", audit.id),
+    action("c2", audit.id),
+    action("gone", audit.id, { dismissed: true }),
+    ...Array.from({ length: 46 }, (_, at) => action(`r${at}`, audit.id)),
+    action("e1", earlier.id),
+    action("e2", earlier.id),
+  ];
+  // The compound step left the plan: the two actions it stood on wait for the reader again.
+  workspace.reviewDismissals = [
+    { kind: "plan_step", observationId: audit.id, targetId: "1" },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json({ sharing: "personal", turns: [] })
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace);
+  await screen.findByRole("region", { name: "Plan for this check" });
+  const fold = within(await screen.findByTestId("seo-plan-remaining"));
+  const summary = fold.getByText("48 more recommendations from this check");
+  expect(summary).toBeVisible();
+  // Closed, the rows are in the fold only: the plan's steps stay the first thing on the page.
+  expect(fold.getAllByRole("button")).toHaveLength(48);
+  expect(fold.queryByText("Recommendation linked")).toBeNull();
+  expect(fold.queryByText("Recommendation gone")).toBeNull();
+  expect(fold.queryByText("Recommendation e1")).toBeNull();
+  expect(fold.getByText("Recommendation c1")).not.toBeVisible();
+  await user.click(summary);
+  const rows = fold.getAllByRole("button");
+  expect(rows).toHaveLength(48);
+  expect(within(rows[0]!).getByText("Recommendation c1")).toBeVisible();
+  expect(within(rows.at(-1)!).getByText("Recommendation r45")).toBeVisible();
+  // The last row opens its own action on the Actions tab, as the first one does.
+  await user.click(rows.at(-1)!);
+  expect(
+    within(await screen.findByRole("dialog")).getByText("Recommendation r45"),
+  ).toBeVisible();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // An earlier check shows its plan block, as before: no row of the newer check's fold stays behind.
+  await user.click(screen.getByRole("tab", { name: "Agent" }));
+  await screen.findByRole("region", { name: "Plan for this check" });
+  const plan = within(
+    screen.getByRole("region", { name: "Plan for this check" }),
+  );
+  await user.click(plan.getByRole("combobox"));
+  await user.click(await screen.findByRole("option", { name: /2025/ }));
+  expect(
+    await screen.findByRole("region", { name: "Recommended plan" }),
+  ).toBeVisible();
+  expect(screen.queryByTestId("seo-plan-remaining")).toBeNull();
+  // Back on the newer check, its fold is whole again.
+  const block = screen.getByRole("region", { name: "Recommended plan" });
+  await user.click(within(block).getByRole("combobox"));
+  await user.click(await screen.findByRole("option", { name: /2026/ }));
+  const again = within(await screen.findByTestId("seo-plan-remaining"));
+  expect(
+    again.getByText("48 more recommendations from this check"),
+  ).toBeVisible();
+  expect(again.getAllByRole("button")).toHaveLength(48);
+});
+
+it("dismisses a finding an action fixes from the action's dialog, and leaves the action alone", async () => {
+  const user = userEvent.setup(),
+    workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  const pageUrl = workspace.pages[0]!.url;
+  workspace.findings = [
+    {
+      id: "price",
+      observationId: audit.id,
+      pageUrl,
+      device: "mobile" as const,
+      rowId: "SD-08",
+      title: "Markup matches the visible page",
+      severity: "major",
+      evidence: ["The markup says 6.99, the page shows 9.99."],
+      sourceRef: "html:head",
+      observedAt: audit.observedAt,
+    },
+  ];
+  workspace.findings.push({
+    ...workspace.findings[0]!,
+    observationId: "f1111111-1111-4111-8111-111111111111",
+    title: "Finding from another audit",
+    evidence: ["Earlier offer"],
+  });
+  workspace.actions = [
+    {
+      id: "fix-price",
+      observationId: audit.id,
+      pageUrl,
+      findingIds: ["price"],
+      title: "Make the markup price match the page",
+      why: "The two prices differ.",
+      effort: "low",
+      expectedEffect: "One price.",
+      edit: null,
+      taskId: null,
+      status: "recommended",
+      kind: "fix",
+      evidence: [],
+    },
+  ];
+  const dismiss = vi.fn(
+    async (request: {
+      command: { kind: string; body: { dismissed: boolean } };
+    }) => {
+      workspace.reviewDismissals = request.command.body.dismissed
+        ? [{ kind: "finding", observationId: audit.id, targetId: "price" }]
+        : undefined;
+      return { ok: true, value: null };
+    },
+  );
+  mutate.mockImplementation(dismiss);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
+  );
+  renderWorkspace(workspace);
+  await user.click(
+    await screen.findByRole("button", {
+      name: /Make the markup price match the page/,
+    }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  // The action's dialog lists the issue it fixes as the Overview does, with its evidence.
+  const part = dialog
+    .getByRole("heading", { name: "Audit findings" })
+    .closest("section")!;
+  expect(within(part).queryByText("Finding from another audit")).toBeNull();
+  const row = within(part)
+    .getByText("Markup matches the visible page")
+    .closest("details")!;
+  await user.click(within(row).getByText("Markup matches the visible page"));
+  expect(
+    within(row).getByText("The markup says 6.99, the page shows 9.99."),
+  ).toBeVisible();
+  await user.click(within(row).getByRole("button", { name: "Dismiss" }));
+  // The decision names the finding alone, never the action that fixes it.
+  expect(dismiss.mock.calls.map(([request]) => request.command.kind)).toEqual([
+    "set_review_dismissed",
+  ]);
+  expect(mutate.mock.lastCall?.[0].command.body).toEqual({
+    kind: "finding",
+    observationId: audit.id,
+    targetId: "price",
+    dismissed: true,
+    view: { scopeId: workspace.scope.id },
+  });
+  await waitFor(() => expect(within(row).getByText("Dismissed")).toBeVisible());
+  expect(within(row).queryByRole("button", { name: "Dismiss" })).toBeNull();
+  // The action itself stays a recommendation with its Dismiss of its own.
+  expect(dialog.getByRole("button", { name: "Dismiss" })).toBeVisible();
+  expect(dialog.queryByText("Dismissed only hides the action")).toBeNull();
+  await user.click(within(row).getByRole("button", { name: "Restore" }));
+  expect(mutate.mock.lastCall?.[0].command.body).toMatchObject({
+    targetId: "price",
+    dismissed: false,
+  });
+  await waitFor(() =>
+    expect(within(row).getByRole("button", { name: "Dismiss" })).toBeVisible(),
+  );
+  expect(within(row).queryByText("Dismissed")).toBeNull();
 });
 
 it("keeps long audit text available on demand and background refresh below the steps", async () => {
@@ -9837,8 +10563,9 @@ it("keeps long audit text available on demand and background refresh below the s
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(
-    card.getByText("Ask about this plan").compareDocumentPosition(refreshing) &
-      Node.DOCUMENT_POSITION_PRECEDING,
+    card
+      .getByRole("button", { name: "Discuss this plan" })
+      .compareDocumentPosition(refreshing) & Node.DOCUMENT_POSITION_PRECEDING,
   ).toBeTruthy();
   connection.resolve();
   await waitFor(() => expect(refreshing).not.toBeInTheDocument());
@@ -10119,11 +10846,12 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
     expect(call[0]).not.toContain("load faster on phones");
   expect(card.queryByText("What would change this plan")).toBeNull();
   expect(card.queryByText("Revisit the plan")).toBeNull();
+  // The alternative waits in the closed Reasoning fold, out of the steps and out of sight.
   expect(
-    card.queryByText(
+    card.getByText(
       "Make the main content load faster on phones, on every page",
     ),
-  ).toBeNull();
+  ).not.toBeVisible();
 });
 
 describe("SEO site crawl page links", () => {

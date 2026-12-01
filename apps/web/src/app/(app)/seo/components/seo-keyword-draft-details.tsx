@@ -8,12 +8,13 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { seoClickGain, seoKeywordBriefSite } from "./seo-keyword-map-model";
+import { SeoKeywordRecommendationHelp } from "./seo-keyword-recommendation-help";
 import {
   SEO_IDEA_SOURCES,
   type SeoKeywordGroup,
   seoDifficultyBand,
 } from "./seo-keyword-rows-model";
-import type { IdeaAssessment } from "./seo-keyword-shortlist";
+import { type IdeaAssessment, MIN_GAIN_AT_3 } from "./seo-keyword-shortlist";
 import { SeoPageText, seoMarketName } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -83,23 +84,20 @@ export function SeoKeywordDraftDetails({
       )}
       {assessment && (
         <div lang="en" className="space-y-1">
+          <p className="text-muted-foreground text-xs">
+            {result(
+              assessment.reason === "priority"
+                ? "keywords.shortlist.why.recommended"
+                : "keywords.shortlist.why.notRecommended",
+            )}
+          </p>
           <p className="font-medium">
             {result(`keywords.shortlist.${assessment.reason}`, {
-              median: assessment.medianExtra,
+              min: MIN_GAIN_AT_3,
             })}
           </p>
-          {assessment.lift !== null &&
-            assessment.extra !== null &&
-            assessment.extra > 0 && (
-              <p className="text-xs">
-                {result("keywords.shortlist.lift", {
-                  percent: format.number(assessment.lift, {
-                    style: "percent",
-                    maximumFractionDigits: 1,
-                  }),
-                })}
-              </p>
-            )}
+          {/* The criteria stand next to the verdict: a reason alone did not say what the bar is. */}
+          <SeoKeywordRecommendationHelp />
         </div>
       )}
       {gain && (
@@ -132,6 +130,9 @@ export function SeoKeywordDraftDetails({
                 </span>
               );
             })}
+          </span>
+          <span className="text-muted-foreground basis-full text-xs">
+            {result("keywords.shortlist.gainCondition")}
           </span>
         </div>
       )}

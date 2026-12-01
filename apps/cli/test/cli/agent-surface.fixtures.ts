@@ -1908,6 +1908,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"observationId":"00000000-0000-4000-8000-0000000000f1","actionId":"action-1","dismissed":true}',
     ],
   },
+  "PUT /seo/audits/{id}/review-dismissals": {
+    argv: [
+      ...API,
+      "seo",
+      "audit-set-review-dismissed",
+      "00000000-0000-4000-8000-0000000000a1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","kind":"finding","targetId":"finding-1","dismissed":true}',
+    ],
+  },
   "POST /seo/audits/{id}/actions/reviews": {
     argv: [
       ...API,
@@ -2119,6 +2129,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "00000000-0000-4000-8000-0000000000b1",
       "--input-json",
       '{"observationId":"00000000-0000-4000-8000-0000000000f1","actionId":"action-1","dismissed":false}',
+    ],
+  },
+  "PUT /projects/{id}/seo/review-dismissals": {
+    argv: [
+      ...API,
+      "seo",
+      "project-set-review-dismissed",
+      "00000000-0000-4000-8000-0000000000b1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","kind":"finding","targetId":"finding-1","dismissed":false}',
     ],
   },
   "POST /projects/{id}/seo/actions/reviews": {
@@ -3105,6 +3125,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "room-1",
       "--input-json",
       '{"filename":"brief.pdf","contentType":"application/pdf","size":1024}',
+    ],
+  },
+  "POST /chats/rooms/{id}/files/upload-url": {
+    argv: [
+      ...API,
+      "chats",
+      "upload-url",
+      "room-1",
+      "--input-json",
+      '{"filename":"launch.png","contentType":"image/png","size":2048}',
     ],
   },
   "GET /chats/saved-messages": {

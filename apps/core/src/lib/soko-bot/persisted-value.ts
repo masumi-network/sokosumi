@@ -3,10 +3,27 @@ import {
   containsSokoBotSensitiveMaterial,
   type RuntimeJsonValue,
   redactSokoBotSensitiveText,
+  sokoBotSearchInboxInputSchema,
 } from "@sokosumi/soko-bot";
 import { jsonInput } from "@/helpers/prisma-json";
 import { calendarMailboxReferences } from "@/lib/soko-bot/calendar-contact-links";
 import { urlsIn } from "@/lib/soko-bot/citations";
+
+// Only the inbox adapter can supply this metadata. Tool input and mail JSON
+// cannot set a symbol property, even if they contain a nextPageToken field.
+export const PROVIDER_INBOX_PAGE_TOKEN = Symbol("providerInboxPageToken");
+
+const issuedCalendarCursors = new WeakMap<object, string>();
+
+/** Remember the cursor issued for this page. A JSON copy has a different object identity. */
+export function markCalendarCursor<T extends { nextCursor?: string }>(
+  page: T,
+): T {
+  if (page.nextCursor !== undefined) {
+    issuedCalendarCursors.set(page, page.nextCursor);
+  }
+  return page;
+}
 
 const PERSISTED_VALUE_MAX_DEPTH = 8;
 /** What a tool call row keeps whole; past it only a preview. */
@@ -60,6 +77,14 @@ export function sanitizePersistedValue(
     PERSISTED_COLLECTION_MAX_ITEMS,
   );
   for (const [key, entry] of entries) {
+    if (
+      key === "nextCursor" &&
+      typeof entry === "string" &&
+      issuedCalendarCursors.get(value) === entry
+    ) {
+      result[key] = storableText(entry);
+      continue;
+    }
     const safeKey = redactSokoBotSensitiveText(key);
     result[safeKey] = containsSokoBotSensitiveMaterial(`${key}: value`)
       ? redactSokoBotSensitiveText(`${key}: value`)
@@ -424,6 +449,27 @@ export interface PersistedToolResultOptions {
 }
 
 /**
+ * The month writer's handed-back piece ids, kept whole when its receipt is
+ * cut: its next call reads them to move past those pieces.
+ */
+function handedBackIds(value: unknown): { handedBack?: string[] } {
+  const ids =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as { handedBack?: unknown }).handedBack
+      : undefined;
+  if (!Array.isArray(ids)) return {};
+  let remainingBytes = TOOL_RESULT_MAX_BYTES / 2;
+  const kept: string[] = [];
+  for (const id of ids) {
+    if (typeof id !== "string") continue;
+    remainingBytes -= Buffer.byteLength(JSON.stringify(id), "utf8") + 1;
+    if (remainingBytes < 0) break;
+    kept.push(id);
+  }
+  return { handedBack: kept };
+}
+
+/**
  * A tool input or result as stored on its row: sanitized, and at most 16 KB,
  * plus the addresses of one that had to be cut.
  */
@@ -433,6 +479,23 @@ export function persistedToolResult(
   options?: PersistedToolResultOptions,
 ): Prisma.InputJsonValue {
   const sanitized = sanitizePersistedValue(value);
+  const cursor =
+    capability === "search_inbox" &&
+    value !== null &&
+    typeof value === "object" &&
+    PROVIDER_INBOX_PAGE_TOKEN in value
+      ? value[PROVIDER_INBOX_PAGE_TOKEN]
+      : undefined;
+  // Keep only a cursor the next search can actually use, including when a
+  // large page is stored as a preview. Null marks the last page.
+  const pagination =
+    cursor === null ||
+    (typeof cursor === "string" &&
+      sokoBotSearchInboxInputSchema.shape.pageToken.safeParse(cursor).success)
+      ? { nextPageToken: cursor === null ? null : storableText(cursor) }
+      : {};
+  if (sanitized && typeof sanitized === "object" && !Array.isArray(sanitized))
+    Object.assign(sanitized, pagination);
   const serialized = JSON.stringify(sanitized);
   if (Buffer.byteLength(serialized, "utf8") <= TOOL_RESULT_MAX_BYTES) {
     return jsonInput(sanitized);
@@ -454,6 +517,7 @@ export function persistedToolResult(
       : {};
   const kept = {
     ...fields,
+    ...pagination,
     ...(capability === "list_calendar_events" &&
       compactCalendarReferences(sanitized)),
     ...((capability === "write_strategy" || capability === "save_strategy") &&
@@ -461,6 +525,7 @@ export function persistedToolResult(
     ...(options?.canonicalInputHash
       ? { canonicalInputHash: options.canonicalInputHash }
       : {}),
+    ...(capability === "write_month_pieces" && handedBackIds(sanitized)),
   };
   const emptyWrapper = JSON.stringify({
     truncated: true,
@@ -473,6 +538,7 @@ export function persistedToolResult(
   );
   let wrapper = { truncated: true, ...kept, preview };
   while (
+    preview.length > 0 &&
     Buffer.byteLength(JSON.stringify(wrapper), "utf8") > TOOL_RESULT_MAX_BYTES
   ) {
     const excess =

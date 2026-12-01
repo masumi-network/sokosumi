@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import type { CoreHttpClient } from "../../src/api/http-client.js";
 import {

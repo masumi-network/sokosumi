@@ -4296,6 +4296,27 @@ export type CreateChatRoomFileUploadSessionRequest = {
     size: number;
 };
 
+export type ChatRoomFileUploadUrl = {
+    /**
+     * PUT the file's bytes here, with `headers`. Takes one upload, then answers 400.
+     */
+    uploadUrl: string;
+    method: 'PUT';
+    headers: {
+        'x-content-type': string;
+    };
+    /**
+     * A page where a person drops the file in their browser, for hosts that can't send bytes.
+     */
+    pageUrl: string;
+    /**
+     * Where the file is served once uploaded. Put it in the message Markdown: `![alt](url)`.
+     */
+    url: string;
+    expiresAt: Date;
+    maxSizeBytes: number;
+};
+
 export type ChatSavedMessageListItem = {
     messageId: string;
     savedAt: Date;
@@ -7189,6 +7210,15 @@ export type StudioProductIdentity = {
     name: string;
 };
 
+export type DrawStudioAgentSvgRequest = {
+    prompt: string;
+    idempotencyKey: string;
+    svg: string;
+    aspectRatio?: '1:1' | '4:3' | '3:4' | '16:9' | '9:16' | '3:2' | '2:3' | '4:5' | '5:4';
+    placementId?: string | null;
+    experimentArm?: StudioRouterArm;
+};
+
 export type StudioAgentBrandContext = {
     brand?: {
         positioning: string;
@@ -8063,7 +8093,7 @@ export type OrganizationDeletionEvaluation = {
     /**
      * Current Organization-deletion blockers. Empty means the existing wipe may proceed.
      */
-    blockers: Array<'RUNNING_SUBSCRIPTION' | 'ENTERPRISE_CONTRACT_ACTIVE' | 'ORGANIZATION_HAS_ADDITIONAL_MEMBERS' | 'LAST_WORKSPACE' | 'IN_FLIGHT_JOB' | 'UNSETTLED_ON_CHAIN_JOB' | 'IN_FLIGHT_TASK'>;
+    blockers: Array<'RUNNING_SUBSCRIPTION' | 'ENTERPRISE_CONTRACT_ACTIVE' | 'ORGANIZATION_HAS_ADDITIONAL_MEMBERS' | 'LAST_WORKSPACE' | 'IN_FLIGHT_JOB' | 'UNSETTLED_ON_CHAIN_JOB' | 'IN_FLIGHT_TASK' | 'TASK_PAYMENT_CLAIM_REVIEW_REQUIRED' | 'TASK_PAYMENT_CLAIM_PENDING'>;
 };
 
 export type Member = {
@@ -9065,6 +9095,9 @@ export type BrandBrain = {
                 note?: string;
             };
         };
+        gtmModel?: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media';
+        salesMotion?: 'self_serve' | 'sales_led' | 'hybrid' | 'in_person' | 'direct_checkout';
+        priceTier?: 'free' | 'low' | 'mid' | 'high' | 'enterprise';
         questions?: Array<{
             id: string;
             question: string;
@@ -9478,6 +9511,9 @@ export type BrandBrainRequest = {
                 note?: string;
             };
         };
+        gtmModel?: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media';
+        salesMotion?: 'self_serve' | 'sales_led' | 'hybrid' | 'in_person' | 'direct_checkout';
+        priceTier?: 'free' | 'low' | 'mid' | 'high' | 'enterprise';
         questions?: Array<{
             id: string;
             question: string;
@@ -9833,7 +9869,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             channel: string;
             cadence: string;
             why?: string;
-            role?: 'main' | 'side';
+            role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
             buyer?: string;
             setByOwner?: boolean;
         }>;
@@ -10300,7 +10336,7 @@ export type MarketingStrategyRequest = {
             channel: string;
             cadence: string;
             why?: string;
-            role?: 'main' | 'side';
+            role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
             buyer?: string;
             setByOwner?: boolean;
         }>;
@@ -13141,6 +13177,7 @@ export type ProjectSeoWorkspace = {
     competitors: Array<ProjectSeoCompetitor>;
     findings: Array<ProjectSeoFinding>;
     actions: Array<ProjectSeoAction>;
+    reviewDismissals?: Array<ProjectSeoReviewDismissal>;
     metricsStatus: 'not_connected' | 'available' | 'partial' | 'unavailable';
     metrics: Array<ProjectSeoMetric>;
     searchQueries: ProjectSeoSearchQueries | null;
@@ -13310,6 +13347,7 @@ export type ProjectSeoWorkspace = {
         from: Date;
         to: Date;
         taskId: string;
+        observationId?: string;
         propertyId: string;
         pageUrls: Array<string>;
         measuredPages: Array<{
@@ -13526,6 +13564,8 @@ export type ProjectSeoObservation = {
         peaks?: Array<string>;
     }>;
     auditPlan?: SeoAuditPlan;
+    auditPlanAudience?: 'task';
+    auditPlanChatAvailable?: boolean;
     checklistBreakdown?: {
         passed: number | null;
         flagged: number | null;
@@ -13654,6 +13694,7 @@ export type SeoAuditPlan = {
     steps: Array<{
         pageUrl?: string;
         kind?: 'access' | 'fix' | 'content' | 'links' | 'offsite' | 'measure';
+        priority?: 'high' | 'medium' | 'low' | 'uncertain';
         action: string;
         why: string;
         nextCheck: string;
@@ -13920,6 +13961,7 @@ export type ProjectSeoAction = {
         };
     };
     dismissed?: boolean;
+    dismissedReason?: string;
     taskId: string | null;
     status: 'recommended' | 'needs_review' | 'task_created' | 'unavailable' | 'implemented' | 'verified' | 'canceled' | 'failed';
     completedAt?: Date;
@@ -13940,6 +13982,19 @@ export type ProjectSeoBodyDraft = {
     devices: Array<'mobile' | 'desktop'>;
     before: string;
     after: string;
+};
+
+export type ProjectSeoReviewDismissal = ProjectSeoReviewTarget & {
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
+};
+
+export type ProjectSeoReviewTarget = {
+    kind: 'finding' | 'plan_step' | 'page_speed' | 'discovery_action' | 'property_suggestion' | 'site_target' | 'strategy_action';
+    observationId: string;
+    targetId: string;
 };
 
 export type ProjectSeoMetric = {
@@ -14095,6 +14150,7 @@ export type ProjectSeoIndexAssessedPage = {
 
 export type ProjectSeoSiteEvidence = {
     taskId: string;
+    observationId?: string;
     auditPageUrl: string;
     observedAt: Date;
     sampledPages: Array<string>;
@@ -14255,6 +14311,7 @@ export type ProjectSeoStrategy = {
             volume: number;
         }> | null;
     }>;
+    articleIdeasCause?: 'fit' | 'competition' | 'demand';
     marketRecoveryFileId?: string;
     observationId: string;
     observedAt: Date;
@@ -14430,6 +14487,11 @@ export type ProjectSeoRunDiff = {
     rulebookChange?: {
         compared: number;
         other: number;
+    };
+    previousPlan?: {
+        action: string;
+        nextCheck: string;
+        status: 'cleared' | 'still_open' | 'partial' | 'unmeasured' | 'ranks_up' | 'ranks_down' | 'ranks_mixed' | 'ranks_stable';
     };
     new: Array<{
         rowId: string;
@@ -14709,6 +14771,34 @@ export type SetProjectSeoActionDismissedRequest = {
     observationId: string;
     actionId: string;
     dismissed: boolean;
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
+};
+
+export type SetProjectSeoReviewDismissedRequest = {
+    kind: 'finding' | 'plan_step' | 'page_speed' | 'discovery_action' | 'property_suggestion' | 'site_target' | 'strategy_action';
+    observationId: string;
+    targetId: string;
+    /**
+     * Other findings in the same displayed issue. All device findings are updated together.
+     */
+    additionalFindingIds?: Array<string>;
+    dismissed: boolean;
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
+    view?: {
+        scopeId?: string;
+        pageId?: string;
+        pageIds?: Array<string>;
+        from?: string;
+        to?: string;
+        channel?: 'all' | 'organic' | 'ai_assistant';
+        searchType?: 'web' | 'image' | 'video' | 'news' | 'discover' | 'googleNews';
+    };
 };
 
 export type ProjectSeoStatisticsProperties = {
@@ -15020,6 +15110,10 @@ export type SeoAuditChatTurn = {
 export type SendSeoAuditChatRequest = {
     question: string;
     idempotencyKey: string;
+    plan?: {
+        observationId: string;
+        audience: 'public' | 'task';
+    };
     scope?: {
         scopeId?: string;
         pageId?: string;
@@ -16175,6 +16269,9 @@ export type CmoOverview = {
                 note?: string;
             };
         };
+        gtmModel?: 'b2b_sales' | 'plg_saas' | 'devtool' | 'd2c_ecom' | 'local_service' | 'creator_media';
+        salesMotion?: 'self_serve' | 'sales_led' | 'hybrid' | 'in_person' | 'direct_checkout';
+        priceTier?: 'free' | 'low' | 'mid' | 'high' | 'enterprise';
         questions?: Array<{
             id: string;
             question: string;
@@ -16481,7 +16578,7 @@ export type CmoPlan = {
         channel: string;
         cadence: string;
         why?: string;
-        role?: 'main' | 'side';
+        role?: 'main' | 'side' | 'primary' | 'supporting' | 'syndicated';
         buyer?: string;
         setByOwner?: boolean;
     }>;
@@ -16935,6 +17032,24 @@ export type CmoUpdate = {
     results?: string;
     verdict?: 'hold' | 'fix' | 'test' | 'investigate';
     learnings?: Array<string>;
+    experiment?: {
+        /**
+         * How last week's experiment turned out before starting a new one: won, lost, inconclusive, or none when there was no prior experiment.
+         */
+        priorOutcome: 'won' | 'lost' | 'inconclusive' | 'none';
+        /**
+         * What you expect the change to improve and why, grounded in this week's numbers.
+         */
+        hypothesis: string;
+        /**
+         * The exact change being tested next week (at most two variables).
+         */
+        change: string;
+        /**
+         * The concrete recorded number and threshold that proves the change worked.
+         */
+        successMetric: string;
+    };
     id: string;
     at: Date;
     revertible: boolean;
@@ -18965,6 +19080,38 @@ export type TaskSellerReceipt = {
     }>;
 };
 
+export type SeoTaskCorrections = {
+    version: 1;
+    taskId: string;
+    corrections: Array<SeoTaskCorrection>;
+};
+
+export type SeoTaskCorrection = {
+    rowId: string;
+    pageUrl: string;
+    device: 'mobile' | 'desktop' | null;
+    title: string;
+    severity: 'critical' | 'major' | 'minor' | 'note' | 'test' | 'measure';
+    evidence: Array<string>;
+    countryCode: string;
+    languageCode: string;
+    rulebookVersion: string;
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
+};
+
+export type SeoTaskCorrectionsRequest = {
+    expectedContext: TaskWorkerContext;
+};
+
+export type TaskWorkerContext = {
+    ownerId: string;
+    organizationId: string | null;
+    workspaceId: string;
+};
+
 export type SeoTaskIndexingReceipt = {
     version: 1;
     taskId: string;
@@ -18991,12 +19138,6 @@ export type SeoTaskIndexedPage = {
 export type SeoTaskIndexingRequest = {
     expectedContext: TaskWorkerContext;
     auditPageUrl?: string;
-};
-
-export type TaskWorkerContext = {
-    ownerId: string;
-    organizationId: string | null;
-    workspaceId: string;
 };
 
 export type SeoTaskIndexingResultAcknowledgment = {
@@ -37569,6 +37710,132 @@ export type PostChatsRoomsByIdFilesResponses = {
 };
 
 export type PostChatsRoomsByIdFilesResponse = PostChatsRoomsByIdFilesResponses[keyof PostChatsRoomsByIdFilesResponses];
+
+export type PostChatsRoomsByIdFilesUploadUrlData = {
+    body: CreateChatRoomFileUploadSessionRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/chats/rooms/{id}/files/upload-url';
+};
+
+export type PostChatsRoomsByIdFilesUploadUrlErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Room not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostChatsRoomsByIdFilesUploadUrlError = PostChatsRoomsByIdFilesUploadUrlErrors[keyof PostChatsRoomsByIdFilesUploadUrlErrors];
+
+export type PostChatsRoomsByIdFilesUploadUrlResponses = {
+    /**
+     * One-use upload link created
+     */
+    201: {
+        data: ChatRoomFileUploadUrl;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostChatsRoomsByIdFilesUploadUrlResponse = PostChatsRoomsByIdFilesUploadUrlResponses[keyof PostChatsRoomsByIdFilesUploadUrlResponses];
 
 export type GetChatsSavedMessagesData = {
     body?: never;
@@ -57504,6 +57771,144 @@ export type ListStudioAgentProductsResponses = {
 };
 
 export type ListStudioAgentProductsResponse = ListStudioAgentProductsResponses[keyof ListStudioAgentProductsResponses];
+
+export type DrawStudioAgentSvgData = {
+    body: DrawStudioAgentSvgRequest;
+    path?: never;
+    query?: never;
+    url: '/image-studio-agent/draw-svg';
+};
+
+export type DrawStudioAgentSvgErrors = {
+    /**
+     * Invalid SVG or request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Project not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Project is read only or busy
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid request or insufficient balance
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Studio limit reached
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DrawStudioAgentSvgError = DrawStudioAgentSvgErrors[keyof DrawStudioAgentSvgErrors];
+
+export type DrawStudioAgentSvgResponses = {
+    /**
+     * Drawing job
+     */
+    200: {
+        data: {
+            id: string;
+            status: 'PENDING' | 'SUBMITTING' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELED' | 'SUBMISSION_UNCERTAIN' | 'ORPHANED';
+            model: string;
+            settings?: unknown;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DrawStudioAgentSvgResponse = DrawStudioAgentSvgResponses[keyof DrawStudioAgentSvgResponses];
 
 export type ReadStudioAgentBrandContextData = {
     body?: never;
@@ -87600,6 +88005,110 @@ export type SetProjectSeoActionDismissedResponses = {
 
 export type SetProjectSeoActionDismissedResponse = SetProjectSeoActionDismissedResponses[keyof SetProjectSeoActionDismissedResponses];
 
+export type SetProjectSeoReviewDismissedData = {
+    body: SetProjectSeoReviewDismissedRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/seo/review-dismissals';
+};
+
+export type SetProjectSeoReviewDismissedErrors = {
+    /**
+     * Invalid SEO request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Concurrent edit or conflicting request
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetProjectSeoReviewDismissedError = SetProjectSeoReviewDismissedErrors[keyof SetProjectSeoReviewDismissedErrors];
+
+export type SetProjectSeoReviewDismissedResponses = {
+    /**
+     * Review dismissal updated
+     */
+    204: void;
+};
+
+export type SetProjectSeoReviewDismissedResponse = SetProjectSeoReviewDismissedResponses[keyof SetProjectSeoReviewDismissedResponses];
+
 export type ListProjectSeoStatisticsPropertiesData = {
     body?: never;
     headers?: {
@@ -91046,6 +91555,110 @@ export type SetSeoAuditActionDismissedResponses = {
 
 export type SetSeoAuditActionDismissedResponse = SetSeoAuditActionDismissedResponses[keyof SetSeoAuditActionDismissedResponses];
 
+export type SetSeoAuditReviewDismissedData = {
+    body: SetProjectSeoReviewDismissedRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/seo/audits/{id}/review-dismissals';
+};
+
+export type SetSeoAuditReviewDismissedErrors = {
+    /**
+     * Invalid SEO request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Concurrent edit or conflicting request
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetSeoAuditReviewDismissedError = SetSeoAuditReviewDismissedErrors[keyof SetSeoAuditReviewDismissedErrors];
+
+export type SetSeoAuditReviewDismissedResponses = {
+    /**
+     * Review dismissal updated
+     */
+    204: void;
+};
+
+export type SetSeoAuditReviewDismissedResponse = SetSeoAuditReviewDismissedResponses[keyof SetSeoAuditReviewDismissedResponses];
+
 export type ListSeoAuditStatisticsPropertiesData = {
     body?: never;
     headers?: {
@@ -92764,6 +93377,22 @@ export type PostSeoImpactClaimsByClaimIdVerdictResponses = {
 };
 
 export type PostSeoImpactClaimsByClaimIdVerdictResponse = PostSeoImpactClaimsByClaimIdVerdictResponses[keyof PostSeoImpactClaimsByClaimIdVerdictResponses];
+
+export type GetPublicChatUploadData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/public/chat-upload';
+};
+
+export type GetPublicChatUploadResponses = {
+    /**
+     * Upload page
+     */
+    200: string;
+};
+
+export type GetPublicChatUploadResponse = GetPublicChatUploadResponses[keyof GetPublicChatUploadResponses];
 
 export type GetPublicNewsletterUnsubscribeData = {
     body?: never;
@@ -103826,6 +104455,21 @@ export type GetMySokoBotTurnResultsErrors = {
         };
     };
     /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Not Found
      */
     404: {
@@ -107540,6 +108184,21 @@ export type GetSokoBotTurnResultsErrors = {
      * Unauthorized
      */
     401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
         error: string;
         message: string;
         kind?: string;
@@ -114779,6 +115438,111 @@ export type GetTasksByIdReceiptResponses = {
 
 export type GetTasksByIdReceiptResponse = GetTasksByIdReceiptResponses[keyof GetTasksByIdReceiptResponses];
 
+export type PostTasksByIdSeoCorrectionsContextV1Data = {
+    body: SeoTaskCorrectionsRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/seo-corrections/context-v1';
+};
+
+export type PostTasksByIdSeoCorrectionsContextV1Errors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdSeoCorrectionsContextV1Error = PostTasksByIdSeoCorrectionsContextV1Errors[keyof PostTasksByIdSeoCorrectionsContextV1Errors];
+
+export type PostTasksByIdSeoCorrectionsContextV1Responses = {
+    /**
+     * Owner corrections for the strategy plan
+     */
+    200: {
+        data: SeoTaskCorrections;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdSeoCorrectionsContextV1Response = PostTasksByIdSeoCorrectionsContextV1Responses[keyof PostTasksByIdSeoCorrectionsContextV1Responses];
+
 export type PostTasksByIdSeoIndexingContextV1Data = {
     body: SeoTaskIndexingRequest;
     path: {
@@ -116476,6 +117240,21 @@ export type PostTasksByIdEventsErrors = {
             method: string;
         };
     };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type PostTasksByIdEventsError = PostTasksByIdEventsErrors[keyof PostTasksByIdEventsErrors];
@@ -116631,6 +117410,21 @@ export type PostTasksByIdEventsContextV1Errors = {
             method: string;
         };
     };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type PostTasksByIdEventsContextV1Error = PostTasksByIdEventsContextV1Errors[keyof PostTasksByIdEventsContextV1Errors];
@@ -116762,6 +117556,21 @@ export type PostTasksByIdEventsFailedAdmissionV1Errors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;
@@ -116905,6 +117714,21 @@ export type PostTasksByIdEventsStartAdmissionV1Errors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;
@@ -117073,6 +117897,21 @@ export type PostTasksByIdEventsSeoSettlementV1Errors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;

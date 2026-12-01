@@ -701,6 +701,8 @@
           "inFlightTask": "Espera a que terminen las tareas en curso de esta organización antes de eliminarla."
         },
         "Blocked": {
+          "taskPaymentClaimPending": "Espera a que se liquiden los pagos de tareas pendientes antes de eliminar esta organización.",
+          "taskPaymentClaimReviewRequired": "Un pago de tarea necesita revisión del administrador antes de que puedas eliminar esta organización. Contacta con soporte.",
           "title": "{organization} aún no se puede eliminar",
           "description": "Resuelve esto primero. Después podrás eliminarla aquí.",
           "close": "Cerrar",
@@ -2663,17 +2665,20 @@
           "runSkipped": "Omitida",
           "taskRunNow": "Ejecutar ahora",
           "runMoved": "Movida",
+          "dueNow": "Toca ahora",
+          "dueNowHint": "Su tarea está en camino",
           "createdTasks": "Tareas creadas",
           "noCreatedTasks": "Todavía no se han creado tareas.",
           "properties": "Propiedades",
           "state": "Estado",
           "rule": "Se repite",
           "nextRun": "Próxima ejecución",
+          "thenRun": "Después",
           "ends": "Termina",
           "assignee": "Responsable",
           "project": "Proyecto",
           "noProject": "Sin proyecto",
-          "released": "Ejecuciones hasta ahora",
+          "released": "Ejecuciones programadas hasta ahora",
           "endsOn": "El {date}",
           "endsAfter": "Tras {count, plural, one {# ejecución} other {# ejecuciones}}",
           "endsNever": "Nunca"
@@ -3063,6 +3068,7 @@
         "title": "Publicaciones sociales",
         "newPost": "Nueva publicación",
         "moreActionsNamed": "Acciones de la publicación para {handle}",
+        "editNamed": "Editar {handle}",
         "thisDraft": "este borrador",
         "noAccount": "Sin cuenta",
         "outcomes": {
@@ -10709,6 +10715,7 @@
         "noCoworkerFits": "Ningún Coworker encaja todavía.",
         "createTask": "Crear una tarea",
         "editTags": "Editar etiquetas",
+        "showAllTags": "Mostrar todo",
         "editTagsTitle": "Etiquetas de este mensaje",
         "editTagsNote": "Todos en este chat ven tu cambio.",
         "moreTags": "Más etiquetas",
@@ -13826,13 +13833,28 @@
           "matches_intent": "El estado de indexación en Google coincide con el ajuste de visibilidad."
         },
         "goalControl": {
-          "handoff": "Más sesiones orgánicas llegaron a esta página. Las sesiones con finalización no aumentaron. Revisa dónde abandonan los visitantes.",
           "title": "Sesiones con {event}",
           "afterTask": "Tarea completada el {date}",
-          "rates": "Búsqueda orgánica: {organic} de {organicSessions, number} sesiones. Directo: {direct} de {directSessions, number} sesiones.",
-          "both_declined": "La tasa del objetivo bajó en ambos canales. Revisa el paso final y compara los datos con los registros confirmados antes de cambiar el contenido.",
-          "organic_declined": "La tasa orgánica bajó. La directa se mantuvo, subió o cayó menos del 20 %. Revisa los dispositivos y las consultas antes de probar otro texto.",
-          "goal_held": "La tasa orgánica se mantuvo, subió o cayó menos del 20 %. Revisa qué otros eventos clave cambiaron.",
+          "verdict": {
+            "both_declined": "La auditoría marca ambas tasas con una bajada del 20 % o más.",
+            "organic_declined": "La auditoría marca solo la tasa orgánica con una bajada del 20 % o más.",
+            "handoff": "Subieron las sesiones orgánicas. Las sesiones con este evento no.",
+            "goal_held": "La auditoría no marca una bajada del 20 % o más en la tasa orgánica."
+          },
+          "recommendations": {
+            "both_declined": "Revisa el paso final. Compara los datos con los registros confirmados antes de cambiar el contenido.",
+            "organic_declined": "Revisa los dispositivos y las consultas antes de probar otro texto.",
+            "handoff": "Revisa dónde abandonan los visitantes antes de finalizar.",
+            "goal_held": "Revisa qué otros eventos clave cambiaron."
+          },
+          "recommendation": "Revisión recomendada:",
+          "period": "Periodo",
+          "organic": "Búsqueda orgánica",
+          "direct": "Directo",
+          "earlier": "Periodo anterior",
+          "selected": "Periodo seleccionado",
+          "ofSessions": "aprox. {events, number} de {count, plural, one {# sesión} other {# sesiones}}",
+          "basis": "Cada tasa es la proporción de sesiones que empezaron en esta página y registraron {event}. Los recuentos son la tasa por las sesiones, redondeada. El periodo anterior tiene la misma duración y termina el día antes del seleccionado.",
           "events": "{count, number} eventos de {event} en sesiones de entrada orgánica.",
           "attribution": "Otros cambios pueden influir en el recuento. Compara la misma página y el mismo objetivo en periodos comparables.",
           "weekdayMix": "Algunos días de la semana aparecen con distinta frecuencia en estos periodos. Revisa el patrón por día antes de actuar."
@@ -14063,6 +14085,14 @@
         "keyword": "Palabra clave",
         "market": "Mercado",
         "volume": "Búsquedas al mes",
+        "sort": {
+          "reset": "Restaurar el orden recomendado",
+          "recommended": "Orden recomendado",
+          "az": "{column}, de A a Z",
+          "za": "{column}, de Z a A",
+          "easiest": "{column}, más fáciles primero",
+          "hardest": "{column}, más difíciles primero"
+        },
         "volumeUnit": "{count, plural, one {búsqueda al mes} other {búsquedas al mes}}",
         "position": "Posición",
         "priority": "Prioridad",
@@ -14185,7 +14215,14 @@
           },
           "short": "Ideas",
           "name": "Ideas de palabras clave",
-          "more": "{count, plural, one {Mostrar # idea más} other {Mostrar # ideas más}}"
+          "more": "{count, plural, one {Mostrar # idea más} other {Mostrar # ideas más}}",
+          "filter": {
+            "label": "Filtrar ideas de palabras clave",
+            "all": "Todas",
+            "recommended": "Recomendadas",
+            "needsAssessment": "Falta evaluar",
+            "hint": "Ninguna comprobación ha estimado aún la probabilidad de conversión de estas ideas. Valora cada una tú mismo: ¿quieren tu producto quienes la buscan?"
+          }
         },
         "addButton": "Añadir una palabra clave",
         "keywordAndPage": "Palabra clave y su página",
@@ -14292,21 +14329,36 @@
         "shortlist": {
           "label": "Recomendada",
           "chartKey": "Recomendada · clics adicionales estimados en la posición 10",
-          "summary": "{count, plural, one {# idea recomendada} other {# ideas recomendadas}} por su alta probabilidad de conversión, baja competencia y posibles clics adicionales.",
-          "none": "Ninguna idea cumple los tres criterios: alta probabilidad de conversión, baja competencia y posibles clics adicionales.",
+          "summary": "{count, plural, one {# idea recomendada} other {# ideas recomendadas}}: alta probabilidad de conversión, baja competencia y al menos {min, number} clics adicionales al mes en la posición 3.",
+          "none": "Ninguna idea de esta vista cumple los tres criterios: alta probabilidad de conversión, baja competencia y al menos {min, number} clics adicionales al mes en la posición 3.",
+          "noEstimates": "Ninguna idea con alta probabilidad de conversión y baja competencia tiene aún una estimación de clics.",
+          "difficult": "{cause, select, needsAssessment {No hay ideas recomendadas porque la mayoría aún no tiene una estimación de su probabilidad de conversión.} fit {Ninguna idea evaluada tiene una alta probabilidad de conversión. Busca búsquedas que pidan el producto en sí.} competition {Ninguna idea con alta probabilidad de conversión tiene una competencia baja conocida. Busca búsquedas más concretas y largas.} other {Para ninguna idea con alta probabilidad de conversión y baja competencia se estiman al menos {min, number} clics adicionales al mes en la posición 3. Busca búsquedas relacionadas con margen para crecer.}}",
+          "badge": "Tema difícil",
+          "articleIdeas": "Ver las ideas de artículos",
           "gain": "Aumento estimado en puesto 10",
           "clicks": "{count, plural, =0 {0 clics/mes} one {+# clic/mes} other {+# clics/mes}}",
-          "lift": "Un {percent} más de clics al mes que la estimación actual.",
-          "priority": "Alta probabilidad de conversión y baja dificultad. La mediana de las ideas de este mercado es de {median, number} clics adicionales al mes.",
-          "fitUnknown": "Falta valorar la probabilidad de conversión.",
+          "priority": "Alta probabilidad de conversión, baja dificultad y al menos {min, number} clics adicionales al mes en la posición 3.",
+          "needsAssessment": "Falta valorar: aún no se ha estimado la probabilidad de conversión.",
           "medium": "La probabilidad de conversión es media.",
           "low": "La probabilidad de conversión es baja.",
           "difficultyUnknown": "Falta medir la dificultad.",
           "competition": "La competencia es demasiado alta para recomendar esta idea.",
-          "gainUnknown": "No hay una estimación de clics para el puesto 10.",
-          "noGain": "Llegar al puesto 10 no aportaría más clics según la estimación.",
-          "smallerGain": "El aumento queda por debajo de la mediana de {median, number} clics adicionales al mes en este mercado.",
-          "smallerLift": "El aumento porcentual queda por debajo de la mediana de las ideas con clics iniciales en este mercado."
+          "gainUnknown": "No hay una estimación de clics para el puesto 3.",
+          "noGain": "Llegar al puesto 3 no aportaría más clics según la estimación.",
+          "smallGain": "El puesto 3 aportaría menos de {min, number} clics adicionales al mes.",
+          "gainCondition": "La estimación supone que la página alcanza la posición indicada.",
+          "help": {
+            "title": "Cómo funcionan las recomendaciones",
+            "criteria": "La auditoría recomienda una idea cuando cumple estas condiciones.",
+            "fit": "La auditoría considera probable que quien busca esto realice la acción que propone la página.",
+            "difficulty": "La dificultad medida es inferior a {limit} sobre 100.",
+            "gain": "Llegar al puesto 3 aportaría al menos {min, number} clics adicionales al mes.",
+            "order": "Por defecto, las ideas recomendadas aparecen primero. Dentro de cada grupo van antes las ideas con más clics adicionales en el puesto 3 y después las que tienen más en el puesto 10. Selecciona un encabezado de columna o usa el selector de orden en el móvil."
+          },
+          "why": {
+            "recommended": "Por qué se recomienda esta idea",
+            "notRecommended": "Por qué no se recomienda esta idea"
+          }
         }
       },
       "competitors": {
@@ -14406,7 +14458,17 @@
           "restore": "Restaurar",
           "saved": "Acción descartada",
           "restored": "Acción restaurada",
-          "note": "Descartada solo oculta la acción de las listas. No está verificada: las comprobaciones conservan lo que encontraron y una comprobación posterior puede proponerla de nuevo."
+          "note": "Descartada solo oculta la acción de las listas. No está verificada: las comprobaciones conservan lo que encontraron y una comprobación posterior puede proponerla de nuevo.",
+          "reviewSaved": "Descartada. Queda bajo «Descartadas», y las comprobaciones conservan lo que encontraron.",
+          "reviewRestored": "Restaurada",
+          "reasonSaved": "Motivo guardado",
+          "reasonPrefix": "Motivo:",
+          "reasonAdd": "Añadir un motivo",
+          "reasonEdit": "Editar",
+          "reasonLabel": "Motivo del descarte",
+          "reasonPlaceholder": "¿Por qué no aplica? Visible para todos los que tienen acceso a esta auditoría.",
+          "reasonSave": "Guardar",
+          "reasonCancel": "Cancelar"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -14432,6 +14494,8 @@
         "filter": {
           "label": "Filtrar acciones",
           "all": "Todas",
+          "high": "Problemas graves",
+          "low": "Otras correcciones",
           "suggestions": "Sugerencias"
         },
         "alternative": "Alternativa",
@@ -14864,9 +14928,15 @@
         "minor": "Impacto bajo"
       },
       "severityHint": {
-        "critical": "La página no puede aparecer en los resultados de búsqueda.",
-        "major": "No se cumple una regla de posicionamiento de Google, o la página pierde una función de búsqueda.",
-        "minor": "No se cumple una regla sobre el aspecto del resultado de búsqueda o sobre la experiencia de uso."
+        "critical": "La valoración más alta de la comprobación para una regla que la página no cumple. Su efecto en la búsqueda no está medido.",
+        "major": "La valoración media de la comprobación para una regla que la página no cumple. Su efecto en la búsqueda no está medido.",
+        "minor": "La valoración más baja de la comprobación para una regla que la página no cumple. Su efecto en la búsqueda no está medido."
+      },
+      "issueSeverity": {
+        "label": "Gravedad del problema",
+        "critical": "Crítica",
+        "major": "Alta",
+        "minor": "Baja"
       },
       "priority": {
         "low": "Baja",
@@ -15069,9 +15139,10 @@
         "connectFailed": "No se pudo conectar {provider}. Inténtalo de nuevo.",
         "disconnectFailed": "No se pudo desconectar {provider}. Inténtalo de nuevo.",
         "popupBlocked": "Permite las ventanas emergentes para conectar {provider} e inténtalo de nuevo.",
-        "inFlight": "Termina primero la conexión en la ventana abierta.",
         "timeout": "La conexión ha tardado demasiado. Inténtalo de nuevo.",
-        "pending": "Completa la autorización en la ventana de conexión. Después, reintenta la verificación si hace falta.",
+        "pending": "La autorización de Google aún no ha terminado. Si autorizaste en Google, reintenta la verificación. Si no, inicia una nueva conexión.",
+        "pendingRestart": "La autorización no se completó. Inicia una nueva conexión.",
+        "waiting": "Completa la autorización en la ventana de Google. Si cerraste esa ventana, inicia una nueva conexión.",
         "changeAccount": "Cambiar de cuenta",
         "disconnectAccount": "Desconectar",
         "resume": "Reintentar la verificación de {provider}",
@@ -15159,13 +15230,15 @@
         "pdfMissing": "Esta comprobación no tiene PDF",
         "reasoning": "Razonamiento",
         "direction": "Dirección:",
+        "alternative": "Alternativa considerada:",
+        "whyNot": "Por qué no:",
+        "revisit": "Volver a revisar:",
         "steps": "Pasos del plan",
         "order": "Por qué en esta posición:",
         "ideas": "Ideas para probar",
         "wording": "Texto sugerido",
         "check": "Cómo sabrás que funcionó",
         "window": "Mes objetivo: {month}",
-        "rest": "{count, plural, one {# acción más} other {# acciones más}}",
         "more": "Más detalles",
         "kinds": {
           "access": "Acceso",
@@ -15175,13 +15248,24 @@
           "offsite": "Fuera del sitio",
           "measure": "Medición"
         },
-        "ask": {
-          "title": "Pregunta sobre este plan",
-          "how": "¿Cómo empiezo?",
-          "why": "¿Por qué este orden?",
-          "howQuestion": "¿Cómo hago el primer paso de mi plan, «{step}»?",
-          "whyQuestion": "¿Por qué «{step}» es el primer paso de mi plan, antes que los demás?"
-        }
+        "moreSteps": "{count, plural, one {# paso más} other {# pasos más}}",
+        "moreStepsLabel": "Más pasos del plan",
+        "priorityName": "Prioridad del plan",
+        "priority": {
+          "high": "Alta",
+          "medium": "Media",
+          "low": "Baja",
+          "uncertain": "Incierta"
+        },
+        "priorityHint": {
+          "high": "Haz esto antes que los demás pasos.",
+          "medium": "Haz esto después de los pasos de prioridad alta.",
+          "low": "Haz esto cuando terminen los pasos más importantes.",
+          "uncertain": "La evidencia no dejó claro en qué lugar está este paso."
+        },
+        "remaining": "{count, plural, one {# recomendación más de esta comprobación} other {# recomendaciones más de esta comprobación}}",
+        "discuss": "Comentar este plan",
+        "discussDraft": "Hablemos del plan que empieza con «{step}»."
       },
       "reportPlan": {
         "changedShort": "El primer paso ha cambiado desde el informe anterior.",
@@ -15320,7 +15404,7 @@
         "statisticsMissing": "Las estadísticas no están configuradas",
         "analyticsNotice": {
           "title": "Google Analytics no está conectado",
-          "impact": "Analytics te muestra cuántas visitas reciben las páginas de esta auditoría."
+          "impact": "Prioriza los hallazgos de la auditoría completa según las visitas y las conversiones."
         },
         "demand": {
           "title": "Palabras clave comprobadas con más búsquedas",
@@ -15404,6 +15488,19 @@
           "label": "Corregir primero",
           "new": "La comprobación anterior no detectó problemas con esta regla.",
           "stillOpen": "Esta prueba falló en ambas comprobaciones."
+        },
+        "previousPlan": {
+          "label": "Prioridad del último audit",
+          "status": {
+            "cleared": "El problema ya no aparece en esta comprobación. Deja de repetir esa corrección y sigue adelante.",
+            "still_open": "El problema sigue presente. Revisa la página publicada antes de probar otra corrección.",
+            "partial": "Parte está corregida, el resto sigue presente. Continúa con las correcciones pendientes.",
+            "ranks_up": "Las posiciones subieron. Sigue midiendo antes de ampliarlo.",
+            "ranks_down": "Las posiciones bajaron. Revisa el enfoque.",
+            "ranks_mixed": "Las posiciones se movieron en ambas direcciones. Revisa los resultados por dispositivo y consulta.",
+            "ranks_stable": "Las posiciones se mantuvieron estables. Compáralas de nuevo tras la próxima comprobación.",
+            "unmeasured": "Esta comprobación no lo midió."
+          }
         },
         "baseline": "Estas cifras sirven de referencia para la próxima comparación."
       },
@@ -16140,7 +16237,8 @@
         },
         "ideas": {
           "title": "Ideas para artículos",
-          "help": "Búsquedas que tus usuarios hacen antes de necesitar el producto. Un artículo sobre ellas trae lectores que pueden necesitarlo más tarde."
+          "help": "Búsquedas que tus usuarios hacen antes de necesitar el producto. Un artículo sobre ellas trae lectores que pueden necesitarlo más tarde.",
+          "cause": "{cause, select, fit {La auditoría buscó estos temas porque ninguna palabra clave tiene una alta probabilidad de conversión.} competition {La auditoría buscó estos temas porque ninguna palabra clave con alta probabilidad de conversión tiene poca competencia.} other {La auditoría buscó estos temas porque ninguna palabra clave con alta probabilidad de conversión y poca competencia aporta suficientes clics adicionales.}}"
         }
       },
       "pageSpeed": {

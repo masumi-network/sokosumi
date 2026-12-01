@@ -208,7 +208,7 @@ async function callerScope(
 /**
  * The request's own Preprod scope, when the request is a Preprod request this
  * middleware let through (its credential, key Network and Workspace access
- * decided there); undefined for every other request: Mainnet, no header, or a
+ * decided there); undefined for every other request: Mainnet, or a
  * Preprod scope that refuses. Reads nothing.
  */
 export function requestPreprodScope(c: {

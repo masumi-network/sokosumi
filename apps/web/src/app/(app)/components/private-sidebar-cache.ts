@@ -131,6 +131,25 @@ export async function getPrivateCachedChatListChrome(
   };
 }
 
+/**
+ * The reader's pinned rooms of other workspaces, so Pinned is whole on first
+ * paint instead of growing when the client's read lands. Fail-soft: the
+ * client read still fills it.
+ */
+export async function getPrivateCachedElsewherePins(
+  args: PrivateChatListCacheArgs,
+): Promise<ChatRoom[]> {
+  "use cache: private";
+  cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
+  cacheTag(privateSidebarUserTag(args.userId));
+  try {
+    const rooms = await chatRoomService.listElsewhereRooms();
+    return rooms.filter((room) => room.starredAt != null);
+  } catch {
+    return [];
+  }
+}
+
 /** What the sidebar's chat list can render its rows without. */
 export interface SidebarChatListDeferred {
   archivedRooms: ChatRoom[];
@@ -151,6 +170,7 @@ export async function loadSidebarChatList(
   args: PrivateChatListCacheArgs,
 ): Promise<{
   rooms: ChatRoom[];
+  elsewherePins: ChatRoom[];
   deferred: Promise<SidebarChatListDeferred>;
 }> {
   // Started before the rooms are awaited, so the two reads still overlap.
@@ -169,8 +189,11 @@ export async function loadSidebarChatList(
   // it from being unhandled before the list receives it: while the rooms are
   // still being read, or when that read throws.
   deferred.catch(() => undefined);
-  const { rooms } = await getPrivateCachedMembershipVisibleRooms(args);
-  return { rooms, deferred };
+  const [{ rooms }, elsewherePins] = await Promise.all([
+    getPrivateCachedMembershipVisibleRooms(args),
+    getPrivateCachedElsewherePins(args),
+  ]);
+  return { rooms, elsewherePins, deferred };
 }
 
 /**

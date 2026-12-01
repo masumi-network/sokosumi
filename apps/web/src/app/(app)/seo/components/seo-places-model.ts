@@ -1,5 +1,9 @@
 import type { ProjectSeoStrategy } from "@sokosumi/core-client";
 import { seoHost } from "./seo-competitors-model";
+import {
+  type SeoReviewTarget,
+  seoReviewTargetId,
+} from "./seo-review-dismissals";
 
 type Action = ProjectSeoStrategy["actions"][number];
 type Target = Action["targets"][number];
@@ -33,10 +37,14 @@ export type SeoPlaceTask =
 
 export interface SeoPlace {
   key: string;
+  /** The action's place in the strategy's list: a Dismiss names the action by it. */
+  index: number;
   /** The site: a community's name, or the host of a listing page. */
   name: string;
   /** The title of a listing page; null for a community, whose name is the place. */
   page: string | null;
+  /** The page of a listing action this row is; null for a community, which stands for its action as a whole. */
+  targetUrl: string | null;
   /** Null where the bot named no place: its title already says the task. */
   task: SeoPlaceTask | null;
   /** The action of this one place: a listing action keeps only this page as its target. */
@@ -117,8 +125,10 @@ function promotePlace(action: Action, index: number): SeoPlace {
       : "self";
   return {
     key: `${index}:${action.place?.url ?? action.title}`,
+    index,
     name: action.place?.name ?? action.title,
     page: null,
+    targetUrl: null,
     task: !action.place ? null : reason === "answer" ? "answer" : "post",
     action,
     ease: REASON_EASE[reason],
@@ -138,9 +148,11 @@ function listingPlaces(action: Action, index: number): SeoPlace[] {
     return [
       {
         key: `${index}:${target.url}`,
+        index,
         // The site leads, as a competitor row does: page titles of stores and lists read as other products.
         name: seoHost(target.url),
         page: target.title ?? null,
+        targetUrl: target.url,
         task: LISTING_TASKS[reason],
         // The reason counts all pages of the kind; one page's row says its own count.
         action: { ...action, why: "", targets: [target] },
@@ -183,14 +195,38 @@ export function seoPlaces(actions: readonly Action[]) {
 
 /**
  * The rows of the strategy: its other actions and its places. The rows that lead there count these, and name
- * them as places while every row is one: the list they open has that title.
+ * them as places while every row is one: the list they open has that title. A place the reader dismissed is
+ * not a row to show.
  */
 export function seoStrategyRows(
   strategy: ProjectSeoStrategy | null | undefined,
+  dismissed?: (target: SeoReviewTarget) => boolean,
 ) {
   const { places, rest } = seoPlaces(strategy?.actions ?? []);
+  const shown = (target: SeoReviewTarget | undefined) =>
+    !target || !dismissed?.(target);
+  const actions = rest.filter((action) =>
+    shown(seoStrategyReview(strategy, strategy?.actions.indexOf(action) ?? -1)),
+  );
+  const rows = places.filter((place) =>
+    shown(seoStrategyReview(strategy, place.index, place.targetUrl)),
+  );
   return {
-    count: places.length + rest.length,
-    places: places.length > 0 && !rest.length,
+    count: actions.length + rows.length,
+    places: rows.length > 0 && !actions.length,
+  };
+}
+
+/** What a Dismiss of a strategy row names at Core: a listing page on its own, every other action as a whole. */
+export function seoStrategyReview(
+  strategy: ProjectSeoStrategy | null | undefined,
+  index: number,
+  targetUrl?: string | null,
+): SeoReviewTarget | undefined {
+  if (!strategy) return undefined;
+  return {
+    kind: "strategy_action",
+    observationId: strategy.observationId,
+    targetId: seoReviewTargetId.strategyAction(index, targetUrl),
   };
 }

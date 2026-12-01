@@ -3,7 +3,7 @@
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Fragment, type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
@@ -14,6 +14,12 @@ import { useSeoWorklistFocus } from "@/hooks/effects/use-seo-worklist-focus";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoActionDialog } from "./seo-agent-steps";
+import { SeoDismissalReason } from "./seo-dismissal-reason";
+import {
+  SEO_LABEL_ITEM_CLASS,
+  SEO_LABEL_LINE_CLASS,
+  SeoLabelDot,
+} from "./seo-label-line";
 import {
   SEO_ACTION_FILTER_LABEL,
   type SeoActionBucket,
@@ -22,7 +28,10 @@ import {
   seoActionBucket,
   seoActionWorklist,
 } from "./seo-overview-model";
+import { type SeoPlanPriority } from "./seo-plan-message-model";
 import { SeoPropertyPageFacts } from "./seo-property-page-discovery";
+import { seoActionPlanPriority } from "./seo-report-plan-model";
+import { seoReviewDismissals } from "./seo-review-dismissals";
 import {
   SEO_ROW_ARROW_CLASS,
   SEO_ROW_BUTTON_CLASS,
@@ -30,6 +39,7 @@ import {
   SEO_SEVERITY_MARK_CLASS,
   SeoFoldSummary,
   SeoPageLink,
+  SeoPriority,
   SeoSeverity,
   SeoShowMore,
   seoPageLabel,
@@ -45,7 +55,7 @@ const VISIBLE_ACTIONS = 6;
 const ORDER = { high: 0, low: 2, suggestions: 3 };
 const TEST_IDEA_ORDER = 1;
 
-/** The rail of a row has the color of the impact mark; a suggestion has the grey of a quiet line. */
+/** The rail of a row has the color of the severity mark; a suggestion has the grey of a quiet line. */
 const RAIL: Record<SeoActionBucket, string> = {
   high: SEO_SEVERITY_MARK_CLASS.major,
   low: SEO_SEVERITY_MARK_CLASS.minor,
@@ -60,6 +70,7 @@ const RAIL: Record<SeoActionBucket, string> = {
 export function SeoActionWorklist({
   actions,
   dismissed = [],
+  dismissedEvidence = [],
   evidence = [],
   severity,
   isExperiment = (action) => Boolean(action.decision),
@@ -67,6 +78,8 @@ export function SeoActionWorklist({
 }: {
   actions: ProjectSeoAction[];
   dismissed?: ProjectSeoAction[];
+  /** The recommendations this reader dismissed, from the same rows the list reads. */
+  dismissedEvidence?: SeoEvidenceAction[];
   evidence?: SeoEvidenceAction[];
   isExperiment?: (action: ProjectSeoAction) => boolean;
   severity: (action: ProjectSeoAction) => SeoIssueSeverity | null;
@@ -135,6 +148,7 @@ export function SeoActionWorklist({
   );
   const rows = rowsFor(shown);
   const firstStrategy = evidence.find((action) => action.strategy);
+  const dismissedCount = dismissed.length + dismissedEvidence.length;
   // The lead of the Agent tab sent the reader here for one action: the tab mounts the list with all rows, and
   // the action opens in its dialog. One that left the list in the meantime closes at once, below.
   const { shownAction, setShownAction } = model;
@@ -233,6 +247,7 @@ export function SeoActionWorklist({
                 key={seoActionKey(action)}
                 action={action}
                 recommendedTest={isExperiment(action)}
+                priority={seoActionPlanPriority(model.data, action)}
                 severity={severity(action)}
                 rail={RAIL[bucket(action)]}
                 model={model}
@@ -256,8 +271,8 @@ export function SeoActionWorklist({
           onToggle={() => setExpanded(!expanded)}
         />
       )}
-      {/* Dismissed actions stay reachable for a Restore; the fold counts them and opens only on request. */}
-      {dismissed.length > 0 && (
+      {/* Dismissed actions and recommendations stay reachable for a Restore; the fold counts them and opens only on request. */}
+      {dismissedCount > 0 && (
         <details
           ref={dismissedFold}
           open={dismissedOpen}
@@ -265,13 +280,13 @@ export function SeoActionWorklist({
           className={HOLDER_ITEM_CLASS}
         >
           <SeoFoldSummary className="min-h-11 justify-between px-4 py-2 text-sm font-medium">
-            {t("actions.dismissed.title", { count: dismissed.length })}
+            {t("actions.dismissed.title", { count: dismissedCount })}
           </SeoFoldSummary>
           <div className="border-t p-2">
             <ul
               role="list"
               aria-label={t("actions.dismissed.title", {
-                count: dismissed.length,
+                count: dismissedCount,
               })}
               className={SEO_ROW_LIST_CLASS}
             >
@@ -303,6 +318,13 @@ export function SeoActionWorklist({
                     setOpenKey(key);
                     if (shownAction) setShownAction?.(null);
                   }}
+                />
+              ))}
+              {dismissedEvidence.map((action) => (
+                <DismissedEvidenceRow
+                  key={action.key}
+                  action={action}
+                  model={model}
                 />
               ))}
             </ul>
@@ -345,6 +367,7 @@ function SeoWorklistRow({
   dismissed = false,
   aside,
   severity,
+  priority = null,
   recommendedTest = false,
   rail,
   model,
@@ -356,6 +379,8 @@ function SeoWorklistRow({
   /** A control beside the row, outside its button: the row itself still opens the action. */
   aside?: ReactNode;
   severity: SeoIssueSeverity | null;
+  /** The worker's rating of the plan step the action belongs to; null where the plan rated none. */
+  priority?: SeoPlanPriority | null;
   recommendedTest?: boolean;
   rail: string;
   model: SeoWorkspaceModel;
@@ -368,6 +393,7 @@ function SeoWorklistRow({
   const titleId = useId();
   const factsId = useId();
   const labelsId = useId();
+  const reasonId = useId();
   return (
     <li className={aside ? "flex items-center" : undefined}>
       <button
@@ -375,7 +401,7 @@ function SeoWorklistRow({
         data-action-key={seoActionKey(action)}
         // The title names the row; the page and the finding, then the labels, describe it in the order on screen.
         aria-labelledby={titleId}
-        aria-describedby={`${factsId} ${labelsId}`}
+        aria-describedby={`${factsId} ${labelsId}${dismissed && action.dismissedReason ? ` ${reasonId}` : ""}`}
         className={cn(SEO_ROW_BUTTON_CLASS, "items-stretch px-3 py-2.5")}
         onClick={onOpen}
       >
@@ -401,12 +427,26 @@ function SeoWorklistRow({
             >
               {page}
             </span>
+            {/* A saved reason shows in the folded list too, so the owner need not open each row to read it. */}
+            {dismissed && action.dismissedReason ? (
+              <span
+                id={reasonId}
+                lang="en"
+                className="text-muted-foreground line-clamp-2 block text-xs break-words"
+              >
+                {t("actions.dismissed.reasonPrefix")} {action.dismissedReason}
+              </span>
+            ) : null}
           </span>
-          {/* The impact, the state and the effort describe the title in one quiet line: the title and its page lead. */}
+          {/* The severity, the plan's rating, the state and the effort describe the title in one quiet line: the
+              title and its page lead. A dot between two labels never ends or starts a line. */}
           <span
             id={labelsId}
             lang="en"
-            className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs max-sm:mt-1"
+            className={cn(
+              SEO_LABEL_LINE_CLASS,
+              "text-muted-foreground gap-y-1 text-xs max-sm:mt-1",
+            )}
           >
             {[
               // Dismissed is not verified: the words stand apart from the state a check confirms.
@@ -419,11 +459,15 @@ function SeoWorklistRow({
               action.status !== "needs_review"
                 ? t("actions.reviewAgain")
                 : null,
+              // The severity of the issue the check found stays on the row where the plan rated its step: the two
+              // are named apart, so neither reads as the other.
               severity ? (
-                <SeoSeverity severity={severity} />
+                <SeoSeverity severity={severity} labelled />
               ) : (
                 t(`actions.kind.${action.kind}`)
               ),
+              // The plan's own rating of the step this action belongs to, where it gave one.
+              priority ? <SeoPriority priority={priority} labelled /> : null,
               // Once a Task exists its state counts more than the effort.
               !dismissed &&
                 (action.status === "recommended" && action.effort !== "unknown"
@@ -432,10 +476,10 @@ function SeoWorklistRow({
             ]
               .filter(Boolean)
               .map((label, at) => (
-                <Fragment key={at}>
-                  {at > 0 && <span aria-hidden>·</span>}
-                  <span>{label}</span>
-                </Fragment>
+                <span key={at} className={SEO_LABEL_ITEM_CLASS}>
+                  {at > 0 ? <SeoLabelDot /> : null}
+                  {label}
+                </span>
               ))}
           </span>
         </span>
@@ -457,12 +501,15 @@ function EvidenceRow({
 }) {
   const t = useSeoResultTranslations("App.Seo");
   const place = action.place;
+  const { review } = action;
+  const { canEdit } = model.data.availableActions;
   if (action.strategy)
     return (
       <li data-strategy-row>
         <StrategyActionCard
           title={action.title}
           action={action.strategy}
+          review={action.review}
           model={model}
           startOpen={startOpen}
           page={place?.page}
@@ -505,8 +552,91 @@ function EvidenceRow({
               {fact}
             </p>
           ))}
+          {review && canEdit ? (
+            // A quiet word under the facts: the row's own controls are for the evidence it opens.
+            <Button
+              size="sm"
+              variant="link"
+              className="text-muted-foreground px-0"
+              loading={model.pending}
+              onClick={() => void model.setReviewDismissed(review, true)}
+            >
+              {t("actions.dismiss")}
+            </Button>
+          ) : null}
         </div>
       </details>
+    </li>
+  );
+}
+
+/** A dismissed recommendation: its words and its group, with the Restore that brings it back to the list. */
+function DismissedEvidenceRow({
+  action,
+  model,
+}: {
+  action: SeoEvidenceAction;
+  model: SeoWorkspaceModel;
+}) {
+  const t = useSeoResultTranslations("App.Seo");
+  const { review } = action;
+  const { canEdit } = model.data.availableActions;
+  return (
+    <li className="flex items-center gap-3 px-3 py-2.5">
+      <span className="min-w-0 flex-1 gap-3 self-center sm:flex sm:items-center">
+        <span className="block min-w-0 sm:flex-1">
+          <span
+            lang="en"
+            className="text-muted-foreground block text-sm break-words"
+          >
+            {action.title}
+          </span>
+          {review && (
+            <SeoDismissalReason
+              reason={seoReviewDismissals(model.data).reason(review)}
+              canEdit={canEdit}
+              pending={model.pending}
+              onSave={(reason) =>
+                model.setReviewDismissed(
+                  review,
+                  true,
+                  t("actions.dismissed.reasonSaved"),
+                  reason,
+                )
+              }
+            />
+          )}
+        </span>
+        <span
+          lang="en"
+          className={cn(
+            SEO_LABEL_LINE_CLASS,
+            "text-muted-foreground gap-y-1 text-xs max-sm:mt-1",
+          )}
+        >
+          {[
+            t("actions.dismissed.chip"),
+            t(SEO_ACTION_FILTER_LABEL[action.bucket]),
+          ].map((label, at) => (
+            <span key={at} className={SEO_LABEL_ITEM_CLASS}>
+              {at > 0 ? <SeoLabelDot /> : null}
+              {label}
+            </span>
+          ))}
+        </span>
+      </span>
+      {canEdit && review && (
+        <Button
+          type="button"
+          size="sm"
+          variant="link"
+          className="text-muted-foreground shrink-0 pe-3"
+          loading={model.pending}
+          onClick={() => void model.setReviewDismissed(review, false)}
+        >
+          {t("actions.dismissed.restore")}
+        </Button>
+      )}
     </li>
   );
 }

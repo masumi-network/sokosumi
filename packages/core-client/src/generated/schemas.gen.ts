@@ -15902,6 +15902,63 @@ export const CreateChatRoomFileUploadSessionRequestSchema = {
     ]
 } as const;
 
+export const ChatRoomFileUploadUrlSchema = {
+    type: 'object',
+    properties: {
+        uploadUrl: {
+            type: 'string',
+            format: 'uri',
+            description: 'PUT the file\'s bytes here, with `headers`. Takes one upload, then answers 400.'
+        },
+        method: {
+            type: 'string',
+            enum: [
+                'PUT'
+            ]
+        },
+        headers: {
+            type: 'object',
+            properties: {
+                'x-content-type': {
+                    type: 'string'
+                }
+            },
+            required: [
+                'x-content-type'
+            ]
+        },
+        pageUrl: {
+            type: 'string',
+            format: 'uri',
+            description: 'A page where a person drops the file in their browser, for hosts that can\'t send bytes.'
+        },
+        url: {
+            type: 'string',
+            format: 'uri',
+            example: 'https://store.public.blob.vercel-storage.com/users/user_123/chats/550e8400-e29b-41d4-a716-446655440000/launch-3f2a.png',
+            description: 'Where the file is served once uploaded. Put it in the message Markdown: `![alt](url)`.'
+        },
+        expiresAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        maxSizeBytes: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        }
+    },
+    required: [
+        'uploadUrl',
+        'method',
+        'headers',
+        'pageUrl',
+        'url',
+        'expiresAt',
+        'maxSizeBytes'
+    ]
+} as const;
+
 export const ChatSavedMessageListItemSchema = {
     type: 'object',
     properties: {
@@ -26193,6 +26250,57 @@ export const StudioProductIdentitySchema = {
     ]
 } as const;
 
+export const DrawStudioAgentSvgRequestSchema = {
+    type: 'object',
+    properties: {
+        prompt: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4000
+        },
+        idempotencyKey: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 200
+        },
+        svg: {
+            type: 'string',
+            maxLength: 131072
+        },
+        aspectRatio: {
+            type: 'string',
+            enum: [
+                '1:1',
+                '4:3',
+                '3:4',
+                '16:9',
+                '9:16',
+                '3:2',
+                '2:3',
+                '4:5',
+                '5:4'
+            ],
+            default: '1:1'
+        },
+        placementId: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 100
+        },
+        experimentArm: {
+            $ref: '#/components/schemas/StudioRouterArm'
+        }
+    },
+    required: [
+        'prompt',
+        'idempotencyKey',
+        'svg'
+    ]
+} as const;
+
 export const StudioAgentBrandContextSchema = {
     type: 'object',
     properties: {
@@ -26293,9 +26401,9 @@ export const StudioAgentBrandContextSchema = {
             type: 'array',
             items: {
                 type: 'string',
-                maxLength: 180
+                pattern: '^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$'
             },
-            maxItems: 3
+            maxItems: 8
         },
         fonts: {
             type: 'array',
@@ -29262,7 +29370,9 @@ export const OrganizationDeletionEvaluationSchema = {
                     'LAST_WORKSPACE',
                     'IN_FLIGHT_JOB',
                     'UNSETTLED_ON_CHAIN_JOB',
-                    'IN_FLIGHT_TASK'
+                    'IN_FLIGHT_TASK',
+                    'TASK_PAYMENT_CLAIM_REVIEW_REQUIRED',
+                    'TASK_PAYMENT_CLAIM_PENDING'
                 ]
             },
             description: 'Current Organization-deletion blockers. Empty means the existing wipe may proceed.',
@@ -33192,6 +33302,37 @@ export const BrandBrainSchema = {
                                 'summary'
                             ]
                         },
+                        gtmModel: {
+                            type: 'string',
+                            enum: [
+                                'b2b_sales',
+                                'plg_saas',
+                                'devtool',
+                                'd2c_ecom',
+                                'local_service',
+                                'creator_media'
+                            ]
+                        },
+                        salesMotion: {
+                            type: 'string',
+                            enum: [
+                                'self_serve',
+                                'sales_led',
+                                'hybrid',
+                                'in_person',
+                                'direct_checkout'
+                            ]
+                        },
+                        priceTier: {
+                            type: 'string',
+                            enum: [
+                                'free',
+                                'low',
+                                'mid',
+                                'high',
+                                'enterprise'
+                            ]
+                        },
                         questions: {
                             type: 'array',
                             items: {
@@ -35492,6 +35633,37 @@ export const BrandBrainRequestSchema = {
                         'summary'
                     ]
                 },
+                gtmModel: {
+                    type: 'string',
+                    enum: [
+                        'b2b_sales',
+                        'plg_saas',
+                        'devtool',
+                        'd2c_ecom',
+                        'local_service',
+                        'creator_media'
+                    ]
+                },
+                salesMotion: {
+                    type: 'string',
+                    enum: [
+                        'self_serve',
+                        'sales_led',
+                        'hybrid',
+                        'in_person',
+                        'direct_checkout'
+                    ]
+                },
+                priceTier: {
+                    type: 'string',
+                    enum: [
+                        'free',
+                        'low',
+                        'mid',
+                        'high',
+                        'enterprise'
+                    ]
+                },
                 questions: {
                     type: 'array',
                     items: {
@@ -36640,7 +36812,10 @@ export const MarketingStrategySchema = {
                                         type: 'string',
                                         enum: [
                                             'main',
-                                            'side'
+                                            'side',
+                                            'primary',
+                                            'supporting',
+                                            'syndicated'
                                         ]
                                     },
                                     buyer: {
@@ -39348,7 +39523,10 @@ export const MarketingStrategyRequestSchema = {
                                 type: 'string',
                                 enum: [
                                     'main',
-                                    'side'
+                                    'side',
+                                    'primary',
+                                    'supporting',
+                                    'syndicated'
                                 ]
                             },
                             buyer: {
@@ -49919,7 +50097,7 @@ export const StudioBrandLookSchema = {
             type: 'array',
             items: {
                 type: 'string',
-                pattern: '^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i'
+                pattern: '^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$'
             },
             maxItems: 8
         },
@@ -51209,6 +51387,12 @@ export const ProjectSeoWorkspaceSchema = {
                 $ref: '#/components/schemas/ProjectSeoAction'
             }
         },
+        reviewDismissals: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectSeoReviewDismissal'
+            }
+        },
         metricsStatus: {
             type: 'string',
             enum: [
@@ -52158,6 +52342,10 @@ export const ProjectSeoWorkspaceSchema = {
                     },
                     taskId: {
                         type: 'string'
+                    },
+                    observationId: {
+                        type: 'string',
+                        format: 'uuid'
                     },
                     propertyId: {
                         type: 'string'
@@ -53370,6 +53558,15 @@ export const ProjectSeoObservationSchema = {
         auditPlan: {
             $ref: '#/components/schemas/SeoAuditPlan'
         },
+        auditPlanAudience: {
+            type: 'string',
+            enum: [
+                'task'
+            ]
+        },
+        auditPlanChatAvailable: {
+            type: 'boolean'
+        },
         checklistBreakdown: {
             type: 'object',
             properties: {
@@ -54163,6 +54360,15 @@ export const SeoAuditPlanSchema = {
                             'links',
                             'offsite',
                             'measure'
+                        ]
+                    },
+                    priority: {
+                        type: 'string',
+                        enum: [
+                            'high',
+                            'medium',
+                            'low',
+                            'uncertain'
                         ]
                     },
                     action: {
@@ -55757,6 +55963,9 @@ export const ProjectSeoActionSchema = {
         dismissed: {
             type: 'boolean'
         },
+        dismissedReason: {
+            type: 'string'
+        },
         taskId: {
             type: [
                 'string',
@@ -55909,6 +56118,59 @@ export const ProjectSeoBodyDraftSchema = {
             additionalProperties: false
         }
     ]
+} as const;
+
+export const ProjectSeoReviewDismissalSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ProjectSeoReviewTarget'
+        },
+        {
+            type: 'object',
+            properties: {
+                reason: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 280,
+                    description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
+                }
+            },
+            additionalProperties: false
+        }
+    ]
+} as const;
+
+export const ProjectSeoReviewTargetSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'finding',
+                'plan_step',
+                'page_speed',
+                'discovery_action',
+                'property_suggestion',
+                'site_target',
+                'strategy_action'
+            ]
+        },
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        targetId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 12000
+        }
+    },
+    required: [
+        'kind',
+        'observationId',
+        'targetId'
+    ],
+    additionalProperties: false
 } as const;
 
 export const ProjectSeoMetricSchema = {
@@ -56699,6 +56961,10 @@ export const ProjectSeoSiteEvidenceSchema = {
     properties: {
         taskId: {
             type: 'string'
+        },
+        observationId: {
+            type: 'string',
+            format: 'uuid'
         },
         auditPageUrl: {
             type: 'string',
@@ -57647,6 +57913,14 @@ export const ProjectSeoStrategySchema = {
                 ]
             },
             maxItems: 10
+        },
+        articleIdeasCause: {
+            type: 'string',
+            enum: [
+                'fit',
+                'competition',
+                'demand'
+            ]
         },
         marketRecoveryFileId: {
             type: 'string',
@@ -58666,6 +58940,39 @@ export const ProjectSeoRunDiffSchema = {
             required: [
                 'compared',
                 'other'
+            ]
+        },
+        previousPlan: {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                nextCheck: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                status: {
+                    type: 'string',
+                    enum: [
+                        'cleared',
+                        'still_open',
+                        'partial',
+                        'unmeasured',
+                        'ranks_up',
+                        'ranks_down',
+                        'ranks_mixed',
+                        'ranks_stable'
+                    ]
+                }
+            },
+            required: [
+                'action',
+                'nextCheck',
+                'status'
             ]
         },
         new: {
@@ -60155,11 +60462,120 @@ export const SetProjectSeoActionDismissedRequestSchema = {
         },
         dismissed: {
             type: 'boolean'
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
         }
     },
     required: [
         'observationId',
         'actionId',
+        'dismissed'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SetProjectSeoReviewDismissedRequestSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'finding',
+                'plan_step',
+                'page_speed',
+                'discovery_action',
+                'property_suggestion',
+                'site_target',
+                'strategy_action'
+            ]
+        },
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        targetId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 12000
+        },
+        additionalFindingIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 12000
+            },
+            minItems: 1,
+            maxItems: 100,
+            description: 'Other findings in the same displayed issue. All device findings are updated together.'
+        },
+        dismissed: {
+            type: 'boolean'
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
+        },
+        view: {
+            type: 'object',
+            properties: {
+                scopeId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                pageId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                pageIds: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    minItems: 1,
+                    maxItems: 10
+                },
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                channel: {
+                    type: 'string',
+                    enum: [
+                        'all',
+                        'organic',
+                        'ai_assistant'
+                    ]
+                },
+                searchType: {
+                    type: 'string',
+                    enum: [
+                        'web',
+                        'image',
+                        'video',
+                        'news',
+                        'discover',
+                        'googleNews'
+                    ]
+                }
+            }
+        }
+    },
+    required: [
+        'kind',
+        'observationId',
+        'targetId',
         'dismissed'
     ],
     additionalProperties: false
@@ -61827,6 +62243,27 @@ export const SendSeoAuditChatRequestSchema = {
             type: 'string',
             minLength: 8,
             maxLength: 128
+        },
+        plan: {
+            type: 'object',
+            properties: {
+                observationId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                audience: {
+                    type: 'string',
+                    enum: [
+                        'public',
+                        'task'
+                    ]
+                }
+            },
+            required: [
+                'observationId',
+                'audience'
+            ],
+            additionalProperties: false
         },
         scope: {
             type: 'object',
@@ -67065,6 +67502,37 @@ export const CmoOverviewSchema = {
                                 'summary'
                             ]
                         },
+                        gtmModel: {
+                            type: 'string',
+                            enum: [
+                                'b2b_sales',
+                                'plg_saas',
+                                'devtool',
+                                'd2c_ecom',
+                                'local_service',
+                                'creator_media'
+                            ]
+                        },
+                        salesMotion: {
+                            type: 'string',
+                            enum: [
+                                'self_serve',
+                                'sales_led',
+                                'hybrid',
+                                'in_person',
+                                'direct_checkout'
+                            ]
+                        },
+                        priceTier: {
+                            type: 'string',
+                            enum: [
+                                'free',
+                                'low',
+                                'mid',
+                                'high',
+                                'enterprise'
+                            ]
+                        },
                         questions: {
                             type: 'array',
                             items: {
@@ -68402,7 +68870,10 @@ export const CmoPlanSchema = {
                         type: 'string',
                         enum: [
                             'main',
-                            'side'
+                            'side',
+                            'primary',
+                            'supporting',
+                            'syndicated'
                         ]
                     },
                     buyer: {
@@ -71076,6 +71547,45 @@ export const CmoUpdateSchema = {
                 maxLength: 400
             },
             maxItems: 3
+        },
+        experiment: {
+            type: 'object',
+            properties: {
+                priorOutcome: {
+                    type: 'string',
+                    enum: [
+                        'won',
+                        'lost',
+                        'inconclusive',
+                        'none'
+                    ],
+                    description: 'How last week\'s experiment turned out before starting a new one: won, lost, inconclusive, or none when there was no prior experiment.'
+                },
+                hypothesis: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400,
+                    description: 'What you expect the change to improve and why, grounded in this week\'s numbers.'
+                },
+                change: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400,
+                    description: 'The exact change being tested next week (at most two variables).'
+                },
+                successMetric: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400,
+                    description: 'The concrete recorded number and threshold that proves the change worked.'
+                }
+            },
+            required: [
+                'priorOutcome',
+                'hypothesis',
+                'change',
+                'successMetric'
+            ]
         },
         id: {
             type: 'string'
@@ -78403,6 +78913,164 @@ export const TaskSellerReceiptSchema = {
     ]
 } as const;
 
+export const SeoTaskCorrectionsSchema = {
+    type: 'object',
+    properties: {
+        version: {
+            type: 'number',
+            enum: [
+                1
+            ]
+        },
+        taskId: {
+            type: 'string'
+        },
+        corrections: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SeoTaskCorrection'
+            },
+            maxItems: 20
+        }
+    },
+    required: [
+        'version',
+        'taskId',
+        'corrections'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoTaskCorrectionSchema = {
+    type: 'object',
+    properties: {
+        rowId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        pageUrl: {
+            type: 'string',
+            maxLength: 4096,
+            format: 'uri'
+        },
+        device: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'mobile',
+                        'desktop'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500
+        },
+        severity: {
+            type: 'string',
+            enum: [
+                'critical',
+                'major',
+                'minor',
+                'note',
+                'test',
+                'measure'
+            ]
+        },
+        evidence: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 1000
+            },
+            minItems: 1,
+            maxItems: 20
+        },
+        countryCode: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 8
+        },
+        languageCode: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 16
+        },
+        rulebookVersion: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 100
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
+        }
+    },
+    required: [
+        'rowId',
+        'pageUrl',
+        'device',
+        'title',
+        'severity',
+        'evidence',
+        'countryCode',
+        'languageCode',
+        'rulebookVersion'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoTaskCorrectionsRequestSchema = {
+    type: 'object',
+    properties: {
+        expectedContext: {
+            $ref: '#/components/schemas/TaskWorkerContext'
+        }
+    },
+    required: [
+        'expectedContext'
+    ],
+    additionalProperties: false
+} as const;
+
+export const TaskWorkerContextSchema = {
+    type: 'object',
+    properties: {
+        ownerId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 128
+        },
+        organizationId: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 128
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        }
+    },
+    required: [
+        'ownerId',
+        'organizationId',
+        'workspaceId'
+    ],
+    additionalProperties: false
+} as const;
+
 export const SeoTaskIndexingReceiptSchema = {
     type: 'object',
     properties: {
@@ -78562,35 +79230,6 @@ export const SeoTaskIndexingRequestSchema = {
     },
     required: [
         'expectedContext'
-    ],
-    additionalProperties: false
-} as const;
-
-export const TaskWorkerContextSchema = {
-    type: 'object',
-    properties: {
-        ownerId: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 128
-        },
-        organizationId: {
-            type: [
-                'string',
-                'null'
-            ],
-            minLength: 1,
-            maxLength: 128
-        },
-        workspaceId: {
-            type: 'string',
-            format: 'uuid'
-        }
-    },
-    required: [
-        'ownerId',
-        'organizationId',
-        'workspaceId'
     ],
     additionalProperties: false
 } as const;

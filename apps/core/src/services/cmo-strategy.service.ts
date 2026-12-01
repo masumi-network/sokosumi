@@ -664,20 +664,110 @@ async function withMonthShape(
 }
 
 /**
+ * Scoped post-apply production target recorded by a settled chat turn's
+ * `write_strategy` (`cmo.strategy_step.ended` with `apply.applied === true`).
+ * Returns `"none"` when no apply ran or all applied patches introduced zero
+ * production entries; `"scoped"` with the union of affected entry IDs when
+ * present; or `"unscoped"` for legacy events without `productionEntryIds`.
+ */
+async function cmoTurnAppliedProductionScope(
+  turnId: string,
+): Promise<
+  | { kind: "none" }
+  | { kind: "unscoped" }
+  | { kind: "scoped"; entryIds: string[] }
+> {
+  const events = await prisma.sokoBotRuntimeEvent.findMany({
+    where: { turnId, type: "cmo.strategy_step.ended" },
+    select: { data: true },
+  });
+  let sawApplied = false;
+  let sawUnscoped = false;
+  const entryIds = new Set<string>();
+  for (const event of events) {
+    const data = event.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+    if (!("state" in data) || data.state !== "saved") continue;
+    if (!("apply" in data)) continue;
+    const apply = data.apply;
+    if (!apply || typeof apply !== "object" || Array.isArray(apply)) continue;
+    if (!("applied" in apply) || apply.applied !== true) continue;
+    sawApplied = true;
+    if (
+      "productionEntryIds" in apply &&
+      Array.isArray(apply.productionEntryIds)
+    ) {
+      for (const id of apply.productionEntryIds) {
+        if (typeof id === "string" && id.trim().length > 0) {
+          entryIds.add(id);
+        }
+      }
+    } else {
+      sawUnscoped = true;
+    }
+  }
+  if (!sawApplied) return { kind: "none" };
+  if (sawUnscoped) return { kind: "unscoped" };
+  if (entryIds.size === 0) return { kind: "none" };
+  return { kind: "scoped", entryIds: [...entryIds] };
+}
+
+/**
+ * Loads the entry-ID scope recorded on a finished `cmo:production:` turn's
+ * `cmo.production.snapshot` event, or `undefined` for unscoped month runs.
+ */
+async function turnProductionScopeEntryIds(
+  turnId: string,
+): Promise<string[] | undefined> {
+  const rows = await prisma.sokoBotRuntimeEvent.findMany({
+    where: { turnId, type: "cmo.production.snapshot" },
+    orderBy: [{ startIndex: "asc" }],
+    select: { data: true },
+  });
+  for (const row of rows) {
+    const data = row.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+    if ("delta" in data && data.delta === true) continue;
+    if ("entryIds" in data && Array.isArray(data.entryIds)) {
+      return data.entryIds.filter(
+        (id): id is string => typeof id === "string" && id.trim().length > 0,
+      );
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+/**
  * After any foreground turn of Cuso ends: the first plan when the research
  * (or a brand fix that ran before it) is in, otherwise the next brand fix
- * the owner asked for meanwhile. An everyday chat turn costs one read. After
- * a production run, the month's next step.
+ * the owner asked for meanwhile. After a chat turn that auto-applied a
+ * strategy edit, starts production only for entries the patch itself left
+ * unmaterialized. After a production run, the month's next step (keeping any
+ * entry-ID scope from that run).
  */
 export async function afterCmoTurn(input: {
   sokoBotId: string;
   userId: string | null;
   clientTurnId: string | null;
+  turnId?: string;
 }): Promise<{ turnId: string } | null> {
   // A production run that ended moves the month on now, not at the next
   // ten-minute sync: NMKR's second run waited eight minutes for it.
   if (input.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)) {
-    await startCmoProduction(input.sokoBotId);
+    const scopedEntryIds = input.turnId
+      ? await turnProductionScopeEntryIds(input.turnId)
+      : undefined;
+    if (scopedEntryIds !== undefined) {
+      if (scopedEntryIds.length > 0) {
+        await startCmoProduction(input.sokoBotId, {
+          onlyIfPending: true,
+          onlyForEntryIds: scopedEntryIds,
+        });
+      }
+    } else {
+      await startCmoProduction(input.sokoBotId);
+    }
     return null;
   }
   const cuso = await findCusoForBot(input.sokoBotId);
@@ -692,6 +782,25 @@ export async function afterCmoTurn(input: {
     (await startQueuedAdBudget(cuso));
   if (!next && input.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX))
     await announceCmoStrategyReady(cuso);
+  if (
+    !next &&
+    input.turnId &&
+    !input.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX) &&
+    !input.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX)
+  ) {
+    // Deferred from withOwnerApply so production never races the active CHAT
+    // turn and skips spawning any EVENT turn when the patch left zero newly
+    // unmaterialized pieces (leaving untouched pre-existing entries alone).
+    const productionScope = await cmoTurnAppliedProductionScope(input.turnId);
+    if (productionScope.kind === "scoped") {
+      await startCmoProduction(cuso.sokoBotId, {
+        onlyIfPending: true,
+        onlyForEntryIds: productionScope.entryIds,
+      });
+    } else if (productionScope.kind === "unscoped") {
+      await startCmoProduction(cuso.sokoBotId, { onlyIfPending: true });
+    }
+  }
   return next;
 }
 
@@ -1923,6 +2032,7 @@ export async function saveCmoStrategy(
         }
       : plan;
   let stored: MarketingStrategyPlan;
+  let checkedCalendar = strategy.calendar ?? [];
   if (options.part === "patch") {
     if (!before)
       throw new CmoConflictError("There is no strategy to patch yet");
@@ -1932,9 +2042,16 @@ export async function saveCmoStrategy(
       throw unprocessableEntity(
         "save_strategy saved nothing: patched is Core's record of what the last patch changed, and a save never sets it. Send each entry you change in calendar (its id and every field), and save again.",
       );
+    const canonicalCalendar = await canonicalizePatchCalendarIds(
+      db,
+      cuso.projectId,
+      before.calendar,
+      strategy.calendar ?? [],
+    );
+    checkedCalendar = canonicalCalendar;
     const sent = options.turnId
-      ? withoutDashes({ ...strategy, calendar: strategy.calendar ?? [] })
-      : { ...strategy, calendar: strategy.calendar ?? [] };
+      ? withoutDashes({ ...strategy, calendar: canonicalCalendar })
+      : { ...strategy, calendar: canonicalCalendar };
     stored = keepOwnerAds({
       ...patchPlan(before, withLineBreaks(sent), own ? before.patched : []),
       fitted: undefined,
@@ -2019,7 +2136,7 @@ export async function saveCmoStrategy(
   // A talking video shows a generated presenter, and a short a generated
   // voice: its script speaks for the brand, never as a customer of it.
   const testimonial = options.turnId
-    ? (strategy.calendar ?? []).find(
+    ? checkedCalendar.find(
         (entry) =>
           (isCmoTalkingFormat(entry.channel, entry.format) ||
             entry.shortFormat) &&
@@ -2037,9 +2154,11 @@ export async function saveCmoStrategy(
   // in chat makes the piece now, so it needs its words.
   const unscripted =
     options.turnId && options.part === "patch"
-      ? (strategy.calendar ?? []).find(
+      ? checkedCalendar.find(
           (entry) =>
-            isCmoTalkingFormat(entry.channel, entry.format) && !entry.script,
+            entry.status !== "skipped" &&
+            isCmoTalkingFormat(entry.channel, entry.format) &&
+            !entry.script,
         )
       : undefined;
   if (unscripted)
@@ -2180,6 +2299,79 @@ export function withPlanFormats(save: CmoStrategySave): CmoStrategySave {
   };
 }
 
+const SOCIAL_POST_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Resolves any incoming patch entry whose `id` is a materialized `SocialPost.id`
+ * UUID back to its canonical calendar `entry.id` (`planning.id`) on `before`,
+ * preventing duplicate calendar rows when Cuso references a post UUID.
+ */
+async function canonicalizePatchCalendarIds<
+  T extends { id: string; status?: string },
+>(
+  db: Prisma.TransactionClient,
+  projectId: string,
+  beforeCalendar: readonly { id: string }[],
+  entries: readonly T[],
+): Promise<T[]> {
+  if (entries.length === 0) return [];
+  const beforeIds = new Set(beforeCalendar.map((entry) => entry.id));
+  const uuidIds = [
+    ...new Set(
+      entries
+        .map((entry) => entry.id)
+        .filter((id) => !beforeIds.has(id) && SOCIAL_POST_UUID_RE.test(id))
+        .map((id) => id.toLowerCase()),
+    ),
+  ];
+  if (uuidIds.length === 0 || typeof db.socialPost?.findMany !== "function") {
+    return [...entries];
+  }
+  const posts = await db.socialPost.findMany({
+    where: { projectId, id: { in: uuidIds } },
+    select: { id: true, planning: true },
+  });
+  const uuidToEntryId = new Map<string, string>();
+  for (const post of posts) {
+    const planning = parseSocialPostPlanning(post.planning);
+    if (planning && !planning.videoOf && beforeIds.has(planning.id)) {
+      uuidToEntryId.set(post.id.toLowerCase(), planning.id);
+    }
+  }
+  if (uuidToEntryId.size === 0) return [...entries];
+  const explicitIds = new Set(
+    entries.map((entry) => entry.id).filter((id) => beforeIds.has(id)),
+  );
+  const seenCanonicalIndex = new Map<string, number>();
+  const resolved: T[] = [];
+  for (const entry of entries) {
+    const canonicalId = uuidToEntryId.get(entry.id.toLowerCase());
+    if (!canonicalId) {
+      resolved.push(entry);
+      continue;
+    }
+    // If the same patch already includes the canonical entry explicitly,
+    // avoid overwriting it with a duplicate UUID alias (e.g. a skipped copy).
+    if (explicitIds.has(canonicalId)) continue;
+    const existingIndex = seenCanonicalIndex.get(canonicalId);
+    if (existingIndex !== undefined) {
+      // Prefer a non-skipped entry over a skipped duplicate when two distinct
+      // post UUIDs map to the same canonical entry in one patch.
+      if (
+        resolved[existingIndex]?.status === "skipped" &&
+        entry.status !== "skipped"
+      ) {
+        resolved[existingIndex] = { ...entry, id: canonicalId };
+      }
+      continue;
+    }
+    seenCanonicalIndex.set(canonicalId, resolved.length);
+    resolved.push({ ...entry, id: canonicalId });
+  }
+  return resolved;
+}
+
 /**
  * A patch on a plan: each sent entry replaces its own (keeping what it
  * leaves out, such as a draft), a new id is added, and every other entry and
@@ -2194,23 +2386,41 @@ export function patchPlan(
   const { calendar: entries, changes, ...fields } = sent;
   const old = new Map(before.calendar.map((entry) => [entry.id, entry]));
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const addedThisTurn = new Set(
+    earlier.filter((item) => item.was === null).map((item) => item.id),
+  );
+  const droppedSameTurn = new Set<string>();
   const calendar = [
-    ...before.calendar.map((entry) => {
+    ...before.calendar.flatMap((entry) => {
       const next = byId.get(entry.id);
-      if (!next) return entry;
+      if (!next) return [entry];
+      // A brand-new entry added earlier in this same turn and dropped during
+      // repair does not exist on the live schedule, so remove it instead of
+      // leaving a permanent skipped tombstone behind.
+      if (next.status === "skipped" && addedThisTurn.has(entry.id)) {
+        droppedSameTurn.add(entry.id);
+        return [];
+      }
       const merged = { ...entry, ...next };
       // A patch that makes a video another format leaves its other networks
       // out: they belong to a talking video or a short alone.
-      return merged.alsoOn &&
+      return [
+        merged.alsoOn &&
         !isCmoTalkingFormat(merged.channel, merged.format) &&
         !isCmoShortVideoFormat(merged.channel, merged.format)
-        ? { ...merged, alsoOn: undefined }
-        : merged;
+          ? { ...merged, alsoOn: undefined }
+          : merged,
+      ];
     }),
-    ...entries.filter((entry) => !old.has(entry.id)),
+    ...entries.filter(
+      (entry) => !old.has(entry.id) && entry.status !== "skipped",
+    ),
   ] as CmoCalendarEntry[];
   // The first time across one turn's saves is how the entry was.
   const patched = new Map(earlier.map((item) => [item.id, item]));
+  for (const id of droppedSameTurn) {
+    patched.delete(id);
+  }
   for (const entry of calendar) {
     const was = old.get(entry.id);
     if (

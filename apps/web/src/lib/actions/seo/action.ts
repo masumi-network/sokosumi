@@ -188,11 +188,15 @@ export const mutateSeo = withSession<
       case "acknowledge_review":
         await seoServiceNoRedirect.acknowledgeReview(owner, command.body);
         break;
+      case "set_review_dismissed":
+        await seoServiceNoRedirect.setReviewDismissed(owner, command.body);
+        break;
       case "set_action_dismissed":
         await seoServiceNoRedirect.setActionDismissed(owner, {
           actionId: command.actionId,
           observationId: command.observationId,
           dismissed: command.dismissed,
+          reason: command.reason,
         });
         break;
       case "create_action_task":
@@ -221,7 +225,8 @@ export const mutateSeo = withSession<
       command.kind === "continue_crawl" ||
       command.kind === "create_monitor" ||
       command.kind === "monitor_run_now" ||
-      command.kind === "set_action_dismissed"
+      command.kind === "set_action_dismissed" ||
+      command.kind === "set_review_dismissed"
     )
       return toActionResult(
         err({

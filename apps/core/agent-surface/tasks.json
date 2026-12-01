@@ -189,6 +189,11 @@
       "mcp": false,
       "reason": "Payments: a Coworker's own API key pays an x402 demand at run time."
     },
+    "POST /tasks/{id}/seo-corrections/context-v1": {
+      "cli": false,
+      "mcp": false,
+      "reason": "SEO worker runtime call for the assigned Coworker; not a person's action."
+    },
     "POST /tasks/{id}/seo-indexing/context-v1": {
       "cli": false,
       "mcp": false,

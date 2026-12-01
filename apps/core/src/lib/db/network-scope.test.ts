@@ -127,6 +127,23 @@ describe("createNetworkScope", () => {
     });
   });
 
+  it("gives a batch the deadlines it is passed", async () => {
+    const { createNetworkScope } = await import("./network-scope");
+    const $transaction = vi.fn().mockResolvedValue([]);
+    networkPrisma.mockReturnValue({ $transaction });
+
+    await createNetworkScope("mainnet").netBatch(() => [], undefined, {
+      maxWait: 7,
+      timeout: 9,
+    });
+
+    expect($transaction).toHaveBeenCalledExactlyOnceWith([], {
+      isolationLevel: undefined,
+      maxWait: 7,
+      timeout: 9,
+    });
+  });
+
   it("opens a single bounded shared transaction on the shared client", async () => {
     const { createNetworkScope } = await import("./network-scope");
     const tx = { side: "shared transaction" };

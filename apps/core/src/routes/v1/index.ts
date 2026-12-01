@@ -40,6 +40,7 @@ import organizationInviteLinksRouter from "./organization-invite-links/index.js"
 import organizationsRouter from "./organizations/index.js";
 import productsRouter from "./products/index.js";
 import projectsRouter from "./projects/index.js";
+import publicChatUploadRouter from "./public/chat-upload/index.js";
 import publicNewsletterRouter from "./public/newsletter/index.js";
 import publicNewslettersRouter from "./public/newsletters/index.js";
 import realtimeRouter from "./realtime/index.js";
@@ -209,6 +210,7 @@ app.route("/chat-room-invite-links", chatRoomInviteLinksRouter);
 app.route("/projects", projectsRouter);
 app.route("/seo", seoRouter);
 app.route("/seo-impact", seoImpactRouter);
+app.route("/public/chat-upload", publicChatUploadRouter);
 app.route("/public/newsletter", publicNewsletterRouter);
 app.route("/public/newsletters", publicNewslettersRouter);
 app.route("/jobs", jobsRouter);

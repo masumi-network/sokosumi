@@ -6,11 +6,18 @@ import {
   netTable,
 } from "@sokosumi/database/sql-tables";
 
-import { getEnv } from "@/config/env";
-import { type Network, requireNetworkOn } from "@/lib/network";
+import {
+  type Network,
+  networkUsesSharedSchema,
+  requireNetworkOn,
+} from "@/lib/network";
 
 import prisma, { networkPrisma } from "./prisma";
-import { retriedTransaction, retriedTransactionOn } from "./transaction";
+import {
+  retriedTransaction,
+  retriedTransactionOn,
+  type TransactionTiming,
+} from "./transaction";
 
 type NetworkModel = Uncapitalize<NetworkModelName>;
 type Tx = Prisma.TransactionClient;
@@ -33,11 +40,12 @@ export type NetworkDb = NetworkSide & { readonly [networkSide]: true };
  */
 export type { SharedDb };
 
-/** Whether Prisma can read both sides of a relation in today's public schema. */
-export function networkUsesSharedSchema(): boolean {
-  const { DATABASE_SCHEMA_SHARED, DATABASE_SCHEMA_MAINNET } = getEnv();
-  return DATABASE_SCHEMA_SHARED === DATABASE_SCHEMA_MAINNET;
-}
+/**
+ * Whether Prisma can read both sides of a relation in today's public schema.
+ * Defined in `@/lib/network`, which loads no database client, so the error
+ * classifier can read it; callers keep importing it from here.
+ */
+export { networkUsesSharedSchema };
 
 /**
  * What Core's database module hands out for work on one Network. An entry
@@ -68,11 +76,15 @@ export interface NetworkScope {
   /**
    * Independent reads on this Network's client in one batch transaction: one
    * snapshot at `isolationLevel`, with no connection held across application
-   * code, so a read-only GET can use it.
+   * code, so a read-only GET can use it. The statements run in order on one
+   * connection, so a write's row locks hold until the last one is done.
+   * `timing` replaces Prisma's batch deadlines (`maxWait` 2 s for a
+   * connection, `timeout` 5 s in all).
    */
   netBatch<T extends readonly Prisma.PrismaPromise<unknown>[]>(
     build: (db: NetworkDb) => [...T],
     isolationLevel?: Prisma.TransactionIsolationLevel,
+    timing?: TransactionTiming,
   ): Promise<{ [K in keyof T]: Awaited<T[K]> }>;
   /**
    * The same on the shared client. Network rows: raw SQL with `networkTable`.
@@ -163,13 +175,14 @@ export function createNetworkScope(network: Network): NetworkScope {
     netBatch: <T extends readonly Prisma.PrismaPromise<unknown>[]>(
       build: (db: NetworkDb) => [...T],
       isolationLevel?: Prisma.TransactionIsolationLevel,
+      timing?: TransactionTiming,
     ) => {
       const client = networkPrisma(known);
       const side: NetworkSide = client;
       // Prisma types the result as its own `UnwrapTuple`, the same tuple.
       return client.$transaction(
         build(side as NetworkDb),
-        isolationLevel && { isolationLevel },
+        (isolationLevel || timing) && { isolationLevel, ...timing },
       ) as Promise<{ [K in keyof T]: Awaited<T[K]> }>;
     },
   };
