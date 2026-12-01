@@ -4168,11 +4168,81 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
       sourceOfTruth:
         "Google Analytics key events; no connected sales source is available.",
       experiment: {
-        change: "Open one post with a verified customer result.",
-        expect: "Higher link clicks than a walkthrough opening.",
-        judge: "Compare clicks over each post's first 48 hours.",
+        change: "Baseline test",
+        expect: "More visits",
+        judge: "After two weeks",
       },
+      experiments: [
+        {
+          change: "Open one post with a verified customer result.",
+          expect: "Higher link clicks than a walkthrough opening.",
+          judge: "Compare clicks over each post's first 48 hours.",
+        },
+      ],
     });
+
+    // Additive supporting/tracking/rules merge preserves existing items and deduplicates.
+    const additiveMeasurement = patchPlan(
+      patchedMeasurement,
+      {
+        calendar: [],
+        measurement: {
+          primary: "Team plan visits",
+          supporting: ["Pricing page visits", "Newsletter clicks"],
+          tracking: ["UTM tag newsletter links"],
+          rules: [
+            {
+              when: "Newsletter clicks rise",
+              then: "Feature top issue link on social",
+            },
+          ],
+          experiment: {
+            change: "Open one post with a verified customer result.",
+            expect: "Higher link clicks than a walkthrough opening.",
+            judge: "Compare clicks over each post's first 48 hours.",
+          },
+        },
+      },
+      [],
+    );
+    expect(additiveMeasurement.measurement?.supporting).toEqual([
+      "Search ad clicks",
+      "Pricing page visits",
+      "Newsletter clicks",
+    ]);
+    expect(additiveMeasurement.measurement?.tracking).toEqual([
+      "Tag all social and search links",
+      "UTM tag newsletter links",
+    ]);
+    expect(additiveMeasurement.measurement?.rules).toHaveLength(2);
+    expect(additiveMeasurement.measurement?.experiments).toHaveLength(1);
+
+    // Explicit clear of measurement.experiment replaces the primary experiment.
+    const replacedPrimaryExperiment = patchPlan(
+      base,
+      {
+        calendar: [],
+        measurement: {
+          primary: "Team plan visits",
+          supporting: [],
+          tracking: [],
+          rules: [],
+          experiment: {
+            change: "Explicit replacement test",
+            expect: "Higher conversion",
+            judge: "After 14 days",
+          },
+        },
+      },
+      [],
+      { clear: ["measurement.experiment"] },
+    );
+    expect(replacedPrimaryExperiment.measurement?.experiment).toEqual({
+      change: "Explicit replacement test",
+      expect: "Higher conversion",
+      judge: "After 14 days",
+    });
+    expect(replacedPrimaryExperiment.measurement?.experiments).toBeUndefined();
 
     const patchedOfferAndAds = patchPlan(
       base,

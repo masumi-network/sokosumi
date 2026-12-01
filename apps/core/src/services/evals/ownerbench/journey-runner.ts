@@ -808,6 +808,72 @@ function callTarget(input: unknown): string {
     .join("|");
 }
 
+/** Soft writing/dedup refusals from Core on `update_social_post` that explicitly ask for rewritten copy. */
+const SOCIAL_POST_REWRITE_REFUSAL_RE =
+  /\bRewrite the post(?:'s first line)?\b/i;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Finds the matching `postId` entry inside an `update_social_posts` batch call
+ * and verifies that the batch result did not refuse or skip that post.
+ */
+function matchingBatchSocialPostUpdate(
+  callInput: unknown,
+  laterInput: unknown,
+  laterResult: unknown,
+): Record<string, unknown> | null {
+  if (!isRecord(callInput) || !isRecord(laterInput)) return null;
+  const postId = typeof callInput.postId === "string" ? callInput.postId : "";
+  if (!postId) return null;
+  if (
+    typeof callInput.projectId === "string" &&
+    typeof laterInput.projectId === "string" &&
+    callInput.projectId !== laterInput.projectId
+  ) {
+    return null;
+  }
+  const posts = laterInput.posts;
+  if (!Array.isArray(posts)) return null;
+  const entry = posts.find(
+    (item): item is Record<string, unknown> =>
+      isRecord(item) && item.postId === postId,
+  );
+  if (!entry) return null;
+  if (isRecord(laterResult)) {
+    if (
+      Array.isArray(laterResult.refused) &&
+      laterResult.refused.some(
+        (item) => isRecord(item) && item.postId === postId,
+      )
+    ) {
+      return null;
+    }
+    if (
+      Array.isArray(laterResult.notTried) &&
+      laterResult.notTried.includes(postId)
+    ) {
+      return null;
+    }
+    if (
+      Array.isArray(laterResult.saved) &&
+      !laterResult.saved.some(
+        (item) => isRecord(item) && item.postId === postId,
+      )
+    ) {
+      return null;
+    }
+  }
+  return {
+    ...entry,
+    ...(typeof laterInput.projectId === "string"
+      ? { projectId: laterInput.projectId }
+      : {}),
+  };
+}
+
 /**
  * Whether `later` makes the failed `call` good: a write, in the same turn,
  * that repeats the same call on the same identified item (a refusal's hint
@@ -815,24 +881,48 @@ function callTarget(input: unknown): string {
  * kind of call, any read, or a call whose item can't be told apart does not
  * make it good.
  */
-function makesGood(
-  call: { turnId: string; capability: string; input: unknown },
+export function makesGood(
+  call: {
+    turnId: string;
+    capability: string;
+    input: unknown;
+    errorDetail?: string | null;
+  },
   later: {
     turnId: string;
     capability: string;
     status: string;
     input: unknown;
+    result?: unknown;
   },
 ): boolean {
   if (later.turnId !== call.turnId || later.status !== "COMPLETED")
     return false;
   if (READ_VERB.test(later.capability)) return false;
+  const allowRewrittenText =
+    call.capability === "update_social_post" &&
+    typeof call.errorDetail === "string" &&
+    SOCIAL_POST_REWRITE_REFUSAL_RE.test(call.errorDetail);
+  if (
+    call.capability === "update_social_post" &&
+    later.capability === "update_social_posts"
+  ) {
+    const matched = matchingBatchSocialPostUpdate(
+      call.input,
+      later.input,
+      later.result,
+    );
+    return (
+      matched !== null &&
+      carriesRequestedChange(call.input, matched, { allowRewrittenText })
+    );
+  }
   if (later.capability !== call.capability) return false;
   const target = callTarget(call.input);
   return (
     target !== "" &&
     callTarget(later.input) === target &&
-    carriesRequestedChange(call.input, later.input)
+    carriesRequestedChange(call.input, later.input, { allowRewrittenText })
   );
 }
 
@@ -841,6 +931,7 @@ const TARGET_KEYS = new Set([
   "scheduleId",
   "scheduleName",
   "postId",
+  "revision",
   "taskId",
   "jobId",
   "issueId",
@@ -870,12 +961,19 @@ const REWORDABLE_KEYS = new Set([
  * it is free text. A rename, a disable or another time after a refused move
  * to 16:00 is different work.
  */
-function carriesRequestedChange(asked: unknown, done: unknown): boolean {
+function carriesRequestedChange(
+  asked: unknown,
+  done: unknown,
+  options?: { allowRewrittenText?: boolean },
+): boolean {
   const before = (asked ?? {}) as Record<string, unknown>;
   const after = (done ?? {}) as Record<string, unknown>;
   return Object.entries(before).every(([key, value]) => {
     if (TARGET_KEYS.has(key) || value === undefined) return true;
     if (!(key in after)) return false;
+    if (key === "text" && options?.allowRewrittenText) {
+      return typeof after[key] === "string" && after[key].trim().length > 0;
+    }
     if (REWORDABLE_KEYS.has(key)) return sameRequest(value, after[key]);
     return JSON.stringify(after[key]) === JSON.stringify(value);
   });
@@ -917,7 +1015,14 @@ export async function failedCallsByRecovery(
   const calls = await prisma.sokoBotToolCall.findMany({
     where: { turnId: { in: [...turnIds] } },
     orderBy: { createdAt: "asc" },
-    select: { turnId: true, capability: true, status: true, input: true },
+    select: {
+      turnId: true,
+      capability: true,
+      status: true,
+      input: true,
+      errorDetail: true,
+      result: true,
+    },
   });
   const unrecovered: string[] = [];
   const recovered: string[] = [];

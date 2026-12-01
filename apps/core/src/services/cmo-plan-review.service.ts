@@ -2189,10 +2189,10 @@ const TIMES: Record<string, number> = { day: 28, dai: 28, week: 4, month: 1 };
 function cadenceRange(cadence: string): [number, number] | null {
   const text = cadence.trim().toLowerCase();
   const match = text.match(
-    /^(\d+)(?:\s*(?:to|-|–)\s*(\d+))?(?:\s+[a-z]+){0,2}\s+(?:(?:a|per|each)\s+(day|week|month)|(dai|week|month)ly)$/,
+    /^(\d+)(?:\s*(?:to|-|–)\s*(\d+))?(?:x)?(?:\s+[a-z]+){0,2}(?:\s*\/\s*(day|week|month)|\s+(?:(?:a|per|each)\s+(day|week|month)|(dai|week|month)ly))$/,
   );
   if (match) {
-    const times = TIMES[match[3] ?? match[4] ?? ""] ?? 1;
+    const times = TIMES[match[3] ?? match[4] ?? match[5] ?? ""] ?? 1;
     return [Number(match[1]) * times, Number(match[2] ?? match[1]) * times];
   }
   const parts = cadenceParts(text);
@@ -2312,7 +2312,15 @@ export function cmoFollowCadenceChange(
     const old = was.get(key);
     const range = cadenceRange(channel.cadence);
     return old && range && old !== channel.cadence.trim().toLowerCase()
-      ? [{ key, old, cadence: channel.cadence, high: range[1] }]
+      ? [
+          {
+            key,
+            old,
+            cadence: channel.cadence,
+            low: range[0],
+            high: range[1],
+          },
+        ]
       : [];
   });
   if (changed.length === 0) return plan;
@@ -2322,7 +2330,13 @@ export function cmoFollowCadenceChange(
       const change = changed.find(
         (item) => item.key === play.channel.toLowerCase(),
       );
-      return change && play.cadence?.trim().toLowerCase() === change.old
+      if (!change || !play.cadence) return play;
+      const playLower = play.cadence.trim().toLowerCase();
+      const playRange = cadenceRange(play.cadence);
+      const rangeDisagrees =
+        playRange !== null &&
+        (playRange[1] < change.low || playRange[0] > change.high);
+      return playLower === change.old || rangeDisagrees
         ? { ...play, cadence: change.cadence }
         : play;
     }),

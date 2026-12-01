@@ -41,9 +41,7 @@ import {
   applyCmoChange,
   loadTurnSourceExcerpts,
   ownerChatApproves,
-  ownerChatAuthorizesCandidate,
   recoverStaleCmoApplies,
-  summarizeCandidateChanges,
 } from "@/services/cmo-apply-changes.service";
 import {
   beginCmoChangeApply,
@@ -58,6 +56,10 @@ import {
   cmoWriterPieces,
   readCmoProduction,
 } from "@/services/cmo-production.service";
+import {
+  reportCmoUpdate,
+  revertCmoUpdate,
+} from "@/services/cmo-reports.service";
 import { saveCmoStrategy } from "@/services/cmo-strategy.service";
 import {
   answerMarketingStrategyQuestion,
@@ -273,6 +275,16 @@ afterEach(async () => {
     const ids = workspaces.map((workspace) => workspace.id);
     await withFixtureSchemas(async (tx) => {
       await tx.sokoBotTurn.deleteMany({ where: { workspaceId: { in: ids } } });
+      await tx.chatRoomMessage.deleteMany({
+        where: { room: { organizationId: row.organizationId } },
+      });
+      await tx.sokoBot.updateMany({
+        where: { workspaceId: { in: ids } },
+        data: { sharedRoomId: null },
+      });
+      await tx.chatRoom.deleteMany({
+        where: { organizationId: row.organizationId },
+      });
       await tx.socialPost.deleteMany({
         where: { workspaceId: { in: ids }, quotedPostId: { not: null } },
       });
@@ -9406,7 +9418,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(stillOnDay6.scheduledAt?.toISOString().slice(0, 10)).toBe(day(6));
   });
 
-  it("marks persistedToolResult-truncated price-sheet receipts as truncated and fails closed in applyCmoChange (Gap 5)", async () => {
+  it("marks persistedToolResult-truncated price-sheet receipts as truncated in loadTurnSourceExcerpts (Gap 5)", async () => {
     const world = await seed();
     const bot = await prisma.sokoBot.create({
       data: {
@@ -9464,63 +9476,6 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       target: "price-sheet-2026",
       truncated: true,
     });
-
-    // Candidate copies the visible $99 retail price as wholesale while the real wholesale
-    // section was clipped by persistedToolResult. Even with TWO POSITIVE stub scores (0.95/0.95),
-    // Core MUST deterministically reject (zero Jev calls) and leave the candidate unapproved!
-    await prisma.marketingStrategy.update({
-      where: { id: world.candidateId },
-      data: {
-        plan: jsonInput(
-          plan([
-            ...BASE.filter((item) => item.id !== "price"),
-            entry("price", 3, "x", "Wholesale price: $99/month."),
-          ]),
-        ),
-      },
-    });
-    let evaluateCalls = 0;
-    const outcome = await applyCmoChange({
-      candidateId: world.candidateId,
-      userId: world.ownerId,
-      expectedBase: {
-        versionId: world.baseId,
-        updatedAt: world.baseUpdatedAt,
-      },
-      ownerAuthorization: {
-        ownerMessage:
-          "Update our wholesale price from the attached price sheet.",
-        sourceExcerpts: loaded.excerpts,
-        sourceExcerptsTruncated: loaded.truncated,
-        verify: (verifyInput) =>
-          ownerChatAuthorizesCandidate(verifyInput, (async () => {
-            evaluateCalls += 1;
-            return {
-              answers: new Map([
-                [
-                  "candidateMatchesOwnerRequest",
-                  { type: "boolean" as const, probability: 0.95 },
-                ],
-                [
-                  "candidateFactsGrounded",
-                  { type: "boolean" as const, probability: 0.95 },
-                ],
-              ]),
-              costUsd: 0.00001,
-            };
-          }) as never),
-      },
-    });
-    expect(evaluateCalls).toBe(0);
-    expect(outcome).toMatchObject({
-      applied: false,
-      reason: expect.stringContaining("facts or prices"),
-    });
-    const cand = await prisma.marketingStrategy.findUniqueOrThrow({
-      where: { id: world.candidateId },
-      select: { approvedAt: true },
-    });
-    expect(cand.approvedAt).toBeNull();
   });
 
   it("enforces atomic revision checks inside planMarketingStrategyPosts (rolling back the batch) and guards direct production save_strategy calls (Finding 1)", async () => {
@@ -11925,7 +11880,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     );
   });
 
-  it("enforces strict unit/arithmetic grounding, matched incomplete receipts, and day-21 read_calendar reread ranges on PG17 (Codex #3/#4/#5)", async () => {
+  it("reads day-21 plan-only entries via ids and full-month read_calendar reread ranges on PG17 (Codex #5)", async () => {
     const world = await seed();
     const bot = await prisma.sokoBot.create({
       data: {
@@ -11950,169 +11905,6 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       },
       select: { id: true },
     });
-
-    // Codex #3: $19 sheet + "10% discount" MUST reject $999 under 0.99 stub scores,
-    // and "Page 49" MUST reject $49 under 0.99 stub scores.
-    const positiveStub = (async () => ({
-      answers: new Map([
-        [
-          "candidateMatchesOwnerRequest",
-          { type: "boolean" as const, probability: 0.99 },
-        ],
-        [
-          "candidateFactsGrounded",
-          { type: "boolean" as const, probability: 0.99 },
-        ],
-      ]),
-      costUsd: 0.00001,
-    })) as never;
-
-    const cand999 = await prisma.marketingStrategy.create({
-      data: {
-        projectId: world.projectId,
-        plan: jsonInput(
-          plan([
-            ...BASE.filter((item) => item.id !== "price"),
-            entry("price", 3, "x", "Wholesale price: $999/month."),
-          ]),
-        ),
-      },
-      select: { id: true },
-    });
-    const out999 = await applyCmoChange({
-      candidateId: cand999.id,
-      userId: world.ownerId,
-      expectedBase: {
-        versionId: world.baseId,
-        updatedAt: world.baseUpdatedAt,
-      },
-      ownerAuthorization: {
-        ownerMessage:
-          "Use the wholesale price from price-list.pdf with a 10% discount.",
-        sourceExcerpts: [
-          {
-            tool: "read_file",
-            target: "price-list.pdf",
-            content: "Wholesale price: $19/month.",
-          },
-        ],
-        verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
-      },
-    });
-    expect(out999.applied).toBe(false);
-
-    const cand49 = await prisma.marketingStrategy.create({
-      data: {
-        projectId: world.projectId,
-        plan: jsonInput(
-          plan([
-            ...BASE.filter((item) => item.id !== "price"),
-            entry("price", 3, "x", "Wholesale price: $49/month."),
-          ]),
-        ),
-      },
-      select: { id: true },
-    });
-    const out49 = await applyCmoChange({
-      candidateId: cand49.id,
-      userId: world.ownerId,
-      expectedBase: {
-        versionId: world.baseId,
-        updatedAt: world.baseUpdatedAt,
-      },
-      ownerAuthorization: {
-        ownerMessage: "Update our wholesale price from price-list.pdf.",
-        sourceExcerpts: [
-          {
-            tool: "read_file",
-            target: "price-list.pdf",
-            content: "Page 49. Wholesale price is pending.",
-          },
-        ],
-        verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
-      },
-    });
-    expect(out49.applied).toBe(false);
-
-    // Codex #4: Complete named price-list.pdf ($19) + clipped archive-notes.pdf approves!
-    const cand19 = await prisma.marketingStrategy.create({
-      data: {
-        projectId: world.projectId,
-        plan: jsonInput(
-          plan([
-            ...BASE.filter((item) => item.id !== "price"),
-            entry("price", 3, "x", "Wholesale price: $19/month."),
-          ]),
-        ),
-      },
-      select: { id: true },
-    });
-    const out19 = await applyCmoChange({
-      candidateId: cand19.id,
-      userId: world.ownerId,
-      expectedBase: {
-        versionId: world.baseId,
-        updatedAt: world.baseUpdatedAt,
-      },
-      ownerAuthorization: {
-        ownerMessage: "Use price-list.pdf to update our wholesale price.",
-        sourceExcerpts: [
-          {
-            tool: "read_file",
-            target: "price-list.pdf",
-            content: "Wholesale price: $19/month.",
-          },
-          {
-            tool: "read_file",
-            target: "archive-notes.pdf",
-            content: "Old notes...",
-            truncated: true,
-          },
-        ],
-        verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
-      },
-    });
-    expect(out19.applied).toBe(true);
-
-    // Codex #4b: Direct owner-supplied "$19" ("Set the newsletter price to $19.")
-    // alongside an unrelated clipped read_email approves cleanly on PG17 too!
-    const cand19Row = await prisma.marketingStrategy.findUniqueOrThrow({
-      where: { id: cand19.id },
-      select: { updatedAt: true },
-    });
-    const candNewsletter = await prisma.marketingStrategy.create({
-      data: {
-        projectId: world.projectId,
-        plan: jsonInput(
-          plan([
-            ...BASE.filter((item) => item.id !== "price"),
-            entry("price", 3, "x", "Newsletter price: $19/month."),
-          ]),
-        ),
-      },
-      select: { id: true },
-    });
-    const outNewsletter = await applyCmoChange({
-      candidateId: candNewsletter.id,
-      userId: world.ownerId,
-      expectedBase: {
-        versionId: cand19.id,
-        updatedAt: cand19Row.updatedAt.toISOString(),
-      },
-      ownerAuthorization: {
-        ownerMessage: "Set the newsletter price to $19.",
-        sourceExcerpts: [
-          {
-            tool: "read_email",
-            target: "inbox-email-42",
-            content: "Unrelated email...",
-            truncated: true,
-          },
-        ],
-        verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
-      },
-    });
-    expect(outNewsletter.applied).toBe(true);
 
     // Codex #5: Real read_calendar on an approved version with a plan-only entry 21 days out.
     const day21 = day(21);
@@ -12385,7 +12177,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     });
   });
 
-  it("enforces discount direction/rounding, named-source scoping, persisted file display names + full URL matching, and 20-ID overflow range rereads on PG17 (Codex #3/#4/#5/#6)", async () => {
+  it("preserves persisted file display names and truncation in loadTurnSourceExcerpts and supports 20-ID overflow range rereads on PG17 (Codex #5/#6)", async () => {
     const world = await seed();
     const bot = await prisma.sokoBot.create({
       data: {
@@ -12396,184 +12188,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       },
       select: { id: true },
     });
-    const positiveStub = (async () => ({
-      answers: new Map([
-        [
-          "candidateMatchesOwnerRequest",
-          { type: "boolean" as const, probability: 0.99 },
-        ],
-        [
-          "candidateFactsGrounded",
-          { type: "boolean" as const, probability: 0.99 },
-        ],
-      ]),
-      costUsd: 0.00001,
-    })) as never;
 
-    // Codex #3: $19 wholesale + "10% discount" rejects $20.90 and $17 while accepting $17.10.
-    const makeCand = (brief: string) =>
-      prisma.marketingStrategy.create({
-        data: {
-          projectId: world.projectId,
-          plan: jsonInput(
-            plan([
-              ...BASE.filter((item) => item.id !== "price"),
-              entry("price", 3, "x", brief),
-            ]),
-          ),
-        },
-        select: { id: true },
-      });
-
-    const discountTurn = await prisma.sokoBotTurn.create({
-      data: {
-        workspaceId: world.workspaceId,
-        sokoBotId: bot.id,
-        clientTurnId: `chat:discount:${randomUUID()}`,
-        source: "CHAT",
-        status: "RUNNING",
-        versionId: "cmo-v28-apply",
-        userMessage:
-          "Apply a 10% discount to the wholesale price in price-list.pdf.",
-        capabilityNames: [],
-        deadlineAt: new Date(Date.now() + 60_000),
-      },
-      select: { id: true },
-    });
-    await prisma.sokoBotToolCall.create({
-      data: {
-        turnId: discountTurn.id,
-        toolCallId: "tc-price-19",
-        capability: "read_file",
-        inputHash: "hash-price-19",
-        status: "COMPLETED",
-        input: jsonInput({ fileId: "file-uuid-price-19" }),
-        result: jsonInput({
-          id: "file-uuid-price-19",
-          name: "price-list.pdf",
-          type: "application/pdf",
-          text: "Wholesale price: $19/month.",
-          truncated: false,
-        }),
-      },
-    });
-    const discountExcerpts = await loadTurnSourceExcerpts(discountTurn.id);
-    expect(discountExcerpts.excerpts[0]).toMatchObject({
-      tool: "read_file",
-      target: "file-uuid-price-19",
-      targetName: "price-list.pdf",
-    });
-
-    const cand2090 = await makeCand("Wholesale price: $20.90/month.");
-    expect(
-      (
-        await applyCmoChange({
-          candidateId: cand2090.id,
-          userId: world.ownerId,
-          expectedBase: {
-            versionId: world.baseId,
-            updatedAt: world.baseUpdatedAt,
-          },
-          ownerAuthorization: {
-            ownerMessage:
-              "Apply a 10% discount to the wholesale price in price-list.pdf.",
-            sourceExcerpts: discountExcerpts.excerpts,
-            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
-          },
-        })
-      ).applied,
-    ).toBe(false);
-
-    const cand17Whole = await makeCand("Wholesale price: $17/month.");
-    expect(
-      (
-        await applyCmoChange({
-          candidateId: cand17Whole.id,
-          userId: world.ownerId,
-          expectedBase: {
-            versionId: world.baseId,
-            updatedAt: world.baseUpdatedAt,
-          },
-          ownerAuthorization: {
-            ownerMessage:
-              "Apply a 10% discount to the wholesale price in price-list.pdf.",
-            sourceExcerpts: discountExcerpts.excerpts,
-            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
-          },
-        })
-      ).applied,
-    ).toBe(false);
-
-    // Codex #4: Named price-list.pdf (wholesale pending) + separate complete shipping.pdf ($49 fee) -> MUST reject $49 wholesale!
-    const shipTurn = await prisma.sokoBotTurn.create({
-      data: {
-        workspaceId: world.workspaceId,
-        sokoBotId: bot.id,
-        clientTurnId: `chat:ship:${randomUUID()}`,
-        source: "CHAT",
-        status: "RUNNING",
-        versionId: "cmo-v28-apply",
-        userMessage: "Update our wholesale price from price-list.pdf.",
-        capabilityNames: [],
-        deadlineAt: new Date(Date.now() + 60_000),
-      },
-      select: { id: true },
-    });
-    await prisma.sokoBotToolCall.createMany({
-      data: [
-        {
-          turnId: shipTurn.id,
-          toolCallId: "tc-price-pending",
-          capability: "read_file",
-          inputHash: "hash-price-pending",
-          status: "COMPLETED",
-          input: jsonInput({ fileId: "file-uuid-pending" }),
-          result: jsonInput({
-            id: "file-uuid-pending",
-            name: "price-list.pdf",
-            type: "application/pdf",
-            text: "Wholesale price is pending.",
-            truncated: false,
-          }),
-        },
-        {
-          turnId: shipTurn.id,
-          toolCallId: "tc-shipping-49",
-          capability: "read_file",
-          inputHash: "hash-shipping-49",
-          status: "COMPLETED",
-          input: jsonInput({ fileId: "file-uuid-shipping" }),
-          result: jsonInput({
-            id: "file-uuid-shipping",
-            name: "shipping.pdf",
-            type: "application/pdf",
-            text: "Standard shipping fee: $49.",
-            truncated: false,
-          }),
-        },
-      ],
-    });
-    const shipExcerpts = await loadTurnSourceExcerpts(shipTurn.id);
-    const candShip49 = await makeCand("Wholesale price: $49/month.");
-    expect(
-      (
-        await applyCmoChange({
-          candidateId: candShip49.id,
-          userId: world.ownerId,
-          expectedBase: {
-            versionId: world.baseId,
-            updatedAt: world.baseUpdatedAt,
-          },
-          ownerAuthorization: {
-            ownerMessage: "Update our wholesale price from price-list.pdf.",
-            sourceExcerpts: shipExcerpts.excerpts,
-            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
-          },
-        })
-      ).applied,
-    ).toBe(false);
-
-    // Codex #5a: Persisted clipped read_file({ fileId }) for handbook.md + complete unrelated faq.md -> MUST refuse!
     const hbTurn = await prisma.sokoBotTurn.create({
       data: {
         workspaceId: world.workspaceId,
@@ -12632,26 +12247,12 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       targetName: "handbook.md",
       truncated: true,
     });
-    const candGuarantee = await makeCand("Lifetime return guarantee.");
-    expect(
-      (
-        await applyCmoChange({
-          candidateId: candGuarantee.id,
-          userId: world.ownerId,
-          expectedBase: {
-            versionId: world.baseId,
-            updatedAt: world.baseUpdatedAt,
-          },
-          ownerAuthorization: {
-            ownerMessage: "Update our return guarantee from handbook.md.",
-            sourceExcerpts: hbExcerpts.excerpts,
-            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
-          },
-        })
-      ).applied,
-    ).toBe(false);
+    expect(hbExcerpts.excerpts[1]).toMatchObject({
+      tool: "read_file",
+      target: "file-opaque-faq-88",
+      targetName: "faq.md",
+    });
 
-    // Codex #5b: Persisted complete web_fetch(/returns) + clipped web_fetch(/news) on same host -> MUST approve!
     const webTurn = await prisma.sokoBotTurn.create({
       data: {
         workspaceId: world.workspaceId,
@@ -12667,81 +12268,6 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       },
       select: { id: true },
     });
-    await prisma.sokoBotToolCall.createMany({
-      data: [
-        {
-          turnId: webTurn.id,
-          toolCallId: "tc-web-returns",
-          capability: "web_fetch",
-          inputHash: "hash-web-returns",
-          status: "COMPLETED",
-          input: jsonInput({ url: "https://example.com/returns" }),
-          result: jsonInput({
-            url: "https://example.com/returns",
-            output: "Every purchase includes a 30-day return window.",
-            truncated: false,
-          }),
-        },
-        {
-          turnId: webTurn.id,
-          toolCallId: "tc-web-news",
-          capability: "web_fetch",
-          inputHash: "hash-web-news",
-          status: "COMPLETED",
-          input: jsonInput({ url: "https://example.com/news" }),
-          result: jsonInput({
-            url: "https://example.com/news",
-            output: "Latest news...\n… [500 more characters]",
-            truncated: true,
-          }),
-        },
-      ],
-    });
-    const webExcerpts = await loadTurnSourceExcerpts(webTurn.id);
-    const candReturns = await makeCand("Backed by our 30-day return window.");
-    expect(
-      (
-        await applyCmoChange({
-          candidateId: candReturns.id,
-          userId: world.ownerId,
-          expectedBase: {
-            versionId: world.baseId,
-            updatedAt: world.baseUpdatedAt,
-          },
-          ownerAuthorization: {
-            ownerMessage:
-              "Add our 30-day return window from https://example.com/returns.",
-            sourceExcerpts: webExcerpts.excerpts,
-            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
-          },
-        })
-      ).applied,
-    ).toBe(true);
-
-    // Control for Codex #3: $17.10 with 10% discount on $19 approves on the live base!
-    const returnsRow = await prisma.marketingStrategy.findUniqueOrThrow({
-      where: { id: candReturns.id },
-      select: { updatedAt: true },
-    });
-    const cand1710 = await makeCand("Wholesale price: $17.10/month.");
-    expect(
-      (
-        await applyCmoChange({
-          candidateId: cand1710.id,
-          userId: world.ownerId,
-          expectedBase: {
-            versionId: candReturns.id,
-            updatedAt: returnsRow.updatedAt.toISOString(),
-          },
-          ownerAuthorization: {
-            ownerMessage:
-              "Apply a 10% discount to the wholesale price in price-list.pdf.",
-            sourceExcerpts: discountExcerpts.excerpts,
-            verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
-          },
-        })
-      ).applied,
-    ).toBe(true);
 
     // Codex #6: 21 clipped plan-only entries -> brief caps clippedEntryIds at 20 + clippedEntryIdsMore: 1,
     // refused-apply answer directs full-month range + nextCursor reread, and executing read_calendar
@@ -12861,21 +12387,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(foundIds.has("plan-overflow-21")).toBe(true);
   });
 
-  it("handles due midnight posts, recovered archived video copies (cancel & respeak), bound source/math verification, and rollover overflow rereads on PG17", async () => {
-    const positiveStub = async () => ({
-      answers: new Map([
-        [
-          "candidateMatchesOwnerRequest",
-          { type: "boolean" as const, probability: 0.99 },
-        ],
-        [
-          "candidateFactsGrounded",
-          { type: "boolean" as const, probability: 0.99 },
-        ],
-      ]),
-      costUsd: 0.00001,
-    });
-
+  it("handles due midnight posts, recovered archived video copies (cancel & respeak), and rollover overflow rereads on PG17", async () => {
     // 1. Due SCHEDULED posts after midnight (both first-pickup with nextAttemptAt=null
     //    and dependency retry with lastError=null) MUST cancel when removed at 00:01.
     for (const nextAttemptAt of [null, new Date("2027-07-02T00:00:30Z")]) {
@@ -13134,8 +12646,6 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     ).toEqual(ytBefore);
     expect((await read(igPost.id)).marketingStrategyId).toBe(cVidEdit.id);
 
-    // 3. Bound discount rate, cent rounding, same-line conflicting qualifier, and
-    //    exact filename / URL query matching end-to-end against persisted receipts.
     const wSrc = await seed();
     const srcBot = await prisma.sokoBot.create({
       data: {
@@ -13146,158 +12656,6 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       },
       select: { id: true },
     });
-    const runSourceCheck = async (
-      ownerMessage: string,
-      candidateBrief: string,
-      receipts: Array<{
-        tool: "read_file" | "web_fetch";
-        target: string;
-        targetName?: string;
-        content: string;
-      }>,
-    ): Promise<boolean> => {
-      const turn = await prisma.sokoBotTurn.create({
-        data: {
-          workspaceId: wSrc.workspaceId,
-          sokoBotId: srcBot.id,
-          clientTurnId: `chat:src:${randomUUID()}`,
-          source: "CHAT",
-          status: "RUNNING",
-          versionId: "cmo-v28-apply",
-          userMessage: ownerMessage,
-          capabilityNames: ["read_file", "web_fetch"],
-          deadlineAt: new Date(Date.now() + 60_000),
-        },
-        select: { id: true },
-      });
-      for (const [idx, rec] of receipts.entries()) {
-        await prisma.sokoBotToolCall.create({
-          data: {
-            turnId: turn.id,
-            toolCallId: `tc-src-${idx}-${randomUUID().slice(0, 6)}`,
-            capability: rec.tool,
-            inputHash: `hash-src-${idx}-${randomUUID().slice(0, 6)}`,
-            status: "COMPLETED",
-            input: jsonInput(
-              rec.tool === "web_fetch"
-                ? { url: rec.target }
-                : { fileId: rec.target },
-            ),
-            result: jsonInput(
-              rec.tool === "web_fetch"
-                ? { url: rec.target, text: rec.content, truncated: false }
-                : {
-                    id: rec.target,
-                    ...(rec.targetName ? { name: rec.targetName } : {}),
-                    text: rec.content,
-                    truncated: false,
-                  },
-            ),
-          },
-        });
-      }
-      const excerpts = await loadTurnSourceExcerpts(turn.id);
-      const candSummary = summarizeCandidateChanges({
-        basePlan: plan([entry("price", 3, "x", "Current pricing.")]),
-        candidatePlan: plan([entry("price", 3, "x", candidateBrief)]),
-        ops: [],
-        timeZone: "UTC",
-      });
-      const verdict = await ownerChatAuthorizesCandidate(
-        {
-          ownerMessage,
-          sourceExcerpts: excerpts.excerpts,
-          sourceExcerptsTruncated: excerpts.truncated,
-          candidateSummary: candSummary,
-        },
-        positiveStub as never,
-      );
-      return verdict.approved;
-    };
-
-    expect(
-      await runSourceCheck(
-        "Apply a 10% discount to the wholesale price in tiers.pdf.",
-        "Wholesale price: $80.",
-        [
-          {
-            tool: "read_file",
-            target: "file-tiers-1",
-            targetName: "tiers.pdf",
-            content: "Wholesale price: $100. Sales tax 20%.",
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runSourceCheck(
-        "Apply a 10% discount to the wholesale price in tiers.pdf.",
-        "Wholesale price: $100.",
-        [
-          {
-            tool: "read_file",
-            target: "file-tiers-2",
-            targetName: "tiers.pdf",
-            content: "Wholesale price: $100. Sales tax 20%.",
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runSourceCheck(
-        "Apply a 10% discount to the wholesale price in tiers.pdf. Round down to the nearest cent.",
-        "Wholesale price: $17.",
-        [
-          {
-            tool: "read_file",
-            target: "file-tiers-3",
-            targetName: "tiers.pdf",
-            content: "Wholesale price: $19.",
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runSourceCheck(
-        "Update the wholesale price from tiers.pdf.",
-        "Wholesale price: $49.",
-        [
-          {
-            tool: "read_file",
-            target: "file-tiers-4",
-            targetName: "tiers.pdf",
-            content: "Wholesale price pending, shipping fee $49.",
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runSourceCheck(
-        "Update the wholesale price from member-tiers.pdf.",
-        "Wholesale price: $72.",
-        [
-          {
-            tool: "read_file",
-            target: "file-tiers-5",
-            targetName: "tiers.pdf",
-            content: "Wholesale price: $72.",
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runSourceCheck(
-        "Use the wholesale price in https://catalog.example/prices?sku=blue.",
-        "Wholesale price: $57.",
-        [
-          {
-            tool: "web_fetch",
-            target: "https://catalog.example/prices?sku=red",
-            content: "Wholesale price: $57.",
-          },
-        ],
-      ),
-    ).toBe(false);
 
     // 4. Rollover overflow recovery: 21 clipped November carry-over entries +
     //    December month-end entry -> liveCalendarRange reaches BOTH rollover-21
@@ -13439,24 +12797,10 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     }
   });
 
-  it("revises recovered primary on A with copy on B and enforces named-source base, verbatim promo copy, shipping fee labels, and case-sensitive URLs on PG17", async () => {
-    const positiveStub = async () => ({
-      answers: new Map([
-        [
-          "candidateMatchesOwnerRequest",
-          { type: "boolean" as const, probability: 0.99 },
-        ],
-        [
-          "candidateFactsGrounded",
-          { type: "boolean" as const, probability: 0.99 },
-        ],
-      ]),
-      costUsd: 0.00001,
-    });
-
+  it("revises recovered primary on A with copy on B directly via ownerAuthorization on PG17", async () => {
     // 1. Primary video PUBLISHING on A while linked TikTok copy moves to B; after
-    //    primary returns to SCHEDULED on A, revising its script on C (including
-    //    ownerAuthorization preview + revision capture + write) updates BOTH rows cleanly.
+    //    primary returns to SCHEDULED on A, revising its script on C applies directly
+    //    and updates BOTH rows cleanly.
     const wRev = await seed();
     const mkConn = (provider: string) => {
       const suffix = randomUUID().slice(0, 8);
@@ -13600,7 +12944,6 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       },
       ownerAuthorization: {
         ownerMessage: "Update the warehouse dispatch script.",
-        verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub as never),
       },
     });
     expect(revOut.applied).toBe(true);
@@ -13616,307 +12959,226 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect((copyAfter.planning as { script?: string } | null)?.script).toBe(
       updatedScript,
     );
+  });
 
-    // 2-5. Named-source arithmetic base (rejects $26.10 from stale $29 caption),
-    //      verbatim promo copy ($100 + 10% discount at checkout), compatible
-    //      "Shipping fee: $5." label, and case-sensitive URL matching + dedupe.
-    const runCase = async (
-      ownerMessage: string,
-      brief: string,
-      receipts: Array<{
-        web?: boolean;
-        target: string;
-        text: string;
-        clipped?: boolean;
-      }>,
-      previousAssistantReply?: string,
-    ): Promise<boolean> => {
-      const wCase = await seed();
-      const bot = await prisma.sokoBot.create({
-        data: {
-          workspaceId: wCase.workspaceId,
-          projectId: wCase.projectId,
-          versionId: "cmo-v28-apply",
-          name: "Cuso",
-        },
-        select: { id: true },
-      });
-      const turn = await prisma.sokoBotTurn.create({
-        data: {
-          workspaceId: wCase.workspaceId,
-          sokoBotId: bot.id,
-          clientTurnId: `chat:case:${randomUUID()}`,
-          source: "CHAT",
-          status: "RUNNING",
-          versionId: "cmo-v28-apply",
-          userMessage: ownerMessage,
-          capabilityNames: [],
-          deadlineAt: new Date(Date.now() + 60_000),
-        },
-        select: { id: true },
-      });
-      for (const rec of receipts) {
-        const id = randomUUID();
-        await prisma.sokoBotToolCall.create({
-          data: {
-            turnId: turn.id,
-            toolCallId: id,
-            capability: rec.web ? "web_fetch" : "read_file",
-            inputHash: id,
-            status: "COMPLETED",
-            input: jsonInput(rec.web ? { url: rec.target } : { fileId: id }),
-            result: jsonInput(
-              rec.web
-                ? {
-                    url: rec.target,
-                    output: rec.text,
-                    truncated: !!rec.clipped,
-                  }
-                : {
-                    id,
-                    name: rec.target,
-                    text: rec.text,
-                    truncated: !!rec.clipped,
-                  },
-            ),
-          },
-        });
-      }
-      const excerpts = await loadTurnSourceExcerpts(turn.id);
-      const nextCand = await prisma.marketingStrategy.create({
-        data: {
-          projectId: wCase.projectId,
-          plan: jsonInput(
-            plan(
-              BASE.map((item) =>
-                item.id === "price" ? { ...item, brief } : item,
-              ),
-            ),
-          ),
-        },
-        select: { id: true },
-      });
-      const res = await applyCmoChange({
-        candidateId: nextCand.id,
-        userId: wCase.ownerId,
-        expectedBase: {
-          versionId: wCase.baseId,
-          updatedAt: wCase.baseUpdatedAt,
-        },
-        ownerAuthorization: {
-          ownerMessage,
-          ...(previousAssistantReply ? { previousAssistantReply } : {}),
-          sourceExcerpts: excerpts.excerpts,
-          verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub as never),
-        },
-      });
-      return res.applied;
-    };
+  it("gates paid-ad spend and cross-month candidates deterministically, directly applies zero-spend edits, and supports 1-click Undo end-to-end on PG17", async () => {
+    const world = await seed();
+    const room = await prisma.chatRoom.create({
+      data: {
+        organizationId: world.organizationId,
+        kind: "direct",
+        directKey: `direct:${randomUUID()}`,
+        name: "Cuso room",
+        createdByUserId: world.ownerId,
+      },
+      select: { id: true },
+    });
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        sharedRoomId: room.id,
+        versionId: "cmo-v30",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        workspaceId: world.workspaceId,
+        sokoBotId: bot.id,
+        clientTurnId: `chat:undo:${randomUUID()}`,
+        source: "CHAT",
+        status: "RUNNING",
+        versionId: "cmo-v30",
+        userMessage: "Apply the mid-month calendar update.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
 
+    // 1. Deterministic paid-ad gate: raising ads.monthly leaves candidate unapproved
+    //    and leaves every existing post untouched.
+    const paidAdCand = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          marketingStrategyPlanSchema.parse({
+            ...plan(CHANGED),
+            ads: {
+              monthly: 500,
+              currency: "USD",
+              expect: "High-intent search visits.",
+              without: "Organic social.",
+              setByOwner: false,
+            },
+          }),
+        ),
+      },
+      select: { id: true },
+    });
+    const paidOutcome = await applyCmoChange({
+      candidateId: paidAdCand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Add $500/month in paid search ads.",
+      },
+    });
+    expect(paidOutcome).toMatchObject({
+      applied: false,
+      reason: expect.stringContaining("paid ad"),
+    });
     expect(
-      await runCase(
-        "Apply a 10% discount to the wholesale price in tiers.pdf.",
-        "Wholesale price: $26.10.",
-        [{ target: "tiers.pdf", text: "Wholesale price: $100." }],
-      ),
-    ).toBe(false);
-    expect(
-      await runCase(
-        "Change the price post to say exactly: Regular price $100, 10% discount at checkout.",
-        "Regular price $100, 10% discount at checkout.",
-        [],
-      ),
-    ).toBe(true);
-    expect(
-      await runCase(
-        "Update shipping to the amount in rates.pdf.",
-        "Shipping is $5.",
-        [{ target: "rates.pdf", text: "Shipping fee: $5." }],
-      ),
-    ).toBe(true);
-    expect(
-      await runCase(
-        "Use the wholesale price from https://catalog.example/prices?sku=AbC123.",
-        "Wholesale price: $71.",
-        [
-          {
-            web: true,
-            target: "https://catalog.example/prices?sku=abc123",
-            text: "Wholesale price: $71.",
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runCase(
-        "Use the wholesale price from https://catalog.example/prices?sku=AbC123.",
-        "Wholesale price: $71.",
-        [
-          {
-            web: true,
-            target: "https://catalog.example/prices?sku=AbC123",
-            text: "Wholesale price: $71.",
-            clipped: true,
-          },
-          {
-            web: true,
-            target: "https://catalog.example/prices?sku=abc123",
-            text: "Wholesale price: $71.",
-            clipped: false,
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runCase(
-        "Use the wholesale price from https://catalog.example/prices?sku=AbC123.",
-        "Wholesale price: $71.",
-        [
-          {
-            web: true,
-            target: "https://catalog.example/prices?sku=AbC123",
-            text: "Wholesale price: $71.",
-          },
-        ],
-      ),
-    ).toBe(true);
+      (
+        await prisma.marketingStrategy.findUniqueOrThrow({
+          where: { id: paidAdCand.id },
+          select: { approvedAt: true },
+        })
+      ).approvedAt,
+    ).toBeNull();
 
-    // 6. Named-source arithmetic beats stale chat/owner historical figures,
-    //    direct numeric discount directives require the calculated result, and
-    //    URL normalization preserves trailing slashes and repeated query order.
-    const namedDiscount =
-      "Apply a 10% discount to the wholesale price in tiers.pdf.";
-    const citedSheet = [
-      { target: "tiers.pdf", text: "Wholesale price: $100." },
-    ];
-    expect(
-      await runCase(
-        namedDiscount,
-        "Wholesale price: $26.10.",
-        citedSheet,
-        "Last month’s wholesale caption used $29.",
-      ),
-    ).toBe(false);
-    expect(
-      await runCase(
-        namedDiscount,
-        "Wholesale price: $90.",
-        citedSheet,
-        "Last month’s wholesale caption used $29.",
-      ),
-    ).toBe(true);
-    expect(
-      await runCase(
-        `Last month we charged $29. ${namedDiscount}`,
-        "Wholesale price: $26.10.",
-        citedSheet,
-      ),
-    ).toBe(false);
-    expect(
-      await runCase(
-        "Take 10% off $100 and use the final amount in the post.",
-        "Weekend price: $100.",
-        [],
-      ),
-    ).toBe(false);
-    expect(
-      await runCase(
-        "Take 10% off $100 and use the final amount in the post.",
-        "Weekend price: $90.",
-        [],
-      ),
-    ).toBe(true);
-    expect(
-      await runCase(
-        "Use the wholesale price from https://catalog.example/prices/.",
-        "Wholesale price: $71.",
-        [
-          {
-            web: true,
-            target: "https://catalog.example/prices",
-            text: "Wholesale price: $71.",
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runCase(
-        "Use the wholesale price from https://catalog.example/prices/.",
-        "Wholesale price: $71.",
-        [
-          {
-            web: true,
-            target: "https://catalog.example/prices/",
-            text: "Wholesale price: $71.",
-            clipped: true,
-          },
-          {
-            web: true,
-            target: "https://catalog.example/prices",
-            text: "Wholesale price: $71.",
-            clipped: false,
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runCase(
-        "Use the wholesale price from https://catalog.example/prices/.",
-        "Wholesale price: $71.",
-        [
-          {
-            web: true,
-            target: "https://catalog.example/prices/",
-            text: "Wholesale price: $71.",
-          },
-        ],
-      ),
-    ).toBe(true);
-    expect(
-      await runCase(
-        "Use the wholesale price from https://catalog.example/item?sku=RED&sku=BLUE.",
-        "Wholesale price: $71.",
-        [
-          {
-            web: true,
-            target: "https://catalog.example/item?sku=BLUE&sku=RED",
-            text: "Wholesale price: $71.",
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runCase(
-        "Use the wholesale price from https://catalog.example/item?sku=RED&sku=BLUE.",
-        "Wholesale price: $71.",
-        [
-          {
-            web: true,
-            target: "https://catalog.example/item?sku=RED&sku=BLUE",
-            text: "Wholesale price: $71.",
-            clipped: true,
-          },
-          {
-            web: true,
-            target: "https://catalog.example/item?sku=BLUE&sku=RED",
-            text: "Wholesale price: $71.",
-            clipped: false,
-          },
-        ],
-      ),
-    ).toBe(false);
-    expect(
-      await runCase(
-        "Use the wholesale price from https://catalog.example/item?sku=RED&sku=BLUE.",
-        "Wholesale price: $71.",
-        [
-          {
-            web: true,
-            target: "https://catalog.example/item?sku=RED&sku=BLUE",
-            text: "Wholesale price: $71.",
-          },
-        ],
-      ),
-    ).toBe(true);
+    // 2. Deterministic cross-month gate: next month strategy stays pending approval.
+    const nextMonthCand = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          marketingStrategyPlanSchema.parse({
+            ...plan(CHANGED),
+            month: "2099-01",
+          }),
+        ),
+      },
+      select: { id: true },
+    });
+    const crossMonthOutcome = await applyCmoChange({
+      candidateId: nextMonthCand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Write next month's strategy.",
+      },
+    });
+    expect(crossMonthOutcome).toMatchObject({
+      applied: false,
+      reason: expect.stringContaining("new monthly strategy"),
+    });
+
+    // 3. Zero-spend mid-month edit applies directly without Jev verification,
+    //    returns deterministic strategyChanges, and records a revertible request card.
+    const moveBefore = await read(world.posts.move.id);
+    const priceBefore = await read(world.posts.price.id);
+    const dropBefore = await read(world.posts.drop.id);
+
+    await prisma.marketingStrategy.update({
+      where: { id: world.candidateId },
+      data: { authorTurnId: turn.id },
+    });
+    const directOutcome = await applyCmoChange({
+      candidateId: world.candidateId,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Apply the mid-month calendar update.",
+      },
+    });
+    expect(directOutcome.applied).toBe(true);
+    expect(directOutcome.strategyChanges?.calendar).toEqual({
+      added: 1,
+      modified: 2,
+      removedOrSkipped: 1,
+    });
+
+    const moveAfterApply = await read(world.posts.move.id);
+    const priceAfterApply = await read(world.posts.price.id);
+    const dropAfterApply = await read(world.posts.drop.id);
+    expect(moveAfterApply.scheduledAt?.toISOString()).not.toBe(
+      moveBefore.scheduledAt?.toISOString(),
+    );
+    expect(priceAfterApply.text).toContain("$39");
+    expect(dropAfterApply.status).toBe("CANCELED");
+    expect(moveAfterApply.marketingStrategyId).toBe(world.candidateId);
+
+    const addedPosts = await prisma.socialPost.findMany({
+      where: {
+        projectId: world.projectId,
+        marketingStrategyId: world.candidateId,
+        id: {
+          notIn: [
+            world.posts.move.id,
+            world.posts.price.id,
+            world.posts.drop.id,
+            world.posts.keep.id,
+            world.posts.out.id,
+          ],
+        },
+      },
+      select: { id: true, status: true },
+    });
+    expect(addedPosts).toHaveLength(1);
+    expect(addedPosts[0]?.status).toBe("DRAFT");
+
+    const report = await reportCmoUpdate({
+      sokoBotId: bot.id,
+      turnId: turn.id,
+      toolCallId: "tc-report-undo",
+      update: {
+        kind: "request",
+        headline: "Applied mid-month update",
+        done: ["Moved, rewrote, canceled, and added upcoming posts"],
+        upNext: [],
+        changes: ["Updated mid-month calendar"],
+      },
+    });
+    expect(report.awaitsApproval).toBeUndefined();
+    expect(report.previousVersionId).toBe(world.baseId);
+    expect(report.versionId).toBe(world.candidateId);
+
+    // 4. 1-click Undo via revertCmoUpdate replays applyLog ops in reverse,
+    //    demotes candidate, restores base approval, and restores every post.
+    await revertCmoUpdate({
+      projectId: world.projectId,
+      userId: world.ownerId,
+      updateId: report.id,
+    });
+
+    const [baseRestored, candUndone] = await Promise.all([
+      prisma.marketingStrategy.findUniqueOrThrow({
+        where: { id: world.baseId },
+        select: { approvedAt: true, approvedByUserId: true },
+      }),
+      prisma.marketingStrategy.findUniqueOrThrow({
+        where: { id: world.candidateId },
+        select: { approvedAt: true, plan: true },
+      }),
+    ]);
+    expect(baseRestored.approvedAt).not.toBeNull();
+    expect(baseRestored.approvedByUserId).toBe(world.ownerId);
+    expect(candUndone.approvedAt).toBeNull();
+    expect(cmoApplyLogOf(candUndone.plan)?.state).toBe("undone");
+
+    const moveAfterUndo = await read(world.posts.move.id);
+    const priceAfterUndo = await read(world.posts.price.id);
+    const dropAfterUndo = await read(world.posts.drop.id);
+    const addedAfterUndo = await read(addedPosts[0]!.id);
+    expect(moveAfterUndo.scheduledAt?.toISOString()).toBe(
+      moveBefore.scheduledAt?.toISOString(),
+    );
+    expect(moveAfterUndo.marketingStrategyId).toBe(world.baseId);
+    expect(priceAfterUndo.text).toBe(priceBefore.text);
+    expect(priceAfterUndo.marketingStrategyId).toBe(world.baseId);
+    expect(dropAfterUndo.status).toBe(dropBefore.status);
+    expect(dropAfterUndo.marketingStrategyId).toBe(world.baseId);
+    expect(addedAfterUndo.status).toBe("CANCELED");
   });
 });
