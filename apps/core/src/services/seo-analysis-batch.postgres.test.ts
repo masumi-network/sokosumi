@@ -1,0 +1,320 @@
+import { randomUUID } from "node:crypto";
+import { createPrismaClient } from "@sokosumi/database/client";
+import { CORE_API_ERROR_KINDS, seoFullAuditPrice } from "@sokosumi/utils";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { getEnv } from "@/config/env";
+import prisma from "@/lib/db/prisma";
+import { createSeoWorkspaceRouter } from "@/routes/v1/projects/[id]/seo";
+import type { SeoActor } from "@/schemas/project-seo.schema";
+import { testSchemaNames } from "@/test/split-layout";
+import {
+  createTaskScheduleTestApp,
+  jsonRequest,
+} from "@/test-fixtures/task-schedule-app";
+import { addProjectSeoPage } from "./project-seo.service";
+
+vi.mock("@/middleware/auth", async (original) => ({
+  ...(await original<typeof import("@/middleware/auth")>()),
+  authMiddleware: (await import("@/test-fixtures/auth-middleware"))
+    .stubAuthMiddleware,
+}));
+vi.mock("@/clients/composio.client", async (original) => ({
+  ...(await original<typeof import("@/clients/composio.client")>()),
+  getComposio: () => ({}),
+}));
+vi.mock("@vercel/functions", async (original) => ({
+  ...(await original<typeof import("@vercel/functions")>()),
+  waitUntil: vi.fn(),
+}));
+// The flow publishes over Ably; the test env has no real key.
+vi.mock("@/lib/ably/client", async () =>
+  (await import("@/test/ably-client")).fakeAblyClientModule(),
+);
+
+const url = process.env.DATABASE_URL;
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  url?.startsWith("postgres");
+const mainnet =
+  enabled && url
+    ? createPrismaClient(url, {
+        schema: testSchemaNames().DATABASE_SCHEMA_MAINNET,
+      })
+    : null;
+
+afterAll(async () => {
+  await mainnet?.$disconnect();
+});
+
+function networkDatabase() {
+  if (!mainnet) throw new Error("Missing integration database");
+  return mainnet;
+}
+
+const CREDIT = 10n ** 10n;
+const userId = randomUUID(),
+  workspaceId = randomUUID(),
+  auditId = randomUUID(),
+  vendorId = randomUUID(),
+  coworkerId = randomUUID();
+const actor: SeoActor = {
+  owner: { kind: "audit", id: auditId },
+  userId,
+  workspaceId,
+  organizationId: null,
+};
+const env = getEnv();
+const previousExecutor = env.SEO_ANALYSIS_EXECUTOR,
+  previousDispatch = env.SEO_ANALYSIS_DISPATCH_ENABLED;
+const pages = {
+  // Added before its focus page, so the stored order alone would put it first.
+  aPricing: "https://a.example.test/pricing",
+  aHome: "https://a.example.test/",
+  bHome: "https://b.example.test/",
+  cHome: "https://c.example.test/",
+};
+const ids: Record<keyof typeof pages, string> = {
+  aPricing: "",
+  aHome: "",
+  bHome: "",
+  cHome: "",
+};
+
+async function setBalance(credits: bigint) {
+  await networkDatabase().creditBucket.deleteMany({ where: { userId } });
+  if (credits === 0n) return;
+  const topUp = await networkDatabase().transaction.create({
+    data: { amount: credits * CREDIT, userId },
+    select: { id: true },
+  });
+  await networkDatabase().creditBucket.create({
+    data: { amount: credits * CREDIT, userId, sourceTransactionId: topUp.id },
+  });
+}
+
+const app = () =>
+  createTaskScheduleTestApp(
+    (root) => root.route("/audits/:id", createSeoWorkspaceRouter("audit")),
+    { actor: "user", userId, role: "user", organizationId: null },
+    { workspaceId, userId, organizationId: null },
+  );
+const request = (body: Record<string, unknown>) =>
+  app().request(
+    `http://localhost/audits/${auditId}/analyses`,
+    jsonRequest("POST", body),
+  );
+const fullAudit = (extra: Record<string, unknown> = {}) => ({
+  kind: "audit_full",
+  fullAuditPrice: seoFullAuditPrice(),
+  allowLimitedAudit: true,
+  pageIds: [ids.aPricing, ids.aHome, ids.bHome, ids.cHome],
+  primaryPageIds: [ids.aHome, ids.bHome],
+  countryCode: "US",
+  languageCode: "en",
+  idempotencyKey: randomUUID(),
+  ...extra,
+});
+const analyses = () =>
+  prisma.projectSeoAnalysis.findMany({
+    where: { auditId },
+    orderBy: { createdAt: "asc" },
+  });
+const storedPageUrls = (request: unknown) =>
+  (request as { pageUrls: string[] }).pageUrls;
+
+describe.skipIf(!enabled)("SEO focus-page full audits", () => {
+  beforeAll(async () => {
+    env.SEO_ANALYSIS_DISPATCH_ENABLED = true;
+    env.SEO_ANALYSIS_EXECUTOR = {
+      coworkerId,
+      workspaceId,
+      ownerId: userId,
+      organizationId: null,
+      canUsePaidSearchData: true,
+      canSchedule: true,
+    };
+    await prisma.user.create({
+      data: {
+        id: userId,
+        name: "SEO batch owner",
+        email: `${userId}@example.test`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        workspace: { create: { id: workspaceId } },
+      },
+    });
+    await prisma.seoAudit.create({
+      data: { id: auditId, workspaceId, createdById: userId, name: "Batch" },
+    });
+    await prisma.vendor.create({
+      data: { id: vendorId, slug: vendorId, name: "SEO batch vendor" },
+    });
+    await prisma.coworker.create({
+      data: {
+        id: coworkerId,
+        slug: coworkerId,
+        name: "SEO checks",
+        vendorId,
+        isWhitelisted: true,
+        capabilities: ["tasks"],
+      },
+    });
+    for (const key of Object.keys(pages) as (keyof typeof pages)[])
+      ids[key] = (
+        await addProjectSeoPage(actor, {
+          url: pages[key],
+          relationship: key === "aPricing" ? "related" : "primary",
+        })
+      ).id;
+  });
+  beforeEach(async () => {
+    await prisma.projectSeoAnalysis.deleteMany({ where: { auditId } });
+    await prisma.task.deleteMany({ where: { workspaceId } });
+    await setBalance(1_500n);
+  });
+  afterAll(async () => {
+    env.SEO_ANALYSIS_EXECUTOR = previousExecutor;
+    env.SEO_ANALYSIS_DISPATCH_ENABLED = previousDispatch;
+    await prisma.task.deleteMany({ where: { workspaceId } });
+    await networkDatabase().creditBucket.deleteMany({ where: { userId } });
+    await networkDatabase().transaction.deleteMany({ where: { userId } });
+    await prisma.workspace.delete({ where: { id: workspaceId } });
+    await prisma.user.delete({ where: { id: userId } });
+    await prisma.coworker.deleteMany({ where: { vendorId } });
+    await prisma.vendor.delete({ where: { id: vendorId } });
+  });
+
+  it("starts one full audit per focus page and one page check for the other site", async () => {
+    const response = await request(fullAudit());
+    expect(response.status).toBe(200);
+    const rows = await analyses();
+    expect(rows.map((row) => row.kind).sort()).toEqual([
+      "audit_full",
+      "audit_full",
+      "page_check",
+    ]);
+    const byFocus = (pageId: string) =>
+      rows.find(
+        (row) =>
+          (row.request as { batch?: { focusPageId?: string } }).batch
+            ?.focusPageId === pageId,
+      );
+    // The focus page leads its packet, although the related page was added first.
+    expect(storedPageUrls(byFocus(ids.aHome)?.request)).toEqual([
+      pages.aHome,
+      pages.aPricing,
+    ]);
+    expect(byFocus(ids.aHome)?.pageIds).toEqual([ids.aHome, ids.aPricing]);
+    expect(storedPageUrls(byFocus(ids.bHome)?.request)).toEqual([pages.bHome]);
+    const check = rows.find((row) => row.kind === "page_check");
+    expect(storedPageUrls(check?.request)).toEqual([pages.cHome]);
+    expect(rows.every((row) => row.taskId)).toBe(true);
+    const batchIds = new Set(
+      rows.map((row) => (row.request as { batch: { id: string } }).batch.id),
+    );
+    expect(batchIds.size).toBe(1);
+
+    const workspace = (await response.json()).data as {
+      analyses: { kind: string; batchId?: string; primaryPageId?: string }[];
+    };
+    const [batchId] = batchIds;
+    expect(
+      workspace.analyses
+        .map(({ kind, batchId, primaryPageId }) => ({
+          kind,
+          batchId,
+          primaryPageId,
+        }))
+        .sort((a, b) =>
+          `${a.kind}${a.primaryPageId}`.localeCompare(
+            `${b.kind}${b.primaryPageId}`,
+          ),
+        ),
+    ).toEqual(
+      [
+        { kind: "audit_full", batchId, primaryPageId: ids.aHome },
+        { kind: "audit_full", batchId, primaryPageId: ids.bHome },
+        { kind: "page_check", batchId, primaryPageId: undefined },
+      ].sort((a, b) =>
+        `${a.kind}${a.primaryPageId}`.localeCompare(
+          `${b.kind}${b.primaryPageId}`,
+        ),
+      ),
+    );
+  });
+
+  it("creates nothing new when the same request is sent again", async () => {
+    const body = fullAudit();
+    expect((await request(body)).status).toBe(200);
+    const first = await analyses();
+    expect((await request(body)).status).toBe(200);
+    expect(await analyses()).toEqual(first);
+    expect(await prisma.task.count({ where: { workspaceId } })).toBe(3);
+
+    const changed = await request({
+      ...body,
+      primaryPageIds: [ids.aHome],
+    });
+    expect(changed.status).toBe(409);
+    expect(await analyses()).toEqual(first);
+  });
+
+  it("refuses the batch when the balance covers fewer audits than it starts", async () => {
+    await setBalance(1_499n);
+    const response = await request(fullAudit());
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      kind: CORE_API_ERROR_KINDS.INSUFFICIENT_BALANCE,
+    });
+    expect(await analyses()).toEqual([]);
+    expect(await prisma.task.count({ where: { workspaceId } })).toBe(0);
+  });
+
+  it("refuses a focus page outside the selected pages", async () => {
+    const response = await request(
+      fullAudit({ pageIds: [ids.aHome, ids.aPricing] }),
+    );
+    expect(response.status).toBe(400);
+    expect(await analyses()).toEqual([]);
+  });
+
+  it("keeps a request without focus pages a single audit of one site", async () => {
+    const single = await request(
+      fullAudit({
+        primaryPageIds: undefined,
+        pageIds: [ids.aPricing, ids.aHome],
+      }),
+    );
+    expect(single.status).toBe(200);
+    const rows = await analyses();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.kind).toBe("audit_full");
+    expect(rows[0]?.request).not.toHaveProperty("batch");
+    // Without focus pages the stored page order decides the first page, as before.
+    expect(storedPageUrls(rows[0]?.request)).toEqual([
+      pages.aPricing,
+      pages.aHome,
+    ]);
+    const workspace = (await single.json()).data as {
+      analyses: Record<string, unknown>[];
+    };
+    expect(workspace.analyses[0]).not.toHaveProperty("batchId");
+
+    await prisma.projectSeoAnalysis.deleteMany({ where: { auditId } });
+    await prisma.task.deleteMany({ where: { workspaceId } });
+    const twoSites = await request(fullAudit({ primaryPageIds: undefined }));
+    expect(twoSites.status).toBe(400);
+    expect((await twoSites.json()).message).toBe(
+      "A full related-page audit uses pages on the same host",
+    );
+  });
+});

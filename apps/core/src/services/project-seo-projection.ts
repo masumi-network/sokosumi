@@ -14,6 +14,7 @@ import { scopedObservationChecks } from "@/helpers/seo-checklist-breakdown";
 import { observationPageSpeed } from "@/helpers/seo-page-speed";
 import { scopedReportEvidence } from "@/helpers/seo-report-plan";
 import { scopedSiteSpeed } from "@/helpers/seo-site-speed";
+import { seoAnalysisBatchFields } from "@/lib/seo/analysis-batch";
 import {
   type ProjectSeoWorkspace,
   projectSeoWorkspaceSchema,
@@ -581,6 +582,7 @@ export function projectSeoProjection(
         pageIds: row.pageIds,
         scopeVersion: row.scopeVersion,
         createdAt: row.createdAt.toISOString(),
+        ...seoAnalysisBatchFields(row.request),
       };
     });
   for (const analysis of analyses)

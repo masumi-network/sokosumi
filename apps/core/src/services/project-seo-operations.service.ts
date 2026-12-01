@@ -16,6 +16,7 @@ import {
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import { seasonalPayloadActions } from "@/helpers/project-seo-seasonal";
 import { serializableTransaction } from "@/lib/db/transaction";
+import type { SeoAnalysisBatch } from "@/lib/seo/analysis-batch";
 import {
   requireSeoAnalysisDispatch,
   requireSeoAnalysisExecutor,
@@ -35,6 +36,7 @@ import type {
 } from "@/schemas/project-seo.schema";
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
 import type { SeoLightAuditPrice } from "@/schemas/seo-audit-price.schema";
+import { requestProjectSeoAnalysisBatch } from "./project-seo-analysis-batch";
 import { requireNoActiveSeoAnalysis } from "./project-seo-analysis-concurrency";
 import {
   seoTaskPacket,
@@ -88,6 +90,7 @@ async function prepareSeoAnalysis(
   hooks: SeoMutationHooks,
   requireScheduledExecutor = false,
   plannedMonitorRun?: PlannedSeoMonitorRun,
+  batchChild = false,
 ) {
   requireSeoAnalysisDispatch();
   const humanOneOff =
@@ -123,7 +126,8 @@ async function prepareSeoAnalysis(
     return { previous };
   }
   if (!requireScheduledExecutor) requireSeoFullAuditPriceApproval(input);
-  await requireNoActiveSeoAnalysis(tx, actor);
+  // A batch checks for an active analysis once, before its first child.
+  if (!batchChild) await requireNoActiveSeoAnalysis(tx, actor);
   const executor = await requireSeoAnalysisExecutor(actor, input, tx);
   if (requireScheduledExecutor && !executor.canSchedule)
     throw conflict(
@@ -132,6 +136,12 @@ async function prepareSeoAnalysis(
   input = executor.analysis;
   const coworkerId = executor.coworkerId;
   const scope = await resolveSeoScope(actor, input, tx);
+  // A batch child keeps its planned order, so the focus page is the first page of the packet.
+  if (batchChild && input.pageIds) {
+    const order = input.pageIds;
+    scope.pages.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    scope.pageIds = scope.pages.map((page) => page.id);
+  }
   const pageUrls = scope.pages.map((page) => page.url);
   if (input.scopeId && input.expectedScopeVersion !== scope.version)
     throw conflict(
@@ -171,7 +181,8 @@ export function auditPageSelection(pages: AuditPage[]) {
   );
 }
 
-const ANALYSIS_RETRY = "The analysis request changed. Retry with the same key.";
+export const ANALYSIS_RETRY =
+  "The analysis request changed. Retry with the same key.";
 
 /** The Task and its frozen request commit together. Retrying never dispatches another paid analysis. */
 export async function requestProjectSeoAnalysis(
@@ -179,6 +190,8 @@ export async function requestProjectSeoAnalysis(
   input: RequestSeoAnalysis,
   hooks: SeoMutationHooks = {},
 ) {
+  if (input.primaryPageIds)
+    return requestProjectSeoAnalysisBatch(actor, input, hooks);
   if (input.kind !== "audit_full" || input.allowLimitedAudit)
     return serializableTransaction(
       (tx) => requestProjectSeoAnalysisInTransaction(actor, input, tx, hooks),
@@ -229,6 +242,7 @@ export async function requestProjectSeoAnalysisInTransaction(
     requireScheduledExecutor?: boolean;
     plannedMonitorRun?: PlannedSeoMonitorRun;
     lightAuditPrice?: SeoLightAuditPrice;
+    batch?: SeoAnalysisBatch;
   } = {},
 ) {
   const { frozenScopeVersion, requireScheduledExecutor, plannedMonitorRun } =
@@ -240,6 +254,7 @@ export async function requestProjectSeoAnalysisInTransaction(
     hooks,
     requireScheduledExecutor,
     plannedMonitorRun,
+    options.batch !== undefined,
   );
   if (prepared.previous) return commitSeoMutation(tx, prepared.previous, hooks);
   const {
@@ -280,6 +295,7 @@ export async function requestProjectSeoAnalysisInTransaction(
     languageCode: input.languageCode,
     keywords: input.keywords,
     devices: input.devices,
+    ...(options.batch && { batch: { ...options.batch } }),
   };
   const analysis = await tx.projectSeoAnalysis.create({
     data: {
@@ -344,6 +360,7 @@ export async function requestProjectSeoAnalysisInTransaction(
     ...((input.fullAuditPrice || input.lightAudit) && {
       fullAuditBillingContext: fullAuditBillingContext(task),
     }),
+    ...(options.batch && { batch: { ...options.batch } }),
   };
   const result = await tx.projectSeoAnalysis.update({
     where: { id: analysis.id },

@@ -60191,6 +60191,14 @@ export const ProjectSeoAnalysisSchema = {
             type: 'string',
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z'
+        },
+        batchId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        primaryPageId: {
+            type: 'string',
+            format: 'uuid'
         }
     },
     required: [
@@ -60978,6 +60986,16 @@ export const RequestProjectSeoAnalysisRequestSchema = {
             },
             minItems: 1,
             maxItems: 10
+        },
+        primaryPageIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            minItems: 1,
+            maxItems: 3,
+            description: 'Focus pages of a full audit, 1 to 3. Each focus page gets its own full audit with the other selected pages on its host. Selected pages with no focus page on their host get one free page check. Each full audit costs at least the full-audit minimum.'
         },
         setupGoal: {
             type: 'object',

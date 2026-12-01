@@ -1,5 +1,6 @@
 /** Every SEO export of the package, kept apart so the package index stays short. */
 export {
+  SEO_MAX_FOCUS_PAGES,
   type SeoAuditPlan,
   type SeoAuditPlanPage,
   seoAuditPlan,

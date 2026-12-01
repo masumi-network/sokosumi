@@ -1,5 +1,7 @@
 /** The most pages one full audit reads, the focus page included. */
 const SEO_AUDIT_PLAN_MAX_PAGES = 10;
+/** The most focus pages, and so full audits, one request starts. */
+export const SEO_MAX_FOCUS_PAGES = 3;
 
 export type SeoAuditPlanPage = {
   id: string;

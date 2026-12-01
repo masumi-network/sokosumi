@@ -69,6 +69,10 @@ import {
   workspaceLandingFields,
 } from "./project-seo-traffic.schema";
 import {
+  checkSeoAuditBatch,
+  seoAuditBatchInputFields,
+} from "./seo-audit-batch.schema";
+import {
   auditSearchConsoleInputFields,
   seoAuditPerformanceSchema,
   validPrivateAuditScope,
@@ -78,6 +82,16 @@ import {
   seoFullAuditLimitsSchema,
 } from "./seo-audit-price.schema";
 import { seoLandingEngagementChange } from "./seo-landing-engagement.schema";
+import {
+  hasValidSeoLightAuditScope,
+  SEO_LIGHT_AUDIT_SCOPE_MESSAGE,
+} from "./seo-light-audit-scope.schema";
+
+export {
+  hasValidSeoLightAuditScope,
+  SEO_LIGHT_AUDIT_SCOPE_MESSAGE,
+} from "./seo-light-audit-scope.schema";
+
 import {
   SEO_MAX_PAGES,
   seoBriefAction,
@@ -169,27 +183,6 @@ export const importSeoAuditSchema = z
     "Choose one report section to recover",
   )
   .openapi("ImportProjectSeoAuditRequest");
-export const SEO_LIGHT_AUDIT_SCOPE_MESSAGE =
-  "Light audits check owned pages and backlinks, with no keywords or competitors";
-
-export function hasValidSeoLightAuditScope(input: {
-  kind: string;
-  lightAudit?: true;
-  analyses?: string[];
-  keywords: string[];
-  competitorUrls: string[];
-}): boolean {
-  return (
-    !input.lightAudit ||
-    (input.kind === "audit_lite" &&
-      input.analyses?.length === 2 &&
-      input.analyses.includes("page.inspect") &&
-      input.analyses.includes("links.refresh") &&
-      input.keywords.length === 0 &&
-      input.competitorUrls.length === 0)
-  );
-}
-
 export const requestSeoAnalysisSchema = z
   .object({
     kind: seoAnalysisKindSchema,
@@ -252,6 +245,7 @@ export const requestSeoAnalysisSchema = z
     }),
     ...auditSearchConsoleInputFields,
     ...publicSitemapInputFields,
+    ...seoAuditBatchInputFields,
     setupGoal: z
       .strictObject({
         pageId: seoIdSchema,
@@ -305,6 +299,7 @@ export const requestSeoAnalysisSchema = z
     validPrivateAuditScope,
     "Property data requires a full audit with Search Console access",
   )
+  .superRefine(checkSeoAuditBatch)
   .openapi("RequestProjectSeoAnalysisRequest");
 export const saveSeoKeywordSchema = z
   .object({

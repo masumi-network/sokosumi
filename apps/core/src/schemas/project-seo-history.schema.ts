@@ -48,5 +48,9 @@ export const seoJobSchema = z
     pageIds: z.array(seoIdSchema),
     scopeVersion: z.number().int(),
     createdAt: dateTimeSchema,
+    /** The request that started this analysis with others: one full audit per focus page and one page check. Absent for a single analysis. */
+    batchId: seoIdSchema.optional(),
+    /** The focus page of a full audit in a batch. Absent for a page check and a single analysis. */
+    primaryPageId: seoIdSchema.optional(),
   })
   .openapi("ProjectSeoAnalysis");
