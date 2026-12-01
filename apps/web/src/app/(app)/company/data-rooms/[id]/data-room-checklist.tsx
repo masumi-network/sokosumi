@@ -33,9 +33,9 @@ export function DataRoomChecklist({
       className={cn(HOLDER_ITEM_CLASS, "grid min-w-0 gap-1 p-3")}
     >
       <div className="flex flex-wrap items-baseline gap-x-2 px-1">
-        <h3 id={titleId} className="text-sm font-semibold">
+        <h2 id={titleId} className="text-sm font-semibold">
           {t("title")}
-        </h3>
+        </h2>
         <p className="text-muted-foreground text-xs tabular-nums">
           {t("progress", { done, total: items.length })}
         </p>
