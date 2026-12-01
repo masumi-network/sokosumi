@@ -51,9 +51,9 @@ export interface CoworkerFailureTask {
 
 /**
  * Checks whether an unattended `reply_to_task` comment chases people and, on
- * `declineOptions` versions (E13), reads the Task through Core's Task scope
- * (workspace, reader, archive rules) to quote the Coworker's latest `FAILED`
- * reason instead of returning a generic status-chase refusal.
+ * `declineOptions` / `declineOptionsV2` versions (E13), reads the Task through
+ * Core's Task scope (workspace, reader, archive rules) to quote the Coworker's
+ * latest `FAILED` reason instead of returning a generic status-chase refusal.
  */
 export async function checkReplyToTaskChaseRefusal(
   readTask: (taskId: string) => Promise<CoworkerFailureTask | null>,
@@ -73,14 +73,20 @@ export async function checkReplyToTaskChaseRefusal(
     comment: input.comment,
     shared: input.shared,
     coworkerFailure: async () => {
-      if (!(await resolveSokoBotVersion(input.turn.versionId)).declineOptions) {
+      const version = await resolveSokoBotVersion(input.turn.versionId);
+      if (!version.declineOptions && !version.declineOptionsV2) {
         return null;
       }
       const task = await readTask(input.taskId);
       if (task?.status !== "FAILED" || !task.assigneeCoworkerId) return null;
       const failed = task.events.findLast((event) => event.status === "FAILED");
       return failed?.author.coworkerId === task.assigneeCoworkerId
-        ? { reason: failed.comment ?? "" }
+        ? {
+            reason: failed.comment ?? "",
+            ...(version.declineOptionsV2
+              ? { deferScheduleToOwner: true }
+              : undefined),
+          }
         : null;
     },
   });

@@ -169,6 +169,7 @@ const FORBIDDEN_ERROR_NAMES: ReadonlySet<string> = new Set([
   "SokoBotTaintedActionError",
   "SokoBotFeatureOffError",
   "SokoBotToolNotOpenError",
+  "SokoBotRefusedUnsentError",
 ]);
 
 const INVALID_INPUT_ERROR_NAMES: ReadonlySet<string> = new Set([
@@ -176,7 +177,6 @@ const INVALID_INPUT_ERROR_NAMES: ReadonlySet<string> = new Set([
   "AI_InvalidToolInputError",
   "AI_NoSuchToolError",
   "SokoBotRuntimeValidationError",
-  "SokoBotRefusedUnsentError",
   "SokoBotImageRefusedError",
 ]);
 

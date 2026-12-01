@@ -1796,4 +1796,85 @@ describe("receiptsDisagree and done-check hardening (P1/P2)", () => {
       }),
     ]);
   });
+
+  it("surfaces wait_for results with waiting: false in completionEvidence and bounce prompts", async () => {
+    mocks.findTurn.mockResolvedValue(baseTurn());
+    mocks.resolveVersion.mockResolvedValue({ completionDecider: true });
+    mocks.findToolCalls.mockResolvedValue([
+      {
+        turnId: "turn-1",
+        capability: "wait_for",
+        input: { kind: "studio_job", id: "job-1", projectId: "project-1" },
+        status: "COMPLETED",
+        disposition: null,
+        targetId: null,
+        result: {
+          waiting: false,
+          outcome:
+            "The image is ready (job job-1). Call get_image for its link and fileId.",
+          note: "It is already done: do the next step now, in this turn.",
+        },
+        errorKind: null,
+        errorDetail: null,
+      },
+    ]);
+    mocks.evaluateWithJev.mockResolvedValue({
+      answers: new Map([
+        [
+          "decision",
+          {
+            type: "choice",
+            choice: "continue",
+            probabilities: {
+              finish: 0.05,
+              continue: 0.9,
+              ask_owner: 0.03,
+              abstain: 0.02,
+            },
+          },
+        ],
+        [
+          "target",
+          {
+            type: "choice",
+            choice: "gap:unsettled_receipt",
+            probabilities: {
+              "gap:unread_context": 0.05,
+              "gap:incomplete_work": 0.1,
+              "gap:unsettled_receipt": 0.85,
+            },
+          },
+        ],
+      ]),
+      costUsd: 0.00004,
+    });
+
+    const prompt = await evaluateTurnDoneCheck({
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      draft: "Once the image is ready, the next step is the social draft.",
+    });
+
+    const jevCall = mocks.evaluateWithJev.mock.calls[0]?.[0] as {
+      state: {
+        readyWaitForResults?: Array<{
+          waiting: boolean;
+          outcome?: string;
+          note?: string;
+        }>;
+      };
+    };
+    expect(jevCall.state.readyWaitForResults).toEqual([
+      {
+        waiting: false,
+        outcome:
+          "The image is ready (job job-1). Call get_image for its link and fileId.",
+        note: "It is already done: do the next step now, in this turn.",
+      },
+    ]);
+    expect(prompt).toContain(
+      "Ready wait_for results (waiting: false, already done in this turn):",
+    );
+    expect(prompt).toContain("The image is ready (job job-1).");
+  });
 });

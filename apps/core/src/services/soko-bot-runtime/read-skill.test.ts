@@ -440,6 +440,30 @@ describe("read_skill", () => {
       }),
     ).rejects.toThrow(/Invalid option/);
   });
+
+  it("applies lean closeout and multi-post account guard on read_skill for v42 while keeping v40 and v41 unchanged", async () => {
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v40"));
+    const v40Skill = await readSkill(authorized("v40"), {
+      skill: "social-posting-account",
+    });
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v41"));
+    const v41Skill = await readSkill(authorized("v41"), {
+      skill: "social-posting-account",
+    });
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v42"));
+    const v42Skill = await readSkill(authorized("v42"), {
+      skill: "social-posting-account",
+    });
+
+    expect(v40Skill.content).toBe(v41Skill.content);
+    expect(v40Skill.content).not.toContain(
+      "never fire multiple create_social_post calls in parallel",
+    );
+    expect(v42Skill.content).toContain(
+      "never fire multiple create_social_post calls in parallel",
+    );
+    expect(v42Skill.content).toContain("offer to publish or schedule it");
+  });
 });
 
 describe("skillOccasions", () => {

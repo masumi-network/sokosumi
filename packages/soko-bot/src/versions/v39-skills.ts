@@ -1,6 +1,7 @@
 import { WRITING_SKILLS } from "../writing-skills/index.js";
 import { COMPACT_SOKO_BOT_SKILLS } from "./compact-skills.js";
 import type { SokoBotSkill } from "./skills.js";
+import type { SokoBotVersion } from "./types.js";
 
 /**
  * v39's two new skills: social posting that asks which account when the
@@ -62,6 +63,30 @@ Before the first draft, settle where the post goes: the accounts the owner chose
 - Draft on exactly what was chosen: one account, or each of several when the owner picks more than one.
 `,
 };
+
+const SOCIAL_MULTI_POST_ACCOUNT_GUARD =
+  "- When drafting multiple posts and the destination account is not explicitly named by @handle or exact Project name, ask once which account before calling create_social_post; never fire multiple create_social_post calls in parallel on an unconfirmed account.";
+
+/**
+ * Adds the multi-post unconfirmed-account guard to `social-posting-account`
+ * only when a version opts into `leanCloseoutAndGrounding`. Flag-off versions
+ * stay byte-identical.
+ */
+export function applyLeanCloseoutSkill(
+  skill: SokoBotSkill,
+  version: Partial<Pick<SokoBotVersion, "leanCloseoutAndGrounding">>,
+): SokoBotSkill {
+  if (
+    version.leanCloseoutAndGrounding !== true ||
+    skill.id !== SOCIAL_POSTING_ACCOUNT_SKILL
+  ) {
+    return skill;
+  }
+  return {
+    ...skill,
+    content: `${skill.content.trimEnd()}\n${SOCIAL_MULTI_POST_ACCOUNT_GUARD}\n`,
+  };
+}
 
 const PLAYBOOKS = WRITING_SKILLS.filter(
   (skill) => skill.group === "playbooks" && !skill.optInFlag,

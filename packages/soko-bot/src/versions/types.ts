@@ -136,6 +136,14 @@ export interface SokoBotVersion {
    */
   declineOptions?: true;
   /**
+   * Appends `DECLINE_OPTIONS_V2_RULE` to the static system prompt and enables
+   * Core's failed-task decline quote guard with read-only-safe scheduling
+   * guidance: offers options in one question on an event wake and never calls
+   * `create_schedule` before the owner picks waiting. Omitted on frozen
+   * versions (`v1..v41`, `cmo-v1..cmo-v30`).
+   */
+  declineOptionsV2?: true;
+  /**
    * Appends `BUILD_ON_RESULT_RULE` to the static system prompt so delivered
    * Coworker, Agent, or teammate results flow straight into the owner's next
    * step with a short caveat when sources are missing (E12). Omitted on all
@@ -151,6 +159,14 @@ export interface SokoBotVersion {
    * Omitted on all shipped versions until opted in.
    */
   ownerCloseoutHygiene?: true;
+  /**
+   * Appends `LEAN_CLOSEOUT_AND_GROUNDING_RULE` to the static system prompt and
+   * enables lean draft-approval closeouts, multi-post unconfirmed-account batch
+   * guards, and strict source-grounding and fit-reasoning discipline without
+   * forcing verbose filler on concise confirmations. Omitted on frozen versions
+   * (`v1..v41`, `cmo-v1..cmo-v30`).
+   */
+  leanCloseoutAndGrounding?: true;
   /**
    * CMO only: appends concise chat guidance covering post-level statistics
    * checks + confirmation on review asks, and plain disclosure + clarification

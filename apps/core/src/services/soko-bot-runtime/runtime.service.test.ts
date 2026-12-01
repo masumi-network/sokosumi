@@ -16210,6 +16210,19 @@ describe("Content Studio image tools", () => {
       status: "QUEUED",
       credits: 4,
       studioUrl: "/studio?projectId=project-1",
+      note: "Started. An image takes about a minute; check it with get_image.",
+    });
+  });
+
+  it("tells the model the image is ready now when generate_image returns SUCCEEDED synchronously", async () => {
+    images.create.mockResolvedValue({ id: "job-sync", status: "SUCCEEDED" });
+    const result = await generate(ownerChat, request, "call-sync");
+    expect(result).toMatchObject({
+      jobId: "job-sync",
+      status: "SUCCEEDED",
+      credits: 4,
+      studioUrl: "/studio?projectId=project-1",
+      note: "Ready now: call get_image in this turn for its fileId and link (do not call wait_for).",
     });
   });
 
