@@ -430,6 +430,7 @@ const NAMED_AS_GENERIC = [
   "sessionId",
   "skillId",
   "sokoBotId",
+  "sourceId",
   "strategyId",
   "subscriberId",
   "suggestionId",
@@ -865,7 +866,11 @@ async function runState(spec: StateSpec, template: string): Promise<StateRun> {
         headers: [...response.headers.entries()]
           .map(([name, value]) => normalizer.header(name, value))
           .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])),
-        body: jsonOrText(text, normalizer),
+        // OpenAPI examples are fixed data, including dates in the future.
+        body:
+          method === "GET" && path === "/v1/openapi.json"
+            ? JSON.parse(text)
+            : jsonOrText(text, normalizer),
       };
       rawHeaders.set(answer, response.headers);
       sentPaths.set(answer, path);
