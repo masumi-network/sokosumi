@@ -246,8 +246,11 @@ async function verifyAccount(intent: {
     account.connectorUserId !== intent.connectorEntityId
   )
     throw notFound("Unknown SEO connection account");
-  if (account.status !== "ACTIVE")
+  // Still activating: a retry can succeed. Any other state ends this approval: only new consent helps.
+  if (account.status === "INITIALIZING" || account.status === "INITIATED")
     throw conflict("The SEO connection is not active yet");
+  if (account.status !== "ACTIVE")
+    throw unprocessableEntity("The SEO connection approval failed");
 }
 
 export async function finalizeSeoConnection(

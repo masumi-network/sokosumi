@@ -340,6 +340,29 @@ describe("native SEO connection ownership", () => {
     ).rejects.toMatchObject({ status: 409 });
   });
 
+  it("tells a retryable activation from an approval that failed", async () => {
+    const callback = () =>
+      completeSeoConnectionCallback({
+        connectionId: "ca-google",
+        userId: "alice",
+        sessionUri: "one-use",
+      });
+    const account = (status: string) =>
+      m.account.mockResolvedValue({
+        id: "ca-google",
+        toolkitSlug: "google_analytics",
+        authConfigId: "ac-google",
+        connectorUserId: identity,
+        status,
+      });
+    account("INITIATED");
+    await expect(callback()).rejects.toMatchObject({ status: 409 });
+    for (const status of ["FAILED", "EXPIRED", "INACTIVE"]) {
+      account(status);
+      await expect(callback()).rejects.toMatchObject({ status: 422 });
+    }
+  });
+
   it("executes a read-only provider tool under its real native entity", async () => {
     m.selection.mockResolvedValue({
       status: "ACTIVE",
