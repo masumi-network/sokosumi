@@ -3228,7 +3228,7 @@ export const getCompany = <ThrowOnError extends boolean = false>(options?: Optio
 });
 
 /**
- * The company profile alone: legal details, trading name, headcount and description, or a draft from the newest data room when none is stored. Owner and admins; a member gets `source: none`. 404 in a personal workspace.
+ * The company profile alone: legal details, trading name, headcount and description, or a draft from the newest data room when none is stored. Owner and admins; a member gets `source: none` and `manage: false`. 404 in a personal workspace.
  */
 export const getCompanyProfile = <ThrowOnError extends boolean = false>(options?: Options<GetCompanyProfileData, ThrowOnError>): RequestResult<GetCompanyProfileResponses, GetCompanyProfileErrors, ThrowOnError> => (options?.client ?? client).get<GetCompanyProfileResponses, GetCompanyProfileErrors, ThrowOnError>({
     responseTransformer: getCompanyProfileResponseTransformer,

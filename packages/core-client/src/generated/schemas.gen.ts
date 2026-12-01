@@ -23987,6 +23987,25 @@ export const CompanyRoundStatusSchema = {
     ]
 } as const;
 
+export const CompanyProfileAccessSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/CompanyProfileRead'
+        },
+        {
+            type: 'object',
+            properties: {
+                manage: {
+                    type: 'boolean'
+                }
+            },
+            required: [
+                'manage'
+            ]
+        }
+    ]
+} as const;
+
 export const PutCompanyProfileRequestSchema = {
     type: 'object',
     properties: {

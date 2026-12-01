@@ -6710,6 +6710,10 @@ export const CompanyRoundStatus = {
 
 export type CompanyRoundStatus = typeof CompanyRoundStatus[keyof typeof CompanyRoundStatus];
 
+export type CompanyProfileAccess = CompanyProfileRead & {
+    manage: boolean;
+};
+
 export type PutCompanyProfileRequest = {
     legal: DataRoomCompany;
     tradingName?: string | null;
@@ -55380,7 +55384,7 @@ export type GetCompanyProfileResponses = {
      * Profile
      */
     200: {
-        data: CompanyProfileRead;
+        data: CompanyProfileAccess;
         meta: {
             timestamp: Date;
             requestId: string;

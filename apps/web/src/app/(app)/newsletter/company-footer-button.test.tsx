@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
@@ -10,7 +11,7 @@ const mocks = vi.hoisted(() => ({
     data: { session: { activeOrganizationId: "org-1" as string | null } },
   },
   profile: vi.fn(),
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn() },
 }));
 
 vi.mock("@/lib/auth/auth.client", () => ({ useSession: () => mocks.session }));
@@ -21,40 +22,48 @@ vi.mock("sonner", () => ({ toast: mocks.toast }));
 
 import { CompanyFooterButton } from "./company-footer-button";
 
+const LEGAL = {
+  legalName: "utxo AG",
+  businessAddress: "Bahnhofstrasse 1, 6300 Zug",
+  vatId: "CHE-1 MWST",
+};
+
 function renderButton(value = "") {
   const onChange = vi.fn();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <CompanyFooterButton value={value} onChange={onChange} disabled={false} />
-    </NextIntlClientProvider>,
+    <QueryClientProvider client={queryClient}>
+      <NextIntlClientProvider locale="en" messages={en}>
+        <CompanyFooterButton
+          value={value}
+          onChange={onChange}
+          disabled={false}
+        />
+      </NextIntlClientProvider>
+    </QueryClientProvider>,
   );
   return onChange;
 }
-
-const button = () =>
-  screen.getByRole("button", { name: "Use company details" });
 
 describe("CompanyFooterButton", () => {
   beforeEach(() => {
     mocks.session.data.session.activeOrganizationId = "org-1";
     mocks.profile.mockReset();
     mocks.toast.success.mockReset();
-    mocks.toast.error.mockReset();
   });
 
-  it("fills the footer from the company profile and offers undo over old text", async () => {
+  it("fills the footer from the saved profile and offers undo over old text", async () => {
     mocks.profile.mockResolvedValue({
       source: "profile",
-      profile: {
-        legal: {
-          legalName: "utxo AG",
-          businessAddress: "Bahnhofstrasse 1, 6300 Zug",
-          vatId: "CHE-1 MWST",
-        },
-      },
+      profile: { legal: LEGAL },
+      manage: true,
     });
     const onChange = renderButton("Old footer");
-    await userEvent.click(button());
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Use company details" }),
+    );
 
     expect(onChange).toHaveBeenCalledWith(
       "utxo AG\nBahnhofstrasse 1, 6300 Zug\nVAT ID: CHE-1 MWST",
@@ -65,31 +74,50 @@ describe("CompanyFooterButton", () => {
     expect(onChange).toHaveBeenLastCalledWith("Old footer");
   });
 
-  it("links to the Company Profile when there is none yet", async () => {
-    mocks.profile.mockResolvedValue({ source: "none", profile: null });
-    const onChange = renderButton();
-    await userEvent.click(button());
-
-    expect(onChange).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("link", { name: "Add them in Company" }),
-    ).toHaveAttribute("href", "/company/profile");
-  });
-
-  it("says so when the profile cannot load", async () => {
-    mocks.profile.mockRejectedValue(new Error("boom"));
+  it("links to Company when no saved profile has an address", async () => {
+    mocks.profile.mockResolvedValue({
+      source: "profile",
+      profile: { legal: { legalName: "utxo AG" } },
+      manage: true,
+    });
     renderButton();
-    await userEvent.click(button());
 
-    expect(mocks.toast.error).toHaveBeenCalledWith(
-      "Couldn't load your company details. Try again.",
-    );
+    expect(
+      await screen.findByRole("link", { name: "Company" }),
+    ).toHaveAttribute("href", "/company/profile");
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("is hidden in a personal workspace", () => {
+  it("does not fill from a data room draft the owner never saved", async () => {
+    mocks.profile.mockResolvedValue({
+      source: "room",
+      profile: { legal: LEGAL },
+      manage: true,
+    });
+    renderButton();
+
+    await screen.findByRole("link", { name: "Company" });
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("shows nothing to a member, who cannot read the profile", async () => {
+    mocks.profile.mockResolvedValue({
+      source: "none",
+      profile: null,
+      manage: false,
+    });
+    renderButton();
+
+    await vi.waitFor(() => expect(mocks.profile).toHaveBeenCalled());
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("shows nothing in a personal workspace", () => {
     mocks.session.data.session.activeOrganizationId = null;
     renderButton();
 
+    expect(mocks.profile).not.toHaveBeenCalled();
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

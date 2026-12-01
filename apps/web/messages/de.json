@@ -4640,8 +4640,7 @@
             "use": "Unternehmensdaten übernehmen",
             "filled": "Fußzeile aus dem Unternehmensprofil übernommen",
             "undo": "Rückgängig",
-            "missing": "Noch keine Unternehmensdaten. <link>Unter Unternehmen eintragen</link> und erneut versuchen.",
-            "error": "Unternehmensdaten konnten nicht geladen werden. Versuche es erneut.",
+            "missing": "Trage Firmierung und Anschrift unter <link>Unternehmen</link> ein, um diese Fußzeile mit einem Klick zu füllen.",
             "registration": "Registrierung: {value}",
             "vat": "USt-IdNr.: {value}"
           }

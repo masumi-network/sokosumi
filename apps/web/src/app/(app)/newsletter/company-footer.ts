@@ -3,7 +3,7 @@ import type { DataRoomCompany } from "@sokosumi/core-client";
 /**
  * The newsletter footer from the Company Profile: legal name, postal address,
  * registration, VAT ID and contact email, one per line. Null without a legal
- * name, so the caller can send the person to fill the profile first.
+ * name or a postal address, which every newsletter footer needs.
  */
 export function companyFooter(
   legal: DataRoomCompany,
@@ -13,9 +13,11 @@ export function companyFooter(
   },
 ): string | null {
   const name = legal.legalName.trim();
-  if (!name) return null;
+  // The business address is where mail reaches the sender; the registered
+  // office stands in for it.
   const address =
-    (legal.businessAddress?.trim() || legal.registeredOffice?.trim()) ?? "";
+    legal.businessAddress?.trim() || legal.registeredOffice?.trim();
+  if (!name || !address) return null;
   const registration = [legal.registrationAuthority, legal.registrationNumber]
     .map((part) => part?.trim())
     .filter(Boolean)

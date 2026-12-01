@@ -49,6 +49,17 @@ describe("companyFooter", () => {
   });
 
   it("returns null without a legal name", () => {
-    expect(companyFooter({ legalName: "  " }, labels)).toBeNull();
+    expect(
+      companyFooter({ legalName: "  ", businessAddress: "1 Main St" }, labels),
+    ).toBeNull();
+  });
+
+  it("returns null without a postal address", () => {
+    expect(
+      companyFooter(
+        { legalName: "Acme Inc.", registrationNumber: "7654321" },
+        labels,
+      ),
+    ).toBeNull();
   });
 });

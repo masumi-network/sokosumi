@@ -4640,8 +4640,7 @@
             "use": "Usar datos de la empresa",
             "filled": "Pie rellenado con el perfil de la empresa",
             "undo": "Deshacer",
-            "missing": "Aún no hay datos de la empresa. <link>Añádelos en Empresa</link> y vuelve a intentarlo.",
-            "error": "No se pudieron cargar los datos de la empresa. Inténtalo de nuevo.",
+            "missing": "Añade el nombre legal y la dirección de tu empresa en <link>Empresa</link> para rellenar este pie con un clic.",
             "registration": "Registro: {value}",
             "vat": "NIF-IVA: {value}"
           }

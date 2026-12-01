@@ -3176,7 +3176,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "company_get_profile",
     operation: "GET /company/profile",
     description:
-      "The company profile alone: legal details (legal name, registration, addresses, tax), trading name, headcount and description, without the team or rounds. Owner and admins; a member gets `source: none`. 404 in a personal workspace.",
+      "The company profile alone: legal details (legal name, registration, addresses, tax), trading name, headcount and description, without the team or rounds. Owner and admins; a member gets `source: none` and `manage: false`. 404 in a personal workspace.",
   },
   {
     name: "company_set_profile",
