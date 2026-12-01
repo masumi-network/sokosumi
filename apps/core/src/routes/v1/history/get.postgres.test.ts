@@ -347,6 +347,26 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
         { status: "completed", agentName: "mainnet agent" },
       ]);
       expect(await jobRows("?status=failed")).toEqual([]);
+      expect(
+        await jobRows("?types=job&status=completed&projectId=null"),
+      ).toEqual([{ status: "completed", agentName: "mainnet agent" }]);
+      expect(await listed("?status=READY,completed")).toEqual([
+        `${JOB_ID} mainnet agent completed`,
+      ]);
+      expect(await listed("?types=job&status=started,completed")).toEqual([
+        `${JOB_ID} mainnet agent completed`,
+      ]);
+      expect(
+        (
+          await listed("?status=started", {
+            organization: true,
+            taskOwner: true,
+          })
+        ).sort(),
+      ).toEqual([
+        `${HIDDEN_JOB_ID} mainnet agent started`,
+        `${TWIN_JOB_ID} mainnet agent started`,
+      ]);
       // A member with no role: own, search and workspace scope.
       const plain = { organization: true, plain: true };
       expect(await listed("", plain)).toEqual([]);
@@ -380,6 +400,10 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
         expect(await jobRows("?scope=workspace")).toEqual([
           { status: "completed", agentName: "mainnet agent" },
         ]);
+        expect(await jobRows("?status=completed")).toEqual([
+          { status: "completed", agentName: "mainnet agent" },
+        ]);
+        expect(await jobRows("?status=failed")).toEqual([]);
       } finally {
         await prisma.history.updateMany({ where: tagged, data: before });
       }
@@ -580,6 +604,65 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
       );
 
       it(
+        "filters by the computed Job status of the request's Network",
+        async () => {
+          // JOB_ID is completed on Mainnet and failed on Preprod.
+          expect(
+            await withNetworkHeld("preprod", () => listed("?status=completed")),
+          ).toEqual([`${JOB_ID} mainnet agent completed`]);
+          expect(
+            await withNetworkHeld("preprod", () => listed("?status=failed")),
+          ).toEqual([]);
+          expect(
+            await withNetworkHeld("preprod", () =>
+              listed("?types=job&status=completed&projectId=null"),
+            ),
+          ).toEqual([`${JOB_ID} mainnet agent completed`]);
+          expect(
+            await withNetworkHeld("preprod", () =>
+              listed("?types=job&status=started,completed"),
+            ),
+          ).toEqual([`${JOB_ID} mainnet agent completed`]);
+          expect(
+            await withNetworkHeld("mainnet", () =>
+              listed("?status=failed", { preprod: true }),
+            ),
+          ).toEqual([`${JOB_ID} preprod agent failed`]);
+          expect(
+            await withNetworkHeld("mainnet", () =>
+              listed("?status=completed", { preprod: true }),
+            ),
+          ).toEqual([]);
+          expect(
+            await withNetworkHeld("mainnet", () =>
+              listed("?types=job&status=failed&projectId=null", {
+                preprod: true,
+              }),
+            ),
+          ).toEqual([`${JOB_ID} preprod agent failed`]);
+          expect(
+            await withNetworkHeld("mainnet", () =>
+              listed("?types=job&status=started,failed", { preprod: true }),
+            ),
+          ).toEqual([`${JOB_ID} preprod agent failed`]);
+          expect(
+            await withNetworkHeld("mainnet", () =>
+              listed("?scope=workspace&status=started", {
+                organization: true,
+                preprod: true,
+              }),
+            ),
+          ).toEqual([`${TWIN_JOB_ID} preprod agent started`]);
+          expect(
+            await withNetworkHeld("preprod", () =>
+              listed("?scope=workspace&status=started", { organization: true }),
+            ),
+          ).toEqual([]);
+        },
+        CASE_TIMEOUT,
+      );
+
+      it(
         "lists an untagged Job row as Mainnet's",
         async () => {
           const untagged = { kind: "JOB" as const, entityId: JOB_ID };
@@ -588,14 +671,28 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
             data: { network: null },
           });
           try {
-            for (const query of ["?types=job", "?types=job&q=quarterly"]) {
+            for (const query of [
+              "?types=job",
+              "?types=job&q=quarterly",
+              "?status=completed",
+            ]) {
               expect(await listed(query)).toEqual([
                 `${JOB_ID} mainnet agent completed`,
               ]);
+            }
+            expect(await listed("?status=failed")).toEqual([]);
+            for (const query of [
+              "?types=job",
+              "?types=job&q=quarterly",
+              "?status=failed",
+            ]) {
               expect(await listed(query, { preprod: true })).toEqual([
                 `${JOB_ID} preprod agent failed`,
               ]);
             }
+            expect(
+              await listed("?status=completed", { preprod: true }),
+            ).toEqual([]);
           } finally {
             await prisma.history.updateMany({
               where: { ...untagged, network: null },
@@ -625,6 +722,8 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
                 ["?scope=workspace", ["task"]],
                 ["?q=quarterly", []],
                 ["?status=completed", []],
+                ["?status=failed", []],
+                ["?status=RUNNING", ["task"]],
               ] as const) {
                 expect(
                   await withNetworkHeld("both", () =>
@@ -649,7 +748,13 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
             { organization: true, taskOwner: true },
             { organization: true, plain: true },
           ]) {
-            for (const query of ["", "?scope=workspace", "?q=quarterly"]) {
+            for (const query of [
+              "",
+              "?scope=workspace",
+              "?q=quarterly",
+              "?status=completed",
+              "?status=failed",
+            ]) {
               const on = await listed(query, caller);
               preprod.on = false;
               try {

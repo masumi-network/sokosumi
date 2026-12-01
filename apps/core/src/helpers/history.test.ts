@@ -1,6 +1,7 @@
 import { HistoryKind, JobType, TaskStatus } from "@sokosumi/database";
+import { configureSqlTables } from "@sokosumi/database/sql-tables";
 import { SokosumiJobStatus } from "@sokosumi/utils";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type prisma from "@/lib/db/prisma";
 import type { UserAuthenticationContext } from "@/middleware/auth";
@@ -391,30 +392,104 @@ describe("image rows in the status filter", () => {
 });
 
 describe("findJobHistoryEntityIdsMatchingStatuses", () => {
-  it("queries computed job status in SQL", async () => {
+  const baseParams = {
+    projectId: null,
+    scope: "owned" as const,
+    statuses: [SokosumiJobStatus.STARTED, SokosumiJobStatus.PAYMENT_FAILED],
+    types: [HistoryKind.JOB],
+    userContext: { source: "session" as const, ...orgAuthContext },
+    workspaceContext: {
+      workspaceId: "11111111-1111-7111-8111-111111111111",
+      userId: null,
+      organizationId: "org_123",
+    },
+  };
+
+  it("queries computed job status in SQL on today's layout without a Network predicate", async () => {
     const queryRawMock = vi.fn().mockResolvedValue([{ entityId: "job_123" }]);
     const { findJobHistoryEntityIdsMatchingStatuses } = await import(
       "./history"
     );
 
     const entityIds = await findJobHistoryEntityIdsMatchingStatuses(
-      {
-        projectId: null,
-        scope: "owned",
-        statuses: [SokosumiJobStatus.PAYMENT_FAILED],
-        types: [HistoryKind.JOB],
-        userContext: { source: "session", ...orgAuthContext },
-        workspaceContext: {
-          workspaceId: "11111111-1111-7111-8111-111111111111",
-          userId: null,
-          organizationId: "org_123",
-        },
-      },
+      baseParams,
       createHistoryPrismaClient({ $queryRaw: queryRawMock }),
     );
 
     expect(entityIds).toEqual(["job_123"]);
     expect(queryRawMock).toHaveBeenCalledOnce();
+    const [strings, ...values] = queryRawMock.mock.calls[0] as [
+      readonly string[],
+      ...unknown[],
+    ];
+    const template = strings.join("?");
+    expect(template).toContain('compute_history_job_status(h."entityId")');
+    expect(template).not.toContain('h."network"');
+    expect(values).toContainEqual(baseParams.statuses);
+  });
+
+  for (const [network, includeUntagged] of [
+    ["mainnet", true],
+    ["preprod", false],
+  ] as const) {
+    it(`calls ${network}'s schema-qualified compute_history_job_status on the split layout`, async () => {
+      onTestFinished(
+        configureSqlTables({
+          shared: "shared",
+          mainnet: "mainnet",
+          preprod: "preprod",
+          preprodOn: true,
+        }),
+      );
+      const queryRawMock = vi.fn().mockResolvedValue([{ entityId: "job_123" }]);
+      const { findJobHistoryEntityIdsMatchingStatuses } = await import(
+        "./history"
+      );
+
+      const entityIds = await findJobHistoryEntityIdsMatchingStatuses(
+        {
+          ...baseParams,
+          projectId: undefined,
+          scope: "workspace",
+          jobScope: { network } as never,
+        },
+        createHistoryPrismaClient({ $queryRaw: queryRawMock }),
+      );
+
+      expect(entityIds).toEqual(["job_123"]);
+      expect(queryRawMock).toHaveBeenCalledOnce();
+      const [strings, ...values] = queryRawMock.mock.calls[0] as [
+        readonly string[],
+        ...unknown[],
+      ];
+      expect(strings.join("?")).toContain('h."network" = ?');
+      expect(values).toContainEqual(
+        expect.objectContaining({
+          sql: `"${network}"."compute_history_job_status"`,
+        }),
+      );
+      expect(values).toContain(network);
+      expect(values).toContainEqual(baseParams.statuses);
+      // owned and hasProjectFilter are false, so the untagged flag is the only true boolean.
+      expect(values.filter((v) => v === true)).toEqual(
+        includeUntagged ? [true] : [],
+      );
+    });
+  }
+
+  it("returns no Job ids and runs no query for a refused scope", async () => {
+    const queryRawMock = vi.fn();
+    const { findJobHistoryEntityIdsMatchingStatuses } = await import(
+      "./history"
+    );
+
+    const entityIds = await findJobHistoryEntityIdsMatchingStatuses(
+      { ...baseParams, jobScope: null },
+      createHistoryPrismaClient({ $queryRaw: queryRawMock }),
+    );
+
+    expect(entityIds).toEqual([]);
+    expect(queryRawMock).not.toHaveBeenCalled();
   });
 });
 
@@ -639,10 +714,18 @@ describe("History lists the rows of the request's Network", () => {
 
   it("lists no Job row and reads no Job for a refused scope", async () => {
     const job = vi.fn();
+    const queryRaw = vi.fn();
     for (const scope of ["owned", "workspace"] as const) {
       const where = await buildHistoryWhere(
-        { ...params, scope, q: "invoice", jobScope: null },
+        {
+          ...params,
+          scope,
+          q: "invoice",
+          statuses: [SokosumiJobStatus.COMPLETED],
+          jobScope: null,
+        },
         createHistoryPrismaClient({
+          $queryRaw: queryRaw,
           task: { findMany: vi.fn().mockResolvedValue([{ id: "task_x" }]) },
           job: { findMany: job },
         }),
@@ -650,5 +733,6 @@ describe("History lists the rows of the request's Network", () => {
       expect(where.AND).toContainEqual(sharedRows);
     }
     expect(job).not.toHaveBeenCalled();
+    expect(queryRaw).not.toHaveBeenCalled();
   });
 });

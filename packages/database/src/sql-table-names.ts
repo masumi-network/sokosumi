@@ -345,3 +345,21 @@ export type NetworkEnumName =
   | "TaskPaymentClaimStatus"
   | "TaskX402PaymentRefundKind"
   | "TaskX402PaymentStatus";
+
+/** A SQL function in each Network's schema. */
+export type NetworkFunctionName =
+  | "canonical_credit_cost_unit"
+  | "canonicalize_credit_cost_unit_write"
+  | "complete_task_x402_payment_action_snapshot"
+  | "compute_history_job_status"
+  | "enforce_job_project_workspace_placement"
+  | "history_job_amount"
+  | "normalize_task_x402_payment_replay_key"
+  | "record_task_x402_payment_failure_outcome"
+  | "sync_history_from_job"
+  | "sync_history_from_job_event"
+  | "sync_history_from_job_input"
+  | "sync_history_from_job_purchase"
+  | "sync_history_from_task_event_charge"
+  | "sync_history_from_transaction"
+  | "upsert_history_job";
