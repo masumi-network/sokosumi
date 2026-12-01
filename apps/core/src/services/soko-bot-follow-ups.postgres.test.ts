@@ -90,6 +90,8 @@ const enabled =
   process.env.DATABASE_URL?.startsWith("postgres");
 
 const HOUR = 60 * 60 * 1_000;
+/** Every schedule of this file is Mainnet's. */
+const mainnetSchedules = createNetworkScope("mainnet").networkDb;
 
 describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
   let userId: string;
@@ -142,7 +144,9 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+    await mainnetSchedules.sokoBotSchedule.deleteMany({
+      where: { sokoBotId: botId },
+    });
     await prisma.socialPost.deleteMany({ where: { project: { workspaceId } } });
     await prisma.project.deleteMany({ where: { workspaceId } });
     await prisma.task.deleteMany({ where: { workspaceId } });
@@ -577,7 +581,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       capabilityNames: string[],
       prompt = "Check Hannah's Task.",
     ) {
-      const own = await prisma.sokoBotSchedule.create({
+      const own = await mainnetSchedules.sokoBotSchedule.create({
         data: {
           sokoBotId: botId,
           requestedByUserId: userId,
@@ -594,7 +598,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         [...capabilityNames, "update_schedule", "delete_schedule"],
         "SCHEDULE",
       );
-      await prisma.sokoBotScheduleRun.create({
+      await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: own.id,
           turnId: turn.id,
@@ -617,7 +621,9 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         tool(turn.id, "delete_schedule", { scheduleId: own.id }),
       ).rejects.toThrow("doesn't delete or switch off schedules");
       expect(
-        await prisma.sokoBotSchedule.findUnique({ where: { id: own.id } }),
+        await mainnetSchedules.sokoBotSchedule.findUnique({
+          where: { id: own.id },
+        }),
       ).not.toBeNull();
 
       // Owner opts in via direct top-level chat with a typed stop rule.
@@ -633,7 +639,9 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       await tool(turn.id, "delete_schedule", { scheduleId: own.id });
 
       expect(
-        await prisma.sokoBotSchedule.findUnique({ where: { id: own.id } }),
+        await mainnetSchedules.sokoBotSchedule.findUnique({
+          where: { id: own.id },
+        }),
       ).toBeNull();
     });
 
@@ -644,7 +652,9 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         tool(turn.id, "delete_schedule", { scheduleId: own.id }),
       ).rejects.toThrow("doesn't delete or switch off schedules");
       expect(
-        await prisma.sokoBotSchedule.findUnique({ where: { id: own.id } }),
+        await mainnetSchedules.sokoBotSchedule.findUnique({
+          where: { id: own.id },
+        }),
       ).not.toBeNull();
     });
 
@@ -677,7 +687,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       ).rejects.toThrow('only change its own schedule "Check on Hannah"');
       expect(
         (
-          await prisma.sokoBotSchedule.findUniqueOrThrow({
+          await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
             where: { id: other.id },
           })
         ).enabled,
@@ -706,7 +716,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       });
       expect(
         (
-          await prisma.sokoBotSchedule.findUniqueOrThrow({
+          await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
             where: { id: other.id },
           })
         ).cronExpression,
@@ -719,7 +729,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
 
   describe("cleanup", () => {
     async function oneTime(name: string, at = new Date(Date.now() - 1_000)) {
-      return prisma.sokoBotSchedule.create({
+      return mainnetSchedules.sokoBotSchedule.create({
         data: {
           sokoBotId: botId,
           requestedByUserId: userId,
@@ -735,7 +745,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
     }
 
     it("leaves zero rows behind after 200 one-time follow-ups fire and settle", async () => {
-      await prisma.sokoBotSchedule.createMany({
+      await mainnetSchedules.sokoBotSchedule.createMany({
         data: Array.from({ length: 200 }, (_, index) => ({
           sokoBotId: botId,
           requestedByUserId: userId,
@@ -748,7 +758,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           nextRunAt: new Date(Date.now() - 1_000 - index),
         })),
       });
-      await prisma.sokoBotSchedule.create({
+      await mainnetSchedules.sokoBotSchedule.create({
         data: {
           sokoBotId: botId,
           requestedByUserId: userId,
@@ -795,23 +805,26 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       for (let tick = 0; tick < 60; tick++) {
         // Five claims a tick keeps the local pool from timing out.
         let budget = 5;
-        const result = await sync.syncDueSchedules({
-          shouldContinue: () => budget-- > 0,
-        });
+        const result = await sync.syncDueSchedules(
+          createNetworkScope("mainnet"),
+          {
+            shouldContinue: () => budget-- > 0,
+          },
+        );
         // A run that hit a transient error retries after a delay; skip it.
-        const retrying = await prisma.sokoBotScheduleRun.updateMany({
+        const retrying = await mainnetSchedules.sokoBotScheduleRun.updateMany({
           where: { ...ours, status: "PENDING" },
           data: { leaseExpiresAt: new Date(0) },
         });
         if (result.claimed === 0 && retrying.count === 0) break;
       }
       expect(
-        await prisma.sokoBotScheduleRun.count({
+        await mainnetSchedules.sokoBotScheduleRun.count({
           where: { ...ours, status: "COMPLETED" },
         }),
       ).toBe(200);
       expect(
-        await prisma.sokoBotSchedule.count({
+        await mainnetSchedules.sokoBotSchedule.count({
           where: { sokoBotId: botId, runOnce: true, enabled: true },
         }),
       ).toBe(0);
@@ -828,24 +841,34 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
 
       // Inside the retention window nothing goes: the Calendar shows the run.
       expect(
-        (await purgeSokoBotSchedules(new Date(Date.now() + 2 * HOUR)))
-          .spentOneTime,
+        (
+          await purgeSokoBotSchedules(
+            createNetworkScope("mainnet"),
+            new Date(Date.now() + 2 * HOUR),
+          )
+        ).spentOneTime,
       ).toBe(0);
 
       const later = new Date(
         Date.now() + SOKO_BOT_SCHEDULE_RETENTION_MS + HOUR,
       );
-      const first = await purgeSokoBotSchedules(later);
-      const second = await purgeSokoBotSchedules(later);
+      const first = await purgeSokoBotSchedules(
+        createNetworkScope("mainnet"),
+        later,
+      );
+      const second = await purgeSokoBotSchedules(
+        createNetworkScope("mainnet"),
+        later,
+      );
       expect(first.spentOneTime + second.spentOneTime).toBe(200);
       expect(
-        await prisma.sokoBotSchedule.findMany({
+        await mainnetSchedules.sokoBotSchedule.findMany({
           where: { sokoBotId: botId },
           select: { name: true },
         }),
       ).toEqual([{ name: "Paused by the owner" }]);
       expect(
-        await prisma.sokoBotScheduleRun.count({
+        await mainnetSchedules.sokoBotScheduleRun.count({
           where: { schedule: { sokoBotId: botId } },
         }),
       ).toBe(0);
@@ -853,11 +876,11 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
 
     it("keeps a failed one-time run for the retention window, then removes it", async () => {
       const schedule = await oneTime("Failed follow-up");
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: schedule.id },
         data: { enabled: false, lastRunAt: schedule.nextRunAt },
       });
-      await prisma.sokoBotScheduleRun.create({
+      await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: schedule.id,
           scheduledFor: schedule.nextRunAt,
@@ -867,22 +890,30 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       });
 
       const afterGrace = new Date(Date.now() + 2 * HOUR);
-      expect((await purgeSokoBotSchedules(afterGrace)).spentOneTime).toBe(0);
+      expect(
+        (await purgeSokoBotSchedules(createNetworkScope("mainnet"), afterGrace))
+          .spentOneTime,
+      ).toBe(0);
       const afterRetention = new Date(
         Date.now() + SOKO_BOT_SCHEDULE_RETENTION_MS + HOUR,
       );
-      expect((await purgeSokoBotSchedules(afterRetention)).spentOneTime).toBe(
-        1,
-      );
+      expect(
+        (
+          await purgeSokoBotSchedules(
+            createNetworkScope("mainnet"),
+            afterRetention,
+          )
+        ).spentOneTime,
+      ).toBe(1);
     });
 
     it("never removes a schedule whose run is in flight", async () => {
       const schedule = await oneTime("Running follow-up");
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: schedule.id },
         data: { enabled: false, lastRunAt: schedule.nextRunAt },
       });
-      await prisma.sokoBotScheduleRun.create({
+      await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: schedule.id,
           scheduledFor: schedule.nextRunAt,
@@ -891,10 +922,12 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       });
 
       const far = new Date(Date.now() + 2 * SOKO_BOT_SCHEDULE_RETENTION_MS);
-      await purgeSokoBotSchedules(far);
+      await purgeSokoBotSchedules(createNetworkScope("mainnet"), far);
 
       expect(
-        await prisma.sokoBotSchedule.findUnique({ where: { id: schedule.id } }),
+        await mainnetSchedules.sokoBotSchedule.findUnique({
+          where: { id: schedule.id },
+        }),
       ).not.toBeNull();
     });
 
@@ -912,11 +945,19 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       });
       expect(watcher.taskId).toBe(taskId);
 
-      expect((await purgeSokoBotSchedules()).watchedWorkFinished).toBe(0);
-      await complete(taskId, "Done.");
-      expect((await purgeSokoBotSchedules()).watchedWorkFinished).toBe(1);
       expect(
-        await prisma.sokoBotSchedule.findUnique({ where: { id: watcher.id } }),
+        (await purgeSokoBotSchedules(createNetworkScope("mainnet")))
+          .watchedWorkFinished,
+      ).toBe(0);
+      await complete(taskId, "Done.");
+      expect(
+        (await purgeSokoBotSchedules(createNetworkScope("mainnet")))
+          .watchedWorkFinished,
+      ).toBe(1);
+      expect(
+        await mainnetSchedules.sokoBotSchedule.findUnique({
+          where: { id: watcher.id },
+        }),
       ).toBeNull();
     });
 
@@ -945,16 +986,22 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         cronExpression: "0 9 * * *",
         prompt: "Check.",
       });
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: failing.id },
         data: { enabled: false, consecutiveFailures: 5 },
       });
 
-      expect((await purgeSokoBotSchedules()).failedRecurring).toBe(0);
+      expect(
+        (await purgeSokoBotSchedules(createNetworkScope("mainnet")))
+          .failedRecurring,
+      ).toBe(0);
       const later = new Date(
         Date.now() + SOKO_BOT_SCHEDULE_RETENTION_MS + HOUR,
       );
-      expect((await purgeSokoBotSchedules(later)).failedRecurring).toBe(1);
+      expect(
+        (await purgeSokoBotSchedules(createNetworkScope("mainnet"), later))
+          .failedRecurring,
+      ).toBe(1);
     });
 
     it("drops settled runs of a recurring schedule after retention and keeps the schedule", async () => {
@@ -967,7 +1014,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         cronExpression: "0 * * * *",
         prompt: "Check.",
       });
-      await prisma.sokoBotScheduleRun.createMany({
+      await mainnetSchedules.sokoBotScheduleRun.createMany({
         data: Array.from({ length: 30 }, (_, index) => ({
           scheduleId: recurring.id,
           scheduledFor: new Date(Date.now() - (index + 0.5) * HOUR * 24),
@@ -976,16 +1023,16 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         })),
       });
 
-      const result = await purgeSokoBotSchedules();
+      const result = await purgeSokoBotSchedules(createNetworkScope("mainnet"));
 
       expect(result.settledRuns).toBe(23);
       expect(
-        await prisma.sokoBotScheduleRun.count({
+        await mainnetSchedules.sokoBotScheduleRun.count({
           where: { scheduleId: recurring.id },
         }),
       ).toBe(7);
       expect(
-        await prisma.sokoBotSchedule.findUnique({
+        await mainnetSchedules.sokoBotSchedule.findUnique({
           where: { id: recurring.id },
         }),
       ).not.toBeNull();
@@ -1048,44 +1095,50 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       const month1At = new Date(
         Date.now() - SOKO_BOT_SCHEDULE_RETENTION_MS - HOUR * 24,
       );
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: monthly.id },
         data: { nextRunAt: month1At },
       });
       mockOutcome("COMPLETED");
-      const month1 = await sync.syncDueSchedules({
-        shouldContinue: () => true,
-        scheduleId: monthly.id,
-      });
+      const month1 = await sync.syncDueSchedules(
+        createNetworkScope("mainnet"),
+        {
+          shouldContinue: () => true,
+          scheduleId: monthly.id,
+        },
+      );
       expect(month1).toMatchObject({ claimed: 1, completed: 1, failed: 0 });
 
       // 2. Seven-day retention purge drops month 1's run row; durable completedRuns stays 1.
-      await purgeSokoBotSchedules();
+      await purgeSokoBotSchedules(createNetworkScope("mainnet"));
       expect(
-        await prisma.sokoBotScheduleRun.count({
+        await mainnetSchedules.sokoBotScheduleRun.count({
           where: { scheduleId: monthly.id },
         }),
       ).toBe(0);
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: monthly.id },
           select: { enabled: true, completedRuns: true },
         }),
       ).toEqual({ enabled: true, completedRuns: 1 });
 
       // 3. Month 2 attempt 1 FAILS through real claim + settlement: count stays 1, stays enabled.
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: monthly.id },
         data: { nextRunAt: new Date(Date.now() - HOUR * 3) },
       });
       mockOutcome("FAILED");
-      const month2Fail = await sync.syncDueSchedules({
-        shouldContinue: () => true,
-        scheduleId: monthly.id,
-      });
+      const month2Fail = await sync.syncDueSchedules(
+        createNetworkScope("mainnet"),
+        {
+          shouldContinue: () => true,
+          scheduleId: monthly.id,
+        },
+      );
       expect(month2Fail).toMatchObject({ claimed: 1, completed: 0, failed: 1 });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: monthly.id },
           select: { enabled: true, completedRuns: true },
         }),
@@ -1093,7 +1146,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
 
       // 4. Busy occurrence queued while final run is due: Month 2 retry settles COMPLETED,
       //    reaches maxRuns = 2, disables the schedule, and fences the pending occurrence.
-      const queuedPending = await prisma.sokoBotScheduleRun.create({
+      const queuedPending = await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: monthly.id,
           scheduledFor: new Date(Date.now() - HOUR),
@@ -1101,28 +1154,31 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           leaseExpiresAt: new Date(Date.now() + HOUR),
         },
       });
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: monthly.id },
         data: { nextRunAt: new Date(Date.now() - HOUR * 2) },
       });
       mockOutcome("COMPLETED");
-      const month2Retry = await sync.syncDueSchedules({
-        shouldContinue: () => true,
-        scheduleId: monthly.id,
-      });
+      const month2Retry = await sync.syncDueSchedules(
+        createNetworkScope("mainnet"),
+        {
+          shouldContinue: () => true,
+          scheduleId: monthly.id,
+        },
+      );
       expect(month2Retry).toMatchObject({
         claimed: 1,
         completed: 1,
         failed: 0,
       });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: monthly.id },
           select: { enabled: true, completedRuns: true },
         }),
       ).toEqual({ enabled: false, completedRuns: 2 });
       expect(
-        await prisma.sokoBotScheduleRun.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotScheduleRun.findUniqueOrThrow({
           where: { id: queuedPending.id },
           select: { status: true, errorKind: true },
         }),
@@ -1130,7 +1186,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
 
       // 5. Recovery fence: even if an unstarted PENDING run exists on the disabled
       //    recurring schedule, real recovery claims nothing.
-      await prisma.sokoBotScheduleRun.create({
+      await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: monthly.id,
           scheduledFor: new Date(Date.now() - 30 * 60_000),
@@ -1138,10 +1194,13 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           leaseExpiresAt: null,
         },
       });
-      const afterExhausted = await sync.syncDueSchedules({
-        shouldContinue: () => true,
-        scheduleId: monthly.id,
-      });
+      const afterExhausted = await sync.syncDueSchedules(
+        createNetworkScope("mainnet"),
+        {
+          shouldContinue: () => true,
+          scheduleId: monthly.id,
+        },
+      );
       expect(afterExhausted).toMatchObject({
         claimed: 0,
         completed: 0,
@@ -1152,7 +1211,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       //    a turn once the recurring schedule is disabled.
       startSpy.mockRestore();
       const leaseToken = randomUUID();
-      const racingRun = await prisma.sokoBotScheduleRun.create({
+      const racingRun = await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: monthly.id,
           scheduledFor: new Date(Date.now() - 10 * 60_000),
@@ -1186,14 +1245,15 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       //    completedRuns = 2 (e.g. replacement member handoff after departed
       //    grantor), stops and fences unstarted runs immediately so a 3rd
       //    occurrence never starts.
-      const queuedBeforeReenable = await prisma.sokoBotScheduleRun.create({
-        data: {
-          scheduleId: monthly.id,
-          scheduledFor: new Date(Date.now() - 8 * 60_000),
-          status: "PENDING",
-          leaseExpiresAt: null,
-        },
-      });
+      const queuedBeforeReenable =
+        await mainnetSchedules.sokoBotScheduleRun.create({
+          data: {
+            scheduleId: monthly.id,
+            scheduledFor: new Date(Date.now() - 8 * 60_000),
+            status: "PENDING",
+            leaseExpiresAt: null,
+          },
+        });
       const reenabledSameLimit = await sokoBotControlPlane.updateSchedule({
         userId,
         scheduleId: monthly.id,
@@ -1203,17 +1263,17 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       });
       expect(reenabledSameLimit.enabled).toBe(false);
       expect(
-        await prisma.sokoBotScheduleRun.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotScheduleRun.findUniqueOrThrow({
           where: { id: queuedBeforeReenable.id },
           select: { status: true, errorKind: true },
         }),
       ).toEqual({ status: "DEAD_LETTER", errorKind: "schedule_stop_rule_met" });
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: monthly.id },
         data: { nextRunAt: new Date(Date.now() - 60_000) },
       });
       expect(
-        await sync.syncDueSchedules({
+        await sync.syncDueSchedules(createNetworkScope("mainnet"), {
           shouldContinue: () => true,
           scheduleId: monthly.id,
         }),
@@ -1222,18 +1282,19 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       // Simulate schedule staying enabled at completedRuns = 2 (e.g., grantor
       // had left before run 2 settled), then an eligible member sets maxRuns=2:
       // it disables atomically, fences pending runs, and sync claims nothing.
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: monthly.id },
         data: { enabled: true, nextRunAt: new Date(Date.now() - 60_000) },
       });
-      const queuedBeforeHandoff = await prisma.sokoBotScheduleRun.create({
-        data: {
-          scheduleId: monthly.id,
-          scheduledFor: new Date(Date.now() - 7 * 60_000),
-          status: "PENDING",
-          leaseExpiresAt: null,
-        },
-      });
+      const queuedBeforeHandoff =
+        await mainnetSchedules.sokoBotScheduleRun.create({
+          data: {
+            scheduleId: monthly.id,
+            scheduledFor: new Date(Date.now() - 7 * 60_000),
+            status: "PENDING",
+            leaseExpiresAt: null,
+          },
+        });
       const handedOff = await sokoBotControlPlane.updateSchedule({
         userId,
         scheduleId: monthly.id,
@@ -1243,13 +1304,13 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       });
       expect(handedOff.enabled).toBe(false);
       expect(
-        await prisma.sokoBotScheduleRun.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotScheduleRun.findUniqueOrThrow({
           where: { id: queuedBeforeHandoff.id },
           select: { status: true, errorKind: true },
         }),
       ).toEqual({ status: "DEAD_LETTER", errorKind: "schedule_stop_rule_met" });
       expect(
-        await sync.syncDueSchedules({
+        await sync.syncDueSchedules(createNetworkScope("mainnet"), {
           shouldContinue: () => true,
           scheduleId: monthly.id,
         }),
@@ -1265,7 +1326,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         stopRule: { mode: "ends_after_runs", maxRuns: 3 },
       });
       expect(raised.enabled).toBe(true);
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: monthly.id },
         data: { enabled: false },
       });
@@ -1274,11 +1335,12 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       // which returns undefined for metadata edits) on an active schedule with
       // completedRuns = 2 >= maxRuns = 2 and an expired grant keeps the
       // schedule enabled and leaves queued pending occurrences untouched.
-      const existingMonthly = await prisma.sokoBotSchedule.findUniqueOrThrow({
-        where: { id: monthly.id },
-        select: { authority: true },
-      });
-      await prisma.sokoBotSchedule.update({
+      const existingMonthly =
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
+          where: { id: monthly.id },
+          select: { authority: true },
+        });
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: monthly.id },
         data: {
           enabled: true,
@@ -1293,33 +1355,34 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           },
         },
       });
-      const queuedDuringExpiredRename = await prisma.sokoBotScheduleRun.create({
-        data: {
-          scheduleId: monthly.id,
-          scheduledFor: new Date(Date.now() - 6 * 60_000),
-          status: "PENDING",
-          leaseExpiresAt: null,
-        },
-      });
+      const queuedDuringExpiredRename =
+        await mainnetSchedules.sokoBotScheduleRun.create({
+          data: {
+            scheduleId: monthly.id,
+            scheduledFor: new Date(Date.now() - 6 * 60_000),
+            status: "PENDING",
+            leaseExpiresAt: null,
+          },
+        });
       const renameChatTurn = await liveTurn(["update_schedule"], "CHAT");
       await tool(renameChatTurn.id, "update_schedule", {
         scheduleId: monthly.id,
         name: "Monthly digest (renamed)",
       });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: monthly.id },
           select: { enabled: true, name: true },
         }),
       ).toEqual({ enabled: true, name: "Monthly digest (renamed)" });
       expect(
-        await prisma.sokoBotScheduleRun.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotScheduleRun.findUniqueOrThrow({
           where: { id: queuedDuringExpiredRename.id },
           select: { status: true },
         }),
       ).toEqual({ status: "PENDING" });
       await settle(renameChatTurn.id);
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: monthly.id },
         data: { enabled: false },
       });
@@ -1335,11 +1398,11 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         runAt: new Date(Date.now() + HOUR).toISOString(),
         prompt: "Remind me once.",
       });
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: oneTime.id },
         data: { enabled: false },
       });
-      await prisma.sokoBotScheduleRun.create({
+      await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: oneTime.id,
           scheduledFor: new Date(Date.now() - 5 * 60_000),
@@ -1365,10 +1428,13 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
             duplicate: true,
           };
         });
-      const recoveredOneTime = await sync.syncDueSchedules({
-        shouldContinue: () => true,
-        scheduleId: oneTime.id,
-      });
+      const recoveredOneTime = await sync.syncDueSchedules(
+        createNetworkScope("mainnet"),
+        {
+          shouldContinue: () => true,
+          scheduleId: oneTime.id,
+        },
+      );
       expect(recoveredOneTime).toMatchObject({
         claimed: 1,
         completed: 1,
@@ -1849,10 +1915,13 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
             };
           });
         try {
-          await new SokoBotSchedulesSyncService().syncDueSchedules({
-            shouldContinue: () => true,
-            scheduleId,
-          });
+          await new SokoBotSchedulesSyncService().syncDueSchedules(
+            createNetworkScope("mainnet"),
+            {
+              shouldContinue: () => true,
+              scheduleId,
+            },
+          );
         } finally {
           spy.mockRestore();
         }
@@ -1863,7 +1932,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       //    keeps create_social_post, creates a NEEDS_APPROVAL draft (scheduledAt=null),
       //    and refuses scheduledAt / schedule_social_post.
       const draftScheduleId = randomUUID();
-      await prisma.sokoBotSchedule.create({
+      await mainnetSchedules.sokoBotSchedule.create({
         data: {
           id: draftScheduleId,
           sokoBotId: botId,
@@ -1893,7 +1962,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         clientTurnId: `schedule:${draftScheduleId}:${new Date().toISOString()}`,
         capabilityNames: storedCaps,
       });
-      await prisma.sokoBotScheduleRun.create({
+      await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: draftScheduleId,
           scheduledFor: new Date(Date.now() - 30_000),
@@ -1952,7 +2021,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       //    scoped to Project A succeeds on Project A directly AND after BOTH
       //    admin-schedule-retry and admin-retry, while refusing publish and Project B.
       const schedPostsId = randomUUID();
-      await prisma.sokoBotSchedule.create({
+      await mainnetSchedules.sokoBotSchedule.create({
         data: {
           id: schedPostsId,
           sokoBotId: botId,
@@ -1984,7 +2053,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         clientTurnId: `schedule:${schedPostsId}:${new Date().toISOString()}`,
         capabilityNames: storedCaps,
       });
-      const directRun = await prisma.sokoBotScheduleRun.create({
+      const directRun = await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: schedPostsId,
           scheduledFor: new Date(Date.now() - 25_000),
@@ -2094,7 +2163,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
 
       // Admin turn retry (RETRY_LAST_FAILED -> admin-retry:<scheduleTurnId>:<op>),
       // even after directRun.turnId was rebound to the earlier admin retry turn.
-      await prisma.sokoBotScheduleRun.update({
+      await mainnetSchedules.sokoBotScheduleRun.update({
         where: { id: directRun.id },
         data: { turnId: adminScheduleRetryTurn.turn.id },
       });
@@ -2149,7 +2218,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
 
       // 3. Negative control: schedule expiry clamps both sync and admin retry
       //    routes to read-only and blocks social writes even on prior retries.
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: schedPostsId },
         data: {
           nextRunAt: new Date(Date.now() - 60_000),
@@ -2193,7 +2262,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       ).rejects.toThrow(SCHEDULE_AUTHORITY_EXPIRED_MESSAGE);
 
       // 4. Negative control: malformed non-null authority & missing run fail closed.
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: schedPostsId },
         data: { authority: { broken: true } },
       });
@@ -2255,7 +2324,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         scheduleId: string,
         versionId: string,
       ) => {
-        await prisma.sokoBotSchedule.update({
+        await mainnetSchedules.sokoBotSchedule.update({
           where: { id: scheduleId },
           data: { nextRunAt: new Date(Date.now() - 60_000) },
         });
@@ -2298,10 +2367,13 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
             };
           });
         try {
-          await new SokoBotSchedulesSyncService().syncDueSchedules({
-            shouldContinue: () => true,
-            scheduleId,
-          });
+          await new SokoBotSchedulesSyncService().syncDueSchedules(
+            createNetworkScope("mainnet"),
+            {
+              shouldContinue: () => true,
+              scheduleId,
+            },
+          );
         } finally {
           spy.mockRestore();
         }
@@ -2427,7 +2499,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         input: { scheduleId: directSchedule.id, cronExpression: "0 8 * * *" },
       });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: directSchedule.id },
           select: { prompt: true, cronExpression: true },
         }),
@@ -2528,7 +2600,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         }),
       ).rejects.toThrow(/read_memory/);
       expect(
-        await prisma.sokoBotSchedule.count({
+        await mainnetSchedules.sokoBotSchedule.count({
           where: {
             sokoBotId: botId,
             name: { in: ["Background table write", "Escalated schedule"] },
@@ -2573,7 +2645,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       })) as { capabilityNames?: string[] };
       expect(undeclared.capabilityNames).toEqual(["read_table"]);
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: bgReadSchedule.id },
           select: { prompt: true, capabilityNames: true },
         }),
@@ -2606,7 +2678,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         },
       });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: bgReadSchedule.id },
           select: { cronExpression: true, prompt: true, capabilityNames: true },
         }),
@@ -2630,7 +2702,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         }),
       ).rejects.toThrow(/write_table_rows/);
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: bgReadSchedule.id },
           select: { prompt: true, capabilityNames: true },
         }),
@@ -2708,7 +2780,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         }),
       ).rejects.toThrow(/publish_social_post/);
       expect(
-        await prisma.sokoBotSchedule.count({
+        await mainnetSchedules.sokoBotSchedule.count({
           where: {
             sokoBotId: botId,
             name: { in: ["Weekly social schedule", "Weekly social publish"] },
@@ -2746,7 +2818,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       // Built-in personal rhythm (standup): capability changes are refused
       // (its fixed system route ignores stored capabilityNames), while timing-only
       // updates still succeed.
-      const standup = await prisma.sokoBotSchedule.create({
+      const standup = await mainnetSchedules.sokoBotSchedule.create({
         data: {
           sokoBotId: botId,
           workspaceId,
@@ -2774,7 +2846,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         }),
       ).rejects.toThrow(/built-in rhythm/);
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: standup.id },
           select: { capabilityNames: true, cronExpression: true },
         }),
@@ -2793,7 +2865,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         },
       });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: standup.id },
           select: { capabilityNames: true, cronExpression: true },
         }),
@@ -2821,7 +2893,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         ).rejects.toThrow(/built-in rhythm.*different name/i);
       }
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: standup.id },
           select: {
             name: true,
@@ -2919,7 +2991,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       })) as { id: string };
       expect(margin50Second.id).not.toBe(margin50.id);
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: margin50.id },
           select: { name: true, prompt: true, cronExpression: true },
         }),
@@ -2929,7 +3001,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         cronExpression: "0 9 * * 1",
       });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: margin5.id },
           select: { name: true, prompt: true, cronExpression: true },
         }),
@@ -2963,7 +3035,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         },
       });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: margin5.id },
           select: { name: true, prompt: true, cronExpression: true },
         }),
@@ -3004,7 +3076,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         ),
       );
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: margin50.id },
           select: { prompt: true, cronExpression: true },
         }),
@@ -3013,7 +3085,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         cronExpression: "0 9 * * 1",
       });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: margin50Second.id },
           select: { prompt: true, cronExpression: true },
         }),
@@ -3032,7 +3104,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         },
       });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: margin50.id },
           select: { prompt: true, cronExpression: true },
         }),
@@ -3041,7 +3113,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         cronExpression: "30 9 * * 1",
       });
       expect(
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
           where: { id: margin50Second.id },
           select: { prompt: true, cronExpression: true },
         }),
@@ -3172,7 +3244,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           }),
         ).rejects.toThrow(/update_memory/);
         expect(
-          await prisma.sokoBotSchedule.count({
+          await mainnetSchedules.sokoBotSchedule.count({
             where: { sokoBotId: cusoBotId, name: "Weekly org memory update" },
           }),
         ).toBe(0);
@@ -3217,7 +3289,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           }),
         ).rejects.toThrow(/update_memory/);
         expect(
-          await prisma.sokoBotSchedule.findUniqueOrThrow({
+          await mainnetSchedules.sokoBotSchedule.findUniqueOrThrow({
             where: { id: cusoReadSchedule.id },
             select: { prompt: true, capabilityNames: true },
           }),
@@ -3601,7 +3673,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       // 3. Schedule per_occurrence vs lifetime media limits across occurrences and retries.
       const perOccSchedId = randomUUID();
       const perOccGrantId = `sched-occ-${randomUUID()}`;
-      await prisma.sokoBotSchedule.create({
+      await mainnetSchedules.sokoBotSchedule.create({
         data: {
           id: perOccSchedId,
           sokoBotId: botId,
@@ -3641,7 +3713,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         "SCHEDULE",
         `schedule:${perOccSchedId}:${slot1.toISOString()}`,
       );
-      const occ1Run = await prisma.sokoBotScheduleRun.create({
+      const occ1Run = await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: perOccSchedId,
           scheduledFor: slot1,
@@ -3661,7 +3733,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         "SCHEDULE",
         `schedule:${perOccSchedId}:${slot2.toISOString()}`,
       );
-      await prisma.sokoBotScheduleRun.create({
+      await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: perOccSchedId,
           scheduledFor: slot2,
@@ -3760,7 +3832,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       // Lifetime schedule shares ONE grantId across occurrences: Occurrence 2 is refused.
       const lifetimeSchedId = randomUUID();
       const lifetimeGrantId = `sched-life-${randomUUID()}`;
-      await prisma.sokoBotSchedule.create({
+      await mainnetSchedules.sokoBotSchedule.create({
         data: {
           id: lifetimeSchedId,
           sokoBotId: botId,
@@ -3798,7 +3870,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         "SCHEDULE",
         `schedule:${lifetimeSchedId}:${slot1.toISOString()}`,
       );
-      await prisma.sokoBotScheduleRun.create({
+      await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: lifetimeSchedId,
           scheduledFor: slot1,
@@ -3810,7 +3882,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         "SCHEDULE",
         `schedule:${lifetimeSchedId}:${slot2.toISOString()}`,
       );
-      await prisma.sokoBotScheduleRun.create({
+      await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: lifetimeSchedId,
           scheduledFor: slot2,
@@ -3938,7 +4010,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       );
       const schedId = randomUUID();
       const schedGrantId = `sched-rev-${randomUUID()}`;
-      await prisma.sokoBotSchedule.create({
+      await mainnetSchedules.sokoBotSchedule.create({
         data: {
           id: schedId,
           sokoBotId: botId,
@@ -3985,7 +4057,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         `schedule:${schedId}:${slot.toISOString()}`,
         { status: "FAILED" },
       );
-      const schedRun = await prisma.sokoBotScheduleRun.create({
+      const schedRun = await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: schedId,
           scheduledFor: slot,
@@ -4145,7 +4217,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       // 2. Pause schedule (`enabled: false`) -> immediately revokes schedule run,
       //    retries, child watch, child delegation, and parent derivation without
       //    mutating child rows.
-      await prisma.sokoBotSchedule.update({
+      await mainnetSchedules.sokoBotSchedule.update({
         where: { id: schedId },
         data: { enabled: false },
       });
@@ -4277,7 +4349,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       ).toBe("system");
 
       // 3. Delete schedule row -> child watch & child delegation remain revoked.
-      await prisma.sokoBotSchedule.delete({ where: { id: schedId } });
+      await mainnetSchedules.sokoBotSchedule.delete({ where: { id: schedId } });
       await expect(
         mayMakeMediaForOwner(mediaRuntime, asAuthorized(childWatchWake), {
           projectId: projectA,
@@ -4296,7 +4368,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       const onceRoot = await makeTurn("CHAT", `chat-once-root:${randomUUID()}`);
       const onceSchedId = randomUUID();
       const onceGrantId = `once-grant-${randomUUID()}`;
-      await prisma.sokoBotSchedule.create({
+      await mainnetSchedules.sokoBotSchedule.create({
         data: {
           id: onceSchedId,
           sokoBotId: botId,
@@ -4337,7 +4409,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         "SCHEDULE",
         `schedule:${onceSchedId}:${slot.toISOString()}`,
       );
-      const onceRun = await prisma.sokoBotScheduleRun.create({
+      const onceRun = await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: onceSchedId,
           scheduledFor: slot,
@@ -4474,7 +4546,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         const schedId = randomUUID();
         const grantId = `ret-grant-${randomUUID()}`;
         const slot = new Date(Date.now() - 2 * HOUR);
-        await prisma.sokoBotSchedule.create({
+        await mainnetSchedules.sokoBotSchedule.create({
           data: {
             id: schedId,
             sokoBotId: botId,
@@ -4526,7 +4598,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
             capabilityNames: ["create_task", "generate_image"],
           },
         });
-        await prisma.sokoBotScheduleRun.create({
+        await mainnetSchedules.sokoBotScheduleRun.create({
           data: {
             scheduleId: schedId,
             scheduledFor: slot,
@@ -4624,16 +4696,19 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       //    Task completion retains its 1-image allowance, in-flight wake keeps it alive,
       //    and once the wake settles COMPLETED, cleanup removes the spent schedule.
       const past = await createSpentOneTimeWithDelegation("Past retention");
-      const firstPurge = await purgeSokoBotSchedules(afterRetention);
+      const firstPurge = await purgeSokoBotSchedules(
+        createNetworkScope("mainnet"),
+        afterRetention,
+      );
       expect(firstPurge.settledRuns).toBeGreaterThanOrEqual(1);
       expect(
-        await prisma.sokoBotSchedule.findUnique({
+        await mainnetSchedules.sokoBotSchedule.findUnique({
           where: { id: past.schedId },
         }),
       ).not.toBeNull();
       // Settled `inside` schedule had a COMPLETED wake, so routine cleanup removes it.
       expect(
-        await prisma.sokoBotSchedule.findUnique({
+        await mainnetSchedules.sokoBotSchedule.findUnique({
           where: { id: inside.schedId },
         }),
       ).toBeNull();
@@ -4672,9 +4747,12 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       ).toBe(1);
 
       // Routine cleanup while follow-up wake is RUNNING still keeps the schedule alive.
-      await purgeSokoBotSchedules(afterRetention);
+      await purgeSokoBotSchedules(
+        createNetworkScope("mainnet"),
+        afterRetention,
+      );
       expect(
-        await prisma.sokoBotSchedule.findUnique({
+        await mainnetSchedules.sokoBotSchedule.findUnique({
           where: { id: past.schedId },
         }),
       ).not.toBeNull();
@@ -4684,10 +4762,13 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         where: { id: pastWake.id },
         data: { status: "COMPLETED" },
       });
-      const finalPurge = await purgeSokoBotSchedules(afterRetention);
+      const finalPurge = await purgeSokoBotSchedules(
+        createNetworkScope("mainnet"),
+        afterRetention,
+      );
       expect(finalPurge.spentOneTime).toBe(1);
       expect(
-        await prisma.sokoBotSchedule.findUnique({
+        await mainnetSchedules.sokoBotSchedule.findUnique({
           where: { id: past.schedId },
         }),
       ).toBeNull();
@@ -4799,7 +4880,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       const watchedSchedId = randomUUID();
       const watchedGrantId = `watched-grant-${randomUUID()}`;
       const pastDue = new Date(Date.now() - HOUR);
-      await prisma.sokoBotSchedule.create({
+      await mainnetSchedules.sokoBotSchedule.create({
         data: {
           id: watchedSchedId,
           sokoBotId: botId,
@@ -4852,7 +4933,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           capabilityNames: ["create_task", "generate_image"],
         },
       });
-      await prisma.sokoBotScheduleRun.create({
+      await mainnetSchedules.sokoBotScheduleRun.create({
         data: {
           scheduleId: watchedSchedId,
           scheduledFor: pastDue,
@@ -4896,10 +4977,11 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         data: { status: "COMPLETED" },
       });
       const watchedPurge = await purgeSokoBotSchedules(
+        createNetworkScope("mainnet"),
         new Date(Date.now() + 2 * HOUR),
       );
       expect(watchedPurge.watchedWorkFinished).toBe(0);
-      const retiredWatcher = await prisma.sokoBotSchedule.findUnique({
+      const retiredWatcher = await mainnetSchedules.sokoBotSchedule.findUnique({
         where: { id: watchedSchedId },
       });
       expect(retiredWatcher).not.toBeNull();
@@ -4909,10 +4991,13 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
 
       // The retired schedule never fires again even though nextRunAt is past due.
       const syncResult =
-        await new SokoBotSchedulesSyncService().syncDueSchedules({
-          shouldContinue: () => true,
-          scheduleId: watchedSchedId,
-        });
+        await new SokoBotSchedulesSyncService().syncDueSchedules(
+          createNetworkScope("mainnet"),
+          {
+            shouldContinue: () => true,
+            scheduleId: watchedSchedId,
+          },
+        );
       expect(syncResult.claimed).toBe(0);
 
       // Task B completes within two hours -> follow-up retains its 1-image allowance.
@@ -4954,11 +5039,12 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         data: { status: "COMPLETED" },
       });
       const watchedCleanup = await purgeSokoBotSchedules(
+        createNetworkScope("mainnet"),
         new Date(Date.now() + 2 * HOUR),
       );
       expect(watchedCleanup.watchedWorkFinished).toBe(1);
       expect(
-        await prisma.sokoBotSchedule.findUnique({
+        await mainnetSchedules.sokoBotSchedule.findUnique({
           where: { id: watchedSchedId },
         }),
       ).toBeNull();
@@ -4982,7 +5068,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         },
       });
       const pausedWatcherId = randomUUID();
-      await prisma.sokoBotSchedule.create({
+      await mainnetSchedules.sokoBotSchedule.create({
         data: {
           id: pausedWatcherId,
           sokoBotId: botId,
@@ -5051,7 +5137,10 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           },
         },
       });
-      await purgeSokoBotSchedules(new Date(Date.now() + 2 * HOUR));
+      await purgeSokoBotSchedules(
+        createNetworkScope("mainnet"),
+        new Date(Date.now() + 2 * HOUR),
+      );
       await expect(
         mayMakeMediaForOwner(mediaRuntime, asAuthorized(taskB2Wake), {
           projectId: projectA,
@@ -5085,7 +5174,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         });
         const raceSchedId = randomUUID();
         const raceGrantId = `race-grant-${randomUUID()}`;
-        await prisma.sokoBotSchedule.create({
+        await mainnetSchedules.sokoBotSchedule.create({
           data: {
             id: raceSchedId,
             sokoBotId: botId,
@@ -5138,7 +5227,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
             capabilityNames: ["create_task", "generate_image"],
           },
         });
-        const raceRun = await prisma.sokoBotScheduleRun.create({
+        const raceRun = await mainnetSchedules.sokoBotScheduleRun.create({
           data: {
             scheduleId: raceSchedId,
             scheduledFor: pastDue,
@@ -5188,7 +5277,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
               },
             });
             createdRaceDelegationId = created.id;
-            await prisma.sokoBotScheduleRun.update({
+            await mainnetSchedules.sokoBotScheduleRun.update({
               where: { id: raceRun.id },
               data: { status: "COMPLETED", completedAt: new Date() },
             });
@@ -5204,7 +5293,10 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
             mode === "spent_one_time"
               ? afterRetention
               : new Date(Date.now() + 2 * HOUR);
-          const racePurge = await purgeSokoBotSchedules(purgeClock);
+          const racePurge = await purgeSokoBotSchedules(
+            createNetworkScope("mainnet"),
+            purgeClock,
+          );
           if (mode === "spent_one_time") {
             expect(racePurge.spentOneTime).toBe(0);
           } else {
@@ -5215,7 +5307,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         }
 
         // Schedule survived the barrier race (and watched_work was retired so it never fires again).
-        const survived = await prisma.sokoBotSchedule.findUnique({
+        const survived = await mainnetSchedules.sokoBotSchedule.findUnique({
           where: { id: raceSchedId },
         });
         expect(survived).not.toBeNull();
@@ -5265,9 +5357,12 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           mode === "spent_one_time"
             ? afterRetention
             : new Date(Date.now() + 2 * HOUR);
-        await purgeSokoBotSchedules(settledClock);
+        await purgeSokoBotSchedules(
+          createNetworkScope("mainnet"),
+          settledClock,
+        );
         expect(
-          await prisma.sokoBotSchedule.findUnique({
+          await mainnetSchedules.sokoBotSchedule.findUnique({
             where: { id: raceSchedId },
           }),
         ).toBeNull();

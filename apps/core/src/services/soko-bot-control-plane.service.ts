@@ -6496,7 +6496,11 @@ export class SokoBotControlPlane {
         if (isTemporaryScheduleRefusal(scheduleRun.schedule, error))
           throw error;
         if (error instanceof DetachedNetworkRefusal && error.final) {
-          await finishStaleSchedule(scheduleRun.schedule, scheduleRun);
+          await finishStaleSchedule(
+            createNetworkScope("mainnet"),
+            scheduleRun.schedule,
+            scheduleRun,
+          );
           await recordFailure(error);
           throw error;
         }

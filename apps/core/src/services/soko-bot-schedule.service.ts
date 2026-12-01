@@ -1685,13 +1685,13 @@ async function schedulesWithOutstandingChildWork(
  * active run and no outstanding child delegation or watch at delete time.
  */
 async function deleteSpentOneTimeSchedules(
+  scope: NetworkScope,
   candidateIds: string[],
   retentionCutoff: Date,
 ): Promise<number> {
   if (candidateIds.length === 0) return 0;
-  // shortcut: Mainnet's table, 54-15 passes the scope
   return prisma.$executeRaw`
-    DELETE FROM ${netTable("mainnet", "soko_bot_schedule")} s
+    DELETE FROM ${scope.networkTable("soko_bot_schedule")} s
     WHERE s."id" = ANY(${candidateIds}::uuid[])
       AND s."systemKey" IS NULL
       AND s."runOnce" = true
@@ -1700,7 +1700,7 @@ async function deleteSpentOneTimeSchedules(
       AND s."updatedAt" < ${retentionCutoff}
       AND NOT EXISTS (
         SELECT 1
-        FROM ${netTable("mainnet", "soko_bot_schedule_run")} r
+        FROM ${scope.networkTable("soko_bot_schedule_run")} r
         WHERE r."scheduleId" = s."id"
           AND r."status"::text IN ('PENDING', 'CLAIMED', 'RUNNING')
       )
@@ -1763,13 +1763,13 @@ async function deleteSpentOneTimeSchedules(
  * no active run and no outstanding child delegation or watch at delete time.
  */
 async function deleteWatchedWorkSchedules(
+  scope: NetworkScope,
   candidateIds: string[],
   retentionCutoff: Date,
 ): Promise<number> {
   if (candidateIds.length === 0) return 0;
-  // shortcut: Mainnet's table, 54-15 passes the scope
   return prisma.$executeRaw`
-    DELETE FROM ${netTable("mainnet", "soko_bot_schedule")} s
+    DELETE FROM ${scope.networkTable("soko_bot_schedule")} s
     WHERE s."id" = ANY(${candidateIds}::uuid[])
       AND s."systemKey" IS NULL
       AND (
@@ -1789,7 +1789,7 @@ async function deleteWatchedWorkSchedules(
       )
       AND NOT EXISTS (
         SELECT 1
-        FROM ${netTable("mainnet", "soko_bot_schedule_run")} r
+        FROM ${scope.networkTable("soko_bot_schedule_run")} r
         WHERE r."scheduleId" = s."id"
           AND r."status"::text IN ('PENDING', 'CLAIMED', 'RUNNING')
       )
@@ -1855,14 +1855,14 @@ async function deleteWatchedWorkSchedules(
  * Owner-paused schedules (`enabled: false, runOnce: false`) stay untouched.
  */
 async function retireWatchedWorkSchedules(
+  scope: NetworkScope,
   candidateIds: string[],
   now: Date,
   retentionCutoff: Date,
 ): Promise<number> {
   if (candidateIds.length === 0) return 0;
-  // shortcut: Mainnet's table, 54-15 passes the scope
   return prisma.$executeRaw`
-    UPDATE ${netTable("mainnet", "soko_bot_schedule")} s
+    UPDATE ${scope.networkTable("soko_bot_schedule")} s
     SET
       "enabled" = false,
       "runOnce" = true,
@@ -1887,7 +1887,7 @@ async function retireWatchedWorkSchedules(
       )
       AND NOT EXISTS (
         SELECT 1
-        FROM ${netTable("mainnet", "soko_bot_schedule_run")} r
+        FROM ${scope.networkTable("soko_bot_schedule_run")} r
         WHERE r."scheduleId" = s."id"
           AND r."status"::text IN ('PENDING', 'CLAIMED', 'RUNNING')
       )
@@ -1948,6 +1948,7 @@ async function retireWatchedWorkSchedules(
 }
 
 export async function purgeSokoBotSchedules(
+  scope: NetworkScope,
   now = new Date(),
 ): Promise<SokoBotSchedulePurgeResult> {
   const retentionCutoff = new Date(
@@ -1959,47 +1960,57 @@ export async function purgeSokoBotSchedules(
     systemKey: null,
     runs: { none: { status: { in: [...ACTIVE_RUN_STATUSES] } } },
   } satisfies Prisma.SokoBotScheduleWhereInput;
+  // Today's layout: the shared client, as before; split: the Network's.
+  const net = sharedTxAsNetworkDb(scope, scope.sharedDb);
+  const db = net ?? scope.networkDb;
   const purge = async (
     where: Prisma.SokoBotScheduleWhereInput,
     options?: {
       atomicDelete?: (ids: string[]) => Promise<number>;
       retireProtected?: boolean;
+      /** The ids on the split layout, where `where` reaches the shared side. */
+      splitPick?: (protectedOnly: boolean) => Promise<{ id: string }[]>;
     },
   ) => {
+    const pick = (
+      pickWhere: Prisma.SokoBotScheduleWhereInput,
+      protectedOnly: boolean,
+    ) =>
+      !net && options?.splitPick
+        ? options.splitPick(protectedOnly)
+        : db.sokoBotSchedule.findMany({
+            where: pickWhere,
+            select: { id: true },
+            orderBy: { id: "asc" },
+            take: PURGE_BATCH,
+          });
     const protectedDue =
       options?.retireProtected && protectedScheduleIds.length > 0
-        ? await prisma.sokoBotSchedule.findMany({
-            where: {
+        ? await pick(
+            {
               ...idle,
               ...where,
               id: { in: protectedScheduleIds },
               enabled: true,
             },
-            select: { id: true },
-            orderBy: { id: "asc" },
-            take: PURGE_BATCH,
-          })
+            true,
+          )
         : [];
-    const scope: Prisma.SokoBotScheduleWhereInput = {
+    const dueWhere: Prisma.SokoBotScheduleWhereInput = {
       ...idle,
       ...where,
       ...(options?.atomicDelete && protectedScheduleIds.length > 0
         ? { id: { notIn: protectedScheduleIds } }
         : {}),
     };
-    const due = await prisma.sokoBotSchedule.findMany({
-      where: scope,
-      select: { id: true },
-      orderBy: { id: "asc" },
-      take: PURGE_BATCH,
-    });
+    const due = await pick(dueWhere, false);
     const dueIds = due.map((row) => row.id);
     const deleted = dueIds.length
       ? options?.atomicDelete
         ? await options.atomicDelete(dueIds)
         : (
-            await prisma.sokoBotSchedule.deleteMany({
-              where: { ...scope, id: { in: dueIds } },
+            await db.sokoBotSchedule.deleteMany({
+              where: { ...dueWhere, id: { in: dueIds } },
             })
           ).count
       : 0;
@@ -2014,7 +2025,12 @@ export async function purgeSokoBotSchedules(
         ]),
       ];
       if (retireIds.length > 0) {
-        await retireWatchedWorkSchedules(retireIds, now, retentionCutoff);
+        await retireWatchedWorkSchedules(
+          scope,
+          retireIds,
+          now,
+          retentionCutoff,
+        );
       }
     }
     return deleted;
@@ -2028,7 +2044,8 @@ export async function purgeSokoBotSchedules(
       updatedAt: { lt: retentionCutoff },
     },
     {
-      atomicDelete: (ids) => deleteSpentOneTimeSchedules(ids, retentionCutoff),
+      atomicDelete: (ids) =>
+        deleteSpentOneTimeSchedules(scope, ids, retentionCutoff),
     },
   );
   const watchedWorkFinished = await purge(
@@ -2050,8 +2067,11 @@ export async function purgeSokoBotSchedules(
       ],
     },
     {
-      atomicDelete: (ids) => deleteWatchedWorkSchedules(ids, retentionCutoff),
+      atomicDelete: (ids) =>
+        deleteWatchedWorkSchedules(scope, ids, retentionCutoff),
       retireProtected: true,
+      splitPick: (protectedOnly) =>
+        finishedWatchedWorkOnSplit(scope, protectedScheduleIds, protectedOnly),
     },
   );
   const failedRecurring = await purge({
@@ -2060,7 +2080,7 @@ export async function purgeSokoBotSchedules(
     consecutiveFailures: { gte: MAX_CONSECUTIVE_SCHEDULE_FAILURES },
     updatedAt: { lt: retentionCutoff },
   });
-  const oldRuns = await prisma.sokoBotScheduleRun.findMany({
+  const oldRuns = await db.sokoBotScheduleRun.findMany({
     where: {
       status: { in: [...SETTLED_RUN_STATUSES] },
       scheduledFor: { lt: retentionCutoff },
@@ -2071,7 +2091,7 @@ export async function purgeSokoBotSchedules(
   });
   const settledRuns = oldRuns.length
     ? (
-        await prisma.sokoBotScheduleRun.deleteMany({
+        await db.sokoBotScheduleRun.deleteMany({
           where: {
             id: { in: oldRuns.map((run) => run.id) },
             status: { in: [...SETTLED_RUN_STATUSES] },
@@ -2081,7 +2101,7 @@ export async function purgeSokoBotSchedules(
     : 0;
   // A change both of whose times passed no longer steers anything.
   const runChanges = (
-    await prisma.sokoBotScheduleRunChange.deleteMany({
+    await db.sokoBotScheduleRunChange.deleteMany({
       where: {
         originalAt: { lt: retentionCutoff },
         OR: [{ scheduledAt: null }, { scheduledAt: { lt: retentionCutoff } }],
@@ -2095,4 +2115,49 @@ export async function purgeSokoBotSchedules(
     settledRuns,
     runChanges,
   };
+}
+
+/**
+ * The purge's finished-watched-work pick on the split layout, where the
+ * schedule's Task is on the shared side: idle custom schedules whose Task is
+ * done or archived or whose Job has a settled event, by id. `protectedOnly`
+ * picks the enabled ones among `protectedIds`; otherwise those outside it.
+ */
+function finishedWatchedWorkOnSplit(
+  scope: NetworkScope,
+  protectedIds: string[],
+  protectedOnly: boolean,
+) {
+  return scope.networkDb.$queryRaw<{ id: string }[]>`
+    SELECT s."id"
+    FROM ${scope.networkTable("soko_bot_schedule")} s
+    WHERE s."systemKey" IS NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM ${scope.networkTable("soko_bot_schedule_run")} r
+        WHERE r."scheduleId" = s."id"
+          AND r."status"::text IN ('PENDING', 'CLAIMED', 'RUNNING')
+      )
+      AND (
+        EXISTS (
+          SELECT 1
+          FROM ${sharedTable("task")} t
+          WHERE t."id" = s."taskId"
+            AND (t."status"::text IN ('COMPLETED', 'CANCELED') OR t."archivedAt" IS NOT NULL)
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM ${scope.networkTable("Job")} j
+          JOIN ${scope.networkTable("jobEvent")} e ON e."jobId" = j."id"
+          WHERE j."id" = s."jobId"
+            AND e."status"::text IN ('COMPLETED', 'FAILED')
+        )
+      )
+      AND CASE WHEN ${protectedOnly}::boolean
+        THEN s."id" = ANY(${protectedIds}::uuid[]) AND s."enabled" = true
+        ELSE NOT (s."id" = ANY(${protectedIds}::uuid[]))
+      END
+    ORDER BY s."id" ASC
+    LIMIT ${PURGE_BATCH}
+  `;
 }

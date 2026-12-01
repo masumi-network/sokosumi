@@ -18,6 +18,7 @@ import {
   vi,
 } from "vitest";
 
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { readSokoBot } from "@/routes/v1/workspaces/calendar/read-soko-bot";
 
@@ -149,9 +150,12 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
   async function tick(iso: string) {
     vi.setSystemTime(at(iso));
     let budget = 3;
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: () => budget-- > 0,
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      createNetworkScope("mainnet"),
+      {
+        shouldContinue: () => budget-- > 0,
+      },
+    );
   }
 
   const firedAt = async (id = scheduleId) =>
@@ -225,9 +229,12 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
     vi.setSystemTime(at("2030-01-07T01:00:05.000Z"));
     let budget = 1;
     await Promise.all([
-      new SokoBotSchedulesSyncService().syncDueSchedules({
-        shouldContinue: () => budget-- > 0,
-      }),
+      new SokoBotSchedulesSyncService().syncDueSchedules(
+        createNetworkScope("mainnet"),
+        {
+          shouldContinue: () => budget-- > 0,
+        },
+      ),
       change({
         originalAt: "2030-01-07T02:00:00.000Z",
         expectedAt: "2030-01-07T02:00:00.000Z",
@@ -337,18 +344,25 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
 
     // Hours later, past the old one-hour cleanup: still there, done.
     const later = new Date(Date.now() + 3 * 60 * 60 * 1_000);
-    await purgeSokoBotSchedules(later);
+    await purgeSokoBotSchedules(createNetworkScope("mainnet"), later);
     expect(await shown()).toEqual(["done"]);
 
     // Just inside the week: still there.
     const weekLater = new Date(Date.now() + SOKO_BOT_SCHEDULE_RETENTION_MS);
-    await purgeSokoBotSchedules(new Date(weekLater.getTime() - 60_000));
+    await purgeSokoBotSchedules(
+      createNetworkScope("mainnet"),
+      new Date(weekLater.getTime() - 60_000),
+    );
     expect(await shown()).toEqual(["done"]);
 
     // Past the week: gone with its run.
     expect(
-      (await purgeSokoBotSchedules(new Date(weekLater.getTime() + 60_000)))
-        .spentOneTime,
+      (
+        await purgeSokoBotSchedules(
+          createNetworkScope("mainnet"),
+          new Date(weekLater.getTime() + 60_000),
+        )
+      ).spentOneTime,
     ).toBe(1);
     expect(await shown()).toEqual([]);
   });
