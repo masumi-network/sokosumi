@@ -78,7 +78,7 @@ export function readWritingSkill(
     return {
       skill: skill.id,
       name: skill.name,
-      content: renderMarketingCouncilSkill(selectedAdvisors),
+      content: renderMarketingCouncilSkill(selectedAdvisors, skill),
       advisors: selectedAdvisors,
     };
   }

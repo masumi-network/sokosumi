@@ -1,4 +1,8 @@
-import { getSokoBotVersion, SOKO_BOT_SKILLS } from "@sokosumi/soko-bot";
+import {
+  getSokoBotVersion,
+  MARKETING_COUNCIL_ADVISOR_IDS,
+  SOKO_BOT_SKILLS,
+} from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const resolveSokoBotVersion = vi.fn();
@@ -384,9 +388,29 @@ describe("read_skill", () => {
     );
     expect(replayed.content).toBe(withSeated.content);
 
-    // Passing advisors on any other skill fails closed.
+    // Passing all 12 built-in advisors loads the full council in seating order.
+    const fullCouncil = await readSkill(authorized("cmo-v29"), {
+      skill: "marketing-council",
+      advisors: [...MARKETING_COUNCIL_ADVISOR_IDS],
+    });
+    expect(fullCouncil).toMatchObject({
+      skill: "marketing-council",
+      advisors: [...MARKETING_COUNCIL_ADVISOR_IDS],
+    });
+    expect(fullCouncil.content).toContain("# April Dunford");
+    expect(fullCouncil.content).toContain("# Seth Godin");
+    expect(fullCouncil.content).toContain("# David Ogilvy");
+    expect(fullCouncil.content).toContain("# Claude Hopkins");
+
+    // Passing advisors on any other skill or empty/unknown advisors fails closed.
     await expect(
       readSkill(authorized("cmo-v29"), {
+        skill: "linkedin",
+        advisors: ["april-dunford"],
+      }),
+    ).rejects.toThrow(/only supported when reading "marketing-council"/);
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
         skill: "linkedin",
         advisors: ["april-dunford"],
       }),
@@ -397,6 +421,18 @@ describe("read_skill", () => {
         advisors: ["april-dunford"],
       }),
     ).rejects.toThrow(/only supported when reading "marketing-council"/);
+    await expect(
+      readSkill(authorized("cmo-v29"), {
+        skill: "marketing-council",
+        advisors: [],
+      }),
+    ).rejects.toThrow();
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "marketing-council",
+        advisors: [],
+      }),
+    ).rejects.toThrow();
     await expect(
       readSkill(authorized("cmo-v29"), {
         skill: "marketing-council",

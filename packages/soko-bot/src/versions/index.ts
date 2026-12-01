@@ -22,6 +22,7 @@ import {
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
 import { cmoUsesTrendRadar } from "../trends.js";
 import {
+  cmoUsesMarketingCouncil,
   renderWritingSkill,
   WEEKLY_ADAPTATION_WRITING_SKILL,
 } from "../writing-skills/index.js";
@@ -369,9 +370,7 @@ export function sokoBotToolDescription(
   }
   if (
     (capability === "read_writing_skill" || capability === "read_skill") &&
-    version.marketingCouncil === true &&
-    (version.profile === "cmo" ||
-      (version.profile === undefined && version.texts === "cmo"))
+    cmoUsesMarketingCouncil(version)
   ) {
     rewritten = `${rewritten} When reading marketing-council, pass advisors (1 to 12 advisor ids) to load only the seated advisors' dossiers.`;
   }

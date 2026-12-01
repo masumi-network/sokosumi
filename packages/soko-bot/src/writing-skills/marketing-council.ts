@@ -167,15 +167,14 @@ Structure every council reply in this exact order:
  */
 export function renderMarketingCouncilSkill(
   advisors?: readonly MarketingCouncilAdvisorId[],
+  skill: WritingSkill = MARKETING_COUNCIL_WRITING_SKILL,
 ): string {
   const base = [
-    MARKETING_COUNCIL_WRITING_SKILL.content,
+    skill.content,
     "",
     "## Before you save",
     "",
-    ...MARKETING_COUNCIL_WRITING_SKILL.checklist.map(
-      (rule) => `- ${rule.rule}`,
-    ),
+    ...skill.checklist.map((rule) => `- ${rule.rule}`),
   ].join("\n");
   if (!advisors || advisors.length === 0) return base;
   const formatted = formatMarketingCouncilAdvisors(advisors);

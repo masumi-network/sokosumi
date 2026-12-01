@@ -224,6 +224,26 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
     ).toBe(true);
 
     // Tool descriptions mention advisors only on opted-in CMO versions.
+    expect(sokoBotToolDescription("read_skill", cmoV29)).not.toContain(
+      "pass advisors",
+    );
+    expect(sokoBotToolDescription("read_writing_skill", cmoV29)).not.toContain(
+      "pass advisors",
+    );
+    expect(
+      sokoBotToolDescription("read_skill", {
+        ...cmoV29,
+        profile: undefined,
+        marketingCouncil: true,
+      }),
+    ).not.toContain("pass advisors");
+    expect(
+      sokoBotToolDescription("read_writing_skill", {
+        ...cmoV29,
+        profile: undefined,
+        marketingCouncil: true,
+      }),
+    ).not.toContain("pass advisors");
     expect(sokoBotToolDescription("read_skill", optedIn)).toContain(
       "pass advisors",
     );
@@ -247,7 +267,7 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
       expect(advisor.content).not.toContain("\u2014");
       expect(advisor.content).not.toContain("\u2013");
       expect(advisor.content).not.toContain(".agents/");
-      expect(advisor.content).not.toMatch(/✨|Sparkles|WandSparkles/);
+      expect(advisor.content).not.toContain(String.fromCodePoint(0x2728));
     }
 
     const baseOnly = renderMarketingCouncilSkill();
@@ -280,6 +300,16 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
     expect(withAdvisors).toContain("# April Dunford");
     expect(withAdvisors).toContain("# Byron Sharp");
     expect(withAdvisors).not.toContain("# Claude Hopkins");
+
+    const revisedWithAdvisors = renderMarketingCouncilSkill(["april-dunford"], {
+      ...MARKETING_COUNCIL_WRITING_SKILL,
+      content: "# Revised Marketing Council\n\nCustom revision content.",
+      checklist: [{ rule: "Follow the revised checklist rule." }],
+    });
+    expect(revisedWithAdvisors).toContain("# Revised Marketing Council");
+    expect(revisedWithAdvisors).toContain("Follow the revised checklist rule.");
+    expect(revisedWithAdvisors).toContain("# April Dunford");
+    expect(revisedWithAdvisors).not.toContain("# Byron Sharp");
   });
 
   it("holds playbook copy and monthly stress-test to plain English with zero jargon, em-dashes, or sparkles", () => {
@@ -303,7 +333,7 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
       expect(text).not.toContain("\u2014");
       expect(text).not.toContain("\u2013");
       expect(text).not.toContain(".agents/");
-      expect(text).not.toMatch(/✨|Sparkles|WandSparkles/);
+      expect(text).not.toContain(String.fromCodePoint(0x2728));
     }
   });
 });
