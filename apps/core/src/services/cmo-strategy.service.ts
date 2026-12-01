@@ -2372,18 +2372,100 @@ async function canonicalizePatchCalendarIds<
   return resolved;
 }
 
+function nonEmptyPatchString(value: string | undefined): string | undefined {
+  return value !== undefined && value.trim().length > 0 ? value : undefined;
+}
+
+function nonEmptyPatchArray<T>(
+  value: readonly T[] | undefined,
+): T[] | undefined {
+  return value !== undefined && value.length > 0 ? [...value] : undefined;
+}
+
+function mergePatchMeasurement(
+  before: MarketingStrategyPlan["measurement"],
+  sent: CmoStrategySave["measurement"],
+): CmoStrategySave["measurement"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  const experiment = sent.experiment
+    ? before.experiment
+      ? {
+          change:
+            nonEmptyPatchString(sent.experiment.change) ??
+            before.experiment.change,
+          expect:
+            nonEmptyPatchString(sent.experiment.expect) ??
+            before.experiment.expect,
+          judge:
+            nonEmptyPatchString(sent.experiment.judge) ??
+            before.experiment.judge,
+        }
+      : sent.experiment
+    : before.experiment;
+  return {
+    primary: nonEmptyPatchString(sent.primary) ?? before.primary,
+    supporting: nonEmptyPatchArray(sent.supporting) ?? before.supporting,
+    tracking: nonEmptyPatchArray(sent.tracking) ?? before.tracking,
+    rules: nonEmptyPatchArray(sent.rules) ?? before.rules,
+    sourceOfTruth:
+      nonEmptyPatchString(sent.sourceOfTruth) ?? before.sourceOfTruth,
+    ...(experiment ? { experiment } : {}),
+  };
+}
+
+function mergePatchOffer(
+  before: MarketingStrategyPlan["offer"],
+  sent: CmoStrategySave["offer"],
+): CmoStrategySave["offer"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  return {
+    what: nonEmptyPatchString(sent.what) ?? before.what,
+    why: nonEmptyPatchString(sent.why) ?? before.why,
+    action: nonEmptyPatchString(sent.action) ?? before.action,
+    proof: nonEmptyPatchArray(sent.proof) ?? before.proof,
+  };
+}
+
+function mergePatchAds(
+  before: MarketingStrategyPlan["ads"],
+  sent: CmoStrategySave["ads"],
+): CmoStrategySave["ads"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  const suggest = sent.suggest ?? before.suggest;
+  return {
+    monthly: sent.monthly ?? before.monthly,
+    currency: nonEmptyPatchString(sent.currency) ?? before.currency,
+    expect: nonEmptyPatchString(sent.expect) ?? before.expect,
+    without: nonEmptyPatchString(sent.without) ?? before.without,
+    setByOwner: sent.setByOwner ?? before.setByOwner,
+    ...(suggest ? { suggest } : {}),
+  };
+}
+
 /**
  * A patch on a plan: each sent entry replaces its own (keeping what it
  * leaves out, such as a draft), a new id is added, and every other entry and
- * plan field stays as it was. Each entry it changed keeps how it was before,
- * the first time across one turn's saves.
+ * plan field stays as it was. Nested `measurement`, `offer`, and `ads` objects
+ * merge field-by-field onto `before` so omitted or empty sub-fields never wipe
+ * existing settings. Each entry it changed keeps how it was before, the first
+ * time across one turn's saves.
  */
 export function patchPlan(
   before: MarketingStrategyPlan,
   sent: CmoStrategySave & { calendar: CmoStrategySave["calendar"] & {} },
   earlier: MarketingStrategyPlan["patched"],
 ): MarketingStrategyPlan {
-  const { calendar: entries, changes, ...fields } = sent;
+  const {
+    calendar: entries,
+    changes,
+    measurement,
+    offer,
+    ads,
+    ...fields
+  } = sent;
   const old = new Map(before.calendar.map((entry) => [entry.id, entry]));
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const addedThisTurn = new Set(
@@ -2430,9 +2512,20 @@ export function patchPlan(
     )
       patched.set(entry.id, { id: entry.id, was: was ?? null });
   }
+  const mergedMeasurement = mergePatchMeasurement(
+    before.measurement,
+    measurement,
+  );
+  const mergedOffer = mergePatchOffer(before.offer, offer);
+  const mergedAds = mergePatchAds(before.ads, ads);
   return marketingStrategyPlanSchema.parse({
     ...before,
     ...fields,
+    ...(mergedMeasurement !== undefined
+      ? { measurement: mergedMeasurement }
+      : {}),
+    ...(mergedOffer !== undefined ? { offer: mergedOffer } : {}),
+    ...(mergedAds !== undefined ? { ads: mergedAds } : {}),
     calendar,
     changes: changes ?? [],
     patched: [...patched.values()],

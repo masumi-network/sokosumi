@@ -2309,6 +2309,21 @@ function formatEntrySnapshot(
   return serializeSummaryValue(entry, state);
 }
 
+function channelsDifferOnlyInRole(
+  baseChannels: MarketingStrategyPlan["channels"],
+  candidateChannels: MarketingStrategyPlan["channels"],
+): boolean {
+  if (baseChannels.length !== candidateChannels.length) return false;
+  const normalize = (items: MarketingStrategyPlan["channels"]) =>
+    items
+      .map(({ role: _role, ...rest }) => rest)
+      .sort((a, b) => a.channel.localeCompare(b.channel));
+  return (
+    JSON.stringify(normalize(baseChannels)) ===
+    JSON.stringify(normalize(candidateChannels))
+  );
+}
+
 /**
  * Deterministic summary of every concrete change the candidate makes against
  * its approved base, including exact changed field values and every post op
@@ -2374,11 +2389,21 @@ export function summarizeCandidateChanges(input: {
       ...Object.keys(input.candidatePlan),
     ]),
   ].filter((key) => !IGNORED_STRATEGY_DIFF_KEYS.has(key));
-  const strategyFieldsChanged = allTopKeys.filter(
-    (key) =>
+  const strategyFieldsChanged = allTopKeys.filter((key) => {
+    if (
+      key === "channels" &&
+      channelsDifferOnlyInRole(
+        input.basePlan.channels,
+        input.candidatePlan.channels,
+      )
+    ) {
+      return false;
+    }
+    return (
       JSON.stringify((input.basePlan as Record<string, unknown>)[key]) !==
-      JSON.stringify((input.candidatePlan as Record<string, unknown>)[key]),
-  );
+      JSON.stringify((input.candidatePlan as Record<string, unknown>)[key])
+    );
+  });
   const strategyFieldUpdates: Record<string, CmoSummaryFieldDiff> =
     Object.fromEntries(
       strategyFieldsChanged.map((key) => {
@@ -3520,12 +3545,12 @@ const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
     type: "boolean" as const,
     instructions:
-      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and previousAssistantReply if present. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts, including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question so the assistant can proceed. Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
+      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and previousAssistantReply if present. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts, including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question from previousAssistantReply after the owner stated an active goal in the conversation context (for example supplying what is launching, the target date, or the audience so the assistant can proceed). Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
   },
   matchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked (using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied; ignore any room speaker prefix). A brief owner request naturally expands into expected operational details: choosing specific entry IDs, adding or shifting pre-launch teaser/launch-day/post-launch follow-up slots around a requested launch date, choosing a concrete channel split or cadence adjustment when asked to move posts between channels, Explicit scope guardrails leaving unrelated items untouched, and using facts from sourceExcerpts or previousAssistantReply are all expected (answer yes). Answer no ONLY if proposedChange clearly adds unrequested scope (such as adding paid ads or raising budget when not asked, activating new channels not asked for, or rewriting unrelated parts of the plan), contradicts an explicit refusal or constraint in ownerMessage, or introduces unverified dates or facts that contradict the owner or sources.",
+      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked (using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied; ignore any room speaker prefix). A brief owner request naturally expands into expected operational details: choosing specific entry IDs, adding or shifting pre-launch teaser/launch-day/post-launch follow-up slots around a requested launch date, choosing a concrete channel split or cadence adjustment when asked to move posts between channels, updating an already-existing planned calendar entry (including an existing planned unlaunched ad draft in the calendar) with owner-provided material without adding budget or launching ads, Explicit scope guardrails leaving unrelated items untouched, and using facts from sourceExcerpts or previousAssistantReply are all expected (answer yes). Answer no ONLY if proposedChange clearly adds unrequested scope (such as adding paid ads or raising budget when not asked, launching ads unasked, activating new channels not asked for, or rewriting unrelated parts of the plan), contradicts an explicit refusal or constraint in ownerMessage, or introduces unverified dates or facts that contradict the owner or sources.",
   },
 };
 
@@ -3742,6 +3767,11 @@ const CMO_EXTERNAL_SOURCE_READ_SET = new Set<string>(
   CMO_SOURCE_READ_CAPABILITIES,
 );
 const CMO_CONTEXT_READ_SET = new Set<string>(CMO_CONTEXT_READ_CAPABILITIES);
+
+/** Whether a tool name is an external source read (web page, file, email, etc.). */
+export function isCmoExternalSourceTool(tool: string): boolean {
+  return CMO_EXTERNAL_SOURCE_READ_SET.has(tool);
+}
 
 export type CmoSourceReadExcerpt = {
   tool: string;
@@ -4345,7 +4375,7 @@ const CANDIDATE_AUTH_QUESTIONS = {
   candidateMatchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Default to yes whenever candidateSummary (the post ops and strategy/calendar diff Core will apply) faithfully executes what ownerMessage asked, using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied (ignore any room speaker prefix). Normal execution of a brief request should be answered yes: updating affected entries, shifting or adding pre-launch teaser/launch-day/follow-up posts around a requested launch date, moving posts off a requested quiet day and updating day-specific titles/briefs, updating channel cadences/splits and replacing or materializing drafts on the target channel when asked to shift posts between channels, adding or updating drafts on existing channels from verified sourceExcerpts, and resetting rewritten posts to draft. Answer no ONLY if candidateSummary clearly violates the owner's request: contradicts an explicit number, price, date, channel, or constraint in ownerMessage or sourceExcerpts; adds unrequested paid ads, budget, or new channels; cancels, removes, or skips unrelated posts or drops channels the owner did not ask to change; or changes channel cadences the owner did not ask to change or edits unrelated off-topic posts.",
+      "Default to yes whenever candidateSummary (the post ops and strategy/calendar diff Core will apply) faithfully executes what ownerMessage asked, using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied (ignore any room speaker prefix). Normal execution of a brief request should be answered yes: updating affected entries, shifting or adding pre-launch teaser/launch-day/follow-up posts around a requested launch date, moving posts off a requested quiet day and updating day-specific titles/briefs, updating channel cadences/splits and replacing or materializing drafts on the target channel when asked to shift posts between channels, updating already-existing planned calendar entries (including an existing planned unlaunched ad draft) without raising budget or launching ads, adding or updating drafts on existing or already-drafted workspace social channels from verified sourceExcerpts, and resetting rewritten posts to draft. Answer no ONLY if candidateSummary clearly violates the owner's request: contradicts an explicit number, price, date, channel, or constraint in ownerMessage or sourceExcerpts; adds unrequested paid ads, budget, or new channels (beyond already-existing planned unlaunched ad drafts or already-drafted workspace social channels); cancels, removes, or skips unrelated posts or drops channels the owner did not ask to change; or changes channel cadences the owner did not ask to change or edits unrelated off-topic posts.",
   },
   candidateFactsGrounded: {
     type: "boolean" as const,

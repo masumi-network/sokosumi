@@ -218,6 +218,8 @@ export {
 } from "./proactive.js";
 export {
   type BrandBrain,
+  type BrandBrainPatch,
+  brandBrainPatchSchema,
   brandBrainSchema,
   CMO_AIDA_STAGES,
   CMO_APPLY_MAX_COPIES,
