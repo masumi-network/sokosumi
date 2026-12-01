@@ -2274,7 +2274,7 @@ describe("SEO workspace integration", () => {
     ]);
     expect(
       within(audits).getByRole("button", {
-        name: "Open the report for a.example.com",
+        name: "Open report for a.example.com",
       }),
     ).toBeEnabled();
     expect(checks).toHaveAccessibleName("Free page check · Done · No result");

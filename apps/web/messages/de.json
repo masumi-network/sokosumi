@@ -15512,7 +15512,7 @@
           "pageCheck": "Kostenlose Seitenprüfung",
           "page": "Seite",
           "openReport": "Bericht öffnen",
-          "openReportFor": "Bericht für {site} öffnen"
+          "openReportFor": "Bericht öffnen: {site}"
         }
       },
       "runDiff": {

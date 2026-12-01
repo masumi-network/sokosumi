@@ -15512,7 +15512,7 @@
           "pageCheck": "Comprobación de página gratuita",
           "page": "Página",
           "openReport": "Abrir informe",
-          "openReportFor": "Abrir el informe de {site}"
+          "openReportFor": "Abrir informe de {site}"
         }
       },
       "runDiff": {
