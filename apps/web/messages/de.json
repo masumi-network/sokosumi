@@ -12512,7 +12512,28 @@
       },
       "rowCount": "{count, plural, one {# Zeile} other {# Zeilen}}",
       "columns": "Spalten",
-      "examples": "Beispiele"
+      "examples": "Beispiele",
+      "merge": {
+        "title": "Dokumente erstellen",
+        "description": "{count, plural, =0 {Diese Ansicht hat keine Zeilen für Dokumente.} one {Schreib eine Vorlage. Sokosumi füllt sie für die # Zeile aus und speichert das Dokument in einem neuen Ordner in Dateien.} other {Schreib eine Vorlage. Sokosumi füllt sie für jede der # Zeilen aus und speichert pro Zeile ein Dokument in einem neuen Ordner in Dateien.}}",
+        "tooMany": "Es gehen bis zu {limit} Zeilen auf einmal. Wähl die Zeilen aus, die du brauchst, oder filtere die Tabelle und versuch es dann noch einmal.",
+        "template": "Vorlage",
+        "hint": "{token} wird zum Wert der Zeile. Markdown geht: # Überschrift, **fett**.",
+        "insert": "Spalte einfügen",
+        "unknown": "Keine Spalte heißt „{names}“. Korrigier die Schreibweise oder füg eine Spalte mit den Buttons unten ein.",
+        "nameFrom": "Dokumente benennen nach",
+        "preview": "Vorschau der ersten Zeile",
+        "progress": "{done} von {total} wird gespeichert…",
+        "make": "{count, plural, one {# Dokument erstellen} other {# Dokumente erstellen}}",
+        "done": "{count, plural, one {# Dokument in „{folder}“ gespeichert.} other {# Dokumente in „{folder}“ gespeichert.}} Öffne eins, um es als PDF oder Word herunterzuladen.",
+        "failed": "Diese konnten nicht gespeichert werden: {names}",
+        "openFolder": "Ordner öffnen",
+        "folder": "Dokumente",
+        "fallbackName": "Zeile",
+        "loading": "Zeilen werden geladen…",
+        "column": "Spalte",
+        "insertOne": "{token} einfügen"
+      }
     },
     "ProjectScope": {
       "clearSearch": "Suche löschen",

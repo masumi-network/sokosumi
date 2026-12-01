@@ -12512,7 +12512,28 @@
       },
       "rowCount": "{count, plural, one {# row} other {# rows}}",
       "columns": "Columns",
-      "examples": "Examples"
+      "examples": "Examples",
+      "merge": {
+        "title": "Make documents",
+        "description": "{count, plural, =0 {This view has no rows to make documents from.} one {Write one template. Sokosumi fills it in for the # row and saves the document in a new Files folder.} other {Write one template. Sokosumi fills it in for each of the # rows and saves one document per row in a new Files folder.}}",
+        "tooMany": "This makes documents for up to {limit} rows at a time. Select the rows you need, or filter the Table, then try again.",
+        "template": "Template",
+        "hint": "Use {token} for a row's value. Markdown works: # heading, **bold**.",
+        "insert": "Insert a column",
+        "unknown": "No column is called “{names}”. Fix the spelling or insert a column with the buttons below.",
+        "nameFrom": "Name each document after",
+        "preview": "Preview of the first row",
+        "progress": "Saving {done} of {total}…",
+        "make": "{count, plural, one {Make # document} other {Make # documents}}",
+        "done": "{count, plural, one {Saved # document to “{folder}”.} other {Saved # documents to “{folder}”.}} Open one to download it as PDF or Word.",
+        "failed": "These could not be saved: {names}",
+        "openFolder": "Open folder",
+        "folder": "documents",
+        "fallbackName": "Row",
+        "loading": "Loading the rows…",
+        "column": "Column",
+        "insertOne": "Insert {token}"
+      }
     },
     "ProjectScope": {
       "clearSearch": "Clear search",
