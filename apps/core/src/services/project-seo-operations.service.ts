@@ -16,7 +16,10 @@ import {
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import { seasonalPayloadActions } from "@/helpers/project-seo-seasonal";
 import { serializableTransaction } from "@/lib/db/transaction";
-import type { SeoAnalysisBatch } from "@/lib/seo/analysis-batch";
+import {
+  type SeoAnalysisBatch,
+  storedSeoAnalysisBatch,
+} from "@/lib/seo/analysis-batch";
 import {
   requireSeoAnalysisDispatch,
   requireSeoAnalysisExecutor,
@@ -118,9 +121,11 @@ async function prepareSeoAnalysis(
     }),
   });
   if (previous) {
+    // A batch child stores its own request hash, but only a retry of the whole batch may replay it.
     if (
       previous.requestHash !== requestHash ||
-      previous.requestedBy !== actor.userId
+      previous.requestedBy !== actor.userId ||
+      storedSeoAnalysisBatch(previous.request)
     )
       throw conflict("This analysis key was already used for another request");
     return { previous };

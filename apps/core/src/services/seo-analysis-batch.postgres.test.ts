@@ -346,6 +346,20 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     expect(await analyses()).toEqual(first);
   });
 
+  it("refuses a single audit that repeats the first child's own request", async () => {
+    const body = fullAudit();
+    expect((await request(body)).status).toBe(200);
+    await finishTasks();
+    const first = await analyses();
+    const { primaryPageIds: _focus, ...child } = body;
+    const single = await request({
+      ...child,
+      pageIds: [ids.aHome, ids.aPricing],
+    });
+    expect(single.status, await single.clone().text()).toBe(409);
+    expect(await analyses()).toEqual(first);
+  });
+
   it("replays an exact retry after the saved page group changes", async () => {
     const scope = await prisma.projectSeoScope.create({
       data: {
