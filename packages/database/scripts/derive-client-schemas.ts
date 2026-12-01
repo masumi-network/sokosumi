@@ -227,7 +227,10 @@ function exactNames(label: string, actual: string[], expected: string[]): void {
 export function loadSchemaSources(directory: string): SchemaSource[] {
   const sources: SchemaSource[] = [];
   function walk(dir: string) {
-    for (const item of readdirSync(dir, { withFileTypes: true })) {
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    );
+    for (const item of entries) {
       const full = path.join(dir, item.name);
       if (item.isDirectory()) walk(full);
       else if (item.isFile() && item.name.endsWith(".prisma"))
@@ -561,7 +564,7 @@ export function publishClientSchemas(directory: string, output: Subsets): void {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const sources = loadSchemaSources(path.join(PACKAGE_ROOT, "prisma"));
   const placement = JSON.parse(
     readFileSync(path.join(PACKAGE_ROOT, "prisma/network-tables.json"), "utf8"),

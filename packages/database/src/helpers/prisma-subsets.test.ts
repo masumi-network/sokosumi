@@ -163,7 +163,7 @@ function hashDirectory(rootDir: string): {
   const files = new Map<string, string>();
   const walk = (dir: string) => {
     const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name),
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     );
     for (const entry of entries) {
       const fullPath = path.join(dir, entry.name);
@@ -182,7 +182,7 @@ function hashDirectory(rootDir: string): {
 
   const treeHash = createHash("sha256");
   for (const [rel, fileHash] of [...files.entries()].sort(([a], [b]) =>
-    a.localeCompare(b),
+    a < b ? -1 : a > b ? 1 : 0,
   )) {
     treeHash.update(`${rel}\0${fileHash}\n`);
   }
@@ -416,7 +416,7 @@ function generateFreshClientAndDmmf(
   const dumpScriptPath = path.join(workDir, "dump-dmmf.mjs");
   writeFileSync(dumpScriptPath, DMMF_GENERATOR_SCRIPT);
 
-  for (const fileName of readdirSync(schemaSourceDir)) {
+  for (const fileName of readdirSync(schemaSourceDir).sort()) {
     if (!fileName.endsWith(".prisma")) continue;
     let content = readFileSync(path.join(schemaSourceDir, fileName), "utf8");
     if (fileName === headerFileName) {
@@ -452,7 +452,10 @@ function validateUnionLinks(
 ): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
   const resolvedRoots = allowedSourceRoots.map((root) => realpathSync(root));
-  for (const entry of readdirSync(unionDir, { withFileTypes: true })) {
+  const entries = readdirSync(unionDir, { withFileTypes: true }).sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
+  for (const entry of entries) {
     const fullPath = path.join(unionDir, entry.name);
     const stat = lstatSync(fullPath);
     if (!stat.isSymbolicLink()) continue;

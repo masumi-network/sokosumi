@@ -11,6 +11,7 @@ import {
   watch,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -150,13 +151,13 @@ vi.mock("node:fs", async () => {
 });
 
 describe("derived client-only schemas", () => {
-  let scratch: string;
+  let scratch = "";
   let sources: SchemaSource[];
   let metadata: Datamodel;
   let output: Record<(typeof SIDES)[number], string>;
 
   beforeAll(() => {
-    scratch = mkdtempSync(path.join("/private/tmp", "sokosumi-derive-test-"));
+    scratch = mkdtempSync(path.join(tmpdir(), "sokosumi-derive-test-"));
     symlinkSync(
       path.join(ROOT, "node_modules"),
       path.join(scratch, "node_modules"),
@@ -166,7 +167,9 @@ describe("derived client-only schemas", () => {
     metadata = captureDatamodel(sources);
     output = renderClientSchemas(sources, placement, metadata);
   }, 30_000);
-  afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+  afterAll(() => {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+  });
 
   it("matches the tracked recursive input manifest and both committed outputs exactly", () => {
     const tracked = execFileSync(
@@ -185,6 +188,12 @@ describe("derived client-only schemas", () => {
       renderClientSchemas([...sources].reverse(), placement, metadata),
     ).toEqual(output);
     expect(deriveClientSchemas(sources, placement)).toEqual(output);
+  }, 30_000);
+
+  it("derives byte-identical schemas when input files are supplied in reverse order", () => {
+    const reversed = deriveClientSchemas([...sources].reverse(), placement);
+    for (const side of SIDES)
+      expect(Buffer.from(reversed[side])).toEqual(Buffer.from(output[side]));
   }, 30_000);
 
   it("retains every real scalar, key, attribute and same-side relation with exactly the projected metadata", () => {
@@ -295,6 +304,26 @@ describe("derived client-only schemas", () => {
     );
     publishClientSchemas(directory, changed);
     checkClientSchemas(directory, changed);
+  });
+
+  it("ignores abandoned staging directories during publication and drift checks", () => {
+    const directory = path.join(scratch, "staging", "client-subsets");
+    const abandoned = path.join(
+      path.dirname(directory),
+      ".client-subsets-stale",
+    );
+    mkdirSync(abandoned, { recursive: true });
+    writeFileSync(path.join(abandoned, "shared.prisma"), "incomplete");
+    publishClientSchemas(directory, output);
+    checkClientSchemas(directory, output);
+    expect(existsSync(abandoned)).toBe(true);
+    expect(
+      execFileSync(
+        "git",
+        ["check-ignore", "--", "schemas/.client-subsets-stale/shared.prisma"],
+        { cwd: ROOT, encoding: "utf8" },
+      ).trim(),
+    ).toBe("schemas/.client-subsets-stale/shared.prisma");
   });
 
   it("never reports success or publishes when derivation is interrupted", async () => {
