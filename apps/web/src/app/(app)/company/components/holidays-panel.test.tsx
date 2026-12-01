@@ -104,6 +104,7 @@ describe("HolidaysPanel company closure", () => {
       expect.objectContaining({ userId: "ub" }),
     );
     const [, options] = toast.success.mock.calls[0];
+    expect(options.duration).toBe(15_000);
     options.action.onClick();
     await vi.waitFor(() =>
       expect(service.removeLeave).toHaveBeenCalledTimes(2),

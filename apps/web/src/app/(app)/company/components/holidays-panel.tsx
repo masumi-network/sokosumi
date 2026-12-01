@@ -250,6 +250,8 @@ function AddLeaveDialog({
         }),
         made.length > 0
           ? {
+              // Long enough to read the counts and reach Undo.
+              duration: 15_000,
               action: {
                 label: t("closure.undo"),
                 onClick: () =>
