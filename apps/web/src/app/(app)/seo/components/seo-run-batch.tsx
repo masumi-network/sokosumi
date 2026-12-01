@@ -21,11 +21,9 @@ import type { SeoReportFileProps } from "./use-seo-report-files";
 export function SeoRunBatchSummary({
   batch,
   model,
-  versions,
 }: {
   batch: SeoRunBatch;
   model: SeoReportFileProps["model"];
-  versions: SeoReportFileProps["versions"];
 }) {
   const t = useTranslations("App.Seo.runs.batch");
   const setup = useTranslations("App.Seo.setup");
@@ -84,9 +82,7 @@ export function SeoRunBatchSummary({
                   <TableCell className="text-end">
                     <SeoReportFiles
                       model={model}
-                      versions={versions.filter(
-                        (version) => version.taskId === audit.taskId,
-                      )}
+                      versions={audit.report ? [audit.report] : []}
                       label={t("openReport")}
                       ariaLabel={t("openReportFor", { site })}
                     />

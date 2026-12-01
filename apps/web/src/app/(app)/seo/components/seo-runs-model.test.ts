@@ -498,6 +498,12 @@ describe("seoRunBatches", () => {
           pageUrls: ["https://a.example.com/", "https://a.example.com/pricing"],
           // Core's count, although the filtered runs row has none for the check.
           issues: 7,
+          report: {
+            taskId: "task-full-a",
+            at: new Date("2026-11-21T00:20:00Z"),
+            kind: "audit_full",
+            canRecover: false,
+          },
         },
         {
           analysisId: "full-b",
@@ -507,6 +513,12 @@ describe("seoRunBatches", () => {
           site: "b.example.com",
           pageUrls: ["https://b.example.com/"],
           issues: 3,
+          report: {
+            taskId: "task-full-b",
+            at: new Date("2026-11-21T00:10:00Z"),
+            kind: "audit_full",
+            canRecover: false,
+          },
         },
       ],
       pageCheck: {
@@ -517,6 +529,12 @@ describe("seoRunBatches", () => {
         site: "https://c.example.com/",
         pageUrls: ["https://c.example.com/"],
         issues: 1,
+        report: {
+          taskId: "task-check",
+          at: new Date("2026-11-20T23:55:00Z"),
+          kind: "page_check",
+          canRecover: false,
+        },
       },
     });
   });

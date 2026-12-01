@@ -495,7 +495,6 @@ export function SeoRuns({
           key={`${model.viewerKey}:${batch.id}`}
           batch={batch}
           model={model}
-          versions={versions}
         />
       ))}
       <SeoRunDayDialog

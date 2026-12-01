@@ -1,4 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import type { SeoReportVersion } from "./seo-report-files-model";
 import { SEO_CHECK_STALE_MS } from "./seo-setup-model";
 
 /** The checks that test the rules of a page: their issue count is the result of the run. */
@@ -244,6 +245,8 @@ export interface SeoRunBatchCheck {
   pageUrls: string[];
   /** Core's count of the issues on the check's own pages: null until it saved a result, or where it read only some. */
   issues: number | null;
+  /** The report of the check's Task, whatever the page and date filters show. Null before Core started a Task. */
+  report: SeoReportVersion | null;
 }
 
 /** Running while a check runs; partial when some checks failed and the others finished. */
@@ -319,6 +322,14 @@ export function seoRunBatches(
             : (pageUrls[0] ?? ""),
           pageUrls,
           issues: check.issues,
+          report: check.taskId
+            ? {
+                taskId: check.taskId,
+                at: check.savedAt ? new Date(check.savedAt) : new Date(started),
+                kind: check.kind,
+                canRecover: !check.savedAt && check.status !== "completed",
+              }
+            : null,
         };
       };
       const audits = batch.checks
