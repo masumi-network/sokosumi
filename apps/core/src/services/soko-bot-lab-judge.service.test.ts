@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CMO_PRODUCTION_TURN_PREFIX,
   SOKO_BOT_SCENARIOS,
   sokoBotJudgeVerdictSchema,
 } from "@sokosumi/soko-bot";
@@ -54,6 +55,7 @@ import type { OwnerJourney } from "@/services/evals/ownerbench/journeys";
 import { rejudgeEvalRunReport } from "@/services/evals/ownerbench/per-item-judge";
 import { rubricHash } from "@/services/evals/ownerbench/rubric-splits";
 import {
+  chainJudgePayload,
   isFatalJudgeError,
   type JudgeRunStopSignal,
   judgeEvalChainPerItem,
@@ -921,5 +923,199 @@ describe("per-item 3-vote chain judge", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("keeps the owner-facing chat answer as turn while preserving trailing suppressed CMO production and silent turns in backgroundTurns", async () => {
+    vi.mocked(getEnv).mockReturnValue({
+      ...realEnv,
+      SOKO_BOT_JUDGE_RUNNER: "claude-code",
+      SOKO_BOT_JUDGE_CLAUDE_CODE_MODEL: "claude-opus-5-5",
+    });
+    const findTurn = vi.mocked(prisma.sokoBotTurn.findFirst);
+    findTurn.mockResolvedValueOnce({
+      sokoBotId: "bot-1",
+      requestedByUserId: "user-1",
+      source: "CHAT",
+      status: "COMPLETED",
+      route: "MANAGE_WORK",
+      clientTurnId: "chat:owner-1",
+      userMessage: "Swap Friday's post to focus on case studies.",
+      finalAnswer: "Done: I updated Friday's post topic to case studies.",
+      versionId: "cmo-v29",
+      sokoBot: { name: "Cuso", userId: "user-1" },
+      toolCalls: [
+        {
+          capability: "write_strategy",
+          status: "SUCCEEDED",
+          input: '{"change":"Swap Friday post"}',
+          result: '{"ok":true}',
+          errorDetail: null,
+        },
+      ],
+      contextSnapshot: { packet: '{"business":"Acme"}' },
+    } as never);
+    findTurn.mockResolvedValueOnce({
+      sokoBotId: "bot-1",
+      requestedByUserId: "user-1",
+      source: "EVENT",
+      status: "FAILED",
+      route: null,
+      clientTurnId: `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:1:42`,
+      userMessage: "Production wake after strategy update.",
+      finalAnswer: "Nothing to add.",
+      versionId: "cmo-v29",
+      sokoBot: { name: "Cuso", userId: "user-1" },
+      toolCalls: [
+        {
+          capability: "update_social_post",
+          status: "FAILED",
+          input: '{"id":"post-1"}',
+          result: null,
+          errorDetail: "Transient render error",
+        },
+      ],
+      contextSnapshot: { packet: '{"business":"Acme-prod"}' },
+    } as never);
+
+    let capturedInstructions = "";
+    vi.mocked(runClaudeCodeJudge).mockImplementation(async (options) => {
+      capturedInstructions = options.instructions ?? "";
+      return { pass: true, reason: "Verified." };
+    });
+
+    await judgeEvalChainPerItem({
+      turnIds: ["turn-chat", "turn-prod"],
+      scenario,
+      roomLog: [],
+      items: [sampleItems[0]!],
+      votes: 1,
+      storeOnTurn: false,
+    });
+
+    const marker = "\n\nTRAJECTORY:\n";
+    const idx = capturedInstructions.indexOf(marker);
+    expect(idx).toBeGreaterThan(-1);
+    const payload = JSON.parse(
+      capturedInstructions.slice(idx + marker.length),
+    ) as {
+      turn: { finalAnswer: string; clientTurnId: string | null };
+      earlierTurns: unknown[];
+      backgroundTurns?: Array<{
+        finalAnswer: string;
+        status: string;
+        clientTurnId: string | null;
+        contextPacket: string | null;
+        toolCalls: Array<{ tool: string; status: string; result: string }>;
+      }>;
+      note: string;
+    };
+
+    expect(payload.turn.clientTurnId).toBe("chat:owner-1");
+    expect(payload.turn.finalAnswer).toBe(
+      "Done: I updated Friday's post topic to case studies.",
+    );
+    expect(payload.earlierTurns).toEqual([]);
+    expect(payload.backgroundTurns).toHaveLength(1);
+    expect(payload.backgroundTurns?.[0]).toMatchObject({
+      clientTurnId: `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:1:42`,
+      status: "FAILED",
+      finalAnswer: "Nothing to add.",
+      contextPacket: null,
+      toolCalls: [
+        {
+          tool: "update_social_post",
+          status: "FAILED",
+          result: "Transient render error",
+        },
+      ],
+    });
+    expect(payload.note).toContain("`backgroundTurns`");
+  });
+
+  it("handles multi-turn chains, non-silent trailing CMO production turns, and all-silent fallbacks in chainJudgePayload", () => {
+    const baseTurn = {
+      assistantName: "Cuso",
+      source: "CHAT" as const,
+      status: "COMPLETED" as const,
+      route: "MANAGE_WORK" as const,
+      runtimeInput: "msg",
+      contextPacket: '{"packet":1}',
+      toolCalls: [],
+    };
+    const transcripts: Parameters<typeof chainJudgePayload>[1] = [
+      { ...baseTurn, clientTurnId: "chat:1", finalAnswer: "Initial reply." },
+      {
+        ...baseTurn,
+        source: "EVENT",
+        clientTurnId: `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1:1:1`,
+        finalAnswer: "Nothing to add.",
+      },
+      {
+        ...baseTurn,
+        clientTurnId: "event:followup-1",
+        finalAnswer: "Follow-up confirmed for owner.",
+      },
+      {
+        ...baseTurn,
+        source: "EVENT",
+        clientTurnId: `${CMO_PRODUCTION_TURN_PREFIX}bot-1:2:1:1`,
+        finalAnswer: "Saved 4 scheduled drafts quietly.",
+      },
+      {
+        ...baseTurn,
+        source: "EVENT",
+        clientTurnId: "event:silent-tail",
+        finalAnswer: "Nothing new worth flagging.",
+      },
+    ];
+
+    const mixed = chainJudgePayload(scenario, transcripts, [], false);
+    expect(mixed.turn.clientTurnId).toBe("event:followup-1");
+    expect(mixed.turn.finalAnswer).toBe("Follow-up confirmed for owner.");
+    expect(mixed.earlierTurns).toHaveLength(2);
+    expect(mixed.earlierTurns[0]?.contextPacket).toBe('{"packet":1}');
+    expect(mixed.earlierTurns[1]?.contextPacket).toBeNull();
+    expect(mixed.backgroundTurns).toHaveLength(2);
+    expect(mixed.backgroundTurns?.map((t) => t.clientTurnId)).toEqual([
+      `${CMO_PRODUCTION_TURN_PREFIX}bot-1:2:1:1`,
+      "event:silent-tail",
+    ]);
+
+    const onlyProductionSpoken = chainJudgePayload(
+      scenario,
+      [
+        { ...baseTurn, clientTurnId: "chat:1", finalAnswer: "(no answer)" },
+        {
+          ...baseTurn,
+          source: "EVENT",
+          clientTurnId: `${CMO_PRODUCTION_TURN_PREFIX}bot-1:3:1:1`,
+          finalAnswer: "Published production update.",
+        },
+      ],
+      [],
+      false,
+    );
+    expect(onlyProductionSpoken.turn.clientTurnId).toBe(
+      `${CMO_PRODUCTION_TURN_PREFIX}bot-1:3:1:1`,
+    );
+    expect(onlyProductionSpoken.backgroundTurns).toBeUndefined();
+
+    const allSilent = chainJudgePayload(
+      scenario,
+      [
+        { ...baseTurn, clientTurnId: "chat:1", finalAnswer: "Nothing to add." },
+        {
+          ...baseTurn,
+          source: "EVENT",
+          clientTurnId: "event:2",
+          finalAnswer: "(no answer)",
+        },
+      ],
+      [],
+      false,
+    );
+    expect(allSilent.turn.clientTurnId).toBe("event:2");
+    expect(allSilent.earlierTurns).toHaveLength(1);
+    expect(allSilent.backgroundTurns).toBeUndefined();
   });
 });

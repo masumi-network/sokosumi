@@ -5,7 +5,7 @@ export const GTM_CHANNEL_FIT_WRITING_SKILL: WritingSkill = {
   group: "playbooks",
   name: "Channel weighting by business model",
   description:
-    "Use when weighting channels across primary, supporting, and syndicated tiers based on how the business sells.",
+    "Use when setting primary, supporting, and syndicated channel tiers; do NOT load for routine calendar edits, post rewrites, or single swaps.",
   channels: [],
   optInFlag: "gtmChannelWeighting",
   content: `# Channel weighting by business model

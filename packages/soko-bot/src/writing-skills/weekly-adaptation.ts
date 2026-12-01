@@ -14,7 +14,7 @@ export const WEEKLY_ADAPTATION_WRITING_SKILL: WritingSkill = {
   group: "playbooks",
   name: "Weekly adaptation",
   description:
-    "Use when running a weekly review or adapting next week's plan from recorded post performance and past experiments.",
+    "Use when running a weekly review or picking next week's test from recorded metrics; do NOT load for routine chat edits.",
   channels: [],
   optInFlag: "weeklyMetricsAdaptation",
   content: `# Weekly adaptation
