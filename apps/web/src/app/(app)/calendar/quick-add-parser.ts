@@ -17,6 +17,8 @@ export interface QuickAddParse {
   personId: string | null;
   /** `yyyy-MM-dd`. */
   date: string;
+  /** Whether the sentence named a day; without one `date` is only a default. */
+  dateGiven: boolean;
   /** Last day of a stretch of days away. */
   to: string | null;
   time: { hour: number; minute: number } | null;
@@ -123,6 +125,7 @@ export function parseQuickAdd(
 
   let date =
     kind === "leave" || kind === "contacts" ? today : addDays(today, 1);
+  let dateGiven = false;
   let to: string | null = null;
   let repeat: QuickAddParse["repeat"] = null;
 
@@ -139,13 +142,16 @@ export function parseQuickAdd(
   }
   if (repeat && typeof repeat === "object") {
     date = nextWeekday(today, repeat.weekday);
+    dateGiven = true;
   }
 
   if (/\btoday\b/.test(low)) {
     date = today;
+    dateGiven = true;
     title = title.replace(/\btoday\b/i, "");
   } else if (/\btomorrow\b/.test(low)) {
     date = addDays(today, 1);
+    dateGiven = true;
     title = title.replace(/\btomorrow\b/i, "");
   } else if (!repeat) {
     const weekday = title.match(WEEKDAY_WORD);
@@ -154,6 +160,7 @@ export function parseQuickAdd(
       // "Monday" on a Monday means next Monday when a time is not today's.
       const onOrAfter = nextWeekday(today, index);
       date = onOrAfter === today ? addDays(today, 7) : onOrAfter;
+      dateGiven = true;
       title = title.replace(WEEKDAY_WORD, "");
     }
   }
@@ -171,6 +178,7 @@ export function parseQuickAdd(
   if (range?.[1] && range[2]) {
     const month = MONTHS.indexOf(range[1].slice(0, 3).toLowerCase());
     date = monthDay(month, Number(range[2]));
+    dateGiven = true;
     if (range[4]) {
       const toMonth = range[3]
         ? MONTHS.indexOf(range[3].slice(0, 3).toLowerCase())
@@ -181,6 +189,7 @@ export function parseQuickAdd(
   } else if (dayFirst?.[1] && dayFirst[3]) {
     const month = MONTHS.indexOf(dayFirst[3].slice(0, 3).toLowerCase());
     date = monthDay(month, Number(dayFirst[1]));
+    dateGiven = true;
     if (dayFirst[2]) to = monthDay(month, Number(dayFirst[2]));
     title = title.replace(DATE_RANGE_DAY_FIRST, "");
   }
@@ -216,6 +225,7 @@ export function parseQuickAdd(
     kind,
     personId,
     date,
+    dateGiven,
     to,
     time,
     repeat,

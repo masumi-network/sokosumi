@@ -20,6 +20,7 @@ describe("parseQuickAdd", () => {
         kind: "tasks",
         personId: "pt",
         date: "2026-11-30",
+        dateGiven: true,
         to: null,
         time: { hour: 9, minute: 0 },
         repeat: { weekday: 0 },
@@ -115,5 +116,13 @@ describe("parseQuickAdd", () => {
 
   it("is null for an empty sentence", () => {
     expect(parseQuickAdd("   ", input)).toBeNull();
+  });
+
+  it("marks whether the sentence named a day, so a default never overrides the slot", () => {
+    const input = { today: "2026-12-01", people: [], viewerId: null };
+    expect(parseQuickAdd("Sokosumi calendar test", input)?.dateGiven).toBe(
+      false,
+    );
+    expect(parseQuickAdd("Lunch tomorrow 12:30", input)?.dateGiven).toBe(true);
   });
 });

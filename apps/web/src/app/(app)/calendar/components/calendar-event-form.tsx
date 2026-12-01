@@ -148,7 +148,7 @@ export function CalendarEventForm({
     const fill = { ...filled };
     const parsed = editingId ? null : parseQuickAdd(title, input);
     if (parsed && parsed.kind === "meetings") {
-      if (parsed.date !== filled.date) {
+      if (parsed.dateGiven && parsed.date !== filled.date) {
         next.date = parsed.date;
         fill.date = parsed.date;
       }
