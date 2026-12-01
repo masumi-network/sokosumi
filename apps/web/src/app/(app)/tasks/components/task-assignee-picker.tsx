@@ -23,6 +23,7 @@ import type { CoworkerOption } from "@/lib/types/coworker";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/utils/text";
 
+import { TaskAssigneeAway } from "./task-assignee-away";
 import { COMPOSER_PILL_CLASS } from "./task-composer-pill";
 
 const UNASSIGNED_VALUE = "__unassigned__";
@@ -196,6 +197,7 @@ export function TaskAssigneePicker({
           <AssigneeAvatar option={option} size="row" />
         </span>
         <span className="flex-1 truncate">{option.name}</span>
+        {option.away ? <TaskAssigneeAway away={option.away} /> : null}
         {isCurrent ? <Check className="size-4" aria-hidden /> : null}
       </CommandItem>
     );

@@ -32,7 +32,7 @@ export const readLeave: CalendarReader = async (ctx) => {
       startsOn: { lte: new Date(lastDay) },
       endsOn: { gte: new Date(firstDay) },
     },
-    include: { person: { select: { name: true } } },
+    include: { person: { select: { name: true, userId: true } } },
   });
   const entries: CalendarEntry[] = [];
   for (const row of rows) {
@@ -55,6 +55,7 @@ export const readLeave: CalendarReader = async (ctx) => {
           leaveId: row.id,
           personId: row.personId,
           personName: row.person.name,
+          userId: row.person.userId,
           leaveKind: row.kind,
           date,
           from,

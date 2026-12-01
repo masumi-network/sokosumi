@@ -2521,6 +2521,10 @@
         "overdue": "Überfällig · {date}",
         "updateError": "Das Fälligkeitsdatum konnte nicht geändert werden. Versuche es erneut."
       },
+      "Away": {
+        "until": "Abwesend bis {date}",
+        "overDue": "Abwesend {range}, auch am Fälligkeitstag"
+      },
       "Schedules": {
         "viewList": "Listenansicht",
         "viewGrid": "Rasteransicht",

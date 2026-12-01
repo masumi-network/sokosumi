@@ -436,6 +436,8 @@ export const companyLeaveCalendarItemSchema = z
     leaveId: z.uuid(),
     personId: z.uuid(),
     personName: z.string(),
+    /** The person's Sokosumi account, a member; null for someone without one. */
+    userId: z.string().nullable(),
     leaveKind: z.enum(["HOLIDAY", "SICK", "OTHER"]),
     /** This day. */
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

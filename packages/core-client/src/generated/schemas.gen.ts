@@ -42985,6 +42985,12 @@ export const CompanyLeaveCalendarItemSchema = {
         personName: {
             type: 'string'
         },
+        userId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         leaveKind: {
             type: 'string',
             enum: [
@@ -43035,6 +43041,7 @@ export const CompanyLeaveCalendarItemSchema = {
         'leaveId',
         'personId',
         'personName',
+        'userId',
         'leaveKind',
         'date',
         'from',

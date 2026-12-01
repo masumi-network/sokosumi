@@ -2521,6 +2521,10 @@
         "overdue": "Overdue · {date}",
         "updateError": "Could not update the due date. Try again."
       },
+      "Away": {
+        "until": "Away until {date}",
+        "overDue": "Away {range}, including the due date"
+      },
       "Schedules": {
         "viewList": "List view",
         "viewGrid": "Grid view",

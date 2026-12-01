@@ -2,6 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const listTaskScheduleAssigneeOptionsMock = vi.fn();
 const listTaskAssigneeMemberOptionsMock = vi.fn();
+const getWorkspaceCalendarMock = vi.fn();
+
+vi.mock("@/lib/services/task.service", () => ({
+  taskService: {
+    getWorkspaceCalendar: (...args: unknown[]) =>
+      getWorkspaceCalendarMock(...args),
+  },
+}));
 
 vi.mock("./task-schedule-assignee-options", () => ({
   listTaskScheduleAssigneeOptions: () => listTaskScheduleAssigneeOptionsMock(),
@@ -39,6 +47,7 @@ const COWORKER = {
 describe("listTaskAssigneeOptions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getWorkspaceCalendarMock.mockResolvedValue({ items: [] });
     listTaskAssigneeMemberOptionsMock.mockResolvedValue([MEMBER_OPTION]);
     listTaskScheduleAssigneeOptionsMock.mockResolvedValue([
       { id: "bot-1", kind: "sokoBot", name: "sokoBot" },
@@ -87,5 +96,37 @@ describe("listTaskAssigneeOptions", () => {
       "user-1",
       "coworker-1",
     ]);
+  });
+
+  it("marks members on Company leave today, and lists them when the read fails", async () => {
+    getWorkspaceCalendarMock.mockResolvedValueOnce({
+      items: [
+        {
+          kind: "companyLeave",
+          userId: "user-1",
+          from: "2026-12-08",
+          to: "2026-12-12",
+        },
+      ],
+    });
+    const options = await listTaskAssigneeOptions("org-1");
+    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
+      expect.objectContaining({ types: "leave" }),
+    );
+    expect(options.find((option) => option.id === "user-1")?.away).toEqual({
+      from: "2026-12-08",
+      to: "2026-12-12",
+    });
+
+    getWorkspaceCalendarMock.mockRejectedValueOnce(new Error("core down"));
+    const fallback = await listTaskAssigneeOptions("org-1");
+    expect(fallback.find((option) => option.id === "user-1")?.away).toBe(
+      undefined,
+    );
+  });
+
+  it("reads no leave in a personal workspace", async () => {
+    await listTaskAssigneeOptions(null);
+    expect(getWorkspaceCalendarMock).not.toHaveBeenCalled();
   });
 });

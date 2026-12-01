@@ -31,6 +31,8 @@ export interface CoworkerOption {
   /** Sort/recommend weight — higher surfaces first. From `Coworker.priority`. */
   priority?: number;
   profile?: CoworkerProfile;
+  /** Members only: their Company leave covering today. */
+  away?: { from: string; to: string };
   /** Curated ready-to-run task offers shown in the New Task picker. */
   offers?: CoworkerOffer[];
 }

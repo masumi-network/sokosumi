@@ -2521,6 +2521,10 @@
         "overdue": "Vencida · {date}",
         "updateError": "No se pudo cambiar la fecha límite. Inténtalo de nuevo."
       },
+      "Away": {
+        "until": "Ausente hasta el {date}",
+        "overDue": "Ausente {range}, también en la fecha límite"
+      },
       "Schedules": {
         "viewList": "Vista de lista",
         "viewGrid": "Vista de cuadrícula",

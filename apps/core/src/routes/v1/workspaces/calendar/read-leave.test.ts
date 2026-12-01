@@ -1,0 +1,57 @@
+import { describe, expect, it, vi } from "vitest";
+
+const findMany = vi.fn();
+vi.mock("@/lib/db/prisma", () => ({
+  default: {
+    companyLeave: { findMany: (...args: unknown[]) => findMany(...args) },
+  },
+}));
+
+const { readLeave } = await import("./read-leave");
+
+const WORKSPACE = "11111111-1111-7111-8111-111111111111";
+
+function row(userId: string | null) {
+  return {
+    id: "22222222-2222-7222-8222-222222222222",
+    personId: "33333333-3333-7333-8333-333333333333",
+    kind: "HOLIDAY",
+    startsOn: new Date("2026-12-08T00:00:00.000Z"),
+    endsOn: new Date("2026-12-12T00:00:00.000Z"),
+    person: { name: "Anna", userId },
+  };
+}
+
+function read() {
+  return readLeave({
+    workspaceId: WORKSPACE,
+    userId: "viewer",
+    query: {
+      from: new Date("2026-12-10T00:00:00.000Z"),
+      to: new Date("2026-12-11T00:00:00.000Z"),
+      limit: 50,
+    },
+    options: {},
+  } as unknown as Parameters<typeof readLeave>[0]);
+}
+
+describe("readLeave", () => {
+  it("names the member account a day of leave belongs to", async () => {
+    findMany.mockResolvedValueOnce([row("user-anna")]);
+    const { items } = await read();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      kind: "companyLeave",
+      date: "2026-12-10",
+      from: "2026-12-08",
+      to: "2026-12-12",
+      userId: "user-anna",
+    });
+  });
+
+  it("gives null for a Team person without an account", async () => {
+    findMany.mockResolvedValueOnce([row(null)]);
+    const { items } = await read();
+    expect(items[0]).toMatchObject({ userId: null });
+  });
+});
