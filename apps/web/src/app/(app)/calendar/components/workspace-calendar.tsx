@@ -1097,7 +1097,7 @@ function WorkspaceCalendarView({
         // to edge, out of the app's single gutter, under the header.
         embed
           ? "border-border h-[70dvh] w-full rounded-xl border"
-          : "-mx-4 -mb-4 h-[calc(100dvh-7.5rem)] md:-mt-4 md:h-[calc(100dvh-4rem)]",
+          : "-mx-4 -mb-4 h-[calc(100dvh-10rem-env(safe-area-inset-bottom))] md:-mt-4 md:h-[calc(100dvh-4rem)]",
       )}
       data-testid="workspace-calendar"
       data-view={view}

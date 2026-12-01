@@ -325,7 +325,10 @@ export function CalendarWeek({
         ref={openAtFocus}
         tabIndex={0}
       >
-        <div className="grid min-w-0" style={{ gridTemplateColumns: columns }}>
+        <div
+          className="grid min-w-0 pb-2"
+          style={{ gridTemplateColumns: columns }}
+        >
           <div className="bg-background sticky top-0 z-10" />
           {days.map((day) => {
             const today = day === todayKey;

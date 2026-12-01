@@ -428,6 +428,19 @@ describe("WorkspaceCalendar", () => {
     );
   });
 
+  it("ends the 24-hour grid at midnight with at most 16px of padding, and the calendar above the phone's tab bar", () => {
+    renderCalendar("?view=week&timezone=UTC");
+    const week = screen.getByTestId("calendar-week");
+    const grid = week.firstElementChild as HTMLElement;
+    // 24 hours of 44px, then at most the padding class (pb-2 = 8px).
+    expect(grid).toHaveClass("pb-2");
+    expect(week.querySelector("[data-grid]")).toHaveStyle({ height: "1056px" });
+    // The phone's calendar stops above the floating tab bar, not behind it.
+    expect(screen.getByTestId("workspace-calendar").className).toContain(
+      "env(safe-area-inset-bottom)",
+    );
+  });
+
   it("scrolls the 24-hour grid with no Earlier or Later buttons", () => {
     renderCalendar("?view=week&timezone=UTC");
     expect(screen.queryByTestId("calendar-earlier")).toBeNull();
