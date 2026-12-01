@@ -8,7 +8,7 @@ import {
 import { SokosumiJobStatus } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NetworkScope } from "@/lib/db/network-scope";
+import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
 import {
@@ -44,8 +44,8 @@ const {
   getPurchasesDiffMock,
   jobPurchaseFindManyMock,
   syncMetadataFindUniqueMock,
-  syncMetadataUpdateManyMock,
-  syncMetadataUpsertMock,
+  writeCursorMock,
+  stampMock,
   updateJobPurchaseByJobIdMock,
   refundJobMock,
   prismaTransactionMock,
@@ -77,8 +77,8 @@ const {
     getPurchasesDiffMock: vi.fn(),
     jobPurchaseFindManyMock: vi.fn(),
     syncMetadataFindUniqueMock: vi.fn(),
-    syncMetadataUpdateManyMock: vi.fn(),
-    syncMetadataUpsertMock: vi.fn(),
+    writeCursorMock: vi.fn(),
+    stampMock: vi.fn(),
     updateJobPurchaseByJobIdMock: vi.fn(),
     refundJobMock: vi.fn(),
     prismaTransactionMock: vi.fn(),
@@ -228,8 +228,6 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     syncMetadata: {
       findUnique: syncMetadataFindUniqueMock,
-      updateMany: syncMetadataUpdateManyMock,
-      upsert: syncMetadataUpsertMock,
     },
     $transaction: prismaTransactionMock,
   },
@@ -384,6 +382,17 @@ const mainnetScope = {
   netTransactionOnce: prismaTransactionMock,
 } as unknown as NetworkScope;
 
+/**
+ * Mainnet's lease as the tick holds it: a write runs on the Network's client
+ * as given, the stamp sends nothing, the cursor write is recorded.
+ */
+const mainnetLease = {
+  stamp: stampMock,
+  write: <T>(work: (db: NetworkDb) => Promise<T>) =>
+    work(mainnetScope.networkDb),
+  writeCursor: writeCursorMock,
+};
+
 function createExecutionOptions(
   overrides: Partial<{
     abortSignal: AbortSignal;
@@ -393,6 +402,7 @@ function createExecutionOptions(
 ) {
   return {
     scope: mainnetScope,
+    lease: mainnetLease,
     abortSignal: new AbortController().signal,
     deadlineMs: Date.now() + 60_000,
     shouldContinue: () => true,
@@ -445,8 +455,8 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       getPurchasesDiffMock,
       jobPurchaseFindManyMock,
       syncMetadataFindUniqueMock,
-      syncMetadataUpdateManyMock,
-      syncMetadataUpsertMock,
+      writeCursorMock,
+      stampMock,
       updateJobPurchaseByJobIdMock,
       refundJobMock,
       prismaTransactionMock,
@@ -461,6 +471,8 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     getPurchasesDiffMock.mockResolvedValue(ok([]));
     jobPurchaseFindManyMock.mockResolvedValue([]);
     syncMetadataFindUniqueMock.mockResolvedValue(null);
+    writeCursorMock.mockResolvedValue(undefined);
+    stampMock.mockResolvedValue(undefined);
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback(syncTransactionClient);
     });
@@ -1605,15 +1617,10 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       resetPurchaseCursor: true,
     });
 
-    expect(syncMetadataUpsertMock).toHaveBeenCalledWith({
-      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
-      create: {
-        key: PURCHASE_DIFF_SYNC_METADATA_KEY,
-        cursorId: null,
-        lastSyncedAt: new Date(0),
-      },
-      update: { cursorId: null, lastSyncedAt: new Date(0) },
-    });
+    expect(writeCursorMock).toHaveBeenCalledWith(
+      PURCHASE_DIFF_SYNC_METADATA_KEY,
+      { cursorId: null, lastSyncedAt: new Date(0) },
+    );
     expect(getPurchasesDiffMock).toHaveBeenCalledWith(
       new Date(0),
       null,

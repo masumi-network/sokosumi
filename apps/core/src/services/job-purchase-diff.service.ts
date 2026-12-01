@@ -11,6 +11,13 @@ import { captureExternalServiceError } from "@/lib/external-service-errors";
 import { networkKey } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { jobSyncInclude } from "@/services/job-sync-state.service";
+import {
+  isNetworkSyncRefusal,
+  type networkSyncLease,
+} from "@/services/network-sync-lease";
+
+/** Writes the cursor while the tick holds its lease (fenced on Preprod). */
+type CursorLease = Pick<ReturnType<typeof networkSyncLease>, "writeCursor">;
 
 /**
  * Cursor key for the purchase diff feed. Versioned like the registry cursor
@@ -73,6 +80,7 @@ const PURCHASE_DIFF_TIMEOUT_BUFFER_MS = 250;
 
 export interface PurchaseDiffSyncOptions {
   scope: NetworkScope;
+  lease: CursorLease;
   abortSignal: AbortSignal;
   /**
    * Applies one changed purchase to its job. A throw parks the cursor on the
@@ -362,14 +370,9 @@ async function readCursor(
   const key = networkKey(network, PURCHASE_DIFF_SYNC_METADATA_KEY);
   if (options.resetCursor) {
     const replayStart = new Date(0);
-    await sharedDb.syncMetadata.upsert({
-      where: { key },
-      create: {
-        key,
-        cursorId: null,
-        lastSyncedAt: replayStart,
-      },
-      update: { cursorId: null, lastSyncedAt: replayStart },
+    await options.lease.writeCursor(PURCHASE_DIFF_SYNC_METADATA_KEY, {
+      cursorId: null,
+      lastSyncedAt: replayStart,
     });
     // Cursor reset requested: replaying the full purchase diff.
     run.cursorReset = true;
@@ -388,14 +391,9 @@ async function readCursor(
     const initialStart = new Date(
       Date.now() - PURCHASE_DIFF_INITIAL_LOOKBACK_MS,
     );
-    await sharedDb.syncMetadata.upsert({
-      where: { key },
-      create: {
-        key,
-        cursorId: null,
-        lastSyncedAt: initialStart,
-      },
-      update: { cursorId: null, lastSyncedAt: initialStart },
+    await options.lease.writeCursor(PURCHASE_DIFF_SYNC_METADATA_KEY, {
+      cursorId: null,
+      lastSyncedAt: initialStart,
     });
     return {
       changedAt: initialStart,
@@ -428,9 +426,9 @@ async function readCursor(
       },
     );
     Sentry.captureException(invalidCursorError);
-    await sharedDb.syncMetadata.updateMany({
-      where: { key },
-      data: { cursorId: null },
+    await options.lease.writeCursor(PURCHASE_DIFF_SYNC_METADATA_KEY, {
+      cursorId: null,
+      lastSyncedAt: metadata.lastSyncedAt,
     });
   }
   return {
@@ -448,40 +446,30 @@ async function readCursor(
 
 /** Stores active scan progress without moving the safe watermark. */
 async function persistCursor(
-  scope: NetworkScope,
+  lease: CursorLease,
   safeWatermark: Date,
   cursor: { changedAt: Date; id: string | null },
   stableThrough: Date,
 ): Promise<void> {
-  const encodedCursor = encodePersistedCursor(cursor, stableThrough);
-  const key = networkKey(scope.network, PURCHASE_DIFF_SYNC_METADATA_KEY);
-  await scope.sharedDb.syncMetadata.upsert({
-    where: { key },
-    create: {
-      key,
-      cursorId: encodedCursor,
-      lastSyncedAt: safeWatermark,
-    },
-    update: {
-      cursorId: encodedCursor,
-      lastSyncedAt: safeWatermark,
-    },
+  await lease.writeCursor(PURCHASE_DIFF_SYNC_METADATA_KEY, {
+    cursorId: encodePersistedCursor(cursor, stableThrough),
+    lastSyncedAt: safeWatermark,
   });
 }
 
 /**
  * Clears the resume point once a run reaches its safe time horizon. Moving the
  * watermark to that horizon keeps normal empty runs cheap and arms the re-read
- * window for the next run. `updateMany` because readCursor always creates the
- * metadata row before a request.
+ * window for the next run. readCursor always creates the metadata row before
+ * a request; the lease's cursor write inserts it if it went missing since.
  */
 async function markCursorDrained(
-  scope: NetworkScope,
+  lease: CursorLease,
   stableThrough: Date,
 ): Promise<void> {
-  await scope.sharedDb.syncMetadata.updateMany({
-    where: { key: networkKey(scope.network, PURCHASE_DIFF_SYNC_METADATA_KEY) },
-    data: { cursorId: null, lastSyncedAt: stableThrough },
+  await lease.writeCursor(PURCHASE_DIFF_SYNC_METADATA_KEY, {
+    cursorId: null,
+    lastSyncedAt: stableThrough,
   });
 }
 
@@ -700,6 +688,9 @@ async function runPurchaseDiff(
         await options.applyPurchase(job, purchase);
         run.processed++;
       } catch (error) {
+        // The tick lost its lease or Preprod's control refused the write: the
+        // tick ends here and writes no cursor.
+        if (isNetworkSyncRefusal(error, options.scope.network)) throw error;
         // Park the cursor in front of this row so the next run retries it.
         emitCoreError(
           {
@@ -732,7 +723,7 @@ async function runPurchaseDiff(
 
     if (lastHandledCursor !== null) {
       await persistCursor(
-        options.scope,
+        options.lease,
         safeWatermark,
         lastHandledCursor,
         stableThrough,
@@ -782,6 +773,6 @@ async function runPurchaseDiff(
   }
 
   if (drained) {
-    await markCursorDrained(options.scope, stableThrough);
+    await markCursorDrained(options.lease, stableThrough);
   }
 }

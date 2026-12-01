@@ -36,6 +36,10 @@ import {
   JOB_SYNC_TRANSACTION_OPTIONS,
   jobSyncInclude,
 } from "@/services/job-sync-state.service";
+import {
+  isNetworkSyncRefusal,
+  type networkSyncLease,
+} from "@/services/network-sync-lease";
 
 const JOB_SYNC_CONCURRENCY = 5;
 const JOB_SYNC_REMOTE_TIMEOUT_BUFFER_MS = 250;
@@ -65,6 +69,15 @@ function emptyPhase(): JobSyncPhaseResult {
 
 export interface JobSyncExecutionOptions {
   scope: NetworkScope;
+  /**
+   * The tick's lease. Every Job write and the cursor go through it: on
+   * Preprod a write needs the lease, the switch, a readable control open at
+   * the tick's generation; on Mainnet only the cursor write needs the lease.
+   */
+  lease: Pick<
+    ReturnType<typeof networkSyncLease>,
+    "stamp" | "write" | "writeCursor"
+  >;
   abortSignal: AbortSignal;
   deadlineMs: number;
   /** Replays the whole purchase diff feed instead of resuming at the cursor. */
@@ -261,14 +274,17 @@ async function backfillJobPurchase(
       }
       const purchaseData = transformPurchaseToJobUpdate(purchase);
       try {
-        await jobPurchaseRepository.createJobPurchase(
-          {
-            jobId: job.id,
-            ...purchaseData,
-          },
-          options.scope.networkDb,
+        await options.lease.write((db) =>
+          jobPurchaseRepository.createJobPurchase(
+            {
+              jobId: job.id,
+              ...purchaseData,
+            },
+            db,
+          ),
         );
       } catch (error) {
+        if (isNetworkSyncRefusal(error, options.scope.network)) throw error;
         const code =
           error !== null &&
           typeof error === "object" &&
@@ -366,7 +382,13 @@ async function syncPurchaseTransaction(
     return false;
   }
 
-  await applyPurchaseState(options.scope, job, purchase, options.enqueueEmail);
+  await applyPurchaseState(
+    options.scope,
+    job,
+    purchase,
+    options.enqueueEmail,
+    options.lease.stamp,
+  );
   return true;
 }
 
@@ -424,6 +446,7 @@ async function syncAgentStatus(
     initialJob,
     agentJobStatusResult.value,
     options.enqueueEmail,
+    options.lease.stamp,
   );
   return true;
 }
@@ -481,15 +504,25 @@ async function runSyncPhase(
   phase.found = jobs.length;
 
   const limit = pLimit(JOB_SYNC_CONCURRENCY);
+  // Once a write is refused, no job of the phase starts: its node or seller
+  // call would come after the tick lost its lease or its generation.
+  let refused = false;
   const tasks = jobs.map((job) =>
     limit(async () => {
-      if (shouldStopSync(options, `Stopping before processing job ${job.id}`)) {
+      if (
+        refused ||
+        shouldStopSync(options, `Stopping before processing job ${job.id}`)
+      ) {
         return false;
       }
 
       try {
         return await processor(job, options);
       } catch (error) {
+        if (isNetworkSyncRefusal(error, options.scope.network)) {
+          refused = true;
+          throw error;
+        }
         emitCoreError(
           {
             operation: JOB_SYNC_OPERATION,
@@ -530,6 +563,10 @@ async function runSyncPhase(
   phase.processed = results.filter(
     (result) => result.status === "fulfilled" && result.value,
   ).length;
+  // Only a refusal rejects a task. It ends the tick once every job already
+  // started has settled, so each job's own failure is logged first.
+  const refusal = results.find((result) => result.status === "rejected");
+  if (refusal) throw refusal.reason;
 
   return phase;
 }
@@ -592,6 +629,7 @@ export const jobSyncService = {
       try {
         const purchaseDiff = await syncPurchasesFromDiff({
           scope: options.scope,
+          lease: options.lease,
           abortSignal: options.abortSignal,
           applyPurchase: (job, purchase) =>
             applyPurchaseState(
@@ -599,6 +637,7 @@ export const jobSyncService = {
               job,
               purchase,
               runOptions.enqueueEmail,
+              options.lease.stamp,
             ),
           deadlineMs: networkPhaseOptions.deadlineMs,
           shouldContinue: options.shouldContinue,
@@ -606,6 +645,8 @@ export const jobSyncService = {
         });
         diffProcessed = purchaseDiff.processed;
       } catch (error) {
+        // A refused write or cursor ends the tick: the later phases do not run.
+        if (isNetworkSyncRefusal(error, options.scope.network)) throw error;
         emitCoreError(
           { operation: JOB_SYNC_OPERATION, jobSyncPhase: "purchase-diff" },
           {
