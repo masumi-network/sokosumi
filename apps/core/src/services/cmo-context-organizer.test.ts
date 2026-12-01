@@ -865,4 +865,40 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
       versionOverride.current = null;
     }
   });
+
+  it("includes marketing-council in organized core writingSkills only when version.marketingCouncil is true", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    try {
+      versionOverride.current = { ...cmoV29 };
+      const withoutFlag = await organizeCmoContext({
+        sources: sources({ versionId: "cmo-v29" }),
+        turn: chat(
+          "What would April Dunford and Byron Sharp say about our positioning?",
+        ),
+        now: NOW,
+        picker: async () => new Map(),
+      });
+      expect(JSON.stringify(withoutFlag.core)).not.toContain(
+        "marketing-council",
+      );
+
+      versionOverride.current = { ...cmoV29, marketingCouncil: true };
+      const withFlag = await organizeCmoContext({
+        sources: sources({ versionId: "cmo-v29" }),
+        turn: chat(
+          "What would April Dunford and Byron Sharp say about our positioning?",
+        ),
+        now: NOW,
+        picker: async () => new Map(),
+      });
+      expect(withFlag.core).toMatchObject({
+        writingSkills: expect.arrayContaining([
+          expect.stringContaining("marketing-council: Use when "),
+        ]),
+      });
+    } finally {
+      versionOverride.current = null;
+    }
+  });
 });

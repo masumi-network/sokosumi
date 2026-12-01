@@ -14,6 +14,7 @@ import {
   cmoShortFormAnswer,
   cmoUsesGtmChannelWeighting,
   cmoUsesLaunchVideoStorytelling,
+  cmoUsesMarketingCouncil,
   cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   deferredToolsPromptSection,
@@ -530,6 +531,8 @@ export interface PreparedTurn {
   trendRadar?: boolean;
   /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
   launchVideoStorytelling?: boolean;
+  /** Opt-in CMO Marketing Council flag (extends skill reader schemas with `advisors`). */
+  marketingCouncil?: boolean;
   /** E8 deterministic stall detector in the runner loop; off when omitted. */
   stallDetector: boolean;
   /**
@@ -1022,6 +1025,7 @@ export async function prepareTurn(
     ...(cmoUsesLaunchVideoStorytelling(version)
       ? { launchVideoStorytelling: true }
       : {}),
+    ...(cmoUsesMarketingCouncil(version) ? { marketingCouncil: true } : {}),
     stallDetector: version.stallDetector === true,
     typedToolErrors: version.typedToolErrors === true,
     completionDecider: version.completionDecider === true,

@@ -1,12 +1,14 @@
 import type { MarketingStrategy } from "@sokosumi/database";
 import {
   type BrandBrain,
+  CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
   type CmoSystemSchedule,
   cmoHighlightsTools,
   cmoReadsOnDemand,
   cmoRoutineSkipReason,
   cmoUsesGtmChannelWeighting,
   cmoUsesLaunchVideoStorytelling,
+  cmoUsesMarketingCouncil,
   cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritesStrategyStep,
@@ -251,6 +253,7 @@ export function fullCmoMarketingContext(
         weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
         trendRadar: cmoUsesTrendRadar(version),
         launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+        marketingCouncil: cmoUsesMarketingCouncil(version),
       }).map((skill) => ({
         id: skill.id,
         name: skill.name,
@@ -762,6 +765,9 @@ export async function buildCmoBeatPacket(
         adaptationSections.push("", trends.markdown);
       }
     }
+  }
+  if (cmoUsesMarketingCouncil(version) && key === "cmo-monthly-strategy") {
+    adaptationSections.push("", CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST);
   }
   const lines = [
     `## Execution: ${

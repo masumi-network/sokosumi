@@ -4,6 +4,7 @@ import {
   type CmoBrandSectionKey,
   cmoUsesGtmChannelWeighting,
   cmoUsesLaunchVideoStorytelling,
+  cmoUsesMarketingCouncil,
   cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
@@ -731,6 +732,7 @@ export function cmoContextCore(input: {
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
     trendRadar: cmoUsesTrendRadar(version),
     launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+    marketingCouncil: cmoUsesMarketingCouncil(version),
   });
   const calendar = strategy?.calendar ?? [];
   return {

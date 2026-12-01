@@ -695,4 +695,97 @@ describe("deferred tools runtime (E17 / R7-B)", () => {
       expect.any(Object),
     );
   });
+
+  it("exposes marketing-council and advisors in skill reader schemas and call_tool only when marketingCouncil is true", async () => {
+    const executeCapability = vi.fn(async () => ({ ok: true }));
+    const offFound = findDeferredTools({
+      names: ["read_writing_skill", "read_skill"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_writing_skill", "read_skill"],
+      granted: new Set(["list_tasks", "read_writing_skill", "read_skill"]),
+    });
+    for (const match of offFound.matches) {
+      expect(JSON.stringify(match.inputSchema)).not.toContain(
+        "marketing-council",
+      );
+      expect(JSON.stringify(match.inputSchema)).not.toContain("april-dunford");
+    }
+
+    const onFound = findDeferredTools({
+      names: ["read_writing_skill", "read_skill"],
+      core: new Set(["list_tasks"]),
+      deferred: ["read_writing_skill", "read_skill"],
+      granted: new Set(["list_tasks", "read_writing_skill", "read_skill"]),
+      marketingCouncil: true,
+    });
+    const writeMatch = onFound.matches.find(
+      (match) => match.name === "read_writing_skill",
+    );
+    const readMatch = onFound.matches.find(
+      (match) => match.name === "read_skill",
+    );
+    expect(JSON.stringify(writeMatch?.inputSchema)).toContain(
+      "marketing-council",
+    );
+    expect(JSON.stringify(writeMatch?.inputSchema)).toContain("april-dunford");
+    expect(JSON.stringify(readMatch?.inputSchema)).toContain("april-dunford");
+
+    const { tools: offTools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_writing_skill"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_writing_skill"],
+        granted: ["list_tasks", "read_writing_skill"],
+      },
+      executeCapability,
+    });
+    await expect(
+      invokeTool(offTools, CALL_TOOL_NAME, {
+        name: "read_writing_skill",
+        input: { skill: "marketing-council", advisors: ["april-dunford"] },
+      }),
+    ).rejects.toThrow(/Invalid input for read_writing_skill/);
+    expect(executeCapability).not.toHaveBeenCalled();
+
+    const { tools: onTools } = buildTurnToolSet({
+      capabilities: ["list_tasks", "read_writing_skill", "read_skill"],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: ["read_writing_skill", "read_skill"],
+        granted: ["list_tasks", "read_writing_skill", "read_skill"],
+      },
+      marketingCouncil: true,
+      executeCapability,
+    });
+    await invokeTool(onTools, CALL_TOOL_NAME, {
+      name: "read_writing_skill",
+      input: {
+        skill: "marketing-council",
+        advisors: ["april-dunford", "alex-hormozi", "byron-sharp"],
+      },
+    });
+    expect(executeCapability).toHaveBeenCalledWith(
+      "read_writing_skill",
+      {
+        skill: "marketing-council",
+        advisors: ["april-dunford", "alex-hormozi", "byron-sharp"],
+      },
+      expect.any(Object),
+    );
+    await invokeTool(onTools, CALL_TOOL_NAME, {
+      name: "read_skill",
+      input: {
+        skill: "marketing-council",
+        advisors: ["seth-godin", "byron-sharp"],
+      },
+    });
+    expect(executeCapability).toHaveBeenLastCalledWith(
+      "read_skill",
+      {
+        skill: "marketing-council",
+        advisors: ["seth-godin", "byron-sharp"],
+      },
+      expect.any(Object),
+    );
+  });
 });

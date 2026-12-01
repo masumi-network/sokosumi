@@ -84,6 +84,7 @@ import {
 } from "./trends.js";
 import {
   availableWritingSkillIds,
+  MARKETING_COUNCIL_ADVISOR_IDS,
   type WritingSkillOptInOptions,
 } from "./writing-skills/index.js";
 
@@ -1558,9 +1559,26 @@ const defaultReadWritingSkillInputSchema = z.object({
   skill: z.enum(availableWritingSkillIds()),
 });
 
+const marketingCouncilAdvisorsSchema = z
+  .array(z.enum(MARKETING_COUNCIL_ADVISOR_IDS))
+  .min(1)
+  .max(12)
+  .optional();
+
+const marketingCouncilReadSkillInputSchema = z.object({
+  skill: z.string().trim().min(1).max(80),
+  advisors: marketingCouncilAdvisorsSchema,
+});
+
 function readWritingSkillInputSchema(
   options: WritingSkillOptInOptions = {},
 ): z.ZodType {
+  if (options.marketingCouncil === true) {
+    return z.object({
+      skill: z.enum(availableWritingSkillIds(options)),
+      advisors: marketingCouncilAdvisorsSchema,
+    });
+  }
   return options.gtmChannelWeighting === true ||
     options.weeklyMetricsAdaptation === true ||
     options.trendRadar === true ||
@@ -1579,6 +1597,9 @@ export function sokoBotToolInputSchema(
   }
   if (capability === "read_writing_skill") {
     return readWritingSkillInputSchema(options);
+  }
+  if (capability === "read_skill" && options.marketingCouncil === true) {
+    return marketingCouncilReadSkillInputSchema;
   }
   return SOKO_BOT_TOOL_INPUT_SCHEMAS[capability];
 }

@@ -17,6 +17,7 @@ import {
 import { cmoUsesTrendRadar } from "../trends.js";
 import {
   availableWritingSkills,
+  cmoUsesMarketingCouncil,
   WRITING_SKILLS,
 } from "../writing-skills/index.js";
 import { cmoUsesLaunchVideoStorytelling } from "./cmo-launch-video-skill.js";
@@ -360,6 +361,7 @@ export function checkVersionToolReferences(
             weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
             trendRadar: cmoUsesTrendRadar(version),
             launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+            marketingCouncil: cmoUsesMarketingCouncil(version),
           }).map((ws): [string, string] => [`writing:${ws.id}`, ws.content])
         : []),
       ...offered.map((capability): [string, string] => [

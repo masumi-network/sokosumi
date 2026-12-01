@@ -217,6 +217,14 @@ export interface SokoBotVersion {
    * where skill text, tool schemas, and behavior stay byte-identical.
    */
   launchVideoStorytelling?: true;
+  /**
+   * CMO only: enables the opt-in Marketing Council playbook (progressive-disclosure
+   * advisor dossiers via `advisors` on skill reads) and a quiet 3-lens stress-test
+   * on fresh monthly strategy runs. Omitted on all live and frozen versions
+   * (`v1..v40`, `cmo-v1..cmo-v29`), where skill text, tool schemas, and behavior
+   * stay byte-identical.
+   */
+  marketingCouncil?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

@@ -7,6 +7,7 @@ import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
 import { cmoUsesTrendRadar } from "../trends.js";
 import {
   availableWritingSkills,
+  cmoUsesMarketingCouncil,
   WRITING_SKILLS,
 } from "../writing-skills/index.js";
 import { applyAutoResultCardsSkill } from "./auto-result-cards.js";
@@ -115,6 +116,7 @@ function unreadableSkillNames(version: SokoBotVersion): string[] {
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
     trendRadar: cmoUsesTrendRadar(version),
     launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+    marketingCouncil: cmoUsesMarketingCouncil(version),
   });
   const readable = new Set([
     ...version.skills,
@@ -254,6 +256,14 @@ export function versionIntegrityProblems(
       problems.push(
         'launchVideoStorytelling requires "cmo-launch-video" skill',
       );
+    }
+  }
+  if (version.marketingCouncil === true) {
+    if (version.profile !== "cmo") {
+      problems.push('marketingCouncil requires profile: "cmo"');
+    }
+    if (!cmoReadsPlaybooks(version.skills)) {
+      problems.push('marketingCouncil requires "cmo-playbooks" skill');
     }
   }
   const seen = new Set<string>();

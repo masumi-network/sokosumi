@@ -316,6 +316,94 @@ describe("read_skill", () => {
     expect(upgradedLaunchRead.content).toContain("viral-storytelling");
     expect(upgradedLaunchRead.content).toContain("spring()");
   });
+
+  it("gates marketing-council behind profile=cmo and marketingCouncil=true and loads only seated advisor dossiers", async () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    const v40 = getSokoBotVersion("v40");
+
+    // Disabled on frozen cmo-v29 and non-CMO versions.
+    resolveSokoBotVersion.mockResolvedValue(cmoV29);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "marketing-council" }),
+    ).rejects.toThrow(/No skill "marketing-council"/);
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "marketing-council",
+      }),
+    ).rejects.toThrow(/Invalid option/);
+
+    resolveSokoBotVersion.mockResolvedValue({
+      ...v40,
+      marketingCouncil: true,
+    });
+    await expect(
+      readSkill(authorized("v40"), { skill: "marketing-council" }),
+    ).rejects.toThrow(/No skill "marketing-council"/);
+
+    // Enabled on opted-in CMO version: base read returns protocol only (progressive disclosure).
+    resolveSokoBotVersion.mockResolvedValue({
+      ...cmoV29,
+      marketingCouncil: true,
+    });
+    const protocolOnly = await readSkill(authorized("cmo-v29"), {
+      skill: "marketing-council",
+    });
+    expect(protocolOnly.skill).toBe("marketing-council");
+    expect(protocolOnly.content).toContain("# Marketing Council");
+    expect(protocolOnly.content).not.toContain("## Seated advisor dossiers");
+    expect(protocolOnly.content).not.toContain("## Core frameworks");
+
+    // Passing seated advisors appends ONLY those deduplicated dossiers in order.
+    const withSeated = await readSkill(authorized("cmo-v29"), {
+      skill: "marketing-council",
+      advisors: [
+        "april-dunford",
+        "alex-hormozi",
+        "byron-sharp",
+        "april-dunford",
+      ],
+    });
+    expect(withSeated.skill).toBe("marketing-council");
+    expect(withSeated.content).toContain("## Seated advisor dossiers");
+    expect(withSeated.content).toContain("# April Dunford");
+    expect(withSeated.content).toContain("# Alex Hormozi");
+    expect(withSeated.content).toContain("# Byron Sharp");
+    expect(withSeated.content).not.toContain("# Seth Godin");
+    expect(withSeated).toMatchObject({
+      advisors: ["april-dunford", "alex-hormozi", "byron-sharp"],
+    });
+
+    // read_writing_skill replay path returns identical seated dossier bundle.
+    const replayed = await readSkillAgain(
+      authorized("cmo-v29"),
+      "read_writing_skill",
+      {
+        skill: "marketing-council",
+        advisors: ["april-dunford", "alex-hormozi", "byron-sharp"],
+      },
+    );
+    expect(replayed.content).toBe(withSeated.content);
+
+    // Passing advisors on any other skill fails closed.
+    await expect(
+      readSkill(authorized("cmo-v29"), {
+        skill: "linkedin",
+        advisors: ["april-dunford"],
+      }),
+    ).rejects.toThrow(/only supported when reading "marketing-council"/);
+    await expect(
+      readSkill(authorized("cmo-v29"), {
+        skill: "cmo-launch-video",
+        advisors: ["april-dunford"],
+      }),
+    ).rejects.toThrow(/only supported when reading "marketing-council"/);
+    await expect(
+      readSkill(authorized("cmo-v29"), {
+        skill: "marketing-council",
+        advisors: ["not-an-advisor"],
+      }),
+    ).rejects.toThrow(/Invalid option/);
+  });
 });
 
 describe("skillOccasions", () => {
