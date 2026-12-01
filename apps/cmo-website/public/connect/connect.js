@@ -3,17 +3,32 @@
   const panels = [...document.querySelectorAll('[role="tabpanel"]')];
   const statusEl = document.querySelector("[data-copy-status]");
 
+  function panelFor(tab) {
+    const id = tab.dataset.panel || tab.getAttribute("aria-controls");
+    return id ? panels.find((panel) => panel.id === id) : null;
+  }
+
   function activateTab(tab, focusTab = false) {
-    const targetId = tab.getAttribute("aria-controls");
+    const target = panelFor(tab);
+    if (!target) return;
     for (const item of tabs) {
       const selected = item === tab;
       item.setAttribute("aria-selected", selected ? "true" : "false");
       item.tabIndex = selected ? 0 : -1;
     }
     for (const panel of panels) {
-      panel.hidden = panel.id !== targetId;
+      if (panel === target) panel.removeAttribute("hidden");
+      else panel.setAttribute("hidden", "until-found");
     }
+    tab.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     if (focusTab) tab.focus();
+  }
+
+  for (const panel of panels) {
+    panel.addEventListener("beforematch", () => {
+      const tab = tabs.find((item) => item.id === panel.getAttribute("aria-labelledby"));
+      if (tab) activateTab(tab);
+    });
   }
 
   for (const tab of tabs) {

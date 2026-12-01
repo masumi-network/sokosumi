@@ -95,7 +95,7 @@ async function withFixtures(
         const hire = async (sokoBotId: string, jobId: string) => {
           const turnId = randomUUID();
           await tx.$executeRaw`INSERT INTO soko_bot_turn (id, "updatedAt", "sokoBotId", "requestedByUserId", "workspaceId", source, "clientTurnId", "userMessage", "capabilityNames", "deadlineAt") VALUES (${turnId}::uuid, now(), ${sokoBotId}::uuid, ${MEMBER}, ${WS}::uuid, 'CHAT', ${turnId}, 'hire', ARRAY[]::text[], now())`;
-          await tx.$executeRaw`INSERT INTO soko_bot_delegation (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "jobId") VALUES (${randomUUID()}::uuid, now(), ${turnId}::uuid, 'call', 'JOB', 'hire', 'mainnet', ${jobId})`;
+          await tx.$executeRaw`INSERT INTO soko_bot_delegation (id, "updatedAt", "turnId", "toolCallId", kind, action, network) VALUES (${randomUUID()}::uuid, now(), ${turnId}::uuid, 'call', 'JOB', 'hire', 'mainnet')`;
           expect(
             await tx.$executeRaw(
               delegationJobLink({

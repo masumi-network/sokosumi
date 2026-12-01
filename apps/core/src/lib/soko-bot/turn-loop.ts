@@ -758,7 +758,8 @@ export function turnToolDescriptions(
   version: Pick<
     SokoBotVersion,
     "texts" | "autoResultCards" | "messaging" | "planLoop"
-  >,
+  > &
+    Partial<Pick<SokoBotVersion, "leanCloseoutAndGrounding">>,
   capabilities: readonly SokoBotCapability[],
 ): Partial<Record<SokoBotCapability, string>> {
   return {

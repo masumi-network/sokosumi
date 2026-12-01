@@ -221,8 +221,6 @@ export function sokoBotCatchUpGate(db: Client, { shared, mainnet }: Layout) {
     SELECT
       (SELECT count(*) FROM ${qualified(shared, "soko_bot_turn")}
         WHERE "network" IS NULL) AS soko_bot_turn,
-      (SELECT count(*) FROM ${qualified(shared, "soko_bot_delegation")}
-        WHERE "network" IS NULL AND "jobId" IS NOT NULL) AS soko_bot_delegation,
       (SELECT count(*) FROM ${qualified(mainnet, "soko_bot_schedule")}
         WHERE "network" IS NULL AND "jobId" IS NOT NULL) AS soko_bot_schedule
   `,

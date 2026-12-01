@@ -8041,7 +8041,6 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
-      "job_1",
       "mainnet",
       expect.any(Date),
       SCOPE.turnId,
@@ -8053,7 +8052,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     );
     expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
       }),
     );
   });
@@ -8169,7 +8168,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(decisionUpdateManyMock).not.toHaveBeenCalled();
     expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
       }),
     );
   });
@@ -8204,7 +8203,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
       .digest("hex");
     decisionFindFirstMock.mockResolvedValue(hireDecision("PROCESSING"));
     delegationFindUniqueMock.mockResolvedValue({
-      jobId: null,
+      jobLink: null,
       outcome: "ambiguous",
       error: JSON.stringify({
         version: 1,
@@ -8658,7 +8657,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
     );
     expect(subtaskMove.executeRaw).toHaveBeenCalledWith(
       expect.objectContaining({
-        values: ["mainnet", SCOPE.turnId, `decision:${DECISION_ID}`, "job_1"],
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
       }),
     );
   });
@@ -16211,6 +16210,19 @@ describe("Content Studio image tools", () => {
       status: "QUEUED",
       credits: 4,
       studioUrl: "/studio?projectId=project-1",
+      note: "Started. An image takes about a minute; check it with get_image.",
+    });
+  });
+
+  it("tells the model the image is ready now when generate_image returns SUCCEEDED synchronously", async () => {
+    images.create.mockResolvedValue({ id: "job-sync", status: "SUCCEEDED" });
+    const result = await generate(ownerChat, request, "call-sync");
+    expect(result).toMatchObject({
+      jobId: "job-sync",
+      status: "SUCCEEDED",
+      credits: 4,
+      studioUrl: "/studio?projectId=project-1",
+      note: "Ready now: call get_image in this turn for its fileId and link (do not call wait_for).",
     });
   });
 

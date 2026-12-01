@@ -47,7 +47,7 @@ The CLI checks npm at most once a day and never writes the notice to stdout. `so
 
 ## Confirm the account and target
 
-[VERIFIED: `apps/cli/src/cli/index.ts`, `apps/cli/src/cli/auth-whoami.ts`, `apps/cli/src/cli/auth-status.ts`] Human setup uses OAuth or a user API key. Run `auth whoami --json` to verify the account and platform role with Core. `auth status` reports authentication state. Neither output proves permission for every action.
+[VERIFIED: `apps/cli/src/cli/index.ts`, `apps/cli/src/cli/auth-whoami.ts`, `apps/cli/src/cli/auth-status.ts`] Human setup uses OAuth or a user API key. Run `auth whoami --json` to verify the account and platform role with Core. `auth status` reports authentication state; `sokosumi status --json` adds the CLI version. Neither output proves permission for every action.
 
 [VERIFIED: `apps/cli/src/auth/auth-manager.ts`, `apps/cli/src/auth/oauth.ts`] The CLI supports OS-vault credentials and explicit environment or stdin input. `SOKOSUMI_API_KEY` takes precedence over `SOKOSUMI_AUTH_TOKEN`; both override saved OAuth credentials. Before switching browser accounts, clear those variables from the shell. Switch the browser's actual account, run `auth login`, then verify `auth whoami`. CLI logout clears local credentials; it does not switch the browser account.
 

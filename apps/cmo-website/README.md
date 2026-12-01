@@ -58,9 +58,9 @@ stay dark. Cuso and the final logo have a dark file from the brand guide
 (`-white-outline` poses, `mascot-top-white`), paired with the light one by the
 `on-light` / `on-dark` classes; the animated hero Cuso gets the same white edge in CSS.
 
-## Sign up
+## Waitlist
 
-Main CTAs go to https://app.cmo.xyz/signup.
+Primary CTAs join the early-access waitlist (`POST /api/waitlist` in `api/waitlist.js`); `Log in` stays at https://app.cmo.xyz/login.
 
 ## Keeping the copy true
 

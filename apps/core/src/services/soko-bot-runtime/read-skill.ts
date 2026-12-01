@@ -1,6 +1,7 @@
 import {
   applyAutoResultCardsSkill,
   applyLaunchVideoStorytellingSkill,
+  applyLeanCloseoutSkill,
   availableWritingSkills,
   cmoRevisedWritingSkills,
   cmoUsesGtmChannelWeighting,
@@ -152,8 +153,11 @@ export async function readSkill(authorized: SkillReadContext, input: unknown) {
   if (version.skills.includes(id)) {
     const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
     if (skill) {
-      const resolved = applyLaunchVideoStorytellingSkill(
-        applyAutoResultCardsSkill(skill, version),
+      const resolved = applyLeanCloseoutSkill(
+        applyLaunchVideoStorytellingSkill(
+          applyAutoResultCardsSkill(skill, version),
+          version,
+        ),
         version,
       );
       return {

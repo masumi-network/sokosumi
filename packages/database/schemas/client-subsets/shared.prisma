@@ -4894,7 +4894,7 @@ model SokoBotDelegation {
   taskId String?
   task   Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
-  jobId String?
+  jobId String? @ignore
 
 
   /// Entity status the bot last reacted to; the events sync wakes the bot when it drifts.
