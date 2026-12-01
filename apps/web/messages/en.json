@@ -11317,7 +11317,7 @@
         "Checklist": {
           "title": "What investors ask for",
           "progress": "{done} of {total} in the room",
-          "hint": "Each upload lands in its own folder of the room. A file elsewhere counts when its name or folder says what it is.",
+          "hint": "Upload into an item to tick it, or name a file after it.",
           "present": "In the room",
           "missing": "Missing",
           "upload": "Upload {item}",

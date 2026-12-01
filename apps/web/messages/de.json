@@ -11317,7 +11317,7 @@
         "Checklist": {
           "title": "Was Investoren sehen wollen",
           "progress": "{done} von {total} im Raum",
-          "hint": "Jeder Upload landet in einem eigenen Ordner des Raums. Eine Datei woanders zählt, wenn ihr Name oder Ordner sagt, was sie ist.",
+          "hint": "Lade eine Datei in einen Punkt hoch, um ihn abzuhaken, oder benenne sie danach.",
           "present": "Im Raum",
           "missing": "Fehlt",
           "upload": "{item} hochladen",

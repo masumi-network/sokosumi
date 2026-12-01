@@ -1,7 +1,7 @@
 "use client";
 
 import type { DataRoomTreeRow } from "@sokosumi/core-client";
-import { Circle, CircleCheck, Upload } from "lucide-react";
+import { Check, Circle, Upload } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -70,10 +70,13 @@ export function DataRoomChecklist({
             className="flex min-h-12 min-w-0 items-center gap-3 px-1 py-1.5"
           >
             {item.file ? (
-              <CircleCheck
+              // Filled, so a done row reads apart from the open circles at a glance.
+              <span
                 aria-hidden
-                className="text-foreground size-4 shrink-0"
-              />
+                className="bg-foreground text-background flex size-4 shrink-0 items-center justify-center rounded-full"
+              >
+                <Check className="size-3" strokeWidth={3} />
+              </span>
             ) : (
               <Circle
                 aria-hidden
