@@ -24,6 +24,7 @@ import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived";
 import german from "../../../../../messages/de.json";
 import messages from "../../../../../messages/en.json";
+import spanish from "../../../../../messages/es.json";
 import { SeoAutomation } from "./seo-monitors";
 import {
   openCheckOptions,
@@ -2282,6 +2283,60 @@ describe("SEO workspace integration", () => {
     });
     expect(within(summary).getAllByRole("table")).toHaveLength(1);
     expect(screen.queryByText(/0 full audits/)).toBeNull();
+  });
+
+  it("agrees the Spanish state of a batch with its several audits", () => {
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [seoTestMetric()];
+    workspace.runs = [];
+    workspace.observations = [];
+    const blog = {
+      ...workspace.pages[0],
+      id: "blog",
+      url: "https://blog.example.com/",
+    };
+    workspace.pages.push(blog);
+    workspace.analyses = [workspace.pages[0].id, blog.id].map((pageId) => ({
+      id: `audit-${pageId}`,
+      kind: "audit_full" as const,
+      status: "failed" as const,
+      taskId: `task-${pageId}`,
+      pageIds: [pageId],
+      primaryPageId: pageId,
+      scopeVersion: 1,
+      createdAt: new Date("2026-11-12T09:00:00Z"),
+      batchId: "batch-1",
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    clients.push(client);
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="es"
+          messages={spanish}
+          timeZone="UTC"
+          formats={createFormats()}
+        >
+          <SeoResultMessagesProvider messages={messages.App.Seo}>
+            <NuqsTestingAdapter searchParams="?tab=traffic" hasMemory>
+              <SeoWorkspace workspace={workspace} />
+            </NuqsTestingAdapter>
+          </SeoResultMessagesProvider>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("region", { name: "2 auditorías completas · Fallaron" }),
+    ).toBeVisible();
   });
 
   it("puts the runs on a timeline, newest on the right, with the date filter below the checks", async () => {

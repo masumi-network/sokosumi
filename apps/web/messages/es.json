@@ -14905,14 +14905,14 @@
         "runFullAudits": "{count, plural, =1 {Iniciar auditoría completa} other {Iniciar # auditorías completas}}",
         "fullAuditsPrice": "{count, plural, =1 {# auditoría completa} other {# auditorías completas}} · aproximadamente {credits, plural, =1 {# crédito} other {# créditos}}",
         "focus": {
-          "label": "Páginas principales",
-          "help": "Cada página principal recibe su propia auditoría completa. Pagas lo que usa cada auditoría, como mínimo {credits} créditos por auditoría. Las comprobaciones de página son gratis.",
-          "choose": "Elegir páginas principales",
+          "label": "Páginas de enfoque",
+          "help": "Cada página de enfoque recibe su propia auditoría completa. Pagas lo que usa cada auditoría, como mínimo {credits} créditos por auditoría. Las comprobaciones de página son gratis.",
+          "choose": "Elegir páginas de enfoque",
           "search": "Buscar páginas",
           "empty": "No se encontró ninguna página.",
-          "limit": "Hasta {count} páginas principales",
+          "limit": "Hasta {count} páginas de enfoque",
           "remove": "Quitar {page}",
-          "checked": "+ {count, plural, =1 {# página comprobada} other {# páginas comprobadas}} como enlaces adicionales",
+          "checked": "+ {count, plural, =1 {# página comprobada como enlace adicional} other {# páginas comprobadas como enlaces adicionales}}",
           "status": "Páginas de enfoque: {pages}",
           "show": "Mostrar",
           "hide": "Ocultar"
@@ -15491,9 +15491,9 @@
           "title": "{count, plural, one {# auditoría completa} other {# auditorías completas}}",
           "state": {
             "running": "En curso",
-            "completed": "Terminada",
-            "partial": "Terminada en parte: {count, plural, one {una comprobación falló} other {# comprobaciones fallaron}}",
-            "failed": "Falló"
+            "completed": "{audits, plural, one {Terminada} other {Terminadas}}",
+            "partial": "{audits, plural, one {Terminada en parte} other {Terminadas en parte}}: {count, plural, one {una comprobación falló} other {# comprobaciones fallaron}}",
+            "failed": "{audits, plural, one {Falló} other {Fallaron}}"
           },
           "checkStatus": {
             "requested": "Esperando para empezar",
@@ -15509,7 +15509,7 @@
           "issueCount": "{count, plural, one {# problema} other {# problemas}}",
           "noResult": "Sin resultado",
           "noResultYet": "Aún sin resultado",
-          "pageCheck": "Comprobación de página gratis",
+          "pageCheck": "Comprobación de página gratuita",
           "page": "Página",
           "openReport": "Abrir informe",
           "openReportFor": "Abrir el informe de {site}"

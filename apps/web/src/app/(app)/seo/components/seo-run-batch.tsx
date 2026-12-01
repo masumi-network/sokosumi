@@ -45,7 +45,11 @@ export function SeoRunBatchSummary({
         {audits.length ? t("title", { count: audits.length }) : t("pageCheck")}
         <span className="text-muted-foreground font-normal">
           {" · "}
-          {t(`state.${batch.state}`, { count: batch.failed })}
+          {/* Spanish agrees the state with the title: one audit or a page check, or several audits. */}
+          {t(`state.${batch.state}`, {
+            count: batch.failed,
+            audits: audits.length || 1,
+          })}
         </span>
       </h4>
       {audits.length ? (
