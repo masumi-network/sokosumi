@@ -103,7 +103,7 @@ describe("SeoExportMenu", () => {
     // It carries the only way to the new Table: it stays until dismissed.
     expect(options).toMatchObject({ duration: Infinity, closeButton: true });
     options.action.onClick();
-    expect(m.push).toHaveBeenCalledWith("/drive/tables/table-1");
+    expect(m.push).toHaveBeenCalledWith("/tables/table-1");
   });
 
   it("exports English column names and the original search query from a German menu", async () => {

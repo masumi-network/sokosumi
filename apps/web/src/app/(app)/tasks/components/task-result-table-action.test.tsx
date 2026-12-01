@@ -104,7 +104,7 @@ it("saves the table as the reader sees it and then links to it", async () => {
   expect(m.success.mock.calls[0][1]).not.toHaveProperty("duration");
   expect(screen.getByRole("link", { name: "Open table" })).toHaveAttribute(
     "href",
-    "/drive/tables/table-1",
+    "/tables/table-1",
   );
 });
 
@@ -118,7 +118,7 @@ it("keeps the link when the row mounts again, so a second press cannot make a se
   renderResult();
   expect(screen.getByRole("link", { name: "Open table" })).toHaveAttribute(
     "href",
-    "/drive/tables/table-1",
+    "/tables/table-1",
   );
   expect(
     screen.queryByRole("button", { name: "Save as table" }),
