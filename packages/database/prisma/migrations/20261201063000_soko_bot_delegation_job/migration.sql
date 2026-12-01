@@ -11,7 +11,7 @@
 -- and the statements before the one that waited stay applied, for example the
 -- index without the table. The next deploy stops at P3009. Nothing needs
 -- undoing: run `pnpm exec prisma migrate resolve --rolled-back
--- 20261130202609_soko_bot_delegation_job` on the direct URL (DATABASE_URL_UNPOOLED),
+-- 20261201063000_soko_bot_delegation_job` on the direct URL (DATABASE_URL_UNPOOLED),
 -- then deploy again; the rerun skips what exists and creates the rest. Before
 -- resolving, check that what exists is this file's, by definition and not by
 -- name: IF NOT EXISTS skips any object that already holds the name.
