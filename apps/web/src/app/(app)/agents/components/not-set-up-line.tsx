@@ -7,7 +7,7 @@ import { AgentsSectionLink } from "@/components/agents/directory/agents-page";
 type Member = SokoBotTeam["members"][number];
 
 /** Where owners and admins make an invite link. */
-const INVITE_LINKS_HREF = "/organization#invite-links";
+const INVITE_LINKS_HREF = "/company/team#invite-links";
 
 /**
  * One line at the end of the Soko Bots section: teammates without a bot, and

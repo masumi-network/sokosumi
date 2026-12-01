@@ -1289,6 +1289,7 @@ export type SokoBotTurn = {
     qualityModel?: string | null;
     judgedAt?: Date | null;
     userMessage: string;
+    question?: string | null;
     resultPreviews?: Array<ChatResultDescriptor>;
     finalAnswer: string | null;
     classification: {

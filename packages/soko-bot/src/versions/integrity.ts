@@ -4,6 +4,7 @@ import {
 } from "../cmo-gtm.js";
 import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
+import { cmoUsesTrendRadar } from "../trends.js";
 import {
   availableWritingSkills,
   WRITING_SKILLS,
@@ -99,6 +100,7 @@ function unreadableSkillNames(version: SokoBotVersion): string[] {
   const readableWritingSkills = availableWritingSkills({
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
   });
   const readable = new Set([
     ...version.skills,
@@ -203,6 +205,14 @@ export function versionIntegrityProblems(
   }
   if (version.weeklyMetricsAdaptation === true && version.profile !== "cmo") {
     problems.push('weeklyMetricsAdaptation requires profile: "cmo"');
+  }
+  if (version.trendRadar === true) {
+    if (version.profile !== "cmo") {
+      problems.push('trendRadar requires profile: "cmo"');
+    }
+    if (!cmoReadsPlaybooks(version.skills)) {
+      problems.push('trendRadar requires "cmo-playbooks" skill');
+    }
   }
   const seen = new Set<string>();
   for (const id of version.skills) {

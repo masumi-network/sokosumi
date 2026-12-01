@@ -3,6 +3,7 @@ import {
   CMO_RESEARCH_GROUPS,
   type CmoBrandSectionKey,
   cmoUsesGtmChannelWeighting,
+  cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
   getSokoBotVersion,
@@ -727,6 +728,7 @@ export function cmoContextCore(input: {
   const writingSkills = cmoWritingSkills(version.skills, {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
   });
   const calendar = strategy?.calendar ?? [];
   return {

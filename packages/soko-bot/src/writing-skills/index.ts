@@ -6,6 +6,10 @@ import { LONG_FORM_WRITING_SKILLS } from "./long-form.js";
 import { OUTREACH_WRITING_SKILLS } from "./outreach.js";
 import { PAGE_WRITING_SKILLS } from "./pages.js";
 import { SOCIAL_WRITING_SKILLS } from "./social.js";
+import {
+  TREND_ADAPTATION_SKILL_ID,
+  TREND_ADAPTATION_WRITING_SKILL,
+} from "./trend-adaptation.js";
 import type {
   WritingSkill,
   WritingSkillGroup,
@@ -19,6 +23,8 @@ import {
 
 export {
   GTM_CHANNEL_FIT_WRITING_SKILL,
+  TREND_ADAPTATION_SKILL_ID,
+  TREND_ADAPTATION_WRITING_SKILL,
   WEEKLY_ADAPTATION_SKILL_ID,
   WEEKLY_ADAPTATION_WRITING_SKILL,
   type WritingSkillOptInFlag,
@@ -47,6 +53,7 @@ export const WRITING_SKILLS: readonly WritingSkill[] = [
   ...GROWTH_WRITING_SKILLS,
   GTM_CHANNEL_FIT_WRITING_SKILL,
   WEEKLY_ADAPTATION_WRITING_SKILL,
+  TREND_ADAPTATION_WRITING_SKILL,
 ];
 
 /** Whether a writing skill is available under the given version opt-in flags. */

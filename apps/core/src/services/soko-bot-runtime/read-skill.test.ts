@@ -219,6 +219,48 @@ describe("read_skill", () => {
     expect(replayed.skill).toBe("gtm-channel-fit");
     expect(replayed.content).toBe(read.content);
   });
+
+  it("gates trend-adaptation strictly behind profile=cmo and trendRadar=true", async () => {
+    const cmoV29 = getSokoBotVersion("cmo-v29");
+    resolveSokoBotVersion.mockResolvedValue(cmoV29);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "trend-adaptation" }),
+    ).rejects.toThrow(/No skill "trend-adaptation"/);
+    await expect(
+      readSkill(authorized("cmo-v29"), { skill: "trend-adaptation" }),
+    ).rejects.not.toThrow(
+      /Writing skills, read the same way:.*trend-adaptation/,
+    );
+    await expect(
+      readSkillAgain(authorized("cmo-v29"), "read_writing_skill", {
+        skill: "trend-adaptation",
+      }),
+    ).rejects.toThrow(/Invalid option/);
+
+    const v40 = getSokoBotVersion("v40");
+    resolveSokoBotVersion.mockResolvedValue({ ...v40, trendRadar: true });
+    await expect(
+      readSkill(authorized("v40"), { skill: "trend-adaptation" }),
+    ).rejects.toThrow(/No skill "trend-adaptation"/);
+
+    resolveSokoBotVersion.mockResolvedValue({
+      ...cmoV29,
+      trendRadar: true,
+    });
+    const read = await readSkill(authorized("cmo-v29"), {
+      skill: "trend-adaptation",
+    });
+    expect(read.skill).toBe("trend-adaptation");
+    expect(read.content).toContain("Adapting breakout trends");
+
+    const replayed = await readSkillAgain(
+      authorized("cmo-v29"),
+      "read_writing_skill",
+      { skill: "trend-adaptation" },
+    );
+    expect(replayed.skill).toBe("trend-adaptation");
+    expect(replayed.content).toBe(read.content);
+  });
 });
 
 describe("skillOccasions", () => {

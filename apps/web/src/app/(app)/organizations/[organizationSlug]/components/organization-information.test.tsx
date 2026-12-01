@@ -38,11 +38,6 @@ vi.mock("./organization-edit-button", () => ({
   default: () => <button type="button">Edit</button>,
 }));
 
-vi.mock("./organization-remove-button", () => ({
-  __esModule: true,
-  default: () => <button type="button">Delete</button>,
-}));
-
 vi.mock("@/components/organizations/organization-logo", () => ({
   OrganizationLogo: () => <span aria-hidden="true">Logo</span>,
 }));
@@ -123,7 +118,7 @@ function createMember(overrides: Partial<MemberRecord>): MemberRecord {
 }
 
 describe("OrganizationInformation", () => {
-  it("shows the organization name, slug, and Stripe customer ID in the overview", async () => {
+  it("shows the organization name, slug and website, never the Stripe customer ID", async () => {
     const view = await OrganizationInformation({
       organization: createOrganization({
         metadata: JSON.stringify({ url: "https://acme.example" }),
@@ -135,13 +130,12 @@ describe("OrganizationInformation", () => {
     render(view);
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Acme" }),
+      screen.getByRole("heading", { level: 2, name: "Acme" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Slug")).toBeInTheDocument();
     expect(screen.getByText("acme")).toBeInTheDocument();
-    expect(screen.getByText("Stripe customer ID")).toBeInTheDocument();
-    expect(screen.getByText("cus_org_123")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
+    expect(screen.queryByText("Stripe customer ID")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(1);
     expect(
       screen.getByRole("link", { name: "https://acme.example" }),
     ).toHaveAttribute("href", "https://acme.example");
@@ -157,16 +151,10 @@ describe("OrganizationInformation", () => {
       "data-website-url",
       "https://acme.example",
     );
-
-    const websiteLabel = screen.getByText("Website");
-    const stripeLabel = screen.getByText("Stripe customer ID");
-    expect(
-      websiteLabel.compareDocumentPosition(stripeLabel) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(screen.getByText("Website")).toBeInTheDocument();
   });
 
-  it("keeps the name and slug visible and hides the Stripe customer row when the ID is missing", async () => {
+  it("keeps the name and slug visible for a member, without Edit", async () => {
     const view = await OrganizationInformation({
       organization: createOrganization({}),
       member: createMember({ role: MemberRole.MEMBER }),
@@ -175,45 +163,30 @@ describe("OrganizationInformation", () => {
     render(view);
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Acme" }),
+      screen.getByRole("heading", { level: 2, name: "Acme" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Slug")).toBeInTheDocument();
     expect(screen.getByText("acme")).toBeInTheDocument();
-    expect(screen.queryByText("Stripe customer ID")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(1);
     expect(screen.getByTestId("design-md-section")).toHaveAttribute(
       "data-can-manage",
       "false",
     );
     expect(
-      screen.queryByRole("button", { name: "Delete" }),
-    ).not.toBeInTheDocument();
-    expect(
       screen.queryByRole("button", { name: "Edit" }),
     ).not.toBeInTheDocument();
   });
 
-  it("shows delete only for the organization owner", async () => {
-    const ownerView = await OrganizationInformation({
-      organization: createOrganization({}),
-      member: createMember({ role: MemberRole.OWNER }),
-    });
-    const { unmount } = render(ownerView);
-
-    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
-    unmount();
-
-    const adminView = await OrganizationInformation({
-      organization: createOrganization({}),
-      member: createMember({ role: MemberRole.ADMIN }),
-    });
-    render(adminView);
-
-    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Delete" }),
-    ).not.toBeInTheDocument();
+  it("lets the owner and admins edit", async () => {
+    for (const role of [MemberRole.OWNER, MemberRole.ADMIN]) {
+      const view = await OrganizationInformation({
+        organization: createOrganization({}),
+        member: createMember({ role }),
+      });
+      const { unmount } = render(view);
+      expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("passes persisted organization DESIGN.md metadata to the shared section", async () => {

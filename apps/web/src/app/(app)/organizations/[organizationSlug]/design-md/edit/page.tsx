@@ -34,7 +34,8 @@ export default async function OrganizationDesignMdEditPage({
   const t = await getTranslations("App.DesignMd");
   const { organizationSlug } = await params;
   const normalizedSlug = decodeURIComponent(organizationSlug);
-  const returnHref = `/organizations/${normalizedSlug}`;
+  // The DESIGN.md row that links here is on Company › Profile.
+  const returnHref = "/company/profile";
 
   const organization = await getMemberOrganizationBySlug(normalizedSlug);
   if (!organization) {
