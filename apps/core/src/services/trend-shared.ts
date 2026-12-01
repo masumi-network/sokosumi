@@ -3,6 +3,8 @@ import type {
   TrendSourceRole as PrismaTrendSourceRole,
 } from "@sokosumi/database";
 import {
+  type CmoGtmModel,
+  type StoredBrandBrainBody,
   TREND_FORMAT_ARCHETYPES,
   TREND_HOOK_TYPES,
   type TrendFormatArchetype,
@@ -10,6 +12,7 @@ import {
   type TrendPlatform,
 } from "@sokosumi/soko-bot";
 import { z } from "zod";
+import { nicheSeedsForGtmModel } from "@/lib/trends/niche-seeds";
 import { TREND_POST_FORMATS, type TrendMediaType } from "@/lib/trends/scoring";
 
 const TO_PRISMA_PLATFORM: Readonly<Record<TrendPlatform, PrismaTrendPlatform>> =
@@ -125,6 +128,78 @@ export function parseStructureSteps(value: unknown): string[] {
 
 export function isTrendPlatformKey(value: string): value is TrendPlatform {
   return Object.hasOwn(TO_PRISMA_PLATFORM, value);
+}
+
+export function extractBrandBrainText(
+  brain: StoredBrandBrainBody | null | undefined,
+): string {
+  if (!brain) return "";
+  return [
+    brain.summary,
+    brain.profile?.company?.answer,
+    brain.profile?.offer?.answer,
+    brain.profile?.positioning?.answer,
+    brain.profile?.customers?.answer,
+    ...(brain.products ?? []),
+    ...(brain.audience ?? []),
+  ]
+    .filter(
+      (value): value is string => typeof value === "string" && value.length > 0,
+    )
+    .join(" ");
+}
+
+function scoreNicheSeedsForBrandText(
+  gtmModel: CmoGtmModel,
+  brandText: string,
+): Array<{ nicheKey: string; score: number; idx: number }> {
+  const seeds = nicheSeedsForGtmModel(gtmModel);
+  const haystack = brandText.toLowerCase();
+  const scored = seeds.map((seed, idx) => {
+    let score = 0;
+    for (const tag of seed.nicheTags) {
+      const tokens = tag.toLowerCase().split("-");
+      for (const token of tokens) {
+        if (token.length >= 3 && haystack.includes(token)) {
+          score += 1;
+        }
+      }
+    }
+    return { nicheKey: seed.nicheKey, score, idx };
+  });
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+  return scored;
+}
+
+/**
+ * Ranks all curated niche keys for `gtmModel` from strongest Brand Brain text
+ * overlap to weakest, preserving catalog order on ties.
+ */
+export function rankNicheKeysForBrandText(
+  gtmModel: CmoGtmModel,
+  brandText: string,
+): string[] {
+  return scoreNicheSeedsForBrandText(gtmModel, brandText).map(
+    (entry) => entry.nicheKey,
+  );
+}
+
+/**
+ * Returns only the curated niche keys that matched `brandText` (falling back
+ * to the single primary niche for `gtmModel` when `brandText` matches no tags)
+ * so peer-pool lookups stay narrowly scoped to the project's actual niche.
+ */
+export function selectMatchingNicheKeysForBrandText(
+  gtmModel: CmoGtmModel,
+  brandText: string,
+): string[] {
+  const scored = scoreNicheSeedsForBrandText(gtmModel, brandText);
+  const top = scored[0];
+  if (!top) return [];
+  if (top.score <= 0) return [top.nicheKey];
+  return scored
+    .filter((entry) => entry.score === top.score)
+    .map((entry) => entry.nicheKey);
 }
 
 export type TrendSourceRoleValue = PrismaTrendSourceRole;

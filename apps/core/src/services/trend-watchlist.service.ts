@@ -19,12 +19,13 @@ import {
 } from "@/clients/trend-providers";
 import { notFound, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
-import { nicheSeedsForGtmModel } from "@/lib/trends/niche-seeds";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import {
   bigIntToSafeNumber,
+  extractBrandBrainText,
   fromPrismaTrendPlatform,
   isTrendPlatformKey,
+  rankNicheKeysForBrandText,
   toPrismaTrendPlatform,
 } from "./trend-shared.js";
 
@@ -329,28 +330,6 @@ function extractCompetitorHandleCandidates(
   return candidates;
 }
 
-function rankNicheKeysForBrandText(
-  gtmModel: CmoGtmModel,
-  brandText: string,
-): string[] {
-  const seeds = nicheSeedsForGtmModel(gtmModel);
-  const haystack = brandText.toLowerCase();
-  const scored = seeds.map((seed, idx) => {
-    let score = 0;
-    for (const tag of seed.nicheTags) {
-      const tokens = tag.toLowerCase().split("-");
-      for (const token of tokens) {
-        if (token.length >= 3 && haystack.includes(token)) {
-          score += 1;
-        }
-      }
-    }
-    return { nicheKey: seed.nicheKey, score, idx };
-  });
-  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
-  return scored.map((entry) => entry.nicheKey);
-}
-
 async function upsertGlobalTrendAccount(
   tx: Prisma.TransactionClient,
   input: {
@@ -638,19 +617,7 @@ export async function seedProjectTrendWatchlist(
   const gtmModel: CmoGtmModel | null =
     options.gtmModel ?? parsedBrain?.gtmModel ?? null;
 
-  const brandText = [
-    parsedBrain?.summary,
-    parsedBrain?.profile?.company?.answer,
-    parsedBrain?.profile?.offer?.answer,
-    parsedBrain?.profile?.positioning?.answer,
-    parsedBrain?.profile?.customers?.answer,
-    ...(parsedBrain?.products ?? []),
-    ...(parsedBrain?.audience ?? []),
-  ]
-    .filter(
-      (value): value is string => typeof value === "string" && value.length > 0,
-    )
-    .join(" ");
+  const brandText = extractBrandBrainText(parsedBrain);
 
   const orderedPlatforms = trendPlatformOrderForGtmModel(gtmModel);
   const matchedNicheKeys = gtmModel
@@ -658,33 +625,8 @@ export async function seedProjectTrendWatchlist(
     : [];
   const primaryNicheKey = matchedNicheKeys[0] ?? null;
 
-  const competitors = await prisma.trackedCompetitor.findMany({
-    where: { projectId, removedAt: null },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: COMPETITOR_HANDLES_SELECT,
-  });
-
-  const competitorCandidates: CompetitorHandleCandidate[] = [];
-  const seenCompKeys = new Set<string>();
-  for (const competitor of competitors) {
-    for (const candidate of extractCompetitorHandleCandidates(
-      competitor,
-      gtmModel,
-      orderedPlatforms,
-    )) {
-      const key = `${candidate.platform}:${candidate.canonicalHandle}`;
-      if (seenCompKeys.has(key)) continue;
-      seenCompKeys.add(key);
-      competitorCandidates.push(candidate);
-    }
-  }
-  competitorCandidates.sort(
-    (a, b) =>
-      platformPriorityRank(a.platform, orderedPlatforms) -
-      platformPriorityRank(b.platform, orderedPlatforms),
-  );
-
-  // Look up global curated seed accounts matching the project's GTM + niches.
+  // Look up global curated seed accounts matching the project's GTM + niches
+  // with deterministic ordering so priority sorting never sees arbitrary slices.
   const curatedNicheLinks =
     gtmModel && matchedNicheKeys.length > 0
       ? await prisma.trendAccountNiche.findMany({
@@ -694,6 +636,7 @@ export async function seedProjectTrendWatchlist(
             isCuratedSeed: true,
             trendAccount: { status: "ACTIVE" },
           },
+          orderBy: [{ nicheKey: "asc" }, { trendAccountId: "asc" }],
           select: {
             trendAccountId: true,
             nicheKey: true,
@@ -701,7 +644,6 @@ export async function seedProjectTrendWatchlist(
               select: { id: true, platform: true },
             },
           },
-          take: MAX_PROJECT_TREND_SOURCES * 3,
         })
       : [];
 
@@ -721,9 +663,10 @@ export async function seedProjectTrendWatchlist(
         orderedPlatforms,
       );
     if (platDiff !== 0) return platDiff;
-    return (
-      (nicheRank.get(a.nicheKey) ?? 999) - (nicheRank.get(b.nicheKey) ?? 999)
-    );
+    const nicheDiff =
+      (nicheRank.get(a.nicheKey) ?? 999) - (nicheRank.get(b.nicheKey) ?? 999);
+    if (nicheDiff !== 0) return nicheDiff;
+    return a.trendAccountId.localeCompare(b.trendAccountId);
   });
   for (const link of sortedLinks) {
     if (seenSeedIds.has(link.trendAccountId)) continue;
@@ -733,6 +676,32 @@ export async function seedProjectTrendWatchlist(
 
   return prisma.$transaction(async (tx) => {
     await lockProjectWatchlist(tx, projectId);
+
+    const competitors = await tx.trackedCompetitor.findMany({
+      where: { projectId, removedAt: null },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: COMPETITOR_HANDLES_SELECT,
+    });
+
+    const competitorCandidates: CompetitorHandleCandidate[] = [];
+    const seenCompKeys = new Set<string>();
+    for (const competitor of competitors) {
+      for (const candidate of extractCompetitorHandleCandidates(
+        competitor,
+        gtmModel,
+        orderedPlatforms,
+      )) {
+        const key = `${candidate.platform}:${candidate.canonicalHandle}`;
+        if (seenCompKeys.has(key)) continue;
+        seenCompKeys.add(key);
+        competitorCandidates.push(candidate);
+      }
+    }
+    competitorCandidates.sort(
+      (a, b) =>
+        platformPriorityRank(a.platform, orderedPlatforms) -
+        platformPriorityRank(b.platform, orderedPlatforms),
+    );
 
     const existingSources = await tx.projectTrendSource.findMany({
       where: { projectId },
@@ -892,22 +861,22 @@ export async function syncCompetitorTrendSources(
   const gtmModel: CmoGtmModel | null = parsedBrain?.gtmModel ?? null;
   const orderedPlatforms = trendPlatformOrderForGtmModel(gtmModel);
 
-  const competitor = await prisma.trackedCompetitor.findFirst({
-    where: { id: trackedCompetitorId, projectId },
-    select: COMPETITOR_HANDLES_SELECT,
-  });
-
-  const desiredCandidates =
-    competitor && competitor.removedAt === null
-      ? extractCompetitorHandleCandidates(
-          competitor,
-          gtmModel,
-          orderedPlatforms,
-        )
-      : [];
-
   return prisma.$transaction(async (tx) => {
     await lockProjectWatchlist(tx, projectId);
+
+    const competitor = await tx.trackedCompetitor.findFirst({
+      where: { id: trackedCompetitorId, projectId },
+      select: COMPETITOR_HANDLES_SELECT,
+    });
+
+    const desiredCandidates =
+      competitor && competitor.removedAt === null
+        ? extractCompetitorHandleCandidates(
+            competitor,
+            gtmModel,
+            orderedPlatforms,
+          )
+        : [];
 
     const existingSources = await tx.projectTrendSource.findMany({
       where: { projectId },
@@ -961,9 +930,10 @@ export async function syncCompetitorTrendSources(
           activeHandleKeys.add(handleKey);
           continue;
         }
-        await tx.projectTrendSource.update({
+        // Hard-delete stale auto-synced join rows (never global TrendAccount)
+        // so `removedAt` tombstones stay strictly for explicit member removals.
+        await tx.projectTrendSource.delete({
           where: { id: source.id },
-          data: { removedAt: now },
         });
         removed += 1;
         continue;

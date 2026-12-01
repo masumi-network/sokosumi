@@ -24,6 +24,10 @@ export default function mount(app: Hono) {
             context.msRemaining() > TREND_POLL_HEADROOM_MS,
         });
         context.log.set({ result });
+        context.reportWork({
+          done: result.polled,
+          failed: result.failed + result.paused,
+        });
       },
       { errorDetail: "safe-fields" },
     );

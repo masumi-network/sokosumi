@@ -5,7 +5,6 @@ import type {
   TrendPlatform,
 } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
-import { nicheSeedsForGtmModel } from "@/lib/trends/niche-seeds";
 import {
   detectRisingFormats,
   RISING_FORMAT_WINDOW_DAYS,
@@ -15,8 +14,10 @@ import {
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import {
   bigIntToSafeNumber,
+  extractBrandBrainText,
   fromPrismaTrendPlatform,
   parseStructureSteps,
+  selectMatchingNicheKeysForBrandText,
   toPrismaTrendPlatform,
   toTrendFormatArchetype,
   toTrendHookType,
@@ -272,11 +273,13 @@ async function resolveProjectAccessibleAccounts(
 ): Promise<AccessibleTrendAccounts> {
   const sources = await prisma.projectTrendSource.findMany({
     where: { projectId, removedAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       trendAccountId: true,
       trendAccount: {
         select: {
           nicheLinks: {
+            orderBy: [{ gtmModel: "asc" }, { nicheKey: "asc" }],
             select: { gtmModel: true, nicheKey: true },
           },
         },
@@ -301,14 +304,22 @@ async function resolveProjectAccessibleAccounts(
   }
 
   if (includeNichePeers) {
-    const brainRow = await getBrandBrain(projectId);
-    const brain = parseBrandBrain(brainRow?.body);
-    if (brain?.gtmModel) {
-      for (const seed of nicheSeedsForGtmModel(brain.gtmModel)) {
-        nichePairs.set(`${brain.gtmModel}\0${seed.nicheKey}`, {
-          gtmModel: brain.gtmModel,
-          nicheKey: seed.nicheKey,
-        });
+    // Prefer the project's watched accounts' own niche tags; fall back to
+    // Brand Brain text-ranked niche(s) only when no watched niche tags exist.
+    if (nichePairs.size === 0) {
+      const brainRow = await getBrandBrain(projectId);
+      const brain = parseBrandBrain(brainRow?.body);
+      if (brain?.gtmModel) {
+        const matchedNicheKeys = selectMatchingNicheKeysForBrandText(
+          brain.gtmModel,
+          extractBrandBrainText(brain),
+        );
+        for (const nicheKey of matchedNicheKeys) {
+          nichePairs.set(`${brain.gtmModel}\0${nicheKey}`, {
+            gtmModel: brain.gtmModel,
+            nicheKey,
+          });
+        }
       }
     }
 
@@ -319,8 +330,16 @@ async function resolveProjectAccessibleAccounts(
             gtmModel: pair.gtmModel,
             nicheKey: pair.nicheKey,
           })),
+          ...(watchedAccountIds.size > 0
+            ? { trendAccountId: { notIn: [...watchedAccountIds] } }
+            : {}),
           trendAccount: { status: "ACTIVE" },
         },
+        orderBy: [
+          { isCuratedSeed: "desc" },
+          { trendAccountId: "asc" },
+          { nicheKey: "asc" },
+        ],
         select: { trendAccountId: true, nicheKey: true },
         take: MAX_NICHE_PEER_ACCOUNTS,
       });
@@ -443,21 +462,51 @@ export async function listProjectRisingFormats(
     await resolveProjectAccessibleAccounts(projectId, includeNichePeers);
   if (allAccountIds.length === 0) return [];
 
+  const freshnessFilter: Prisma.TrendPatternWhereInput =
+    filters.platform === "meta_ads"
+      ? {
+          platform: "META_ADS",
+          createdAt: { gte: cutoff28d },
+          trendPost: {
+            trendAccountId: { in: allAccountIds },
+            isBreakout: true,
+          },
+        }
+      : filters.platform
+        ? {
+            platform: toPrismaTrendPlatform(filters.platform),
+            trendPost: {
+              trendAccountId: { in: allAccountIds },
+              isBreakout: true,
+              publishedAt: { gte: cutoff28d },
+            },
+          }
+        : {
+            trendPost: {
+              trendAccountId: { in: allAccountIds },
+              isBreakout: true,
+            },
+            OR: [
+              {
+                platform: { not: "META_ADS" },
+                trendPost: { publishedAt: { gte: cutoff28d } },
+              },
+              {
+                platform: "META_ADS",
+                createdAt: { gte: cutoff28d },
+              },
+            ],
+          };
+
   const rows = await prisma.trendPattern.findMany({
     where: {
       isNonRepeatableNoise: false,
-      ...(filters.platform
-        ? { platform: toPrismaTrendPlatform(filters.platform) }
-        : {}),
-      trendPost: {
-        trendAccountId: { in: allAccountIds },
-        isBreakout: true,
-        publishedAt: { gte: cutoff28d },
-      },
+      AND: [freshnessFilter],
     },
     orderBy: [{ createdAt: "desc" }],
     take: MAX_RISING_PATTERN_ROWS,
     select: {
+      createdAt: true,
       platform: true,
       formatArchetype: true,
       hookType: true,
@@ -481,7 +530,8 @@ export async function listProjectRisingFormats(
     formatArchetype: toTrendFormatArchetype(row.formatArchetype),
     hookType: toTrendHookType(row.hookType),
     accountKey: row.trendPost.trendAccountId,
-    observedAt: row.trendPost.publishedAt,
+    observedAt:
+      row.platform === "META_ADS" ? row.createdAt : row.trendPost.publishedAt,
     breakoutScore: row.trendPost.breakoutScore,
     isNonRepeatableNoise: false,
   }));

@@ -5,6 +5,7 @@ import {
   TrendProviderError,
   TrendProviderRegistry,
 } from "@/clients/trend-providers";
+import { expectCoreLogWhys } from "@/test/core-log";
 
 const {
   trendAccountFindMany,
@@ -64,12 +65,14 @@ import {
   ON_DEMAND_REFRESH_COOLDOWN_MS,
   pollDueTrendAccounts,
   refreshProjectTrendAccounts,
+  TREND_POLL_LEASE_MS,
   UNCONFIGURED_RETRY_INTERVAL_MS,
   UNREFERENCED_POLL_INTERVAL_MS,
   WATCHED_POLL_INTERVAL_MS,
 } from "./trend-ingestion.service.js";
 
 const NOW = new Date("2026-04-15T12:00:00.000Z");
+const LEASE_UNTIL = new Date(NOW.getTime() + TREND_POLL_LEASE_MS);
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 function daysAgo(days: number): Date {
@@ -148,7 +151,8 @@ describe("trend-ingestion.service", () => {
     ]);
     trendAccountUpdateMany
       .mockResolvedValueOnce({ count: 0 }) // another worker won
-      .mockResolvedValueOnce({ count: 1 }); // claimed
+      .mockResolvedValueOnce({ count: 1 }) // claimed acct-unconf
+      .mockResolvedValueOnce({ count: 1 }); // CAS release acct-unconf
 
     const summary = await pollDueTrendAccounts({
       now: NOW,
@@ -158,8 +162,17 @@ describe("trend-ingestion.service", () => {
     expect(summary.claimed).toBe(1);
     expect(summary.skippedNotConfigured).toBe(1);
     expect(summary.failed).toBe(0);
-    expect(trendAccountUpdate).toHaveBeenCalledWith({
-      where: { id: "acct-unconf" },
+    expect(trendAccountFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [
+          { nextPollAt: { sort: "asc", nulls: "first" } },
+          { createdAt: "asc" },
+        ],
+      }),
+    );
+    expect(trendAccountUpdate).not.toHaveBeenCalled();
+    expect(trendAccountUpdateMany).toHaveBeenLastCalledWith({
+      where: { id: "acct-unconf", pollLeaseUntil: LEASE_UNTIL },
       data: {
         pollLeaseUntil: null,
         nextPollAt: new Date(NOW.getTime() + UNCONFIGURED_RETRY_INTERVAL_MS),
@@ -321,10 +334,11 @@ describe("trend-ingestion.service", () => {
       }),
     );
 
-    // Verified adaptive 24h schedule when watched by >= 1 project + BigInt followerCount.
-    expect(trendAccountUpdate).toHaveBeenCalledWith(
+    // Verified adaptive 24h schedule when watched by >= 1 project + BigInt followerCount + CAS lease fence.
+    expect(trendAccountUpdate).not.toHaveBeenCalled();
+    expect(trendAccountUpdateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { id: "acct-1" },
+        where: { id: "acct-1", pollLeaseUntil: LEASE_UNTIL },
         data: expect.objectContaining({
           followerCount: 2_500_000_000n,
           pollLeaseUntil: null,
@@ -373,18 +387,18 @@ describe("trend-ingestion.service", () => {
     trendPostFindMany.mockResolvedValue([]);
 
     await pollDueTrendAccounts({ now: NOW, registry: okRegistry });
-    expect(trendAccountUpdate).toHaveBeenCalledWith(
+    expect(trendAccountUpdate).not.toHaveBeenCalled();
+    expect(trendAccountUpdateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { id: "acct-unref" },
+        where: { id: "acct-unref", pollLeaseUntil: LEASE_UNTIL },
         data: expect.objectContaining({
           nextPollAt: new Date(NOW.getTime() + UNREFERENCED_POLL_INTERVAL_MS),
         }),
       }),
     );
 
-    // 2. Transient error reaching MAX_CONSECUTIVE_ERRORS pauses account and redacts secrets/URLs from lastError.
+    // 2. Transient error reaching MAX_CONSECUTIVE_ERRORS pauses account and redacts secrets/URIs from lastError.
     vi.clearAllMocks();
-    trendAccountUpdate.mockResolvedValue({});
     const failingRegistry = new TrendProviderRegistry({
       providers: [
         {
@@ -393,7 +407,7 @@ describe("trend-ingestion.service", () => {
           isConfigured: () => true,
           fetchAccountPosts: vi.fn(async () => {
             throw new Error(
-              "Upstream failed with key sc-live-secret-999 at https://api.scrapecreators.com/v1/secret",
+              "Upstream failed with key sc-live-secret-999 at https://api.scrapecreators.com/v1/secret and postgresql://user:pass@db.internal/prod",
             );
           }),
         },
@@ -413,9 +427,10 @@ describe("trend-ingestion.service", () => {
       registry: failingRegistry,
     });
     expect(failSummary.paused).toBe(1);
-    const updateCall = trendAccountUpdate.mock.calls[0]?.[0];
-    expect(updateCall).toMatchObject({
-      where: { id: "acct-fail" },
+    expect(failSummary.failed).toBe(0);
+    const finalizeFailCall = trendAccountUpdateMany.mock.calls.at(-1)?.[0];
+    expect(finalizeFailCall).toMatchObject({
+      where: { id: "acct-fail", pollLeaseUntil: LEASE_UNTIL },
       data: {
         status: "PAUSED",
         consecutiveErrors: MAX_CONSECUTIVE_ERRORS,
@@ -423,16 +438,18 @@ describe("trend-ingestion.service", () => {
         pollLeaseUntil: null,
       },
     });
-    expect(String(updateCall.data.lastError)).not.toContain(
+    expect(String(finalizeFailCall.data.lastError)).not.toContain(
       "sc-live-secret-999",
     );
-    expect(String(updateCall.data.lastError)).not.toContain(
+    expect(String(finalizeFailCall.data.lastError)).not.toContain(
       "api.scrapecreators.com",
+    );
+    expect(String(finalizeFailCall.data.lastError)).not.toContain(
+      "db.internal",
     );
 
     // 3. NOT_FOUND and PRIVATE terminal statuses + circuit_open defer without incrementing errors.
     vi.clearAllMocks();
-    trendAccountUpdate.mockResolvedValue({});
     const statusRegistry = new TrendProviderRegistry({
       providers: [
         {
@@ -478,8 +495,9 @@ describe("trend-ingestion.service", () => {
       paused: 0,
       failed: 0,
     });
-    expect(trendAccountUpdate).toHaveBeenNthCalledWith(1, {
-      where: { id: "acct-nf" },
+    // Lazy per-account claiming interleaves acquire + CAS finalize: call 2 finalizes acct-nf, call 4 finalizes acct-priv.
+    expect(trendAccountUpdateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: "acct-nf", pollLeaseUntil: LEASE_UNTIL },
       data: {
         status: "NOT_FOUND",
         lastPolledAt: NOW,
@@ -488,8 +506,8 @@ describe("trend-ingestion.service", () => {
         lastError: "Account does not exist",
       },
     });
-    expect(trendAccountUpdate).toHaveBeenNthCalledWith(2, {
-      where: { id: "acct-priv" },
+    expect(trendAccountUpdateMany).toHaveBeenNthCalledWith(4, {
+      where: { id: "acct-priv", pollLeaseUntil: LEASE_UNTIL },
       data: {
         status: "PRIVATE",
         lastPolledAt: NOW,
@@ -501,7 +519,6 @@ describe("trend-ingestion.service", () => {
 
     // 4. Open circuit breaker defers cleanly without counting as an account error.
     vi.clearAllMocks();
-    trendAccountUpdate.mockResolvedValue({});
     const openBreaker = new TrendProviderCircuitBreaker({
       failureThreshold: 1,
       cooldownMs: 60_000,
@@ -534,8 +551,8 @@ describe("trend-ingestion.service", () => {
       skippedCircuitOpen: 1,
       failed: 0,
     });
-    expect(trendAccountUpdate).toHaveBeenCalledWith({
-      where: { id: "acct-cb" },
+    expect(trendAccountUpdateMany).toHaveBeenLastCalledWith({
+      where: { id: "acct-cb", pollLeaseUntil: LEASE_UNTIL },
       data: {
         pollLeaseUntil: null,
         nextPollAt: new Date(NOW.getTime() + 60_000),
@@ -608,6 +625,253 @@ describe("trend-ingestion.service", () => {
       skippedCooldown: 1,
       skippedLeased: 1,
       skippedInactive: 1,
+    });
+    expect(projectTrendSourceFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [
+          { trendAccount: { lastPolledAt: { sort: "asc", nulls: "first" } } },
+          { createdAt: "asc" },
+          { id: "asc" },
+        ],
+      }),
+    );
+  });
+
+  it("caps stopped Meta Ads metricsRefreshedAt, omits metricsRefreshedAt on rescore, and rejects missing-duration Meta Ads", async () => {
+    const stoppedStart = daysAgo(90);
+    const activeStart = daysAgo(40);
+    const registry = new TrendProviderRegistry({
+      providers: [
+        {
+          id: "meta_ad_library",
+          platforms: ["meta_ads"],
+          isConfigured: () => true,
+          fetchAccountPosts: vi.fn(async () => ({
+            provider: "meta_ad_library" as const,
+            platform: "meta_ads" as const,
+            account: {
+              canonicalHandle: "acmebrand",
+              externalAccountId: "page-1",
+              displayName: "Acme Brand",
+              profileUrl: null,
+              followerCount: null,
+            },
+            posts: [
+              {
+                externalPostId: "ad-stopped",
+                postUrl: "https://www.facebook.com/ads/library/?id=ad-stopped",
+                publishedAt: stoppedStart,
+                format: "ad" as const,
+                caption: "Old stopped campaign",
+                thumbnailUrl: null,
+                durationSec: null,
+                views: null,
+                likes: null,
+                comments: null,
+                shares: null,
+                saves: null,
+                adActiveDays: 35,
+                adEuReach: 80_000,
+              },
+              {
+                externalPostId: "ad-active",
+                postUrl: "https://www.facebook.com/ads/library/?id=ad-active",
+                publishedAt: activeStart,
+                format: "ad" as const,
+                caption: "Evergreen active campaign",
+                thumbnailUrl: null,
+                durationSec: null,
+                views: null,
+                likes: null,
+                comments: null,
+                shares: null,
+                saves: null,
+                adActiveDays: 40,
+                adEuReach: 90_000,
+              },
+            ],
+            providerUnitsUsed: 1,
+          })),
+        },
+      ],
+      circuitBreaker: new TrendProviderCircuitBreaker({ onOpen: vi.fn() }),
+    });
+
+    trendAccountFindMany.mockResolvedValue([
+      makeAccount({ id: "acct-meta", platform: "META_ADS" }),
+    ]);
+    trendAccountUpdateMany.mockResolvedValue({ count: 1 });
+    trendPostFindMany.mockResolvedValue([
+      {
+        id: "row-ad-missing-days",
+        externalPostId: "ad-missing-days",
+        postUrl: "https://www.facebook.com/ads/library/?id=ad-missing-days",
+        publishedAt: daysAgo(90),
+        format: "ad",
+        caption: "Ad with missing duration",
+        thumbnailUrl: null,
+        durationSec: null,
+        views: null,
+        likes: null,
+        comments: null,
+        shares: null,
+        saves: null,
+        adActiveDays: null,
+        adEuReach: null,
+        metricsRefreshedAt: daysAgo(90),
+        transcript: null,
+        pattern: null,
+      },
+      {
+        id: "row-ad-active",
+        externalPostId: "ad-active",
+        postUrl: "https://www.facebook.com/ads/library/?id=ad-active",
+        publishedAt: activeStart,
+        format: "ad",
+        caption: "Evergreen active campaign",
+        thumbnailUrl: null,
+        durationSec: null,
+        views: null,
+        likes: null,
+        comments: null,
+        shares: null,
+        saves: null,
+        adActiveDays: 40,
+        adEuReach: 90_000n,
+        metricsRefreshedAt: NOW,
+        transcript: null,
+        pattern: { id: "pat-done" },
+      },
+    ]);
+
+    const summary = await pollDueTrendAccounts({ now: NOW, registry });
+
+    expect(summary.polled).toBe(1);
+    expect(summary.breakoutsDetected).toBe(1);
+    // Stopped ad caps metricsRefreshedAt to publishedAt + 35d (55d ago), NOT NOW.
+    expect(trendPostUpsert).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        create: expect.objectContaining({
+          externalPostId: "ad-stopped",
+          metricsRefreshedAt: new Date(stoppedStart.getTime() + 35 * DAY_MS),
+        }),
+        update: expect.objectContaining({
+          metricsRefreshedAt: new Date(stoppedStart.getTime() + 35 * DAY_MS),
+        }),
+      }),
+    );
+    // Active ad caps at Math.min(NOW, publishedAt + 40d) === NOW.
+    expect(trendPostUpsert).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        create: expect.objectContaining({
+          externalPostId: "ad-active",
+          metricsRefreshedAt: NOW,
+        }),
+      }),
+    );
+    // Step 2 rescore rejects missing-duration Meta Ad (isBreakout: false) and NEVER stamps metricsRefreshedAt.
+    expect(trendPostUpdate).toHaveBeenNthCalledWith(1, {
+      where: { id: "row-ad-missing-days" },
+      data: expect.objectContaining({ isBreakout: false }),
+    });
+    expect(trendPostUpdate.mock.calls[0]?.[0]?.data).not.toHaveProperty(
+      "metricsRefreshedAt",
+    );
+    expect(trendPostUpdate).toHaveBeenNthCalledWith(2, {
+      where: { id: "row-ad-active" },
+      data: expect.objectContaining({ isBreakout: true }),
+    });
+    expect(trendPostUpdate.mock.calls[1]?.[0]?.data).not.toHaveProperty(
+      "metricsRefreshedAt",
+    );
+  });
+
+  it("acquires leases lazily per account and stores a fixed safe message + pauses on unexpected errors", async () => {
+    // 1. Stopping after account #1 must NOT lease accounts #2 and #3 upfront.
+    let polls = 0;
+    const registry = new TrendProviderRegistry({
+      providers: [
+        {
+          id: "scrapecreators",
+          platforms: ["tiktok"],
+          isConfigured: () => true,
+          fetchAccountPosts: vi.fn(async () => {
+            polls += 1;
+            return {
+              provider: "scrapecreators" as const,
+              platform: "tiktok" as const,
+              account: {
+                canonicalHandle: "acmebrand",
+                externalAccountId: null,
+                displayName: null,
+                profileUrl: null,
+                followerCount: null,
+              },
+              posts: [],
+              providerUnitsUsed: 1,
+            };
+          }),
+        },
+      ],
+      circuitBreaker: new TrendProviderCircuitBreaker({ onOpen: vi.fn() }),
+    });
+    trendAccountFindMany.mockResolvedValue([
+      makeAccount({ id: "acct-1" }),
+      makeAccount({ id: "acct-2" }),
+      makeAccount({ id: "acct-3" }),
+    ]);
+    trendAccountUpdateMany.mockResolvedValue({ count: 1 });
+    trendPostFindMany.mockResolvedValue([]);
+
+    const lazySummary = await pollDueTrendAccounts({
+      now: NOW,
+      registry,
+      shouldContinue: () => polls < 1,
+    });
+    expect(lazySummary.claimed).toBe(1);
+    expect(lazySummary.polled).toBe(1);
+    // Only 2 updateMany calls total: acquire + CAS finalize for acct-1; acct-2 & acct-3 untouched.
+    expect(trendAccountUpdateMany).toHaveBeenCalledTimes(2);
+    expect(trendAccountUpdateMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "acct-1" }),
+      }),
+    );
+
+    // 2. Unexpected non-provider error on 5th failure pauses cleanly without leaking DB URI/args.
+    vi.clearAllMocks();
+    expectCoreLogWhys("warn", "Trend account poll failed unexpectedly", [
+      "An unhandled error interrupted polling for this account.",
+    ]);
+    trendAccountFindMany.mockResolvedValue([
+      makeAccount({
+        id: "acct-db-err",
+        consecutiveErrors: MAX_CONSECUTIVE_ERRORS - 1,
+      }),
+    ]);
+    trendAccountUpdateMany.mockResolvedValue({ count: 1 });
+    trendPostFindMany.mockRejectedValueOnce(
+      new Error(
+        "PrismaClientKnownRequestError: postgresql://admin:supersecret@db.internal:5432/prod?sslmode=require",
+      ),
+    );
+
+    const errSummary = await pollDueTrendAccounts({ now: NOW, registry });
+    expect(errSummary.paused).toBe(1);
+    expect(errSummary.failed).toBe(0);
+    expect(trendAccountUpdateMany).toHaveBeenLastCalledWith({
+      where: { id: "acct-db-err", pollLeaseUntil: LEASE_UNTIL },
+      data: {
+        status: "PAUSED",
+        consecutiveErrors: MAX_CONSECUTIVE_ERRORS,
+        lastError: "Unexpected poll error.",
+        lastPolledAt: NOW,
+        nextPollAt: null,
+        pollLeaseUntil: null,
+      },
     });
   });
 

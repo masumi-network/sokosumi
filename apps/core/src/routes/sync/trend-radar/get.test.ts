@@ -5,6 +5,7 @@ import { coreLogEvents } from "@/test/core-log";
 import mountGetTrendRadarSync, { TREND_RADAR_SYNC_LOCK_KEY } from "./get";
 
 const pollDue = vi.hoisted(() => vi.fn());
+const reportWork = vi.hoisted(() => vi.fn());
 const seen = vi.hoisted(() => ({ lockKey: "", errorDetail: "" }));
 
 vi.mock("@/services/trend-ingestion.service", () => ({
@@ -21,6 +22,7 @@ vi.mock("../handler.js", () => ({
       msRemaining: () => number;
       shouldContinue: () => boolean;
       log: import("../handler.js").SyncRunContext["log"];
+      reportWork: import("../handler.js").SyncRunContext["reportWork"];
     }) => Promise<void>,
     options?: { errorDetail?: string },
   ) => {
@@ -34,6 +36,7 @@ vi.mock("../handler.js", () => ({
       msRemaining: () => 60_000,
       shouldContinue: () => true,
       log,
+      reportWork,
     });
     log.emit();
     return c.json({ ok: true });
@@ -46,7 +49,7 @@ describe("GET /sync/trend-radar", () => {
     seen.lockKey = "";
     seen.errorDetail = "";
     pollDue.mockResolvedValue({
-      claimed: 2,
+      claimed: 5,
       polled: 2,
       postsUpserted: 24,
       breakoutsDetected: 3,
@@ -57,12 +60,12 @@ describe("GET /sync/trend-radar", () => {
       skippedCircuitOpen: 0,
       markedNotFound: 0,
       markedPrivate: 0,
-      paused: 0,
-      failed: 0,
+      paused: 2,
+      failed: 1,
     });
   });
 
-  it("polls due trend accounts under the trend-radar sync lock with safe error detail", async () => {
+  it("polls due trend accounts under the trend-radar sync lock with safe error detail and reportWork", async () => {
     const app = new Hono();
     mountGetTrendRadarSync(app);
     const response = await app.request("http://localhost/trend-radar");
@@ -77,11 +80,15 @@ describe("GET /sync/trend-radar", () => {
     });
     const passedOptions = pollDue.mock.calls[0]?.[0];
     expect(passedOptions?.shouldContinue?.()).toBe(true);
+    expect(reportWork).toHaveBeenCalledExactlyOnceWith({
+      done: 2,
+      failed: 3,
+    });
     expect(coreLogEvents()).toEqual([
       expect.objectContaining({
         operation: "cron_sync",
         result: expect.objectContaining({
-          claimed: 2,
+          claimed: 5,
           polled: 2,
           breakoutsDetected: 3,
           patternsExtracted: 2,

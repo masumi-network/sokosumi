@@ -9,6 +9,7 @@ const {
   projectTrendSourceCount,
   projectTrendSourceCreate,
   projectTrendSourceUpdate,
+  projectTrendSourceDelete,
   trendAccountFindUnique,
   trendAccountUpsert,
   trendAccountUpdate,
@@ -28,6 +29,7 @@ const {
   const projectTrendSourceCount = vi.fn();
   const projectTrendSourceCreate = vi.fn();
   const projectTrendSourceUpdate = vi.fn();
+  const projectTrendSourceDelete = vi.fn();
   const trendAccountFindUnique = vi.fn();
   const trendAccountUpsert = vi.fn();
   const trendAccountUpdate = vi.fn();
@@ -47,6 +49,7 @@ const {
       count: projectTrendSourceCount,
       create: projectTrendSourceCreate,
       update: projectTrendSourceUpdate,
+      delete: projectTrendSourceDelete,
     },
     trendAccount: {
       findUnique: trendAccountFindUnique,
@@ -72,6 +75,7 @@ const {
     projectTrendSourceCount,
     projectTrendSourceCreate,
     projectTrendSourceUpdate,
+    projectTrendSourceDelete,
     trendAccountFindUnique,
     trendAccountUpsert,
     trendAccountUpdate,
@@ -384,8 +388,16 @@ describe("trend-watchlist.service", () => {
     expect(res.totalActive).toBe(MAX_PROJECT_TREND_SOURCES);
     expect(res.matchedNicheKeys[0]).toBe("d2c_skincare_wellness");
 
-    // Never touched any member-owned row.
+    // Never touched any member-owned row; reads competitors after project lock and orders curated seeds deterministically.
     expect(projectTrendSourceUpdate).not.toHaveBeenCalled();
+    expect(executeRawMock.mock.invocationCallOrder[0]).toBeLessThan(
+      trackedCompetitorFindMany.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(trendAccountNicheFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ nicheKey: "asc" }, { trendAccountId: "asc" }],
+      }),
+    );
     expect(projectTrendSourceCreate).toHaveBeenCalledTimes(3);
     expect(projectTrendSourceCreate).toHaveBeenNthCalledWith(
       1,
@@ -464,6 +476,7 @@ describe("trend-watchlist.service", () => {
       }),
     );
     projectTrendSourceUpdate.mockResolvedValue({});
+    projectTrendSourceDelete.mockResolvedValue({});
     projectTrendSourceCreate.mockResolvedValue({});
 
     const res = await syncCompetitorTrendSources(PROJECT_ID, "comp-1", {
@@ -477,10 +490,16 @@ describe("trend-watchlist.service", () => {
       skippedRemoved: 0,
       skippedCap: 0,
     });
-    expect(projectTrendSourceUpdate).toHaveBeenCalledTimes(1);
-    expect(projectTrendSourceUpdate).toHaveBeenCalledWith({
+    // Competitor row read inside transaction AFTER project row lock.
+    expect(executeRawMock.mock.invocationCallOrder[0]).toBeLessThan(
+      trackedCompetitorFindFirst.mock.invocationCallOrder[0] ?? 0,
+    );
+    // Stale auto-synced join row is hard-deleted (not tombstoned with removedAt); global TrendAccount untouched.
+    expect(projectTrendSourceDelete).toHaveBeenCalledTimes(1);
+    expect(projectTrendSourceDelete).toHaveBeenCalledWith({
       where: { id: "auto-stale" },
-      data: { removedAt: NOW },
     });
+    expect(projectTrendSourceUpdate).not.toHaveBeenCalled();
+    expect(trendAccountDelete).not.toHaveBeenCalled();
   });
 });

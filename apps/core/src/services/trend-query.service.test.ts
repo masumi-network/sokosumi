@@ -229,6 +229,7 @@ describe("trend-query.service", () => {
 
     trendPatternFindMany.mockResolvedValue([
       {
+        createdAt: daysAgo(2),
         platform: "X",
         formatArchetype: "screen_demo",
         hookType: "contrarian_claim",
@@ -240,6 +241,7 @@ describe("trend-query.service", () => {
         },
       },
       {
+        createdAt: daysAgo(4),
         platform: "X",
         formatArchetype: "screen_demo",
         hookType: "contrarian_claim",
@@ -251,6 +253,7 @@ describe("trend-query.service", () => {
         },
       },
       {
+        createdAt: daysAgo(6),
         platform: "X",
         formatArchetype: "screen_demo",
         hookType: "contrarian_claim",
@@ -262,6 +265,7 @@ describe("trend-query.service", () => {
         },
       },
       {
+        createdAt: daysAgo(20),
         platform: "X",
         formatArchetype: "screen_demo",
         hookType: "contrarian_claim",
@@ -288,6 +292,167 @@ describe("trend-query.service", () => {
       velocity: 3,
       trendStatus: "rising",
     });
+
+    // P1 #2: 30+ day evergreen META_ADS filter on TrendPattern.createdAt (not publishedAt)
+    // and pass row.createdAt as observedAt so evergreen ads cluster into rising formats.
+    trendPatternFindMany.mockClear();
+    trendPatternFindMany.mockResolvedValue([
+      {
+        createdAt: daysAgo(2),
+        platform: "META_ADS",
+        formatArchetype: "before_after",
+        hookType: "before_after",
+        nicheTags: ["workflow"],
+        trendPost: {
+          trendAccountId: "acct-1",
+          publishedAt: daysAgo(65),
+          breakoutScore: 7.5,
+        },
+      },
+      {
+        createdAt: daysAgo(5),
+        platform: "META_ADS",
+        formatArchetype: "before_after",
+        hookType: "before_after",
+        nicheTags: ["workflow"],
+        trendPost: {
+          trendAccountId: "acct-2",
+          publishedAt: daysAgo(52),
+          breakoutScore: 8.1,
+        },
+      },
+      {
+        createdAt: daysAgo(8),
+        platform: "META_ADS",
+        formatArchetype: "before_after",
+        hookType: "before_after",
+        nicheTags: ["workflow"],
+        trendPost: {
+          trendAccountId: "acct-3",
+          publishedAt: daysAgo(45),
+          breakoutScore: 6.9,
+        },
+      },
+      {
+        createdAt: daysAgo(20),
+        platform: "META_ADS",
+        formatArchetype: "before_after",
+        hookType: "before_after",
+        nicheTags: ["workflow"],
+        trendPost: {
+          trendAccountId: "acct-1",
+          publishedAt: daysAgo(80),
+          breakoutScore: 6.0,
+        },
+      },
+    ]);
+
+    const adClusters = await listProjectRisingFormats(PROJECT_ID, {
+      platform: "meta_ads",
+      now: NOW,
+    });
+    expect(trendPatternFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          isNonRepeatableNoise: false,
+          AND: [
+            {
+              platform: "META_ADS",
+              createdAt: { gte: daysAgo(28) },
+              trendPost: {
+                trendAccountId: { in: ["acct-1", "acct-2", "acct-3"] },
+                isBreakout: true,
+              },
+            },
+          ],
+        }),
+      }),
+    );
+    expect(adClusters).toHaveLength(1);
+    expect(adClusters[0]).toMatchObject({
+      platform: "meta_ads",
+      uniqueAccounts: 3,
+      breakoutCountLast14d: 3,
+      breakoutCountPrev14d: 1,
+      trendStatus: "rising",
+    });
+  });
+
+  it("scopes niche peer lookups strictly to watched niches (or text-ranked Brand Brain niche fallback) with deterministic ordering", async () => {
+    // 1. Watched accounts already carry niche tags -> does NOT union every niche in Brand Brain gtmModel.
+    projectTrendSourceFindMany.mockResolvedValue([
+      {
+        trendAccountId: "acct-watched-1",
+        trendAccount: {
+          nicheLinks: [
+            { gtmModel: "d2c_ecom", nicheKey: "d2c_skincare_wellness" },
+          ],
+        },
+      },
+    ]);
+    trendAccountNicheFindMany.mockResolvedValue([]);
+    trendPostFindMany.mockResolvedValue([]);
+
+    await listProjectBreakouts(PROJECT_ID, { now: NOW });
+
+    expect(getBrandBrainMock).not.toHaveBeenCalled();
+    expect(trendAccountNicheFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: [{ gtmModel: "d2c_ecom", nicheKey: "d2c_skincare_wellness" }],
+          trendAccountId: { notIn: ["acct-watched-1"] },
+          trendAccount: { status: "ACTIVE" },
+        },
+        orderBy: [
+          { isCuratedSeed: "desc" },
+          { trendAccountId: "asc" },
+          { nicheKey: "asc" },
+        ],
+      }),
+    );
+
+    // 2. Empty watchlist -> falls back to Brand Brain text-ranked niche(s) ONLY, not every niche in gtmModel.
+    vi.clearAllMocks();
+    projectTrendSourceFindMany.mockResolvedValue([]);
+    getBrandBrainMock.mockResolvedValue({
+      body: {
+        gtmModel: "d2c_ecom",
+        summary: "Skincare and daily wellness routine products",
+        voice: {
+          tone: "Clear",
+          do: ["Show texture"],
+          dont: ["Use hype"],
+          examples: ["Simple barrier serum."],
+        },
+        audience: ["Skincare buyers"],
+        products: ["Barrier Serum"],
+        competitors: [],
+        channels: [],
+      },
+    });
+    trendAccountNicheFindMany.mockResolvedValue([
+      {
+        trendAccountId: "acct-seed-skincare",
+        nicheKey: "d2c_skincare_wellness",
+      },
+    ]);
+    trendPostFindMany.mockResolvedValue([]);
+
+    await listProjectBreakouts(PROJECT_ID, { now: NOW });
+
+    expect(trendAccountNicheFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: [{ gtmModel: "d2c_ecom", nicheKey: "d2c_skincare_wellness" }],
+          trendAccount: { status: "ACTIVE" },
+        },
+        orderBy: [
+          { isCuratedSeed: "desc" },
+          { trendAccountId: "asc" },
+          { nicheKey: "asc" },
+        ],
+      }),
+    );
   });
 
   it("enforces tenant scoping on getProjectTrendPostDetail (returns null for inaccessible posts)", async () => {

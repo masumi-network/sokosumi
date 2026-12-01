@@ -3,6 +3,7 @@ import { MAX_PROJECT_TREND_SOURCES } from "@sokosumi/soko-bot";
 import {
   createDefaultTrendProviderRegistry,
   sanitizeErrorDetail,
+  TrendProviderError,
   type TrendProviderRegistry,
   type TrendTranscriptPlatform,
 } from "@/clients/trend-providers";
@@ -169,9 +170,12 @@ function activeProviderSecrets(): Array<string | undefined> {
 }
 
 function sanitizeStoredError(message: string): string {
-  const withoutUrls = message.replace(/https?:\/\/[^\s]+/gi, "[url]");
+  const withoutUris = message.replace(
+    /[a-z][a-z0-9+.-]*:\/\/[^\s]+/gi,
+    "[url]",
+  );
   return (
-    sanitizeErrorDetail(withoutUrls, activeProviderSecrets(), 240) ??
+    sanitizeErrorDetail(withoutUris, activeProviderSecrets(), 240) ??
     "provider error"
   );
 }
@@ -195,12 +199,28 @@ function toScoringPostInput(
 ): TrendPostInput {
   const views = bigIntToSafeNumber(row.views);
   const adEuReach = bigIntToSafeNumber(row.adEuReach);
-  const adLastSeenAt =
-    platform === "meta_ads"
-      ? row.adActiveDays !== null && row.adActiveDays > 0
-        ? new Date(row.publishedAt.getTime() + row.adActiveDays * DAY_MS)
-        : row.metricsRefreshedAt
-      : null;
+  if (platform === "meta_ads") {
+    const activeDays = row.adActiveDays;
+    const hasActiveDays = activeDays !== null && activeDays > 0;
+    return {
+      id: row.id,
+      platform,
+      format: toTrendMediaType(row.format),
+      publishedAt: hasActiveDays ? row.publishedAt : null,
+      caption: row.caption,
+      views,
+      likes: row.likes,
+      comments: row.comments,
+      shares: row.shares,
+      saves: row.saves,
+      adStartedAt: hasActiveDays ? row.publishedAt : null,
+      adLastSeenAt: hasActiveDays
+        ? new Date(row.publishedAt.getTime() + activeDays * DAY_MS)
+        : null,
+      adActiveDays: hasActiveDays ? activeDays : 0,
+      adEuReach,
+    };
+  }
 
   return {
     id: row.id,
@@ -213,14 +233,6 @@ function toScoringPostInput(
     comments: row.comments,
     shares: row.shares,
     saves: row.saves,
-    ...(platform === "meta_ads"
-      ? {
-          adStartedAt: row.publishedAt,
-          adLastSeenAt,
-          adActiveDays: row.adActiveDays,
-          adEuReach,
-        }
-      : {}),
   };
 }
 
@@ -275,8 +287,21 @@ async function tryAcquireAccountLease(
   return claimed.count === 1;
 }
 
+async function finalizeAccountLease(
+  accountId: string,
+  leaseUntil: Date,
+  data: Prisma.TrendAccountUpdateManyMutationInput,
+): Promise<boolean> {
+  const updated = await prisma.trendAccount.updateMany({
+    where: { id: accountId, pollLeaseUntil: leaseUntil },
+    data,
+  });
+  return updated.count === 1;
+}
+
 async function pollSingleAccount(
   account: ClaimedAccountRow,
+  leaseUntil: Date,
   context: {
     now: Date;
     shouldContinue: () => boolean;
@@ -304,12 +329,9 @@ async function pollSingleAccount(
     });
 
     if (fetched.status === "not_configured") {
-      await prisma.trendAccount.update({
-        where: { id: account.id },
-        data: {
-          pollLeaseUntil: null,
-          nextPollAt: new Date(nowMs + UNCONFIGURED_RETRY_INTERVAL_MS),
-        },
+      await finalizeAccountLease(account.id, leaseUntil, {
+        pollLeaseUntil: null,
+        nextPollAt: new Date(nowMs + UNCONFIGURED_RETRY_INTERVAL_MS),
       });
       summary.skippedNotConfigured += 1;
       return;
@@ -321,12 +343,9 @@ async function pollSingleAccount(
         .filter((ms): ms is number => typeof ms === "number" && ms > nowMs);
       const nextRetryMs =
         openTimes.length > 0 ? Math.min(...openTimes) : nowMs + HOUR_MS;
-      await prisma.trendAccount.update({
-        where: { id: account.id },
-        data: {
-          pollLeaseUntil: null,
-          nextPollAt: new Date(nextRetryMs),
-        },
+      await finalizeAccountLease(account.id, leaseUntil, {
+        pollLeaseUntil: null,
+        nextPollAt: new Date(nextRetryMs),
       });
       summary.skippedCircuitOpen += 1;
       return;
@@ -335,30 +354,24 @@ async function pollSingleAccount(
     if (fetched.status === "error") {
       const safeError = sanitizeStoredError(fetched.message);
       if (fetched.code === "not_found") {
-        await prisma.trendAccount.update({
-          where: { id: account.id },
-          data: {
-            status: "NOT_FOUND",
-            lastError: safeError,
-            lastPolledAt: now,
-            nextPollAt: null,
-            pollLeaseUntil: null,
-          },
+        await finalizeAccountLease(account.id, leaseUntil, {
+          status: "NOT_FOUND",
+          lastError: safeError,
+          lastPolledAt: now,
+          nextPollAt: null,
+          pollLeaseUntil: null,
         });
         summary.markedNotFound += 1;
         return;
       }
 
       if (fetched.code === "private_account") {
-        await prisma.trendAccount.update({
-          where: { id: account.id },
-          data: {
-            status: "PRIVATE",
-            lastError: safeError,
-            lastPolledAt: now,
-            nextPollAt: null,
-            pollLeaseUntil: null,
-          },
+        await finalizeAccountLease(account.id, leaseUntil, {
+          status: "PRIVATE",
+          lastError: safeError,
+          lastPolledAt: now,
+          nextPollAt: null,
+          pollLeaseUntil: null,
         });
         summary.markedPrivate += 1;
         return;
@@ -366,18 +379,15 @@ async function pollSingleAccount(
 
       const nextErrors = account.consecutiveErrors + 1;
       const shouldPause = nextErrors >= MAX_CONSECUTIVE_ERRORS;
-      await prisma.trendAccount.update({
-        where: { id: account.id },
-        data: {
-          status: shouldPause ? "PAUSED" : "ACTIVE",
-          consecutiveErrors: nextErrors,
-          lastError: safeError,
-          lastPolledAt: now,
-          nextPollAt: shouldPause
-            ? null
-            : new Date(nowMs + transientBackoffMs(nextErrors)),
-          pollLeaseUntil: null,
-        },
+      await finalizeAccountLease(account.id, leaseUntil, {
+        status: shouldPause ? "PAUSED" : "ACTIVE",
+        consecutiveErrors: nextErrors,
+        lastError: safeError,
+        lastPolledAt: now,
+        nextPollAt: shouldPause
+          ? null
+          : new Date(nowMs + transientBackoffMs(nextErrors)),
+        pollLeaseUntil: null,
       });
       if (shouldPause) {
         summary.paused += 1;
@@ -390,6 +400,13 @@ async function pollSingleAccount(
     // 1. Upsert fetched posts into global Tier-1 `trend_post`.
     const { account: snapshot, posts } = fetched.result;
     for (const post of posts) {
+      const activeDays = post.adActiveDays;
+      const postMetricsRefreshedAt =
+        platform === "meta_ads" && activeDays !== null && activeDays > 0
+          ? new Date(
+              Math.min(nowMs, post.publishedAt.getTime() + activeDays * DAY_MS),
+            )
+          : now;
       await prisma.trendPost.upsert({
         where: {
           trendAccountId_externalPostId: {
@@ -414,7 +431,7 @@ async function pollSingleAccount(
           saves: post.saves,
           adActiveDays: post.adActiveDays,
           adEuReach: numberToOptionalBigInt(post.adEuReach),
-          metricsRefreshedAt: now,
+          metricsRefreshedAt: postMetricsRefreshedAt,
         },
         update: {
           postUrl: post.postUrl,
@@ -430,7 +447,7 @@ async function pollSingleAccount(
           saves: post.saves,
           adActiveDays: post.adActiveDays,
           adEuReach: numberToOptionalBigInt(post.adEuReach),
-          metricsRefreshedAt: now,
+          metricsRefreshedAt: postMetricsRefreshedAt,
         },
       });
       summary.postsUpserted += 1;
@@ -477,7 +494,6 @@ async function pollSingleAccount(
           primaryMultiple: score.primaryMultiple,
           breakoutScore: score.breakoutScore,
           isBreakout: score.isBreakout,
-          metricsRefreshedAt: now,
         },
       });
       if (score.isBreakout) {
@@ -598,37 +614,33 @@ async function pollSingleAccount(
           : UNREFERENCED_POLL_INTERVAL_MS),
     );
 
-    await prisma.trendAccount.update({
-      where: { id: account.id },
-      data: {
-        ...(snapshot.externalAccountId !== null
-          ? { externalAccountId: snapshot.externalAccountId }
-          : {}),
-        ...(snapshot.displayName !== null
-          ? { displayName: snapshot.displayName }
-          : {}),
-        ...(snapshot.profileUrl !== null
-          ? { profileUrl: snapshot.profileUrl }
-          : {}),
-        ...(snapshot.followerCount !== null
-          ? { followerCount: numberToOptionalBigInt(snapshot.followerCount) }
-          : {}),
-        baselinePostCount: baseline.baselinePostCount,
-        medianPrimary:
-          baseline.baselinePostCount > 0 ? baseline.medianPrimary : null,
-        medianSecondary:
-          baseline.baselinePostCount > 0 ? baseline.medianSecondary : null,
-        baselineUpdatedAt: now,
-        lastPolledAt: now,
-        nextPollAt,
-        pollLeaseUntil: null,
-        consecutiveErrors: 0,
-        lastError: null,
-      },
+    await finalizeAccountLease(account.id, leaseUntil, {
+      ...(snapshot.externalAccountId !== null
+        ? { externalAccountId: snapshot.externalAccountId }
+        : {}),
+      ...(snapshot.displayName !== null
+        ? { displayName: snapshot.displayName }
+        : {}),
+      ...(snapshot.profileUrl !== null
+        ? { profileUrl: snapshot.profileUrl }
+        : {}),
+      ...(snapshot.followerCount !== null
+        ? { followerCount: numberToOptionalBigInt(snapshot.followerCount) }
+        : {}),
+      baselinePostCount: baseline.baselinePostCount,
+      medianPrimary:
+        baseline.baselinePostCount > 0 ? baseline.medianPrimary : null,
+      medianSecondary:
+        baseline.baselinePostCount > 0 ? baseline.medianSecondary : null,
+      baselineUpdatedAt: now,
+      lastPolledAt: now,
+      nextPollAt,
+      pollLeaseUntil: null,
+      consecutiveErrors: 0,
+      lastError: null,
     });
     summary.polled += 1;
   } catch (error) {
-    summary.failed += 1;
     recordCoreWarning(
       { operation: "trend_account_poll", trendAccountId: account.id },
       {
@@ -640,36 +652,37 @@ async function pollSingleAccount(
     );
     const nextErrors = account.consecutiveErrors + 1;
     const shouldPause = nextErrors >= MAX_CONSECUTIVE_ERRORS;
-    const safeError = sanitizeStoredError(
-      error instanceof Error ? error.message : "unexpected poll error",
-    );
-    await prisma.trendAccount
-      .update({
-        where: { id: account.id },
-        data: {
-          status: shouldPause ? "PAUSED" : "ACTIVE",
-          consecutiveErrors: nextErrors,
-          lastError: safeError,
-          lastPolledAt: now,
-          nextPollAt: shouldPause
-            ? null
-            : new Date(nowMs + transientBackoffMs(nextErrors)),
-          pollLeaseUntil: null,
-        },
-      })
-      .catch(() => undefined);
+    if (shouldPause) {
+      summary.paused += 1;
+    } else {
+      summary.failed += 1;
+    }
+    const safeError =
+      error instanceof TrendProviderError
+        ? sanitizeStoredError(error.message)
+        : "Unexpected poll error.";
+    await finalizeAccountLease(account.id, leaseUntil, {
+      status: shouldPause ? "PAUSED" : "ACTIVE",
+      consecutiveErrors: nextErrors,
+      lastError: safeError,
+      lastPolledAt: now,
+      nextPollAt: shouldPause
+        ? null
+        : new Date(nowMs + transientBackoffMs(nextErrors)),
+      pollLeaseUntil: null,
+    }).catch(() => false);
   }
 }
 
 /**
  * Single-flight background poller for due global Tier-1 `TrendAccount` rows.
- * Acquires atomic 5-minute leases via conditional `updateMany` so concurrent
- * cron ticks never double-poll the same account.
+ * Acquires each 5-minute lease lazily via conditional `updateMany` immediately
+ * before polling that account, and fences lease release with compare-and-set.
  */
 export async function pollDueTrendAccounts(
   options: PollDueTrendAccountsOptions = {},
 ): Promise<TrendIngestionRunSummary> {
-  const now = options.now ?? new Date();
+  const initialNow = options.now ?? new Date();
   const batchSize = Math.min(
     MAX_POLL_BATCH_SIZE,
     Math.max(1, Math.trunc(options.batchSize ?? DEFAULT_POLL_BATCH_SIZE)),
@@ -681,7 +694,6 @@ export async function pollDueTrendAccounts(
   const shouldContinue = options.shouldContinue ?? (() => true);
   const registry = options.registry ?? createDefaultTrendProviderRegistry();
   const extractPattern = options.extractPattern ?? extractTrendPattern;
-  const leaseUntil = new Date(now.getTime() + TREND_POLL_LEASE_MS);
   const summary = emptySummary();
   const extractionsAttempted = { count: 0 };
 
@@ -691,43 +703,38 @@ export async function pollDueTrendAccounts(
     where: {
       status: "ACTIVE",
       AND: [
-        { OR: [{ nextPollAt: null }, { nextPollAt: { lte: now } }] },
-        { OR: [{ pollLeaseUntil: null }, { pollLeaseUntil: { lt: now } }] },
+        { OR: [{ nextPollAt: null }, { nextPollAt: { lte: initialNow } }] },
+        {
+          OR: [
+            { pollLeaseUntil: null },
+            { pollLeaseUntil: { lt: initialNow } },
+          ],
+        },
       ],
     },
-    orderBy: [{ nextPollAt: "asc" }, { createdAt: "asc" }],
+    orderBy: [
+      { nextPollAt: { sort: "asc", nulls: "first" } },
+      { createdAt: "asc" },
+    ],
     take: batchSize * 2,
     select: CLAIMED_ACCOUNT_SELECT,
   });
 
-  const claimedAccounts: ClaimedAccountRow[] = [];
   for (const candidate of candidates) {
-    if (claimedAccounts.length >= batchSize || !shouldContinue()) break;
+    if (summary.claimed >= batchSize || !shouldContinue()) break;
+    const leaseNow = options.now ?? new Date();
+    const leaseUntil = new Date(leaseNow.getTime() + TREND_POLL_LEASE_MS);
     const acquired = await tryAcquireAccountLease(
       candidate.id,
-      now,
+      leaseNow,
       leaseUntil,
       { requireDue: true },
     );
-    if (acquired) {
-      claimedAccounts.push(candidate);
-      summary.claimed += 1;
-    }
-  }
+    if (!acquired) continue;
 
-  for (const account of claimedAccounts) {
-    if (!shouldContinue()) {
-      // Release unused claimed lease cleanly so the next tick picks it up right away.
-      await prisma.trendAccount
-        .update({
-          where: { id: account.id },
-          data: { pollLeaseUntil: null },
-        })
-        .catch(() => undefined);
-      continue;
-    }
-    await pollSingleAccount(account, {
-      now,
+    summary.claimed += 1;
+    await pollSingleAccount(candidate, leaseUntil, {
+      now: leaseNow,
       shouldContinue,
       registry,
       extractPattern,
@@ -742,15 +749,13 @@ export async function pollDueTrendAccounts(
 
 /**
  * Bounded on-demand refresh for one Project's watched `TrendAccount` rows.
- * Enforces per-account cooldown (default 1h) and single-flight leases so manual
- * refreshes cannot hammer upstream providers.
+ * Orders least-recently-polled accounts first, enforces per-account cooldown
+ * (default 1h), and acquires single-flight leases lazily before each poll.
  */
 export async function refreshProjectTrendAccounts(
   projectId: string,
   options: RefreshProjectTrendAccountsOptions = {},
 ): Promise<RefreshProjectTrendAccountsResult> {
-  const now = options.now ?? new Date();
-  const nowMs = now.getTime();
   const cooldownMs = Math.max(
     0,
     Math.trunc(options.cooldownMs ?? ON_DEMAND_REFRESH_COOLDOWN_MS),
@@ -766,7 +771,6 @@ export async function refreshProjectTrendAccounts(
   const shouldContinue = options.shouldContinue ?? (() => true);
   const registry = options.registry ?? createDefaultTrendProviderRegistry();
   const extractPattern = options.extractPattern ?? extractTrendPattern;
-  const leaseUntil = new Date(nowMs + TREND_POLL_LEASE_MS);
 
   const result: RefreshProjectTrendAccountsResult = {
     ...emptySummary(),
@@ -780,7 +784,11 @@ export async function refreshProjectTrendAccounts(
 
   const sources = await prisma.projectTrendSource.findMany({
     where: { projectId, removedAt: null },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    orderBy: [
+      { trendAccount: { lastPolledAt: { sort: "asc", nulls: "first" } } },
+      { createdAt: "asc" },
+      { id: "asc" },
+    ],
     select: {
       trendAccount: {
         select: CLAIMED_ACCOUNT_SELECT,
@@ -788,9 +796,10 @@ export async function refreshProjectTrendAccounts(
     },
   });
 
-  const claimedAccounts: ClaimedAccountRow[] = [];
   for (const { trendAccount } of sources) {
-    if (claimedAccounts.length >= maxAccounts || !shouldContinue()) break;
+    if (result.claimed >= maxAccounts || !shouldContinue()) break;
+    const leaseNow = options.now ?? new Date();
+    const leaseNowMs = leaseNow.getTime();
 
     if (trendAccount.status !== "ACTIVE") {
       result.skippedInactive += 1;
@@ -798,45 +807,33 @@ export async function refreshProjectTrendAccounts(
     }
     if (
       trendAccount.pollLeaseUntil !== null &&
-      trendAccount.pollLeaseUntil.getTime() >= nowMs
+      trendAccount.pollLeaseUntil.getTime() >= leaseNowMs
     ) {
       result.skippedLeased += 1;
       continue;
     }
     if (
       trendAccount.lastPolledAt !== null &&
-      nowMs - trendAccount.lastPolledAt.getTime() < cooldownMs
+      leaseNowMs - trendAccount.lastPolledAt.getTime() < cooldownMs
     ) {
       result.skippedCooldown += 1;
       continue;
     }
 
+    const leaseUntil = new Date(leaseNowMs + TREND_POLL_LEASE_MS);
     const acquired = await tryAcquireAccountLease(
       trendAccount.id,
-      now,
+      leaseNow,
       leaseUntil,
-      { cooldownCutoff: new Date(nowMs - cooldownMs) },
+      { cooldownCutoff: new Date(leaseNowMs - cooldownMs) },
     );
     if (!acquired) {
       result.skippedLeased += 1;
       continue;
     }
-    claimedAccounts.push(trendAccount);
     result.claimed += 1;
-  }
-
-  for (const account of claimedAccounts) {
-    if (!shouldContinue()) {
-      await prisma.trendAccount
-        .update({
-          where: { id: account.id },
-          data: { pollLeaseUntil: null },
-        })
-        .catch(() => undefined);
-      continue;
-    }
-    await pollSingleAccount(account, {
-      now,
+    await pollSingleAccount(trendAccount, leaseUntil, {
+      now: leaseNow,
       shouldContinue,
       registry,
       extractPattern,
