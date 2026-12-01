@@ -22,7 +22,8 @@ export interface WritingRule {
 export type WritingSkillOptInFlag =
   | "gtmChannelWeighting"
   | "weeklyMetricsAdaptation"
-  | "trendRadar";
+  | "trendRadar"
+  | "launchVideoStorytelling";
 
 export type WritingSkillOptInOptions = Partial<
   Record<WritingSkillOptInFlag, boolean>

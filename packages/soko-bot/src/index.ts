@@ -424,6 +424,12 @@ export {
   cmoAppliesChanges,
 } from "./versions/cmo-apply-changes-skill.js";
 export {
+  applyLaunchVideoStorytellingSkill,
+  CMO_LAUNCH_VIDEO_SKILL,
+  CMO_UPGRADED_LAUNCH_VIDEO_CONTENT,
+  cmoUsesLaunchVideoStorytelling,
+} from "./versions/cmo-launch-video-skill.js";
+export {
   CMO_PLAYBOOKS_SKILL,
   cmoReadsPlaybooks,
   cmoUsesWeeklyMetricsAdaptation,
@@ -571,6 +577,8 @@ export {
   renderWritingSkill,
   TREND_ADAPTATION_SKILL_ID,
   TREND_ADAPTATION_WRITING_SKILL,
+  VIRAL_STORYTELLING_SKILL_ID,
+  VIRAL_STORYTELLING_WRITING_SKILL,
   WEEKLY_ADAPTATION_SKILL_ID,
   WEEKLY_ADAPTATION_WRITING_SKILL,
   WRITING_SKILL_GROUPS,

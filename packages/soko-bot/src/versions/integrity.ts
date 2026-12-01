@@ -11,6 +11,11 @@ import {
 } from "../writing-skills/index.js";
 import { applyAutoResultCardsSkill } from "./auto-result-cards.js";
 import {
+  applyLaunchVideoStorytellingSkill,
+  CMO_LAUNCH_VIDEO_SKILL,
+  cmoUsesLaunchVideoStorytelling,
+} from "./cmo-launch-video-skill.js";
+import {
   cmoReadsPlaybooks,
   cmoUsesWeeklyMetricsAdaptation,
 } from "./cmo-playbooks-skill.js";
@@ -92,7 +97,12 @@ const UNREADABLE_NAME_KNOWN: Readonly<Record<string, string>> = {
 
 function skillContentForVersion(id: string, version: SokoBotVersion): string {
   const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
-  return skill ? applyAutoResultCardsSkill(skill, version).content : "";
+  return skill
+    ? applyLaunchVideoStorytellingSkill(
+        applyAutoResultCardsSkill(skill, version),
+        version,
+      ).content
+    : "";
 }
 
 /** Skills the version's own texts name that read_skill would refuse. */
@@ -101,6 +111,7 @@ function unreadableSkillNames(version: SokoBotVersion): string[] {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
     trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
   });
   const readable = new Set([
     ...version.skills,
@@ -212,6 +223,19 @@ export function versionIntegrityProblems(
     }
     if (!cmoReadsPlaybooks(version.skills)) {
       problems.push('trendRadar requires "cmo-playbooks" skill');
+    }
+  }
+  if (version.launchVideoStorytelling === true) {
+    if (version.profile !== "cmo") {
+      problems.push('launchVideoStorytelling requires profile: "cmo"');
+    }
+    if (!cmoReadsPlaybooks(version.skills)) {
+      problems.push('launchVideoStorytelling requires "cmo-playbooks" skill');
+    }
+    if (!version.skills.includes(CMO_LAUNCH_VIDEO_SKILL)) {
+      problems.push(
+        'launchVideoStorytelling requires "cmo-launch-video" skill',
+      );
     }
   }
   const seen = new Set<string>();

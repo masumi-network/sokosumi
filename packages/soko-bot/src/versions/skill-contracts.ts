@@ -19,6 +19,10 @@ import {
   availableWritingSkills,
   WRITING_SKILLS,
 } from "../writing-skills/index.js";
+import {
+  applyLaunchVideoStorytellingSkill,
+  cmoUsesLaunchVideoStorytelling,
+} from "./cmo-launch-video-skill.js";
 import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
 import {
   applyVersionCapabilities,
@@ -331,9 +335,7 @@ export function checkVersionToolReferences(
 ): ContractFinding[] {
   const findings: ContractFinding[] = [];
   const seen = new Set<string>();
-  const skillById = new Map(
-    SOKO_BOT_SKILLS.map((skill) => [skill.id, skill.content]),
-  );
+  const skillById = new Map(SOKO_BOT_SKILLS.map((skill) => [skill.id, skill]));
 
   for (const version of versions) {
     if (isFrozenVersion(version)) continue;
@@ -342,10 +344,15 @@ export function checkVersionToolReferences(
 
     const texts: Array<[string, string]> = [
       ["systemPrompt", version.systemPrompt],
-      ...version.skills.map((skillId): [string, string] => [
-        `skill:${skillId}`,
-        skillById.get(skillId) ?? "",
-      ]),
+      ...version.skills.map((skillId): [string, string] => {
+        const skill = skillById.get(skillId);
+        return [
+          `skill:${skillId}`,
+          skill
+            ? applyLaunchVideoStorytellingSkill(skill, version).content
+            : "",
+        ];
+      }),
       ...version.skills
         .filter((skillId) => SKILL_INDEX[skillId] !== undefined)
         .map((skillId): [string, string] => [
@@ -357,6 +364,7 @@ export function checkVersionToolReferences(
             gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
             weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
             trendRadar: cmoUsesTrendRadar(version),
+            launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
           }).map((ws): [string, string] => [`writing:${ws.id}`, ws.content])
         : []),
       ...offered.map((capability): [string, string] => [
