@@ -4,7 +4,16 @@ import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import { errorHandler } from "@/helpers/error-handler";
 import { defaultValidationHook, type EnvVariables } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
+import { NETWORK_HEADER } from "@/middleware/network-scope";
 import type { WorkspaceContext } from "@/middleware/workspace";
+
+vi.mock("@/middleware/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/middleware/auth")>();
+  const { stubAuthMiddleware } = await import(
+    "@/test-fixtures/auth-middleware"
+  );
+  return { ...actual, authMiddleware: stubAuthMiddleware };
+});
 
 const m = vi.hoisted(() => ({
   requireProjectAccess: vi.fn(),
@@ -360,14 +369,55 @@ describe("Project Trend Radar routes", () => {
     expect(missingRes.status).toBe(404);
   });
 
-  it("POST /refresh triggers bounded refresh and returns summary", async () => {
-    const res = await createApp().request(`${BASE}/refresh`, {
-      method: "POST",
+  it("POST /refresh triggers bounded refresh with deadline and extraction cap", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(AT);
+    try {
+      const res = await createApp().request(`${BASE}/refresh`, {
+        method: "POST",
+      });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data).toEqual(SAMPLE_REFRESH);
+      expect(m.refreshProjectTrendAccounts).toHaveBeenCalledWith(PROJECT_ID, {
+        maxExtractionsPerRun: 5,
+        shouldContinue: expect.any(Function),
+      });
+      const options = m.refreshProjectTrendAccounts.mock.calls[0]?.[1] as {
+        shouldContinue: () => boolean;
+      };
+      expect(options.shouldContinue()).toBe(true);
+      vi.advanceTimersByTime(45_001);
+      expect(options.shouldContinue()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects Preprod requests on /projects/:id/trends/* via mainnetOnly before invoking handlers", async () => {
+    const { default: projectsRouter } = await import("../../index");
+    const mounted = new OpenAPIHono<EnvVariables>({
+      defaultHook: defaultValidationHook,
     });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.data).toEqual(SAMPLE_REFRESH);
-    expect(m.refreshProjectTrendAccounts).toHaveBeenCalledWith(PROJECT_ID);
+    mounted.route("/projects", projectsRouter);
+    mounted.onError(errorHandler);
+
+    for (const [method, suffix] of [
+      ["GET", "/watchlist"],
+      ["POST", "/watchlist"],
+      ["GET", "/breakouts"],
+      ["POST", "/refresh"],
+    ] as const) {
+      const res = await mounted.request(`${BASE}${suffix}`, {
+        method,
+        headers: { [NETWORK_HEADER]: "preprod" },
+      });
+      expect(res.status, `${method} ${suffix}`).toBe(422);
+    }
+    expect(m.listProjectTrendSources).not.toHaveBeenCalled();
+    expect(m.addProjectTrendSource).not.toHaveBeenCalled();
+    expect(m.listProjectBreakouts).not.toHaveBeenCalled();
+    expect(m.refreshProjectTrendAccounts).not.toHaveBeenCalled();
   });
 
   it("applies cmoProjectLock (409) to Trend Radar writes while leaving reads open", async () => {

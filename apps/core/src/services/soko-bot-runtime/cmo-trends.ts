@@ -32,8 +32,12 @@ function clipField(
   maxChars: number,
 ): { text: string | null; truncated: boolean } {
   if (value === null) return { text: null, truncated: false };
-  if (value.length <= maxChars) return { text: value, truncated: false };
-  return { text: `${value.slice(0, maxChars).trimEnd()}...`, truncated: true };
+  const cleaned = value.replaceAll("\u0000", "").toWellFormed();
+  if (cleaned.length <= maxChars) return { text: cleaned, truncated: false };
+  return {
+    text: `${cleaned.slice(0, maxChars).toWellFormed().trimEnd()}...`,
+    truncated: true,
+  };
 }
 
 type CmoTrendAuthorizedContext = {

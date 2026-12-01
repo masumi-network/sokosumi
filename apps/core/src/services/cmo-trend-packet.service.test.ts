@@ -206,6 +206,7 @@ describe("cmo-trend-packet.service", () => {
     expect(queryMocks.listProjectBreakouts).toHaveBeenCalledWith("proj-1", {
       windowDays: 28,
       includeNichePeers: true,
+      requirePattern: true,
       limit: 12,
       now: AT,
     });
@@ -220,8 +221,28 @@ describe("cmo-trend-packet.service", () => {
     expect(queryMocks.listProjectBreakouts).toHaveBeenCalledWith("proj-1", {
       windowDays: 7,
       includeNichePeers: true,
+      requirePattern: true,
       limit: 5,
       now: AT,
     });
+  });
+
+  it("strips NUL bytes and preserves well-formed UTF-16 when slicing astral characters", () => {
+    const emojiTitle = `${"a".repeat(106)}\u0000🚀🔥🎯 extra text`;
+    const monthly = formatMonthlyTrendPacket({
+      breakouts: [
+        makeBreakout(1, {
+          pattern: {
+            ...makeBreakout(1).pattern!,
+            patternTitle: emojiTitle,
+            hookTemplate: `Hook\u0000 ${"🚀".repeat(90)}`,
+          },
+        }),
+      ],
+      risingFormats: [],
+    });
+
+    expect(monthly).not.toContain("\u0000");
+    expect(monthly.isWellFormed()).toBe(true);
   });
 });

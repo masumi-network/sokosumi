@@ -14,6 +14,9 @@ import { refreshProjectTrendAccounts } from "@/services/trend-ingestion.service"
 
 import { requireWorkspaceProject } from "../../access";
 
+const REFRESH_WALL_CLOCK_BUDGET_MS = 45_000;
+const REFRESH_MAX_EXTRACTIONS = 5;
+
 const route = withCoworkerContextHeaderParameters(
   createRoute({
     method: "post",
@@ -44,7 +47,11 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
       c.req.valid("param").id,
       userId,
     );
-    const summary = await refreshProjectTrendAccounts(projectId);
+    const deadlineMs = Date.now() + REFRESH_WALL_CLOCK_BUDGET_MS;
+    const summary = await refreshProjectTrendAccounts(projectId, {
+      maxExtractionsPerRun: REFRESH_MAX_EXTRACTIONS,
+      shouldContinue: () => Date.now() < deadlineMs,
+    });
     return ok(c, projectTrendRefreshResponseSchema.parse(summary));
   });
 }

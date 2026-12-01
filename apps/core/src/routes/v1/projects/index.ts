@@ -160,6 +160,8 @@ const app = new OpenAPIHonoWithAuth({
     "/:id/image-studio/*",
     "/:id/competitors",
     "/:id/competitors/*",
+    "/:id/trends",
+    "/:id/trends/*",
   ],
 });
 

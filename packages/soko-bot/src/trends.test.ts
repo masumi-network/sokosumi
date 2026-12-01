@@ -200,10 +200,14 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
       includeNichePeers: true,
       limit: 10,
     });
-    expect(readTrendPostInputSchema.parse({ postId: "post-1" })).toEqual({
-      postId: "post-1",
+    const samplePostId = "01960000-0000-7000-8000-000000000001";
+    expect(readTrendPostInputSchema.parse({ postId: samplePostId })).toEqual({
+      postId: samplePostId,
       includeTranscript: true,
     });
+    expect(
+      readTrendPostInputSchema.safeParse({ postId: "not-a-uuid" }).success,
+    ).toBe(false);
 
     // Every contract schema must serialize cleanly to JSON Schema for tool registration.
     for (const schema of [

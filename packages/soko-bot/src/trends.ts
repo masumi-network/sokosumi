@@ -231,7 +231,7 @@ export type ReadTrendBreakoutsInput = z.infer<
 /** Read one recorded trend post with its metrics and extracted pattern. */
 export const readTrendPostInputSchema = z
   .object({
-    postId: z.string().trim().min(1).max(120),
+    postId: z.uuid(),
     includeTranscript: z.boolean().default(true),
   })
   .strict();

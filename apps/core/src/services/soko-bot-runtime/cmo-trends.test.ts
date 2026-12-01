@@ -42,9 +42,11 @@ vi.mock("@/lib/soko-bot/turn-loop", async (original) => {
 import { executeCmoTrendTool } from "./cmo-trends";
 
 const NOW = new Date("2026-11-30T10:00:00.000Z");
+const POST_ID = "01960001-0001-7001-8001-000000000001";
+const OTHER_POST_ID = "01960001-0001-7001-8001-000000000099";
 
 const SAMPLE_BREAKOUT = {
-  id: "post-1",
+  id: POST_ID,
   trendAccountId: "acc-1",
   platform: "tiktok" as const,
   externalPostId: "ext-1",
@@ -155,7 +157,7 @@ describe("executeCmoTrendTool", () => {
     mocks.resolveSokoBotVersion.mockResolvedValueOnce(getSokoBotVersion("v40"));
     await expect(
       executeCmoTrendTool(
-        call("read_trend_post", { postId: "post-1" }),
+        call("read_trend_post", { postId: POST_ID }),
         authorized("v40"),
         NOW,
       ),
@@ -181,7 +183,7 @@ describe("executeCmoTrendTool", () => {
 
     expect(result.breakouts).toHaveLength(1);
     expect(result.breakouts[0]).toMatchObject({
-      postId: "post-1",
+      postId: POST_ID,
       platform: "tiktok",
       primaryMultiple: 6.2,
     });
@@ -190,16 +192,17 @@ describe("executeCmoTrendTool", () => {
     expect(mocks.appendRuntimeEvent).not.toHaveBeenCalled();
   });
 
-  it("read_trend_post marks WEB_TAINT_EVENT and returns clipped caption and transcript", async () => {
-    const longTranscript = "a".repeat(9_000);
+  it("read_trend_post marks WEB_TAINT_EVENT, strips NUL bytes, and preserves well-formed UTF-16 on slice", async () => {
+    const longTranscript = `${"a".repeat(7_999)}🚀${"b".repeat(1_000)}\u0000`;
     mocks.getProjectTrendPostDetail.mockResolvedValueOnce({
       ...SAMPLE_BREAKOUT,
+      caption: `Raw\u0000 untrusted caption ${"🔥".repeat(1_100)}`,
       transcript: longTranscript,
       metricsRefreshedAt: NOW,
     });
 
     const result = (await executeCmoTrendTool(
-      call("read_trend_post", { postId: "post-1", includeTranscript: true }),
+      call("read_trend_post", { postId: POST_ID, includeTranscript: true }),
       authorized(),
       NOW,
     )) as Record<string, unknown>;
@@ -211,17 +214,31 @@ describe("executeCmoTrendTool", () => {
         data: { source: "read_trend_post" },
       }),
     );
-    expect(result.caption).toBe("Raw untrusted caption from public post");
+    expect(String(result.caption)).not.toContain("\u0000");
+    expect(String(result.caption).isWellFormed()).toBe(true);
+    expect(result.captionTruncated).toBe(true);
+    expect(String(result.transcript)).not.toContain("\u0000");
+    expect(String(result.transcript).isWellFormed()).toBe(true);
     expect(result.transcriptTruncated).toBe(true);
     expect(String(result.transcript).length).toBeLessThanOrEqual(8_003);
   });
 
-  it("read_trend_post fails cleanly without tainting when post is missing or cross-project", async () => {
+  it("read_trend_post rejects non-UUID postId before querying DB and fails cleanly on missing post", async () => {
+    await expect(
+      executeCmoTrendTool(
+        call("read_trend_post", { postId: "not-a-uuid" }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow();
+    expect(mocks.getProjectTrendPostDetail).not.toHaveBeenCalled();
+    expect(mocks.appendRuntimeEvent).not.toHaveBeenCalled();
+
     mocks.getProjectTrendPostDetail.mockResolvedValueOnce(null);
 
     await expect(
       executeCmoTrendTool(
-        call("read_trend_post", { postId: "post-other-project" }),
+        call("read_trend_post", { postId: OTHER_POST_ID }),
         authorized(),
         NOW,
       ),

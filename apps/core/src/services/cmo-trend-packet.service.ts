@@ -27,10 +27,17 @@ export interface TrendBeatPacketResult {
   risingFormatCount: number;
 }
 
+function sanitizeText(value: string): string {
+  return value.replaceAll("\u0000", "").toWellFormed();
+}
+
 function cleanInline(value: string, maxChars: number): string {
-  const normalized = value.replace(/\s+/g, " ").trim();
+  const normalized = sanitizeText(value).replace(/\s+/g, " ").trim();
   if (normalized.length <= maxChars) return normalized;
-  return `${normalized.slice(0, Math.max(0, maxChars - 3)).trimEnd()}...`;
+  return `${normalized
+    .slice(0, Math.max(0, maxChars - 3))
+    .toWellFormed()
+    .trimEnd()}...`;
 }
 
 function formatNumber(value: number | null): string {
@@ -39,10 +46,11 @@ function formatNumber(value: number | null): string {
 }
 
 function enforceCharCeiling(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
+  const safeText = sanitizeText(text);
+  if (safeText.length <= maxChars) return safeText;
   const suffix = `\n${TREND_PACKET_TRUNCATION_NOTE}`;
   const budget = Math.max(0, maxChars - suffix.length);
-  const sliced = text.slice(0, budget);
+  const sliced = safeText.slice(0, budget).toWellFormed();
   const lastNewline = sliced.lastIndexOf("\n");
   const trimmed = (
     lastNewline > 0 ? sliced.slice(0, lastNewline) : sliced
@@ -180,6 +188,7 @@ export async function buildMonthlyTrendPacket(input: {
     listProjectBreakouts(input.projectId, {
       windowDays: MONTHLY_WINDOW_DAYS,
       includeNichePeers: true,
+      requirePattern: true,
       limit: MONTHLY_BREAKOUT_LIMIT,
       now,
     }),
@@ -209,6 +218,7 @@ export async function buildWeeklyTrendPacket(input: {
     listProjectBreakouts(input.projectId, {
       windowDays: WEEKLY_WINDOW_DAYS,
       includeNichePeers: true,
+      requirePattern: true,
       limit: WEEKLY_BREAKOUT_LIMIT,
       now,
     }),

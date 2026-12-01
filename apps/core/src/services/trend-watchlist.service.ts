@@ -463,6 +463,12 @@ export async function addProjectTrendSource(
   const displayName = normalizeOptionalLabel(input.displayName);
   const nicheKey = normalizeOptionalNicheKey(input.nicheKey);
   const trackedCompetitorId = input.trackedCompetitorId ?? null;
+  const resolvedGtmModel: CmoGtmModel | null =
+    input.gtmModel ??
+    (nicheKey
+      ? (parseBrandBrain((await getBrandBrain(input.projectId))?.body)
+          ?.gtmModel ?? null)
+      : null);
 
   const row = await prisma.$transaction(async (tx) => {
     await lockProjectWatchlist(tx, input.projectId);
@@ -490,18 +496,18 @@ export async function addProjectTrendSource(
       now,
     });
 
-    if (input.gtmModel && nicheKey) {
+    if (resolvedGtmModel && nicheKey) {
       await tx.trendAccountNiche.upsert({
         where: {
           trendAccountId_gtmModel_nicheKey: {
             trendAccountId: account.id,
-            gtmModel: input.gtmModel,
+            gtmModel: resolvedGtmModel,
             nicheKey,
           },
         },
         create: {
           trendAccountId: account.id,
-          gtmModel: input.gtmModel,
+          gtmModel: resolvedGtmModel,
           nicheKey,
           isCuratedSeed: input.isCuratedSeed === true,
         },
