@@ -328,6 +328,12 @@ for (const { name, ...viewport } of PROJECTS) {
         );
       });
       assert.ok(fits, "the header face fits inside its mark box");
+      // The welcome is the room's first message: no "New" line over it.
+      assert.equal(
+        await page.getByRole("separator", { name: "New messages" }).count(),
+        0,
+        "no Unread divider above the first chat's only message",
+      );
       const banner = page.getByRole("banner");
       const globalSearch = banner.getByRole("button", {
         name: "Search",

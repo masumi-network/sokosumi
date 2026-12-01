@@ -396,6 +396,39 @@ describe("RoomsClient opens a room at the Unread divider", () => {
     expect(divider()).toBeNull();
   });
 
+  describe("when the first loaded message is the first unread", () => {
+    function openUnreadFromStart(nextCursor: string | null) {
+      answerOpenAtUnread(page([unread1, unread2], "unread-1", nextCursor));
+      return renderWithQueryClient(
+        <RoomsClient
+          {...roomsClientBaseProps({
+            rooms: [unreadRoom()],
+            messages: [unread1, unread2],
+            messagesNextCursor: nextCursor,
+          })}
+        />,
+      );
+    }
+
+    it("draws no divider at the room's start, where nothing read sits above it, and still opens there", async () => {
+      openUnreadFromStart(null);
+      await waitFor(() => expect(openAtUnreadCalls()).toHaveLength(1));
+      await waitFor(() =>
+        expect(
+          transcriptViewportSpies.position.mock.calls[0]?.[0].initialPosition,
+        ).toMatchObject({ anchorId: "unread-1", atLiveEdge: false }),
+      );
+
+      expect(screen.getByText("body of unread-1")).toBeTruthy();
+      expect(divider()).toBeNull();
+    });
+
+    it("keeps the divider when Core has older messages above it", async () => {
+      openUnreadFromStart("cursor-older");
+      await waitFor(() => expect(dividerMessageId()).toBe("unread-1"));
+    });
+  });
+
   it("places the divider again on the next visit, and none once the room was read", async () => {
     const view = openRoom();
     await waitFor(() => expect(dividerMessageId()).toBe("unread-1"));
@@ -613,7 +646,10 @@ describe("RoomsClient opens a room at the Unread divider", () => {
   });
 
   it("shares one row with the day separator when both sit above the same message", async () => {
-    answerOpenAtUnread(page([read1, read2, unread1, unread2], "read-1"));
+    // Older history above read-1, or the room's first message draws no divider.
+    answerOpenAtUnread(
+      page([read1, read2, unread1, unread2], "read-1", "cursor-older"),
+    );
     openRoom();
     await waitFor(() => expect(dividerMessageId()).toBe("read-1"));
 
