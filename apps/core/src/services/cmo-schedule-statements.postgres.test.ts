@@ -25,6 +25,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { jsonInput } from "@/helpers/prisma-json";
@@ -35,6 +36,48 @@ import { onSplitLayout } from "@/test/split-layout";
 
 /** Every schedule table named for raw SQL, through a scope or directly. */
 const named = vi.hoisted(() => [] as string[]);
+// Ticket 54: ensureEvalLanes reuses eval lane 1 when an earlier file made it
+// in this worker's database, so this file's outcome depended on what ran
+// before it. A copy of the migrated template, made before any Core module
+// opens a pool, holds no lane: the file makes the lane itself every time.
+const laneDatabase = await vi.hoisted(async () => {
+  const source =
+    process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
+  if (
+    process.env.RUN_DATABASE_INTEGRATION_TESTS !== "true" ||
+    !source?.startsWith("postgres")
+  )
+    return undefined;
+  const { copyPostgresTestDatabase } = await import(
+    "@/test/postgres-database-copy"
+  );
+  const copy = await copyPostgresTestDatabase(source, "eval_lane_test");
+  vi.stubEnv("DATABASE_URL", copy.url);
+  vi.stubEnv("DATABASE_URL_UNPOOLED", copy.url);
+  return copy;
+});
+const pools = vi.hoisted(() => [] as Pool[]);
+vi.mock("@vercel/functions", async (load) => {
+  const actual = await load<typeof import("@vercel/functions")>();
+  return {
+    ...actual,
+    waitUntil: vi.fn(),
+    attachDatabasePool: (pool: Pool) => {
+      pools.push(pool);
+      actual.attachDatabasePool(pool);
+    },
+  };
+});
+
+afterAll(async () => {
+  try {
+    await Promise.all(pools.map((pool) => pool.end()));
+  } finally {
+    vi.unstubAllEnvs();
+    await laneDatabase?.drop();
+  }
+});
+
 vi.mock("@sokosumi/database/sql-tables", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@sokosumi/database/sql-tables")>();
@@ -69,10 +112,6 @@ vi.mock("@vercel/blob", async (importOriginal) => ({
 vi.mock("@/lib/drive-blob", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/drive-blob")>()),
   driveDel: vi.fn(async () => undefined),
-}));
-vi.mock("@vercel/functions", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@vercel/functions")>()),
-  waitUntil: vi.fn(),
 }));
 // The sync's background steps reach outside; the schedule sites do not.
 vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
