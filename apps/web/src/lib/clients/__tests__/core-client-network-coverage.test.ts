@@ -138,9 +138,28 @@ function stubFetch() {
       const target = typeof url === "string" ? url : String(url);
       const body = target.includes("/workspaces")
         ? workspacesBody()
-        : target.includes("/history")
-          ? { data: [] }
-          : {};
+        : target.includes("/tasks/summary")
+          ? {
+              data: { awaitingInput: 1 },
+              meta: { timestamp: "2026-12-01T00:00:00.000Z" },
+            }
+          : target.includes("/tasks?")
+            ? {
+                data: [
+                  {
+                    id: "waiting-task",
+                    name: "Waiting Task",
+                    status: "INPUT_REQUIRED",
+                    createdAt: "2026-12-01T00:00:00.000Z",
+                    updatedAt: "2026-12-01T00:00:00.000Z",
+                    statusSince: "2026-12-01T00:00:00.000Z",
+                  },
+                ],
+                meta: { timestamp: "2026-12-01T00:00:00.000Z" },
+              }
+            : target.includes("/history")
+              ? { data: [] }
+              : {};
       const response = new Response(JSON.stringify(body), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -330,6 +349,83 @@ describe("every Core client of Web and the Network", () => {
         }))[0],
       );
       expect(readRouteSessionMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { cookie: "", organizationId: null },
+    { cookie: "", organizationId: "org-a" },
+    { cookie: "sokosumi_network=mainnet", organizationId: null },
+    { cookie: "sokosumi_network=mainnet", organizationId: "org-a" },
+    { cookie: "sokosumi_network=invalid", organizationId: null },
+    { cookie: "sokosumi_network=invalid", organizationId: "org-a" },
+  ])(
+    "keeps the Mainnet Needs-you query identical for $cookie / $organizationId",
+    async ({ cookie, organizationId }) => {
+      page.cookie = cookie;
+      vi.spyOn(crypto, "randomUUID").mockReturnValue(
+        "00000000-0000-0000-0000-000000000001",
+      );
+      const { coreClient } = await import("../core.browser.client");
+      const { QueryClient } = await import("@tanstack/react-query");
+      const { needsYouTasksQueryOptions } = await import(
+        "@/queries/needs-you-tasks"
+      );
+      const scope = organizationId ? "workspace" : "owned";
+      // The unbound reads and key are origin/main's Needs-you contract.
+      const [summary, list] = await Promise.all([
+        coreClient.getTasksSummary({ scope }),
+        coreClient.getTasks({
+          scope,
+          status: [
+            "GRANT_PENDING",
+            "INPUT_REQUIRED",
+            "APPROVAL_REQUIRED",
+            "AUTHENTICATION_REQUIRED",
+            "OUT_OF_CREDITS",
+          ],
+          includeSubtasks: "true",
+          sort: "updatedAt",
+          limit: 50,
+        }),
+      ]);
+      const base = requests.slice();
+      const client = new QueryClient();
+      const cancel = vi.spyOn(client, "cancelQueries");
+      const options = needsYouTasksQueryOptions("user-1", organizationId);
+      const result = await client.fetchQuery(options);
+      const head = requests.slice(base.length);
+      const record = (request: (typeof requests)[number]) => ({
+        ...request,
+        headers: [...request.headers],
+      });
+      mainnetComparisons.push({
+        operation: "needs-you-tasks",
+        cookie,
+        organizationId,
+        queryKey: options.queryKey,
+        base: base.map(record),
+        head: head.map(record),
+      });
+      expect(options.queryKey).toEqual([
+        "needs-you-tasks",
+        "user-1",
+        organizationId,
+        false,
+      ]);
+      expect(base).toHaveLength(2);
+      expect(head.map(record)).toEqual(base.map(record));
+      expect(result).toEqual({
+        count: summary.data.awaitingInput,
+        tasks: list.data,
+      });
+      expect(client.getQueryData(options.queryKey)).toEqual(result);
+      expect(cancel).not.toHaveBeenCalled();
+      expect(
+        head.every((request) => !request.headers.has(NETWORK_HEADER)),
+      ).toBe(true);
+      expect(readRouteSessionMock).not.toHaveBeenCalled();
+      client.clear();
     },
   );
 
