@@ -1151,7 +1151,7 @@ function WorkspaceCalendarView({
           <h1 className="min-w-0 text-lg font-semibold whitespace-nowrap max-md:truncate">
             {title}
             {titleYear ? (
-              <span className="text-muted-foreground ms-1.5 font-normal">
+              <span className="text-muted-foreground ms-1.5 font-normal max-md:hidden">
                 {titleYear}
               </span>
             ) : null}
