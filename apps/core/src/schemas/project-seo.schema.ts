@@ -342,7 +342,14 @@ export const createSeoMonitorSchema = z
   .object({
     operationId: seoIdSchema,
     rule: seoMonitorRuleSchema,
-    analysis: requestSeoAnalysisSchema,
+    // A Run starts one analysis, so a monitor cannot start the audits of several focus pages.
+    analysis: requestSeoAnalysisSchema.refine(
+      (analysis) => !analysis.primaryPageIds,
+      {
+        path: ["primaryPageIds"],
+        message: "Choose focus pages in a one-off full audit",
+      },
+    ),
   })
   .strict()
   .openapi("CreateProjectSeoMonitorRequest");
