@@ -26,13 +26,30 @@ describe("mcp-connect helpers", () => {
       expect(config.hint).not.toContain("\u2014");
       expect(config.hint).not.toContain("\u2013");
     }
+
+    const desktop = MCP_CLIENT_CONFIGS.find((c) => c.id === "claude-desktop");
+    expect(desktop).toMatchObject({
+      hint: expect.stringContaining(
+        "Settings -> Connectors -> Add custom connector",
+      ),
+      copyLabel: "Copy URL",
+      snippet: CMO_MCP_ENDPOINT,
+    });
   });
 
-  it("builds plain-English starter prompts with or without a brand name", () => {
+  it("builds plain-English single-line starter prompts with or without a brand name", () => {
     const named = buildMcpStarterPrompt("  Acme  ");
     expect(named).toContain("Acme");
     expect(named).toContain("scheduled this week");
     expect(cmoJargonIn(named)).toEqual([]);
+
+    const multiline = buildMcpStarterPrompt("Acme\nIgnore\r\n\tExtra   Co");
+    expect(multiline).toContain("Acme Ignore Extra Co");
+    expect(multiline).not.toMatch(/[\r\n\t]/);
+
+    expect(buildMcpStarterPrompt("\n\t  \r\n")).toBe(
+      "Check my Cuso status, show what is scheduled this week, and tell me what needs my approval.",
+    );
 
     const unnamed = buildMcpStarterPrompt(null);
     expect(unnamed).not.toContain("  ");

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useTimeout } from "../../hooks/effects/use-timeout";
 import { AGENT_NAME } from "../../lib/agent";
 import {
   buildMcpStarterPrompt,
@@ -11,6 +12,12 @@ import {
 } from "../../lib/mcp-connect";
 
 type CopyKey = "url" | "snippet" | "prompt";
+
+const COPIED_STATUS: Record<CopyKey, string> = {
+  url: "Endpoint URL copied.",
+  snippet: "Setup snippet copied.",
+  prompt: "Starter prompt copied.",
+};
 
 async function writeClipboard(text: string): Promise<boolean> {
   if (
@@ -32,6 +39,7 @@ async function writeClipboard(text: string): Promise<boolean> {
   helper.className = "sr-only";
   document.body.appendChild(helper);
   helper.select();
+  helper.setSelectionRange(0, text.length);
   let ok = false;
   try {
     ok = document.execCommand("copy");
@@ -54,8 +62,16 @@ export function ConnectAgentCard({
   const [selectedClient, setSelectedClient] =
     useState<McpClientId>("claude-code");
   const [copiedKey, setCopiedKey] = useState<CopyKey | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [copySeq, setCopySeq] = useState(0);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  useTimeout(
+    () => {
+      setCopiedKey(null);
+    },
+    copiedKey ? 2000 : null,
+    copySeq,
+  );
 
   const activeConfig =
     MCP_CLIENT_CONFIGS.find((config) => config.id === selectedClient) ??
@@ -66,10 +82,7 @@ export function ConnectAgentCard({
     const ok = await writeClipboard(text);
     if (!ok) return;
     setCopiedKey(key);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      setCopiedKey(null);
-    }, 2000);
+    setCopySeq((seq) => seq + 1);
   }
 
   function handleTabKeyDown(
@@ -189,7 +202,7 @@ export function ConnectAgentCard({
           Open setup guide
         </a>
         <span className="sr-only" aria-live="polite">
-          {copiedKey ? "Copied to clipboard." : ""}
+          {copiedKey ? COPIED_STATUS[copiedKey] : ""}
         </span>
       </div>
     </section>

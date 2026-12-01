@@ -86,6 +86,10 @@ describe("<ConnectAgentCard />", () => {
         .querySelector<HTMLButtonElement>("#mcp-tab-claude-desktop")
         ?.getAttribute("aria-selected"),
     ).toBe("true");
+    expect(host.querySelector(".mcp-panel-head .note")?.textContent).toContain(
+      "Settings -> Connectors -> Add custom connector",
+    );
+    expect(host.querySelector(".mcp-code")?.textContent).toBe(CMO_MCP_ENDPOINT);
 
     await act(() => {
       host
@@ -130,33 +134,64 @@ describe("<ConnectAgentCard />", () => {
       (b) => b.textContent?.trim() === "Copy prompt",
     );
 
+    const liveRegion = host.querySelector<HTMLSpanElement>(
+      '[aria-live="polite"]',
+    );
+
     await act(async () => {
       copyUrlBtn?.click();
     });
     expect(writeText).toHaveBeenCalledWith(CMO_MCP_ENDPOINT);
     expect(copyUrlBtn?.textContent?.trim()).toBe("Copied");
+    expect(liveRegion?.textContent).toBe("Endpoint URL copied.");
 
+    // Clicking another copy button within 2s updates aria-live and restarts the 2s timer.
     await act(() => {
-      vi.advanceTimersByTime(2000);
+      vi.advanceTimersByTime(1000);
     });
-    expect(copyUrlBtn?.textContent?.trim()).toBe("Copy URL");
-
     await act(async () => {
       copyCmdBtn?.click();
     });
     expect(writeText).toHaveBeenCalledWith(
       `claude mcp add --transport http cmo-xyz ${CMO_MCP_ENDPOINT}`,
     );
+    expect(copyCmdBtn?.textContent?.trim()).toBe("Copied");
+    expect(liveRegion?.textContent).toBe("Setup snippet copied.");
 
-    // Fallback when navigator.clipboard rejects
+    await act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(liveRegion?.textContent).toBe("Setup snippet copied.");
+
+    await act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(copyCmdBtn?.textContent?.trim()).toBe("Copy command");
+    expect(liveRegion?.textContent).toBe("");
+
+    // Fallback when navigator.clipboard rejects (including iOS selection range).
     writeText.mockRejectedValueOnce(new Error("clipboard blocked"));
     const execSpy = vi.fn(() => true);
     document.execCommand = execSpy;
+    const setSelectionRangeSpy = vi.spyOn(
+      HTMLTextAreaElement.prototype,
+      "setSelectionRange",
+    );
     await act(async () => {
       copyPromptBtn?.click();
     });
     expect(execSpy).toHaveBeenCalledWith("copy");
+    expect(setSelectionRangeSpy).toHaveBeenCalledWith(0, expect.any(Number));
     expect(copyPromptBtn?.textContent?.trim()).toBe("Copied");
+    expect(liveRegion?.textContent).toBe("Starter prompt copied.");
+    setSelectionRangeSpy.mockRestore();
+
+    // Unmounting with an active timeout cleans up cleanly.
+    await act(async () => {
+      await root?.unmount();
+      root = null;
+    });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("uses a generic starter prompt when businessName is empty", async () => {

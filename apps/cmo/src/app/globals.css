@@ -6256,6 +6256,11 @@ body:has(.app) > .cookie-panel {
   gap: 8px;
 }
 
+/* Explicit rest shadow satisfies design-guards flatChoices beside [aria-selected="true"]. */
+.mcp-tabs button {
+  box-shadow: var(--shadow);
+}
+
 .mcp-tabs button[aria-selected="true"] {
   background: var(--primary);
   color: var(--primary-foreground);

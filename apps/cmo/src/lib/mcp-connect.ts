@@ -46,19 +46,9 @@ export const MCP_CLIENT_CONFIGS: readonly McpClientConfig[] = [
   {
     id: "claude-desktop",
     label: "Claude Desktop",
-    hint: "Add this to your MCP JSON config:",
-    copyLabel: "Copy config",
-    snippet: JSON.stringify(
-      {
-        mcpServers: {
-          "cmo-xyz": {
-            url: CMO_MCP_ENDPOINT,
-          },
-        },
-      },
-      null,
-      2,
-    ),
+    hint: "Open Settings -> Connectors -> Add custom connector and paste this URL:",
+    copyLabel: "Copy URL",
+    snippet: CMO_MCP_ENDPOINT,
   },
   {
     id: "codex",
@@ -86,7 +76,10 @@ export const MCP_CLIENT_CONFIGS: readonly McpClientConfig[] = [
 
 /** Builds a starter prompt for the owner's MCP agent, tailored to their brand when present. */
 export function buildMcpStarterPrompt(businessName?: string | null): string {
-  const trimmed = businessName?.trim();
+  const trimmed = businessName
+    ?.replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (trimmed) {
     return `Check my ${AGENT_NAME} status for ${trimmed}, show what is scheduled this week, and tell me what needs my approval.`;
   }
