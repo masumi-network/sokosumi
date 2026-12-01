@@ -646,6 +646,13 @@ describe.runIf(enabled)(
           },
         });
         await linkFixtureEvents(prisma, [event.id], "mainnet");
+        // A charge from before the link: its column alone is no charge.
+        const unlinked = await mainnet().networkDb.transaction.create({
+          data: { amount: -7n * CREDIT, userId: owner.id },
+        });
+        await prisma.taskEvent.create({
+          data: { taskId, transactionId: unlinked.id },
+        });
       }, SETUP_TIMEOUT);
 
       async function data(path: string, onPreprod: boolean) {

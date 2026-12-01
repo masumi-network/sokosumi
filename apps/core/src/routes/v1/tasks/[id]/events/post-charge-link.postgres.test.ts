@@ -520,7 +520,9 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
         ? { comment: 16, pause: 19, paid: 23, settlement: 36 }
         : { comment: 16, pause: 20, paid: 24, settlement: 36 };
       const paid = kind === "paid" || kind === "settlement";
-      expect(log).toHaveLength(base[kind] + Number(paid));
+      // Today's paid response loads the link in place of the debit's amount.
+      const added = kind === "settlement" || (paid && onSplitLayout);
+      expect(log).toHaveLength(base[kind] + Number(added));
       if (paid) {
         const sent = statements(log, { asSent: true });
         const payment = sent.transactions.find((tx) =>

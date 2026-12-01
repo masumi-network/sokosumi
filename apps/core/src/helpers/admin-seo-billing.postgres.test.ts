@@ -120,6 +120,7 @@ describe.runIf(onPostgres)(
       codex8: `seo-bill-tx-codex8-${tag}`,
       codex4: `seo-bill-tx-codex4-${tag}`,
       codex16: `seo-bill-tx-codex16-${tag}`,
+      notx900: `seo-bill-tx-notx-${tag}`,
     };
 
     async function listAllOwnBilling(ownTasks: ReadonlySet<string>) {
@@ -395,6 +396,7 @@ describe.runIf(onPostgres)(
         [tx.codex8, -8n * CREDIT],
         [tx.codex4, -4n * CREDIT],
         [tx.codex16, -16n * CREDIT],
+        [tx.notx900, -900n * CREDIT],
       ];
       for (const [id, amount] of mainnetTxs) {
         txIds.push(id);
@@ -471,7 +473,8 @@ describe.runIf(onPostgres)(
             taskId: ids.noTx,
             status: "OUT_OF_CREDITS",
             coworkerId,
-            transactionId: null,
+            // A charge from before the link: its column alone is no charge.
+            transactionId: tx.notx900,
             cents: 900n * CREDIT,
             network: "mainnet",
             createdAt: at(-40),

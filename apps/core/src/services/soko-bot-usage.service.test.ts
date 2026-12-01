@@ -145,6 +145,8 @@ describe("sokoBotUsageTotals", () => {
         taskId: "task-1",
         charge: { transaction: { amount: -1_160_000_000_000n } },
       },
+      // A charge from before the link: its column alone is no charge.
+      { taskId: "task-1", transactionId: "txn_old", charge: null },
     ]);
 
     const totals = await sokoBotUsageTotals("bot_1");

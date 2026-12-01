@@ -151,10 +151,6 @@
               "values": ["0"]
             },
             {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
-              "values": ["<id 2>", "0"]
-            },
-            {
               "sql": "COMMIT",
               "values": []
             }
@@ -490,10 +486,6 @@
               "values": ["0"]
             },
             {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
-              "values": ["<id 2>", "0"]
-            },
-            {
               "sql": "COMMIT",
               "values": []
             }
@@ -793,10 +785,6 @@
             {
               "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
-            },
-            {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
-              "values": ["<id 2>", "0"]
             },
             {
               "sql": "COMMIT",
@@ -1422,10 +1410,6 @@
                 "values": ["0"]
               },
               {
-                "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
-                "values": ["<id 2>", "0"]
-              },
-              {
                 "sql": "COMMIT",
                 "values": []
               }
@@ -2038,10 +2022,6 @@
                 "values": ["0"]
               },
               {
-                "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
-                "values": ["<id 2>", "0"]
-              },
-              {
                 "sql": "COMMIT",
                 "values": []
               }
@@ -2298,10 +2278,6 @@
               {
                 "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
                 "values": ["0"]
-              },
-              {
-                "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
-                "values": ["<id 2>", "0"]
               },
               {
                 "sql": "COMMIT",
@@ -2878,10 +2854,6 @@
             {
               "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
-            },
-            {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
-              "values": ["<id 1>", "0"]
             },
             {
               "sql": "COMMIT",
@@ -3575,10 +3547,6 @@
             {
               "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
-            },
-            {
-              "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
-              "values": ["<id 1>", "0"]
             },
             {
               "sql": "COMMIT",

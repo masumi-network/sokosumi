@@ -3018,6 +3018,8 @@ describe("SokoBotRuntimeService authorization", () => {
         taskId: "task-1",
         charge: { transaction: { amount: -213_100_000_000n } },
       },
+      // A charge from before the link: its column alone is no charge.
+      { taskId: "task-1", transactionId: "txn_old", charge: null },
     ]);
 
     const result = await new SokoBotRuntimeService().executeTool({

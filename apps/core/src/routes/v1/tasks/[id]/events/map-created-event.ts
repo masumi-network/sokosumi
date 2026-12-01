@@ -8,7 +8,7 @@ import {
 } from "@/lib/db/network-scope";
 import { taskEventApiInclude } from "@/types/task";
 
-const { charge, ...actorInclude } = taskEventApiInclude;
+const { charge: _charge, ...actorInclude } = taskEventApiInclude;
 
 export async function mapCreatedTaskEventForResponse(
   tx: Prisma.TransactionClient,
@@ -23,10 +23,8 @@ export async function mapCreatedTaskEventForResponse(
       chargedScope || includeTransaction
         ? taskEventReadInclude({
             ...actorInclude,
-            charge:
-              chargedScope && includeTransaction
-                ? charge
-                : { select: { transactionId: true } },
+            // The response shows the linked id; no answer reads the amount.
+            charge: { select: { transactionId: true } },
           })
         : actorInclude,
   });

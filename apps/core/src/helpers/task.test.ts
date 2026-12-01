@@ -415,6 +415,25 @@ describe("mapTaskEvent", () => {
     expect(mapped).not.toHaveProperty("user");
     expect(mapped).not.toHaveProperty("sokoBot");
   });
+
+  it("answers the linked debit's id and no charge key", () => {
+    const mapped = mapTaskEvent(
+      buildTaskEventFixture({
+        transactionId: "txn_column",
+        network: "mainnet",
+        charge: { transactionId: "txn_link" },
+      }),
+    );
+    expect(mapped.transactionId).toBe("txn_link");
+    expect(mapped).not.toHaveProperty("charge");
+  });
+
+  it("answers no charge for a column without a link", () => {
+    const mapped = mapTaskEvent(
+      buildTaskEventFixture({ transactionId: "txn_old", charge: null }),
+    );
+    expect(mapped.transactionId).toBeNull();
+  });
 });
 
 describe("mapTask", () => {

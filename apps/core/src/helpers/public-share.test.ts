@@ -438,6 +438,8 @@ describe("getPublicSharedResourceByToken", () => {
             status: null,
             comment: null,
             cents: 1250000000000n,
+            // A charge from before the link: its column alone is no charge.
+            transactionId: "txn_old",
             network: null,
             user: {
               name: "Ada Lovelace",

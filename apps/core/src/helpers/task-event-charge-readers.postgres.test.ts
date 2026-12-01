@@ -1,7 +1,10 @@
 import "@hono/zod-openapi";
 import { describe, expect, it, vi } from "vitest";
 import * as config from "@/config/env";
-import { withTaskEventTransactions } from "@/helpers/task-event-transactions";
+import {
+  taskEventReadInclude,
+  withTaskEventTransactions,
+} from "@/helpers/task-event-transactions";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { onSplitLayout } from "@/test/split-layout";
@@ -11,6 +14,7 @@ import {
   readerStates,
   readers,
 } from "@/test-fixtures/task-event-charge-readers";
+import { taskEventApiInclude } from "@/types/task";
 
 await vi.hoisted(async () => {
   const { isSplitLayout } = await import("@/test/split-layout-pending");
@@ -193,10 +197,61 @@ describe.runIf(postgres)("Task charge readers on PostgreSQL", () => {
       }
     },
   );
+  it("takes a pause whose charge is linked as no retry marker", async () => {
+    const w = fixture();
+    const taskId = w.tasks.get("worker-free")!;
+    const run = readers(w, "free");
+    const billed = async () =>
+      JSON.parse(await run.billing()).data.billing.find(
+        (row: { taskId: string }) => row.taskId === taskId,
+      );
+    const before = await billed();
+    const main = createNetworkScope("mainnet").networkDb;
+    // Later than every other time of the run: a marker would become its time.
+    const at = new Date(Date.now() + 86_400_000);
+    const debit = await main.transaction.create({
+      data: { userId: w.account.id, amount: -10_000_000_000n },
+    });
+    const pause = await prisma.taskEvent.create({
+      data: {
+        taskId,
+        coworkerId: w.coworker.id,
+        status: "OUT_OF_CREDITS",
+        cents: 10_000_000_000n,
+        network: "mainnet",
+        createdAt: at,
+        updatedAt: at,
+      },
+    });
+    try {
+      await main.taskEventCharge.create({
+        data: {
+          taskEventId: pause.id,
+          network: "mainnet",
+          transactionId: debit.id,
+        },
+      });
+      expect((await billed()).at).toBe(before.at);
+    } finally {
+      await main.taskEventCharge.deleteMany({
+        where: { taskEventId: pause.id },
+      });
+      await prisma.taskEvent.delete({ where: { id: pause.id } });
+      await main.transaction.delete({ where: { id: debit.id } });
+    }
+  });
   it("the rollback rule", async () => {
     const w = fixture();
     expect(
       JSON.parse(await readers(w, "old").events()).data[0].transactionId,
     ).toBeNull();
+    // The seam answers from the link alone, whatever the column holds.
+    const event = await prisma.taskEvent.findFirstOrThrow({
+      where: { taskId: w.tasks.get("worker-old")! },
+      include: taskEventReadInclude({ charge: taskEventApiInclude.charge }),
+    });
+    expect(event.transactionId).toBe("worker-old-A");
+    const [read] = await withTaskEventTransactions(prisma, [event]);
+    expect(read).toMatchObject({ transactionId: null, transaction: null });
   });
 });

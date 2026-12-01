@@ -22,6 +22,8 @@ describe("taskCreditsCharged", () => {
       { taskId: "a", charge: { transaction: { amount: -1_000_000_000_000n } } },
       { taskId: "a", charge: { transaction: { amount: -500_000_000_000n } } },
       { taskId: "b", charge: { transaction: { amount: -20_000_000_000n } } },
+      // A charge from before the link: its column alone is no charge.
+      { taskId: "c", transactionId: "txn_old", charge: null },
     ]);
     const charged = await taskCreditsCharged(["a", "b", "c"]);
     expect(charged.get("a")).toBe(150);

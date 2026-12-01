@@ -1123,14 +1123,8 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
                   ?.data?.transactionId === "string",
             ) as Record<typeof commentOnly, { statements: number }>;
             const comment = expected[commentOnly];
-            const withResponseReads = withChargeLinks(
-              expected,
-              (_step, answer) =>
-                typeof (answer.body as { data?: { transactionId?: unknown } })
-                  ?.data?.transactionId === "string",
-            ) as typeof expected;
             return {
-              ...withResponseReads,
+              ...expected,
               [commentOnly]: {
                 ...comment,
                 // A comment without a charge no longer reads Transaction.

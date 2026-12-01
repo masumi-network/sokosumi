@@ -278,6 +278,11 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
       const debit = await f.transaction(f.main, amount);
       await f.event(taskId, debit.id, "mainnet", createdAt);
     }
+    // A charge from before the link: its column alone is no charge.
+    const unlinked = await f.transaction(f.main, -5);
+    await prisma.taskEvent.create({
+      data: { taskId: zero.id, transactionId: unlinked.id, createdAt: start },
+    });
     expect(await taskCreditsCharged([zero.id])).toEqual(new Map());
     expect((await activityStats(f.bot, start, end)).coworkerCredits).toEqual(
       [],

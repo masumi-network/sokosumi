@@ -297,7 +297,9 @@ it.skipIf(!enabled)(
           (row) => row.taskId === taskId,
         );
       await tx.$executeRaw`UPDATE task SET status='OUT_OF_CREDITS' WHERE id='metered31'`;
-      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId",cents,"createdAt",id) VALUES ('metered31','OUT_OF_CREDITS','worker',9000000000000,timezone('UTC',now()),'paused')`;
+      // A charge from before the link: its column alone is no charge.
+      await tx.$executeRaw`INSERT INTO ${netTable("mainnet", "Transaction")} VALUES ('unlinked-debit',-9000000000000)`;
+      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId","transactionId",cents,"createdAt",id) VALUES ('metered31','OUT_OF_CREDITS','worker','unlinked-debit',9000000000000,timezone('UTC',now()),'paused')`;
       expect(
         (await billing()).billing.find((row) => row.taskId === "metered31"),
       ).toMatchObject({
