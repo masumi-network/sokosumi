@@ -12,6 +12,8 @@
 - Hires a second Cuso for another website, and switches between them.
 - Reads the AI content notice and can add cmo.xyz as a preferred Google source in Settings.
 - Starts over (archives this Cuso).
+- On Strategy, taps "Ask the marketing council" (or picks the marketing council suggestion in Chat) to open Chat prefilled to stress-test the strategy from competing advisor viewpoints before changing anything.
+- On Results, taps "Ask Cuso what worked" to review performance, missing measurements, and what to expand or drop next.
 - Asks Cuso in chat for a change to the month.
 
 **They expect**

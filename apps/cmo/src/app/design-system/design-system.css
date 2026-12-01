@@ -23,6 +23,7 @@
   display: flex;
   flex-direction: column;
   gap: 32px;
+  min-width: 0;
   padding: 24px;
   background: var(--background);
   color: var(--foreground);
@@ -348,6 +349,11 @@
 .ds-part {
   display: grid;
   gap: 8px;
+  min-width: 0;
+}
+
+.ds-parts .ob-steps {
+  flex-wrap: wrap;
 }
 
 .ds-parts .ob-side {

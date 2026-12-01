@@ -71,6 +71,8 @@ export function StrategyVersions({
 interface StrategyPageProps {
   overview: CmoOverview;
   onOpenCalendar: () => void;
+  /** Opens Chat prefilled to convene the marketing council on this strategy. */
+  onAskCouncil?: () => void;
   /** The owner's Yes or No to ads; returns why it did not go through. */
   onSetAds: (monthly: number, currency: string) => Promise<string | null>;
   /** Approves an earlier version again: Cuso goes back to that plan. */
@@ -86,6 +88,7 @@ interface StrategyPageProps {
 export function StrategyPage({
   overview,
   onOpenCalendar,
+  onAskCouncil,
   onSetAds,
   onApprove,
   onWriteNew,
@@ -121,6 +124,15 @@ export function StrategyPage({
           <ArrowRight size={15} aria-hidden="true" />
         </button>
         <StrategyVersions overview={overview} onApprove={onApprove} />
+        {onAskCouncil ? (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={onAskCouncil}
+          >
+            Ask the marketing council
+          </button>
+        ) : null}
         {onWriteNew ? (
           <WriteNewStrategy overview={overview} onWriteNew={onWriteNew} />
         ) : null}

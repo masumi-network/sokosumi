@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { cmoJargonIn } from "@sokosumi/utils";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -45,7 +46,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it("opens on Today: the greeting, the month, the week, then what needs the owner", async () => {
+it("opens on Today: the greeting, the month, the week, what needs the owner before comments", async () => {
   await act(async () => root.render(<FixtureApp view="today" />));
   expect(container.querySelector("h1")?.textContent).toBe(
     "Good morning, Francis.",
@@ -53,12 +54,12 @@ it("opens on Today: the greeting, the month, the week, then what needs the owner
   const sections = [...container.querySelectorAll(".today h2")].map(
     (head) => head.textContent,
   );
-  // Needs you comes last, where the sidebar's Cuso points.
+  // Needs you precedes Comments so urgent owner actions appear before scrolling comments.
   expect(sections).toEqual([
     "This month",
     "This week",
-    "Comments",
     "Needs you",
+    "Comments",
   ]);
   const needs = [...container.querySelectorAll(".needs-row b")].map(
     (row) => row.textContent,
@@ -168,4 +169,22 @@ it("shows what Cuso answered, and what he left for the owner", async () => {
   const link = container.querySelector<HTMLAnchorElement>(".cmts-row a");
   expect(link?.href).toBe("https://x.com/acme/status/1");
   expect(link?.target).toBe("_blank");
+});
+
+it("offers Ask Cuso what worked on Results and prefills Chat", async () => {
+  await act(async () => root.render(<FixtureApp view="results" />));
+  const askWorked = [...container.querySelectorAll("button")].find(
+    (element) => element.textContent?.trim() === "Ask Cuso what worked",
+  );
+  expect(askWorked).toBeDefined();
+  expect(askWorked?.classList.contains("button-secondary")).toBe(true);
+
+  await act(async () => askWorked?.click());
+
+  expect(container.querySelector(".nav a.active")?.textContent).toBe("Chat");
+  const textarea = container.querySelector<HTMLTextAreaElement>(
+    "form.composer textarea",
+  );
+  expect(textarea?.value).toContain("what worked best in my results");
+  expect(cmoJargonIn(textarea?.value ?? "")).toEqual([]);
 });
