@@ -11314,6 +11314,47 @@
           "uploaded": "{count, plural, one {# Datei hochgeladen} other {# Dateien hochgeladen}}",
           "uploadFailed": "{count, plural, one {# Datei konnte nicht hochgeladen werden} other {# Dateien konnten nicht hochgeladen werden}}"
         },
+        "Checklist": {
+          "title": "Was Investoren sehen wollen",
+          "progress": "{done} von {total} im Raum",
+          "hint": "Jeder Upload landet in einem eigenen Ordner des Raums. Eine Datei woanders zählt, wenn ihr Name sagt, was sie ist.",
+          "present": "Im Raum",
+          "missing": "Fehlt",
+          "upload": "{item} hochladen",
+          "uploadShort": "Hochladen",
+          "items": {
+            "pitchDeck": {
+              "folder": "Pitch-Deck",
+              "title": "Pitch-Deck",
+              "hint": "Das Deck oder der Teaser, den du zuerst schickst."
+            },
+            "capTable": {
+              "folder": "Cap Table",
+              "title": "Cap Table",
+              "hint": "Wem was gehört, vor und nach der Runde."
+            },
+            "incorporation": {
+              "folder": "Gründung",
+              "title": "Gründungsunterlagen",
+              "hint": "Satzung, Handelsregisterauszug und Gesellschaftervertrag."
+            },
+            "financials": {
+              "folder": "Finanzen",
+              "title": "Finanzen",
+              "hint": "Abschlüsse, aktuelle Zahlen und die Planung."
+            },
+            "contracts": {
+              "folder": "Verträge",
+              "title": "Wichtige Verträge",
+              "hint": "Kunden, Partner, IP und Darlehen."
+            },
+            "team": {
+              "folder": "Team",
+              "title": "Team",
+              "hint": "Wer macht was: Lebensläufe oder ein Organigramm."
+            }
+          }
+        },
         "Company": {
           "intro": "Die rechtlichen Angaben des Unternehmens auf der Unternehmensseite des Raums. Besucher können sie lesen, aber nicht ändern. Lass den Firmennamen leer, um die Seite auszublenden.",
           "fromProfile": "Diese Angaben kommen aus dem Tab Unternehmen und gelten für jeden Raum. Ändere sie dort.",

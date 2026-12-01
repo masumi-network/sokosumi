@@ -11314,6 +11314,47 @@
           "uploaded": "{count, plural, one {# archivo subido} other {# archivos subidos}}",
           "uploadFailed": "{count, plural, one {# archivo no se pudo subir} other {# archivos no se pudieron subir}}"
         },
+        "Checklist": {
+          "title": "Lo que piden los inversores",
+          "progress": "{done} de {total} en la sala",
+          "hint": "Cada archivo subido va a su propia carpeta de la sala. Un archivo en otro lugar cuenta si su nombre dice lo que es.",
+          "present": "En la sala",
+          "missing": "Falta",
+          "upload": "Subir {item}",
+          "uploadShort": "Subir",
+          "items": {
+            "pitchDeck": {
+              "folder": "Presentación",
+              "title": "Presentación para inversores",
+              "hint": "La presentación o el resumen que envías primero."
+            },
+            "capTable": {
+              "folder": "Tabla de capitalización",
+              "title": "Tabla de capitalización",
+              "hint": "Quién posee qué, antes y después de la ronda."
+            },
+            "incorporation": {
+              "folder": "Constitución",
+              "title": "Documentos de constitución",
+              "hint": "Estatutos, extracto del registro y pactos."
+            },
+            "financials": {
+              "folder": "Finanzas",
+              "title": "Finanzas",
+              "hint": "Cuentas, cifras actuales y la previsión."
+            },
+            "contracts": {
+              "folder": "Contratos",
+              "title": "Contratos clave",
+              "hint": "Clientes, socios, propiedad intelectual y préstamos."
+            },
+            "team": {
+              "folder": "Equipo",
+              "title": "Equipo",
+              "hint": "Quién hace qué: CV u organigrama."
+            }
+          }
+        },
         "Company": {
           "intro": "Los datos legales de la empresa, en la página Empresa de la sala. Los visitantes pueden leerlos, pero no cambiarlos. Deja vacía la razón social para ocultar la página.",
           "fromProfile": "Estos datos vienen de la pestaña Empresa y todas las salas los muestran. Cámbialos allí.",

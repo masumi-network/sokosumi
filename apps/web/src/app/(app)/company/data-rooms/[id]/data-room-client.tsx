@@ -222,6 +222,8 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
           </TabsContent>
           <TabsContent value="contents">
             <DataRoomContents
+              // A new file resets the unsaved order, so it shows in the list.
+              key={rows.map((row) => row.path).join("\n")}
               store={store}
               roomId={room.id}
               folderPath={room.folderPath}

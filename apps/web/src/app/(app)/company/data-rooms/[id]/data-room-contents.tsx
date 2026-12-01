@@ -16,6 +16,7 @@ import {
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { invalidateDrive } from "@/queries/drive";
+import { DataRoomChecklist } from "./data-room-checklist";
 
 function parentOf(path: string): string {
   return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
@@ -93,8 +94,9 @@ export function DataRoomContents({
 
   // The room is its folder in Files: an upload here is an upload there.
   // A FileList is live: the input's reset below empties it, so copy it first.
-  async function upload(files: File[]) {
-    setUploading(true);
+  // `subfolder`, relative to the room, is a checklist item's folder.
+  async function upload(files: File[], subfolder?: string) {
+    if (!subfolder) setUploading(true);
     let failed = 0;
     for (const file of files) {
       try {
@@ -102,14 +104,14 @@ export function DataRoomContents({
           ...(store.scope === "org"
             ? { scope: "org", organizationId: store.organizationId ?? "" }
             : { scope: "me" }),
-          folder: folderPath,
+          folder: subfolder ? `${folderPath}/${subfolder}` : folderPath,
         });
       } catch {
         failed += 1;
       }
     }
     void invalidateDrive(queryClient, store);
-    setUploading(false);
+    if (!subfolder) setUploading(false);
     if (failed > 0) toast.error(t("uploadFailed", { count: failed }));
     else toast.success(t("uploaded", { count: files.length }));
   }
@@ -141,18 +143,27 @@ export function DataRoomContents({
     </>
   );
 
+  const checklist = <DataRoomChecklist rows={rows} onUpload={upload} />;
+
   if (rows.length === 0)
     return (
-      <div
-        className={cn(HOLDER_ITEM_CLASS, "grid justify-items-start gap-3 p-4")}
-      >
-        <p className="text-muted-foreground text-sm">{t("empty")}</p>
-        {uploadControl}
+      <div className="grid gap-2">
+        {checklist}
+        <div
+          className={cn(
+            HOLDER_ITEM_CLASS,
+            "grid justify-items-start gap-3 p-4",
+          )}
+        >
+          <p className="text-muted-foreground text-sm">{t("empty")}</p>
+          {uploadControl}
+        </div>
       </div>
     );
 
   return (
     <div className="grid gap-2">
+      {checklist}
       <div className="flex flex-wrap items-center gap-2 px-1">
         <p className="text-muted-foreground min-w-0 flex-1 text-sm">
           {t("hint")}
