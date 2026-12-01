@@ -151,6 +151,7 @@
       "account": "Konto",
       "notifications": "Benachrichtigungen",
       "notificationSettings": "Benachrichtigungseinstellungen",
+      "organization": "Organisation",
       "billing": "Abrechnung",
       "connections": "Verbindungen",
       "developer": "Entwickler",
@@ -176,8 +177,7 @@
       "creditsExpiresInDays": "Credits werden in {days, plural, =1 {1 Tag} other {# Tagen}} zurückgesetzt",
       "creditsExpiresToday": "Credits werden heute zurückgesetzt",
       "creditsExpired": "Credits-Zeitraum beendet",
-      "organizations": "Organisationen",
-      "organization": "Organisation"
+      "organizations": "Organisationen"
     },
     "OrganizationSwitcher": {
       "switchWorkspace": "Arbeitsbereich wechseln",
@@ -189,7 +189,7 @@
       "userAvatarAlt": "Nutzer-Avatar",
       "inviteMembers": "Mitglieder einladen",
       "organizationSettings": "Einstellungen",
-      "membersAndSettings": "Mitglieder & Einstellungen",
+      "membersAndSettings": "Mitglieder",
       "roleAndMemberCount": "{role, select, owner {Eigentümer} admin {Admin} other {Mitglied}} · {count, plural, =1 {1 Mitglied} other {# Mitglieder}}",
       "justYou": "Nur du"
     },
@@ -6149,9 +6149,16 @@
           "groups": {
             "work": "Arbeit",
             "records": "Unterlagen",
+            "company": "Unternehmen",
             "marketing": "Marketing"
           },
-          "seo": "SEO"
+          "seo": "SEO",
+          "companyOverview": "Übersicht",
+          "companyDataRooms": "Datenräume",
+          "companyTeam": "Team",
+          "companyHolidays": "Abwesenheiten",
+          "companyFundraising": "Fundraising",
+          "companyProfile": "Profil"
         },
         "ChatLists": {
           "title": "Letzte Chats",
@@ -9543,6 +9550,10 @@
             "cancel": "Abbrechen",
             "confirm": "Link widerrufen"
           }
+        },
+        "Deletion": {
+          "title": "Organisation löschen",
+          "description": "Entfernt diesen Workspace für alle darin. Andere Mitglieder, ein laufendes Abonnement und offene Arbeit blockieren das Löschen, bis sie weg sind."
         }
       }
     },
@@ -10833,6 +10844,10 @@
         "empty": "Lade einen Sticker hoch, um deine Sammlung zu beginnen.",
         "collection": "Gespeicherte Sticker",
         "select": "{name} auswählen"
+      },
+      "SokoBotMentionHint": {
+        "answersWhenMentioned": "{name} antwortet, wenn du es erwähnst.",
+        "mention": "{name} erwähnen"
       }
     },
     "Drive": {
@@ -11196,6 +11211,8 @@
         "loadFailedDescription": "Er wurde vielleicht geschlossen oder gehört zu einem anderen Workspace.",
         "retry": "Erneut versuchen",
         "backToFiles": "Zurück zu Dateien",
+        "backToRooms": "Zurück zu den Datenräumen",
+        "openFolder": "Ordner in Dateien öffnen",
         "copyLink": "Link kopieren",
         "linkCopied": "Link kopiert",
         "linkCopyFailed": "Link konnte nicht kopiert werden",
@@ -11284,10 +11301,15 @@
           "moveDown": "{name} nach unten",
           "save": "Reihenfolge speichern",
           "saved": "Reihenfolge gespeichert",
-          "saveFailed": "Reihenfolge konnte nicht gespeichert werden"
+          "saveFailed": "Reihenfolge konnte nicht gespeichert werden",
+          "upload": "Dateien hochladen",
+          "uploaded": "{count, plural, one {# Datei hochgeladen} other {# Dateien hochgeladen}}",
+          "uploadFailed": "{count, plural, one {# Datei konnte nicht hochgeladen werden} other {# Dateien konnten nicht hochgeladen werden}}"
         },
         "Company": {
           "intro": "Die rechtlichen Angaben des Unternehmens auf der Unternehmensseite des Raums. Besucher können sie lesen, aber nicht ändern. Lass den Firmennamen leer, um die Seite auszublenden.",
+          "fromProfile": "Diese Angaben kommen aus dem Tab Unternehmen und gelten für jeden Raum. Ändere sie dort.",
+          "editInCompany": "Profil bearbeiten",
           "sections": {
             "company": "Unternehmen",
             "addresses": "Adressen und Kontakt",
@@ -12110,6 +12132,7 @@
         "contacts": "Nachfassungen",
         "marketing": "Marketingstrategie",
         "sokoBot": "Soko Bot",
+        "leave": "Abwesenheiten",
         "canceled": "Abgebrochene Ereignisse anzeigen"
       },
       "source": {
@@ -12221,6 +12244,11 @@
         "running": "Läuft",
         "done": "Erledigt",
         "failed": "Fehlgeschlagen"
+      },
+      "leaveKind": {
+        "HOLIDAY": "Urlaub",
+        "SICK": "Krankheit",
+        "OTHER": "Andere Abwesenheit"
       }
     },
     "You": {
@@ -13358,6 +13386,313 @@
         "close": "Fertig",
         "noMailbox": "Entwürfe landen über deinen Soko Bot in deinem eigenen Gmail. Verbinde Gmail dort zuerst.",
         "connect": "Soko Bots öffnen"
+      }
+    },
+    "Company": {
+      "title": "Unternehmen",
+      "description": "Profil, Team, Abwesenheiten und Finanzierungsrunde deines Unternehmens an einem Ort.",
+      "loading": "Unternehmen wird geladen",
+      "personalWorkspaceTitle": "Unternehmen gehört in einen Organisations-Workspace",
+      "personalWorkspace": "Wechsle in den Workspace deiner Organisation, um Profil, Team, Abwesenheiten und Runde hier zu führen.",
+      "error": {
+        "title": "Unternehmen konnte nicht geladen werden",
+        "description": "Etwas ist schiefgelaufen. Versuch es noch einmal.",
+        "retry": "Noch einmal versuchen"
+      },
+      "tabs": {
+        "profile": "Profil",
+        "team": "Team",
+        "holidays": "Abwesenheiten",
+        "fundraising": "Fundraising"
+      },
+      "saveFailed": "Änderung konnte nicht gespeichert werden",
+      "saved": "Gespeichert",
+      "remove": "Entfernen",
+      "cancel": "Abbrechen",
+      "add": "Hinzufügen",
+      "save": "Speichern",
+      "none": "—",
+      "profile": {
+        "intro": "Das Unternehmen hinter diesem Workspace. Jeder Datenraum zeigt diese rechtlichen Angaben auf seiner Unternehmensseite.",
+        "draftFromRoom": "Aus deinem Datenraum übernommen. Einmal speichern, um es hier zu behalten.",
+        "sections": {
+          "basics": "Unternehmen",
+          "legal": "Rechtsträger",
+          "addresses": "Adressen und Kontakt",
+          "euRepresentative": "EU-Vertreter (DSGVO Artikel 27)",
+          "ukRepresentative": "UK-Vertreter",
+          "taxAndShares": "Steuern und Anteile",
+          "basicsHint": "Wie sich das Unternehmen vorstellt."
+        },
+        "fields": {
+          "tradingName": "Handelsname",
+          "headcount": "Mitarbeitende",
+          "description": "Beschreibung",
+          "legalName": "Rechtlicher Name",
+          "legalForm": "Rechtsform",
+          "jurisdiction": "Gerichtsstand",
+          "registrationAuthority": "Registerbehörde",
+          "registrationNumber": "Registernummer",
+          "incorporated": "Gründungsdatum",
+          "registeredOffice": "Eingetragener Sitz",
+          "registeredAgent": "Zustellungsbevollmächtigter",
+          "businessAddress": "Geschäftsadresse",
+          "contactEmail": "Rechtliche Kontakt-E-Mail",
+          "websites": "Websites",
+          "eu": {
+            "name": "Name",
+            "email": "E-Mail",
+            "address": "Postanschrift"
+          },
+          "uk": {
+            "name": "Name",
+            "email": "E-Mail",
+            "address": "Postanschrift"
+          },
+          "vatId": "USt-IdNr.",
+          "ein": "EIN",
+          "authorizedShares": "Genehmigte Anteile",
+          "parValue": "Nennwert"
+        },
+        "legalNameRequired": "Gib zuerst den rechtlichen Namen des Unternehmens an.",
+        "save": "Profil speichern",
+        "saved": "Profil gespeichert",
+        "summary": {
+          "legalName": "Rechtlicher Name",
+          "noName": "Noch kein rechtlicher Name",
+          "tradingAs": "handelnd als {name}",
+          "headcount": "{count, plural, one {# Person} other {# Personen}}",
+          "edit": "Bearbeiten",
+          "add": "Hinzufügen",
+          "completeness": "{filled} von {total} Angaben, die ein Raum braucht",
+          "missing": "Fehlt: {facts}",
+          "sectionEmpty": "Noch nichts hier."
+        }
+      },
+      "team": {
+        "addPerson": "Jemanden ohne Konto hinzufügen",
+        "columns": {
+          "name": "Name",
+          "role": "Rolle",
+          "start": "Seit",
+          "type": "Art",
+          "location": "Ort",
+          "manager": "Vorgesetzte Person",
+          "holidays": "Resturlaub"
+        },
+        "noAllowance": "Kein Anspruch",
+        "daysLeft": "{count, plural, one {# Tag} other {# Tage}}",
+        "fields": {
+          "name": "Name",
+          "roleTitle": "Rolle",
+          "startDate": "Startdatum",
+          "employmentType": "Beschäftigungsart",
+          "location": "Ort",
+          "managerId": "Vorgesetzte Person",
+          "noManager": "Keine vorgesetzte Person",
+          "allowanceDays": "Urlaubstage pro Jahr",
+          "notes": "Notizen",
+          "email": "E-Mail",
+          "phone": "Telefon",
+          "dateOfBirth": "Geburtsdatum",
+          "idNumbers": "Ausweisnummern",
+          "emergencyContact": "Notfallkontakt"
+        },
+        "sections": {
+          "work": "Arbeit",
+          "personal": "Kontakt und persönliche Angaben",
+          "compensation": "Vergütung"
+        },
+        "personalHint": "Sichtbar für Inhaber, Admins und die Person selbst.",
+        "compensationHint": "Nur für den Inhaber der Organisation sichtbar.",
+        "compensation": {
+          "salary": "Gehalt",
+          "currency": "Währung",
+          "equity": "Beteiligung",
+          "lastChangeAt": "Letzte Änderung",
+          "history": "Frühere Konditionen",
+          "noHistory": "Keine früheren Konditionen",
+          "addHistory": "Frühere Konditionen hinzufügen",
+          "note": "Notiz",
+          "contract": "Vertrag",
+          "uploadContract": "Vertrag hochladen",
+          "noContract": "Kein Vertrag hinterlegt",
+          "contractUploaded": "Vertrag hochgeladen",
+          "uploadFailed": "Vertrag konnte nicht hochgeladen werden"
+        },
+        "removeTitle": "{name} aus dem Team entfernen?",
+        "removeBody": "Abwesenheiten und Vergütung werden mit entfernt.",
+        "addDialog": {
+          "title": "Jemanden ohne Konto hinzufügen",
+          "description": "Für Menschen, die hier arbeiten, aber kein Sokosumi-Konto haben. Mitglieder sind schon im Team.",
+          "nameRequired": "Ein Name ist nötig."
+        },
+        "reportsTo": "berichtet an {name}",
+        "noDetailsYet": "Noch keine Rolle oder kein Ort",
+        "since": "Seit {date}",
+        "daysLeftShort": "{count, plural, one {# Tag} other {# Tage}} übrig",
+        "you": "Du",
+        "ownRowHint": "Das ist deine Zeile. Name und Foto kommen aus deinem Konto.",
+        "accountSettings": "Kontoeinstellungen",
+        "leavesWithOrganization": "Mitglieder verlassen das Team, wenn sie die Organisation verlassen."
+      },
+      "holidays": {
+        "emptyTitle": "Noch keine Abwesenheiten",
+        "empty": "Erfasse Urlaub, Krankheitstage und andere Abwesenheiten. Jede erscheint im Kalender.",
+        "addLeave": "Abwesenheit erfassen",
+        "export": "CSV exportieren",
+        "openCalendar": "Kalender öffnen",
+        "columns": {
+          "person": "Person",
+          "from": "Von",
+          "to": "Bis",
+          "kind": "Art",
+          "days": "Tage",
+          "note": "Notiz"
+        },
+        "fields": {
+          "person": "Person",
+          "from": "Von",
+          "to": "Bis",
+          "kind": "Art",
+          "note": "Notiz"
+        },
+        "kinds": {
+          "HOLIDAY": "Urlaub",
+          "SICK": "Krank",
+          "OTHER": "Andere"
+        },
+        "allowance": "{taken} von {allowance} Urlaubstagen in diesem Jahr genommen",
+        "allowanceNone": "{taken} Urlaubstage in diesem Jahr genommen",
+        "endBeforeStart": "Das Ende liegt vor dem Anfang.",
+        "dialog": {
+          "title": "Abwesenheit erfassen",
+          "description": "Erster und letzter Tag, einschließlich. Wochenenden zählen nicht."
+        },
+        "days": "{count, plural, one {# Tag} other {# Tage}}",
+        "calendarTitle": "Im Kalender"
+      },
+      "fundraising": {
+        "roundsTitle": "Runden",
+        "emptyRoundsTitle": "Noch keine Runde",
+        "emptyRounds": "Füge die Runde hinzu, die du aufnimmst: Ziel, Pre-Money, Instrument und Abschlussdatum.",
+        "addRound": "Runde hinzufügen",
+        "editRound": "Runde bearbeiten",
+        "committed": "Zugesagt",
+        "committedHint": "Vom Fundraising-Board: jeder Investor in der Stufe Zugesagt.",
+        "committedNotTracked": "Hier nicht erfasst",
+        "openBoard": "Fundraising-Board öffnen",
+        "columns": {
+          "round": "Runde",
+          "target": "Ziel",
+          "preMoney": "Pre-Money",
+          "instrument": "Instrument",
+          "status": "Status",
+          "closeDate": "Abschlussdatum"
+        },
+        "fields": {
+          "name": "Name",
+          "targetUsd": "Ziel (USD)",
+          "preMoneyUsd": "Pre-Money (USD)",
+          "instrument": "Instrument",
+          "status": "Status",
+          "closeDate": "Abschlussdatum"
+        },
+        "statuses": {
+          "PLANNED": "Geplant",
+          "OPEN": "Offen",
+          "CLOSED": "Abgeschlossen"
+        },
+        "removeRoundTitle": "Die Runde {name} entfernen?",
+        "removeRoundBody": "Die Investoren auf dem Fundraising-Board bleiben.",
+        "committedLine": "{amount} auf dem Fundraising-Board zugesagt",
+        "closes": "Abschluss {date}",
+        "targetLine": "Ziel {amount}",
+        "preMoneyLine": "Pre-Money {amount}",
+        "rooms": {
+          "roomsTitle": "Datenräume",
+          "roomsHint": "Was der Ordner Documents jedes Raums enthält. Hochgeladenes landet in diesem Ordner in Dateien.",
+          "noRoomsTitle": "Noch kein Datenraum",
+          "noRooms": "Mache einen Ordner in Dateien zum Raum; sein Ordner Documents erscheint hier.",
+          "makeRoom": "Datenräume öffnen",
+          "openRoom": "Raum öffnen",
+          "openFolder": "Ordner in Dateien öffnen",
+          "noFiles": "Noch keine Dateien in Documents.",
+          "files": "{count, plural, one {# Datei} other {# Dateien}}",
+          "uploadToRoom": "Datei hochladen",
+          "uploaded": "{count, plural, one {# Datei hochgeladen} other {# Dateien hochgeladen}}",
+          "uploadFailed": "{count, plural, one {# Datei konnte nicht hochgeladen werden} other {# Dateien konnten nicht hochgeladen werden}}"
+        }
+      },
+      "ownerOnlyTitle": "Für Inhaber und Admins",
+      "ownerOnly": "Diese Seite führen Inhaber und Admins deiner Organisation. Deine eigene Zeile und Abwesenheiten findest du unter Team und Abwesenheiten.",
+      "overview": {
+        "title": "Übersicht",
+        "team": "Team",
+        "people": "{count, plural, one {# Person} other {# Personen}}",
+        "nobodyAway": "Heute niemand abwesend",
+        "awayToday": "Heute abwesend: {names}",
+        "openTeam": "Team öffnen",
+        "holidays": "Abwesenheiten",
+        "daysLeft": "{count, plural, one {# Tag übrig} other {# Tage übrig}}",
+        "leaveRecords": "{count, plural, one {# Eintrag} other {# Einträge}}",
+        "nothingPlanned": "Nichts geplant",
+        "openHolidays": "Abwesenheiten öffnen",
+        "fundraising": "Fundraising",
+        "noRound": "Noch keine Runde",
+        "status": {
+          "PLANNED": "Geplant",
+          "OPEN": "Offen",
+          "CLOSED": "Abgeschlossen"
+        },
+        "target": "Ziel {amount}",
+        "committed": "{amount} auf dem Board zugesagt",
+        "committedNotTracked": "Zugesagter Betrag wird hier nicht erfasst",
+        "openFundraising": "Fundraising öffnen",
+        "dataRooms": "Datenräume",
+        "rooms": "{count, plural, one {# Raum} other {# Räume}}",
+        "noRooms": "Noch kein Raum",
+        "openDataRooms": "Datenräume öffnen",
+        "profile": "Profil",
+        "noProfile": "Noch nicht eingerichtet",
+        "completeness": "{filled} von {total} Angaben ausgefüllt",
+        "draftFromRoom": "Aus deinem Datenraum übernommen, noch nicht gespeichert",
+        "openProfile": "Profil öffnen",
+        "firstSteps": "Noch nichts hier. Drei Schritte richten das Unternehmen ein.",
+        "steps": {
+          "profile": {
+            "title": "Profil ausfüllen",
+            "body": "Rechtlicher Name, Register und Adressen. Jeder Datenraum zeigt sie."
+          },
+          "room": {
+            "title": "Datenraum anlegen",
+            "body": "Ein Ordner in Dateien, den nur eingelassene Personen öffnen können."
+          },
+          "round": {
+            "title": "Runde hinzufügen",
+            "body": "Ziel, Pre-Money, Instrument und Abschlussdatum."
+          }
+        },
+        "lastVisit": "letzter Besuch {when}",
+        "noVisit": "noch kein Besuch",
+        "views7d": "{count, plural, one {# Aufruf} other {# Aufrufe}} diese Woche",
+        "openQuestions": "{count, plural, one {# offene Frage} other {# offene Fragen}}",
+        "missing": "Fehlt: {facts}"
+      },
+      "dataRooms": {
+        "title": "Datenräume",
+        "make": "Neuer Datenraum",
+        "emptyTitle": "Noch kein Datenraum",
+        "empty": "Wähle in Dateien einen Ordner und mache ihn zum Raum, oder lege hier einen aus einem vorhandenen Ordner an.",
+        "openFiles": "Zu Dateien",
+        "private": "Privat",
+        "folder": "Ordner",
+        "pickFolder": "Ordner wählen",
+        "folderHint": "Der Ordner und alles darin werden zum Raum. Lege den Ordner zuerst in Dateien an.",
+        "newFolder": "Neuer Ordner in Dateien",
+        "existingFolder": "Ein vorhandener Ordner",
+        "name": "Name des Raums",
+        "newFolderHint": "Legt den Ordner „{folder}/…“ in Dateien an, benannt nach dem Raum, und macht ihn zum Raum."
       }
     },
     "Seo": {

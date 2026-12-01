@@ -633,6 +633,7 @@ describe("WorkspaceCalendar features", () => {
         "show.newsletter",
         "show.contacts",
         "show.sokoBot",
+        "show.leave",
         "show.canceled",
       ]);
     });
@@ -648,7 +649,7 @@ describe("WorkspaceCalendar features", () => {
       );
 
       expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("types")).toBe(
-        "social,newsletter,contacts,marketing,sokoBot",
+        "social,newsletter,contacts,marketing,sokoBot,leave",
       );
     });
 
@@ -672,6 +673,9 @@ describe("WorkspaceCalendar features", () => {
       );
       await user.click(
         screen.getByRole("menuitemcheckbox", { name: "show.sokoBot" }),
+      );
+      await user.click(
+        screen.getByRole("menuitemcheckbox", { name: "show.leave" }),
       );
 
       expect(onUrlUpdate.mock.lastCall?.[0].searchParams.has("types")).toBe(
@@ -707,6 +711,7 @@ describe("WorkspaceCalendar features", () => {
         "show.contacts",
         "show.marketing",
         "show.sokoBot",
+        "show.leave",
         "show.canceled",
       ]);
     });

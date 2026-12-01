@@ -3,23 +3,29 @@ import {
   Binoculars,
   Bot,
   Briefcase,
+  Building2,
   CalendarDays,
+  CalendarOff,
   Clapperboard,
   FolderArchive,
   HardDrive,
   ImagePlus,
+  Landmark,
+  LayoutDashboard,
   ListTodo,
+  LockKeyhole,
   Mail,
   Megaphone,
   PanelsTopLeft,
   Repeat,
+  ScrollText,
   SearchCheck,
   Share2,
   Users,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { TASK_SCHEDULES_PATH } from "@/app/tasks/utils/task-schedule-view";
-import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
+import { SOKO_BOT_ROUTE, SOKO_BOTS_ROUTE } from "@/lib/soko-bot/constants";
 import { isPathActive } from "@/lib/utils/is-path-active";
 
 interface MenuItemConfig {
@@ -40,6 +46,7 @@ interface MenuItemConfig {
 export const NAV_GROUPS = [
   { id: "work", Icon: Briefcase },
   { id: "records", Icon: FolderArchive },
+  { id: "company", Icon: Building2 },
   { id: "marketing", Icon: PanelsTopLeft },
 ] as const;
 
@@ -48,9 +55,13 @@ type NavGroup = (typeof NAV_GROUPS)[number]["id"];
 /** A page the nav leads to. Each one says which heading it sits under. */
 interface NavDestination extends MenuItemConfig {
   group: NavGroup;
+  /** Current only on its own path: a section's overview, whose siblings sit under it. */
+  exact?: true;
   /** Left off the phone sheet, which reaches the page another way. */
   desktopOnly?: true;
   requiresNewsletter?: true;
+  /** For the organization's owner and admins; a member has no business there. */
+  requiresCompanyManage?: true;
 }
 
 export const AGENTS_ROUTE = "/agents";
@@ -172,6 +183,53 @@ export const NAV_DESTINATIONS = [
     feature: AnnouncedFeature.DRIVE,
     group: "records",
   },
+  // The organization's own records (docs/adr/0088-company-tab.md). The
+  // overview is current on its own path only; every other row sits under it.
+  {
+    key: "company",
+    href: "/company",
+    labelKey: "companyOverview",
+    Icon: LayoutDashboard,
+    group: "company",
+    exact: true,
+  },
+  {
+    key: "company-data-rooms",
+    href: "/company/data-rooms",
+    labelKey: "companyDataRooms",
+    Icon: LockKeyhole,
+    group: "company",
+  },
+  {
+    key: "company-team",
+    href: "/company/team",
+    labelKey: "companyTeam",
+    Icon: Users,
+    group: "company",
+  },
+  {
+    key: "company-holidays",
+    href: "/company/holidays",
+    labelKey: "companyHolidays",
+    Icon: CalendarOff,
+    group: "company",
+  },
+  {
+    key: "company-fundraising",
+    href: "/company/fundraising",
+    labelKey: "companyFundraising",
+    Icon: Landmark,
+    group: "company",
+    requiresCompanyManage: true,
+  },
+  {
+    key: "company-profile",
+    href: "/company/profile",
+    labelKey: "companyProfile",
+    Icon: ScrollText,
+    group: "company",
+    requiresCompanyManage: true,
+  },
 ] as const satisfies readonly NavDestination[];
 
 export type SidebarDestination = NavDestination &
@@ -188,6 +246,8 @@ export function sidebarSection(pathname: string): SidebarSection | null {
   }
 
   if (isPathActive(pathname, "/projects")) return "work";
+  // A shared bot's console opens from its Agents profile.
+  if (isPathActive(pathname, SOKO_BOTS_ROUTE)) return "work";
   return (
     NAV_DESTINATIONS.find(({ href }) => isPathActive(pathname, href))?.group ??
     null

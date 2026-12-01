@@ -606,6 +606,34 @@ describe("cmoSaveBrandBrainInputSchema", () => {
     ).toBe(false);
   });
 
+  it("accepts partial brandBrain field updates without applying empty collection defaults", () => {
+    const parsed = cmoSaveBrandBrainInputSchema.safeParse({
+      brandBrain: {
+        offers: [
+          {
+            name: "Starter Plan",
+            what: "Shared workspace access for small teams.",
+            price: "$19/user/month billed yearly",
+          },
+        ],
+      },
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.brandBrain?.offers).toHaveLength(1);
+      expect(parsed.data.brandBrain?.competitors).toBeUndefined();
+      expect(parsed.data.brandBrain?.alternatives).toBeUndefined();
+      expect(parsed.data.brandBrain?.profile).toBeUndefined();
+      expect(parsed.data.brandBrain?.questions).toBeUndefined();
+    }
+  });
+
+  it("rejects an empty brandBrain object when no other update is sent", () => {
+    expect(
+      cmoSaveBrandBrainInputSchema.safeParse({ brandBrain: {} }).success,
+    ).toBe(false);
+  });
+
   it("rejects a save that sends nothing", () => {
     expect(cmoSaveBrandBrainInputSchema.safeParse({}).success).toBe(false);
   });

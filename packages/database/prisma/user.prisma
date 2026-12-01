@@ -121,6 +121,7 @@ model User {
   creditBuckets CreditBucket[]
 
   dataRoomColleagues DataRoomColleague[]
+  companyPeople      CompanyPerson[]
 
   createdChatRooms                 ChatRoom[]                    @relation("ChatRoomCreator")
   chatRoomMemberships              ChatRoomUserMember[]

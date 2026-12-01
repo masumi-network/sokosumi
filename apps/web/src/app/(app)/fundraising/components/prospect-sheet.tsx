@@ -278,7 +278,7 @@ export function ProspectSheet({
                     className="justify-start px-0"
                   >
                     <Link
-                      href={`/drive/data-rooms/${encodeURIComponent(prospect.dataRoom.roomId)}?tab=activity`}
+                      href={`/company/data-rooms/${encodeURIComponent(prospect.dataRoom.roomId)}?tab=activity`}
                     >
                       {t("sheet.openRoom")}
                     </Link>

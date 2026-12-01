@@ -109,10 +109,13 @@ export default async function AuthenticatedAppFrame({
   // One Core read (ADR 0051, cached per request): the Workspace switcher's
   // list and the active workspace's social providers.
   const workspaces = (await userService.getMyWorkspaces())?.workspaces ?? [];
-  const enabledSocialProviders =
-    workspaces.find(
-      (workspace) => workspace.organizationId === activeOrganizationId,
-    )?.enabledSocialProviders ?? [];
+  const activeWorkspace = workspaces.find(
+    (workspace) => workspace.organizationId === activeOrganizationId,
+  );
+  const enabledSocialProviders = activeWorkspace?.enabledSocialProviders ?? [];
+  // The Company rows that are the owner's and admins' (ADR 0088).
+  const companyManage =
+    activeWorkspace?.role === "owner" || activeWorkspace?.role === "admin";
   const [hasAssignedSeat, newsletterEnabled] = await Promise.all([
     hasAssignedSeatRead,
     newsletterEnabledRead,
@@ -185,6 +188,7 @@ export default async function AuthenticatedAppFrame({
                               activeOrganizationId={activeOrganizationId}
                               adminMenuEnabled={adminMenuEnabled}
                               newsletterEnabled={newsletterEnabled}
+                              companyManage={companyManage}
                             />
                             {/* Right after the sidebar: it follows the sidebar's
                           `data-state` as its peer. */}

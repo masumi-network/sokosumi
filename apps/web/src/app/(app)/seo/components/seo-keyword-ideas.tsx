@@ -84,15 +84,36 @@ const IDEA_SORT_QUERY = {
   rankings: parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
 };
 
-// A table of fixed columns keeps every width while rows swap on a sort. The fixed columns take 33rem, so the
-// minimum leaves the keyword column 10rem; long German headings and actions wrap inside their column.
-const SEO_IDEA_TABLE_CLASS = "sm:table-fixed sm:min-w-[43rem]";
-const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-32 sm:whitespace-normal";
+// A table of fixed columns keeps every width while rows swap on a sort. From md the fixed columns take 33rem, so
+// the minimum leaves the keyword column 10rem; long German headings and actions wrap inside their column. From
+// 640 to 767 px the box is about 36rem wide, less a classic scrollbar: 12 px of cell padding and narrower columns
+// (28rem) fit a 35rem table without a sideways scroll; headings wrap to more lines there.
+const SEO_IDEA_TABLE_CLASS = cn(
+  "sm:table-fixed sm:min-w-[35rem] md:min-w-[43rem] sm:max-md:[&_th]:px-3 sm:max-md:[&_td]:px-3",
+  // Headings of one and two lines stand on one line at the foot of the header, small, so the rows lead. A button
+  // centres wrapped text: the heading takes its column's side instead.
+  "[&_th]:py-2 [&_th]:align-bottom [&_th]:text-xs [&_th]:text-balance [&_th>button]:[text-align:inherit]",
+  // The sort arrow of a number heading stands in the cell padding after the label, out of the flow: the label
+  // keeps the full column and ends where the numbers end, and "Suchen pro Monat" takes two lines, not three, from
+  // 640 to 767 px. The arrow takes the last line, the one over the numbers.
+  "[&_th.text-right>button]:relative [&_th.text-right>button>span]:absolute [&_th.text-right>button>span]:-end-3.5 [&_th.text-right>button>span]:bottom-0.5",
+);
+const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-24 md:w-32 sm:whitespace-normal";
+// The gain reads "+2 Klicks/Monat" beside the action: it keeps its width, so the two never touch. From lg it
+// takes 2rem more, so "Geschätztes Plus auf Platz 10" wraps to two lines, like the other headings.
+const SEO_IDEA_GAIN_CLASS = "text-right sm:w-32 lg:w-40 sm:whitespace-normal";
+// A smaller indent there leaves "Schwierigkeit", one word, room inside its column. Heading and cells take the same
+// indent, so the word stands over its values.
+const SEO_IDEA_DIFFICULTY_INDENT = "sm:max-md:ps-8!";
 const SEO_IDEA_DIFFICULTY_CLASS = cn(
   SEO_DIFFICULTY_COLUMN_CLASS,
-  "sm:w-40 sm:whitespace-normal",
+  SEO_IDEA_DIFFICULTY_INDENT,
+  "sm:w-32 md:w-40 sm:whitespace-normal",
 );
-const SEO_IDEA_ACTIONS_CLASS = "sm:w-28";
+// The bar under a count hangs below the line, so the count reads on one line with the keyword and the values.
+const SEO_IDEA_BAR_CELL_CLASS =
+  "text-right tabular-nums [&>span]:relative [&>span>span]:absolute [&>span>span]:end-0 [&>span>span]:top-full [&>span>span]:mt-1";
+const SEO_IDEA_ACTIONS_CLASS = "sm:w-24 md:w-28";
 
 /**
  * Keywords a check found but read no position for: one row each, recommended ideas first, then the most extra
@@ -383,7 +404,9 @@ export function SeoKeywordIdeas({
           <TableHeader>
             <TableRow>
               <SeoSortHead
-                className="sm:whitespace-normal"
+                // The heading stands over the keyword, not over the chevron in its margin: the cell padding and
+                // the 1.375rem indent of the rows.
+                className="sm:ps-[2.375rem]! sm:whitespace-normal sm:max-md:ps-[2.125rem]!"
                 label={t(
                   pageNamed ? "keywords.keywordAndPage" : "keywords.keyword",
                 )}
@@ -406,7 +429,7 @@ export function SeoKeywordIdeas({
               ) : null}
               {shown.gain ? (
                 <SeoSortHead
-                  className={SEO_IDEA_NUMBER_CLASS}
+                  className={SEO_IDEA_GAIN_CLASS}
                   label={t("keywords.shortlist.gain")}
                   {...headSort("gain")}
                 />
@@ -494,49 +517,52 @@ function SeoIdeaRow({
         }}
       >
         <TableCell className="min-w-48 whitespace-normal break-words">
-          <button
-            ref={toggle}
-            type="button"
-            aria-expanded={open}
-            aria-controls={open ? id : undefined}
-            onClick={() => setOpen((value) => !value)}
-            // 32 px to hit around a 14 px icon, pulled back so the row keeps its height.
-            className="focus-visible:ring-ring inline-flex min-h-8 max-w-full min-w-0 items-center gap-2 rounded-sm text-start font-medium [overflow-wrap:anywhere] focus-visible:ring-2"
-          >
-            <ChevronDown
-              aria-hidden
-              className={
-                open ? "size-3.5 shrink-0" : "size-3.5 shrink-0 -rotate-90"
-              }
-            />
-            <bdi lang={lead.languageCode ?? ""}>{lead.keyword}</bdi>
-          </button>
-          {assessment.reason === "priority" && (
-            <span className="ms-2 inline-flex align-middle">
-              <SeoRecommendedBadge />
-            </span>
-          )}
-          {manyMarkets ? (
-            <p className="text-muted-foreground text-xs">
-              {seoMarketName(
-                SEO_RESULT_LOCALE,
-                lead.countryCode,
-                lead.languageCode,
-              )}
-            </p>
-          ) : null}
-          {manyPages && lead.pageUrl ? (
-            <SeoPageText
-              url={lead.pageUrl}
-              workspace={model.data}
-              skipPrimary
-              oneLine
-            />
-          ) : null}
+          {/* A hanging indent: the chevron stands in the margin, so a wrapped badge, market or page starts under
+              the keyword, not under the chevron. 1.375rem is the chevron and its gap. */}
+          <div className="ps-[1.375rem]">
+            {/* The gap stands between the keyword and its badge only on one line: a wrapped badge starts flush. */}
+            <div className="flex flex-wrap items-center gap-x-2">
+              <button
+                ref={toggle}
+                type="button"
+                aria-expanded={open}
+                aria-controls={open ? id : undefined}
+                onClick={() => setOpen((value) => !value)}
+                // 32 px to hit around a 14 px icon, pulled back so the row keeps its height.
+                className="focus-visible:ring-ring -ms-[1.375rem] inline-flex min-h-8 max-w-[calc(100%+1.375rem)] min-w-0 items-center gap-2 rounded-sm text-start font-medium [overflow-wrap:anywhere] focus-visible:ring-2"
+              >
+                <ChevronDown
+                  aria-hidden
+                  className={
+                    open ? "size-3.5 shrink-0" : "size-3.5 shrink-0 -rotate-90"
+                  }
+                />
+                <bdi lang={lead.languageCode ?? ""}>{lead.keyword}</bdi>
+              </button>
+              {assessment.reason === "priority" && <SeoRecommendedBadge />}
+            </div>
+            {manyMarkets ? (
+              <p className="text-muted-foreground text-xs">
+                {seoMarketName(
+                  SEO_RESULT_LOCALE,
+                  lead.countryCode,
+                  lead.languageCode,
+                )}
+              </p>
+            ) : null}
+            {manyPages && lead.pageUrl ? (
+              <SeoPageText
+                url={lead.pageUrl}
+                workspace={model.data}
+                skipPrimary
+                oneLine
+              />
+            ) : null}
+          </div>
         </TableCell>
         {shown.volume ? (
           <TableCell
-            className="text-right tabular-nums"
+            className={SEO_IDEA_BAR_CELL_CLASS}
             data-label={t("keywords.volume")}
           >
             {volume === null ? (
@@ -547,7 +573,10 @@ function SeoIdeaRow({
           </TableCell>
         ) : null}
         {shown.difficulty ? (
-          <SeoDifficultyCell difficulty={difficulty} />
+          <SeoDifficultyCell
+            difficulty={difficulty}
+            className={SEO_IDEA_DIFFICULTY_INDENT}
+          />
         ) : null}
         {shown.gain ? (
           <TableCell
@@ -565,8 +594,9 @@ function SeoIdeaRow({
               <Button
                 variant="ghost"
                 size="sm"
-                // "Nicht mehr verfolgen" is wider than the fixed column: it wraps instead of spilling over.
-                className="h-auto min-h-8 text-right whitespace-normal"
+                // "Nicht mehr verfolgen" is wider than the fixed column: capped at the cell, it wraps instead of spilling over. A row
+                // action on every row: muted until the pointer or focus reaches it, so the keywords lead.
+                className="text-muted-foreground hover:text-foreground focus-visible:text-foreground h-auto min-h-8 max-w-full text-right whitespace-normal"
                 disabled={model.pending}
                 onClick={() => {
                   void model.toggleKeyword(lead);

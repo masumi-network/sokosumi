@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ACTION_LABELS } from "../action-labels.js";
+import { cmoUsesGtmChannelWeighting } from "../cmo-gtm.js";
 import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
 import {
   ACTION_RESULT_CARD_KINDS,
@@ -13,11 +14,18 @@ import {
   SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "../tool-contracts.js";
-import { WRITING_SKILLS } from "../writing-skills/index.js";
+import { cmoUsesTrendRadar } from "../trends.js";
+import {
+  availableWritingSkills,
+  WRITING_SKILLS,
+} from "../writing-skills/index.js";
+import { cmoUsesLaunchVideoStorytelling } from "./cmo-launch-video-skill.js";
+import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
 import {
   applyVersionCapabilities,
   CMO_SOKO_BOT_VERSION_ID,
   DEFAULT_SOKO_BOT_VERSION_ID,
+  getSokoBotSkillForVersion,
   sokoBotToolDescription,
 } from "./index.js";
 import { SKILL_INDEX } from "./skill-index.js";
@@ -325,9 +333,7 @@ export function checkVersionToolReferences(
 ): ContractFinding[] {
   const findings: ContractFinding[] = [];
   const seen = new Set<string>();
-  const skillById = new Map(
-    SOKO_BOT_SKILLS.map((skill) => [skill.id, skill.content]),
-  );
+  const skillById = new Map(SOKO_BOT_SKILLS.map((skill) => [skill.id, skill]));
 
   for (const version of versions) {
     if (isFrozenVersion(version)) continue;
@@ -338,7 +344,9 @@ export function checkVersionToolReferences(
       ["systemPrompt", version.systemPrompt],
       ...version.skills.map((skillId): [string, string] => [
         `skill:${skillId}`,
-        skillById.get(skillId) ?? "",
+        skillById.has(skillId)
+          ? getSokoBotSkillForVersion(skillId, version).content
+          : "",
       ]),
       ...version.skills
         .filter((skillId) => SKILL_INDEX[skillId] !== undefined)
@@ -347,10 +355,12 @@ export function checkVersionToolReferences(
           SKILL_INDEX[skillId]!.useWhen,
         ]),
       ...(version.profile === "cmo"
-        ? WRITING_SKILLS.map((ws): [string, string] => [
-            `writing:${ws.id}`,
-            ws.content,
-          ])
+        ? availableWritingSkills({
+            gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+            weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+            trendRadar: cmoUsesTrendRadar(version),
+            launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+          }).map((ws): [string, string] => [`writing:${ws.id}`, ws.content])
         : []),
       ...offered.map((capability): [string, string] => [
         `desc:${capability}`,
@@ -817,17 +827,47 @@ export function checkUniversalRuleContracts(
   } = {},
 ): ContractFinding[] {
   const findings: ContractFinding[] = [];
-  const skills = options.skills ?? SOKO_BOT_SKILLS;
-  const skillById = new Map(skills.map((skill) => [skill.id, skill.content]));
+  const seenFindingKeys = new Set<string>();
+  const addFinding = (finding: ContractFinding) => {
+    if (seenFindingKeys.has(finding.key)) return;
+    seenFindingKeys.add(finding.key);
+    findings.push(finding);
+  };
+  const baseSkillById = new Map(
+    SOKO_BOT_SKILLS.map((skill) => [skill.id, skill]),
+  );
+  const customSkillById = options.skills
+    ? new Map(options.skills.map((skill) => [skill.id, skill.content]))
+    : null;
   const toolDescriptions =
     options.toolDescriptions ?? SOKO_BOT_TOOL_DESCRIPTIONS;
   const generateImageSchema =
     options.generateImageSchema ?? SOKO_BOT_TOOL_INPUT_SCHEMAS.generate_image;
 
   const liveVersions = versions.filter((version) => !isFrozenVersion(version));
-  const liveSkillIds = new Set(liveVersions.flatMap((v) => v.skills));
-  const liveCmoSkillIds = new Set(
-    liveVersions.filter((v) => v.profile === "cmo").flatMap((v) => v.skills),
+  const collectEffectiveSkills = (
+    targetVersions: readonly SokoBotVersion[],
+  ): Array<{ skillId: string; content: string }> => {
+    const seen = new Set<string>();
+    const entries: Array<{ skillId: string; content: string }> = [];
+    for (const version of targetVersions) {
+      for (const skillId of version.skills) {
+        const content = customSkillById
+          ? (customSkillById.get(skillId) ?? "")
+          : baseSkillById.has(skillId)
+            ? getSokoBotSkillForVersion(skillId, version).content
+            : "";
+        const dedupKey = `${skillId}\0${content}`;
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+        entries.push({ skillId, content });
+      }
+    }
+    return entries;
+  };
+  const liveSkills = collectEffectiveSkills(liveVersions);
+  const liveCmoSkills = collectEffectiveSkills(
+    liveVersions.filter((v) => v.profile === "cmo"),
   );
 
   // Rule 1: Since `ACTION_RESULT_CARD_KINDS` includes explicit `null` (no-card)
@@ -842,7 +882,7 @@ export function checkUniversalRuleContracts(
     // items (not merely "clarification with nothing created needs no card").
     const noCardBoundaryPattern =
       /(?:only (?:the )?(?:listed|these|supported)|items? (?:outside|without)|other (?:items?|writes?)|newsletter|tables?)[\s\S]{0,160}(?:have no (?:result )?card|has no (?:result )?card|do not call `?preview_result`?|never call `?preview_result`?)/i;
-    for (const skillId of liveSkillIds) {
+    for (const { skillId, content } of liveSkills) {
       if (
         ![
           "result-cards",
@@ -851,9 +891,8 @@ export function checkUniversalRuleContracts(
         ].includes(skillId)
       )
         continue;
-      const content = skillById.get(skillId) ?? "";
       if (!noCardBoundaryPattern.test(content)) {
-        findings.push({
+        addFinding({
           key: `check4:result-cards-no-card-boundary:skill:${skillId}`,
           check: "4",
           message: `skill:${skillId} instructs preview_result after writes without stating that unlisted writes have no result card`,
@@ -861,7 +900,7 @@ export function checkUniversalRuleContracts(
       }
     }
     if (!noCardBoundaryPattern.test(toolDescriptions.preview_result)) {
-      findings.push({
+      addFinding({
         key: "check4:result-cards-no-card-boundary:desc:preview_result",
         check: "4",
         message:
@@ -872,10 +911,9 @@ export function checkUniversalRuleContracts(
 
   // Rule 2: No live CMO version offers `preview_result`, so no live CMO skill
   // may tell Cuso to show a preview card or call `preview_result`.
-  for (const skillId of liveCmoSkillIds) {
-    const content = skillById.get(skillId) ?? "";
+  for (const { skillId, content } of liveCmoSkills) {
     if (/\bpreview_result\b|\bpreview card\b/i.test(content)) {
-      findings.push({
+      addFinding({
         key: `check4:cuso-no-preview-card:skill:${skillId}`,
         check: "4",
         message: `CMO skill:${skillId} mentions preview card / preview_result although Cuso versions do not offer preview_result`,
@@ -885,14 +923,13 @@ export function checkUniversalRuleContracts(
 
   // Rule 3 & 4: Every live `social_post` and `studio_job` card reference must
   // include `projectId` (strictly required by `chatResultReferenceSchema`).
-  for (const skillId of liveSkillIds) {
-    const content = skillById.get(skillId) ?? "";
+  for (const { skillId, content } of liveSkills) {
     for (const kind of ["social_post", "studio_job"] as const) {
       for (const match of content.matchAll(
         new RegExp(`\\{\\s*"?kind"?\\s*:\\s*"${kind}"[^}]*\\}`, "g"),
       )) {
         if (!/\bprojectId\b/.test(match[0])) {
-          findings.push({
+          addFinding({
             key: `check4:${kind}-requires-project-id:skill:${skillId}`,
             check: "4",
             message: `skill:${skillId} shows ${match[0]} without required projectId`,
@@ -917,7 +954,7 @@ export function checkUniversalRuleContracts(
       imageContractText,
     );
   if (!hasAspectList || !hasHeadlineRule) {
-    findings.push({
+    addFinding({
       key: "check4:generate-image-constraints-exposed:schema:generate_image",
       check: "4",
       message:
@@ -932,6 +969,11 @@ export function checkUniversalRuleContracts(
 export function allContractSources(
   versions: readonly SokoBotVersion[],
 ): ContractSource[] {
+  const skillById = new Map(SOKO_BOT_SKILLS.map((skill) => [skill.id, skill]));
+  const renderedSkills: ContractSource[] = SOKO_BOT_SKILLS.map((skill) => ({
+    label: `skill:${skill.id}`,
+    content: skill.content,
+  }));
   const renderedDescriptions: ContractSource[] = SOKO_BOT_CAPABILITIES.map(
     (capability) => ({
       label: `desc:base:${capability}`,
@@ -940,6 +982,17 @@ export function allContractSources(
   );
   for (const version of versions) {
     if (isFrozenVersion(version)) continue;
+    for (const skillId of version.skills) {
+      const baseSkill = skillById.get(skillId);
+      if (!baseSkill) continue;
+      const effective = getSokoBotSkillForVersion(skillId, version);
+      if (effective.content !== baseSkill.content) {
+        renderedSkills.push({
+          label: `skill:${version.id}:${skillId}`,
+          content: effective.content,
+        });
+      }
+    }
     for (const capability of applyVersionCapabilities(
       version,
       SOKO_BOT_CAPABILITIES,
@@ -954,10 +1007,7 @@ export function allContractSources(
     }
   }
   return [
-    ...SOKO_BOT_SKILLS.map((skill) => ({
-      label: `skill:${skill.id}`,
-      content: skill.content,
-    })),
+    ...renderedSkills,
     ...WRITING_SKILLS.map((skill) => ({
       label: `writing:${skill.id}`,
       content: skill.content,
