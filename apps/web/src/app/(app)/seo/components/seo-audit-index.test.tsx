@@ -220,6 +220,11 @@ describe("SEO audit list", () => {
       row.queryByText(messages.App.Seo.setup.checkRunningBadge),
     ).toBeNull();
     expect(row.queryByText(messages.App.Seo.audits.checkFailed)).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: /Battery audit/ })
+        .querySelector(".motion-safe\\:animate-pulse"),
+    ).toBeNull();
   });
 
   it("reads the list again while a check runs and shows the finished check without a reload", async () => {
