@@ -49,7 +49,12 @@ export function seoRunningCheck(
   if (workspace.activeCheck !== undefined) {
     if (!workspace.activeCheck) return null;
     const { analysisId, ...check } = workspace.activeCheck;
-    return { id: analysisId, ...check };
+    // A failed check that holds the slot is never running: only its owner moves it on.
+    return {
+      id: analysisId,
+      ...check,
+      needsAttention: check.needsAttention || check.status === "failed",
+    };
   }
 
   const shown = new Set(workspace.analyses.map((analysis) => analysis.id));

@@ -487,6 +487,28 @@ describe("SEO first-run setup", () => {
     });
   });
 
+  it("never shows a failed check that holds the slot as running", () => {
+    const workspace = seoTestWorkspace();
+    workspace.activeCheck = {
+      analysisId: "b",
+      kind: "page_check",
+      status: "failed",
+      pageIds: ["page-b"],
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+      taskId: "task-b",
+      needsAttention: false,
+    };
+    expect(seoRunningCheck(workspace)).toMatchObject({ needsAttention: true });
+    expect(seoRunAction(workspace)).toMatchObject({
+      label: "setup.checkAttentionBadge",
+      needsAttention: true,
+      ready: false,
+    });
+    expect(
+      seoRunProgress(workspace, new Date("2026-01-02T12:05:00Z")),
+    ).toMatchObject({ needsAttention: true, queued: false, share: null });
+  });
+
   it("speaks for the whole Audit, so a page, date or channel filter ends it", () => {
     const none = {
       from: null,
