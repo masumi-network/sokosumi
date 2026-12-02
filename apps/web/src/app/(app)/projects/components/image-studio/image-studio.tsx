@@ -15,7 +15,7 @@ import {
   ChevronDown,
   Columns2,
   Download,
-  Loader2,
+  SendHorizonal,
   X,
 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -36,6 +36,7 @@ import { toast } from "sonner";
 import { switchScopeHref } from "@/app/components/project-scope/project-scope-href";
 import { openProjectScope } from "@/app/components/project-scope/sidebar-project-scope-state";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { useImageStudioSteadyDock } from "@/hooks/effects/use-image-studio-steady-dock";
 import { useImageStudioWorkspaceBrief } from "@/hooks/effects/use-image-studio-workspace-brief";
 import { useIntersectionObserver } from "@/hooks/effects/use-intersection-observer";
@@ -97,6 +98,7 @@ import { getDistinctProviderError } from "./studio-failure-notice";
 import { StudioGallery } from "./studio-gallery";
 import { StudioGalleryColumn } from "./studio-gallery-column";
 import { readStudioHeadlineKit } from "./studio-headline-kit";
+import { StudioImage } from "./studio-image";
 import { usesExactFontOverlay } from "./studio-lettering";
 import { StudioLightbox } from "./studio-lightbox";
 import { StudioLogoPositionSelect } from "./studio-logo-position-select";
@@ -141,13 +143,61 @@ const EMPTY_STUDIO_STATE: StudioState = {
   nextCursor: null,
 };
 
-function StudioChatLoading() {
+function StudioChatLoading({
+  labels,
+  selectedAsset,
+}: {
+  labels: StudioLabels;
+  selectedAsset: StudioAsset | null;
+}) {
+  const t = useTranslations("App.Studio.Assistant");
   return (
-    <div
-      aria-busy="true"
-      className="text-muted-foreground flex min-h-48 flex-1 items-center justify-center p-4"
-    >
-      <Loader2 aria-hidden className="size-4 animate-spin" />
+    <div aria-busy="true" className="flex min-h-0 flex-1 flex-col">
+      <div className="border-border flex items-center justify-between gap-2 border-b px-4 py-2">
+        {selectedAsset ? (
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="bg-muted size-10 shrink-0 overflow-hidden rounded-md">
+              <StudioImage asset={selectedAsset} labels={labels} />
+            </div>
+            <p
+              className="min-w-0 truncate text-xs"
+              title={selectedAsset.product?.name}
+            >
+              {selectedAsset.product
+                ? t("editingProduct", {
+                    name: selectedAsset.product.name,
+                    version: selectedAsset.version,
+                  })
+                : t("editingVersion", { version: selectedAsset.version })}
+            </p>
+          </div>
+        ) : (
+          <span />
+        )}
+      </div>
+
+      <div
+        aria-live="polite"
+        className="min-h-48 flex-1 space-y-4 overflow-y-auto px-4 py-4"
+      >
+        <p className="text-muted-foreground text-sm leading-relaxed">
+          {t("resuming")}
+        </p>
+      </div>
+
+      <div className="border-border flex items-end gap-2 border-t p-3">
+        <Textarea
+          aria-label={t("placeholder")}
+          className="max-h-40 min-h-11 resize-none"
+          disabled
+          placeholder={t("placeholder")}
+          readOnly
+          value=""
+        />
+        <Button aria-label={t("send")} disabled size="icon" type="button">
+          <SendHorizonal aria-hidden />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -157,8 +207,6 @@ function createStudioChat() {
     loadStudioChat().then((module) => ({ default: module.StudioChat })),
   );
 }
-
-const InitialStudioChat = createStudioChat();
 
 interface StudioChatErrorBoundaryProps {
   children: React.ReactNode;
@@ -203,6 +251,62 @@ class StudioChatErrorBoundary extends Component<
     }
     return this.props.children;
   }
+}
+
+function StudioChatPanel({
+  assets,
+  errorMessage,
+  jobs,
+  labels,
+  onActivity,
+  onPreviewAd,
+  onSelectResult,
+  projectId,
+  retryLabel,
+  selectedAsset,
+}: {
+  assets: readonly StudioAsset[];
+  errorMessage: string;
+  jobs: readonly StudioJob[];
+  labels: StudioLabels;
+  onActivity: (
+    headlineUpdates: { assetId: string; headline: StudioAdHeadline }[],
+  ) => void;
+  onPreviewAd: (asset: StudioAsset) => void;
+  onSelectResult: (asset: StudioAsset) => void;
+  projectId: string;
+  retryLabel: string;
+  selectedAsset: StudioAsset | null;
+}) {
+  // Scoped per panel mount (keyed by projectId) so a chunk rejection never
+  // leaks across Studio remounts or project switches.
+  const [StudioChatComponent, setStudioChatComponent] =
+    useState(createStudioChat);
+
+  return (
+    <StudioChatErrorBoundary
+      errorMessage={errorMessage}
+      onRetry={() => setStudioChatComponent(() => createStudioChat())}
+      retryLabel={retryLabel}
+    >
+      <Suspense
+        fallback={
+          <StudioChatLoading labels={labels} selectedAsset={selectedAsset} />
+        }
+      >
+        <StudioChatComponent
+          assets={assets}
+          jobs={jobs}
+          labels={labels}
+          onActivity={onActivity}
+          onPreviewAd={onPreviewAd}
+          onSelectResult={onSelectResult}
+          projectId={projectId}
+          selectedAsset={selectedAsset}
+        />
+      </Suspense>
+    </StudioChatErrorBoundary>
+  );
 }
 
 /** Which images the lightbox is showing, and why. */
@@ -300,9 +404,6 @@ export function ImageStudio({
     open: boolean;
     asset: StudioAsset | null;
   } | null>(null);
-  const [StudioChatComponent, setStudioChatComponent] = useState(
-    () => InitialStudioChat,
-  );
   const assistantTriggerRef = useRef<HTMLButtonElement>(null);
   const assistantCloseRef = useRef<HTMLButtonElement>(null);
   const [prompt, setPrompt] = useImageStudioWorkspaceBrief(projectId);
@@ -1886,32 +1987,25 @@ export function ImageStudio({
               <X aria-hidden />
             </Button>
           </div>
-          <StudioChatErrorBoundary
+          <StudioChatPanel
+            assets={state.assets}
             errorMessage={t("Assistant.refreshFailed")}
+            jobs={state.jobs}
             key={activeProjectId}
-            onRetry={() => setStudioChatComponent(() => createStudioChat())}
+            labels={labels}
+            onActivity={(updates) => {
+              rememberHeadlines(updates);
+              void refresh();
+            }}
+            onPreviewAd={(asset) => {
+              selectAsset(asset.id);
+              setViewing({ mode: "single" });
+            }}
+            onSelectResult={(asset) => setAssistant({ open: true, asset })}
+            projectId={activeProjectId}
             retryLabel={t("Assistant.retryConnection")}
-          >
-            <Suspense fallback={<StudioChatLoading />}>
-              <StudioChatComponent
-                assets={state.assets}
-                jobs={state.jobs}
-                key={activeProjectId}
-                labels={labels}
-                onActivity={(updates) => {
-                  rememberHeadlines(updates);
-                  void refresh();
-                }}
-                onPreviewAd={(asset) => {
-                  selectAsset(asset.id);
-                  setViewing({ mode: "single" });
-                }}
-                onSelectResult={(asset) => setAssistant({ open: true, asset })}
-                projectId={activeProjectId}
-                selectedAsset={assistant.asset}
-              />
-            </Suspense>
-          </StudioChatErrorBoundary>
+            selectedAsset={assistant.asset}
+          />
         </aside>
       ) : null}
     </div>

@@ -119,19 +119,28 @@ const ASSET = {
   product: { id: "mug", name: "Stoneware mug" },
 } as unknown as StudioAsset;
 
-async function renderFreshStudio(assets: StudioAsset[] = [ASSET]) {
+async function renderFreshStudio(options?: {
+  assets?: StudioAsset[];
+  projectId?: string | null;
+  readOnly?: boolean;
+}) {
   const { ImageStudio } = await import("./image-studio");
-  return render(
+  const assets = options?.assets ?? [ASSET];
+  const projectId =
+    options?.projectId === undefined ? "proj-1" : options.projectId;
+  const view = render(
     <NuqsTestingAdapter>
       <ImageStudio
         catalog={TEST_CATALOG}
         initialSelectedAssetId={null}
         initialState={{ assets, jobs: [], nextCursor: null }}
         labels={TEST_LABELS}
-        projectId="proj-1"
+        projectId={projectId}
+        readOnly={options?.readOnly}
       />
     </NuqsTestingAdapter>,
   );
+  return { ImageStudio, view };
 }
 
 describe("ImageStudio assistant lazy boundary", () => {
@@ -149,43 +158,83 @@ describe("ImageStudio assistant lazy boundary", () => {
     vi.doUnmock("./studio-chat");
   });
 
-  it("does not load StudioChat on mount while the assistant has never opened", async () => {
-    await renderFreshStudio();
+  it("does not statically import StudioChat, skips prefetch in read-only mode, and warms without mounting on interactive entry", async () => {
+    const { ImageStudio } = await import("./image-studio");
+    expect(mocks.studioChatModuleLoad).not.toHaveBeenCalled();
+
+    const readOnlyView = render(
+      <NuqsTestingAdapter>
+        <ImageStudio
+          catalog={TEST_CATALOG}
+          initialSelectedAssetId={null}
+          initialState={{ assets: [ASSET], jobs: [], nextCursor: null }}
+          labels={TEST_LABELS}
+          projectId="proj-1"
+          readOnly
+        />
+      </NuqsTestingAdapter>,
+    );
+    expect(mocks.studioChatModuleLoad).not.toHaveBeenCalled();
+    readOnlyView.unmount();
+
+    render(
+      <NuqsTestingAdapter>
+        <ImageStudio
+          catalog={TEST_CATALOG}
+          initialSelectedAssetId={null}
+          initialState={{ assets: [ASSET], jobs: [], nextCursor: null }}
+          labels={TEST_LABELS}
+          projectId="proj-1"
+        />
+      </NuqsTestingAdapter>,
+    );
 
     expect(
       screen.getByRole("button", { name: "Assistant.title" }),
     ).toBeVisible();
-    expect(mocks.studioChatModuleLoad).not.toHaveBeenCalled();
-    expect(mocks.useEveAgent).not.toHaveBeenCalled();
-  });
-
-  it("preloads StudioChat on toolbar assistant intent without mounting it", async () => {
-    await renderFreshStudio();
-
-    const trigger = screen.getByRole("button", { name: "Assistant.title" });
-    fireEvent.pointerEnter(trigger);
-
-    await waitFor(() => expect(mocks.studioChatModuleLoad).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(1),
+    );
     expect(mocks.useEveAgent).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("complementary", { name: "Assistant.title" }),
     ).not.toBeInTheDocument();
   });
 
-  it("preloads StudioChat when opening the lightbox without opening the panel", async () => {
+  it("retries preloading on toolbar intent and lightbox open after a transient initial prefetch failure", async () => {
+    let attempts = 0;
+    vi.doMock("./studio-chat", async (importOriginal) => {
+      attempts += 1;
+      mocks.studioChatModuleLoad();
+      if (attempts <= 2) {
+        throw new Error("transient prefetch error");
+      }
+      return importOriginal<typeof import("./studio-chat")>();
+    });
+
     await renderFreshStudio();
+    await waitFor(() =>
+      expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(1),
+    );
+
+    const trigger = screen.getByRole("button", { name: "Assistant.title" });
+    fireEvent.touchStart(trigger);
+    await waitFor(() =>
+      expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(2),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /^openDetails/ }));
     expect(screen.getByRole("dialog")).toBeVisible();
-
-    await waitFor(() => expect(mocks.studioChatModuleLoad).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(3),
+    );
     expect(mocks.useEveAgent).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("complementary", { name: "Assistant.title" }),
     ).not.toBeInTheDocument();
   });
 
-  it("contains a chunk load rejection during an open inside the assistant panel and recovers on retry", async () => {
+  it("contains a chunk rejection inside the panel, recovers on retry, and does not leak the rejection across project switches", async () => {
     const pendingFailure = Promise.withResolvers<void>();
     let attempts = 0;
     vi.doMock("./studio-chat", async (importOriginal) => {
@@ -198,14 +247,14 @@ describe("ImageStudio assistant lazy boundary", () => {
       return importOriginal<typeof import("./studio-chat")>();
     });
 
-    await renderFreshStudio();
+    const { ImageStudio, view } = await renderFreshStudio();
 
     const promptBox = screen.getByRole("textbox", {
       name: "promptPlaceholder",
     });
     fireEvent.change(promptBox, { target: { value: "Keep this brief" } });
 
-    // Open the panel while the import is still pending, then reject it.
+    // Open the panel while the initial import is still pending, then reject it.
     fireEvent.click(screen.getByRole("button", { name: "Assistant.title" }));
     const panel = screen.getByRole("complementary", {
       name: "Assistant.title",
@@ -226,15 +275,43 @@ describe("ImageStudio assistant lazy boundary", () => {
     expect(within(alert).getByText("Assistant.refreshFailed")).toBeVisible();
     expect(promptBox).toHaveValue("Keep this brief");
 
-    // Clicking retry creates a fresh lazy load and mounts the composer.
+    // Clicking retry creates a fresh lazy wrapper and mounts the composer.
     fireEvent.click(
       within(alert).getByRole("button", { name: "Assistant.retryConnection" }),
     );
-    expect(
-      await within(panel).findByRole("textbox", { name: "placeholder" }),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("textbox", { name: "placeholder" }),
+      ).toBeEnabled(),
+    );
     expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(2);
     expect(promptBox).toHaveValue("Keep this brief");
+
+    // Remount Studio for another project WITHOUT resetting the module registry:
+    // the new mount must not inherit the earlier rejected lazy wrapper.
+    view.unmount();
+    render(
+      <NuqsTestingAdapter>
+        <ImageStudio
+          catalog={TEST_CATALOG}
+          initialSelectedAssetId={null}
+          initialState={{ assets: [ASSET], jobs: [], nextCursor: null }}
+          labels={TEST_LABELS}
+          projectId="proj-2"
+        />
+      </NuqsTestingAdapter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Assistant.title" }));
+    const nextPanel = screen.getByRole("complementary", {
+      name: "Assistant.title",
+    });
+    await waitFor(() =>
+      expect(
+        within(nextPanel).getByRole("textbox", { name: "placeholder" }),
+      ).toBeEnabled(),
+    );
+    expect(within(nextPanel).queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("mounts StudioChat once on first open, keeps it mounted across close/reopen, and preserves draft, session, and mobile focus", async () => {
@@ -277,10 +354,12 @@ describe("ImageStudio assistant lazy boundary", () => {
     });
     expect(closeButton).toHaveFocus();
 
-    const composer = await within(panel).findByRole("textbox", {
-      name: "placeholder",
+    const composer = await waitFor(() => {
+      const box = within(panel).getByRole("textbox", { name: "placeholder" });
+      expect(box).toBeEnabled();
+      expect(box).toHaveValue("Make the mug warmer");
+      return box;
     });
-    expect(composer).toHaveValue("Make the mug warmer");
     expect(mocks.useEveAgent).toHaveBeenCalledWith(
       expect.objectContaining({
         initialSession: { sessionId: "sess-restored", streamIndex: 0 },
@@ -310,37 +389,7 @@ describe("ImageStudio assistant lazy boundary", () => {
     ).toHaveValue("Updated draft");
   });
 
-  it("retries loading StudioChat after a transient preload failure", async () => {
-    let attempts = 0;
-    vi.doMock("./studio-chat", async (importOriginal) => {
-      attempts += 1;
-      mocks.studioChatModuleLoad();
-      if (attempts === 1) {
-        throw new Error("chunk load failed");
-      }
-      return importOriginal<typeof import("./studio-chat")>();
-    });
-
-    await renderFreshStudio();
-
-    const trigger = screen.getByRole("button", { name: "Assistant.title" });
-    fireEvent.pointerEnter(trigger);
-    await waitFor(() =>
-      expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(1),
-    );
-
-    // Subsequent open retries the dynamic import instead of staying stuck on the failed preload.
-    fireEvent.click(trigger);
-    const panel = screen.getByRole("complementary", {
-      name: "Assistant.title",
-    });
-    expect(
-      await within(panel).findByRole("textbox", { name: "placeholder" }),
-    ).toBeVisible();
-    expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(2);
-  });
-
-  it("shows the loading state while a cold first open is in flight, then renders the composer when ready", async () => {
+  it("renders the composer frame immediately with its loading state while a cold first open is in flight, then enables it when ready", async () => {
     const deferred = Promise.withResolvers<void>();
     vi.doMock("./studio-chat", async (importOriginal) => {
       mocks.studioChatModuleLoad();
@@ -358,15 +407,19 @@ describe("ImageStudio assistant lazy boundary", () => {
       name: "Assistant.title",
     });
     expect(panel.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+    expect(within(panel).getByText("resuming")).toBeVisible();
     expect(
-      within(panel).queryByRole("textbox", { name: "placeholder" }),
-    ).not.toBeInTheDocument();
+      within(panel).getByRole("textbox", { name: "placeholder" }),
+    ).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: "send" })).toBeDisabled();
 
     deferred.resolve();
 
-    expect(
-      await within(panel).findByRole("textbox", { name: "placeholder" }),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("textbox", { name: "placeholder" }),
+      ).toBeEnabled(),
+    );
     expect(panel.querySelector('[aria-busy="true"]')).not.toBeInTheDocument();
   });
 });

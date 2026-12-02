@@ -561,7 +561,11 @@ describe("a gallery with work in it", () => {
       name: "Assistant.title",
     });
     expect(panel).toBeVisible();
-    await within(panel).findByRole("textbox", { name: "placeholder" });
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("textbox", { name: "placeholder" }),
+      ).toBeEnabled(),
+    );
     expect(field).toHaveAccessibleName("find");
     expect(mocks.loadOlder).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: "close" }));
@@ -586,8 +590,13 @@ describe("a gallery with work in it", () => {
     const panel = screen.getByRole("complementary", {
       name: "Assistant.title",
     });
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("textbox", { name: "placeholder" }),
+      ).toBeEnabled(),
+    );
     expect(
-      await within(panel).findByText(/editingProduct.*Stoneware mug/),
+      within(panel).getByText(/editingProduct.*Stoneware mug/),
     ).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "close" }));
     expect(

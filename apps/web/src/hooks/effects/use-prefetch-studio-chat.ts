@@ -25,20 +25,13 @@ export function preloadStudioChat() {
 }
 
 /**
- * Warms the lazy `StudioChat` chunk once the browser is idle while the
- * assistant is available, falling back to a 2s timeout when
- * `requestIdleCallback` is unavailable.
+ * Starts warming the lazy `StudioChat` chunk as soon as Studio is interactive
+ * (after hydration/commit, off the initial bundle's critical path) while the
+ * assistant is available for the active project.
  */
 export function usePrefetchStudioChat(enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return;
-    if (typeof window.requestIdleCallback === "function") {
-      const handle = window.requestIdleCallback(() => preloadStudioChat(), {
-        timeout: 2000,
-      });
-      return () => window.cancelIdleCallback(handle);
-    }
-    const timeout = window.setTimeout(() => preloadStudioChat(), 2000);
-    return () => window.clearTimeout(timeout);
+    preloadStudioChat();
   }, [enabled]);
 }

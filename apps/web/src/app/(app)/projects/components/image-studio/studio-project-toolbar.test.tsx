@@ -38,7 +38,7 @@ describe("Studio project toolbar", () => {
     expect(onAssistantToggle).toHaveBeenCalledOnce();
   });
 
-  it("signals assistant intent on pointer enter, focus, and pointer down", () => {
+  it("signals assistant intent on pointer enter, focus, pointer down, and touch start", () => {
     const onAssistantIntent = vi.fn();
     render(
       <StudioProjectToolbar
@@ -54,7 +54,8 @@ describe("Studio project toolbar", () => {
     fireEvent.pointerEnter(assistant);
     fireEvent.focus(assistant);
     fireEvent.pointerDown(assistant);
+    fireEvent.touchStart(assistant);
 
-    expect(onAssistantIntent).toHaveBeenCalledTimes(3);
+    expect(onAssistantIntent).toHaveBeenCalledTimes(4);
   });
 });

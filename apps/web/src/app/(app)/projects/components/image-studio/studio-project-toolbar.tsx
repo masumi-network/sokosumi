@@ -77,6 +77,7 @@ export function StudioProjectToolbar({
           onFocus={onAssistantIntent}
           onPointerDown={onAssistantIntent}
           onPointerEnter={onAssistantIntent}
+          onTouchStart={onAssistantIntent}
           ref={assistantTriggerRef}
           size="sm"
           type="button"

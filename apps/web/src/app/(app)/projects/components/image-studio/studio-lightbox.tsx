@@ -320,6 +320,7 @@ export function StudioLightbox({
                   onFocus={onEditWithAssistantIntent}
                   onPointerDown={onEditWithAssistantIntent}
                   onPointerEnter={onEditWithAssistantIntent}
+                  onTouchStart={onEditWithAssistantIntent}
                   size="sm"
                   type="button"
                   variant="secondary"
