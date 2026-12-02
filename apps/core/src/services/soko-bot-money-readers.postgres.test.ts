@@ -3,13 +3,6 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-await vi.hoisted(async () => {
-  const { useHistoricalTaskEventDatabase } = await import(
-    "@/test/historical-task-event-database"
-  );
-  await useHistoricalTaskEventDatabase();
-});
-
 import * as env from "@/config/env";
 import { errorHandler } from "@/helpers/error-handler";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
@@ -28,6 +21,18 @@ import {
 } from "@/test-fixtures/delegation-job-writes";
 import { activityStats } from "./soko-bot-activity-stats.service";
 import { sokoBotUsageTotals } from "./soko-bot-usage.service";
+
+const useHistoricalColumn = await vi.hoisted(async () => {
+  const { copyHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  const { useDelegationTestCopy } = await import(
+    "@/test-fixtures/delegation-job-history"
+  );
+  return useDelegationTestCopy((source) =>
+    copyHistoricalTaskEventDatabase(source, "task_event_pick_test"),
+  );
+});
 
 vi.mock("@vercel/functions", async (original) => {
   const actual = await original<typeof import("@vercel/functions")>();
@@ -240,7 +245,6 @@ async function moneyFixture() {
       },
       network === "mainnet" ? jobId : undefined,
     );
-    if (network !== "mainnet") await setHistoricalDelegationJob(row.id, jobId);
     return row;
   };
   await jobReceipt(legacyJob.id, null);
@@ -360,6 +364,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
       (await sokoBotUsageTotals(f.bot.id)).delegatedCredits;
     const baseline = await spent();
     const row = await f.jobReceipt(a.id, "mainnet");
+    await useHistoricalColumn!();
     await setHistoricalDelegationJob(row.id, a.id);
     const key = {
       delegationId_network: { delegationId: row.id, network: "mainnet" },

@@ -255,17 +255,10 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
 ] as const satisfies readonly CrossingKey<NetworkTableName, SharedTableName>[];
 
-export const SHARED_TO_NETWORK_KEYS = [
-  [
-    "soko_bot_delegation",
-    ["jobId"],
-    "Job",
-    "SetNull",
-    "Cascade",
-    true,
-    [],
-    "tagged",
-  ],
+export const SHARED_TO_NETWORK_KEYS: readonly (readonly [
+  ...CrossingKey<SharedTableName, NetworkTableName>,
+  routing: "tagged" | "mainnet",
+])[] = [
   [
     "competitor_check",
     ["transactionId"],
@@ -316,7 +309,4 @@ export const SHARED_TO_NETWORK_KEYS = [
     ["user"],
     "mainnet",
   ],
-] as const satisfies readonly [
-  ...CrossingKey<SharedTableName, NetworkTableName>,
-  routing: "tagged" | "mainnet",
-][];
+];

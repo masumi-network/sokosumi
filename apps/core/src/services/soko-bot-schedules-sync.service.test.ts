@@ -98,6 +98,7 @@ vi.mock("@/services/soko-bot-control-plane.service", () => ({
 import { conflict } from "@/helpers/error";
 import { CONCURRENCY_CONFLICT_KIND } from "@/lib/db/transaction";
 import { SokoBotRuntimeUnavailableError } from "@/lib/soko-bot/runtime-errors";
+import { buildCustomSchedulePrompt } from "@/lib/soko-bot/schedule-novelty";
 import { PERSON_SCHEDULE_CAPABILITIES } from "@/lib/soko-bot/system-routes";
 import {
   SokoBotBusyError,
@@ -611,7 +612,10 @@ describe("SokoBotSchedulesSyncService", () => {
       workspaceId: dueSchedule.workspaceId,
       sokoBotId: dueSchedule.sokoBotId,
       clientTurnId: sokoBotScheduleClientTurnId(dueSchedule.id, scheduledFor),
-      message: dueSchedule.prompt,
+      message: buildCustomSchedulePrompt({
+        schedulePrompt: dueSchedule.prompt,
+        lastDelivered: null,
+      }),
       source: "SCHEDULE",
       ownScheduleId: dueSchedule.id,
       presetRoute: expect.objectContaining({
@@ -1035,6 +1039,7 @@ describe("SokoBotSchedulesSyncService", () => {
     dueScheduleFindFirstMock.mockResolvedValue(null);
     runUpdateManyMock
       .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 1 });
     startTurnMock.mockResolvedValue({
       turnId: "turn_duplicate",
@@ -1050,7 +1055,7 @@ describe("SokoBotSchedulesSyncService", () => {
     );
 
     expect(result).toMatchObject({ completed: 1, failed: 0, deferred: 0 });
-    expect(runUpdateManyMock).toHaveBeenNthCalledWith(2, {
+    expect(runUpdateManyMock).toHaveBeenNthCalledWith(3, {
       where: {
         id: expired.id,
         status: "CLAIMED",
@@ -1317,6 +1322,7 @@ describe("SokoBotSchedulesSyncService", () => {
     dueScheduleFindFirstMock.mockResolvedValue(null);
     runUpdateManyMock
       .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 0 });
     startTurnMock.mockRejectedValue(new Error("old worker failed"));
 
@@ -1328,7 +1334,7 @@ describe("SokoBotSchedulesSyncService", () => {
     );
 
     expect(result).toMatchObject({ failed: 0, deferred: 1 });
-    expect(runUpdateManyMock).toHaveBeenNthCalledWith(2, {
+    expect(runUpdateManyMock).toHaveBeenNthCalledWith(3, {
       where: {
         id: claimedRun.id,
         status: "CLAIMED",
@@ -1492,7 +1498,7 @@ describe("SokoBotSchedulesSyncService", () => {
       },
     });
     runFindFirstMock.mockImplementation(async ({ where }) =>
-      where.schedule.enabled === true ? null : occurrence,
+      where.turn ? null : where.schedule?.enabled === true ? null : occurrence,
     );
     dueScheduleFindFirstMock.mockResolvedValue(null);
 
@@ -1505,7 +1511,12 @@ describe("SokoBotSchedulesSyncService", () => {
 
     expect(result.claimed).toBe(1);
     expect(startTurnMock).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Original occurrence prompt" }),
+      expect.objectContaining({
+        message: buildCustomSchedulePrompt({
+          schedulePrompt: "Original occurrence prompt",
+          lastDelivered: null,
+        }),
+      }),
     );
   });
 
@@ -1531,7 +1542,7 @@ describe("SokoBotSchedulesSyncService", () => {
         clientTurnId: sokoBotScheduleClientTurnId(dueSchedule.id, scheduledFor),
       }),
     );
-    expect(runUpdateManyMock).toHaveBeenNthCalledWith(2, {
+    expect(runUpdateManyMock).toHaveBeenNthCalledWith(3, {
       where: {
         id: claimedRun.id,
         status: "CLAIMED",
@@ -1635,7 +1646,7 @@ describe("SokoBotSchedulesSyncService", () => {
       deferred: 0,
     });
     expect(runUpdateManyMock).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.objectContaining({
         where: expect.objectContaining({
           id: claimedRun.id,
@@ -1775,7 +1786,7 @@ describe("SokoBotSchedulesSyncService", () => {
 
     expect(result).toMatchObject({ failed: 1, deferred: 0 });
     expect(runUpdateManyMock).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.objectContaining({
         data: expect.objectContaining({
           status: "DEAD_LETTER",
@@ -1843,7 +1854,8 @@ describe("SokoBotSchedulesSyncService", () => {
       },
     );
 
-    const errorDetail = runUpdateManyMock.mock.calls[0]?.[0]?.data?.errorDetail;
+    const errorDetail =
+      runUpdateManyMock.mock.calls.at(-1)?.[0]?.data?.errorDetail;
     expect(typeof errorDetail).toBe("string");
     expect(Buffer.byteLength(errorDetail, "utf8")).toBeLessThanOrEqual(1_000);
     expect(errorDetail).not.toContain("�");
@@ -1872,7 +1884,7 @@ describe("SokoBotSchedulesSyncService", () => {
 
     expect(result.failed).toBe(1);
     expect(runUpdateManyMock).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.objectContaining({
         data: expect.objectContaining({
           status: "FAILED",
@@ -2070,7 +2082,10 @@ describe("SokoBotSchedulesSyncService", () => {
     });
     expect(startTurnMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: lockedPrompt,
+        message: buildCustomSchedulePrompt({
+          schedulePrompt: lockedPrompt,
+          lastDelivered: null,
+        }),
         ownerSchedule: {
           scheduleId: dueSchedule.id,
           allowedRoomIds: ["01960001-0001-7001-8001-000000000101"],
@@ -2101,5 +2116,153 @@ describe("SokoBotSchedulesSyncService", () => {
     expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "ownerSchedule",
     );
+  });
+
+  it("wraps custom schedules with silence rules and last delivered update without expanding owner room permissions", async () => {
+    const everyoneRoomId = "01960001-0001-7001-8001-000000000101";
+    const financeRoomId = "01960001-0001-7001-8001-000000000102";
+    const lastSentAt = new Date("2026-08-17T11:40:00.000Z");
+    const lastSentText =
+      "Arvemo check: posted previous summary to #Finance; still waiting on budget.";
+    const ownerScheduleRow = {
+      ...dueSchedule,
+      prompt: "Post approved roundup to #Everyone.",
+      authority: {
+        version: 1,
+        grantId: "grant-owner-custom-1",
+        origin: "owner_ui",
+        sokoBotId: dueSchedule.sokoBotId,
+        workspaceId: dueSchedule.workspaceId,
+        ownerUserId: dueSchedule.requestedByUserId,
+        rootTurnId: null,
+        scheduleId: dueSchedule.id,
+        targetScope: { kind: "workspace" },
+        scope: "owner_writes",
+        socialMode: "draft_only",
+        stopRule: { mode: "never" },
+      },
+    };
+    const baseRunPrompt = scheduleRunPrompt(ownerScheduleRow, {
+      ownerAuthorization: { kind: "owner", grantId: "grant-owner-custom-1" },
+    });
+    const expectedWrapped = buildCustomSchedulePrompt({
+      schedulePrompt: baseRunPrompt,
+      lastDelivered: { scheduledFor: lastSentAt, text: lastSentText },
+    });
+
+    dueScheduleFindFirstMock.mockResolvedValue(ownerScheduleRow);
+    runCreateMock.mockImplementation(async ({ data }) => ({
+      ...claimedRun,
+      prompt: data.prompt,
+    }));
+    runFindFirstMock.mockImplementation(async ({ where }) =>
+      where.turn
+        ? {
+            scheduledFor: lastSentAt,
+            turnId: "01960001-0001-7001-8001-000000000099",
+          }
+        : null,
+    );
+    turnFindUniqueMock.mockResolvedValue({ finalAnswer: lastSentText });
+    workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+    chatRoomFindManyMock.mockResolvedValue([
+      {
+        id: everyoneRoomId,
+        name: "Everyone",
+        slug: "everyone",
+        kind: "channel",
+        discoverability: "public",
+        sokoBotMembers: [{ sokoBotId: dueSchedule.sokoBotId }],
+      },
+      {
+        id: financeRoomId,
+        name: "Finance",
+        slug: "finance",
+        kind: "channel",
+        discoverability: "private",
+        sokoBotMembers: [{ sokoBotId: dueSchedule.sokoBotId }],
+      },
+    ]);
+
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      { shouldContinue: continueFor(1) },
+    );
+
+    expect(runUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        id: claimedRun.id,
+        status: "CLAIMED",
+        attempt: claimedRun.attempt,
+        leaseToken: expect.any(String),
+      },
+      data: { prompt: expectedWrapped },
+    });
+    expect(startTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expectedWrapped,
+        ownerSchedule: {
+          scheduleId: dueSchedule.id,
+          allowedRoomIds: [everyoneRoomId],
+        },
+      }),
+    );
+    expect(scheduleUpdateMock).not.toHaveBeenCalled();
+
+    // Recovering an already-wrapped occurrence does not double-wrap or let
+    // the previous update's "#Finance" mention expand allowedRoomIds.
+    startTurnMock.mockClear();
+    runFindFirstMock.mockImplementation(async ({ where }) =>
+      where.turn
+        ? {
+            scheduledFor: lastSentAt,
+            turnId: "01960001-0001-7001-8001-000000000099",
+          }
+        : expiredClaimedRun({
+            prompt: expectedWrapped,
+            schedule: ownerScheduleRow,
+          }),
+    );
+    dueScheduleFindFirstMock.mockResolvedValue(null);
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      { shouldContinue: continueFor(1) },
+    );
+    expect(startTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expectedWrapped,
+        ownerSchedule: {
+          scheduleId: dueSchedule.id,
+          allowedRoomIds: [everyoneRoomId],
+        },
+      }),
+    );
+  });
+
+  it("defers without starting a turn when the lease-fenced custom prompt update loses its lease", async () => {
+    runUpdateManyMock.mockResolvedValueOnce({ count: 0 });
+
+    const result = await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      { shouldContinue: continueFor(1) },
+    );
+
+    expect(result).toMatchObject({
+      claimed: 1,
+      completed: 0,
+      failed: 0,
+      deferred: 1,
+    });
+    expect(runUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        id: claimedRun.id,
+        status: "CLAIMED",
+        attempt: claimedRun.attempt,
+        leaseToken: expect.any(String),
+      },
+      data: { prompt: expect.any(String) },
+    });
+    expect(startTurnMock).not.toHaveBeenCalled();
+    expect(scheduleUpdateMock).not.toHaveBeenCalled();
   });
 });

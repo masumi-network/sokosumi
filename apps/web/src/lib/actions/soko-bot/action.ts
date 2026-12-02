@@ -463,11 +463,24 @@ export const setSokoBotFollowBoardAction = withSession<
   }
 });
 
+const teamStandupInputSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    shareWorkContext: z.boolean().optional(),
+  })
+  .refine(
+    (value) =>
+      value.enabled !== undefined || value.shareWorkContext !== undefined,
+  );
+
 export const setSokoBotTeamStandupAction = withSession<
-  BotScopedParams & { enabled: unknown },
+  BotScopedParams & { enabled?: unknown; shareWorkContext?: unknown },
   ActionResultDto<SokoBot, ActionError>
->(async ({ enabled, botId }) => {
-  const parsed = z.boolean().safeParse(enabled);
+>(async ({ enabled, shareWorkContext, botId }) => {
+  const parsed = teamStandupInputSchema.safeParse({
+    enabled,
+    shareWorkContext,
+  });
   const parsedBot = botIdSchema.safeParse(botId);
   if (!parsed.success || !parsedBot.success)
     return toActionResult(err(invalidInput()));

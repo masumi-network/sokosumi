@@ -70,6 +70,25 @@ export type AdminSeoAlerts = {
             otherApiMicroUsd: number;
         } | null;
         costDetail?: SeoFullAuditCostDetail | null;
+        recovery?: {
+            version: 1;
+            brightData: {
+                succeeded: number;
+                failed: number;
+                skipped: number;
+            };
+            archive: {
+                succeeded: number;
+                failed: number;
+                skipped: number;
+            };
+            unresolved: number;
+            limitSkipped: number;
+            failures: Array<{
+                url: string;
+                reason: 'unresolved' | 'limit';
+            }>;
+        } | null;
     }>;
     connectionTotal: number;
     reconnect: number;
@@ -120,6 +139,14 @@ export type SeoFullAuditCostDetail = {
         endpoint: string;
         reads: number;
         microUsd: number;
+    }>;
+    otherApi?: Array<{
+        /**
+         * 1 to 200 characters, with no NUL character and no unpaired UTF-16 surrogate.
+         */
+        provider: string;
+        reads: number;
+        microUsd: number | null;
     }>;
     steps: Array<{
         /**
@@ -1405,6 +1432,7 @@ export type SokoBot = {
     versionId?: string | null;
     followWholeBoard?: boolean;
     joinsTeamStandup?: boolean;
+    shareWorkContextInStandup?: boolean;
     mailAutoRead?: boolean;
     ingestTimezone?: string;
     proactivePaused?: boolean;
@@ -2686,6 +2714,7 @@ export type JobSummary = {
      * True when the job status is settled for UI (FREE: completed; PAID: past external dispute unlock).
      */
     jobStatusSettled: boolean;
+    network?: 'mainnet' | 'preprod';
 };
 
 export type WorkspaceSummary = {
@@ -13610,6 +13639,8 @@ export type ProjectSeoWorkspace = {
     timeline: Array<ProjectSeoTimelineItem>;
     runs?: Array<ProjectSeoRun>;
     analyses: Array<ProjectSeoAnalysis>;
+    analysisBatches?: Array<ProjectSeoAnalysisBatch>;
+    activeCheck?: ProjectSeoActiveCheck | null;
     auditSearchConsole?: Array<{
         clicks: number | null;
         impressions: number | null;
@@ -14748,6 +14779,7 @@ export type ProjectSeoRun = {
     seconds: number | null;
     monitorId?: string | null;
     runDiff?: ProjectSeoRunDiff;
+    batchPageCheck?: true;
 };
 
 export type ProjectSeoRunDiff = {
@@ -14825,6 +14857,35 @@ export type ProjectSeoAnalysis = {
     pageIds: Array<string>;
     scopeVersion: number;
     createdAt: Date;
+    batchId?: string;
+    primaryPageId?: string;
+};
+
+export type ProjectSeoAnalysisBatch = {
+    id: string;
+    state: 'running' | 'completed' | 'partial' | 'failed';
+    startedAt: Date;
+    checks: Array<{
+        analysisId: string;
+        kind: 'audit_full' | 'page_check';
+        status: 'requested' | 'running' | 'completed' | 'failed';
+        taskId: string | null;
+        needsAttention: boolean;
+        pageIds: Array<string>;
+        focusPageId: string | null;
+        savedAt: Date | null;
+        issues: number | null;
+    }>;
+};
+
+export type ProjectSeoActiveCheck = {
+    analysisId: string;
+    kind: 'page_check' | 'rankings' | 'links' | 'audit_lite' | 'audit_full' | 'crawl_next';
+    status: 'requested' | 'running' | 'failed';
+    pageIds: Array<string>;
+    createdAt: Date;
+    taskId: string | null;
+    needsAttention: boolean;
 };
 
 export type ProjectSeoMonitor = {
@@ -14975,6 +15036,17 @@ export type RequestProjectSeoAnalysisRequest = {
     includePageDiscovery?: true;
     publicSitemapUrl?: string;
     sitemapPageHints?: Array<string>;
+    /**
+     * Focus pages of a full audit, 1 to 3. Each focus page gets its own full audit with the other selected pages on its host. Selected pages with no focus page on their host get one free page check. Each full audit costs at least the full-audit minimum.
+     */
+    primaryPageIds?: Array<string>;
+    /**
+     * The Search Console property of a focus page's full audit. A focus page without an entry uses searchConsolePropertyId when that property covers its audit, else the one property Core can choose alone. A 409 with kind seo_gsc_property names the focusPageId that needs an entry and the searchConsolePropertyIds that cover its audit.
+     */
+    focusSearchConsoleProperties?: Array<{
+        pageId: string;
+        propertyId: string;
+    }>;
     setupGoal?: {
         pageId: string;
         expectedRevision: number;
@@ -15307,6 +15379,14 @@ export type SeoAuditSummary = {
     projectId: string | null;
     pageCount: number;
     lastCheck: SeoAuditLastCheck | null;
+    /**
+     * A check of the Audit holds its check slot: its Task is open and not archived. Any check counts, not only the newest.
+     */
+    hasActiveCheck: boolean;
+    /**
+     * A check that holds the slot waits for the reader: Core rejected its report, or its Task waits for credits, an input, an approval, a sign-in or a grant. A Task the reader cannot see counts only through a rejected report.
+     */
+    activeCheckNeedsAttention: boolean;
     createdAt: Date;
     updatedAt: Date;
 };
@@ -15632,6 +15712,7 @@ export type Job = {
         links: Array<Link>;
     }>;
     share: JobShare | null;
+    network?: 'mainnet' | 'preprod';
 };
 
 export type File = {
@@ -18101,6 +18182,7 @@ export type SokoBotState = {
         versionId?: string | null;
         followWholeBoard?: boolean;
         joinsTeamStandup?: boolean;
+        shareWorkContextInStandup?: boolean;
         mailAutoRead?: boolean;
         ingestTimezone?: string;
         proactivePaused?: boolean;
@@ -18307,7 +18389,8 @@ export type UpdateSokoBotBoardFollowingRequest = {
 };
 
 export type UpdateSokoBotTeamStandupRequest = {
-    enabled: boolean;
+    enabled?: boolean;
+    shareWorkContext?: boolean;
 };
 
 export type RenameSokoBotRequest = {
@@ -51643,6 +51726,21 @@ export type GetDriveResourcesByIdContentErrors = {
         };
     };
     /**
+     * Range Not Satisfiable
+     */
+    416: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Service Unavailable - file storage unavailable
      */
     503: {
@@ -51666,6 +51764,10 @@ export type GetDriveResourcesByIdContentResponses = {
      * File bytes
      */
     200: Blob | File;
+    /**
+     * Requested byte range of the file
+     */
+    206: Blob | File;
 };
 
 export type GetDriveResourcesByIdContentResponse = GetDriveResourcesByIdContentResponses[keyof GetDriveResourcesByIdContentResponses];
@@ -90254,6 +90356,10 @@ export type ListSeoAuditsData = {
         limit?: number;
         status?: 'active' | 'archived';
         projectId?: string;
+        /**
+         * Comma-separated Audit ids (1-100): only these Audits, for a list that reads its visible rows again
+         */
+        ids?: string;
     };
     url: '/seo/audits';
 };
@@ -95767,6 +95873,21 @@ export type GetJobsByIdFilesByFileIdContentErrors = {
         };
     };
     /**
+     * Range Not Satisfiable
+     */
+    416: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Storage unavailable
      */
     503: {
@@ -95790,6 +95911,10 @@ export type GetJobsByIdFilesByFileIdContentResponses = {
      * Output bytes
      */
     200: Blob | File;
+    /**
+     * Requested byte range of the output
+     */
+    206: Blob | File;
 };
 
 export type GetJobsByIdFilesByFileIdContentResponse = GetJobsByIdFilesByFileIdContentResponses[keyof GetJobsByIdFilesByFileIdContentResponses];
@@ -118752,6 +118877,10 @@ export type PostTasksByIdEventsData = {
         status?: TaskStatus;
         comment?: string;
         /**
+         * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
+         */
+        fullAuditRecovery?: unknown;
+        /**
          * Workspace member ids @-mentioned in this comment. Unknown ids are ignored. Also read from @userId tokens in comment. Does not add participants unless comment is set.
          */
         mentionedUserIds?: Array<string>;
@@ -118919,6 +119048,10 @@ export type PostTasksByIdEventsContextV1Data = {
     body?: {
         status?: TaskStatus;
         comment?: string;
+        /**
+         * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
+         */
+        fullAuditRecovery?: unknown;
         /**
          * Workspace member ids @-mentioned in this comment. Unknown ids are ignored. Also read from @userId tokens in comment. Does not add participants unless comment is set.
          */
@@ -119404,6 +119537,10 @@ export type PostTasksByIdEventsSeoSettlementV1Data = {
     body?: {
         status?: TaskStatus;
         comment?: string;
+        /**
+         * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
+         */
+        fullAuditRecovery?: unknown;
         /**
          * Workspace member ids @-mentioned in this comment. Unknown ids are ignored. Also read from @userId tokens in comment. Does not add participants unless comment is set.
          */

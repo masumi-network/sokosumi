@@ -155,6 +155,42 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
     ]);
   }
 
+  it.runIf(!onSplitLayout).each(["REPEATABLE READ", "SERIALIZABLE"])(
+    "refuses %s before touching locked tables and proceeds under READ COMMITTED",
+    async (isolation) => {
+      const holder = new Client({ connectionString: copy.url });
+      await holder.connect();
+      try {
+        await restoreEventDebitCatalog(db);
+        await holder.query("BEGIN");
+        await holder.query(
+          `LOCK TABLE ${debit}, ${event}, ${link} IN ACCESS EXCLUSIVE MODE`,
+        );
+        await db.query(`BEGIN ISOLATION LEVEL ${isolation}`);
+        // Any attempt to read or lock the protected relations must fail this test.
+        await db.query("SET LOCAL statement_timeout = '2s'");
+        await expect(db.query(forward)).rejects.toMatchObject({
+          code: "55000",
+          message: "Debit verification requires READ COMMITTED",
+        });
+      } finally {
+        await db.query("ROLLBACK");
+        await holder.end();
+      }
+      await expectOriginalTimeout();
+      expect(await catalog()).toEqual([{ attname: "transactionId" }]);
+      await db.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+      try {
+        await db.query(forward);
+        expect(await catalog()).toEqual([]);
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+    },
+  );
+
   it.runIf(!onSplitLayout).each(["before", "after"])(
     "preserves the timeout when the %s-drop catalog is inconsistent",
     async (stage) => {

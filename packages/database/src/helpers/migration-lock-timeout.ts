@@ -15,9 +15,19 @@ export function findLockTimeoutViolations(migrationsDir: string): string[] {
 
     const file = `${entry.name}/migration.sql`;
     const sql = readFileSync(join(migrationsDir, file), "utf8");
+    // A local setting covers DDL in the same uninterrupted DO transaction.
+    const doBlock = /^\s*DO\s+(\$[a-z_0-9]*\$)([\s\S]*)\1\s*;\s*$/i.exec(sql);
+    const localTimeout =
+      doBlock &&
+      !doBlock[2].includes(doBlock[1]) &&
+      !/\b(?:COMMIT|ROLLBACK)\b/i.test(doBlock[2]) &&
+      /\bSET LOCAL lock_timeout\b/i.test(
+        doBlock[2].split(/\bALTER TABLE\b/i, 1)[0],
+      );
     if (
       /\bALTER TABLE\b/i.test(sql) &&
       !/\bSET lock_timeout\b/i.test(sql) &&
+      !localTimeout &&
       !/^[ \t]*-- lock-timeout: not needed,[ \t]*\S/m.test(sql)
     ) {
       violations.push(`${file} needs a lock timeout.

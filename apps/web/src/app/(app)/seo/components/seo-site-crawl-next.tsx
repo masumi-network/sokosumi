@@ -27,7 +27,7 @@ export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
   } | null>(null);
   const continues = model.data.availableActions.continueCrawlFrom;
   if (!continues) return null;
-  const busy = seoCheckBlocking(model.data, new Date());
+  const busy = seoCheckBlocking(model.data);
   return (
     <AlertDialog
       open={confirming !== null}

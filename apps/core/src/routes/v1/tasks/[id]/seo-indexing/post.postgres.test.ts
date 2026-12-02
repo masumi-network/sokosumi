@@ -781,6 +781,27 @@ describe.skipIf(!enabled)("Task-bound SEO indexing on PostgreSQL", () => {
     expect(stored.payload).toMatchObject({ auditPageUrl: PAGE_URLS[0] });
   });
 
+  it("keeps the batch of a focus-page audit outside its packet and through the related-page selection", async () => {
+    await approveDiscovery(PAGE_URLS, null);
+    const before = await prisma.projectSeoAnalysis.findUniqueOrThrow({
+      where: { taskId },
+    });
+    const batch = { id: randomUUID(), focusPageId: before.pageIds[0] };
+    await prisma.projectSeoAnalysis.update({
+      where: { id: before.id },
+      data: { request: { ...(before.request as object), batch } },
+    });
+    const selected = await selectPages();
+    expect(selected.status, await selected.clone().text()).toBe(200);
+    const after = await prisma.projectSeoAnalysis.findUniqueOrThrow({
+      where: { taskId },
+    });
+    expect(after.request).toMatchObject({
+      batch,
+      relatedIndexingSelection: { seedPageUrls: PAGE_URLS },
+    });
+  });
+
   it("keeps an explicitly limited audit private through related-page discovery and skips Google", async () => {
     const packet = await approveDiscovery(PAGE_URLS, null);
     expect((await selectPages()).status).toBe(200);

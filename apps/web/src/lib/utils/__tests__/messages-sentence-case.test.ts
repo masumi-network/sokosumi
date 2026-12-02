@@ -82,6 +82,9 @@ const PROPER_PHRASES = [
   "Field Notes",
   "Studio Weekly",
   "Advanced Web Ranking",
+  // SEO page recovery providers.
+  "Bright Data",
+  "Internet Archive",
 ];
 
 /** Longest first, so "Soko Bots" is not stripped as "Soko Bot" plus a stray "s". */

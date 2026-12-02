@@ -40,7 +40,7 @@ const email = flag("--owner");
 if (!email) {
   console.error(
     "Usage: soko-bot:tool-smoke --owner <email> [--bot <id>] [--spend]\n" +
-      "  --spend  also hire an Agent for real, with the owner's credits.",
+      "  --spend  also hire an Agent for real, with the owner's credits. Paid Mainnet hires require production.",
   );
   process.exit(2);
 }

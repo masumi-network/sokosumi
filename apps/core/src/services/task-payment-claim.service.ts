@@ -8,6 +8,7 @@ import { v4 as uuidv4, v7 as uuidv7 } from "uuid";
 
 import { masumiClients } from "@/clients/masumi";
 import { conflict } from "@/helpers/error";
+import { masumiPaymentWritesAllowed } from "@/helpers/mainnet-masumi-payment";
 import { networkStamp, readPreprodControl } from "@/helpers/preprod-control";
 import { chargesCredits } from "@/lib/credits/policy";
 import {
@@ -22,6 +23,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger, emitCoreWarning } from "@/lib/evlog";
+import { mainnetPaymentRefusal } from "@/lib/masumi-payment-runtime";
 import type { Network } from "@/lib/network";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network-refusal";
 import { isNetworkSyncRefusal } from "@/services/network-sync-lease";
@@ -803,6 +805,12 @@ async function finalizeAmbiguousFailure(
   };
 }
 
+function canProcessTaskPaymentClaims(scope: NetworkScope) {
+  if (masumiPaymentWritesAllowed(scope)) return true;
+  mainnetPaymentRefusal();
+  return false;
+}
+
 /**
  * Processes one durable task-payment outbox row. Retries resolve first so a
  * runtime crash after the remote POST cannot create or refund a live purchase.
@@ -812,6 +820,7 @@ export async function processTaskPaymentClaim(
   claimId: string,
   options: ProcessTaskPaymentClaimOptions = {},
 ): Promise<TaskPaymentClaimProcessResult> {
+  if (!canProcessTaskPaymentClaims(scope)) return { status: "skipped" };
   const { fence } = options;
   let claim: Awaited<ReturnType<typeof acquireTaskPaymentClaim>>;
   try {
@@ -1316,6 +1325,10 @@ export async function syncPendingTaskPaymentClaims(
       },
     }),
   ]);
+
+  if (pending.length && !canProcessTaskPaymentClaims(scope)) {
+    return { processed: 0, eligible, reviewRequired };
+  }
 
   if (eligible > TASK_PAYMENT_CLAIM_BACKLOG_ALERT_THRESHOLD) {
     Sentry.captureMessage("Task payment claim backlog is growing", {

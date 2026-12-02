@@ -9,6 +9,8 @@ import {
   expect,
   it,
 } from "vitest";
+import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
+import { historicalDelegationJob } from "@/test-fixtures/delegation-job-history";
 
 import {
   delegation,
@@ -31,84 +33,95 @@ describe.runIf(
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
     Boolean(process.env.DATABASE_URL?.startsWith("postgres")),
 )("late delegation Job writers", () => {
-  let observer: Client, writer: Client, deleter: Client;
-  let ids: Awaited<ReturnType<typeof seed>>;
-  let writerPid: number, deleterPid: number;
-  beforeAll(async () => {
-    [observer, writer, deleter] = await Promise.all(
-      Array.from({ length: 3 }, async () => {
-        const client = new Client({
-          connectionString: process.env.DATABASE_URL,
-        });
-        await client.connect();
-        return client;
-      }),
-    );
-    [writerPid, deleterPid] = await Promise.all(
-      [writer, deleter].map(
-        async (c) =>
-          (await c.query("SELECT pg_backend_pid() AS pid")).rows[0].pid,
-      ),
-    );
-  });
-  beforeEach(async () => {
-    ids = await seed(observer);
-  });
-  afterEach(async () => {
-    await deleter.query("ROLLBACK");
-    await writer.query("ROLLBACK");
-    await observer.query(`DELETE FROM ${shared("soko_bot")} WHERE id=$1`, [
-      ids.bot,
-    ]);
-    for (const on of networks) {
-      for (const [table, id] of [
-        ["Job", ids.job],
-        ["Agent", ids.agent],
-        ["AgentPricing", ids.agent],
-      ]) {
-        await observer.query(`DELETE FROM ${net(on, table)} WHERE id=$1`, [id]);
-      }
-    }
-    await observer.query(`DELETE FROM ${shared("workspace")} WHERE id=$1`, [
-      ids.workspace,
-    ]);
-    await observer.query(`DELETE FROM ${shared("user")} WHERE id=$1`, [
-      ids.user,
-    ]);
-  });
-  afterAll(async () => {
-    for (const client of [observer, writer, deleter]) await client?.end();
-  });
-
-  async function blocked(waiter: number, blocker: number) {
-    for (let attempt = 0; attempt < 200; attempt++) {
-      if (
-        (
-          await observer.query(
-            "SELECT $2 = ANY(pg_blocking_pids($1)) AS waiting",
-            [waiter, blocker],
-          )
-        ).rows[0].waiting
-      )
-        return true;
-      await sleep(10);
-    }
-    return false;
-  }
-  async function outcome(query: Promise<unknown>) {
-    try {
-      await query;
-      return "committed";
-    } catch (error) {
-      return error && typeof error === "object" && "code" in error
-        ? String(error.code)
-        : String(error);
-    }
-  }
-
   describe.each(["Job", "delegation", "legacy jobId"] as const)(
     "%s",
     (parent) => {
+      let copy:
+        | Awaited<ReturnType<typeof copyPostgresTestDatabase>>
+        | undefined;
+      let observer: Client, writer: Client, deleter: Client;
+      let ids: Awaited<ReturnType<typeof seed>>;
+      let writerPid: number, deleterPid: number;
+      beforeAll(async () => {
+        const source =
+          process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL!;
+        if (parent === "legacy jobId")
+          copy = await copyPostgresTestDatabase(source, "delegation_job_test");
+        [observer, writer, deleter] = await Promise.all(
+          Array.from({ length: 3 }, async () => {
+            const client = new Client({
+              connectionString: copy?.url ?? process.env.DATABASE_URL,
+            });
+            await client.connect();
+            return client;
+          }),
+        );
+        if (copy) await observer.query(historicalDelegationJob.join(";"));
+        [writerPid, deleterPid] = await Promise.all(
+          [writer, deleter].map(
+            async (c) =>
+              (await c.query("SELECT pg_backend_pid() AS pid")).rows[0].pid,
+          ),
+        );
+      });
+      beforeEach(async () => {
+        ids = await seed(observer);
+      });
+      afterEach(async () => {
+        await deleter.query("ROLLBACK");
+        await writer.query("ROLLBACK");
+        await observer.query(`DELETE FROM ${shared("soko_bot")} WHERE id=$1`, [
+          ids.bot,
+        ]);
+        for (const on of networks) {
+          for (const [table, id] of [
+            ["Job", ids.job],
+            ["Agent", ids.agent],
+            ["AgentPricing", ids.agent],
+          ]) {
+            await observer.query(`DELETE FROM ${net(on, table)} WHERE id=$1`, [
+              id,
+            ]);
+          }
+        }
+        await observer.query(`DELETE FROM ${shared("workspace")} WHERE id=$1`, [
+          ids.workspace,
+        ]);
+        await observer.query(`DELETE FROM ${shared("user")} WHERE id=$1`, [
+          ids.user,
+        ]);
+      });
+      afterAll(async () => {
+        for (const client of [observer, writer, deleter]) await client?.end();
+        await copy?.drop();
+      });
+
+      async function blocked(waiter: number, blocker: number) {
+        for (let attempt = 0; attempt < 200; attempt++) {
+          if (
+            (
+              await observer.query(
+                "SELECT $2 = ANY(pg_blocking_pids($1)) AS waiting",
+                [waiter, blocker],
+              )
+            ).rows[0].waiting
+          )
+            return true;
+          await sleep(10);
+        }
+        return false;
+      }
+      async function outcome(query: Promise<unknown>) {
+        try {
+          await query;
+          return "committed";
+        } catch (error) {
+          return error && typeof error === "object" && "code" in error
+            ? String(error.code)
+            : String(error);
+        }
+      }
+
       it.for(cases)(
         "%s, deleter at %s",
         { timeout: 15_000 },

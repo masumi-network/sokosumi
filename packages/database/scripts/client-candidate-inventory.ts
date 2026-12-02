@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
@@ -8,38 +7,55 @@ import ts from "@typescript/typescript6";
 export const CANDIDATE_INVENTORY_ROOTS = ["apps", "packages", "scripts"];
 
 // Computed sites reviewed for this inventory; source changes require reclassification.
-const COMPUTED_SITES: Record<string, { digest: string; reason: string }> = {
-  "apps/apple/scripts/update-emoji-data.mjs": {
-    digest: "5c1579a6d2278bd1cffcbe6634c4f1e57f924fffbb36dfe49c5b881076ec20ec",
+// Each entry pins one occurrence of the exact call-expression text in its file, so
+// unrelated edits and moved lines keep the review, while a changed argument, an added
+// or duplicated call, or a new file needs one. It does not follow the bindings the
+// call reads: a redirected variable initializer behind an unchanged call stays unseen.
+const COMPUTED_SITES: { from: string; expression: string; reason: string }[] = [
+  {
+    from: "apps/apple/scripts/update-emoji-data.mjs",
+    expression: "import(pathToFileURL(emoticonEntry).href)",
     reason: "Tool: pinned emoticon dependency",
   },
-  "apps/cli/src/cli/metadata.ts": {
-    digest: "73a534e3640c644bd392d5de4c4e8abe3d3f55556839b00e019e2c66f2b828d9",
+  {
+    from: "apps/cli/src/cli/metadata.ts",
+    expression: "require(fileURLToPath(packageUrl))",
     reason: "Runtime: two literal package.json metadata paths",
   },
-  "apps/core/scripts/ownerbench-world-check.mts": {
-    digest: "ac7ad889bd017573c660d1b4709f330caa59a85b67a9f0245ed48528e3384ff3",
+  {
+    from: "apps/core/scripts/ownerbench-world-check.mts",
+    expression: "import(\n    pathToFileURL(resolve(values.scripts)).href\n  )",
     reason: "Tool: optional user-supplied evaluation scripts",
   },
-  "apps/core/scripts/write-openapi-snapshot.mts": {
-    digest: "ce0f410319cd10c7a78502aec0259bacfb93a7eb6daa7b6f682283d9711cfa3a",
+  {
+    from: "apps/core/scripts/write-openapi-snapshot.mts",
+    expression:
+      'import(\n  pathToFileURL(join(coreRoot, "src/routes/v1/index.ts")).href\n)',
     reason: "Tool: literal Core route root, already inventoried",
   },
-  "apps/core/vitest.config.ts": {
-    digest: "f65a0496b1b1ec2261ac30a0bf00e66a9b754862b280fa1f3a7eea6ee6de436c",
+  {
+    from: "apps/core/vitest.config.ts",
+    expression:
+      'import(\n          new URL("./src/test/split-layout-pending.ts", import.meta.url).href\n        )',
     reason: "Test config: literal split-layout test helper",
   },
-  "apps/web/docs/images/studio-headline-brand-font/render.ts": {
-    digest: "2e62b2b0caa07948435b10ab2ed4e61096a096e18a312b5da07a6a16ec7becfe",
+  {
+    from: "apps/web/docs/images/studio-headline-brand-font/render.ts",
+    expression: "import(/* @vite-ignore */ moduleUrl)",
     reason: "Documentation tool: browser Blob renderer",
   },
-  "scripts/agent-db/seed-auth-fixtures.mjs": {
-    digest: "f4f038f821840eb4007d576244d5247c4e09e808edcd5a7c5ff52f748915729f",
+  {
+    from: "scripts/agent-db/seed-auth-fixtures.mjs",
+    expression: "import(resolved)",
     reason: "Fixture tool: Core dependency resolution",
   },
-};
+];
 
-export function inventoryCandidateImports(root: string, files?: string[]) {
+export function inventoryCandidateImports(
+  root: string,
+  files?: string[],
+  reviewed = COMPUTED_SITES,
+) {
   const tracked =
     files ??
     execFileSync("git", ["ls-files", "-z", ...CANDIDATE_INVENTORY_ROOTS], {
@@ -56,14 +72,21 @@ export function inventoryCandidateImports(root: string, files?: string[]) {
   );
   const excluded = new Set(exclusions);
   const roots = modules.filter((file) => !excluded.has(file));
-  const configs = new Map<string, ts.CompilerOptions>();
+  const configs = new Map<
+    string,
+    { options: ts.CompilerOptions; cache: ts.ModuleResolutionCache }
+  >();
+  const configOf = new Map<string, string | undefined>();
   const edges: { from: string; specifier: string; to: string }[] = [];
   const unresolved: { from: string; specifier: string }[] = [];
   const computed: { from: string; expression: string }[] = [];
   const visited = new Set<string>();
   const forbidden: string[] = [];
-  function options(filename: string): ts.CompilerOptions {
-    const config = ts.findConfigFile(path.dirname(filename), ts.sys.fileExists);
+  function options(filename: string) {
+    const dir = path.dirname(filename);
+    if (!configOf.has(dir))
+      configOf.set(dir, ts.findConfigFile(dir, ts.sys.fileExists));
+    const config = configOf.get(dir);
     const key = config ?? "<no tsconfig: NodeNext tooling>";
     if (!configs.has(key)) {
       if (config) {
@@ -75,15 +98,29 @@ export function inventoryCandidateImports(root: string, files?: string[]) {
           path.dirname(config),
         );
         if (parsed.errors.length) throw new Error(`Invalid config ${config}`);
-        configs.set(key, parsed.options);
+        configs.set(key, withCache(parsed.options));
       } else
-        configs.set(key, {
-          module: ts.ModuleKind.NodeNext,
-          moduleResolution: ts.ModuleResolutionKind.NodeNext,
-          allowJs: true,
-        });
+        configs.set(
+          key,
+          withCache({
+            module: ts.ModuleKind.NodeNext,
+            moduleResolution: ts.ModuleResolutionKind.NodeNext,
+            allowJs: true,
+          }),
+        );
     }
     return configs.get(key)!;
+  }
+  // One resolution cache per effective config; the cache keys entries by resolution mode.
+  function withCache(options: ts.CompilerOptions) {
+    return {
+      options,
+      cache: ts.createModuleResolutionCache(
+        root,
+        (name: string) => name,
+        options,
+      ),
+    };
   }
   function visit(filename: string) {
     const real = realpathSync(filename);
@@ -97,7 +134,7 @@ export function inventoryCandidateImports(root: string, files?: string[]) {
       !/\.[cm]?[jt]sx?$/.test(real)
     )
       return;
-    const opts = options(filename);
+    const { options: opts, cache } = options(filename);
     const source = ts.createSourceFile(
       filename,
       readFileSync(real, "utf8"),
@@ -116,7 +153,7 @@ export function inventoryCandidateImports(root: string, files?: string[]) {
         filename,
         opts,
         ts.sys,
-        undefined,
+        cache,
         undefined,
         mode,
       ).resolvedModule;
@@ -178,6 +215,7 @@ export function inventoryCandidateImports(root: string, files?: string[]) {
       throw new Error(`Missing inventory root ${file}`);
     visit(path.join(root, file));
   }
+  const available = [...reviewed];
   return {
     roots,
     exclusions,
@@ -188,14 +226,13 @@ export function inventoryCandidateImports(root: string, files?: string[]) {
     edges,
     unresolved,
     computed: computed.map((site) => {
-      const reviewed = COMPUTED_SITES[site.from];
-      const digest = createHash("sha256")
-        .update(readFileSync(path.join(root, site.from)))
-        .digest("hex");
-      return {
-        ...site,
-        classification: reviewed?.digest === digest ? reviewed.reason : null,
-      };
+      // Each reviewed occurrence approves one discovered occurrence, never two.
+      const index = available.findIndex(
+        (entry) =>
+          entry.from === site.from && entry.expression === site.expression,
+      );
+      const [match] = index < 0 ? [] : available.splice(index, 1);
+      return { ...site, classification: match?.reason ?? null };
     }),
     forbidden,
   };
@@ -216,7 +253,9 @@ export function assertNoCandidateImports(
   const unclassified = result.computed.filter((site) => !site.classification);
   if (unclassified.length)
     throw new Error(
-      `Unclassified computed imports: ${JSON.stringify(unclassified)}`,
+      `Unclassified computed imports (review each, then add its exact path and expression to COMPUTED_SITES): ${unclassified
+        .map((site) => `\n${site.from}: ${site.expression}`)
+        .join("")}`,
     );
   if (relevant.length)
     throw new Error(`Unresolved candidate edges: ${JSON.stringify(relevant)}`);

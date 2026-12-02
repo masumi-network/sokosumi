@@ -4308,6 +4308,10 @@ model SokoBot {
   /// When a member took this bot out of the daily stand-up; null = it joins
   /// (on by default, so every live bot speaks without a row written for it).
   leftTeamStandupAt   DateTime?
+  /// Whether this personal bot shares sanitized owner calendar and mail
+  /// context in the Organization Daily Stand-up (#Stand-up); public Tasks
+  /// remain included whenever the bot joins stand-up.
+  shareWorkContextInStandup Boolean @default(true)
   /// Kill switch for everything the bot starts on its own (rhythms, ingest, nudges).
   proactivePaused     Boolean   @default(false)
   /// Max self-started turns per local day; beyond it the syncs skip the bot.
@@ -4908,9 +4912,6 @@ model SokoBotDelegation {
   taskId String?
   task   Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
-  jobId String? @ignore
-
-
   /// Entity status the bot last reacted to; the events sync wakes the bot when it drifts.
   lastSeenStatus  String?
   lastSeenEventId String?
@@ -4934,7 +4935,6 @@ model SokoBotDelegation {
   @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@unique([turnId, toolCallId])
   @@index([taskId])
-  @@index([jobId])
   @@map("soko_bot_delegation")
 }
 
@@ -8006,6 +8006,8 @@ model ProjectSeoObservation {
   scopeVersion Int       @default(0)
   artifactHash String
   payload      Json
+  /// The compact facts of a check result for the runs rows, written at import. Null before it: read the payload.
+  checkSummary Json?
   observedAt   DateTime
   createdAt    DateTime  @default(now())
   needsAuditRecheck Boolean @default(false)

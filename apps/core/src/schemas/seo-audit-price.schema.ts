@@ -83,6 +83,50 @@ const detailText = z
 const detailRows = <T extends z.ZodType>(row: T) =>
   z.array(row).max(SEO_COST_DETAIL_MAX_ROWS);
 
+const recoveryProviderCounts = z.strictObject({
+  succeeded: count,
+  failed: count,
+  skipped: count,
+});
+const recoveryUrl = z
+  .httpUrl()
+  .max(2048)
+  .refine((value) => {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      host.includes(".") &&
+      !host.startsWith("[") &&
+      !/^\d+\.\d+\.\d+\.\d+$/.test(host) &&
+      host !== "localhost" &&
+      !host.endsWith(".localhost") &&
+      !host.endsWith(".local") &&
+      !host.endsWith(".internal")
+    );
+  });
+
+/** Display-only recovery outcomes for one report. Invalid data never affects a charge. */
+export const seoFullAuditRecoverySchema = z.strictObject({
+  version: z.literal(1),
+  brightData: recoveryProviderCounts,
+  archive: recoveryProviderCounts,
+  unresolved: count,
+  limitSkipped: count,
+  failures: z
+    .array(
+      z.strictObject({
+        url: recoveryUrl,
+        reason: z.enum(["unresolved", "limit"]),
+      }),
+    )
+    .max(100),
+});
+
 /** Display-only breakdown of a full-audit receipt. It never changes the charge. */
 export const seoFullAuditCostDetailSchema = z
   .strictObject({
@@ -103,6 +147,13 @@ export const seoFullAuditCostDetailSchema = z
         microUsd: detailMicroUsd,
       }),
     ),
+    otherApi: detailRows(
+      z.strictObject({
+        provider: detailText,
+        reads: count,
+        microUsd: detailMicroUsd.nullable(),
+      }),
+    ).optional(),
     steps: detailRows(
       z.strictObject({
         step: detailText,

@@ -764,20 +764,6 @@ describe.skipIf(!baseDatabaseUrl)(
               onUpdate: "NO ACTION",
               validated: true,
             },
-            ...(phase === "current"
-              ? [
-                  {
-                    table: "soko_bot_delegation",
-                    sourceColumns: ["jobId"],
-                    notNull: [false],
-                    targetTable: "Job",
-                    targetColumns: ["id"],
-                    onDelete: "SET NULL",
-                    onUpdate: "CASCADE",
-                    validated: true,
-                  },
-                ]
-              : []),
           ].sort((a, b) =>
             `${a.table}:${a.sourceColumns.join(",")}`.localeCompare(
               `${b.table}:${b.sourceColumns.join(",")}`,
@@ -1034,21 +1020,6 @@ describe.skipIf(!baseDatabaseUrl)(
               onUpdate: "CASCADE",
               validated: true,
             },
-            ...(phase === "current"
-              ? [
-                  {
-                    schema: "shared",
-                    table: "soko_bot_delegation",
-                    sourceColumns: ["jobId"],
-                    targetSchema: "mainnet",
-                    targetTable: "Job",
-                    targetColumns: ["id"],
-                    onDelete: "SET NULL",
-                    onUpdate: "CASCADE",
-                    validated: true,
-                  },
-                ]
-              : []),
           ].sort((a, b) =>
             `${a.schema}.${a.table}:${a.sourceColumns.join(",")}`.localeCompare(
               `${b.schema}.${b.table}:${b.sourceColumns.join(",")}`,

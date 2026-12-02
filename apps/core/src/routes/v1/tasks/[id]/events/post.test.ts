@@ -58,6 +58,7 @@ const {
   requireTaskCommentAccessMock,
   requireTaskCollaborationMock,
   requireTaskStatusWriteAccessMock,
+  requireTaskWorkerContextMock,
   waitUntilCapturedPromises,
 } = vi.hoisted(() => ({
   calculateCentsFromMasumiAmountStringsMock: vi.fn(),
@@ -88,6 +89,7 @@ const {
   requireTaskCommentAccessMock: vi.fn(),
   requireTaskCollaborationMock: vi.fn(),
   requireTaskStatusWriteAccessMock: vi.fn(),
+  requireTaskWorkerContextMock: vi.fn(),
   waitUntilCapturedPromises: [] as Promise<unknown>[],
 }));
 
@@ -116,6 +118,11 @@ vi.mock("@/helpers/access-control", () => ({
   requireTaskCollaboration: requireTaskCollaborationMock,
   requireTaskStatusWriteAccess: requireTaskStatusWriteAccessMock,
   requireTaskCommentAccess: requireTaskCommentAccessMock,
+}));
+
+vi.mock("@/helpers/task-worker-context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/task-worker-context")>()),
+  requireTaskWorkerContext: requireTaskWorkerContextMock,
 }));
 
 vi.mock("@/helpers/notifications", () => ({
@@ -269,8 +276,12 @@ interface TaskEventRecord {
 interface TransactionMock {
   /** The charge's link (`linkTaskEventCharge`): the only raw statement. */
   $executeRaw?: ReturnType<typeof vi.fn>;
+  /** A reopen's lock on its SEO check row (`reviveSeoAnalysisOfReopenedTask`). */
+  $queryRaw?: ReturnType<typeof vi.fn>;
   projectSeoAnalysis?: {
     findUnique: ReturnType<typeof vi.fn>;
+    update?: ReturnType<typeof vi.fn>;
+    updateMany?: ReturnType<typeof vi.fn>;
   };
   taskEvent: {
     create: ReturnType<typeof vi.fn>;
@@ -412,8 +423,10 @@ function enrichTaskEventRowForResponse(record: TaskEventRecord) {
 
 function mockTransaction(tx: TransactionMock) {
   tx.$executeRaw ??= vi.fn().mockResolvedValue(1);
+  tx.$queryRaw ??= vi.fn().mockResolvedValue([]);
   tx.projectSeoAnalysis ??= {
     findUnique: vi.fn().mockResolvedValue(null),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
   };
   if (!tx.taskLink) {
     tx.taskLink = {
@@ -2081,6 +2094,67 @@ describe("POST /{id}/events", () => {
     expect(response.status).toBe(201);
     expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
     expect(tx.taskEvent.create).toHaveBeenCalled();
+  });
+
+  it("stores fixed-price recovery on a completed worker event without a charge transaction", async () => {
+    const recovery = {
+      version: 1,
+      brightData: { succeeded: 1, failed: 0, skipped: 0 },
+      archive: { succeeded: 0, failed: 0, skipped: 0 },
+      unresolved: 0,
+      limitSkipped: 0,
+      failures: [],
+    };
+    const update = vi.fn().mockResolvedValue({});
+    const tx: TransactionMock = {
+      projectSeoAnalysis: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "analysis-1",
+          kind: "audit_full",
+          request: { price: { kind: "fixed", credits: 750 } },
+        }),
+        update,
+      },
+      taskEvent: {
+        create: vi
+          .fn()
+          .mockResolvedValue(createTaskEvent({ status: TaskStatus.COMPLETED })),
+      },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    };
+    mockTransaction(tx);
+    requireTaskWorkerContextMock.mockResolvedValue(createTask());
+
+    const app = createApp({
+      actor: "coworker",
+      coworkerId: COWORKER_ID,
+      vendorId: TEST_VENDOR_ID,
+    });
+    const response = await app.request(
+      `http://localhost/${TASK_ID}/events/context-v1`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: TaskStatus.COMPLETED,
+          expectedContext: {
+            ownerId: USER_ID,
+            organizationId: null,
+            workspaceId: "00000000-0000-4000-8000-000000000001",
+          },
+          fullAuditRecovery: recovery,
+        }),
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          request: expect.objectContaining({ fullAuditRecovery: recovery }),
+        },
+      }),
+    );
   });
 
   it("queues a project memory refresh after a project task completes", async () => {

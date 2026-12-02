@@ -63,8 +63,13 @@ vi.mock("@sentry/node", () => ({
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 let app: OpenAPIHonoWithAuth;
+let testerCredits: number;
 beforeAll(async () => {
-  const { default: mount } = await import("./post");
+  const [{ default: mount }, { CMO_TESTER_CREDITS }] = await Promise.all([
+    import("./post"),
+    import("@/services/cmo-billing.service"),
+  ]);
+  testerCredits = CMO_TESTER_CREDITS;
   app = new OpenAPIHonoWithAuth();
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
@@ -135,16 +140,17 @@ beforeEach(() => {
 });
 
 describe("POST /v1/cmo/projects/{projectId}/skip-subscription", () => {
-  it("gives a verified tester on a domain entry 10,000 Tester credits", async () => {
+  it("gives a verified tester on a domain entry 50,000 Tester credits", async () => {
     const response = await skip();
 
     expect(response.status).toBe(200);
     expect((await response.json()).data).toEqual({ skipped: true });
+    expect(testerCredits).toBe(50_000);
     expect(m.grantFreeCredits).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         target: { targetType: "organization", targetId: "org-1" },
         projectId: PROJECT_ID,
-        credits: 10_000,
+        credits: testerCredits,
         ttlDays: null,
         referenceType: "CMO_TESTER_CREDITS",
       }),

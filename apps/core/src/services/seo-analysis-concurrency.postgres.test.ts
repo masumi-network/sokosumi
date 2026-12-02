@@ -11,9 +11,16 @@ import {
   vi,
 } from "vitest";
 import { getEnv } from "@/config/env";
+import { lockTaskRows } from "@/helpers/calendar-locks";
+import { SEO_REPORT_IMPORT_REJECTED } from "@/helpers/project-seo-public-report";
 import { applyGuardedTaskStatusUpdate } from "@/helpers/task-event-charge";
+import { moveTask } from "@/helpers/task-subtask-move";
+import { applyUserRules } from "@/helpers/user-deletion-crossing-rules";
 import prisma from "@/lib/db/prisma";
-import { serializableTransaction } from "@/lib/db/transaction";
+import {
+  retriedTransaction,
+  serializableTransaction,
+} from "@/lib/db/transaction";
 import {
   requestSeoAnalysisSchema,
   type SeoActor,
@@ -23,6 +30,8 @@ import {
   addProjectSeoPage,
   getProjectSeoWorkspace,
 } from "./project-seo.service";
+import { SEO_TASK_ENDED_WITHOUT_RESULT } from "./project-seo-analysis-concurrency";
+import { failSeoAnalysesOfEndedTasks } from "./project-seo-import.service";
 import { createProjectSeoMonitor } from "./project-seo-monitor.service";
 import {
   requestProjectSeoAnalysis,
@@ -30,7 +39,7 @@ import {
 } from "./project-seo-operations.service";
 import { createSeoAudit } from "./seo-audit.service";
 import { setSeoAuditArchived } from "./seo-audit-archive";
-import { restoreTaskRecord } from "./task-domain-archive";
+import { archiveTaskRecord, restoreTaskRecord } from "./task-domain-archive";
 import { taskScheduleReleaseService } from "./task-schedule-runs.service";
 
 vi.mock("@/lib/ably/publish", async (importOriginal) => ({
@@ -484,4 +493,445 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
       ).toBe("READY");
     },
   );
+  const reopenCanceled = (taskId: string) =>
+    prisma.$transaction((tx) =>
+      applyGuardedTaskStatusUpdate({
+        tx,
+        taskId,
+        expectedStatus: "CANCELED",
+        eventStatus: "READY",
+      }),
+    );
+  async function activeCheckOf(analysisId: string) {
+    const workspace = await getProjectSeoWorkspace(
+      actor,
+      {},
+      { includeActiveCheck: true },
+    );
+    return {
+      active: workspace.activeCheck,
+      row: await prisma.projectSeoAnalysis.findUniqueOrThrow({
+        where: { id: analysisId },
+      }),
+    };
+  }
+  it("reopens a check the ended-Task sweep failed before any report", async () => {
+    const check = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    expect(await failSeoAnalysesOfEndedTasks()).toBe(1);
+    expect(
+      await prisma.projectSeoAnalysis.findUniqueOrThrow({
+        where: { id: check.id },
+      }),
+    ).toMatchObject({
+      status: "failed",
+      failureReason: SEO_TASK_ENDED_WITHOUT_RESULT,
+    });
+    await reopenCanceled(check.taskId!);
+    const { active, row } = await activeCheckOf(check.id);
+    expect(row).toMatchObject({ status: "requested", failureReason: null });
+    expect(active).toMatchObject({
+      analysisId: check.id,
+      status: "requested",
+      needsAttention: false,
+    });
+  });
+  it("keeps a rejected report failed when its Task reopens", async () => {
+    const check = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    await prisma.projectSeoAnalysis.update({
+      where: { id: check.id },
+      data: { status: "failed", failureReason: SEO_REPORT_IMPORT_REJECTED },
+    });
+    await reopenCanceled(check.taskId!);
+    const { active, row } = await activeCheckOf(check.id);
+    expect(row).toMatchObject({
+      status: "failed",
+      failureReason: SEO_REPORT_IMPORT_REJECTED,
+    });
+    expect(active).toMatchObject({ status: "failed", needsAttention: true });
+  });
+  it("does not fail a check whose Task reopens while the sweep runs", async () => {
+    const check = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    let sweep: Promise<number> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await applyGuardedTaskStatusUpdate({
+          tx,
+          taskId: check.taskId!,
+          expectedStatus: "CANCELED",
+          eventStatus: "READY",
+        });
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+        let done = false;
+        sweep = failSeoAnalysesOfEndedTasks().finally(() => {
+          done = true;
+        });
+        // The sweep skips this reopen's locked Task row, or finishes against the old status.
+        const until = performance.now() + 5_000;
+        let waiting = false;
+        while (!waiting && !done && performance.now() < until) {
+          const [{ blocked }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))
+            ) AS blocked
+          `;
+          waiting = blocked;
+        }
+      },
+      { timeout: 10_000 },
+    );
+    expect(await sweep).toBe(0);
+    const { row } = await activeCheckOf(check.id);
+    expect(row).toMatchObject({ status: "requested", failureReason: null });
+  });
+  /** Whether the sweep finishes before any backend waits on `holderPid`. */
+  async function sweepWithoutWaitingOn(holderPid: number) {
+    let done = false;
+    const sweep = failSeoAnalysesOfEndedTasks().finally(() => {
+      done = true;
+    });
+    const until = performance.now() + 5_000;
+    let waiting = false;
+    while (!waiting && !done && performance.now() < until) {
+      const [{ blocked }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity WHERE ${holderPid}::int = ANY(pg_blocking_pids(pid))
+        ) AS blocked
+      `;
+      waiting = blocked;
+    }
+    return { waiting, sweep };
+  }
+  it("skips a Task that Audit archive holds and settles it on the next run", async () => {
+    // "a" sorts first in the database collation and comes first in the heap; "B" sorts first bytewise, as archive locks.
+    const ids = [`seo-sweep-a-${randomUUID()}`, `seo-sweep-B-${randomUUID()}`];
+    for (const [index, status] of (["CANCELED", "FAILED"] as const).entries()) {
+      const check = await requestProjectSeoAnalysis(actor, request());
+      await prisma.task.update({
+        where: { id: check.taskId! },
+        data: { id: ids[index], status },
+      });
+      await prisma.projectSeoAnalysis.update({
+        where: { id: check.id },
+        data: { taskId: ids[index] },
+      });
+    }
+    let run: Awaited<ReturnType<typeof sweepWithoutWaitingOn>> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        // Archive holds its first Task in `lockTaskRows` order while the sweep runs.
+        await lockTaskRows(tx, [ids[1]]);
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+        run = await sweepWithoutWaitingOn(pid);
+        expect(run.waiting).toBe(false);
+        expect(await run.sweep).toBe(1);
+        await lockTaskRows(tx, ids);
+      },
+      { timeout: 10_000 },
+    );
+    await run?.sweep;
+    expect(await failSeoAnalysesOfEndedTasks()).toBe(1);
+  });
+  it("skips a check whose analysis row another writer holds", async () => {
+    const check = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    let run: Awaited<ReturnType<typeof sweepWithoutWaitingOn>> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT id FROM project_seo_analysis WHERE id = ${check.id}::uuid FOR UPDATE
+        `;
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+        run = await sweepWithoutWaitingOn(pid);
+        expect(run.waiting).toBe(false);
+        expect(await run.sweep).toBe(0);
+      },
+      { timeout: 10_000 },
+    );
+    await run?.sweep;
+    expect(await failSeoAnalysesOfEndedTasks()).toBe(1);
+  });
+  it("skips a Task that native archive holds while it waits for a sub-task", async () => {
+    // The failed leaf sorts before its canceled root bytewise; archive locks the root first, then each level below.
+    const tree = [
+      [`seo-nested-z-${randomUUID()}`, "CANCELED"],
+      [`seo-nested-m-${randomUUID()}`, "COMPLETED"],
+      [`seo-nested-A-${randomUUID()}`, "FAILED"],
+    ] as const;
+    for (const [id, status] of tree) {
+      const check = await requestProjectSeoAnalysis(actor, request());
+      await prisma.task.update({
+        where: { id: check.taskId! },
+        data: { id, status },
+      });
+      await prisma.projectSeoAnalysis.update({
+        where: { id: check.id },
+        data: { taskId: id },
+      });
+    }
+    const [root, bridge, leaf] = tree.map(([id]) => id);
+    const auth = {
+      source: "session" as const,
+      actor: "user" as const,
+      userId,
+      role: "user" as const,
+      organizationId: null,
+    };
+    for (const [taskId, parentTaskId] of [
+      [bridge, root],
+      [leaf, bridge],
+    ])
+      await serializableTransaction(
+        (tx) => moveTask(tx, auth, { taskId, parentTaskId }),
+        "Move Task",
+      );
+    const held = barrier(),
+      release = barrier(),
+      archiving = barrier();
+    let blockerPid = 0,
+      archivePid = 0;
+    const blocker = prisma.$transaction(
+      async (tx) => {
+        await lockTaskRows(tx, [bridge]);
+        [{ pid: blockerPid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+        held.resolve();
+        await release.promise;
+      },
+      { timeout: 10_000 },
+    );
+    await held.promise;
+    const archive = retriedTransaction(async (tx) => {
+      [{ pid: archivePid }] = await tx.$queryRaw<{ pid: number }[]>`
+        SELECT pg_backend_pid() AS pid
+      `;
+      archiving.resolve();
+      return archiveTaskRecord(
+        tx,
+        await tx.task.findUniqueOrThrow({ where: { id: root } }),
+      );
+    }, "Archive Task");
+    let run: Awaited<ReturnType<typeof sweepWithoutWaitingOn>> | undefined;
+    try {
+      await archiving.promise;
+      // Archive holds the root and waits for the sub-task the blocker holds.
+      const until = performance.now() + 5_000;
+      let archiveWaits = false;
+      while (!archiveWaits && performance.now() < until) {
+        const [{ blocked }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+          SELECT ${blockerPid}::int = ANY(pg_blocking_pids(${archivePid}::int)) AS blocked
+        `;
+        archiveWaits = blocked;
+      }
+      expect(archiveWaits).toBe(true);
+      run = await sweepWithoutWaitingOn(archivePid);
+    } finally {
+      release.resolve();
+      await blocker;
+    }
+    const [swept, archived] = await Promise.allSettled([run.sweep, archive]);
+    expect(run.waiting).toBe(false);
+    expect(swept).toEqual({ status: "fulfilled", value: 1 });
+    expect(archived).toMatchObject({ status: "fulfilled" });
+    expect(await failSeoAnalysesOfEndedTasks()).toBe(1);
+    expect(
+      await prisma.task.count({
+        where: { id: { in: [root, bridge, leaf] }, archivedAt: { not: null } },
+      }),
+    ).toBe(3);
+    expect(
+      await prisma.projectSeoAnalysis.count({
+        where: { taskId: { in: [root, leaf] }, status: "requested" },
+      }),
+    ).toBe(0);
+  });
+  it.each(["debit deletion", "account deletion"])(
+    "does not wait on a %s that holds Task History rows",
+    async (writer) => {
+      // Seeded Z, A, M: the old sweep wrote Z then A, and its History trigger locked them in that order.
+      const tasks = new Map<string, { id: string; analysisId: string }>();
+      for (const [name, status] of [
+        ["Z", "CANCELED"],
+        ["A", "FAILED"],
+        ["M", "COMPLETED"],
+      ] as const) {
+        const check = await requestProjectSeoAnalysis(actor, request());
+        const id = `seo-history-${name}-${randomUUID()}`;
+        await prisma.task.update({
+          where: { id: check.taskId! },
+          data: { id, status },
+        });
+        await prisma.projectSeoAnalysis.update({
+          where: { id: check.id },
+          data: { taskId: id },
+        });
+        tasks.set(name, { id, analysisId: check.id });
+      }
+      const payer = randomUUID();
+      // Account deletion removes the user first; its debits then go in `applyUserRules`.
+      if (writer === "account deletion")
+        await prisma.user.create({
+          data: {
+            id: payer,
+            name: "SEO History payer",
+            email: `${payer}@example.test`,
+            emailVerified: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        });
+      // The writer's event triggers lock History A, M, Z in this order.
+      for (const name of ["A", "M", "Z"]) {
+        const taskId = tasks.get(name)!.id;
+        const eventId = randomUUID();
+        if (writer === "debit deletion") {
+          const debitId = randomUUID();
+          await prisma.$transaction([
+            prisma.$executeRaw`SET LOCAL session_replication_role = replica`,
+            prisma.$executeRaw`
+            INSERT INTO "Transaction" (id, amount, "updatedAt", "userId") VALUES (${debitId}, -1, now(), ${payer})
+          `,
+          ]);
+          await prisma.$executeRaw`
+          INSERT INTO "taskEvent" (id, "updatedAt", "taskId", cents, network)
+          VALUES (${eventId}, now(), ${taskId}, 1, 'mainnet')
+        `;
+          await prisma.$executeRaw`
+          INSERT INTO task_event_charge ("taskEventId", network, "transactionId") VALUES (${eventId}, 'mainnet', ${debitId})
+        `;
+        } else {
+          await prisma.$executeRaw`
+          INSERT INTO "taskEvent" (id, "updatedAt", "taskId", "userId", comment)
+          VALUES (${eventId}, now(), ${taskId}, ${payer}, 'Comment')
+        `;
+        }
+      }
+      const gateHeld = barrier(),
+        release = barrier(),
+        writing = barrier();
+      let gatePid = 0,
+        writerPid = 0;
+      const gate = prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`
+          SELECT id FROM history WHERE kind = 'TASK' AND "entityId" = ${tasks.get("M")!.id} FOR NO KEY UPDATE
+        `;
+          [{ pid: gatePid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+          gateHeld.resolve();
+          await release.promise;
+        },
+        { timeout: 10_000 },
+      );
+      await gateHeld.promise;
+      const deletion = prisma.$transaction(
+        async (tx) => {
+          [{ pid: writerPid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+          writing.resolve();
+          if (writer === "debit deletion")
+            await applyUserRules(tx, payer, {
+              taskIds: [],
+              taskEventIds: [],
+              projectIds: [],
+              sokoBotIds: [],
+            });
+          else await tx.$executeRaw`DELETE FROM "user" WHERE id = ${payer}`;
+        },
+        { timeout: 10_000 },
+      );
+      let run: Awaited<ReturnType<typeof sweepWithoutWaitingOn>> | undefined;
+      try {
+        await writing.promise;
+        // The writer holds History A and waits for the gate on History M.
+        const until = performance.now() + 5_000;
+        let writerWaits = false;
+        while (!writerWaits && performance.now() < until) {
+          const [{ blocked }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+          SELECT ${gatePid}::int = ANY(pg_blocking_pids(${writerPid}::int)) AS blocked
+        `;
+          writerWaits = blocked;
+        }
+        expect(writerWaits).toBe(true);
+        run = await sweepWithoutWaitingOn(writerPid);
+      } finally {
+        release.resolve();
+        await gate;
+      }
+      const [swept, deleted] = await Promise.allSettled([run.sweep, deletion]);
+      await prisma.$executeRaw`DELETE FROM "Transaction" WHERE "userId" = ${payer}`;
+      await prisma.user.deleteMany({ where: { id: payer } });
+      expect(run.waiting).toBe(false);
+      expect(swept).toEqual({ status: "fulfilled", value: 2 });
+      expect(deleted).toMatchObject({ status: "fulfilled" });
+      expect(
+        await prisma.projectSeoAnalysis.count({
+          where: {
+            id: {
+              in: [tasks.get("A")!.analysisId, tasks.get("Z")!.analysisId],
+            },
+            status: "failed",
+          },
+        }),
+      ).toBe(2);
+    },
+    15_000,
+  );
+  it("revives a check when a reopen read before the sweep failed it", async () => {
+    const check = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    const snapshot = barrier(),
+      swept = barrier();
+    let attempts = 0;
+    const reopen = serializableTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1`;
+      if (attempts++ === 0) {
+        snapshot.resolve();
+        await swept.promise;
+      }
+      await applyGuardedTaskStatusUpdate({
+        tx,
+        taskId: check.taskId!,
+        expectedStatus: "CANCELED",
+        eventStatus: "READY",
+      });
+    }, "Retry reopen");
+    await snapshot.promise;
+    expect(await failSeoAnalysesOfEndedTasks()).toBe(1);
+    swept.resolve();
+    await reopen;
+    expect(attempts).toBe(2);
+    const { row } = await activeCheckOf(check.id);
+    expect(row).toMatchObject({ status: "requested", failureReason: null });
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: check.taskId! } }))
+        .status,
+    ).toBe("READY");
+  });
 });

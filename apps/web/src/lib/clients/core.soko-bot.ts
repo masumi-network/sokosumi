@@ -246,7 +246,7 @@ export function createSokoBotClient(getClient: GetCoreClient) {
   }
 
   async function updateMySokoBotTeamStandup(
-    body: { enabled: boolean },
+    body: { enabled?: boolean; shareWorkContext?: boolean },
     sokoBotId?: string,
   ) {
     return executeCoreOperation(

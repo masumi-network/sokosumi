@@ -52,7 +52,7 @@ describe.skipIf(!enabled)("Soko Bot Network count", () => {
           ? tables.netTable("mainnet", name)
           : tables.sharedTable(name);
       const table = tableOf(target, { netTable, sharedTable }).sql;
-      const hasJob = target !== "soko_bot_turn";
+      const hasJob = target === "soko_bot_schedule";
       const client = new Client({ connectionString: process.env.DATABASE_URL });
       const count = (connectionEnv: NodeJS.ProcessEnv = {}) =>
         execFileAsync(
@@ -75,7 +75,8 @@ describe.skipIf(!enabled)("Soko Bot Network count", () => {
         await client.query(`CREATE SCHEMA "${schema}"`);
         await client.query(`CREATE SCHEMA "${mainnetSchema}"`);
         for (const name of TABLES) {
-          const links = name === "soko_bot_turn" ? "" : ', "jobId", "taskId"';
+          const links =
+            name === "soko_bot_schedule" ? ', "jobId", "taskId"' : "";
           await client.query(`
             CREATE TABLE ${tableOf(name, { netTable, sharedTable }).sql} AS
             SELECT 0::int AS fixture, "network", "updatedAt"${links}

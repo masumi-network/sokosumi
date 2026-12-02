@@ -43,35 +43,40 @@ export const delegationRole = () => `"delegation_reader_${randomUUID()}"`;
 export async function checkDelegationReader(
   db: Client,
   statements: { text: string; values: unknown[] }[],
+  historical = false,
 ) {
   expect(statements.length).toBeGreaterThan(0);
   const role = delegationRole();
-  await db.query("BEGIN");
+  await db.query(historical ? "SAVEPOINT historical_reader" : "BEGIN");
   try {
     await grantDelegationRole(db, role);
     await db.query(`SET LOCAL ROLE ${role}`);
-    const access = await db.query(
-      `SELECT privilege,has_column_privilege(current_user,$1,'jobId',privilege) AS retired,
+    if (historical) {
+      const access = await db.query(
+        `SELECT privilege,has_column_privilege(current_user,$1,'jobId',privilege) AS retired,
       has_column_privilege(current_user,$1,'outcome',privilege) AS ordinary FROM unnest(ARRAY['SELECT','INSERT','UPDATE']) privilege`,
-      [delegation],
-    );
-    expect(access.rows).toHaveLength(3);
-    for (const row of access.rows)
-      expect(row).toMatchObject({ retired: false, ordinary: true });
+        [delegation],
+      );
+      expect(access.rows).toHaveLength(3);
+      for (const row of access.rows)
+        expect(row).toMatchObject({ retired: false, ordinary: true });
+    } else {
+      await db.query(`SELECT * FROM ${delegation} LIMIT 0`);
+    }
     for (const statement of [
-      `SELECT * FROM ${delegation} LIMIT 0`,
+      ...(historical ? [`SELECT * FROM ${delegation} LIMIT 0`] : []),
       `SELECT "jobId" FROM ${delegation} LIMIT 0`,
       `UPDATE ${delegation} SET "jobId"=NULL WHERE false`,
       `INSERT INTO ${delegation} ("jobId") SELECT NULL WHERE false`,
     ]) {
       await db.query("SAVEPOINT old_column");
       await expect(db.query(statement)).rejects.toMatchObject({
-        code: "42501",
+        code: historical ? "42501" : "42703",
       });
       await db.query("ROLLBACK TO old_column");
     }
     for (const stmt of statements) await db.query(stmt.text, stmt.values);
   } finally {
-    await db.query("ROLLBACK");
+    await db.query(historical ? "ROLLBACK TO historical_reader" : "ROLLBACK");
   }
 }

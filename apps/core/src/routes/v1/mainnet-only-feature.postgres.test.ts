@@ -1180,20 +1180,20 @@ describe.runIf(enabled && !onSplitLayout)(
       > = {
         seo_audits_read: {
           status: 200,
-          statementCount: 15,
+          statementCount: 16,
           providers: [],
           concurrentReads: true,
         },
         seo_audits_write: { status: 204, statementCount: 31, providers: [] },
         project_seo_read: {
           status: 200,
-          statementCount: 37,
+          statementCount: 41,
           providers: [],
           concurrentReads: true,
         },
         project_seo_write: {
           status: 200,
-          statementCount: 62,
+          statementCount: 66,
           providers: [],
           concurrentReads: true,
         },

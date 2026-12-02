@@ -227,12 +227,20 @@ const SIGNED_READ_VALID_MS = 10 * 60 * 1000;
 export async function driveReadUrl(
   pathname: string,
   validMs = SIGNED_READ_VALID_MS,
+  options?: { download?: boolean },
 ): Promise<string> {
   const meta = await driveHead(pathname);
   if (!meta) throw new BlobNotFoundError();
-  if (meta.access === "public") return meta.url;
+  if (meta.access === "public") {
+    if (!options?.download) return meta.url;
+    if (meta.downloadUrl) return meta.downloadUrl;
+    const url = new URL(meta.url);
+    url.searchParams.set("download", "1");
+    return url.toString();
+  }
   const store = requirePrivateStore();
-  return privateBlobReadUrl(pathname, store.token, validMs);
+  // Never append query params to a signed private URL; keep the signed payload intact.
+  return privateBlobReadUrl(meta.pathname ?? pathname, store.token, validMs);
 }
 
 export async function driveExists(pathname: string): Promise<boolean> {
@@ -268,6 +276,8 @@ export async function driveRead(
       if (error instanceof BlobNotFoundError) return null;
       throw error;
     });
+    // `@vercel/blob` `get` reports HTTP 206 partial responses with `statusCode: 200`
+    // and a `content-range` header; only 304 returns a non-200 statusCode.
     if (!result || result.statusCode !== 200) continue;
     return {
       stream: result.stream,

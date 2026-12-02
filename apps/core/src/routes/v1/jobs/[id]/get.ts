@@ -161,7 +161,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     if (!job) {
       throw notFound("Job not found");
     }
-    const payload = serializeJobDetails(mapJobWithStatus(job));
+    const payload = serializeJobDetails(
+      mapJobWithStatus(job),
+      networkScope.network,
+    );
 
     return ok(c, jobSchema.parse(payload));
   });

@@ -10,7 +10,6 @@ model Job {
   kind               NetworkJobKind         @default(PAID)
   transactionId      String?                @unique
   transaction        Transaction?           @relation("TransactionJob", fields: [transactionId], references: [id], onDelete: SetNull)
-  sokoBotDelegations SokoBotDelegation[]    @relation("DelegationOldJob")
   delegationJobs     SokoBotDelegationJob[]
 
   @@map("Job")

@@ -63,7 +63,7 @@ describe.runIf(
     await insert("mainnet");
     expect(await jobs("mainnet")).toEqual([ids.job]);
   });
-  it("2. refuses an untagged delegation with a legacy Job", async () => {
+  it("2. refuses an untagged delegation with no Network", async () => {
     for (const on of networks)
       await refused(() => insert(on, ids.untagged), {
         constraint: parentKey,
@@ -139,19 +139,15 @@ describe.runIf(
     expect(
       (
         await db.query(
-          `UPDATE ${delegation} SET network=COALESCE(network,$2), "jobId"=$3 WHERE id=$1 RETURNING network`,
-          [ids.mainnet, "mainnet", ids.job],
+          `UPDATE ${delegation} SET network=COALESCE(network,$2) WHERE id=$1 RETURNING network`,
+          [ids.mainnet, "mainnet"],
         )
       ).rows,
     ).toEqual([{ network: "mainnet" }]);
     expect(await jobs("mainnet")).toEqual([ids.job]);
   });
-  it("10. deleting a Job clears its old column and link and keeps the last observation", async () => {
+  it("10. deleting a Job removes its link and keeps the last observation", async () => {
     for (const on of networks) await insert(on);
-    await db.query(`UPDATE ${delegation} SET "jobId"=$2 WHERE id=$1`, [
-      ids.mainnet,
-      ids.job,
-    ]);
     await db.query(`DELETE FROM ${net("mainnet", "Job")} WHERE id=$1`, [
       ids.job,
     ]);
@@ -159,13 +155,11 @@ describe.runIf(
     expect(
       (
         await db.query(
-          `SELECT network,"jobId","lastSeenStatus" FROM ${delegation} WHERE id=$1`,
+          `SELECT network,"lastSeenStatus" FROM ${delegation} WHERE id=$1`,
           [ids.mainnet],
         )
       ).rows,
-    ).toEqual([
-      { network: "mainnet", jobId: null, lastSeenStatus: "observed" },
-    ]);
+    ).toEqual([{ network: "mainnet", lastSeenStatus: "observed" }]);
     if (onSplitLayout) expect(await jobs("preprod")).toEqual([ids.job]);
   });
   it("11. follows the Job's id on update", async () => {

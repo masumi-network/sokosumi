@@ -336,6 +336,15 @@ it.skipIf(!enabled)(
       await tx.$executeRaw`INSERT INTO ${netTable("mainnet", "Transaction")} VALUES ('real-debit',-9000000000000)`;
       await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId",network,cents,"createdAt",id) VALUES ('metered31','COMPLETED','worker','mainnet',9000000000000,timezone('UTC',now()),'settled'),('metered32','COMPLETED','different',NULL,12000000000000,timezone('UTC',now()),'untrusted')`;
       await linkFixtureEvents(tx, [["settled", "real-debit"]]);
+      const recovery = {
+        version: 1,
+        brightData: { succeeded: 1, failed: 1, skipped: 0 },
+        archive: { succeeded: 0, failed: 1, skipped: 0 },
+        unresolved: 1,
+        limitSkipped: 0,
+        failures: [{ url: "https://shop.test/blocked", reason: "unresolved" }],
+      };
+      await tx.$executeRaw`UPDATE project_seo_analysis SET request=request || jsonb_build_object('fullAuditRecovery',${JSON.stringify(recovery)}::jsonb) WHERE "taskId"='metered31'`;
       const done = await billing();
       expect(done.pricingAttention).toBe(1);
       expect(await incident("metered32")).toMatchObject({
@@ -344,7 +353,17 @@ it.skipIf(!enabled)(
       });
       expect(
         done.billing.find((row) => row.taskId === "metered31"),
-      ).toMatchObject({ status: "settled", chargedCredits: 900, cost });
+      ).toMatchObject({
+        status: "settled",
+        chargedCredits: 900,
+        cost,
+        recovery,
+      });
+      await tx.$executeRaw`UPDATE project_seo_analysis SET request=request || jsonb_build_object('fullAuditRecovery',${JSON.stringify({ ...recovery, failures: [{ url: "https://shop.test/blocked?token=secret", reason: "unresolved" }] })}::jsonb) WHERE "taskId"='metered31'`;
+      expect(
+        (await billing()).billing.find((row) => row.taskId === "metered31")
+          ?.recovery,
+      ).toBeNull();
       expect(
         done.billing.find((row) => row.taskId === "metered32"),
       ).toMatchObject({

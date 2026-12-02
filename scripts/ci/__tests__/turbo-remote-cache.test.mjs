@@ -589,21 +589,23 @@ describe("Vercel web turbo build command", () => {
     );
     await writeFile(
       path.join(fixture, "pnpm-workspace.yaml"),
-      "packages:\n  - apps/*\n",
+      "packages:\n  - apps/*\n  - packages/*\n",
     );
     await writeFile(
       path.join(fixture, "pnpm-lock.yaml"),
-      "lockfileVersion: '9.0'\nimporters:\n  .: {}\n  apps/web: {}\n  apps/core: {}\n  apps/cmo: {}\n  apps/cmo-website: {}\n",
+      "lockfileVersion: '9.0'\nimporters:\n  .: {}\n  apps/web: {}\n  apps/core: {}\n  apps/cmo: {}\n  apps/cmo-website: {}\n  packages/database: {}\n",
     );
+    // turbo.json's root script tasks depend on @sokosumi/database#prisma:generate.
     for (const [app, name] of [
-      ["web", "web"],
-      ["core", "@sokosumi/core"],
-      ["cmo", "cmo"],
-      ["cmo-website", "cmo-website"],
+      ["apps/web", "web"],
+      ["apps/core", "@sokosumi/core"],
+      ["apps/cmo", "cmo"],
+      ["apps/cmo-website", "cmo-website"],
+      ["packages/database", "@sokosumi/database"],
     ]) {
-      await mkdir(path.join(fixture, "apps", app), { recursive: true });
+      await mkdir(path.join(fixture, app), { recursive: true });
       await writeFile(
-        path.join(fixture, "apps", app, "package.json"),
+        path.join(fixture, app, "package.json"),
         JSON.stringify({ name }),
       );
     }
@@ -621,7 +623,7 @@ describe("Vercel web turbo build command", () => {
       ],
       [
         "pnpm-workspace.yaml",
-        "packages:\n  - apps/*\nverifyDepsBeforeRun: warn\n",
+        "packages:\n  - apps/*\n  - packages/*\nverifyDepsBeforeRun: warn\n",
         1,
       ],
       ["README.md", "Documentation change\n", 0],

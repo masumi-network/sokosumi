@@ -764,6 +764,7 @@ src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Ma
 src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Map|2
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|1
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|2
+src/app/(app)/seo/components/seo-focus-pages-model.ts#seoPagesByHost|map|Map|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|2
 src/app/(app)/seo/components/seo-improve-model.ts#seoCustomerAuditGaps|map|Map|1
@@ -798,7 +799,9 @@ src/app/(app)/seo/components/seo-report-history.ts#reportHypotheses|map|Map|5
 src/app/(app)/seo/components/seo-report-plan-model.ts#seoReportPlan|map|Map|1
 src/app/(app)/seo/components/seo-report-plan-model.ts#seoReportPlan|map|Map|2
 src/app/(app)/seo/components/seo-review-dismissals.ts#seoReviewDismissals|map|Map|1
+src/app/(app)/seo/components/seo-runs-model.ts#seoRunBatches|map|Map|1
 src/app/(app)/seo/components/seo-runs-model.ts#seoRunDays|map|Map|1
+src/app/(app)/seo/components/seo-runs-model.ts#seoRunDays|map|Map|2
 src/app/(app)/seo/components/seo-runs.tsx#SeoRuns/<callback>|map|Map|1
 src/app/(app)/seo/components/seo-search-model.ts#keywordSuggestions|map|Map|1
 src/app/(app)/seo/components/seo-search-model.ts#keywordTrend|map|Map|1
@@ -926,16 +929,8 @@ src/app/(app)/tasks/components/use-task-subtasks.ts#useTaskSubtasks/onMutate|que
 src/app/(app)/tasks/components/use-task-subtasks.ts#useTaskSubtasks/onSettled|query-client|invalidateQueries|1
 src/app/(app)/tasks/components/use-task-subtasks.ts#useTaskSubtasks|query|useQuery|1
 src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>/<callback>|map|Map|1
-src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>/<callback>|map|Map|2
-src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>/<callback>|map|Map|3
-src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>/<callback>|map|Map|4
-src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>/<callback>|map|Map|5
-src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>/<callback>|map|Map|6
 src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>|map|Map|1
 src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>|map|Map|2
-src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>|map|Map|3
-src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>|map|Map|4
-src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel/<callback>|map|Map|5
 src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel|map|Map|1
 src/app/(app)/tasks/components/use-tasks-view-model.ts#withoutPendingArchiveColumn|map|Map|1
 src/app/(app)/tasks/utils/agent-names.ts#buildAgentNameById|map|Map|1
@@ -1108,6 +1103,14 @@ src/hooks/effects/use-task-link-card-recheck.ts#startRecheck/refresh|query-clien
 src/hooks/effects/use-task-subtasks-cache-sync.ts#useTaskSubtasksCacheSync/<callback>|query-client|getQueryState|1
 src/hooks/effects/use-task-subtasks-cache-sync.ts#useTaskSubtasksCacheSync/<callback>|query-client|setQueryData|1
 src/hooks/effects/use-task-tag-suggestions.ts#useTaskTagSuggestions/<callback>/<callback>|fetch|fetch|1
+src/hooks/effects/use-tasks-board-server-sync.ts#useTasksBoardServerSync/<callback>/<callback>|map|Map|1
+src/hooks/effects/use-tasks-board-server-sync.ts#useTasksBoardServerSync/<callback>/<callback>|map|Map|2
+src/hooks/effects/use-tasks-board-server-sync.ts#useTasksBoardServerSync/<callback>/<callback>|map|Map|3
+src/hooks/effects/use-tasks-board-server-sync.ts#useTasksBoardServerSync/<callback>/<callback>|map|Map|4
+src/hooks/effects/use-tasks-board-server-sync.ts#useTasksBoardServerSync/<callback>/<callback>|map|Map|5
+src/hooks/effects/use-tasks-board-server-sync.ts#useTasksBoardServerSync/<callback>|map|Map|1
+src/hooks/effects/use-tasks-board-server-sync.ts#useTasksBoardServerSync/<callback>|map|Map|2
+src/hooks/effects/use-tasks-board-server-sync.ts#useTasksBoardServerSync/<callback>|map|Map|3
 src/hooks/effects/use-tasks-restored-view-url.ts#<module>|map|Map|1
 src/hooks/effects/use-team-file.ts#useTeamFile/<callback>|fetch|fetch|1
 src/hooks/effects/use-track-purchase.ts#hasFired|storage|getItem|1
@@ -1332,12 +1335,57 @@ function checkedSites() {
   );
 }
 
-function difference(sites: CacheSite[]) {
-  const checked = new Set(checkedSites().map((site) => site.id));
-  return sites
-    .filter((site) => !checked.has(site.id))
-    .map((site) => site.id)
-    .sort();
+// Keyed by site ID, so one unrelated gap never hides or pollutes another.
+function reviewProblems(
+  sites: CacheSite[],
+  checked: { id: string }[] = checkedSites(),
+) {
+  const discovered = new Set(sites.map((site) => site.id));
+  const listed = checked.map((site) => site.id);
+  return {
+    missing: [...discovered].filter((id) => !listed.includes(id)).sort(),
+    stale: listed.filter((id) => !discovered.has(id)).sort(),
+    duplicate: listed.filter((id, index) => listed.indexOf(id) !== index),
+  };
+}
+
+// Discovers the production tree plus scratch files served by the compiler host only.
+function discoverWith(scratch: Record<string, string>) {
+  const host = ts.createCompilerHost(parsed.options);
+  const getSourceFile = host.getSourceFile.bind(host);
+  const files = new Map(
+    Object.entries(scratch).map(([name, source]) => [
+      path.join(WEB_ROOT, name),
+      source,
+    ]),
+  );
+  host.getSourceFile = (
+    name,
+    languageVersion,
+    onError,
+    shouldCreateNewSourceFile,
+  ) =>
+    files.has(name)
+      ? ts.createSourceFile(
+          name,
+          files.get(name)!,
+          typeof languageVersion === "object"
+            ? languageVersion.languageVersion
+            : languageVersion,
+          true,
+        )
+      : getSourceFile(
+          name,
+          languageVersion,
+          onError,
+          shouldCreateNewSourceFile,
+        );
+  const program = ts.createProgram(
+    [...productionRoots, ...files.keys()],
+    parsed.options,
+    host,
+  );
+  return discover(program);
 }
 
 describe("exact cache-site inventory", () => {
@@ -1358,12 +1406,11 @@ describe("exact cache-site inventory", () => {
         ),
       );
     }
-    expect(new Set(checked.map((site) => site.id)).size).toBe(checked.length);
-    expect(discovered.map((site) => site.id)).toEqual(
-      checked
-        .map((site) => site.id)
-        .sort((left, right) => left.localeCompare(right)),
-    );
+    expect(reviewProblems(discovered, checked)).toEqual({
+      missing: [],
+      stale: [],
+      duplicate: [],
+    });
     for (const site of discovered) {
       expect(site.retained).not.toBe("");
       expect(site.requestSource).not.toBe("");
@@ -1372,12 +1419,13 @@ describe("exact cache-site inventory", () => {
   }, 60_000);
 
   it("discovers an imported alias, a query wrapper and a private mixed holder added in scratch", () => {
-    const filename = path.join(
-      WEB_ROOT,
-      "src",
-      "network-inventory-mutation.ts",
-    );
-    const source = `
+    const query = (name: string) => `
+      import { queryOptions } from "@tanstack/react-query";
+      import { getJob } from "@/lib/actions/job/get-job.action";
+      export const ${name} = () => queryOptions({ queryKey: ["jobs", "${name}"], queryFn: () => getJob({ jobId: "${name}" }) });
+    `;
+    const discovered = discoverWith({
+      "src/network-inventory-mutation.ts": `
       import { queryOptions as aliased } from "@tanstack/react-query";
       import { getJob } from "@/lib/actions/job/get-job.action";
       import { coreClient } from "@/lib/clients/core.client";
@@ -1386,41 +1434,41 @@ describe("exact cache-site inventory", () => {
       const localAlias = aliased;
       export const aliasQuery = () => localAlias({ queryKey: ["jobs", "same-id"], queryFn: () => getJob({ jobId: "same-id" }) });
       export async function mixed() { "use cache: private"; return coreClient.getTasks(); }
-    `;
-    const host = ts.createCompilerHost(parsed.options);
-    const getSourceFile = host.getSourceFile.bind(host);
-    host.getSourceFile = (
-      name,
-      languageVersion,
-      onError,
-      shouldCreateNewSourceFile,
-    ) =>
-      name === filename
-        ? ts.createSourceFile(
-            name,
-            source,
-            typeof languageVersion === "object"
-              ? languageVersion.languageVersion
-              : languageVersion,
-            true,
-          )
-        : getSourceFile(
-            name,
-            languageVersion,
-            onError,
-            shouldCreateNewSourceFile,
-          );
-    const program = ts.createProgram(
-      [...productionRoots, filename],
-      parsed.options,
-      host,
-    );
-    const added = difference(discover(program));
-    expect(added).toEqual([
+    `,
+      // An unrelated unreviewed site must not leak into the fixture's delta.
+      "src/network-inventory-unrelated.ts": query("unrelatedQuery"),
+      "src/network-inventory-a.ts": query("aQuery"),
+      "src/network-inventory-b.ts": query("bQuery"),
+    });
+    const ids = (file: string) =>
+      discovered
+        .map((site) => site.id)
+        .filter((id) => id.startsWith(`src/${file}.ts#`));
+    expect(ids("network-inventory-mutation")).toEqual([
       "src/network-inventory-mutation.ts#addedQuery|query-wrapper|wrapper|1",
       "src/network-inventory-mutation.ts#aliasQuery|query|localAlias|1",
       "src/network-inventory-mutation.ts#mixed|use cache: private|use cache: private|1",
       "src/network-inventory-mutation.ts#wrapper|query|aliased|1",
     ]);
+    // Two independently classified files compose; the unrelated site stays missing.
+    const [a, b, unrelated] = ["a", "b", "unrelated"].map((name) => {
+      const found = ids(`network-inventory-${name}`);
+      expect(found).toHaveLength(1);
+      return found[0];
+    });
+    const scratchIds = [...ids("network-inventory-mutation"), a, b, unrelated];
+    const classify = (...extra: string[]) => [
+      ...checkedSites(),
+      ...[...ids("network-inventory-mutation"), ...extra].map((id) => ({
+        id,
+      })),
+    ];
+    const missing = (checked: { id: string }[]) =>
+      reviewProblems(discovered, checked).missing.filter((id) =>
+        scratchIds.includes(id),
+      );
+    expect(missing(classify(a, b))).toEqual([unrelated]);
+    expect(missing(classify(b))).toEqual([a, unrelated].sort());
+    expect(missing(classify(a))).toEqual([b, unrelated].sort());
   }, 60_000);
 });

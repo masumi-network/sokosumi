@@ -15,6 +15,8 @@ import {
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { NETWORKS } from "@/lib/network";
+import { USER_API_KEY_PREFIXES } from "@/lib/user-api-key";
 import { type AuthVariables, authMiddleware } from "@/middleware/auth";
 import mountCoworkerKeyCreate from "@/routes/v1/coworkers/[id]/api-keys/post";
 import { mountSokoBotApiKeyRoutes } from "@/routes/v1/soko-bots/api-keys";
@@ -161,14 +163,14 @@ async function expectCreateRefused(
   const where = { referenceId: userId };
   const count = await prisma.apikey.count({ where });
   const response = await post("/api-key/create", body, { cookie }, instance);
+  expect(await prisma.apikey.count({ where })).toBe(count);
   expect(response.status).toBe(status);
   expect(await response.json()).toMatchObject(error);
-  expect(await prisma.apikey.count({ where })).toBe(count);
 }
 
-function requestWithKey(key: string) {
+function requestWithKey(key: string, verify = authMiddleware) {
   const app = new Hono<{ Variables: AuthVariables }>();
-  app.use("*", authMiddleware);
+  app.use("*", verify);
   app.get("/", (c) => c.json(c.var.authContext));
   return app.request("/", { headers: { authorization: `Bearer ${key}` } });
 }
@@ -223,9 +225,11 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
 
     expect(verify).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(200);
-    expect(response.headers.getSetCookie().join("\n")).toContain(
-      "session_token=",
-    );
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((cookie) => cookie.includes("session_token=")),
+    ).toBe(true);
     expect(await prisma.session.count({ where: { userId } })).toBe(1);
   });
 
@@ -271,9 +275,11 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(landing);
-    expect(response.headers.getSetCookie().join("\n")).toContain(
-      "session_token=",
-    );
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((cookie) => cookie.includes("session_token=")),
+    ).toBe(true);
     const user = await prisma.user.findUniqueOrThrow({
       where: { email: googleEmail },
       include: { accounts: true, sessions: true },
@@ -321,9 +327,11 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       termsAccepted: true,
     });
     expect(response.status).toBe(200);
-    expect(response.headers.getSetCookie().join("\n")).toContain(
-      "session_token=",
-    );
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((cookie) => cookie.includes("session_token=")),
+    ).toBe(true);
     const user = await prisma.user.findUniqueOrThrow({
       where: { email: otpEmail },
       include: { accounts: true, sessions: true },
@@ -349,34 +357,7 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       cookie = await signInApiKeyUser();
     }, SETUP_TIMEOUT);
 
-    it.each([{ name: "Mainnet" }, { name: "Mainnet", network: "mainnet" }])(
-      "mints and authenticates a Mainnet key for %j",
-      async (body) => {
-        const userFind = vi.spyOn(prisma.user, "findUnique");
-        const response = await post("/api-key/create", body, { cookie });
-        expect(response.status).toBe(200);
-        expect(userFind).not.toHaveBeenCalled();
-        const { id, key } = await response.json();
-        expect(key).toMatch(/^soko_mainnet_[a-zA-Z]{64}$/);
-        const row = await prisma.apikey.findUniqueOrThrow({ where: { id } });
-        expect(row).toMatchObject({
-          referenceId: apiKeyUserId,
-          prefix: "soko_mainnet_",
-          start: key.slice(0, 19),
-          key: keyHash(key),
-        });
-
-        const accepted = await requestWithKey(key);
-        expect(accepted.status).toBe(200);
-        expect(await accepted.json()).toMatchObject({
-          actor: "user",
-          userId: apiKeyUserId,
-          authenticationMethod: "api_key",
-        });
-      },
-    );
-
-    it.each(["soko_preprod_", "soko_mainnet_", "custom_", "", null, 0])(
+    it.each([...Object.values(USER_API_KEY_PREFIXES), "custom_", "", null, 0])(
       "refuses a caller-supplied prefix %j without writing a row",
       async (prefix) => {
         await expectCreateRefused(
@@ -430,8 +411,10 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       const suffix = "a".repeat(64);
       const fixtures = [
         { prefix: null, network: "mainnet" },
-        { prefix: "soko_mainnet_", network: "mainnet" },
-        { prefix: "soko_preprod_", network: "preprod" },
+        ...NETWORKS.map((network) => ({
+          prefix: USER_API_KEY_PREFIXES[network],
+          network,
+        })),
         { prefix: "custom_", network: "mainnet" },
       ];
       const rows = [];
@@ -464,11 +447,14 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       expect(response.status).toBe(200);
       const { apiKeys, total } = await response.json();
       expect(total).toBe(apiKeys.length);
-      expect(apiKeys).toEqual(
-        expect.arrayContaining(rows.map((row) => expect.objectContaining(row))),
-      );
+      for (const row of rows) {
+        const listed = apiKeys.find((key: { id: string }) => key.id === row.id);
+        expect(listed?.prefix).toBe(row.prefix);
+        expect(listed?.network).toBe(row.network);
+        expect(listed?.start === row.start).toBe(true);
+      }
       for (const key of apiKeys) {
-        expect(key).not.toHaveProperty("key");
+        expect(Object.hasOwn(key, "key")).toBe(false);
       }
     });
 
@@ -479,6 +465,98 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       // Better Auth also catches database errors here. Check the cause of the rejection.
       expect(causeMessage(failures[0]?.cause)).toBe("Invalid API key.");
     });
+
+    it(
+      "reserves private Coworker registration for platform admins",
+      async () => {
+        vi.stubEnv("NETWORK", "Preprod");
+        vi.stubEnv("NETWORK_PREPROD_ENABLED", String(onSplitLayout));
+        vi.resetModules();
+        const { configureSqlTables, sqlTableLayoutFromEnv } = await import(
+          "@sokosumi/database/sql-tables"
+        );
+        const restoreLayout = configureSqlTables(
+          sqlTableLayoutFromEnv(process.env),
+        );
+        const userId = randomUUID();
+        const email = `register-${userId}@example.test`;
+        const vendor = await prisma.vendor.create({
+          data: { name: "Registration Vendor", slug: `register-${userId}` },
+        });
+        try {
+          const { default: coworkers } = await import("@/routes/v1/coworkers");
+          const { errorHandler } = await import("@/helpers/error-handler");
+          const app = new Hono().route("/v1/coworkers", coworkers);
+          app.onError(errorHandler);
+          await createApiKeyUser({
+            id: userId,
+            email,
+            name: "Vendor admin",
+            role: "user",
+            preprodEnabled: true,
+          });
+          await prisma.vendorMember.create({
+            data: { userId, vendorId: vendor.id, role: "admin" },
+          });
+          const { auth: instance } = await import("./auth");
+          const vendorCookie = await signInApiKeyUser(instance, email);
+          const adminCookie = await signInApiKeyUser(instance);
+          const register = (
+            cookie: string,
+            name: string,
+            network = "mainnet",
+          ) =>
+            app.request("/v1/coworkers", {
+              method: "POST",
+              headers: {
+                cookie,
+                "content-type": "application/json",
+                "X-Sokosumi-Network": network,
+              },
+              body: JSON.stringify({ vendorId: vendor.id, name }),
+            });
+
+          expect((await register("", "Missing session")).status).toBe(401);
+          for (const network of NETWORKS) {
+            const name = `Register ${userId} ${network}`;
+            const refused = await register(vendorCookie, name, network);
+            expect(refused.status).toBe(403);
+            expect((await refused.json()).message).toBe(
+              "Coworker self-service creation is Preprod only",
+            );
+            expect(
+              await prisma.coworker.count({
+                where: { vendorId: vendor.id, name },
+              }),
+            ).toBe(0);
+            const created = await register(adminCookie, name, network);
+            expect(created.status).toBe(201);
+            const row = await prisma.coworker.findUniqueOrThrow({
+              where: { slug: name.toLowerCase().replaceAll(" ", "-") },
+            });
+            expect(row).toMatchObject({
+              name,
+              vendorId: vendor.id,
+              priority: 0,
+              isWhitelisted: false,
+            });
+            expect((await created.json()).data.id).toBe(row.id);
+            expect((await register(adminCookie, name, network)).status).toBe(
+              409,
+            );
+          }
+        } finally {
+          restoreLayout();
+          vi.stubEnv("NETWORK", "Mainnet");
+          vi.stubEnv("NETWORK_PREPROD_ENABLED", "false");
+          vi.resetModules();
+          await prisma.coworker.deleteMany({ where: { vendorId: vendor.id } });
+          await prisma.vendor.delete({ where: { id: vendor.id } });
+          await prisma.user.deleteMany({ where: { id: userId } });
+        }
+      },
+      SETUP_TIMEOUT,
+    );
 
     it("mints Coworker and Soko Bot keys through their routes and authenticates both", async () => {
       const vendor = await prisma.vendor.create({
@@ -535,10 +613,8 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
           const row = await prisma.coworkerApiKey.findUniqueOrThrow({
             where: { id },
           });
-          expect(row).toMatchObject({
-            keyHash: keyHash(token),
-            keyStart: token.slice(0, prefix.length + 8),
-          });
+          expect(row.keyHash === keyHash(token)).toBe(true);
+          expect(row.keyStart === token.slice(0, prefix.length + 8)).toBe(true);
           const accepted = await requestWithKey(token);
           expect(accepted.status).toBe(200);
           expect(await accepted.json()).toMatchObject(context);
@@ -552,31 +628,53 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       }
     });
 
-    it(
-      "keeps explicitly Preprod minting unprefixed with six stored characters",
-      async () => {
-        vi.stubEnv("NETWORK", "Preprod");
+    it.each(["Mainnet", "Preprod", undefined] as const)(
+      "mints, lists and authenticates Mainnet keys with NETWORK=%s",
+      async (deployment) => {
+        vi.stubEnv("NETWORK", deployment);
         vi.resetModules();
         try {
-          const { auth: preprodAuth } = await import("./auth");
-          const cookie = await signInApiKeyUser(preprodAuth);
+          const { auth: instance } = await import("./auth");
+          const cookie = await signInApiKeyUser(instance);
           for (const body of [
-            { name: "Preprod deployment" },
-            { name: "Preprod deployment", network: "mainnet" },
+            { name: "Default" },
+            { name: "Explicit", network: "mainnet" },
           ]) {
+            const userFind = vi.spyOn(prisma.user, "findUnique");
             const response = await post(
               "/api-key/create",
               body,
               { cookie },
-              preprodAuth,
+              instance,
             );
             expect(response.status).toBe(200);
-            const { id, key } = await response.json();
-            expect(key).toMatch(/^[a-zA-Z]{64}$/);
+            expect(userFind.mock.calls.length).toBe(0);
+            userFind.mockRestore();
+            const { id, key, prefix } = await response.json();
+            expect(prefix).toBe("soko_mainnet_");
+            expect(/^soko_mainnet_[a-zA-Z]{64}$/.test(key)).toBe(true);
             const row = await prisma.apikey.findUniqueOrThrow({
               where: { id },
             });
-            expect(row).toMatchObject({ prefix: null, start: key.slice(0, 6) });
+            expect(row.referenceId).toBe(apiKeyUserId);
+            expect(row.prefix).toBe(prefix);
+            expect(row.start === key.slice(0, 19)).toBe(true);
+            expect(row.key === keyHash(key)).toBe(true);
+            const list = await listApiKeys(cookie, instance);
+            expect(list.status).toBe(200);
+            const listed = (await list.json()).apiKeys.find(
+              (entry: { id: string }) => entry.id === id,
+            );
+            expect(listed?.network).toBe("mainnet");
+            expect(listed?.prefix).toBe(prefix);
+            expect(listed?.start === row.start).toBe(true);
+            const accepted = await requestWithKey(key);
+            expect(accepted.status).toBe(200);
+            expect(await accepted.json()).toMatchObject({
+              actor: "user",
+              userId: apiKeyUserId,
+              authenticationMethod: "api_key",
+            });
           }
           await expectCreateRefused(
             apiKeyUserId,
@@ -584,7 +682,7 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
             { name: "Rejected key", network: "preprod" },
             403,
             { kind: "preprod_off" },
-            preprodAuth,
+            instance,
           );
         } finally {
           vi.stubEnv("NETWORK", "Mainnet");
@@ -596,7 +694,6 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
 
     describe.runIf(onSplitLayout)("with Preprod switched on", () => {
       let enabledAuth: typeof auth;
-      let enabledCookie: string;
       let optedInOrganizationId: string;
       let otherOrganizationId: string;
       const organizationSlug = (preprodEnabled: boolean) =>
@@ -624,7 +721,6 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
         vi.resetModules();
         try {
           ({ auth: enabledAuth } = await import("./auth"));
-          enabledCookie = await signInApiKeyUser(enabledAuth);
         } finally {
           vi.stubEnv("NETWORK_PREPROD_ENABLED", "false");
         }
@@ -656,6 +752,18 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
           },
         });
         vi.resetModules();
+      });
+
+      it("requires a session to mint a Preprod key", async () => {
+        const count = await prisma.apikey.count();
+        const response = await post(
+          "/api-key/create",
+          { network: "preprod" },
+          {},
+          enabledAuth,
+        );
+        expect(response.status).toBe(401);
+        expect(await prisma.apikey.count()).toBe(count);
       });
 
       it.each(people)(
@@ -720,52 +828,71 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
             prefix,
           } = await response.json();
           expect(keyName).toBe(body.name);
-          expect(key).toMatch(/^soko_preprod_[a-zA-Z]{64}$/);
+          expect(/^soko_preprod_[a-zA-Z]{64}$/.test(key)).toBe(true);
           expect(prefix).toBe("soko_preprod_");
           const row = await prisma.apikey.findUniqueOrThrow({
             where: { id: keyId },
           });
-          expect(row).toMatchObject({
-            referenceId: id,
-            prefix,
-            start: key.slice(0, 19),
-            key: keyHash(key),
-          });
+          expect(row.referenceId).toBe(id);
+          expect(row.prefix).toBe(prefix);
+          expect(row.start === key.slice(0, 19)).toBe(true);
+          expect(row.key === keyHash(key)).toBe(true);
 
           const listed = await listApiKeys(cookie, enabledAuth);
           expect(listed.status).toBe(200);
           const { apiKeys } = await listed.json();
-          expect(apiKeys).toMatchObject([
-            { id: keyId, prefix, network: "preprod" },
-          ]);
+          expect(apiKeys.length).toBe(1);
+          expect(apiKeys[0].id).toBe(keyId);
+          expect(apiKeys[0].network).toBe("preprod");
+          expect(apiKeys[0].prefix).toBe(prefix);
+          expect(apiKeys[0].start === row.start).toBe(true);
         },
       );
 
-      it("reads access only for a Preprod create", async () => {
-        const userFind = vi.spyOn(prisma.user, "findUnique");
-        for (const body of [
-          { name: "Default" },
-          { name: "Explicit", network: "mainnet" },
-        ]) {
-          const response = await post(
-            "/api-key/create",
-            body,
-            { cookie: enabledCookie },
-            enabledAuth,
-          );
-          expect(response.status).toBe(200);
-          expect((await response.json()).prefix).toBe("soko_mainnet_");
-          expect(userFind).not.toHaveBeenCalled();
-        }
-        const response = await post(
-          "/api-key/create",
-          { name: "Explicit", network: "preprod" },
-          { cookie: enabledCookie },
-          enabledAuth,
-        );
-        expect(response.status).toBe(200);
-        expect(userFind).toHaveBeenCalledTimes(1);
-      });
+      it.each(["Mainnet", "Preprod", undefined] as const)(
+        "uses the requested Network with routing on and NETWORK=%s",
+        async (deployment) => {
+          vi.stubEnv("NETWORK", deployment);
+          vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+          vi.resetModules();
+          try {
+            const { auth: instance } = await import("./auth");
+            const { authMiddleware: verify } = await import(
+              "@/middleware/auth"
+            );
+            const cookie = await signInApiKeyUser(instance);
+            const userFind = vi.spyOn(prisma.user, "findUnique");
+            for (const network of [undefined, ...NETWORKS]) {
+              userFind.mockClear();
+              const response = await post(
+                "/api-key/create",
+                { name: "Requested Network", network },
+                { cookie },
+                instance,
+              );
+              expect(response.status).toBe(200);
+              expect(userFind.mock.calls.length).toBe(
+                network === "preprod" ? 1 : 0,
+              );
+              const { id, key, prefix } = await response.json();
+              const expected = network ?? "mainnet";
+              expect(prefix).toBe(USER_API_KEY_PREFIXES[expected]);
+              const row = await prisma.apikey.findUniqueOrThrow({
+                where: { id },
+              });
+              expect(row.prefix).toBe(prefix);
+              expect(row.start === key.slice(0, 19)).toBe(true);
+              const verified = await requestWithKey(key, verify);
+              expect(verified.status).toBe(200);
+              expect((await verified.json()).apiKeyNetwork).toBe(expected);
+            }
+          } finally {
+            vi.stubEnv("NETWORK", "Mainnet");
+            vi.stubEnv("NETWORK_PREPROD_ENABLED", "false");
+            vi.resetModules();
+          }
+        },
+      );
     });
   });
 });
