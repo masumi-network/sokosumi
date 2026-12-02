@@ -331,8 +331,6 @@ vi.mock("@/config/env", async (importOriginal) => ({
   getBetterAuthProductionUrl: () => getBetterAuthProductionUrlMock(),
   getBetterAuthPublicBaseUrl: () => getBetterAuthPublicBaseUrlMock(),
   getWebAppBaseUrl: () => getWebAppBaseUrlMock(),
-  isExplicitPreprod: (await importOriginal<typeof import("@/config/env")>())
-    .isExplicitPreprod,
   isProductionEnvironment: (
     await importOriginal<typeof import("@/config/env")>()
   ).isProductionEnvironment,
@@ -1061,24 +1059,20 @@ describe("core auth config", () => {
     });
   });
 
-  it.each([
-    ["Mainnet", "Mainnet", "soko_mainnet_", 19],
-    ["Preprod", "Preprod", undefined, 6],
-    [undefined, "Preprod", "soko_mainnet_", 19],
-  ] as const)(
-    "configures User key minting with NETWORK=%s",
-    async (deployment, parsedNetwork, defaultPrefix, charactersLength) => {
+  it.each(["Mainnet", "Preprod", undefined] as const)(
+    "configures the Mainnet User key default with NETWORK=%s",
+    async (deployment) => {
       vi.stubEnv("NETWORK", deployment);
       getEnvMock.mockReturnValue({
         ...getDefaultEnv(),
-        NETWORK: parsedNetwork,
+        NETWORK: deployment ?? "Preprod",
       });
       try {
         await import("./auth");
         expect(apiKeyPluginMock).toHaveBeenCalledWith(
           expect.objectContaining({
-            defaultPrefix,
-            startingCharactersConfig: { charactersLength },
+            defaultPrefix: "soko_mainnet_",
+            startingCharactersConfig: { charactersLength: 19 },
           }),
         );
       } finally {

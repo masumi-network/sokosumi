@@ -309,6 +309,7 @@ export function getErrorName(status: ContentfulStatusCode): string {
     409: "Conflict",
     410: "Gone",
     413: "PayloadTooLarge",
+    416: "RangeNotSatisfiable",
     422: "UnprocessableEntity",
     426: "UpgradeRequired",
     429: "TooManyRequests",

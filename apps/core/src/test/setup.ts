@@ -46,6 +46,11 @@ if (process.env.RUN_DATABASE_INTEGRATION_TESTS !== "true") {
   delete process.env.NETWORK_PREPROD_ENABLED;
 }
 
+// Paid-flow fixtures replace the payment client or its HTTP transport and exercise production admission.
+vi.mock("@/config/masumi-payment-writes", () => ({
+  isProductionPaymentRuntime: () => true,
+}));
+
 // `@sentry/node` costs ~350ms to load in every test file that reaches it, and
 // helpers import it directly to report errors. A file that asserts on Sentry
 // mocks it itself, which takes precedence over this stub.

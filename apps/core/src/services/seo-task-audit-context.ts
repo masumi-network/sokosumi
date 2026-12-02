@@ -62,28 +62,37 @@ export async function requireSeoTaskAuditContext(
   const task = await requireTaskWorkerContext(auth, taskId, expected, tx);
   if (!["RUNNING", "COMPLETED"].includes(task.status))
     throw conflict("Indexing checks require a running or completed audit Task");
-  await tx.$executeRaw`
-    UPDATE ${sharedTable("project_seo_analysis")} SET "updatedAt" = "updatedAt" WHERE "taskId" = ${taskId}
-  `;
-  const analysis = await tx.projectSeoAnalysis.findUnique({
-    where: { taskId },
-  });
-  if (
-    !analysis ||
-    analysis.kind !== "audit_full" ||
-    analysis.requestedBy !== task.ownerId ||
-    (analysis.auditId === null) === (analysis.projectId === null)
-  )
-    throw notFound("This Task has no approved full SEO audit");
+  const readAnalysis = async () => {
+    const row = await tx.projectSeoAnalysis.findUnique({ where: { taskId } });
+    if (
+      !row ||
+      row.kind !== "audit_full" ||
+      row.requestedBy !== task.ownerId ||
+      (row.auditId === null) === (row.projectId === null)
+    )
+      throw notFound("This Task has no approved full SEO audit");
+    return row;
+  };
+  const unlocked = await readAnalysis();
   const actor: SeoActor = {
     userId: expected.ownerId,
     organizationId: expected.organizationId,
     workspaceId: expected.workspaceId,
-    owner: analysis.auditId
-      ? { kind: "audit", id: analysis.auditId }
-      : { kind: "project", id: analysis.projectId! },
+    owner: unlocked.auditId
+      ? { kind: "audit", id: unlocked.auditId }
+      : { kind: "project", id: unlocked.projectId! },
   };
+  // The report import locks the owner before the analysis row. The same order here cannot deadlock against it.
   const owner = await requireLockedSeoOwner(tx, actor, false);
+  await tx.$executeRaw`
+    UPDATE ${sharedTable("project_seo_analysis")} SET "updatedAt" = "updatedAt" WHERE "taskId" = ${taskId}
+  `;
+  const analysis = await readAnalysis();
+  if (
+    analysis.auditId !== unlocked.auditId ||
+    analysis.projectId !== unlocked.projectId
+  )
+    throw conflict("The approved audit changed. Please retry.");
   if (owner.projectId !== task.projectId)
     throw conflict("The Task no longer belongs to the approved audit project");
   const { pageUrls } = await readApprovedSeoTaskPages(tx, actor, analysis);

@@ -145,11 +145,12 @@ const PRIMARY_ON_TEXT_OR_EDGE =
 /**
  * Done green, input-required yellow and in-progress Iris are fills. On white
  * they measure 2.00, 1.44 and 2.67:1, so none of them can be text, an icon or
- * a thin edge. `risk-high` is the same Golden Yellow. The tail rejects
- * `[\w-]`, so the fill-side `text-semantic-success-foreground` stays legal.
+ * a thin edge. `risk-high` is the same Golden Yellow. The tail allows only
+ * `-foreground`, so the fill-side `text-semantic-success-foreground` stays
+ * legal and an unknown suffix such as `-label` still counts.
  */
 const STATUS_FILL_ON_TEXT_OR_EDGE =
-  /(?<![\w-])(?:text|border(?:-[trblxyse])?|ring|fill|stroke|decoration|outline|divide|caret)-(?:semantic-success|semantic-warning|status-working|risk-high)(?![\w-])/;
+  /(?<![\w-])(?:text|border(?:-[trblxyse])?|ring|fill|stroke|decoration|outline|divide|caret)-(?:semantic-success|semantic-warning|status-working|risk-high)(?!\w|-foreground(?![\w-]))/;
 
 const PRIMARY_EDGE_ALLOWLIST = new Set([
   // Asserts that the retired chip class is dropped, so it has to name it.

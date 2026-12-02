@@ -17,8 +17,13 @@ export async function proxyCoreFileContent(
 
   const base = getServerCoreApiBaseUrl().replace(/\/$/, "");
   try {
+    const headers = buildCoreChatProxyHeaders(request.headers);
+    // A `<video>` seeks with byte ranges, and Safari plays nothing without them.
+    const range = request.headers.get("range");
+    if (range) headers.set("range", range);
+
     const upstream = await fetch(`${base}${corePath}`, {
-      headers: buildCoreChatProxyHeaders(request.headers),
+      headers,
       cache: "no-store",
       redirect: "manual",
     });
@@ -27,7 +32,21 @@ export async function proxyCoreFileContent(
     // browser fetches it directly rather than through this function.
     const location = upstream.headers.get("location");
     if (upstream.status === 302 && location) {
-      return NextResponse.redirect(location, 302);
+      return NextResponse.redirect(location, {
+        status: 302,
+        headers: { "cache-control": "private, no-store" },
+      });
+    }
+
+    if (upstream.status === 416) {
+      const contentRange = upstream.headers.get("content-range");
+      return new NextResponse(null, {
+        status: 416,
+        headers: {
+          "accept-ranges": "bytes",
+          ...(contentRange ? { "content-range": contentRange } : {}),
+        },
+      });
     }
 
     if (!upstream.ok || !upstream.body) {
@@ -47,21 +66,25 @@ export async function proxyCoreFileContent(
     }
 
     const header = (name: string) => upstream.headers.get(name);
+    const passThrough = [
+      "etag",
+      "content-length",
+      "content-range",
+      "accept-ranges",
+      "content-disposition",
+    ]
+      .map((name) => [name, header(name)] as const)
+      .filter((entry): entry is readonly [string, string] => entry[1] !== null);
+
     return new NextResponse(upstream.body, {
-      status: 200,
+      status: upstream.status === 206 ? 206 : 200,
       headers: {
+        ...Object.fromEntries(passThrough),
         "content-type": header("content-type") ?? "application/octet-stream",
         // Mirror Core's policy rather than inventing a laxer one: the bytes
         // are stable, permission to read them is not, so every reuse
         // revalidates through the route that checks access.
         "cache-control": "private, no-cache",
-        ...(header("etag") ? { etag: header("etag") as string } : {}),
-        ...(header("content-length")
-          ? { "content-length": header("content-length") as string }
-          : {}),
-        ...(header("content-disposition")
-          ? { "content-disposition": header("content-disposition") as string }
-          : {}),
         // Carried through deliberately. These are what keep user-supplied
         // bytes from executing as a same-origin document on *this* origin,
         // which is the one the session cookie belongs to.

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
-import { seoAuditPlan } from "@sokosumi/utils";
+import { seoAuditPlan, seoFullAuditAutoPages } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import {
   badRequest,
@@ -16,9 +16,10 @@ import {
 } from "@/lib/seo/analysis-price";
 import { gscPropertyCovers } from "@/lib/seo/native-gsc-property";
 import { seoPageComparisonKey } from "@/lib/seo/related-page-selection";
-import type {
-  RequestSeoAnalysis,
-  SeoActor,
+import {
+  type RequestSeoAnalysis,
+  SEO_MAX_PAGES,
+  type SeoActor,
 } from "@/schemas/project-seo.schema";
 import { requireNoActiveSeoAnalysis } from "./project-seo-analysis-concurrency";
 import {
@@ -47,6 +48,8 @@ type BatchChild = {
   pages: BatchPage[];
   /** Absent for the page check. */
   focusPageId?: string;
+  /** The pages of this host that the other audits of the batch read: this audit never adds them. */
+  excludePageUrls?: string[];
 };
 
 /**
@@ -99,9 +102,24 @@ export function seoAnalysisBatchChildren(
     const chosen = input.focusSearchConsoleProperties?.find(
       (entry) => entry.pageId === focusPageId,
     )?.propertyId;
+    const host = pages[0] && new URL(pages[0].url).host;
+    // Every page a sibling audit of this host reads, its focus page and the pages it was given: that audit pays for them.
+    // An audit that adds no pages gets no list, as its packet sends none.
+    const excludePageUrls = seoFullAuditAutoPages(pages.length)
+      ? scopePages
+          .filter(
+            (page) =>
+              !pageIds.includes(page.id) && new URL(page.url).host === host,
+          )
+          .map((page) => page.url)
+      : [];
+    // The worker refuses a longer list, so the batch fails here before it writes a Task.
+    if (excludePageUrls.length > SEO_MAX_PAGES)
+      throw badRequest("Select fewer pages of one site for focus-page audits");
     return {
       focusPageId,
       pages,
+      ...(excludePageUrls.length && { excludePageUrls }),
       input: {
         ...audit,
         pageIds,
@@ -317,6 +335,7 @@ export async function requestProjectSeoAnalysisBatch(
                 : access.get(child.focusPageId),
             }),
             pages: child.pages,
+            excludePageUrls: child.excludePageUrls,
             ...(input.scopeId && { frozenScopeVersion: scope.version }),
             batch: {
               id,

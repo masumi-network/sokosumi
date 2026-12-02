@@ -140,6 +140,7 @@ const frozenRequest = z.object({
   lightAudit: z.literal(true).optional(),
   pageUrls: z.array(seoUrlSchema).min(1),
   autoPages: z.number().int().min(1).optional(),
+  excludePageUrls: z.array(seoUrlSchema).optional(),
   countryCode: text,
   languageCode: text,
   keywords: z.array(text).optional(),

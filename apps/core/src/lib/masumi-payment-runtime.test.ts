@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { coreLogEvents } from "@/test/core-log";
+import { requireMasumiPaymentWrites } from "@/helpers/mainnet-masumi-payment";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { logMasumiPaymentRuntime } from "./masumi-payment-runtime";
+
+vi.unmock("@/config/masumi-payment-writes");
 
 const LOGGED = Symbol.for("sokosumi.core.masumi-payment-runtime-logged");
 const scope = globalThis as { [LOGGED]?: true };
@@ -76,4 +79,66 @@ it("logs once per process across repeated calls and module loads", async () => {
 
   expect(coreLogEvents()).toHaveLength(1);
   expect(coreLogEvents()[0].operation).toBe("masumi_payment_runtime");
+});
+
+it("logs a Mainnet refusal only when CI is the sole non-production signal", async () => {
+  const operation = "masumi_mainnet_payment_refused";
+  const message = "Mainnet payment writes require production";
+  const ciValues = [undefined, "", "0", "false", "true", "ci-sentinel"];
+  const loggedRows = [];
+  expectCoreLog("error", message, 2 * (ciValues.length - 1));
+  for (const node of [
+    "production",
+    "development",
+    "test",
+    "staging",
+    undefined,
+  ]) {
+    vi.stubEnv("NODE_ENV", node);
+    for (const platform of [
+      "production",
+      undefined,
+      "preview",
+      "development",
+      "unknown",
+    ]) {
+      vi.stubEnv("VERCEL_ENV", platform);
+      for (const ci of ciValues) {
+        vi.stubEnv("CI", ci);
+        const before = coreLogEvents().length;
+        requireMasumiPaymentWrites({ network: "preprod" });
+        expect(coreLogEvents()).toHaveLength(before);
+        const admit = () => requireMasumiPaymentWrites({ network: "mainnet" });
+        if (
+          node === "production" &&
+          (platform === undefined || platform === "production") &&
+          ci === undefined
+        ) {
+          expect(admit).not.toThrow();
+        } else {
+          expect(admit).toThrow(message);
+        }
+        await Promise.resolve();
+        const events = coreLogEvents().slice(before);
+        if (events.length) {
+          expect(events).toHaveLength(1);
+          expect(events[0]).toMatchObject({
+            level: "error",
+            operation,
+            productionPaymentRuntime: false,
+            nodeEnvIsProduction: true,
+            platformEnvAbsentOrProduction: true,
+            ciAbsent: false,
+          });
+          expect(JSON.stringify(events[0])).not.toContain("ci-sentinel");
+          loggedRows.push([node, platform, ci]);
+        }
+      }
+    }
+  }
+  expect(loggedRows).toStrictEqual(
+    ["production", undefined].flatMap((platform) =>
+      ciValues.slice(1).map((ci) => ["production", platform, ci]),
+    ),
+  );
 });

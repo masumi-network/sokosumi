@@ -22,6 +22,8 @@ const env = vi.hoisted(() => ({
 vi.mock("@/config/env", () => ({ getEnv: () => env.value }));
 const db = vi.hoisted(() => ({ dataRoom: { findMany: vi.fn() } }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
+const privateReadUrl = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/blob-read-url", () => ({ privateBlobReadUrl: privateReadUrl }));
 
 import {
   driveDel,
@@ -29,6 +31,7 @@ import {
   driveList,
   drivePut,
   driveRead,
+  driveReadUrl,
   forgetDriveRooms,
   isInDataRoom,
   publicDriveUrl,
@@ -251,5 +254,79 @@ describe("driveRead", () => {
     const read = await driveRead(`${OWNER}merged-prs.svg`);
 
     expect(read?.size).toBe(2109);
+  });
+
+  it("forwards byte ranges and returns the content-range header from a partial response", async () => {
+    // `@vercel/blob` `get()` reports HTTP 206 partial responses with `statusCode: 200`
+    // and the upstream `content-range` header.
+    blob.get.mockResolvedValue({
+      statusCode: 200,
+      stream: new ReadableStream(),
+      headers: new Headers({ "content-range": "bytes 0-99/5000" }),
+      blob: { contentType: "video/mp4", size: 100 },
+    });
+    db.dataRoom.findMany.mockResolvedValue([]);
+
+    const read = await driveRead(`${OWNER}demo.mp4`, { range: "bytes=0-99" });
+
+    expect(blob.get).toHaveBeenCalledWith(
+      `${OWNER}demo.mp4`,
+      expect.objectContaining({
+        headers: { "accept-encoding": "identity", range: "bytes=0-99" },
+      }),
+    );
+    expect(read?.size).toBe(100);
+    expect(read?.contentRange).toBe("bytes 0-99/5000");
+  });
+});
+
+describe("driveReadUrl", () => {
+  it("uses downloadUrl for public downloads and leaves inline reads on url", async () => {
+    blob.head.mockResolvedValue({
+      url: `https://public-token/${OWNER}demo.mp4`,
+      downloadUrl: `https://public-token/${OWNER}demo.mp4?download=1`,
+      pathname: `${OWNER}demo.mp4`,
+      size: 74_000_000,
+    });
+    db.dataRoom.findMany.mockResolvedValue([]);
+
+    await expect(driveReadUrl(`${OWNER}demo.mp4`, 300_000)).resolves.toBe(
+      `https://public-token/${OWNER}demo.mp4`,
+    );
+    await expect(
+      driveReadUrl(`${OWNER}demo.mp4`, 300_000, { download: true }),
+    ).resolves.toBe(`https://public-token/${OWNER}demo.mp4?download=1`);
+  });
+
+  it("never mutates a signed private URL even when download is requested", async () => {
+    const signedUrl =
+      "https://store.private.blob.vercel-storage.com/drive/organizations/org_1/Series%20A/video.mp4?vercel-blob-delegation=tok&vercel-blob-signature=sig";
+    blob.head.mockResolvedValue({
+      url: "https://store.private.blob.vercel-storage.com/drive/organizations/org_1/Series%20A/video.mp4",
+      downloadUrl:
+        "https://store.private.blob.vercel-storage.com/drive/organizations/org_1/Series%20A/video.mp4?download=1",
+      pathname: `${OWNER}Series A/video.mp4`,
+      size: 74_000_000,
+    });
+    privateReadUrl.mockResolvedValue(signedUrl);
+
+    const url = await driveReadUrl(`${OWNER}Series A/video.mp4`, 300_000, {
+      download: true,
+    });
+
+    expect(privateReadUrl).toHaveBeenCalledWith(
+      `${OWNER}Series A/video.mp4`,
+      "private-token",
+      300_000,
+    );
+    expect(url).toBe(signedUrl);
+  });
+
+  it("throws BlobNotFoundError when no store holds the object", async () => {
+    stores({ public: [], private: [] });
+
+    await expect(driveReadUrl(`${OWNER}missing.mp4`)).rejects.toBeInstanceOf(
+      blob.BlobNotFoundError,
+    );
   });
 });

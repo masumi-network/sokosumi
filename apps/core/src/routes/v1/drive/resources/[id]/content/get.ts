@@ -34,10 +34,9 @@ const route = withCoworkerContextHeaderParameters(
     method: "get",
     path: "/{id}/content",
     description: [
-      "Stream one file's current bytes, authorized per request.",
-      "The stored object key never reaches a reader; the detail view renders",
-      "from this route so no storage URL is handed out. A missing file and a",
-      "denied one answer the same way.",
+      "Stream one file's current bytes, authorized per request, honoring byte ranges.",
+      "Files over 25 MB redirect to a short-lived signed address.",
+      "A missing file and a denied one answer the same way.",
     ].join("\n"),
     tags: ["Drive"],
     request: { params: paramsSchema, query: querySchema },
@@ -46,9 +45,17 @@ const route = withCoworkerContextHeaderParameters(
         description: "File bytes",
         content: { "*/*": { schema: { type: "string", format: "binary" } } },
       },
+      206: {
+        description: "Requested byte range of the file",
+        content: { "*/*": { schema: { type: "string", format: "binary" } } },
+      },
+      302: {
+        description: "Signed address of a large file",
+      },
       401: jsonErrorResponse("Unauthorized"),
       403: jsonErrorResponse("Forbidden"),
       404: jsonErrorResponse("Not Found"),
+      416: jsonErrorResponse("Range Not Satisfiable"),
       // The entry is real but the object store is not configured here. A caller
       // should retry rather than treat the file as deleted.
       503: jsonErrorResponse("Service Unavailable - file storage unavailable"),
@@ -73,13 +80,21 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       actor: context.actor,
       resourceId: id,
       download: query.download === "true",
+      range: c.req.header("range"),
     });
 
-    return c.body(result.stream, 200, {
+    if (result.kind === "redirect") {
+      c.header("cache-control", "private, no-store");
+      return c.redirect(result.location, 302);
+    }
+
+    return c.body(result.stream, result.contentRange ? 206 : 200, {
       "content-type": result.contentType,
       ...(result.size === null
         ? {}
         : { "content-length": String(result.size) }),
+      "accept-ranges": "bytes",
+      ...(result.contentRange ? { "content-range": result.contentRange } : {}),
       // The bytes are immutable for a revision, but permission to read them
       // is not. `no-cache` keeps the browser's copy and forces it back
       // through this route — which re-checks access — before reuse, and the

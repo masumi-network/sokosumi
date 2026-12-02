@@ -248,6 +248,8 @@ export async function requestProjectSeoAnalysisInTransaction(
     plannedMonitorRun?: PlannedSeoMonitorRun;
     lightAuditPrice?: SeoLightAuditPrice;
     batch?: SeoAnalysisBatch;
+    /** Pages a sibling audit of the batch reads. */
+    excludePageUrls?: string[];
   } = {},
 ) {
   const { frozenScopeVersion, requireScheduledExecutor, plannedMonitorRun } =
@@ -331,6 +333,7 @@ export async function requestProjectSeoAnalysisInTransaction(
     analysis.id,
     context,
     options.lightAuditPrice,
+    options.excludePageUrls,
   );
   const task = await createTaskForActor(
     {
