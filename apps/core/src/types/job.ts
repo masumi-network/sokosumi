@@ -16,9 +16,14 @@ import { organizationSummaryFromLoadedRelation } from "@/helpers/loaded-relation
 import { mapOwnerSummary, mapWorkCreator } from "@/helpers/work-creator";
 import { mapWorkspaceSummary } from "@/helpers/workspace";
 
-export function flattenJob(
-  job: JobWithSummaryRelations | JobWithListSummaryRelations,
-) {
+import type { Network } from "@/lib/network";
+
+export type JobWithNetwork = (
+  | JobWithSummaryRelations
+  | JobWithListSummaryRelations
+) & { network: Network };
+
+export function flattenJob(job: JobWithNetwork) {
   const completedAt = getCompletedAt(job);
   const owner = mapOwnerSummary(`Job ${job.id}`, job);
 
@@ -58,10 +63,14 @@ export function flattenJob(
       job.organizationId,
       job.organization ?? null,
     ),
+    network: job.network,
   };
 }
 
-export function serializeJobDetails(job: JobWithSokosumiStatus) {
+export function serializeJobDetails(
+  job: JobWithSokosumiStatus,
+  network: Network,
+) {
   const owner = mapOwnerSummary(`Job ${job.id}`, job);
 
   return {
@@ -142,5 +151,6 @@ export function serializeJobDetails(job: JobWithSokosumiStatus) {
       })),
     })),
     share: job.share ?? null,
+    network,
   };
 }

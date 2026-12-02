@@ -367,7 +367,7 @@ export async function getPublicSharedResourceByToken(token: string) {
     return {
       kind: "job" as const,
       share,
-      job: serializeJobDetails(mapJobWithStatus(share.job)),
+      job: serializeJobDetails(mapJobWithStatus(share.job), "mainnet"),
     };
   }
 
