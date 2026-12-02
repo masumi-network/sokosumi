@@ -1,2 +1,3 @@
-ALTER TABLE "account" ADD COLUMN "providerHandle" TEXT;
-CREATE UNIQUE INDEX "account_twitter_accountId_key" ON "account"("accountId") WHERE "providerId" = 'twitter';
+SET lock_timeout = '5s';
+ALTER TABLE "account" ADD COLUMN IF NOT EXISTS "providerHandle" TEXT;
+RESET lock_timeout;
