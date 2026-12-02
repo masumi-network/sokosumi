@@ -1,3 +1,4 @@
+import { expectConsole } from "@sokosumi/utils/test-console";
 import {
   act,
   fireEvent,
@@ -171,22 +172,69 @@ describe("ImageStudio assistant lazy boundary", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("preloads StudioChat on lightbox edit-with-assistant intent without opening the panel", async () => {
+  it("preloads StudioChat when opening the lightbox without opening the panel", async () => {
     await renderFreshStudio();
 
     fireEvent.click(screen.getByRole("button", { name: /^openDetails/ }));
-    const dialog = screen.getByRole("dialog");
-    const editButton = within(dialog).getByRole("button", {
-      name: "Assistant.edit",
-    });
-
-    fireEvent.focus(editButton);
+    expect(screen.getByRole("dialog")).toBeVisible();
 
     await waitFor(() => expect(mocks.studioChatModuleLoad).toHaveBeenCalled());
     expect(mocks.useEveAgent).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("complementary", { name: "Assistant.title" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("contains a chunk load rejection during an open inside the assistant panel and recovers on retry", async () => {
+    const pendingFailure = Promise.withResolvers<void>();
+    let attempts = 0;
+    vi.doMock("./studio-chat", async (importOriginal) => {
+      attempts += 1;
+      mocks.studioChatModuleLoad();
+      if (attempts === 1) {
+        await pendingFailure.promise;
+        throw new Error("chunk load failed");
+      }
+      return importOriginal<typeof import("./studio-chat")>();
+    });
+
+    await renderFreshStudio();
+
+    const promptBox = screen.getByRole("textbox", {
+      name: "promptPlaceholder",
+    });
+    fireEvent.change(promptBox, { target: { value: "Keep this brief" } });
+
+    // Open the panel while the import is still pending, then reject it.
+    fireEvent.click(screen.getByRole("button", { name: "Assistant.title" }));
+    const panel = screen.getByRole("complementary", {
+      name: "Assistant.title",
+    });
+    expect(panel.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+
+    expectConsole(
+      "error",
+      "Error: [vitest] There was an error when mocking a module.",
+    );
+    await act(async () => {
+      pendingFailure.resolve();
+      await Promise.resolve();
+    });
+
+    // The failure stays inside the assistant panel; Studio's gallery and draft survive.
+    const alert = await within(panel).findByRole("alert");
+    expect(within(alert).getByText("Assistant.refreshFailed")).toBeVisible();
+    expect(promptBox).toHaveValue("Keep this brief");
+
+    // Clicking retry creates a fresh lazy load and mounts the composer.
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Assistant.retryConnection" }),
+    );
+    expect(
+      await within(panel).findByRole("textbox", { name: "placeholder" }),
+    ).toBeVisible();
+    expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(2);
+    expect(promptBox).toHaveValue("Keep this brief");
   });
 
   it("mounts StudioChat once on first open, keeps it mounted across close/reopen, and preserves draft, session, and mobile focus", async () => {

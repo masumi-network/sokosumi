@@ -528,7 +528,7 @@ describe("a gallery with work in it", () => {
     );
   });
 
-  it("searches the assistant in a narrow window and restores gallery search after closing it", () => {
+  it("searches the assistant in a narrow window and restores gallery search after closing it", async () => {
     const nativeMatch = window.matchMedia.bind(window);
     vi.spyOn(window, "matchMedia").mockImplementation((query) => {
       const media = nativeMatch(query);
@@ -561,6 +561,7 @@ describe("a gallery with work in it", () => {
       name: "Assistant.title",
     });
     expect(panel).toBeVisible();
+    await within(panel).findByRole("textbox", { name: "placeholder" });
     expect(field).toHaveAccessibleName("find");
     expect(mocks.loadOlder).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: "close" }));

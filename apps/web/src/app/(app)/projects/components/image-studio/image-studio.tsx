@@ -18,10 +18,12 @@ import {
   Loader2,
   X,
 } from "lucide-react";
-import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
+  Component,
+  lazy,
+  Suspense,
   useCallback,
   useMemo,
   useOptimistic,
@@ -37,6 +39,11 @@ import { Button } from "@/components/ui/button";
 import { useImageStudioSteadyDock } from "@/hooks/effects/use-image-studio-steady-dock";
 import { useImageStudioWorkspaceBrief } from "@/hooks/effects/use-image-studio-workspace-brief";
 import { useIntersectionObserver } from "@/hooks/effects/use-intersection-observer";
+import {
+  loadStudioChat,
+  preloadStudioChat,
+  usePrefetchStudioChat,
+} from "@/hooks/effects/use-prefetch-studio-chat";
 import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
 import {
@@ -134,20 +141,6 @@ const EMPTY_STUDIO_STATE: StudioState = {
   nextCursor: null,
 };
 
-let studioChatPromise: Promise<typeof import("./studio-chat")> | null = null;
-
-function loadStudioChat() {
-  studioChatPromise ??= import("./studio-chat").catch((error) => {
-    studioChatPromise = null;
-    throw error;
-  });
-  return studioChatPromise;
-}
-
-function preloadStudioChat() {
-  void loadStudioChat().catch(() => {});
-}
-
 function StudioChatLoading() {
   return (
     <div
@@ -159,13 +152,58 @@ function StudioChatLoading() {
   );
 }
 
-const StudioChat = dynamic(
-  () => loadStudioChat().then((module) => module.StudioChat),
-  {
-    ssr: false,
-    loading: () => <StudioChatLoading />,
-  },
-);
+function createStudioChat() {
+  return lazy(() =>
+    loadStudioChat().then((module) => ({ default: module.StudioChat })),
+  );
+}
+
+const InitialStudioChat = createStudioChat();
+
+interface StudioChatErrorBoundaryProps {
+  children: React.ReactNode;
+  errorMessage: string;
+  onRetry: () => void;
+  retryLabel: string;
+}
+
+interface StudioChatErrorBoundaryState {
+  failed: boolean;
+}
+
+class StudioChatErrorBoundary extends Component<
+  StudioChatErrorBoundaryProps,
+  StudioChatErrorBoundaryState
+> {
+  override state: StudioChatErrorBoundaryState = { failed: false };
+
+  static getDerivedStateFromError(): StudioChatErrorBoundaryState {
+    return { failed: true };
+  }
+
+  override render() {
+    if (this.state.failed) {
+      return (
+        <div className="p-4 text-sm" role="alert">
+          <p className="text-muted-foreground">{this.props.errorMessage}</p>
+          <Button
+            className="mt-2"
+            onClick={() => {
+              this.setState({ failed: false });
+              this.props.onRetry();
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {this.props.retryLabel}
+          </Button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 /** Which images the lightbox is showing, and why. */
 type Viewing = { mode: "single" } | { mode: "compare" } | null;
@@ -262,6 +300,9 @@ export function ImageStudio({
     open: boolean;
     asset: StudioAsset | null;
   } | null>(null);
+  const [StudioChatComponent, setStudioChatComponent] = useState(
+    () => InitialStudioChat,
+  );
   const assistantTriggerRef = useRef<HTMLButtonElement>(null);
   const assistantCloseRef = useRef<HTMLButtonElement>(null);
   const [prompt, setPrompt] = useImageStudioWorkspaceBrief(projectId);
@@ -1250,6 +1291,7 @@ export function ImageStudio({
   );
 
   const dock = useImageStudioSteadyDock(promptRef, showsNothing);
+  usePrefetchStudioChat(Boolean(activeProjectId && !readOnly));
   const assistantOpen = assistant?.open === true;
 
   function openAssistant(asset: StudioAsset | null) {
@@ -1461,6 +1503,7 @@ export function ImageStudio({
               onCompare={readOnly ? undefined : compareBatch}
               onSchedule={readOnly ? undefined : scheduleAsset}
               onOpen={(assetId) => {
+                if (activeProjectId && !readOnly) preloadStudioChat();
                 selectAsset(assetId);
                 setViewing({ mode: "single" });
               }}
@@ -1843,23 +1886,32 @@ export function ImageStudio({
               <X aria-hidden />
             </Button>
           </div>
-          <StudioChat
-            assets={state.assets}
-            jobs={state.jobs}
+          <StudioChatErrorBoundary
+            errorMessage={t("Assistant.refreshFailed")}
             key={activeProjectId}
-            labels={labels}
-            onActivity={(updates) => {
-              rememberHeadlines(updates);
-              void refresh();
-            }}
-            onPreviewAd={(asset) => {
-              selectAsset(asset.id);
-              setViewing({ mode: "single" });
-            }}
-            onSelectResult={(asset) => setAssistant({ open: true, asset })}
-            projectId={activeProjectId}
-            selectedAsset={assistant.asset}
-          />
+            onRetry={() => setStudioChatComponent(() => createStudioChat())}
+            retryLabel={t("Assistant.retryConnection")}
+          >
+            <Suspense fallback={<StudioChatLoading />}>
+              <StudioChatComponent
+                assets={state.assets}
+                jobs={state.jobs}
+                key={activeProjectId}
+                labels={labels}
+                onActivity={(updates) => {
+                  rememberHeadlines(updates);
+                  void refresh();
+                }}
+                onPreviewAd={(asset) => {
+                  selectAsset(asset.id);
+                  setViewing({ mode: "single" });
+                }}
+                onSelectResult={(asset) => setAssistant({ open: true, asset })}
+                projectId={activeProjectId}
+                selectedAsset={assistant.asset}
+              />
+            </Suspense>
+          </StudioChatErrorBoundary>
         </aside>
       ) : null}
     </div>
