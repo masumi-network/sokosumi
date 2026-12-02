@@ -16,9 +16,10 @@ import {
 } from "@/lib/seo/analysis-price";
 import { gscPropertyCovers } from "@/lib/seo/native-gsc-property";
 import { seoPageComparisonKey } from "@/lib/seo/related-page-selection";
-import type {
-  RequestSeoAnalysis,
-  SeoActor,
+import {
+  type RequestSeoAnalysis,
+  SEO_MAX_PAGES,
+  type SeoActor,
 } from "@/schemas/project-seo.schema";
 import { requireNoActiveSeoAnalysis } from "./project-seo-analysis-concurrency";
 import {
@@ -108,6 +109,9 @@ export function seoAnalysisBatchChildren(
         (page) => !pageIds.includes(page.id) && new URL(page.url).host === host,
       )
       .map((page) => page.url);
+    // The worker refuses a longer list, so the batch fails here before it writes a Task.
+    if (excludePageUrls.length > SEO_MAX_PAGES)
+      throw badRequest("Select fewer pages of one site for focus-page audits");
     return {
       focusPageId,
       pages,
