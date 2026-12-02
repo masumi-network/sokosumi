@@ -76,11 +76,52 @@ describe("onboardingStep", () => {
     ).toEqual({ step: "site", phase: "failed" });
   });
 
-  it("keeps reading while research runs after the Brand Brain is saved", () => {
+  it("keeps reading while research runs before the reveal lands", () => {
     expect(onboardingStep(saved({ work: running("research") }))).toEqual({
       step: "site",
       phase: "reading",
     });
+  });
+
+  it("unlocks asking or Brand once the reveal lands, even while research still runs", () => {
+    const reveal = {
+      positioning: "Rockets for founders",
+      insights: [],
+      buyers: [],
+    };
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [question()] },
+          work: running("research"),
+        }),
+      ),
+    ).toEqual({ step: "site", phase: "asking" });
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [question("yes")] },
+          work: running("research"),
+        }),
+      ),
+    ).toEqual({ step: "brand", phase: "review" });
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [question()] },
+          work: running("research"),
+        }),
+        ["questions"],
+      ),
+    ).toEqual({ step: "brand", phase: "review" });
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [] },
+          work: running("research"),
+        }),
+      ),
+    ).toEqual({ step: "brand", phase: "review" });
   });
 
   it("asks the unanswered questions before the Brand step", () => {

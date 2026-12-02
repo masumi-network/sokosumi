@@ -119,9 +119,13 @@ export function onboardingStep(
     return { step: "plan", phase: "planning" };
   }
   if (!overview.brandBrainConfirmedAt && !approved) {
-    // The essentials save before Cuso writes the reveal and his notes, so the
-    // read stays live until his turn ends.
-    if (work?.kind === "research" && work.status === "running") {
+    // Essentials can save before the reveal lands; once the reveal is in,
+    // unlock questions or Brand review without waiting for research cleanup.
+    if (
+      work?.kind === "research" &&
+      work.status === "running" &&
+      !overview.brandBrain.reveal
+    ) {
       return { step: "site", phase: "reading" };
     }
     if (asks) return { step: "site", phase: "asking" };

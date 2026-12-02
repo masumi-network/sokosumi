@@ -714,44 +714,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   }
 }
 
-.ob-found-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ob-found-list li {
-  display: grid;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: var(--radius-control);
-  background: var(--card);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ob-found-list li {
-    animation: ob-settle 450ms var(--ob-settle) backwards;
-  }
-}
-
-.ob-found-list b {
-  font-weight: 500;
-}
-
-.ob-found-list .ob-tile-source {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.ob-skeletons {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
-}
-
 .ob-skeleton {
   display: grid;
   gap: 8px;

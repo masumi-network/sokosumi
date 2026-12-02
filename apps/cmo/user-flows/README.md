@@ -6,7 +6,7 @@ What an owner typically does with Cuso, from hiring on, and what they expect. Ro
 
 | Flow                                                   | State (2026-12-01)                                                                                                                                   |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Hire and research](setup-hire-and-research.md)        | Invite-only (`CMO_HIRE_ALLOWLIST`). Progress fixed.                                                                                                  |
+| [Hire and research](setup-hire-and-research.md)        | Invite-only (`CMO_HIRE_ALLOWLIST`). Progress fixed; "What I found so far" removed; "See your brand" unlocks once the reveal lands.                   |
 | [Brand](setup-brand.md)                                | Works; light page-matched bottom action bar                                                                                                          |
 | [Strategy](setup-strategy.md)                          | Works; 3-step loading checklist (no Live box); one-at-a-time question card; light action bar; `cmo-v30` buyer-aware channel weighting                |
 | [Subscribe](setup-subscribe.md)                        | Works; opens on Monthly + Growth (saving on the Yearly switch), posts a month per plan, one legal line                                               |

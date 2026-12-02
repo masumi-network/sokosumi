@@ -15,6 +15,7 @@ import {
   asking,
   brain,
   draft,
+  richBrain,
   strategy,
   work,
 } from "../../test-fixtures/onboarding";
@@ -343,6 +344,78 @@ it("skips the questions for later and still reaches Brand", async () => {
   await press("See your brand");
   expect(text()).toContain("Looks like us");
   expect(text()).toContain("2 questions left");
+});
+
+it("unlocks See your brand immediately once the reveal lands, even while research still runs", async () => {
+  const answered = new Map<string, "yes" | "no" | "unsure">();
+  const runningWithReveal = (): CmoOverview =>
+    asking({
+      work: work("research"),
+      brandBrain: {
+        ...richBrain,
+        questions: (richBrain.questions ?? []).map((question) => ({
+          ...question,
+          answer: answered.get(question.id),
+        })),
+      },
+    });
+  const actions = actionsFor({
+    answerBrandQuestion: vi.fn(async ({ questionId, answer }) => {
+      answered.set(questionId, answer);
+      return runningWithReveal();
+    }),
+  });
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={runningWithReveal()}
+        messages={[]}
+        actions={actions}
+      />,
+    ),
+  );
+  expect(text()).not.toContain("What I found so far");
+  await press("Yes");
+  await press("No");
+  expect(text()).toContain("That's all I need.");
+  expect(button("See your brand").disabled).toBe(false);
+  await press("See your brand");
+  expect(text()).toContain("Looks like us");
+});
+
+it("waits on Site with a finishing note when questions finish before the reveal lands", async () => {
+  const answered = new Map<string, "yes" | "no" | "unsure">();
+  const runningWithoutReveal = (): CmoOverview =>
+    asking({
+      work: work("research"),
+      brandBrain: {
+        ...brain,
+        questions: (brain.questions ?? []).map((question) => ({
+          ...question,
+          answer: answered.get(question.id),
+        })),
+      },
+    });
+  const actions = actionsFor({
+    answerBrandQuestion: vi.fn(async ({ questionId, answer }) => {
+      answered.set(questionId, answer);
+      return runningWithoutReveal();
+    }),
+  });
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={runningWithoutReveal()}
+        messages={[]}
+        actions={actions}
+      />,
+    ),
+  );
+  await press("Yes");
+  await press("No");
+  expect(text()).toContain("Thanks. I'm finishing the read.");
+  expect(text()).not.toContain("See your brand");
+  expect(text()).not.toContain("Looks like us");
 });
 
 it("shows Skip at once as a finished card, pending until it lands", async () => {
