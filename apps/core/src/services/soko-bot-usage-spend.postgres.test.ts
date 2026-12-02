@@ -933,8 +933,10 @@ describe.skipIf(!enabled)(
               update: { cursorId },
             });
           }
+          // Fund above PRICE so a replay could land a second debit, while
+          // leaving the remaining PRICE / 4n below LOW_CREDITS_THRESHOLD.
           const payer = await person("Preprod wallet owner", [
-            { name: "crossing", cents: PRICE / 2n, expiresInDays: 30 },
+            { name: "crossing", cents: PRICE + PRICE / 4n, expiresInDays: 30 },
           ]);
           // The asker's access is decided at admission (30-3); settlement of an
           // admitted turn does not check it again.
@@ -951,16 +953,16 @@ describe.skipIf(!enabled)(
           await drainBackground();
           const result = await rows(payer);
           expect(result.usage).toMatchObject([
-            { referenceId: id, cents: PRICE / 2n },
+            { referenceId: id, cents: PRICE },
           ]);
           expect(result.transactions).toMatchObject([
             {
               userId: payer.memberId,
               organizationId: null,
-              amount: -(PRICE / 2n),
+              amount: -PRICE,
             },
           ]);
-          expect(result.consumptions).toMatchObject([{ amount: PRICE / 2n }]);
+          expect(result.consumptions).toMatchObject([{ amount: PRICE }]);
           expect(result.notifications).toEqual([
             expect.objectContaining({
               kind: "BILLING",
