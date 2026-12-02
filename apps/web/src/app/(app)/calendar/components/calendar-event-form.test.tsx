@@ -110,6 +110,13 @@ describe("CalendarEventForm find a time", () => {
     expect(first.className).toContain("aria-pressed:border-foreground");
   });
 
+  it("shows a face for you and each teammate guest", () => {
+    renderForm({ guests: ["ana@example.com", "kim@outside.example"] });
+    expect(screen.getByTestId("calendar-find-a-time-faces")).toHaveTextContent(
+      /^MA$/,
+    );
+  });
+
   it("names the host and outside guests it cannot check", () => {
     renderForm({ guests: ["ana@example.com", "kim@outside.example"] });
     expect(screen.getByTestId("calendar-find-a-time")).toHaveTextContent(
@@ -179,7 +186,7 @@ describe("CalendarEventForm find a time", () => {
       ],
     });
     expect(screen.getByRole("status")).toHaveTextContent(
-      "No time without a visible conflict in this view.",
+      "No free time we can see in this view. Try a later date.",
     );
     expect(screen.getByTestId("calendar-find-a-time")).not.toHaveTextContent(
       "No conflicts we can see",

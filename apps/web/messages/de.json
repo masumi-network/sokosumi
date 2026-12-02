@@ -12416,7 +12416,7 @@
         "guestSearch": "Name oder E-Mail hinzufügen",
         "addNotes": "Notizen hinzufügen",
         "freeTitle": "Keine sichtbaren Konflikte",
-        "freeNone": "Keine Zeit ohne sichtbaren Konflikt in dieser Ansicht. Probiere die nächste.",
+        "freeNone": "In dieser Ansicht sehen wir keine freie Zeit. Probiere ein späteres Datum.",
         "freeUnseen": "Kalender, die wir nicht sehen: {names}.",
         "freeFound": "{count, plural, one {# Zeit gefunden} other {# Zeiten gefunden}}",
         "undo": "Rückgängig"
