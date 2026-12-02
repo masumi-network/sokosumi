@@ -15091,6 +15091,7 @@
       },
       "historyLimited": "Es werden die neuesten {limit} Prüfungen und die neuesten {limit} Synchronisierungen für diese Seiten gezeigt. Ältere Einträge fehlen.",
       "audits": {
+        "searchTruncated": "Es werden die {count} besten Treffer angezeigt. Verfeinere deine Suche, um mehr zu sehen.",
         "archive": "Audit archivieren",
         "archiveTitle": "„{name}“ archivieren?",
         "archiveDescription": "Das Audit wird mit allen Prüfungen, Ergebnissen und den dafür erstellten Aufgaben für alle in diesem Workspace archiviert. Unter „Archivierte Audits“ kannst du es wiederherstellen. Aufgaben, die auf ihre Ausführung gewartet haben, werden als Entwürfe ohne Termin wiederhergestellt.",

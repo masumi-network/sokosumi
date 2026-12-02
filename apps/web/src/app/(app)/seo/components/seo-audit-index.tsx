@@ -59,6 +59,7 @@ export function SeoAuditIndex({
   addOpen = false,
   archived = false,
   searching = false,
+  truncated = false,
   searchField,
 }: {
   audits: SeoAuditSummary[];
@@ -70,6 +71,8 @@ export function SeoAuditIndex({
   addOpen?: boolean;
   archived?: boolean;
   searching?: boolean;
+  /** The search found more matches than the list shows. */
+  truncated?: boolean;
   searchField?: React.ReactNode;
 }) {
   const t = useTranslations("App.Seo");
@@ -249,6 +252,11 @@ export function SeoAuditIndex({
               );
             })}
           </ul>
+          {truncated ? (
+            <p role="status" className="text-muted-foreground px-2 text-xs">
+              {t("audits.searchTruncated", { count: audits.length })}
+            </p>
+          ) : null}
           {nextCursor ? (
             <div className="px-2">
               <Button variant="outline" asChild>

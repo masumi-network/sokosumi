@@ -180,6 +180,8 @@ describe("native SEO audit entry", () => {
     });
     expect(screen.getByRole("heading", { name: "Launch pages" })).toBeVisible();
     expect(screen.queryByText("Unrelated report")).toBeNull();
+    // Every match fits: no note says some were left out.
+    expect(screen.queryByText(/Refine your search/)).toBeNull();
     expect(
       m.listAudits.mock.calls.map(([input]) => [
         input.cursor,
@@ -218,6 +220,15 @@ describe("native SEO audit entry", () => {
         name: `Launch ${SEO_AUDIT_LIST_PAGE_MAX}`,
       }),
     ).toBeNull();
+    // The match it leaves out is not dropped in silence.
+    const note = screen.getByText(
+      messages.App.Seo.audits.searchTruncated.replace(
+        "{count}",
+        String(SEO_AUDIT_LIST_PAGE_MAX),
+      ),
+    );
+    expect(note).toBeVisible();
+    expect(note).toHaveAttribute("role", "status");
   });
 
   it("reads archived reports in the chosen project and keeps the cursor in the archive", async () => {

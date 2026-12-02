@@ -15091,6 +15091,7 @@
       },
       "historyLimited": "Se muestran las últimas {limit} comprobaciones y las últimas {limit} sincronizaciones de estas páginas. El historial anterior no se incluye.",
       "audits": {
+        "searchTruncated": "Se muestran las {count} mejores coincidencias. Afina tu búsqueda para ver más.",
         "archive": "Archivar auditoría",
         "archiveTitle": "¿Archivar «{name}»?",
         "archiveDescription": "Se archivarán la auditoría, todas sus comprobaciones y resultados, y las tareas creadas para ella. Este cambio afecta a todo el espacio de trabajo. Puedes restaurarla desde «Auditorías archivadas». Las tareas que estaban a la espera de ejecutarse se restauran como borradores sin programar.",

@@ -75,13 +75,14 @@ export default async function SeoPage({
       };
       const term = q?.trim();
       // A search shows its best matches up to one list page, so a poll reads them again in one request.
-      const index = term
+      const matches =
+        term &&
+        rankPageItems(await loadSeoAuditSearch(filters), term, (audit) => ({
+          primary: [audit.name],
+        }));
+      const index = matches
         ? {
-            audits: rankPageItems(
-              await loadSeoAuditSearch(filters),
-              term,
-              (audit) => ({ primary: [audit.name] }),
-            ).slice(0, SEO_AUDIT_LIST_PAGE_MAX),
+            audits: matches.slice(0, SEO_AUDIT_LIST_PAGE_MAX),
             pagination: null,
           }
         : await loadSeoAuditIndex({ ...filters, cursor });
@@ -95,6 +96,9 @@ export default async function SeoPage({
             }
             archived={archived}
             searching={Boolean(term)}
+            truncated={Boolean(
+              matches && matches.length > SEO_AUDIT_LIST_PAGE_MAX,
+            )}
             cursor={term ? null : (cursor ?? null)}
             audits={index.audits}
             projectId={projectId ?? null}

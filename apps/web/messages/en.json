@@ -15091,6 +15091,7 @@
       },
       "historyLimited": "Showing the latest {limit} checks and the latest {limit} syncs for these pages. Earlier history is not included.",
       "audits": {
+        "searchTruncated": "Showing the top {count} matches. Refine your search to see more.",
         "archive": "Archive audit",
         "archiveTitle": "Archive “{name}”?",
         "archiveDescription": "This audit will be archived for everyone in this workspace, along with all its checks, results and related tasks. You can restore it from Archived audits. Tasks that were waiting to run return as unscheduled drafts.",
