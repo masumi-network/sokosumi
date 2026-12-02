@@ -119,12 +119,16 @@ export function onboardingStep(
     return { step: "plan", phase: "planning" };
   }
   if (!overview.brandBrainConfirmedAt && !approved) {
-    // Essentials can save before the reveal lands; once the reveal is in,
-    // unlock questions or Brand review without waiting for research cleanup.
+    // Essentials can save before the reveal and questions land; once the
+    // reveal is in and questions have landed (or were skipped), unlock
+    // questions or Brand review without waiting for research cleanup.
+    const awaitingQuestions =
+      !skipped.includes("questions") &&
+      (overview.brandBrain.questions?.length ?? 0) === 0;
     if (
       work?.kind === "research" &&
       work.status === "running" &&
-      !overview.brandBrain.reveal
+      (!overview.brandBrain.reveal || awaitingQuestions)
     ) {
       return { step: "site", phase: "reading" };
     }

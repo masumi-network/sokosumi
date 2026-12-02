@@ -348,8 +348,11 @@ it("skips the questions for later and still reaches Brand", async () => {
 
 it("unlocks See your brand immediately once the reveal lands, even while research still runs", async () => {
   const answered = new Map<string, "yes" | "no" | "unsure">();
-  const runningWithReveal = (): CmoOverview =>
+  const runningWithReveal = (
+    overrides: Partial<CmoOverview> = {},
+  ): CmoOverview =>
     asking({
+      botStatus: "RUNNING",
       work: work("research"),
       brandBrain: {
         ...richBrain,
@@ -358,17 +361,21 @@ it("unlocks See your brand immediately once the reveal lands, even while researc
           answer: answered.get(question.id),
         })),
       },
+      ...overrides,
     });
+  let polledOverview: CmoOverview = runningWithReveal();
   const actions = actionsFor({
+    loadState: vi.fn(async () => ({ overview: polledOverview, messages: [] })),
     answerBrandQuestion: vi.fn(async ({ questionId, answer }) => {
       answered.set(questionId, answer);
-      return runningWithReveal();
+      polledOverview = runningWithReveal();
+      return polledOverview;
     }),
   });
   await act(async () =>
     root.render(
       <OnboardingFlow
-        overview={runningWithReveal()}
+        overview={polledOverview}
         messages={[]}
         actions={actions}
       />,
@@ -380,7 +387,19 @@ it("unlocks See your brand immediately once the reveal lands, even while researc
   expect(text()).toContain("That's all I need.");
   expect(button("See your brand").disabled).toBe(false);
   await press("See your brand");
-  expect(text()).toContain("Looks like us");
+  // While research wraps up, Brand opens for reading with Finishing up on the approve button.
+  expect(text()).toContain("Here's acme.io as I see it.");
+  expect(button("Finishing up").disabled).toBe(true);
+  // Once research finishes (bot becomes IDLE), Looks like us unlocks cleanly.
+  polledOverview = runningWithReveal({
+    botStatus: "IDLE",
+    work: work("research", { status: "done" }),
+  });
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+  });
+  expect(button("Looks like us").disabled).toBe(false);
 });
 
 it("waits on Site with a finishing note when questions finish before the reveal lands", async () => {

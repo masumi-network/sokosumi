@@ -83,7 +83,7 @@ describe("onboardingStep", () => {
     });
   });
 
-  it("unlocks asking or Brand once the reveal lands, even while research still runs", () => {
+  it("unlocks asking or Brand once reveal and questions land (or questions are skipped), even while research still runs", () => {
     const reveal = {
       positioning: "Rockets for founders",
       insights: [],
@@ -114,11 +114,32 @@ describe("onboardingStep", () => {
         ["questions"],
       ),
     ).toEqual({ step: "brand", phase: "review" });
+    // Reveal saved before questions land: stay reading while research runs so
+    // Brand never bounces back to Site/asking once questions arrive.
     expect(
       onboardingStep(
         saved({
           brandBrain: { ...brain, reveal, questions: [] },
           work: running("research"),
+        }),
+      ),
+    ).toEqual({ step: "site", phase: "reading" });
+    // Skipping questions unlocks Brand immediately even if none landed yet.
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [] },
+          work: running("research"),
+        }),
+        ["questions"],
+      ),
+    ).toEqual({ step: "brand", phase: "review" });
+    // A 0-question Brand Brain unlocks as soon as research finishes.
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [] },
+          work: running("research", "done"),
         }),
       ),
     ).toEqual({ step: "brand", phase: "review" });
