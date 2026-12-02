@@ -49,16 +49,12 @@ vi.mock("@/helpers/cron", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/helpers/cron")>()),
   computeNextRunWithMinimumInterval: computeNextRunMock,
 }));
-const { queryRawMock, runChangeFindManyMock, sharedQueryRawMock } = vi.hoisted(
-  () => ({
-    queryRawMock: vi.fn(),
-    runChangeFindManyMock: vi.fn(),
-    sharedQueryRawMock: vi.fn(),
-  }),
-);
+const { queryRawMock, runChangeFindManyMock } = vi.hoisted(() => ({
+  queryRawMock: vi.fn(),
+  runChangeFindManyMock: vi.fn(),
+}));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    $queryRaw: sharedQueryRawMock,
     $transaction: transactionMock,
     sokoBotSchedule: {
       findFirst: dueScheduleFindFirstMock,
@@ -258,7 +254,6 @@ describe("SokoBotSchedulesSyncService", () => {
     startTurnMock.mockResolvedValue({ turnId: "turn_1", status: "RUNNING" });
     botFindUniqueMock.mockResolvedValue(personalBot);
     runChangeFindManyMock.mockResolvedValue([]);
-    sharedQueryRawMock.mockResolvedValue([]);
   });
 
   it("walks on past runs skipped or moved from the Calendar, under the schedule lock", async () => {
@@ -2160,12 +2155,15 @@ describe("SokoBotSchedulesSyncService", () => {
       ...claimedRun,
       prompt: data.prompt,
     }));
-    sharedQueryRawMock.mockResolvedValue([
-      {
-        scheduledFor: lastSentAt,
-        finalAnswer: lastSentText,
-      },
-    ]);
+    runFindFirstMock.mockImplementation(async ({ where }) =>
+      where.turn
+        ? {
+            scheduledFor: lastSentAt,
+            turnId: "01960001-0001-7001-8001-000000000099",
+          }
+        : null,
+    );
+    turnFindUniqueMock.mockResolvedValue({ finalAnswer: lastSentText });
     workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
     chatRoomFindManyMock.mockResolvedValue([
       {
@@ -2214,11 +2212,16 @@ describe("SokoBotSchedulesSyncService", () => {
     // Recovering an already-wrapped occurrence does not double-wrap or let
     // the previous update's "#Finance" mention expand allowedRoomIds.
     startTurnMock.mockClear();
-    runFindFirstMock.mockResolvedValue(
-      expiredClaimedRun({
-        prompt: expectedWrapped,
-        schedule: ownerScheduleRow,
-      }),
+    runFindFirstMock.mockImplementation(async ({ where }) =>
+      where.turn
+        ? {
+            scheduledFor: lastSentAt,
+            turnId: "01960001-0001-7001-8001-000000000099",
+          }
+        : expiredClaimedRun({
+            prompt: expectedWrapped,
+            schedule: ownerScheduleRow,
+          }),
     );
     dueScheduleFindFirstMock.mockResolvedValue(null);
     await new SokoBotSchedulesSyncService().syncDueSchedules(

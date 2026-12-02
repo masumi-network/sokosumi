@@ -128,14 +128,50 @@ export function extractCustomScheduleCandidateText(
 /**
  * Reads the most recent chat message actually published by this schedule.
  * Suppressed runs are ignored so recurring checks always compare against what
- * the user actually received. Runs one schema-qualified SQL query on both
- * today's layout and split layout (avoiding Prisma's extra relation lookup).
+ * the user actually received. On today's layout, routes through `sharedDb` via
+ * `sharedTxAsNetworkDb` (never naming `soko_bot_schedule_run` in raw SQL or
+ * touching `networkDb`) and selects `turnId` first so Prisma does not emit a
+ * wasted `WHERE id IN (NULL)` second query when no prior delivery exists. On
+ * split layout, runs one schema-qualified SQL query via `scope.sharedDb`.
  */
 export async function readLastDeliveredScheduleMessage(
   scope: NetworkScope,
   scheduleId: string,
   excludeTurnId?: string,
 ): Promise<LastDeliveredScheduleMessage | null> {
+  const net = sharedTxAsNetworkDb(scope, scope.sharedDb);
+  if (net) {
+    const row = await net.sokoBotScheduleRun.findFirst({
+      where: {
+        scheduleId,
+        turnId: excludeTurnId
+          ? { not: null, notIn: [excludeTurnId] }
+          : { not: null },
+        turn: {
+          deliveries: {
+            some: {
+              status: "PUBLISHED",
+              purpose: "FINAL",
+              OR: [{ reason: null }, { reason: { not: "SILENT" } }],
+            },
+          },
+        },
+      },
+      orderBy: { scheduledFor: "desc" },
+      select: {
+        scheduledFor: true,
+        turnId: true,
+      },
+    });
+    if (!row?.turnId) return null;
+    const turn = await scope.sharedDb.sokoBotTurn.findUnique({
+      where: { id: row.turnId },
+      select: { finalAnswer: true },
+    });
+    const text = turn?.finalAnswer?.trim() ?? "";
+    if (!text) return null;
+    return { scheduledFor: row.scheduledFor, text };
+  }
   const [row] = await scope.sharedDb.$queryRaw<
     { scheduledFor: Date; finalAnswer: string | null }[]
   >`

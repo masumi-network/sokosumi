@@ -7,6 +7,7 @@ const {
   scheduleRunFindFirstMock,
   scheduleRunFindUniqueMock,
   toolCallFindManyMock,
+  turnFindUniqueMock,
 } = vi.hoisted(() => ({
   askSmallModelMock: vi.fn(),
   envState: { split: false },
@@ -14,6 +15,7 @@ const {
   scheduleRunFindFirstMock: vi.fn(),
   scheduleRunFindUniqueMock: vi.fn(),
   toolCallFindManyMock: vi.fn(),
+  turnFindUniqueMock: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -50,6 +52,9 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     sokoBotToolCall: {
       findMany: toolCallFindManyMock,
+    },
+    sokoBotTurn: {
+      findUnique: turnFindUniqueMock,
     },
   },
 }));
@@ -241,14 +246,16 @@ describe("readLastDeliveredScheduleMessage", () => {
     envState.split = false;
   });
 
-  it("queries only PUBLISHED FINAL non-SILENT deliveries in one SQL query on today's layout", async () => {
+  it("queries only PUBLISHED FINAL non-SILENT deliveries on today's layout without touching raw SQL", async () => {
     const sentAt = new Date("2026-12-02T09:00:00.000Z");
-    queryRawMock.mockResolvedValue([
-      {
-        scheduledFor: sentAt,
-        finalAnswer: "Arvemo Update: Neue Kampagne live.",
-      },
-    ]);
+    const previousTurnId = "01960001-0001-7001-8001-000000000019";
+    scheduleRunFindFirstMock.mockResolvedValue({
+      scheduledFor: sentAt,
+      turnId: previousTurnId,
+    });
+    turnFindUniqueMock.mockResolvedValue({
+      finalAnswer: "Arvemo Update: Neue Kampagne live.",
+    });
 
     const result = await readLastDeliveredScheduleMessage(
       testNetworkScope(),
@@ -260,15 +267,45 @@ describe("readLastDeliveredScheduleMessage", () => {
       scheduledFor: sentAt,
       text: "Arvemo Update: Neue Kampagne live.",
     });
-    expect(queryRawMock).toHaveBeenCalledTimes(1);
-    const [sqlStrings, ...values] = queryRawMock.mock.calls[0] ?? [];
-    const sqlText = Array.isArray(sqlStrings) ? sqlStrings.join("?") : "";
-    expect(sqlText).toContain("PUBLISHED");
-    expect(sqlText).toContain("FINAL");
-    expect(sqlText).toContain("SILENT");
-    expect(values).toContain(SCHEDULE_ID);
-    expect(values).toContain(TURN_ID);
-    expect(scheduleRunFindFirstMock).not.toHaveBeenCalled();
+    expect(scheduleRunFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          scheduleId: SCHEDULE_ID,
+          turnId: { not: null, notIn: [TURN_ID] },
+          turn: {
+            deliveries: {
+              some: {
+                status: "PUBLISHED",
+                purpose: "FINAL",
+                OR: [{ reason: null }, { reason: { not: "SILENT" } }],
+              },
+            },
+          },
+        }),
+        orderBy: { scheduledFor: "desc" },
+        select: { scheduledFor: true, turnId: true },
+      }),
+    );
+    expect(turnFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: previousTurnId },
+      select: { finalAnswer: true },
+    });
+    expect(queryRawMock).not.toHaveBeenCalled();
+  });
+
+  it("skips the sokoBotTurn lookup when no prior delivered run exists on today's layout", async () => {
+    scheduleRunFindFirstMock.mockResolvedValue(null);
+
+    const result = await readLastDeliveredScheduleMessage(
+      testNetworkScope(),
+      SCHEDULE_ID,
+      TURN_ID,
+    );
+
+    expect(result).toBeNull();
+    expect(scheduleRunFindFirstMock).toHaveBeenCalledTimes(1);
+    expect(turnFindUniqueMock).not.toHaveBeenCalled();
+    expect(queryRawMock).not.toHaveBeenCalled();
   });
 
   it("uses scope.sharedDb.$queryRaw on split layout instead of global prisma.$queryRaw", async () => {
@@ -299,6 +336,7 @@ describe("readLastDeliveredScheduleMessage", () => {
     expect(scopeQueryRaw).toHaveBeenCalledTimes(1);
     expect(queryRawMock).not.toHaveBeenCalled();
     expect(scheduleRunFindFirstMock).not.toHaveBeenCalled();
+    expect(turnFindUniqueMock).not.toHaveBeenCalled();
   });
 });
 
@@ -307,7 +345,8 @@ describe("evaluateCustomScheduleNovelty & evaluateCustomScheduleTurnNovelty", ()
     vi.clearAllMocks();
     envState.split = false;
     toolCallFindManyMock.mockResolvedValue([]);
-    queryRawMock.mockResolvedValue([]);
+    scheduleRunFindFirstMock.mockResolvedValue(null);
+    turnFindUniqueMock.mockResolvedValue(null);
   });
 
   it("suppresses German no-op marketing check repeating the same old unanswered question", async () => {
@@ -331,9 +370,13 @@ describe("evaluateCustomScheduleNovelty & evaluateCustomScheduleTurnNovelty", ()
       { capability: "list_tasks", input: {}, disposition: null },
       { capability: "update_memory", input: {}, disposition: "APPLIED" },
     ]);
-    queryRawMock.mockResolvedValue([
-      { scheduledFor: previousSentAt, finalAnswer: previousText },
-    ]);
+    scheduleRunFindFirstMock.mockResolvedValue({
+      scheduledFor: previousSentAt,
+      turnId: "01960001-0001-7001-8001-000000000019",
+    });
+    turnFindUniqueMock.mockResolvedValue({
+      finalAnswer: previousText,
+    });
     askSmallModelMock.mockResolvedValue({
       output: {
         shouldPost: false,
