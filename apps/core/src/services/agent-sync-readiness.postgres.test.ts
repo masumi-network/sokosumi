@@ -10,7 +10,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { observing, statements } from "@/test/spend-comparison";
@@ -173,7 +173,7 @@ it.skipIf(!enabled).each([
         for (const tick of canonical.ticks)
           for (const row of tick.rows)
             row.key = row.key.replace(/^preprod:/, "");
-      writeRecordedBaselineText(file, JSON.stringify(canonical));
+      writeRecordedBaseline(file, canonical);
     }
     const base = JSON.parse(readFileSync(file, "utf8")) as {
       sql: string[];
@@ -292,7 +292,7 @@ it
             }
           : call.row,
       }));
-      writeRecordedBaselineText(file, JSON.stringify(canonical));
+      writeRecordedBaseline(file, canonical);
     }
     const expected = JSON.parse(readFileSync(file, "utf8")) as typeof calls;
     if (scope.network === "preprod") {

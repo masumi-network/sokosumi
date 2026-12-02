@@ -1,6 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { globSync, readFileSync, statSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import {
+  existsSync,
+  globSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import files from "../src/test/parity-baseline-files.json" with {
@@ -13,7 +21,12 @@ if (process.env.CI !== undefined)
 if (process.env.RECORD_BASE !== "1")
   throw new Error("Set RECORD_BASE=1 to replace a recorded parity fixture.");
 const file = process.argv[2];
-if (process.argv.length !== 3 || !files.includes(file))
+const acceptBusiness = process.argv[3] === "--accept-business-changes";
+if (
+  (process.argv.length !== 3 &&
+    !(process.argv.length === 4 && acceptBusiness)) ||
+  !files.includes(file)
+)
   throw new Error(
     "Pass exactly one complete src/...postgres.test.ts path listed in src/test/parity-baseline-files.json.",
   );
@@ -26,9 +39,12 @@ const core = fileURLToPath(new URL("..", import.meta.url));
 const beforeFixtures = new Map(
   globSync("src/**/*.json", { cwd: core }).map((path) => [
     path,
-    statSync(resolve(core, path)).mtimeMs,
+    readFileSync(resolve(core, path)),
   ]),
 );
+const scratch = mkdtempSync(join(tmpdir(), "parity-record-"));
+const report = join(scratch, "business-changes.jsonl");
+let completed = false;
 const adminUrl = new URL(template);
 adminUrl.pathname = "/postgres";
 const admin = new Client({ connectionString: adminUrl.toString() });
@@ -40,7 +56,7 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv) {
   if (result.error) throw result.error;
   if (result.status !== 0)
     throw new Error(
-      `${basename(command)} failed (${result.status}); restore an unintended fixture change with git restore.`,
+      `${basename(command)} failed (${result.status}); fixture changes have been rolled back.`,
     );
 }
 try {
@@ -50,6 +66,7 @@ try {
       "utf8",
     ),
   );
+  const layouts: { name: string; env: NodeJS.ProcessEnv }[] = [];
   for (const layout of ["today", "split"]) {
     if (layout === "split" && pending.has(file)) {
       console.log(
@@ -65,6 +82,9 @@ try {
     database.pathname = `/${name}`;
     const env: NodeJS.ProcessEnv = {
       ...process.env,
+      PARITY_RECORD_RUN: `${process.pid}:${file}`,
+      PARITY_RECORD_PHASE: "check",
+      PARITY_RECORD_REPORT: report,
       RUN_DATABASE_INTEGRATION_TESTS: "true",
       POSTGRES_TEST_DATABASE_PER_WORKER: "true",
       DATABASE_URL: database.toString(),
@@ -103,6 +123,9 @@ try {
         DATABASE_SCHEMA_PREPROD: "preprod",
       });
     }
+    layouts.push({ name, env });
+  }
+  const test = (env: NodeJS.ProcessEnv) =>
     run(
       "pnpm",
       [
@@ -115,10 +138,48 @@ try {
       ],
       env,
     );
+  for (const { env } of layouts) test(env);
+  const changes = existsSync(report)
+    ? readFileSync(report, "utf8").trim().split("\n").filter(Boolean)
+    : [];
+  if (changes.length) {
+    console.log(
+      "Business / transaction grouping changes (case and paths only):",
+    );
+    for (const change of changes) {
+      const entry = JSON.parse(change);
+      console.log(
+        `${entry.file}: ${entry.caseName}: ${entry.paths.join(", ")} differs`,
+      );
+    }
+    if (!acceptBusiness)
+      throw new Error(
+        "Refusing to replace business results. Check the business result first; use --accept-business-changes only to explicitly accept the listed changes.",
+      );
+  }
+  for (const { name, env } of layouts) {
+    // Start recording from the same empty database as the read-only comparison.
+    await admin.query(`DROP DATABASE ${quote(name)} WITH (FORCE)`);
+    await admin.query(
+      `CREATE DATABASE ${quote(name)} TEMPLATE ${quote(template.pathname.slice(1))}`,
+    );
+    if (env.DATABASE_SCHEMA_SHARED)
+      run(
+        "bash",
+        [
+          resolve(
+            core,
+            "../../packages/database/scripts/split-network-layout.sh",
+          ),
+          env.DATABASE_URL!,
+        ],
+        env,
+      );
+    test({ ...env, PARITY_RECORD_PHASE: "write" });
   }
   const written = globSync("src/**/*.json", { cwd: core }).filter(
     (path) =>
-      statSync(resolve(core, path)).mtimeMs !== beforeFixtures.get(path),
+      !beforeFixtures.get(path)?.equals(readFileSync(resolve(core, path))),
   );
   if (written.length)
     run(
@@ -128,12 +189,24 @@ try {
         "biome",
         "format",
         "--write",
-        "--no-errors-on-unmatched",
+        "--files-max-size=20000000",
+        "--error-on-warnings",
         ...written,
       ],
       process.env,
     );
+  completed = true;
 } finally {
+  if (!completed) {
+    for (const path of globSync("src/**/*.json", { cwd: core })) {
+      const before = beforeFixtures.get(path);
+      if (before) {
+        if (!before.equals(readFileSync(resolve(core, path))))
+          writeFileSync(resolve(core, path), before);
+      } else rmSync(resolve(core, path));
+    }
+  }
+  rmSync(scratch, { recursive: true });
   const { rows } = await admin.query<{ datname: string }>(
     "SELECT datname FROM pg_database WHERE starts_with(datname, $1)",
     [prefix + "_"],

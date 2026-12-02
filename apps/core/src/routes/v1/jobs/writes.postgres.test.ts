@@ -2,7 +2,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 /**
  * Slice 25-3: Job writes that move no money, shared Task move Job update,
@@ -2062,34 +2062,6 @@ describe.runIf(enabled && !onSplitLayout)(
                   "txBoundaries",
                 ]),
             });
-            expect(entry.status, key).toBe(expected.status);
-            expect(entry.body, `${key} body`).toBe(expected.body);
-            expect(
-              entry.jobRowsExact,
-              `${key} all-column Job rows + exact timestamps`,
-            ).toBe(expected.jobRowsExact);
-            expect(
-              entry.jobInputRowsExact,
-              `${key} all-column jobInput rows + exact timestamps`,
-            ).toBe(expected.jobInputRowsExact);
-            expect(entry.rows, `${key} rows`).toBe(expected.rows);
-            expect(entry.sellerCalls, `${key} sellerCalls`).toEqual(
-              expected.sellerCalls,
-            );
-            expect(
-              entry.publishedInvalidations,
-              `${key} invalidations`,
-            ).toEqual(expected.publishedInvalidations);
-            expect(entry.statementCount, `${key} stmt count`).toBe(
-              expected.statementCount,
-            );
-            expect(entry.txBoundaries, `${key} transaction boundaries`).toEqual(
-              expected.txBoundaries,
-            );
-            expect(
-              entry.statementsOrdered,
-              `${key} exact SQL + literal bound values + order`,
-            ).toBe(expected.statementsOrdered);
           };
 
           for (const [
@@ -2144,7 +2116,15 @@ describe.runIf(enabled && !onSplitLayout)(
           nextBaseline[`share_put_invalid_header:${suffix}`] = invalidEntry;
           if (baseline) {
             const exp = baseline[`share_put_invalid_header:${suffix}`];
-            expect(invalidEntry).toEqual(exp);
+            expectRecordedParity(invalidEntry, exp, {
+              caseName: `share_put_invalid_header:${suffix}`,
+              business: (value) =>
+                withoutRecordedFields(value, [
+                  "statementCount",
+                  "statementsOrdered",
+                  "txBoundaries",
+                ]),
+            });
           }
           recorded[`share_put_invalid_header:${suffix}`] = invalidHdr;
 
@@ -2163,10 +2143,10 @@ describe.runIf(enabled && !onSplitLayout)(
       }
 
       if (recording) {
-        writeRecordedBaselineText(
-          basePath,
-          `${JSON.stringify({ ...nextBaseline, __recordedOnHead: true }, null, 2)}\n`,
-        );
+        writeRecordedBaseline(basePath, {
+          ...nextBaseline,
+          __recordedOnHead: true,
+        });
       }
       if (rawTracePath) {
         writeFileSync(rawTracePath, `${JSON.stringify(recorded, null, 2)}\n`);

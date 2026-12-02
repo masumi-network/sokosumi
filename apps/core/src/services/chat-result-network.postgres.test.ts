@@ -2,7 +2,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 /**
  * A result card reads the Network that recorded it, on a real PostgreSQL with
@@ -818,10 +818,7 @@ describe.runIf(Boolean(privateDatabase))(
             ? JSON.parse(readFileSync(basePath, "utf8"))
             : {};
           bases[layout] = recording;
-          writeRecordedBaselineText(
-            basePath,
-            `${JSON.stringify(bases, null, 2)}\n`,
-          );
+          writeRecordedBaseline(basePath, bases);
         }
         const base: Record<string, ComparableObservation> = JSON.parse(
           readFileSync(basePath, "utf8"),
@@ -1065,10 +1062,7 @@ describe.runIf(Boolean(privateDatabase))(
           ? JSON.parse(readFileSync(credentialsPath, "utf8"))
           : {};
         bases[layout] = cells;
-        writeRecordedBaselineText(
-          credentialsPath,
-          `${JSON.stringify(bases, null, 2)}\n`,
-        );
+        writeRecordedBaseline(credentialsPath, bases);
       }
       const base: typeof cells = JSON.parse(
         readFileSync(credentialsPath, "utf8"),

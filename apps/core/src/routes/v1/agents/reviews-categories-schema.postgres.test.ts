@@ -2,7 +2,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 // Recorded on origin/main at 48866eb2b, with the same routes, seed and clock.
 // RECORD_AGENT_CATALOG_PR2_BASE=true writes the public-layout recording.
@@ -1056,7 +1056,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
       } as RecordedSnapshot;
       if (recording) {
         expect(onSplitLayout).toBe(false);
-        writeRecordedBaselineText(path, `${JSON.stringify(result, null, 2)}\n`);
+        writeRecordedBaseline(path, result);
       } else {
         const base = JSON.parse(readFileSync(path, "utf8")) as RecordedSnapshot;
         expectRecordedParity(expandRecorded(result), expectedFromBase(base), {

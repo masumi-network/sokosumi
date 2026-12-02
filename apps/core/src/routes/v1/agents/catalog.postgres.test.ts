@@ -2,7 +2,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 // Recorded on origin/main at 18d849492, with the same routes, seed and clock.
 // RECORD_AGENT_CATALOG_BASE=true writes the public-layout recording.
@@ -356,7 +356,7 @@ it
       if (scopeNetwork === "preprod") return;
       if (recording) {
         expect(onSplitLayout).toBe(false);
-        writeRecordedBaselineText(path, JSON.stringify(result, null, 2) + "\n");
+        writeRecordedBaseline(path, result);
       } else {
         const business = (value: unknown) => {
           const captured = value as typeof result;

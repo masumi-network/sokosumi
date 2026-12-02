@@ -28,7 +28,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 import { observing, type Statement, statements } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
@@ -401,7 +401,7 @@ it
           2,
         ).replaceAll(suffix, "<run>");
         if (recording && rail === "Mainnet" && !header && !onSplitLayout) {
-          writeRecordedBaselineText(baseFile, `${json}\n`);
+          writeRecordedBaseline(baseFile, JSON.parse(json));
         } else if (header !== "preprod") {
           expectRecordedParity(
             catalogComparison(json),

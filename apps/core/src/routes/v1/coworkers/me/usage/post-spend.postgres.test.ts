@@ -38,7 +38,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 
 interface SentStatement {
@@ -415,10 +415,11 @@ function expectAsOnBase(
   const key = `${layout}: ${name}`;
   if (recording) {
     expect(onSplitLayout, "record on today's layout").toBe(false);
-    writeRecordedBaselineText(
-      BASE_FILE,
-      `${JSON.stringify({ ...recorded(), __recordedOnHead: true, [key]: observed }, null, 2)}\n`,
-    );
+    writeRecordedBaseline(BASE_FILE, {
+      ...recorded(),
+      __recordedOnHead: true,
+      [key]: observed,
+    });
     return;
   }
   const base = recorded()[key] as Observed | undefined;

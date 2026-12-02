@@ -2,7 +2,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 /**
  * The hire's lookup (`requireAgentForHire`), on a real PostgreSQL at the
@@ -759,10 +759,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
     const base = existsBase();
     if (recording) {
       expect(onSplitLayout).toBe(false);
-      writeRecordedBaselineText(
-        basePath,
-        `${JSON.stringify({ ...base, ...recorded }, null, 2)}\n`,
-      );
+      writeRecordedBaseline(basePath, { ...base, ...recorded });
       return;
     }
     if (!onSplitLayout) {

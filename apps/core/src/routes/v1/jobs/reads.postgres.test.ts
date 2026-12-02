@@ -3,7 +3,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 import "@hono/zod-openapi";
 import { createHash } from "node:crypto";
@@ -699,10 +699,7 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
             { ...value, ordered: value.parallel },
           ]),
         );
-        writeRecordedBaselineText(
-          basePath,
-          `${JSON.stringify(stable, null, 2)}\n`,
-        );
+        writeRecordedBaseline(basePath, stable);
         return;
       }
       const baseline = JSON.parse(
@@ -780,7 +777,6 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
         {
           caseName: "original Task Job include",
           part: "SQL list / bindings / order",
-          business: (value) => withoutRecordedFields(value, ["statements"]),
         },
       );
     },

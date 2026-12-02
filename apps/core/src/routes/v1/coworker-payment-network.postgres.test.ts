@@ -4,7 +4,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 /**
  * A Coworker's three payments (a Task event's charge, an x402 payment, usage)
@@ -165,10 +165,11 @@ function expectAsOnBase(
   now: (base: unknown) => unknown = (base) => base,
 ) {
   if (recording) {
-    writeRecordedBaselineText(
-      BASE_FILE,
-      `${JSON.stringify({ ...recorded(), __recordedOnHead: true, [key]: observed }, null, 2)}\n`,
-    );
+    writeRecordedBaseline(BASE_FILE, {
+      ...recorded(),
+      __recordedOnHead: true,
+      [key]: observed,
+    });
     return;
   }
   expectRecordedParity(

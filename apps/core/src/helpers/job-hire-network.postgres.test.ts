@@ -2,7 +2,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 /**
  * The hire on the request's Network (ticket 25), through the real routes
@@ -799,10 +799,10 @@ function expectAsOnMain(
           }
         : phase,
     );
-    writeRecordedBaselineText(
-      basePath,
-      `${JSON.stringify({ ...recorded(), [name]: { ...observed, statements: stable } }, null, 2)}\n`,
-    );
+    writeRecordedBaseline(basePath, {
+      ...recorded(),
+      [name]: { ...observed, statements: stable },
+    });
     return;
   }
   const base = recorded()[name];
@@ -1987,10 +1987,14 @@ describe.skipIf(!enabled)("the ids and times of 1,000 hires", () => {
         const seen = await idsOfHires(fixed);
         if (recording) {
           if (onSplitLayout) throw new Error("Record on today's layout only");
-          writeRecordedBaselineText(
-            basePath,
-            `${JSON.stringify({ ...recorded(), [`ids, ${fixed ? "fixed" : "running"} clock`]: { ...seen, allInOneMillisecond: fixed, idTimeAfterCreation: 0 } }, null, 2)}\n`,
-          );
+          writeRecordedBaseline(basePath, {
+            ...recorded(),
+            [`ids, ${fixed ? "fixed" : "running"} clock`]: {
+              ...seen,
+              allInOneMillisecond: fixed,
+              idTimeAfterCreation: 0,
+            },
+          });
           return;
         }
         const base = recorded()[`ids, ${fixed ? "fixed" : "running"} clock`];

@@ -1080,6 +1080,7 @@ describe.skipIf(!enabled)(
         const mixedScans = (await inspect(mixed, "mainnet")).filter((entry) =>
           entry.reads.includes(controlTable),
         ).length;
+        if (state !== "off") expect(baselineScans).toBeGreaterThan(0);
         expect(mixedScans).toBe(baselineScans);
         if (state === "off")
           for (const key of KEYS())

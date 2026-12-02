@@ -2,7 +2,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 // The admin Agent and rate routes as `origin/main` at e8e19a5d9 answers them,
 // with the same routes, seed and clock. RECORD_ADMIN_CATALOG_BASE=true writes
@@ -699,7 +699,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
       );
       if (recording) {
         expect(onSplitLayout).toBe(false);
-        writeRecordedBaselineText(path, JSON.stringify(result, null, 2) + "\n");
+        writeRecordedBaseline(path, result);
       } else {
         const base = JSON.parse(readFileSync(path, "utf8")) as typeof result;
         if (onSplitLayout) {

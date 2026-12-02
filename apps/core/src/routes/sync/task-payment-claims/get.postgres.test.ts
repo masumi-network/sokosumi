@@ -2,7 +2,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 /**
  * `GET /sync/task-payment-claims` and `GET /sync/preprod/task-payment-claims`
@@ -541,10 +541,7 @@ function expectAsRecorded(
     }
   };
   if (recording && seededRows === undefined) {
-    writeRecordedBaselineText(
-      BASE_FILE,
-      `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
-    );
+    writeRecordedBaseline(BASE_FILE, { ...recorded(), [key]: observed });
     return;
   }
   const base = recorded()[key];

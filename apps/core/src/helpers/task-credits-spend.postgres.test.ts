@@ -3,7 +3,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 /**
  * The Task writer (`createTaskEventTransaction`) on a real PostgreSQL, at the
@@ -272,14 +272,10 @@ function recorded(): Record<string, Record<string, unknown>> {
 function expectAsOnBase(key: string, observed: unknown) {
   if (recording) {
     const all = recorded();
-    writeRecordedBaselineText(
-      BASE_FILE,
-      `${JSON.stringify(
-        { ...all, [LAYOUT]: { ...all[LAYOUT], [key]: observed } },
-        null,
-        2,
-      )}\n`,
-    );
+    writeRecordedBaseline(BASE_FILE, {
+      ...all,
+      [LAYOUT]: { ...all[LAYOUT], [key]: observed },
+    });
     return;
   }
   const base = recorded()[LAYOUT]?.[key];

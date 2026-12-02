@@ -1,17 +1,34 @@
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { expect } from "vitest";
 
-export function recordingBaseline(): boolean {
-  if (process.env.RECORD_BASE !== "1") return false;
-  if (process.env.CI !== undefined)
+function recordingPhase(): string | undefined {
+  const run = process.env.PARITY_RECORD_RUN;
+  if (process.env.CI !== undefined && (run || process.env.RECORD_BASE === "1"))
     throw new Error(
       "RECORD_BASE is refused when CI is set; parity baselines must be reviewed locally.",
     );
-  return true;
+  const testPath = expect.getState().testPath;
+  if (!run || !testPath) return undefined;
+  const core = fileURLToPath(new URL("../..", import.meta.url));
+  const separator = run.indexOf(":");
+  if (
+    !/^\d+$/.test(run.slice(0, separator)) ||
+    run.slice(separator + 1) !== relative(core, testPath)
+  )
+    return undefined;
+  return process.env.PARITY_RECORD_PHASE;
+}
+
+export function recordingBaseline(): boolean {
+  return recordingPhase() === "write";
 }
 
 export function baselineCommand(
@@ -104,16 +121,7 @@ function difference(
     }
     if (there.size) return `${path}.${there.keys().next().value}: removed`;
   }
-  const hash = (value: unknown) =>
-    createHash("sha256")
-      .update(
-        JSON.stringify(value, (_key, item) =>
-          typeof item === "bigint" ? String(item) : item,
-        ) ?? "undefined",
-      )
-      .digest("hex")
-      .slice(0, 10);
-  return `${path}: changed (${hash(expected)} -> ${hash(actual)}; values redacted)`;
+  return `${path}: differs`;
 }
 
 export function expectRecordedParity(
@@ -131,23 +139,51 @@ export function expectRecordedParity(
   const sameBusiness = business
     ? isDeepStrictEqual(business(actual), business(expected))
     : undefined;
-  const guidance = `This is a recorded parity baseline from the Network switch. If you changed this code path on purpose, re-record it with: ${baselineCommand()} and commit the fixture. If you did not, this is a real difference: check the business result first.`;
+  const concurrency = concurrencyProjection(actual);
+  const expectedConcurrency = concurrencyProjection(expected);
+  const sameConcurrency = isDeepStrictEqual(concurrency, expectedConcurrency);
+  const businessDelta = business
+    ? changedPaths(business(actual), business(expected))
+    : options.part === "SQL list / bindings / order"
+      ? []
+      : changedPaths(actual, expected);
+  const concurrencyDelta = changedPaths(concurrency, expectedConcurrency);
+  if (recordingPhase() === "check") {
+    const report = process.env.PARITY_RECORD_REPORT;
+    if (!report) throw new Error("Missing parity comparison report.");
+    if (businessDelta.length || concurrencyDelta.length)
+      appendFileSync(
+        report,
+        JSON.stringify({
+          file: relative(
+            fileURLToPath(new URL("../..", import.meta.url)),
+            expect.getState().testPath!,
+          ),
+          caseName,
+          paths: [...businessDelta, ...concurrencyDelta],
+        }) + "\n",
+      );
+    return;
+  }
+  const checkFirst =
+    "If you did not intend this change, this is a real difference: check the business result first.";
   if (business) {
     expect(
       sameBusiness,
-      `${caseName}: business result differs; ${difference(business(actual), business(expected))}\n${guidance}`,
+      `${caseName}: business result differs; ${difference(business(actual), business(expected))}\n${checkFirst}`,
     ).toBe(true);
   }
+  expect(
+    sameConcurrency,
+    `${caseName}: transaction grouping / concurrency / locking differs: this can be a real change in what commits together; ${difference(concurrency, expectedConcurrency)}\n${checkFirst}`,
+  ).toBe(true);
   const delta = difference(actual, expected);
   const part =
     options.part ??
     (business
       ? /\.(values|bindings|binds)\b/.test(delta)
         ? "bindings"
-        : delta.includes(": order changed") ||
-            /\.(ordered|parallel|sendOrder|sentBeforeAnswered|txBoundaries|inOrder|after)\b/.test(
-              delta,
-            )
+        : delta.includes(": order changed")
           ? "order"
           : "SQL list"
       : "business result");
@@ -155,10 +191,160 @@ export function expectRecordedParity(
     sameBusiness === true
       ? "only the recorded statements changed; results are identical\n"
       : "";
+  const guidance =
+    part === "business result"
+      ? checkFirst
+      : `This is a recorded parity baseline from the Network switch. If you changed this code path on purpose, re-record it with: ${baselineCommand()} and commit the fixture. ${checkFirst}`;
   expect(
     isDeepStrictEqual(actual, expected),
     `${caseName}: ${part} differs; ${delta}\n${identical}${guidance}`,
   ).toBe(true);
+}
+
+/** Fixed recorded contract paths and literal driver markers, not a SQL parser. */
+function concurrencyProjection(value: unknown): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  // shortcut: WITH may read or write; keep it protected until recordings include the driver command.
+  const isWrite = (text: string) =>
+    ["INSERT ", "UPDATE ", "DELETE ", "WITH "].some((prefix) =>
+      text.startsWith(prefix),
+    );
+  const isLock = (text: string) =>
+    ["FOR UPDATE", "FOR NO KEY UPDATE", "FOR SHARE", "FOR KEY SHARE"].some(
+      (marker) => text.includes(marker),
+    );
+  function visit(item: unknown, path: string, recorded = false): void {
+    if (item === null || typeof item !== "object") return;
+    if (Array.isArray(item)) {
+      if (recorded) {
+        const statements = item.flatMap((entry) => {
+          if (typeof entry === "string")
+            return [{ text: entry, values: undefined, transaction: undefined }];
+          if (!entry || typeof entry !== "object") return [];
+          const text = entry.sql ?? entry.text;
+          return typeof text === "string"
+            ? [
+                {
+                  text,
+                  values: entry.values ?? entry.bindings ?? entry.binds,
+                  transaction: entry.transaction,
+                },
+              ]
+            : [];
+        });
+        const contracts = statements.filter(
+          ({ text }) =>
+            ["BEGIN", "COMMIT", "ROLLBACK"].some(
+              (marker) => text === marker || text.startsWith(`${marker} `),
+            ) ||
+            text.startsWith("SET TRANSACTION ") ||
+            isWrite(text) ||
+            isLock(text),
+        );
+        if (contracts.length)
+          result[`${path}.grouping`] = contracts.map(
+            ({ text, values, transaction }) => ({
+              text,
+              transaction,
+              ...(isLock(text) ? { values } : {}),
+            }),
+          );
+        if (statements.some(({ text }) => text === "ROLLBACK")) {
+          let writeIndex = 0;
+          for (const entry of statements)
+            if (isWrite(entry.text))
+              result[`${path}.rolledBack.${writeIndex++}.bindings`] =
+                entry.values;
+        }
+      }
+      item.forEach((entry, index) =>
+        visit(entry, `${path}.${index}`, recorded),
+      );
+      return;
+    }
+    for (const [key, child] of Object.entries(item)) {
+      const next = path ? `${path}.${key}` : key;
+      if (key === "txBoundaries" && Array.isArray(child)) {
+        // shortcut: digest-only fixtures lack individual writes; keep relative boundaries conservative until they record write identities.
+        const first = child[0]?.index ?? 0;
+        result[next] = child.map((entry) => ({
+          ...entry,
+          index:
+            typeof entry.index === "number" ? entry.index - first : entry.index,
+        }));
+      } else if (key === "sendOrder" && Array.isArray(child)) {
+        // Counts change when a read is added; transaction/flow order still stays protected.
+        result[next] = child.map((entry) =>
+          typeof entry === "string" ? entry.replace(/^\d+ /, "") : entry,
+        );
+      } else if (key === "fanOut" && Array.isArray(child)) {
+        result[next] = child.filter(
+          (entry) =>
+            !entry ||
+            typeof entry !== "object" ||
+            !("reads" in entry) ||
+            Object.keys(entry).some(
+              (field) =>
+                !["reads", "connections", "sentBeforeAnyAnswered"].includes(
+                  field,
+                ),
+            ),
+        );
+      } else if (
+        key === "outsideTransactions" &&
+        child &&
+        typeof child === "object" &&
+        !Array.isArray(child)
+      ) {
+        result[next] = Object.fromEntries(
+          Object.entries(child).filter(
+            ([text]) => isWrite(text) || isLock(text),
+          ),
+        );
+      } else if (["fanOut", "sentBeforeAnswered"].includes(key))
+        result[next] = child;
+      else if (key === "transactions" && Array.isArray(child) && recorded) {
+        result[`${next}.length`] = child.length;
+        visit(child, next, true);
+      } else
+        visit(
+          child,
+          next,
+          recorded || ["statements", "sql", "lookup", "outside"].includes(key),
+        );
+    }
+  }
+  visit(value, "");
+  return result;
+}
+
+function changedPaths(
+  actual: unknown,
+  expected: unknown,
+  path = "$",
+): string[] {
+  if (isDeepStrictEqual(actual, expected)) return [];
+  if (
+    actual !== null &&
+    expected !== null &&
+    typeof actual === "object" &&
+    typeof expected === "object" &&
+    !(actual instanceof Date) &&
+    !(expected instanceof Date)
+  ) {
+    if (Array.isArray(actual) !== Array.isArray(expected)) return [path];
+    const here = actual as Record<string, unknown>;
+    const there = expected as Record<string, unknown>;
+    const paths = [
+      ...new Set([...Object.keys(here), ...Object.keys(there)]),
+    ].flatMap((key) =>
+      key in here && key in there
+        ? changedPaths(here[key], there[key], `${path}.${key}`)
+        : [`${path}.${key}`],
+    );
+    return paths.length ? paths : [path];
+  }
+  return [path];
 }
 
 /** Capture adapters supply stable ordering; preserve their case, array and transaction order. */
@@ -167,15 +353,10 @@ export function writeRecordedBaseline(
   value: unknown,
 ): void {
   if (!recordingBaseline())
-    throw new Error("Writing a baseline requires RECORD_BASE=1.");
+    throw new Error(
+      "Writing a baseline requires the file-scoped record-parity-baseline command.",
+    );
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
-}
-
-export function writeRecordedBaselineText(
-  path: string | URL,
-  json: string,
-): void {
-  writeRecordedBaseline(path, JSON.parse(json));
 }
 
 export function baselineValue(
@@ -207,7 +388,7 @@ export function baselineValue(
 
 export function baselineText(path: string | URL, observed: string): string {
   if (recordingBaseline()) {
-    writeFileSync(path, observed);
+    writeRecordedBaseline(path, JSON.parse(observed));
     return observed;
   }
   return readFileSync(path, "utf8");

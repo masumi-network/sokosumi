@@ -36,7 +36,7 @@ import {
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
-  writeRecordedBaselineText,
+  writeRecordedBaseline,
 } from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { inFlow, observePool, observing } from "@/test/spend-comparison";
@@ -1188,10 +1188,7 @@ function recorded(): Record<string, Observed> {
 /** The base case as `origin/main` recorded it; while recording, writes it. */
 function baseOf(key: string, observed: Observed): Observed {
   if (recording) {
-    writeRecordedBaselineText(
-      BASE_FILE,
-      `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
-    );
+    writeRecordedBaseline(BASE_FILE, { ...recorded(), [key]: observed });
     return observed;
   }
   const base = recorded()[key];
