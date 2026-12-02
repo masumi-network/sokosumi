@@ -36,6 +36,10 @@ import { serializableTransaction } from "@/lib/db/transaction";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { recheckSeoAuditSafely } from "./project-seo-audit-recheck-run";
+import {
+  BATCH_CHECK_KINDS,
+  seoCheckSummary,
+} from "./project-seo-check-summary";
 import { PAGE_RULE_KINDS } from "./project-seo-fix-results";
 import { notifySeoMonitorClicksDropSafely } from "./project-seo-monitor-clicks";
 import { notifySeoMonitorWorseSafely } from "./project-seo-monitor-notify";
@@ -386,6 +390,20 @@ export async function importProjectSeoAudit(
         : payload;
     const observedAt = new Date(payload.observedAt);
     const owner = seoOwnerData(actor);
+    const checkSummary =
+      analysis && BATCH_CHECK_KINDS.includes(payload.kind)
+        ? seoCheckSummary(
+            jsonInput(reportPayload),
+            new Set(
+              (
+                await tx.projectSeoPage.findMany({
+                  where: { id: { in: analysis.pageIds } },
+                  select: { url: true },
+                })
+              ).map((page) => page.url),
+            ),
+          )
+        : null;
     const canRecheck = PAGE_RULE_KINDS.has(payload.kind);
     if (canRecheck) {
       const ownerTable = sharedTable(
@@ -419,6 +437,7 @@ export async function importProjectSeoAudit(
         scopeVersion: analysis?.scopeVersion ?? 0,
         artifactHash,
         payload: jsonInput(reportPayload),
+        ...(checkSummary && { checkSummary: jsonInput(checkSummary) }),
         observedAt,
         ...(canRecheck && { createdAt: await databaseNow(tx) }),
         needsAuditRecheck,

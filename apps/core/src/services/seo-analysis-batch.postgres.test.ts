@@ -26,6 +26,7 @@ import {
   addProjectSeoPage,
   getProjectSeoWorkspace,
 } from "./project-seo.service";
+import { seoCheckSummary } from "./project-seo-check-summary";
 import { listSeoAudits } from "./seo-audit.service";
 
 vi.mock("@/middleware/auth", async (original) => ({
@@ -591,6 +592,115 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     );
   });
 
+  it("reads the facts of a check from its import summary without its payload, private issues only where they show", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const aAudit = rows.find((row) => focusOf(row) === ids.aHome)!;
+    const check = rows.find((row) => row.kind === "page_check")!;
+    const reports = [
+      {
+        row: aAudit,
+        result: saved(
+          aAudit,
+          [pages.aHome, pages.aPricing],
+          [{ ...finding, pageUrl: pages.aHome }],
+          "2026-11-02T12:00:00.000Z",
+        ),
+        scope: new Set([pages.aHome, pages.aPricing]),
+      },
+      {
+        row: check,
+        result: saved(check, [pages.cHome], [], "2026-11-03T12:00:00.000Z"),
+        scope: new Set([pages.cHome]),
+      },
+    ];
+    await prisma.projectSeoObservation.createMany({
+      data: [
+        ...reports.map(({ result }) => result),
+        {
+          id: randomUUID(),
+          auditId,
+          source: "seo_worker",
+          kind: "index_triage",
+          sourceKey: randomUUID(),
+          sourceTaskId: aAudit.taskId,
+          ownerId: userId,
+          visibility: "PRIVATE",
+          pageIds: aAudit.pageIds,
+          artifactHash: randomUUID(),
+          observedAt: new Date("2026-11-02T12:05:00.000Z"),
+          payload: {
+            version: 1,
+            taskId: aAudit.taskId,
+            receiptHash: "a".repeat(64),
+            checkedAt: "2026-11-02T12:05:00.000Z",
+            assessments: [
+              {
+                pageUrl: pages.aPricing,
+                status: "issue",
+                report: true,
+                reason: "Not indexed",
+                suggestedFix: "Request indexing",
+                evidence: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    // The page filter shows the page check: the full audit is a sibling whose payload the workspace did not load.
+    const facts = async (includePrivateIndexing: boolean) =>
+      (
+        await getProjectSeoWorkspace(
+          actor,
+          { pageIds: [ids.cHome] },
+          { includePrivateIndexing },
+        )
+      ).analysisBatches?.[0]?.checks
+        .map(({ analysisId, savedAt, issues }) => ({
+          analysisId,
+          savedAt,
+          issues,
+        }))
+        .sort((a, b) => a.analysisId.localeCompare(b.analysisId));
+    const fromPayload = await facts(true);
+    const fromPayloadPublic = await facts(false);
+    expect(
+      fromPayload?.find((row) => row.analysisId === aAudit.id)?.issues,
+    ).toBe(2);
+    expect(
+      fromPayloadPublic?.find((row) => row.analysisId === aAudit.id)?.issues,
+    ).toBe(1);
+    for (const { result, scope } of reports)
+      await prisma.projectSeoObservation.update({
+        where: { id: result.id },
+        data: { checkSummary: seoCheckSummary(result.payload, scope)! },
+      });
+    using findObservations = vi.spyOn(prisma.projectSeoObservation, "findMany");
+
+    expect(await facts(true)).toEqual(fromPayload);
+    expect(await facts(false)).toEqual(fromPayloadPublic);
+    const payloadReads = () =>
+      findObservations.mock.calls.filter(([args]) =>
+        reports.some(({ result }) =>
+          JSON.stringify(args?.where ?? null).includes(result.id),
+        ),
+      );
+    expect(payloadReads()).toEqual([]);
+    // A summary of other pages than the check's own counts other pages: the payload answers instead.
+    await prisma.projectSeoObservation.update({
+      where: { id: reports[0]!.result.id },
+      data: {
+        checkSummary: seoCheckSummary(
+          reports[0]!.result.payload,
+          new Set([pages.aHome]),
+        )!,
+      },
+    });
+    expect(await facts(true)).toEqual(fromPayload);
+    expect(payloadReads()).toHaveLength(1);
+  });
+
   it("reads only checks of a batch for the saved results outside the analyses in view", async () => {
     await setBalance(3_000n);
     const single = await request(
@@ -817,9 +927,11 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       const idReads = (
         (await Promise.all(
           rawRead.mock.results.map((result) => result.value),
-        )) as unknown[][]
-      ).filter((rows) =>
-        rows.some((row) => Object.hasOwn(row as object, "sourceTaskId")),
+        )) as { id: string; sourceTaskId?: string }[][]
+      ).flatMap((rows) =>
+        rows.some((row) => Object.hasOwn(row, "sourceTaskId"))
+          ? [rows.map(({ id, sourceTaskId }) => ({ id, sourceTaskId }))]
+          : [],
       );
       expect(idReads).toEqual([
         [

@@ -4,10 +4,7 @@ import type {
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { seoIssueKey } from "@sokosumi/utils";
 import { internalServerError } from "@/helpers/error";
-import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
-import { scopedObservationChecks } from "@/helpers/seo-checklist-breakdown";
 import prisma from "@/lib/db/prisma";
 import { storedSeoAnalysisBatch } from "@/lib/seo/analysis-batch";
 import type {
@@ -15,50 +12,19 @@ import type {
   SeoActor,
 } from "@/schemas/project-seo.schema";
 import { SEO_ATTENTION_TASK_STATUSES } from "./project-seo-analysis-concurrency";
-import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
-import { indexAuditFindings } from "./project-seo-index-projection";
 import {
-  normalizeSeoUrl,
-  seoLinkedTaskWhere,
-  seoOwnerWhere,
-} from "./project-seo-store";
+  BATCH_CHECK_KINDS,
+  type SeoCheckSummary,
+  seoBatchCheckIssues,
+  seoCheckSummary,
+  storedSeoCheckSummary,
+} from "./project-seo-check-summary";
+import { seoLinkedTaskWhere, seoOwnerWhere } from "./project-seo-store";
 import { seoAnalysisStatus } from "./seo-analysis-status";
 
 type SeoAnalysisBatch = NonNullable<
   ProjectSeoWorkspace["analysisBatches"]
 >[number];
-
-const BATCH_CHECK_KINDS = ["audit_full", "page_check"];
-
-/** The issues a check found on its own pages, as the runs row counts them: null where it checked nothing or only some of them. */
-export function seoBatchCheckIssues(
-  row: ProjectSeoObservation,
-  pageUrls: Set<string>,
-  privateRows: ProjectSeoObservation[],
-) {
-  const parsed = publicSeoPayloadSchema.safeParse(row.payload);
-  if (!parsed.success)
-    throw internalServerError("Stored SEO evidence is not readable");
-  // A page of the check that its report does not name (a page that timed out) leaves a count of only some pages.
-  const reported = new Set(parsed.data.pageUrls.map(normalizeSeoUrl));
-  if ([...pageUrls].some((url) => !reported.has(url))) return null;
-  const ownPage = (url: string) => pageUrls.has(normalizeSeoUrl(url));
-  const { coverage } = scopedObservationChecks(parsed.data, ownPage);
-  const issues =
-    new Set(
-      parsed.data.findings
-        .filter(
-          (item) =>
-            SEO_ISSUE_SEVERITIES.has(item.severity) && ownPage(item.pageUrl),
-        )
-        .map((item) => seoIssueKey({ observationId: row.id, ...item })),
-    ).size +
-    (indexAuditFindings(privateRows, [row], pageUrls, {}).counts.get(row.id) ??
-      0);
-  const incomplete =
-    !coverage.checked || coverage.failed || coverage.modules?.failed;
-  return issues === 0 && incomplete ? null : issues;
-}
 
 function batchState(
   statuses: SeoAnalysisBatch["checks"][number]["status"][],
@@ -70,20 +36,21 @@ function batchState(
   return failed ? "partial" : "completed";
 }
 
-/** The newest saved result of each Task, independent of filters. Only those payloads are read. */
-async function newestResults(
-  actor: SeoActor,
-  taskIds: string[],
-  loaded: ProjectSeoObservation[],
-) {
-  if (!taskIds.length) return new Map<string, ProjectSeoObservation>();
+type BatchResult = Pick<
+  ProjectSeoObservation,
+  "id" | "kind" | "sourceTaskId" | "observedAt" | "checkSummary"
+>;
+
+/** The newest saved result of each Task, independent of filters, without its payload. */
+async function newestResults(actor: SeoActor, taskIds: string[]) {
+  if (!taskIds.length) return new Map<string, BatchResult>();
   const owner =
     actor.owner.kind === "audit"
       ? PrismaRaw.sql`"auditId" = ${actor.owner.id}::uuid AND "projectId" IS NULL`
       : PrismaRaw.sql`"projectId" = ${actor.owner.id}::uuid AND "auditId" IS NULL`;
   // One row per Task, in the order of SEO_EVIDENCE_ORDER: a Task with many files still returns one row.
-  const rows = await prisma.$queryRaw<{ id: string; sourceTaskId: string }[]>`
-    SELECT DISTINCT ON ("sourceTaskId") id, "sourceTaskId"
+  const rows = await prisma.$queryRaw<BatchResult[]>`
+    SELECT DISTINCT ON ("sourceTaskId") id, kind, "sourceTaskId", "observedAt", "checkSummary"
     FROM ${sharedTable("project_seo_observation")}
     WHERE ${owner}
       AND "ownerId" IS NULL
@@ -91,20 +58,48 @@ async function newestResults(
       AND kind IN (${PrismaRaw.join(BATCH_CHECK_KINDS)})
     ORDER BY "sourceTaskId", "observedAt" DESC, "createdAt" DESC, id DESC
   `;
-  const loadedById = new Map(loaded.map((row) => [row.id, row]));
-  const missing = rows.flatMap(({ id }) => (loadedById.has(id) ? [] : [id]));
-  if (missing.length) {
-    const saved = await prisma.projectSeoObservation.findMany({
-      where: { id: { in: missing } },
-    });
-    for (const row of saved) loadedById.set(row.id, row);
-  }
   return new Map(
-    rows.flatMap(({ id, sourceTaskId }) => {
-      const result = loadedById.get(id);
-      return sourceTaskId && result ? [[sourceTaskId, result] as const] : [];
-    }),
+    rows.flatMap((row) =>
+      row.sourceTaskId ? [[row.sourceTaskId, row] as const] : [],
+    ),
   );
+}
+
+/**
+ * The summary of each result for the pages of its check. A result imported before the summary, or summarised for
+ * other pages, is read from its payload: from the rows the workspace loaded where it can, else in one read.
+ */
+async function checkSummaries(
+  checks: { result: BatchResult; scope: Set<string> }[],
+  loaded: ProjectSeoObservation[],
+) {
+  const summaries = new Map<string, SeoCheckSummary>();
+  const stale = checks.filter(({ result, scope }) => {
+    const stored = storedSeoCheckSummary(result.checkSummary, scope);
+    if (stored) summaries.set(result.id, stored);
+    return !stored;
+  });
+  const payloads = new Map(loaded.map((row) => [row.id, row.payload]));
+  const missing = [
+    ...new Set(
+      stale.flatMap(({ result }) =>
+        payloads.has(result.id) ? [] : [result.id],
+      ),
+    ),
+  ];
+  if (missing.length)
+    for (const row of await prisma.projectSeoObservation.findMany({
+      where: { id: { in: missing } },
+      select: { id: true, payload: true },
+    }))
+      payloads.set(row.id, row.payload);
+  for (const { result, scope } of stale) {
+    const summary = seoCheckSummary(payloads.get(result.id), scope);
+    if (!summary)
+      throw internalServerError("Stored SEO evidence is not readable");
+    summaries.set(result.id, summary);
+  }
+  return summaries;
 }
 
 /**
@@ -175,7 +170,7 @@ export async function loadSeoAnalysisBatches(
           select: { id: true, status: true, archivedAt: true },
         })
       : [],
-    newestResults(actor, taskIds, loaded),
+    newestResults(actor, taskIds),
     // The Search Console issues the runs row adds to an audit, read for every audit of the batch.
     privateMetricsAllowed && includePrivateIndexing && auditTaskIds.length
       ? prisma.projectSeoObservation.findMany({
@@ -201,6 +196,17 @@ export async function loadSeoAnalysisBatches(
       row.taskId ? taskById.get(row.taskId) : undefined,
     );
   const urlOf = new Map(pages.map((page) => [page.id, page.url]));
+  const scopeOf = (row: ProjectSeoAnalysis) =>
+    new Set(row.pageIds.flatMap((pageId) => urlOf.get(pageId) ?? []));
+  const summaries = await checkSummaries(
+    children.flatMap((row) => {
+      const result = row.taskId ? results.get(row.taskId) : undefined;
+      return BATCH_CHECK_KINDS.includes(row.kind) && result
+        ? [{ result, scope: scopeOf(row) }]
+        : [];
+    }),
+    loaded,
+  );
   const batches = ids.map((id) => {
     const rows = children.filter(
       (row) => storedSeoAnalysisBatch(row.request)?.id === id,
@@ -209,9 +215,7 @@ export async function loadSeoAnalysisBatches(
       .filter((row) => BATCH_CHECK_KINDS.includes(row.kind))
       .map((row) => {
         const result = row.taskId ? results.get(row.taskId) : undefined;
-        const pageUrls = new Set(
-          row.pageIds.flatMap((pageId) => urlOf.get(pageId) ?? []),
-        );
+        const summary = result && summaries.get(result.id);
         const task = row.taskId ? taskById.get(row.taskId) : undefined;
         const status = checkStatus(
           row,
@@ -228,9 +232,10 @@ export async function loadSeoAnalysisBatches(
           pageIds: row.pageIds,
           focusPageId: storedSeoAnalysisBatch(row.request)?.focusPageId ?? null,
           savedAt: result ? result.observedAt.toISOString() : null,
-          issues: result
-            ? seoBatchCheckIssues(result, pageUrls, privateRows)
-            : null,
+          issues:
+            result && summary
+              ? seoBatchCheckIssues(summary, result, privateRows)
+              : null,
         };
       });
     return {
