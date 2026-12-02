@@ -26,9 +26,10 @@ async function openAds(page: Page) {
   const marketing = page
     .getByRole("navigation", { name: "Main navigation" })
     .getByRole("button", { name: "Marketing" });
-  await you.or(marketing).first().waitFor();
-  // Right after sign-up, Home can still be settling and replace the visit.
-  await page.waitForLoadState("networkidle");
+  // Right after sign-up, Home forwards to /chat and would replace a visit
+  // started before then. Not `networkidle`: Ably keeps /chat busy.
+  await page.waitForURL((url) => url.pathname === "/chat", { timeout: 30_000 });
+  await you.or(marketing).first().waitFor({ timeout: 30_000 });
   if (await you.isVisible()) {
     await you.click();
     await page.getByTestId("you-ads").click();
@@ -41,7 +42,7 @@ async function openAds(page: Page) {
     await page.getByRole("link", { name: "Ads", exact: true }).click();
   }
   // A client visit: wait for its URL, not a load event.
-  await page.waitForURL(/\/ads$/, { waitUntil: "commit" });
+  await page.waitForURL(/\/ads$/, { waitUntil: "commit", timeout: 30_000 });
 }
 
 for (const { name, isMobile, ...viewport } of PROJECTS) {

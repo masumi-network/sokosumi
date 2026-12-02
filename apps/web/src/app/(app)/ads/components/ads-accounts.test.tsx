@@ -178,7 +178,7 @@ describe("AdsAccounts", () => {
       expect(screen.getByText("No ad accounts connected yet")).toBeVisible();
       expect(
         screen.getByText(
-          "CMO connects this Project's ad accounts. They appear here once it does.",
+          "CMO connects this Project’s ad accounts. They appear here once it does.",
         ),
       ).toBeVisible();
       expect(screen.queryByRole("button")).toBeNull();
