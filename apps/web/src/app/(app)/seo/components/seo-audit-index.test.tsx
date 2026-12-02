@@ -192,6 +192,34 @@ describe("SEO audit list", () => {
     expect(row.queryByText(/Last check: Page check/)).toBeNull();
   });
 
+  it("says an Audit needs attention, without the pulse of a running check, while a rejected report keeps its Task open", () => {
+    const at = new Date();
+    show(
+      [
+        {
+          ...AUDIT,
+          lastCheck: {
+            kind: "page_check",
+            status: "failed",
+            createdAt: at,
+            updatedAt: at,
+          },
+          hasActiveCheck: true,
+          activeCheckNeedsAttention: true,
+        },
+      ],
+      false,
+    );
+    const row = within(screen.getByRole("link", { name: /Battery audit/ }));
+    expect(
+      row.getByText(messages.App.Seo.setup.checkAttentionBadge),
+    ).toBeVisible();
+    expect(
+      row.queryByText(messages.App.Seo.setup.checkRunningBadge),
+    ).toBeNull();
+    expect(row.queryByText(messages.App.Seo.audits.checkFailed)).toBeNull();
+  });
+
   it("reads the list again while a check runs and shows the finished check without a reload", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

@@ -310,6 +310,11 @@ function SeoAuditCheckStatus({ audit }: { audit: SeoAuditSummary }) {
     useNow({ updateInterval: CHECK_CLOCK_TICK_MS }),
   );
   const check = audit.lastCheck;
+  // Waits for the reader: a still badge, not the pulse of work.
+  if (state === "attention")
+    return (
+      <StatusBadge tone="warning">{t("setup.checkAttentionBadge")}</StatusBadge>
+    );
   if (state === "queued" || state === "running") {
     return (
       <StatusBadge

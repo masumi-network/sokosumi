@@ -32,12 +32,17 @@ export function seoAuditCheckState(
 /**
  * What the audit list says about an Audit: its newest check, unless another of its checks holds the check slot. Then
  * the newest check is closed (or there is none yet) and the Audit still runs a check: a late newest check stays
- * late, because it can be the check that holds the slot.
+ * late, because it can be the check that holds the slot. A check that holds the slot and waits for the reader (a
+ * rejected report, or a Task that waits for its owner) comes first: only the reader moves it on.
  */
 export function seoAuditRowState(
-  audit: Pick<SeoAuditSummary, "lastCheck" | "hasActiveCheck">,
+  audit: Pick<
+    SeoAuditSummary,
+    "lastCheck" | "hasActiveCheck" | "activeCheckNeedsAttention"
+  >,
   now: Date,
-): SeoAuditCheckState | null {
+): SeoAuditCheckState | "attention" | null {
+  if (audit.activeCheckNeedsAttention) return "attention";
   const state = audit.lastCheck
     ? seoAuditCheckState(audit.lastCheck, now)
     : null;

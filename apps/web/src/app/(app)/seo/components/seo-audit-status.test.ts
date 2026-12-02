@@ -37,31 +37,68 @@ describe("seoAuditRowState", () => {
   it("says an Audit runs a check while another of its checks holds the slot after its newest check closed", () => {
     for (const lastCheck of [check("completed"), check("failed"), null])
       expect(
-        seoAuditRowState({ lastCheck, hasActiveCheck: true }, after(1)),
+        seoAuditRowState(
+          { lastCheck, hasActiveCheck: true, activeCheckNeedsAttention: false },
+          after(1),
+        ),
       ).toBe("running");
+  });
+
+  it("says an Audit needs attention while a check that holds its slot waits for the reader, whatever its newest check says", () => {
+    for (const lastCheck of [
+      check("failed"),
+      check("running"),
+      check("completed"),
+      null,
+    ])
+      expect(
+        seoAuditRowState(
+          { lastCheck, hasActiveCheck: true, activeCheckNeedsAttention: true },
+          after(1),
+        ),
+      ).toBe("attention");
   });
 
   it("keeps the newest check's own state while it is open, and without a slot", () => {
     expect(
       seoAuditRowState(
-        { lastCheck: check("requested"), hasActiveCheck: true },
+        {
+          lastCheck: check("requested"),
+          hasActiveCheck: true,
+          activeCheckNeedsAttention: false,
+        },
         after(1),
       ),
     ).toBe("queued");
     expect(
       seoAuditRowState(
-        { lastCheck: check("running"), hasActiveCheck: true },
+        {
+          lastCheck: check("running"),
+          hasActiveCheck: true,
+          activeCheckNeedsAttention: false,
+        },
         after(180),
       ),
     ).toBe("late");
     expect(
       seoAuditRowState(
-        { lastCheck: check("completed"), hasActiveCheck: false },
+        {
+          lastCheck: check("completed"),
+          hasActiveCheck: false,
+          activeCheckNeedsAttention: false,
+        },
         after(1),
       ),
     ).toBe("finished");
     expect(
-      seoAuditRowState({ lastCheck: null, hasActiveCheck: false }, after(1)),
+      seoAuditRowState(
+        {
+          lastCheck: null,
+          hasActiveCheck: false,
+          activeCheckNeedsAttention: false,
+        },
+        after(1),
+      ),
     ).toBeNull();
   });
 });
