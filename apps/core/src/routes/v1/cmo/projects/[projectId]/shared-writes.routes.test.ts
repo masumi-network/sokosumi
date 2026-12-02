@@ -281,7 +281,10 @@ beforeEach(() => {
     asked: {},
     answered: { answer: "yes" },
   });
-  m.strategyFindFirst.mockResolvedValue(strategyVersion());
+  m.strategyFindFirst.mockImplementation(
+    async (args?: { where?: { OR?: unknown } }) =>
+      args?.where?.OR ? null : strategyVersion(),
+  );
   m.answerMarketingStrategyQuestion.mockResolvedValue(strategyVersion());
   m.initiateProjectSocialConnection.mockResolvedValue({
     connectionId: "ca_123",

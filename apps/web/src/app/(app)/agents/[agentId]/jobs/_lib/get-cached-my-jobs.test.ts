@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getAgentJobsMock = vi.fn();
+const getRequestNetworkMock = vi.fn();
+vi.mock("@/lib/network/request-network.server", () => ({
+  getRequestNetwork: () => getRequestNetworkMock(),
+}));
 const getJobByIdMock = vi.fn();
 
 vi.mock("@/lib/clients/core.client", () => ({
@@ -315,3 +319,19 @@ describe("getLastKnownAgentName", () => {
     expect(getJobByIdMock).not.toHaveBeenCalled();
   });
 });
+
+it.each(["mainnet", "preprod"] as const)(
+  "refuses pagination when the expected %s Network is stale",
+  async (network) => {
+    getAgentJobsMock.mockClear();
+    getRequestNetworkMock.mockResolvedValue({
+      network: network === "mainnet" ? "preprod" : "mainnet",
+      workspaceId: null,
+    });
+    const { getOwnedAgentJobsPage } = await import("./get-cached-my-jobs");
+    await expect(
+      getOwnedAgentJobsPage("agent", "cursor", network),
+    ).rejects.toMatchObject({ digest: "QUERY_NETWORK_CHANGED" });
+    expect(getAgentJobsMock).not.toHaveBeenCalled();
+  },
+);

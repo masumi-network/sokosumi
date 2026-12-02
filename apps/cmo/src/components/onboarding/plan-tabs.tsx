@@ -496,6 +496,19 @@ export function ResultsPanel({ strategy, approved }: ResultsPanelProps) {
   const stages = strategy.funnel ?? [];
   const rules = measurement?.rules ?? [];
   const tracking = measurement?.tracking ?? [];
+  const experiments: NonNullable<
+    NonNullable<Strategy["measurement"]>["experiment"]
+  >[] = [];
+  const seenExperiments = new Set<string>();
+  for (const item of [
+    ...(measurement?.experiment ? [measurement.experiment] : []),
+    ...(measurement?.experiments ?? []),
+  ]) {
+    const key = `${item.change.trim().toLowerCase()}|${item.expect.trim().toLowerCase()}|${item.judge.trim().toLowerCase()}`;
+    if (seenExperiments.has(key)) continue;
+    seenExperiments.add(key);
+    experiments.push(item);
+  }
   return (
     <div className="bb">
       <Section title="How it works" wide>
@@ -559,22 +572,38 @@ export function ResultsPanel({ strategy, approved }: ResultsPanelProps) {
         </Section>
       ) : null}
 
-      {measurement?.experiment ? (
-        <Section title="This month's test">
-          <ul className="bb-list">
-            <li>
-              <b>Change</b>
-              <span>{measurement.experiment.change}</span>
-            </li>
-            <li>
-              <b>Should move</b>
-              <span>{measurement.experiment.expect}</span>
-            </li>
-            <li>
-              <b>Judged by</b>
-              <span>{measurement.experiment.judge}</span>
-            </li>
-          </ul>
+      {experiments.length > 0 ? (
+        <Section
+          title={
+            experiments.length === 1
+              ? "This month's test"
+              : "This month's tests"
+          }
+        >
+          {experiments.map((experiment, index) => (
+            <ul
+              key={`${experiment.change}|${experiment.expect}|${experiment.judge}`}
+              className="bb-list"
+            >
+              {experiments.length > 1 ? (
+                <li>
+                  <span className="note">Test {index + 1}</span>
+                </li>
+              ) : null}
+              <li>
+                <b>Change</b>
+                <span>{experiment.change}</span>
+              </li>
+              <li>
+                <b>Should move</b>
+                <span>{experiment.expect}</span>
+              </li>
+              <li>
+                <b>Judged by</b>
+                <span>{experiment.judge}</span>
+              </li>
+            </ul>
+          ))}
         </Section>
       ) : null}
 

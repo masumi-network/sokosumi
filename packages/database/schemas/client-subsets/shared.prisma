@@ -4128,6 +4128,16 @@ enum SokoBotIntegrationStatus {
 }
 
 
+/// What teammates see of a connected calendar on the workspace Calendar
+/// (docs/adr/0089-one-calendar-with-layers.md): nothing, a busy block, or
+/// the title too. Guests, notes, location and links stay with the owner.
+enum CalendarVisibility {
+  PRIVATE
+  BUSY
+  SHARED
+}
+
+
 /// One connected external account (Gmail, Outlook, Google Calendar, …) of
 /// a Soko Bot, brokered by Composio. Tokens live in Composio; only the
 /// account reference and our sync position live here.
@@ -4160,6 +4170,10 @@ model SokoBotIntegration {
   lastIngestAt             DateTime?
   lastErrorAt              DateTime?
   contactCaptureState      ContactCaptureState?
+  /// The owner's choice of what teammates see of this calendar's events.
+  calendarVisibility       CalendarVisibility       @default(BUSY)
+  /// Provider event ids the owner hid one by one, whatever the visibility.
+  hiddenCalendarEventIds   String[]                 @default([])
 
   @@unique([sokoBotId, provider])
   @@index([status])

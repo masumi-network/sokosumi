@@ -107,6 +107,7 @@ import type {
   GetTransactionsDailyData,
   GetTransactionsData,
   GetTransactionsTotalData,
+  GetWorkspacesCalendarConnectionsData,
   GetWorkspacesCalendarData,
   GetWorkspacesCalendarSourcesData,
   GetWorkspacesSocialPostsData,
@@ -422,6 +423,7 @@ import {
   getUsersByIdWorkspaces as coreGetUsersByIdWorkspaces,
   getWorkspacesById as coreGetWorkspacesById,
   getWorkspacesCalendar as coreGetWorkspacesCalendar,
+  getWorkspacesCalendarConnections as coreGetWorkspacesCalendarConnections,
   getWorkspacesCalendarSources as coreGetWorkspacesCalendarSources,
   getWorkspacesDesignMd as coreGetWorkspacesDesignMd,
   getWorkspacesSocialPosts as coreGetWorkspacesSocialPosts,
@@ -6724,6 +6726,22 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  /** The caller's connected Google and Outlook calendars and their visibility. */
+  async function getWorkspaceCalendarConnections(
+    query?: GetWorkspacesCalendarConnectionsData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetWorkspacesCalendarConnections({
+          client,
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch calendar connections",
+    );
+  }
+
   async function getWorkspaceCalendarSources(
     query?: GetWorkspacesCalendarSourcesData["query"],
   ) {
@@ -7650,6 +7668,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     getWorkspaceDesignMd,
     getWorkspaceCalendar,
     getWorkspaceCalendarSources,
+    getWorkspaceCalendarConnections,
     getWorkspaceOrganizationId,
     setMyDesignMd,
     setMyPreferredWorkspace,

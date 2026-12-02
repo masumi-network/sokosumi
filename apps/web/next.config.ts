@@ -48,6 +48,19 @@ const nextConfig: NextConfig = {
         destination: "/share/:token",
         permanent: true,
       },
+      // Tables left Files for a tab of their own: old links, notifications,
+      // chat cards and Soko Bot answers still resolve.
+      {
+        source: "/drive/tables/:id",
+        destination: "/tables/:id",
+        permanent: true,
+      },
+      {
+        source: "/drive",
+        has: [{ type: "query", key: "view", value: "tables" }],
+        destination: "/tables",
+        permanent: true,
+      },
       // Task Schedules moved out of Tasks and Calendar to /schedules.
       // Query strings pass through, so projectId and scheduleState survive.
       {

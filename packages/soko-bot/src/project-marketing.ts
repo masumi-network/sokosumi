@@ -716,6 +716,12 @@ const offerStepSchema = z.object({
 });
 
 /** The plan's parts besides the calendar, each optional so older plans still read. */
+const cmoMeasurementExperimentSchema = z.object({
+  change: shortText,
+  expect: shortText,
+  judge: shortText,
+});
+
 const strategyPlanShape = {
   /**
    * The strategy in one sentence, from four parts: who it targets, how the
@@ -1002,20 +1008,20 @@ const strategyPlanShape = {
   measurement: z
     .object({
       primary: shortText,
-      supporting: z.array(shortText).max(4).default([]),
+      supporting: z.array(shortText).max(8).default([]),
       /** What has to be set up to measure it. */
-      tracking: z.array(shortText).max(4).default([]),
+      tracking: z.array(shortText).max(8).default([]),
       /** When to continue, change or stop an activity. */
       rules: z
         .array(z.object({ when: shortText, then: shortText }))
-        .max(4)
+        .max(8)
         .default([]),
       /** Where sales are counted: "Shopify", or "Google Analytics key events". */
       sourceOfTruth: shortText.optional(),
-      /** The month's one test: the change, what it should move, when it is judged. */
-      experiment: z
-        .object({ change: shortText, expect: shortText, judge: shortText })
-        .optional(),
+      /** The month's primary test: the change, what it should move, when it is judged. */
+      experiment: cmoMeasurementExperimentSchema.optional(),
+      /** Additional concurrent mid-month tests preserved alongside the primary experiment. */
+      experiments: z.array(cmoMeasurementExperimentSchema).max(4).optional(),
     })
     .optional(),
   /** Older plans: assumptions as open questions. New plans ask `questions`. */

@@ -1,8 +1,10 @@
 "use server";
 
-import type { Job } from "@sokosumi/core-client";
+import type { Job, SokosumiNetwork } from "@sokosumi/core-client";
 import { UnAuthenticatedError } from "@/lib/auth/errors";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+import { NETWORK_QUERY_CHANGED_DIGEST } from "@/lib/network/network-query-key";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import {
   type AuthenticatedRequest,
   withSession,
@@ -10,6 +12,7 @@ import {
 
 interface GetJobParameters extends AuthenticatedRequest {
   jobId: string;
+  expectedNetwork?: SokosumiNetwork;
 }
 
 /**
@@ -28,24 +31,35 @@ interface GetJobParameters extends AuthenticatedRequest {
  * session pre-check covers the visible unauthenticated path, and the job query
  * surfaces `data`, not errors.
  */
-export const getJob = withSession<GetJobParameters, Job>(async ({ jobId }) => {
-  if (!jobId) {
-    throw new Error("Invalid job id");
-  }
-
-  try {
-    const response = await coreClient.getJobById(jobId);
-    return response.data;
-  } catch (error) {
-    if (error instanceof CoreApiRequestError) {
-      if (error.status === 401) {
-        throw new UnAuthenticatedError();
-      }
-      if (error.status === 403 || error.status === 404) {
-        throw new Error("Job not found");
-      }
+export const getJob = withSession<GetJobParameters, Job>(
+  async ({ jobId, expectedNetwork }) => {
+    if (!jobId) {
+      throw new Error("Invalid job id");
     }
 
-    throw error;
-  }
-});
+    if (
+      expectedNetwork !== undefined &&
+      (await getRequestNetwork()).network !== expectedNetwork
+    ) {
+      throw Object.assign(new Error("Job Network changed"), {
+        digest: NETWORK_QUERY_CHANGED_DIGEST,
+      });
+    }
+
+    try {
+      const response = await coreClient.getJobById(jobId);
+      return response.data;
+    } catch (error) {
+      if (error instanceof CoreApiRequestError) {
+        if (error.status === 401) {
+          throw new UnAuthenticatedError();
+        }
+        if (error.status === 403 || error.status === 404) {
+          throw new Error("Job not found");
+        }
+      }
+
+      throw error;
+    }
+  },
+);

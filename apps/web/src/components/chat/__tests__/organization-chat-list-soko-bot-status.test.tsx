@@ -330,6 +330,10 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
     // The row opens the Direct; its room menu is the row's own (row test).
     expect(harnessRowProps.get("bot-direct")).toMatchObject({
       href: "/chat/rooms/bot-direct",
+      sokoBotSettingsHref: "/personal-assistant",
+    });
+    expect(harnessRowProps.get("person-direct")).toMatchObject({
+      sokoBotSettingsHref: null,
     });
     // Spoken where it is seen, after the name: "Juno, Ready".
     const words = within(row).getByText("App.Sidebar.Content.SokoBot.ready");
@@ -402,6 +406,9 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
     expect(harnessRowProps.get("teammate-bot-direct")?.trailingLink).toBe(
       undefined,
     );
+    expect(
+      harnessRowProps.get("teammate-bot-direct")?.sokoBotSettingsHref,
+    ).toBe(null);
   });
 
   it("keeps the bot row where no Direct with the bot is listed", async () => {

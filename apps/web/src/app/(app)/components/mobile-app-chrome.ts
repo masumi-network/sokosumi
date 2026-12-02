@@ -22,6 +22,7 @@ const MOBILE_TAB_LIST_PATHS = [
   "/calendar",
   "/schedules",
   "/contacts",
+  "/tables",
   "/social",
   "/newsletter",
   "/newsletter/issues",
@@ -75,6 +76,7 @@ export const YOU_ROW_LIST_PATHS = new Set<string>([
   "/tiktok-studio",
   "/social",
   "/contacts",
+  "/tables",
   "/drive",
 ]);
 
@@ -242,6 +244,7 @@ export function resolveMobileAppBackTarget(
       root === "/calendar" ||
       root === "/schedules" ||
       root === "/contacts" ||
+      root === "/tables" ||
       root === "/social" ||
       root === "/studio" ||
       root === "/tiktok-studio"

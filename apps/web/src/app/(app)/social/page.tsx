@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { calendarSearchFields } from "@/app/calendar/calendar-search";
 import { WorkspaceCalendar } from "@/app/calendar/components/workspace-calendar";
 import type { LoadedWorkspaceCalendarPage } from "@/app/calendar/load-calendar-page";
 import { ProjectPostingInstructions } from "@/app/projects/components/project-posting-instructions";
@@ -25,11 +24,7 @@ import { SocialCalendarPreviewProvider } from "./components/social-calendar-prev
 import { SocialComposeProvider } from "./components/social-compose-context";
 import { SocialNewPostMenu } from "./components/social-new-post-menu";
 import { SocialPageShell } from "./components/social-page-shell";
-import {
-  loadSocialPageData,
-  SOCIAL_CALENDAR_TYPES,
-  type SocialPageQuery,
-} from "./social-page-data";
+import { loadSocialPageData, type SocialPageQuery } from "./social-page-data";
 
 // Wait for the current session and project access before rendering.
 export const instant = false;
@@ -260,33 +255,31 @@ export default async function SocialPage({ searchParams }: SocialPageProps) {
 
 function SocialCalendar({
   calendar,
-  query,
   lockedProjectId,
 }: {
   calendar: LoadedWorkspaceCalendarPage;
   query: string;
   lockedProjectId?: string;
 }) {
+  // The one workspace Calendar with its social layer on (ADR 0089): Social's
+  // status chips and network icons are how that layer draws its entries.
   return (
     <WorkspaceCalendar
       activeOrganizationId={calendar.activeOrganizationId}
-      coworkers={calendar.coworkerOptions}
+      calendarKey={calendar.calendarKey}
+      canViewAs={false}
       currentUserId={calendar.currentUserId}
+      defaultView="month"
       initialDate={calendar.initialDate}
-      items={rankPageItems(calendar.items, query, (entry) =>
-        calendarSearchFields(entry, calendar),
-      )}
-      key={calendar.calendarKey}
+      items={calendar.items}
       latestDate={calendar.latestDate}
+      loadedView={calendar.view}
       lockedProjectId={lockedProjectId}
-      pagination={calendar.pagination}
-      range={calendar.range}
+      people={calendar.people}
+      preset="social"
       renderedTimezone={calendar.renderedTimezone}
       sources={calendar.sources}
-      // Nothing but Social posts belongs on Social's own calendar, so the
-      // other features are left out here rather than behind a filter the
-      // reader would have to find.
-      types={SOCIAL_CALENDAR_TYPES}
+      todayKey={calendar.todayKey}
       workspaceId={calendar.workspaceId}
     />
   );

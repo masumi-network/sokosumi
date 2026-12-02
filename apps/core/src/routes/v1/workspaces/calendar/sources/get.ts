@@ -1,5 +1,6 @@
+import type { z } from "@hono/zod-openapi";
 import { createRoute } from "@hono/zod-openapi";
-import { CalendarSourceType } from "@sokosumi/database";
+import { CalendarSourceType, MemberRole } from "@sokosumi/database";
 import { getCalendarSourceId } from "@/helpers/calendar-source";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import { notFound } from "@/helpers/error";
@@ -16,6 +17,7 @@ import {
   requireUserAuthContext,
 } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
+import type { calendarTeamPersonSchema } from "@/schemas/workspace-calendar.schema";
 import {
   CALENDAR_TYPES,
   type CalendarType,
@@ -24,6 +26,9 @@ import {
   workspaceCalendarSourcesResponseSchema,
 } from "@/schemas/workspace-calendar.schema";
 import { canCreateTaskSchedules } from "@/services/task-schedule.service";
+
+type CalendarTeamPerson = z.infer<typeof calendarTeamPersonSchema>;
+
 import {
   scheduledNewsletterIssueWhere,
   scheduledSocialPostWhere,
@@ -64,11 +69,60 @@ async function featuresForViewer(
     "contacts",
     "marketing",
     "sokoBot",
+    "leave",
+    "meetings",
   ]);
   if (await isNewsletterWorkspaceEnabled(workspaceId)) {
     available.add("newsletter");
   }
   return CALENDAR_TYPES.filter((type) => available.has(type));
+}
+
+/**
+ * The team for the Calendar's People section and Team view: the
+ * organization's members, then the Company rows without an account. A
+ * personal workspace has only its owner.
+ */
+async function calendarPeople(
+  authContext: AuthenticationContext,
+  workspaceId: string,
+  organizationId: string | null,
+  userId: string,
+): Promise<{ people: CalendarTeamPerson[]; canViewAs: boolean }> {
+  if (authContext.actor !== "user") return { people: [], canViewAs: false };
+  if (!organizationId) {
+    const me = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, name: true, image: true, email: true },
+    });
+    return { people: me ? [me] : [], canViewAs: false };
+  }
+  const [members, unlinked] = await Promise.all([
+    prisma.member.findMany({
+      where: { organizationId },
+      select: {
+        role: true,
+        user: { select: { id: true, name: true, image: true, email: true } },
+      },
+    }),
+    prisma.companyPerson.findMany({
+      where: { workspaceId, userId: null },
+      select: { id: true, name: true },
+    }),
+  ]);
+  const me = members.find((member) => member.user.id === userId);
+  return {
+    people: [
+      ...members.map((member) => member.user),
+      ...unlinked.map((row) => ({
+        id: `person:${row.id}`,
+        name: row.name,
+        image: null,
+        email: null,
+      })),
+    ].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+    canViewAs: me?.role === MemberRole.OWNER || me?.role === MemberRole.ADMIN,
+  };
 }
 
 export default function mount(app: OpenAPIHonoWithAuth) {
@@ -81,9 +135,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       requireUserAuthContext(c.var.authContext);
     }
     const workspaceId = workspaceContext.workspaceId;
-    const [isSchedulable, features] = await Promise.all([
+    const [isSchedulable, features, team] = await Promise.all([
       canCreateTaskSchedules(c.var),
       featuresForViewer(c.var.authContext, workspaceId),
+      calendarPeople(
+        c.var.authContext,
+        workspaceId,
+        workspaceContext.organizationId,
+        userContext.userId,
+      ),
     ]);
     const includeNewsletterHorizon =
       includeSocialPosts && features.includes("newsletter");
@@ -189,6 +249,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ),
     ];
 
-    return ok(c, { sources, features });
+    return ok(c, { sources, features, ...team });
   });
 }

@@ -126,7 +126,7 @@ function SaveableTable({
       toast.success(t("saved", { count: total }), {
         action: {
           label: t("open"),
-          onClick: () => router.push(`/drive/tables/${id}`),
+          onClick: () => router.push(`/tables/${id}`),
         },
       });
     } catch (error) {
@@ -159,7 +159,7 @@ function SaveableTable({
       >
         {savedId ? (
           <Button asChild variant="ghost" size="sm">
-            <Link href={`/drive/tables/${savedId}`}>
+            <Link href={`/tables/${savedId}`}>
               <Table2 aria-hidden className="size-4" />
               {t("open")}
             </Link>

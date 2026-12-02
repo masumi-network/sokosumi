@@ -171,6 +171,17 @@ describe("classifyCoreToolError", () => {
       "uncertain",
       false,
     ],
+    [
+      "policy/account refusal (SokoBotRefusedUnsentError) maps to non-retryable forbidden",
+      {
+        errorName: "SokoBotRefusedUnsentError",
+        message:
+          "Several accounts could take this post, and the owner has not named one.",
+        mutating: false,
+      },
+      "forbidden",
+      false,
+    ],
   ])("maps %s to %s", (_label, input, expectedKind, expectedRetryable) => {
     const result = classifyCoreToolError(input);
     expect(result.kind).toBe(expectedKind);

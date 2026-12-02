@@ -77,12 +77,15 @@ describe("classifyThrownToolError", () => {
     expect(payload.retryable).toBe(true);
   });
 
-  it("maps authorization, taint, feature-off, and not-open errors to forbidden", () => {
+  it("maps authorization, taint, feature-off, not-open, and bare refused-unsent errors to forbidden", () => {
     for (const error of [
       new SokoBotRuntimeAuthorizationError("Owner only"),
       new SokoBotTaintedActionError("post_chat"),
       new SokoBotFeatureOffError("Fundraising is off"),
       new SokoBotToolNotOpenError("not open"),
+      new SokoBotRefusedUnsentError(
+        "Several accounts could take this post, and the owner has not named one.",
+      ),
     ]) {
       const payload = classifyThrownToolError(error, "post_chat");
       expect(payload.kind).toBe("forbidden");

@@ -146,7 +146,7 @@ describe("Cuso's replies stay inside CMO.xyz", () => {
       "/social?",
       "/tasks/",
       "/drive/files/",
-      "/drive/tables/",
+      "/tables/",
       "/projects/",
       "/newsletter/issues/",
       "/ads/campaigns/",

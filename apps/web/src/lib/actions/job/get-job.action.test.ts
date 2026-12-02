@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getJobByIdMock = vi.fn();
+const getRequestNetworkMock = vi.fn();
+vi.mock("@/lib/network/request-network.server", () => ({
+  getRequestNetwork: () => getRequestNetworkMock(),
+}));
 
 class MockCoreApiRequestError extends Error {
   status?: number;
@@ -102,3 +106,19 @@ describe("getJob", () => {
     await expect(getJob({ jobId: "job-1" })).rejects.toBe(failure);
   });
 });
+
+it.each(["mainnet", "preprod"] as const)(
+  "refuses an outdated expected %s Network before fetching",
+  async (network) => {
+    getJobByIdMock.mockClear();
+    getRequestNetworkMock.mockResolvedValue({
+      network: network === "mainnet" ? "preprod" : "mainnet",
+      workspaceId: null,
+    });
+    const { getJob } = await import("./get-job.action");
+    await expect(
+      getJob({ jobId: "same-job", expectedNetwork: network }),
+    ).rejects.toMatchObject({ digest: "QUERY_NETWORK_CHANGED" });
+    expect(getJobByIdMock).not.toHaveBeenCalled();
+  },
+);

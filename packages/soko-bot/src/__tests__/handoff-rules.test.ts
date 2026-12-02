@@ -6,7 +6,9 @@ import {
   composeSystemPrompt,
   composeTurnPreamble,
   DECLINE_OPTIONS_RULE,
+  DECLINE_OPTIONS_V2_RULE,
   getSokoBotVersion,
+  LEAN_CLOSEOUT_AND_GROUNDING_RULE,
   OWNER_CLOSEOUT_HYGIENE_RULE,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_VERSIONS,
@@ -22,17 +24,22 @@ const ALL_REGISTERED_VERSIONS: readonly SokoBotVersion[] = [
 describe("Wave 2 opt-in flags (strongOwnerFollowUps, declineOptions, buildOnResult)", () => {
   it("keeps handoff flags disabled on all frozen versions (v1..v40, cmo-v1..cmo-v29) and enabled only on opt-in candidates", () => {
     const selectiveWakes = new Set(["v41", "cmo-v30"]);
-    const sokoHandoffRules = new Set(["v41"]);
+    const v41Only = new Set(["v41"]);
+    const v42Only = new Set(["v42"]);
+    const buildOnResultSet = new Set(["v41", "v42"]);
     for (const version of ALL_REGISTERED_VERSIONS) {
       expect(
         version.strongOwnerFollowUps,
         `${version.id} strongOwnerFollowUps`,
       ).toBe(selectiveWakes.has(version.id) ? true : undefined);
       expect(version.declineOptions, `${version.id} declineOptions`).toBe(
-        sokoHandoffRules.has(version.id) ? true : undefined,
+        v41Only.has(version.id) ? true : undefined,
+      );
+      expect(version.declineOptionsV2, `${version.id} declineOptionsV2`).toBe(
+        v42Only.has(version.id) ? true : undefined,
       );
       expect(version.buildOnResult, `${version.id} buildOnResult`).toBe(
-        sokoHandoffRules.has(version.id) ? true : undefined,
+        buildOnResultSet.has(version.id) ? true : undefined,
       );
       expect(version.wakeModel, `${version.id} wakeModel`).toBe(
         selectiveWakes.has(version.id) ? "openai/gpt-6.1-terra" : undefined,
@@ -44,17 +51,33 @@ describe("Wave 2 opt-in flags (strongOwnerFollowUps, declineOptions, buildOnResu
       expect(
         version.ownerCloseoutHygiene,
         `${version.id} ownerCloseoutHygiene`,
-      ).toBe(sokoHandoffRules.has(version.id) ? true : undefined);
+      ).toBe(v41Only.has(version.id) ? true : undefined);
+      expect(
+        version.leanCloseoutAndGrounding,
+        `${version.id} leanCloseoutAndGrounding`,
+      ).toBe(v42Only.has(version.id) ? true : undefined);
 
       const prompt = composeSystemPrompt(version);
-      if (sokoHandoffRules.has(version.id)) {
+      if (v41Only.has(version.id)) {
         expect(prompt, version.id).toContain(DECLINE_OPTIONS_RULE);
-        expect(prompt, version.id).toContain(BUILD_ON_RESULT_RULE);
         expect(prompt, version.id).toContain(OWNER_CLOSEOUT_HYGIENE_RULE);
       } else {
         expect(prompt, version.id).not.toContain(DECLINE_OPTIONS_RULE);
-        expect(prompt, version.id).not.toContain(BUILD_ON_RESULT_RULE);
         expect(prompt, version.id).not.toContain(OWNER_CLOSEOUT_HYGIENE_RULE);
+      }
+      if (v42Only.has(version.id)) {
+        expect(prompt, version.id).toContain(DECLINE_OPTIONS_V2_RULE);
+        expect(prompt, version.id).toContain(LEAN_CLOSEOUT_AND_GROUNDING_RULE);
+      } else {
+        expect(prompt, version.id).not.toContain(DECLINE_OPTIONS_V2_RULE);
+        expect(prompt, version.id).not.toContain(
+          LEAN_CLOSEOUT_AND_GROUNDING_RULE,
+        );
+      }
+      if (buildOnResultSet.has(version.id)) {
+        expect(prompt, version.id).toContain(BUILD_ON_RESULT_RULE);
+      } else {
+        expect(prompt, version.id).not.toContain(BUILD_ON_RESULT_RULE);
       }
     }
   });

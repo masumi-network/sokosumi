@@ -776,4 +776,13 @@ describe("Subscribe layout", () => {
       /\.ob-checkout \.ob-plan-option\s*\{[^}]*padding:\s*16px 24px;/,
     );
   });
+
+  it("keeps all three Subscribe pricing cards equal width and 4px shadow above 768px", () => {
+    const desktop = mediaBlock("@media (min-width: 769px)");
+    expect(desktop).toMatch(
+      /\.ob-checkout > \.ob-plan-options:has\(> :nth-child\(3\):last-child\)\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/,
+    );
+    expect(css).not.toContain("ob-plan-top");
+    expect(css).not.toContain("1.2fr");
+  });
 });

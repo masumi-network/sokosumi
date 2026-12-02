@@ -9,6 +9,7 @@ import {
   type CalendarReader,
   calendarEntrySource,
   pageInMemory,
+  usersById,
 } from "./read-shared.js";
 
 /**
@@ -38,8 +39,13 @@ export const readContacts: CalendarReader = async (ctx) => {
       nextStep: true,
       followUpAt: true,
       workspaceId: true,
+      createdByUserId: true,
     },
   });
+  // The member who added the contact owns its follow-up until Contacts has an owner field.
+  const owners = await usersById(
+    contacts.map((contact) => contact.createdByUserId),
+  );
   return pageInMemory(
     contacts.flatMap(({ followUpAt, ...contact }) => {
       const date = followUpAt?.toISOString().slice(0, 10);
@@ -62,6 +68,10 @@ export const readContacts: CalendarReader = async (ctx) => {
                 workspaceId: contact.workspaceId,
                 projectId: null,
               }),
+              person:
+                (contact.createdByUserId &&
+                  owners.get(contact.createdByUserId)) ||
+                null,
             }),
           ]
         : [];

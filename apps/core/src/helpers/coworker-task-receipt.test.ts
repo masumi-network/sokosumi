@@ -42,7 +42,7 @@ describe("resolveTaskSellerReceipt", () => {
     expect(resolveMasumiTaskPaymentPurchase).not.toHaveBeenCalled();
   });
 
-  it("reads the newest claim of this task on this deployment's network and resolves its stored terms", async () => {
+  it("reads the newest claim of this task on Mainnet and resolves its stored terms", async () => {
     const newestClaim = claim("PURCHASED");
     const db = dbWith(newestClaim);
     resolveMasumiTaskPaymentPurchase.mockResolvedValue(
@@ -50,7 +50,7 @@ describe("resolveTaskSellerReceipt", () => {
     );
     const receipt = await resolveTaskSellerReceipt("tsk_1", db);
     expect(db.taskPaymentClaim.findFirst).toHaveBeenCalledWith({
-      where: { network: "Preprod", taskEvent: { taskId: "tsk_1" } },
+      where: { network: "Mainnet", taskEvent: { taskId: "tsk_1" } },
       orderBy: { createdAt: "desc" },
       select: {
         blockchainIdentifier: true,

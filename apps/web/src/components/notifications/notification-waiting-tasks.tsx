@@ -18,10 +18,12 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { StatusMarker } from "@/components/ui/status-marker";
 import { Textarea } from "@/components/ui/textarea";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
 import { createTaskComment } from "@/lib/actions/task/action";
 import { useSession } from "@/lib/auth/auth.client";
 import { coreClient } from "@/lib/clients/core.browser.client";
+import { networkQueryKey } from "@/lib/network/network-query-key";
 import { cn } from "@/lib/utils";
 import { useNotificationTimeFormatter } from "@/lib/utils/notification-time";
 import {
@@ -33,6 +35,7 @@ import {
 
 /** The Tasks waiting on the reader, shared by the tab count and the rows. */
 export function useNeedsYouTasks(complete = false) {
+  const network = useCoreNetwork();
   const { data: session } = useSession();
 
   return useQuery(
@@ -40,6 +43,7 @@ export function useNeedsYouTasks(complete = false) {
       session?.user.id,
       session?.session.activeOrganizationId ?? null,
       complete,
+      network,
     ),
   );
 }
@@ -52,13 +56,14 @@ export function useNeedsYouTasks(complete = false) {
  * tab's number, follow along without a reload.
  */
 export function NeedsYouTasksRealtimeRefresh({ userId }: { userId: string }) {
+  const network = useCoreNetwork();
   const queryClient = useQueryClient();
 
   useChannel(
     makeUserTasksChannelName(userId, getRealtimeChannelEnvironment()),
     () => {
       void queryClient.invalidateQueries({
-        queryKey: NEEDS_YOU_TASKS_QUERY_KEY,
+        queryKey: networkQueryKey(network, NEEDS_YOU_TASKS_QUERY_KEY),
       });
     },
   );
@@ -128,6 +133,7 @@ function WaitingTaskAnswer({
 }) {
   const t = useTranslations("Components.NotificationCenter.WaitingTasks");
   const { data: session } = useSession();
+  const network = useCoreNetwork();
   const queryClient = useQueryClient();
   const [text, setText] = useState("");
   const question = useQuery({
@@ -146,7 +152,7 @@ function WaitingTaskAnswer({
         // The row is older than the Task: read the list again, and offer
         // no answer to a wait that has ended or been replaced.
         void queryClient.invalidateQueries({
-          queryKey: NEEDS_YOU_TASKS_QUERY_KEY,
+          queryKey: networkQueryKey(network, NEEDS_YOU_TASKS_QUERY_KEY),
         });
         return { current: false, text: null };
       }
