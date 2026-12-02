@@ -6,6 +6,9 @@ const query = Client.prototype.query as (
   this: Client,
   text: string,
 ) => Promise<{ rows: unknown[] }>;
+const now = performance.now.bind(performance);
+// Below Vitest's 10 s hook limit; covers connect, both queries and shutdown.
+const DIAGNOSTIC_DEADLINE_MS = 6_000;
 
 const ACTIVITY = `
   select pid, state, wait_event_type, wait_event,
@@ -40,9 +43,16 @@ export function watchForStall(label: string, afterMs: number) {
     pools.add(this);
     return (poolQuery as (...a: unknown[]) => unknown).apply(this, args);
   } as never);
+  const armedAt = now();
   let report: Promise<void> | undefined;
   const timer = setTimeout(() => {
-    report = writeReport(label, afterMs, step, pools);
+    report = writeReport(
+      label,
+      afterMs,
+      Math.round(now() - armedAt),
+      step,
+      pools,
+    );
   }, afterMs);
   timer.unref();
   onTestFinished(async () => {
@@ -59,14 +69,16 @@ export function watchForStall(label: string, afterMs: number) {
   };
 }
 
-async function writeReport(
+function writeReport(
   label: string,
   afterMs: number,
+  elapsedMs: number,
   step: { reader?: string; texts?: string[] },
   pools: Set<Pool>,
-) {
+): Promise<void> {
   const count = step.texts?.length;
   const block: Record<string, unknown> = {
+    elapsedMs,
     reader: step.reader ?? null,
     statementsRecorded: count ?? null,
     statementIndex: count ? count - 1 : null,
@@ -77,28 +89,59 @@ async function writeReport(
       waitingCount: p.waitingCount,
     })),
   };
-  const client = new Client({
-    connectionString: process.env.DATABASE_URL,
-    connectionTimeoutMillis: 3_000,
-    statement_timeout: 3_000,
-    query_timeout: 4_000,
+  let written = false;
+  const emit = () => {
+    if (written) return;
+    written = true;
+    process.stderr.write(
+      `\n=== ${label}: still running after ${afterMs / 1000} s ===\n` +
+        JSON.stringify(block, null, 2) +
+        "\n=== end ===\n",
+    );
+  };
+  let client: Client | undefined;
+  return new Promise<void>((resolve) => {
+    let expired = false;
+    const deadline = setTimeout(() => {
+      expired = true;
+      if (!written) {
+        block.diagnosticError = "diagnostic deadline exceeded";
+        emit();
+      }
+      client?.connection.stream.destroy();
+      resolve();
+    }, DIAGNOSTIC_DEADLINE_MS);
+    deadline.unref();
+
+    void (async () => {
+      try {
+        client = new Client({
+          connectionString: process.env.DATABASE_URL,
+          connectionTimeoutMillis: 3_000,
+          statement_timeout: 3_000,
+          query_timeout: 4_000,
+        });
+        // A failed connection emits "error" later; unheard, it would crash the worker.
+        client.on("error", () => {});
+        await client.connect();
+        if (expired) return;
+        const activity = await query.call(client, ACTIVITY);
+        if (expired) return;
+        block.activity = activity.rows;
+        const waitingLocks = await query.call(client, WAITING_LOCKS);
+        if (expired) return;
+        block.waitingLocks = waitingLocks.rows;
+      } catch (error) {
+        if (expired) return;
+        // A server error by its code only: its message can name the user.
+        const e = error as { code?: string; message?: string };
+        block.diagnosticError = e.code ?? e.message ?? "unknown";
+      }
+      if (expired) return;
+      emit();
+      await client?.end().catch(() => {});
+      clearTimeout(deadline);
+      resolve();
+    })();
   });
-  // A failed connection emits "error" later; unheard, it would crash the worker.
-  client.on("error", () => {});
-  try {
-    await client.connect();
-    block.activity = (await query.call(client, ACTIVITY)).rows;
-    block.waitingLocks = (await query.call(client, WAITING_LOCKS)).rows;
-  } catch (error) {
-    // A server error by its code only: its message can name the user.
-    const e = error as { code?: string; message?: string };
-    block.diagnosticError = e.code ?? e.message ?? "unknown";
-  } finally {
-    await client.end().catch(() => {});
-  }
-  process.stderr.write(
-    `\n=== ${label}: still running after ${afterMs / 1000} s ===\n` +
-      JSON.stringify(block, null, 2) +
-      "\n=== end ===\n",
-  );
 }
