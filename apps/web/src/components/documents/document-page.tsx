@@ -1,0 +1,385 @@
+"use client";
+
+import { putDriveResourcesByIdContent } from "@sokosumi/core-client";
+import { ChevronLeft, MoreHorizontal } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { DriveShareDialog } from "@/app/drive/components/drive-share-dialog";
+import Markdown from "@/components/markdown";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useDocumentDraftRestore } from "@/hooks/effects/use-document-draft-restore";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
+import {
+  clearDraft,
+  draftKey,
+  saveDraft,
+} from "@/lib/documents/document-drafts";
+import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
+import type { FileStore } from "@/lib/utils/file-search.client";
+import { ConflictBar } from "./conflict-bar";
+import type { DocumentEditorHandle } from "./document-editor";
+import { documentOutline } from "./document-outline";
+
+const AUTOSAVE_MS = 800;
+const LARGE_FILE_CHARS = 400_000;
+
+// A separate chunk: the read view paints without it, and it loads right
+// after first paint, never ahead of it.
+const loadEditor = () => import("./document-editor");
+const DocumentEditor = dynamic(loadEditor, { ssr: false });
+// Starts the chunk as soon as this module is evaluated, ahead of the first render.
+if (typeof window !== "undefined") void loadEditor();
+
+type Save = "saved" | "saving" | "offline" | "readonly" | "error";
+
+interface Props {
+  id: string;
+  organizationId: string | null;
+  name: string;
+  pathname: string | null;
+  initialText: string;
+  initialEtag: string;
+}
+
+function download(name: string, type: string, body: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([body], { type }));
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+export function DocumentPage(props: Props) {
+  const t = useTranslations("App.Documents");
+  const router = useRouter();
+  const store: FileStore = props.organizationId
+    ? { scope: "org", organizationId: props.organizationId }
+    : { scope: "me" };
+  const query = props.organizationId
+    ? { scope: "org" as const, organizationId: props.organizationId }
+    : { scope: "me" as const };
+
+  const [text, setText] = useState(props.initialText);
+  const [etag, setEtag] = useState(props.initialEtag);
+  const [save, setSave] = useState<Save>("saved");
+  const [source, setSource] = useState(
+    props.initialText.length > LARGE_FILE_CHARS,
+  );
+  const [focus, setFocus] = useState(false);
+  const [outline, setOutline] = useState(false);
+  const [editorReady, setEditorReady] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [share, setShare] = useState(false);
+  const [remote, setRemote] = useState<{ text: string; etag: string } | null>(
+    null,
+  );
+  const editor = useRef<DocumentEditorHandle>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const idle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const dirty = useRef(false);
+  const latest = useRef({ text, etag });
+  latest.current = { text, etag };
+  const draft = draftKey(props.id, props.initialEtag);
+
+  useDocumentDraftRestore(draft, props.initialText, (saved) => {
+    setText(saved);
+    editor.current?.setText(saved);
+    dirty.current = true;
+    setSave("offline");
+    void flush();
+  });
+
+  const flush = useCallback(async () => {
+    clearTimeout(timer.current);
+    const { text: body, etag: tag } = latest.current;
+    setSave("saving");
+    try {
+      const res = await putDriveResourcesByIdContent({
+        client: getBrowserCoreClient(),
+        path: { id: props.id },
+        query,
+        headers: { "If-Match": tag, "Content-Type": "text/plain" },
+        body,
+      });
+      if (res.response?.status === 409) {
+        setConflict(true);
+        setSave("error");
+        return;
+      }
+      if (res.response?.status === 403) {
+        setSave("readonly");
+        return;
+      }
+      if (!res.data) throw new Error("save failed");
+      setEtag(res.data.data.entityTag);
+      if (latest.current.text === body) {
+        dirty.current = false;
+        setSave("saved");
+        void clearDraft(draft);
+      } else {
+        // Typed while the request was out: save again.
+        timer.current = setTimeout(flush, AUTOSAVE_MS);
+      }
+    } catch {
+      // Network down: the draft in IndexedDB keeps the text, retried on `online`.
+      setSave("offline");
+    }
+  }, [props.id, draft]);
+
+  const onChange = useCallback(
+    (next: string) => {
+      setText(next);
+      latest.current.text = next;
+      dirty.current = true;
+      setSave("saving");
+      void saveDraft(draft, next);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(flush, AUTOSAVE_MS);
+    },
+    [draft, flush],
+  );
+
+  useEventListener("window", "online", () => dirty.current && void flush());
+  useEventListener("window", "beforeunload", (e) => {
+    if (dirty.current && save !== "offline") e.preventDefault();
+  });
+
+  const onTyping = useCallback(() => {
+    setTyping(true);
+    clearTimeout(idle.current);
+    idle.current = setTimeout(() => setTyping(false), 1500);
+  }, []);
+
+  const onUpload = useCallback(
+    async (file: File) => {
+      const folder = props.pathname?.split("/").slice(0, -1).slice(2).join("/");
+      const r = await uploadDriveFile(file, {
+        ...store,
+        folder: folder || undefined,
+      } as Parameters<typeof uploadDriveFile>[1]);
+      const href = `/api/drive/files/${r.resourceId}/content?scope=${store.scope}${
+        store.scope === "org" ? `&organizationId=${store.organizationId}` : ""
+      }`;
+      return `![${file.name}](${href})`;
+    },
+    [props.pathname, props.organizationId],
+  );
+
+  async function fetchRemote() {
+    const res = await fetch(
+      `/api/drive/files/${props.id}/content?scope=${query.scope}${
+        props.organizationId ? `&organizationId=${props.organizationId}` : ""
+      }`,
+      { cache: "no-store" },
+    );
+    return { text: await res.text(), etag: res.headers.get("etag") ?? "" };
+  }
+
+  const headings = useMemo(() => documentOutline(text), [text]);
+  const words = useMemo(() => (text.match(/\S+/g) ?? []).length, [text]);
+  const label = {
+    saved: t("saved"),
+    saving: t("saving"),
+    offline: t("offline"),
+    readonly: t("readonly"),
+    error: t("saveFailed"),
+  }[save];
+
+  const labels = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(t.raw("editor") as Record<string, string>),
+      ),
+    [t],
+  );
+
+  return (
+    <div className="documents-page mx-auto flex min-h-[calc(100dvh-4rem)] flex-col">
+      <header
+        className="sticky top-0 z-10 flex h-12 items-center gap-2 bg-background px-3 transition-opacity duration-150 data-[quiet=true]:opacity-40 print:hidden"
+        data-quiet={typing || focus}
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("back")}
+          onClick={() => router.back()}
+        >
+          <ChevronLeft className="size-4" />
+        </Button>
+        <h1 className="truncate font-medium text-sm">{props.name}</h1>
+        <span className="text-muted-foreground text-xs" role="status">
+          {label}
+        </span>
+        <span className="flex-1" />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label={t("more")}>
+              <MoreHorizontal className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => setSource((s) => !s)}>
+              {source ? t("showDocument") : t("showSource")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setFocus((f) => !f)}>
+              {t("focus")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setOutline((o) => !o)}>
+              {t("outline")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => download(props.name, "text/markdown", text)}
+            >
+              {t("exportMarkdown")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={async () => {
+                const { renderToStaticMarkup } = await import(
+                  "react-dom/server"
+                );
+                download(
+                  props.name.replace(/\.\w+$/, "") + ".html",
+                  "text/html",
+                  `<!doctype html><meta charset="utf-8"><title>${props.name}</title><body>${renderToStaticMarkup(<Markdown>{text}</Markdown>)}`,
+                );
+              }}
+            >
+              {t("exportHtml")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => window.print()}>
+              {t("exportPdf")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() =>
+                navigator.clipboard
+                  .writeText(text)
+                  .then(() => toast.success(t("copied")))
+              }
+            >
+              {t("copyMarkdown")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button size="sm" onClick={() => setShare(true)}>
+          {t("share")}
+        </Button>
+      </header>
+
+      {conflict && (
+        <ConflictBar
+          mine={text}
+          loadTheirs={async () => (remote ?? (await fetchRemote())).text}
+          onReload={async () => {
+            const r = await fetchRemote();
+            setConflict(false);
+            setText(r.text);
+            editor.current?.setText(r.text);
+            setEtag(r.etag);
+            latest.current = r;
+            dirty.current = false;
+            setSave("saved");
+            void clearDraft(draft);
+          }}
+          onKeepMine={async () => {
+            const r = await fetchRemote();
+            setRemote(r);
+            setEtag(r.etag);
+            latest.current.etag = r.etag;
+            setConflict(false);
+            await flush();
+          }}
+        />
+      )}
+
+      <div className="flex flex-1 justify-center gap-12 px-4 pt-8 pb-40 sm:px-6">
+        <main className="w-full max-w-[720px] text-[17px] leading-7">
+          {/* Read view paints first; the editor takes its place under the same padding. */}
+          <div hidden={editorReady} data-testid="document-read-view">
+            <Markdown>{text}</Markdown>
+          </div>
+          {save !== "readonly" ? (
+            <div hidden={!editorReady}>
+              <DocumentEditor
+                handle={editor}
+                text={props.initialText}
+                source={source}
+                focusMode={focus}
+                onChange={onChange}
+                onSave={() => void flush()}
+                onToggleSource={() => setSource((s) => !s)}
+                onToggleFocus={() => setFocus((f) => !f)}
+                onToggleOutline={() => setOutline((o) => !o)}
+                onReady={() => setEditorReady(true)}
+                onUpload={onUpload}
+                onTyping={onTyping}
+                labels={labels}
+              />
+            </div>
+          ) : null}
+        </main>
+        {outline && headings.length > 0 && (
+          <nav
+            aria-label={t("outline")}
+            className="sticky top-24 hidden w-44 shrink-0 self-start text-muted-foreground text-xs xl:block print:hidden"
+          >
+            {headings.map((h) => (
+              <button
+                key={h.line}
+                type="button"
+                className="block w-full truncate py-1 text-left hover:text-foreground"
+                style={{ paddingLeft: (h.level - 1) * 8 }}
+                onClick={() => {
+                  const v = editor.current?.view;
+                  if (!v) return;
+                  const pos = v.state.doc.line(h.line).from;
+                  v.dispatch({
+                    selection: { anchor: pos },
+                    scrollIntoView: true,
+                  });
+                  v.focus();
+                }}
+              >
+                {h.text}
+              </button>
+            ))}
+          </nav>
+        )}
+      </div>
+
+      <footer
+        className="fixed inset-x-0 bottom-0 flex gap-4 px-4 py-2 text-muted-foreground text-xs transition-opacity duration-150 data-[quiet=true]:opacity-0 print:hidden"
+        data-quiet={typing || focus}
+      >
+        <span>{t("words", { count: words })}</span>
+        <span className="hidden sm:inline">{t("hint")}</span>
+      </footer>
+
+      <DriveShareDialog
+        store={store}
+        item={
+          share
+            ? {
+                target: { kind: "file", resourceId: props.id },
+                name: props.name,
+              }
+            : null
+        }
+        onOpenChange={setShare}
+      />
+    </div>
+  );
+}

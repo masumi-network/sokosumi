@@ -8,6 +8,10 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
 import { FileTypeIcon } from "@/components/ui/file-icon";
+import {
+  isDocumentFile,
+  prefetchDocumentEditor,
+} from "@/lib/documents/is-document";
 import type { FilesViewMode } from "@/lib/ui-preferences/files-view-mode";
 import { cn } from "@/lib/utils";
 
@@ -163,10 +167,18 @@ export function DriveFileRow({
            * have quietly removed the ability to share a file.
            */}
           <Link
-            href={`/drive/files/${item.id}`}
+            href={
+              isDocumentFile(item)
+                ? `/documents/${item.id}`
+                : `/drive/files/${item.id}`
+            }
+            onMouseEnter={
+              isDocumentFile(item) ? prefetchDocumentEditor : undefined
+            }
+            onFocus={isDocumentFile(item) ? prefetchDocumentEditor : undefined}
             className="focus-visible:ring-ring min-w-0 truncate text-sm leading-6 font-medium focus-visible:outline-none focus-visible:ring-2"
             onClick={(event) => {
-              if (!onOpen) return;
+              if (!onOpen || isDocumentFile(item)) return;
               // Anything the reader did to ask for a new tab or window is
               // theirs to keep.
               if (

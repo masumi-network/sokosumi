@@ -3,11 +3,16 @@ import { sharedTable } from "@sokosumi/database/sql-tables";
 import { BlobNotFoundError } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
 
-import { notFound } from "@/helpers/error";
+import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
-import { driveRead, driveReadUrl } from "@/lib/drive-blob";
+import { drivePut, driveRead, driveReadUrl } from "@/lib/drive-blob";
 import type { FileActor } from "@/lib/files/actor";
 import { buildAuthorizedResourceSql } from "@/lib/files/evidence-scope";
+import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import {
+  activateDriveUploadResource,
+  reserveDriveUploadResource,
+} from "@/services/file-catalog.service";
 
 /**
  * A validator that changes when the bytes change, and reveals nothing.
@@ -183,7 +188,7 @@ export function contentDispositionFor(
   return `${inline ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
-interface AuthorizedVersionRow {
+export interface AuthorizedVersionRow {
   resourceId: string;
   displayName: string;
   mimeType: string | null;
@@ -245,22 +250,12 @@ async function redirectLargeFile(
   return { kind: "redirect", location };
 }
 
-/**
- * Resolve one authorized resource to its current bytes.
- *
- * Throws `notFound` for both "no such resource" and "not yours", so the
- * answer never confirms a file exists to someone who cannot open it — the
- * same rule the metadata route follows.
- */
-export async function openFileContentStream(input: {
+/** The current version of one resource this actor may read, or a 404. */
+export async function findAuthorizedVersion(input: {
   workspaceId: string;
   actor: FileActor;
   resourceId: string;
-  /** Force a download even for a type that could render in place. */
-  download?: boolean;
-  /** The browser's `Range` header, passed through for seeking and media playback. */
-  range?: string;
-}): Promise<FileContentResult> {
+}): Promise<AuthorizedVersionRow> {
   const authorized = buildAuthorizedResourceSql({
     workspaceId: input.workspaceId,
     actor: input.actor,
@@ -282,6 +277,26 @@ export async function openFileContentStream(input: {
 
   const row = rows[0];
   if (!row) throw notFound("File unavailable");
+  return row;
+}
+
+/**
+ * Resolve one authorized resource to its current bytes.
+ *
+ * Throws `notFound` for both "no such resource" and "not yours", so the
+ * answer never confirms a file exists to someone who cannot open it — the
+ * same rule the metadata route follows.
+ */
+export async function openFileContentStream(input: {
+  workspaceId: string;
+  actor: FileActor;
+  resourceId: string;
+  /** Force a download even for a type that could render in place. */
+  download?: boolean;
+  /** The browser's `Range` header, passed through for seeking and media playback. */
+  range?: string;
+}): Promise<FileContentResult> {
+  const row = await findAuthorizedVersion(input);
 
   return openStoredFileContentStream({
     objectKey: row.objectKey,
@@ -345,5 +360,63 @@ export async function openStoredFileContentStream(input: {
     entityTag: input.entityTag,
     inline: !input.download && isInlineRenderable(contentType),
     contentRange: read.contentRange,
+  };
+}
+
+/** A document is plain text; 5 MB matches what a bot may read whole. */
+export const DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Replace the text of a Drive file when the caller still holds its latest
+ * revision. A new version of the same resource, as a re-upload is, so tags,
+ * shares and the deep link survive.
+ */
+export async function saveFileText(input: {
+  workspaceId: string;
+  actor: FileActor;
+  scope: "user" | "organization";
+  ownerId: string;
+  resourceId: string;
+  ifMatch: string;
+  text: string;
+  /** Checks write access to the file's path once its pathname is known. */
+  authorizeWrite: (objectKey: string) => Promise<void>;
+}): Promise<{ entityTag: string; contentRevision: number; sizeBytes: number }> {
+  const row = await findAuthorizedVersion(input);
+  await input.authorizeWrite(row.objectKey);
+  const mime = row.mimeType ?? "";
+  if (!mime.startsWith("text/")) {
+    throw unprocessableEntity("Only text files can be edited");
+  }
+  // ponytail: check-then-write, so two saves in the same few ms can both pass.
+  // A row lock on the resource fixes it if that ever shows up.
+  if (input.ifMatch.replace(/^"|"$/g, "") !== entityTagFor(row)) {
+    throw conflict("The file changed since you opened it");
+  }
+  const sizeBytes = Buffer.byteLength(input.text, "utf8");
+  const key = {
+    workspaceId: input.workspaceId,
+    scope: input.scope,
+    ownerId: input.ownerId,
+    pathname: row.objectKey,
+  };
+  const { resourceId } = await reserveDriveUploadResource({
+    key,
+    displayName: row.displayName,
+    mimeType: mime,
+    sizeBytes,
+  });
+  await drivePut(row.objectKey, input.text, {
+    contentType: mime,
+    addRandomSuffix: false,
+    allowOverwrite: true,
+  });
+  await activateDriveUploadResource({ key, sizeBytes, mimeType: mime });
+  nudgeFileIndexing();
+  const contentRevision = row.contentRevision + 1;
+  return {
+    entityTag: entityTagFor({ resourceId, contentRevision }),
+    contentRevision,
+    sizeBytes,
   };
 }

@@ -18,6 +18,7 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  FileText,
   FileUp,
   Folder,
   FolderInput,
@@ -237,6 +238,7 @@ function DrivePageWorkspace({
   defaultFilesViewMode,
 }: DrivePageWorkspaceProps): ReactElement {
   const t = useTranslations("App.Drive");
+  const tDocuments = useTranslations("App.Documents");
   const formatter = useFormatter();
   const { data: session } = useSession();
   const queryClient = useQueryClient();
@@ -907,6 +909,32 @@ function DrivePageWorkspace({
     );
   }
 
+  /**
+   * `Untitled.md` in the folder on screen, opened as a Document. A name that
+   * is taken becomes `Untitled 2.md`, `Untitled 3.md`, and so on.
+   */
+  async function createDocument() {
+    for (let n = 1; n <= 20; n++) {
+      const name = n === 1 ? "Untitled.md" : `Untitled ${n}.md`;
+      try {
+        const file = new File(["# "], name, { type: "text/markdown" });
+        const result = await uploadDriveFile(file, {
+          ...driveStore,
+          ...(currentFolder ? { folder: currentFolder } : {}),
+        });
+        if (result.resourceId) {
+          router.push(`/documents/${result.resourceId}`);
+          return;
+        }
+        refreshDriveItems();
+        return;
+      } catch (err) {
+        if (!isDriveFileUploadDuplicate(err)) break;
+      }
+    }
+    toast.error(t("uploadError"));
+  }
+
   function openCreateFolderDialog() {
     setSnapshotFolder(currentFolder);
     setCreateFolderDialogOpen(true);
@@ -1490,6 +1518,10 @@ function DrivePageWorkspace({
                     <FolderPlus className="size-4" aria-hidden />
                     {t("createFolder")}
                   </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={createDocument}>
+                    <FileText className="size-4" aria-hidden />
+                    {tDocuments("newDocument")}
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => setLinkSheetDialogOpen(true)}
                     data-testid="files-mobile-link-sheet"
@@ -1544,6 +1576,16 @@ function DrivePageWorkspace({
                 >
                   <FolderPlus className="size-4" aria-hidden />
                   {t("createFolder")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  onClick={createDocument}
+                >
+                  <FileText className="size-4" aria-hidden />
+                  {tDocuments("newDocument")}
                 </Button>
                 <Button
                   type="button"
