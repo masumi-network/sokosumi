@@ -70,6 +70,25 @@ export type AdminSeoAlerts = {
             otherApiMicroUsd: number;
         } | null;
         costDetail?: SeoFullAuditCostDetail | null;
+        recovery?: {
+            version: 1;
+            brightData: {
+                succeeded: number;
+                failed: number;
+                skipped: number;
+            };
+            archive: {
+                succeeded: number;
+                failed: number;
+                skipped: number;
+            };
+            unresolved: number;
+            limitSkipped: number;
+            failures: Array<{
+                url: string;
+                reason: 'unresolved' | 'limit';
+            }>;
+        } | null;
     }>;
     connectionTotal: number;
     reconnect: number;
@@ -120,6 +139,14 @@ export type SeoFullAuditCostDetail = {
         endpoint: string;
         reads: number;
         microUsd: number;
+    }>;
+    otherApi?: Array<{
+        /**
+         * 1 to 200 characters, with no NUL character and no unpaired UTF-16 surrogate.
+         */
+        provider: string;
+        reads: number;
+        microUsd: number | null;
     }>;
     steps: Array<{
         /**
@@ -118754,6 +118781,10 @@ export type PostTasksByIdEventsData = {
         status?: TaskStatus;
         comment?: string;
         /**
+         * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
+         */
+        fullAuditRecovery?: unknown;
+        /**
          * Workspace member ids @-mentioned in this comment. Unknown ids are ignored. Also read from @userId tokens in comment. Does not add participants unless comment is set.
          */
         mentionedUserIds?: Array<string>;
@@ -118921,6 +118952,10 @@ export type PostTasksByIdEventsContextV1Data = {
     body?: {
         status?: TaskStatus;
         comment?: string;
+        /**
+         * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
+         */
+        fullAuditRecovery?: unknown;
         /**
          * Workspace member ids @-mentioned in this comment. Unknown ids are ignored. Also read from @userId tokens in comment. Does not add participants unless comment is set.
          */
@@ -119406,6 +119441,10 @@ export type PostTasksByIdEventsSeoSettlementV1Data = {
     body?: {
         status?: TaskStatus;
         comment?: string;
+        /**
+         * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
+         */
+        fullAuditRecovery?: unknown;
         /**
          * Workspace member ids @-mentioned in this comment. Unknown ids are ignored. Also read from @userId tokens in comment. Does not add participants unless comment is set.
          */

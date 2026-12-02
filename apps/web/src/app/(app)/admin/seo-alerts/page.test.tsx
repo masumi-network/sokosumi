@@ -198,6 +198,17 @@ it("links the first metered run to its pending Task and shows only settled provi
           dataForSeoMicroUsd: 2299986,
           otherApiMicroUsd: 14,
         },
+        recovery: {
+          version: 1,
+          brightData: { succeeded: 2, failed: 1, skipped: 0 },
+          archive: { succeeded: 1, failed: 0, skipped: 1 },
+          unresolved: 1,
+          limitSkipped: 1,
+          failures: [
+            { url: "https://example.test/missing", reason: "unresolved" },
+            { url: "https://example.test/limit", reason: "limit" },
+          ],
+        },
       },
     ],
   });
@@ -218,6 +229,13 @@ it("links the first metered run to its pending Task and shows only settled provi
   expect(screen.getByText("900 credits")).toBeVisible();
   expect(screen.getByText("$6.00")).toBeVisible();
   expect(screen.getByText("$0.000014")).toBeVisible();
+  expect(screen.getByText("Page recovery")).toBeVisible();
+  expect(screen.getByText("2 recovered, 1 failed, 0 skipped")).toBeVisible();
+  expect(
+    screen.getByText("Unrecovered URLs (2)").closest("summary"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("https://example.test/missing")).toBeInTheDocument();
+  expect(screen.getByText(/Recovery limit reached/)).toBeInTheDocument();
   expect(screen.queryByText("Approved maximum")).toBeNull();
 });
 
@@ -242,7 +260,7 @@ it("shows a settled run's cost breakdown with unpriced models and the Unattribut
           gatewayMicroUsd: 1_500_000,
           directModelMicroUsd: 0,
           dataForSeoMicroUsd: 2_000_000,
-          otherApiMicroUsd: 0,
+          otherApiMicroUsd: 20,
         },
         costDetail: {
           version: 1,
@@ -262,12 +280,16 @@ it("shows a settled run's cost breakdown with unpriced models and the Unattribut
               microUsd: 1_250_000,
             },
           ],
+          otherApi: [
+            { provider: "Bright Data", reads: 2, microUsd: 12 },
+            { provider: "Internet Archive", reads: 1, microUsd: null },
+          ],
           steps: [
             {
               step: "keywords",
               modelMicroUsd: 1_500_000,
               dataForSeoMicroUsd: 2_000_000,
-              otherApiMicroUsd: 0,
+              otherApiMicroUsd: 20,
             },
           ],
         },
@@ -280,7 +302,7 @@ it("shows a settled run's cost breakdown with unpriced models and the Unattribut
     }),
   );
   expect(screen.getByText("Cost breakdown")).toBeInTheDocument();
-  expect(screen.getByText("Unpriced")).toBeInTheDocument();
+  expect(screen.getAllByText("Unpriced")).toHaveLength(2);
   expect(screen.getByText("Unknown")).toBeInTheDocument();
   const dataForSeoRows = screen
     .getByText("/v3/serp/google/organic/task_post")
@@ -290,7 +312,18 @@ it("shows a settled run's cost breakdown with unpriced models and the Unattribut
     "/v3/serp/google/organic/task_post7$1.25",
     "Unattributed$0.75",
   ]);
-  expect(screen.getAllByText("Unattributed")).toHaveLength(1);
+  expect(
+    screen.getByRole("region", { name: "By API provider" }),
+  ).toHaveAttribute("tabindex", "0");
+  const providerRows = screen
+    .getByRole("table", { name: "By API provider" })
+    .querySelectorAll("tbody tr");
+  expect([...providerRows].map((row) => row.textContent)).toEqual([
+    "Bright Data2$0.000012",
+    "Internet Archive1Unpriced",
+    "Unattributed$0.000008",
+  ]);
+  expect(screen.getAllByText("Unattributed")).toHaveLength(2);
 });
 
 it("shows staff the before and after of a done action and keeps the window across pages", async () => {

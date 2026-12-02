@@ -18,6 +18,8 @@ export interface CostDetailView {
   modelGapMicroUsd: number;
   dataForSeo: Detail["dataForSeo"];
   dataForSeoGapMicroUsd: number;
+  otherApi: Detail["otherApi"];
+  otherApiGapMicroUsd: number;
   /** Step rows, then one row with step null for the gap per column, if any. */
   steps: CostDetailStep[];
 }
@@ -73,6 +75,13 @@ export function costDetailView(detail: Detail, cost: Cost): CostDetailView {
     dataForSeoGapMicroUsd:
       cost.dataForSeoMicroUsd -
       sum(detail.dataForSeo.map((row) => row.microUsd)),
+    otherApi: detail.otherApi
+      ? [...detail.otherApi].sort((a, b) => byCostDesc(a.microUsd, b.microUsd))
+      : undefined,
+    otherApiGapMicroUsd: detail.otherApi
+      ? cost.otherApiMicroUsd -
+        sum(detail.otherApi.map((row) => row.microUsd ?? 0))
+      : 0,
     steps: stepGapExists ? [...steps, stepGap] : steps,
   };
 }

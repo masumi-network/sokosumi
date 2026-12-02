@@ -48,6 +48,8 @@ it("puts unexplained receipt cost into Unattributed rows and leaves unpriced mod
   ]);
   expect(view.modelGapMicroUsd).toBe(500_000);
   expect(view.dataForSeoGapMicroUsd).toBe(100_000);
+  expect(view.otherApi).toBeUndefined();
+  expect(view.otherApiGapMicroUsd).toBe(0);
   expect(view.steps).toEqual([
     {
       step: "editorial",
@@ -71,6 +73,27 @@ it("puts unexplained receipt cost into Unattributed rows and leaves unpriced mod
       totalMicroUsd: 100_000,
     },
   ]);
+});
+
+it("keeps unpriced API providers visible and attributes only priced rows", () => {
+  const view = costDetailView(
+    {
+      version: 1,
+      models: [],
+      dataForSeo: [],
+      otherApi: [
+        { provider: "Internet Archive", reads: 2, microUsd: null },
+        { provider: "Bright Data", reads: 1, microUsd: 12 },
+      ],
+      steps: [],
+    },
+    cost,
+  );
+  expect(view.otherApi?.map((row) => row.provider)).toEqual([
+    "Bright Data",
+    "Internet Archive",
+  ]);
+  expect(view.otherApiGapMicroUsd).toBe(8);
 });
 
 it("adds no Unattributed step row when the steps add up to the receipt", () => {
