@@ -108,10 +108,20 @@ for (const { name: size, ...viewport } of PROJECTS) {
             );
           })
           .map((el) => el.textContent),
+        // The robots.txt group fits every width: it moves to a line whole, never "User-" / "agent".
+        split: [...document.querySelectorAll("p code")]
+          .filter((el) => el.textContent === "User-agent: sokosumiseobot")
+          .filter(
+            (el) =>
+              el.getBoundingClientRect().height >
+              1.5 * Number.parseFloat(getComputedStyle(el).lineHeight),
+          )
+          .map((el) => el.textContent),
       }));
       await context.close();
       assert.equal(cut.page, 0, `page overflows by ${cut.page}px`);
       assert.deepEqual(cut.values, [], "values cut off");
+      assert.deepEqual(cut.split, [], "values split across lines");
       assert.deepEqual(errors, []);
     });
   });

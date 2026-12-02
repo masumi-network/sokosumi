@@ -11,7 +11,9 @@ export const metadata: Metadata = {
 };
 
 // Long values wrap anywhere: a phone is narrower than the user agent, and a clipped value cannot be read or copied.
-const code = "bg-muted rounded px-1.5 py-0.5 font-mono text-sm wrap-anywhere";
+// Inline-block moves a value to the next line whole; it breaks inside only when longer than a line.
+const code =
+  "bg-muted inline-block max-w-full rounded px-1.5 py-0.5 font-mono text-sm wrap-anywhere";
 const block =
   "bg-muted rounded-lg p-4 font-mono text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere";
 
