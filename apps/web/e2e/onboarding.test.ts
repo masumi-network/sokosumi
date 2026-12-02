@@ -308,6 +308,20 @@ for (const { name, ...viewport } of PROJECTS) {
         .getByRole("button", { name: `${BOT} (Soko Bot)`, exact: true })
         .first()
         .waitFor();
+      // One sender control per message: the face beside the name is not a
+      // second button that says the bot's name again.
+      const welcome = page.getByRole("main").getByRole("article").first();
+      assert.equal(
+        await welcome.getByRole("button", { name: BOT, exact: true }).count(),
+        0,
+        "the message face is not a second sender button",
+      );
+      // Show more under a collapsed welcome is a 24px target (WCAG 2.5.8).
+      const showMore = welcome.getByRole("button", { name: "Show more" });
+      if (await showMore.isVisible()) {
+        const box = await showMore.boundingBox();
+        assert.ok(box && box.height >= 24, "Show more is at least 24px tall");
+      }
       // The room header shows who the Direct is with at every width, as the
       // sidebar row does, not a generic chat icon.
       const face = page

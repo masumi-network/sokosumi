@@ -19,7 +19,8 @@ export function MessageClampToggle({
     <button
       type="button"
       className={cn(
-        "text-foreground press underline underline-offset-4 text-xs font-medium rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        // min-h-6: the 24px target (WCAG 2.5.8); the text alone was 16px.
+        "text-foreground press inline-flex min-h-6 items-center underline underline-offset-4 text-xs font-medium rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
       onClick={onToggle}

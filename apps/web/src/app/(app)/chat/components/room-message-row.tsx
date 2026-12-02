@@ -481,7 +481,7 @@ function MessageQuoteBlock({
       {expanded || overflows ? (
         <button
           type="button"
-          className="text-foreground press underline underline-offset-4 mt-0.5 text-xs font-medium rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="text-foreground press inline-flex min-h-6 items-center underline underline-offset-4 text-xs font-medium rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={toggleExpanded}
         >
           {expanded ? t("showLess") : t("showMore")}
@@ -932,11 +932,7 @@ function ChannelMessageBody({
         {trailing}
       </div>
       {expanded || overflows ? (
-        <MessageClampToggle
-          expanded={expanded}
-          onToggle={toggleExpanded}
-          className="mt-1"
-        />
+        <MessageClampToggle expanded={expanded} onToggle={toggleExpanded} />
       ) : null}
     </div>
   );
@@ -2916,19 +2912,26 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           isOpeningDirect={isOpeningDirect}
           isDirectActionBusy={isDirectActionBusy}
           active={interacted}
+          // The name beside it opens the same card. A focusable face made
+          // two Tab stops and two announcements of the sender per message.
+          interactive={false}
         >
           <span
             data-testid="message-sender-avatar"
             className="relative inline-flex size-8 shrink-0"
           >
-            <SenderFace
-              sender={sender}
-              orbSize={64}
-              className="size-8"
-              fallbackClassName="text-xs"
-              live={liveFace}
-              streaming={liveFaceStreaming}
-            />
+            {/* The trigger drops aria-hidden from its child, so hide the
+                face's initials one level down; the name already says who. */}
+            <span aria-hidden className="contents">
+              <SenderFace
+                sender={sender}
+                orbSize={64}
+                className="size-8"
+                fallbackClassName="text-xs"
+                live={liveFace}
+                streaming={liveFaceStreaming}
+              />
+            </span>
           </span>
         </ChatParticipantHoverCard>
       )}
