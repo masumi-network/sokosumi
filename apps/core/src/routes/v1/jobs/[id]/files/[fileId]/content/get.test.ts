@@ -70,6 +70,19 @@ describe("authorized job output bytes", () => {
     });
     expect(mocks.stream).not.toHaveBeenCalled();
   });
+  it("keeps a missing stored object unavailable after authorizing the selected Job", async () => {
+    mocks.access.mockResolvedValue({ id: "job" });
+    mocks.blob.mockResolvedValue({ id: "file", fileUrl: null });
+    const response = await app().request("/job/files/file/content");
+    expect(response.status).toBe(404);
+    expect(mocks.access).toHaveBeenCalledWith(
+      expect.anything(),
+      "job",
+      expect.objectContaining({ network: "mainnet" }),
+    );
+    expect(mocks.stream).not.toHaveBeenCalled();
+  });
+
   it("streams protected bytes with download and safe response headers", async () => {
     mocks.access.mockResolvedValue({ id: "job" });
     mocks.blob.mockResolvedValue({

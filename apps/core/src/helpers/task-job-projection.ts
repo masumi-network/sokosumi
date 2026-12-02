@@ -17,6 +17,7 @@ import {
 } from "@/helpers/task-event-transactions";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import type { JobWithNetwork } from "@/types/job";
 import { type taskInclude, taskListInclude } from "@/types/task";
 
 export function taskJobProjectionInclude<
@@ -147,7 +148,7 @@ async function readSplitTaskJobs(
   );
 }
 
-type JobProjection = { jobs: JobWithListSummaryRelations[] };
+type JobProjection = { jobs: JobWithNetwork[] };
 type WithJobs<T> = Omit<T, "jobs"> & JobProjection;
 
 type TaskEvents = {
@@ -171,10 +172,18 @@ export async function withTaskResponseJobs<
 >(task: T, scope: NetworkScope | null, tx?: SharedDb): Promise<WithJobs<T>> {
   // Prisma infers bare Job rows when a relation include can also be false.
   if (usesSharedMainnetJobs(scope)) {
-    return task as T & JobProjection;
+    if (!task.jobs) return task as T & JobProjection;
+    const jobs = task.jobs as JobWithListSummaryRelations[];
+    return {
+      ...task,
+      jobs: jobs.map((job) => ({ ...job, network: "mainnet" as const })),
+    };
   }
   const jobs = scope ? await readSplitTaskJobs(scope, task.id, task, tx) : [];
-  return { ...(await withSplitEventDebits(task, tx)), jobs };
+  return {
+    ...(await withSplitEventDebits(task, tx)),
+    jobs: scope ? jobs.map((job) => ({ ...job, network: scope.network })) : [],
+  };
 }
 
 export async function readWorkspaceMoveTaskResponse<
@@ -186,8 +195,17 @@ export async function readWorkspaceMoveTaskResponse<
   read: () => Promise<T>,
 ): Promise<WithJobs<T>> {
   if (usesSharedMainnetJobs(scope)) {
-    return read() as Promise<T & JobProjection>;
+    const task = await read();
+    if (!task.jobs) return task as T & JobProjection;
+    const jobs = task.jobs as JobWithListSummaryRelations[];
+    return {
+      ...task,
+      jobs: jobs.map((job) => ({ ...job, network: "mainnet" as const })),
+    };
   }
   const jobs = scope ? await readSplitTaskJobs(scope, taskId, null, tx) : [];
-  return { ...(await withSplitEventDebits(await read(), tx)), jobs };
+  return {
+    ...(await withSplitEventDebits(await read(), tx)),
+    jobs: scope ? jobs.map((job) => ({ ...job, network: scope.network })) : [],
+  };
 }
