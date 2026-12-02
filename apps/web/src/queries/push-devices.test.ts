@@ -15,21 +15,38 @@ vi.mock("@/lib/services/push-devices.service", () => ({
   listPushDevices: vi.fn(),
 }));
 
-it("fails an offline read so Refresh shows the error instead of the stale list", async () => {
+it("fails an offline read so Refresh shows the error, then reloads the list on reconnect", async () => {
   vi.mocked(listPushDevices).mockRejectedValue(
     new TypeError("Failed to fetch"),
   );
   const client = new QueryClient();
+  // As QueryClientProvider does; reconnect refetches need the subscription.
+  client.mount();
   onlineManager.setOnline(false);
+  const observer = new QueryObserver(
+    client,
+    getPushDevicesQueryOptions("offline"),
+  );
+  const unsubscribe = observer.subscribe(() => {});
   try {
-    // A paused read would never settle; the race turns that into a failure.
-    const read = client.fetchQuery(getPushDevicesQueryOptions("offline"));
-    const paused = new Promise((resolve) => setTimeout(resolve, 50, "paused"));
-    await expect(Promise.race([read, paused])).rejects.toThrow(
-      "Failed to fetch",
+    // A paused read would sit in "pending" without an error.
+    await vi.waitFor(() =>
+      expect(observer.getCurrentResult().error).toBeInstanceOf(TypeError),
+    );
+
+    vi.mocked(listPushDevices).mockResolvedValue([]);
+    onlineManager.setOnline(true);
+
+    await vi.waitFor(() =>
+      expect(observer.getCurrentResult()).toMatchObject({
+        status: "success",
+        data: { devices: [] },
+      }),
     );
   } finally {
+    unsubscribe();
     onlineManager.setOnline(true);
+    client.unmount();
     client.clear();
   }
 });
