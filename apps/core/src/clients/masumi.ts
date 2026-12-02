@@ -2,12 +2,51 @@ import {
   createPaymentClient,
   createRegistryClient,
 } from "@sokosumi/masumi/clients";
+import { err } from "neverthrow";
 import { getEnv } from "@/config/env";
 import { masumiConfiguration } from "@/config/masumi";
+import {
+  MAINNET_PAYMENT_WRITES_REQUIRE_PRODUCTION,
+  masumiPaymentWritesAllowed,
+} from "@/helpers/mainnet-masumi-payment";
 import { type Network, requireNetworkOn } from "@/lib/network";
 
+type Payment = ReturnType<typeof createPaymentClient>;
+
+function readOnlyPayment(payment: Payment): Payment {
+  const message = MAINNET_PAYMENT_WRITES_REQUIRE_PRODUCTION;
+  const refusePurchase = async () =>
+    err({ kind: "permanent" as const, message });
+
+  function readiness(
+    group: ReturnType<Payment["beginX402Readiness"]>,
+  ): typeof group {
+    return {
+      getX402AvailableNetworks: group.getX402AvailableNetworks,
+      getX402KeySpendCaps: group.getX402KeySpendCaps,
+      getX402PurchasingWallets: group.getX402PurchasingWallets,
+      getX402WalletBalances: group.getX402WalletBalances,
+      payX402: async () => err({ kind: "refused" as const, message }),
+    };
+  }
+
+  return {
+    ...readiness(payment),
+    beginX402Readiness: () => readiness(payment.beginX402Readiness()),
+    getPurchaseByBlockchainIdentifier:
+      payment.getPurchaseByBlockchainIdentifier,
+    getPurchasesDiff: payment.getPurchasesDiff,
+    getCardanoV2RailReadiness: payment.getCardanoV2RailReadiness,
+    resolveMasumiTaskPaymentPurchase: payment.resolveMasumiTaskPaymentPurchase,
+    createPurchase: refusePurchase,
+    createPurchaseFromMasumiTaskPayment: refusePurchase,
+    requestRefund: async () => err(message),
+  };
+}
+
 function createClients(network: Network) {
-  const config = masumiConfiguration(getEnv(), network);
+  const env = getEnv();
+  const config = masumiConfiguration(env, network);
   if (config.missing) {
     throw new Error(
       `Masumi configuration for ${network} is incomplete: ${config.missing.join(", ")}`,
@@ -20,7 +59,12 @@ function createClients(network: Network) {
     config.paymentKey,
   );
   return {
-    payment: { ...payment, network },
+    payment: {
+      ...(masumiPaymentWritesAllowed({ network })
+        ? payment
+        : readOnlyPayment(payment)),
+      network,
+    },
     registry: {
       ...createRegistryClient(rail, config.registryUrl, config.registryKey),
       network,
