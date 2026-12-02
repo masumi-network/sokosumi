@@ -141,12 +141,17 @@ describe("SeoRunBatchSummary", () => {
     );
     const row = within(screen.getByRole("row", { name: /a\.example\.com/ }));
     expect(row.getByText(en.App.Seo.setup.checkAttentionBadge)).toBeVisible();
-    expect(
-      row.getByRole("link", { name: en.App.Seo.openTask }),
-    ).toHaveAttribute("href", "/tasks/task-full-a");
+    // Each Task link says whose Task it opens, after the text it shows.
+    const auditLink = row.getByRole("link", {
+      name: "Open task for a.example.com",
+    });
+    expect(auditLink).toHaveAttribute("href", "/tasks/task-full-a");
+    expect(auditLink).toHaveTextContent(en.App.Seo.openTask);
     const caption = screen.getByText(/Free page check · Needs attention/);
     expect(
-      within(caption).getByRole("link", { name: en.App.Seo.openTask }),
+      within(caption).getByRole("link", {
+        name: "Open task for Free page check",
+      }),
     ).toHaveAttribute("href", "/tasks/task-check-c");
     expect(
       screen.queryByText(new RegExp(en.App.Seo.setup.checkLate)),
@@ -154,5 +159,50 @@ describe("SeoRunBatchSummary", () => {
     expect(
       screen.queryByText(en.App.Seo.runs.batch.checkStatus.requested),
     ).toBeNull();
+  });
+
+  it("shows no Task link and no trailing space for a check whose Task the reader cannot see", () => {
+    const workspace = seoTestWorkspace();
+    const [home] = workspace.pages;
+    workspace.pages = [{ ...home, id: "a", url: "https://a.example.com/" }];
+    workspace.analysisBatches = [
+      {
+        id: "batch-1",
+        state: "running",
+        startedAt: new Date("2026-11-20T23:50:00Z"),
+        checks: [
+          {
+            analysisId: "full-a",
+            kind: "audit_full",
+            status: "requested",
+            taskId: null,
+            needsAttention: true,
+            pageIds: ["a"],
+            focusPageId: "a",
+            savedAt: null,
+            issues: null,
+          },
+        ],
+      },
+    ];
+    const [batch] = seoRunBatches(workspace, new Date("2026-11-21T00:00:00Z"));
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        messages={en}
+        formats={createFormats()}
+      >
+        <SeoRunBatchSummary
+          batch={batch}
+          model={{ data: workspace, pending: false, execute: vi.fn() }}
+        />
+      </NextIntlClientProvider>,
+    );
+    const status = screen.getByRole("cell", {
+      name: en.App.Seo.setup.checkAttentionBadge,
+    });
+    expect(status.textContent).toBe(en.App.Seo.setup.checkAttentionBadge);
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

@@ -15512,7 +15512,8 @@
           "pageCheck": "Kostenlose Seitenprüfung",
           "page": "Seite",
           "openReport": "Bericht öffnen",
-          "openReportFor": "Bericht öffnen: {site}"
+          "openReportFor": "Bericht öffnen: {site}",
+          "openTaskFor": "Aufgabe öffnen: {site}"
         }
       },
       "runDiff": {

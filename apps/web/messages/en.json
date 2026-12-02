@@ -15512,7 +15512,8 @@
           "pageCheck": "Free page check",
           "page": "Page",
           "openReport": "Open report",
-          "openReportFor": "Open report for {site}"
+          "openReportFor": "Open report for {site}",
+          "openTaskFor": "Open task for {site}"
         }
       },
       "runDiff": {

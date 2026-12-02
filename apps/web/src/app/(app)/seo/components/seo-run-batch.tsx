@@ -20,8 +20,17 @@ import type { SeoReportFileProps } from "./use-seo-report-files";
 export const SEO_TASK_LINK_CLASS =
   "focus-visible:ring-ring inline-flex min-h-10 items-center rounded-sm px-1 underline underline-offset-4 outline-none focus-visible:ring-2 md:min-h-8";
 
-/** The link to the Task of a check that waits for its owner. Nothing where the reader cannot see that Task. */
-function SeoBatchTaskLink({ check }: { check: SeoRunBatchCheck }) {
+/**
+ * The link to the Task of a check that waits for its owner, named after the check's `site`: a batch can show several.
+ * Nothing where the reader cannot see that Task.
+ */
+function SeoBatchTaskLink({
+  check,
+  site,
+}: {
+  check: SeoRunBatchCheck;
+  site: string;
+}) {
   const seo = useTranslations("App.Seo");
   if (!check.needsAttention || !check.taskId) return null;
   // The space sits with the link, so a status without a link keeps its own text.
@@ -31,6 +40,7 @@ function SeoBatchTaskLink({ check }: { check: SeoRunBatchCheck }) {
       <Link
         href={taskHref({ id: check.taskId, identifier: null, name: "" })}
         className={SEO_TASK_LINK_CLASS}
+        aria-label={seo("runs.batch.openTaskFor", { site })}
       >
         {seo("openTask")}
       </Link>
@@ -106,7 +116,7 @@ export function SeoRunBatchSummary({
                   </TableCell>
                   <TableCell>
                     {statusOf(audit)}
-                    <SeoBatchTaskLink check={audit} />
+                    <SeoBatchTaskLink check={audit} site={site} />
                   </TableCell>
                   <TableCell>{issuesOf(audit)}</TableCell>
                   <TableCell className="text-end">
@@ -125,11 +135,11 @@ export function SeoRunBatchSummary({
       ) : null}
       {pageCheck ? (
         <Table className="caption-top">
-          <caption className="text-muted-foreground px-2 pb-1 text-start text-xs">
+          <caption className="text-muted-foreground px-2 py-1 text-start text-xs">
             {[t("pageCheck"), statusOf(pageCheck), issuesOf(pageCheck)].join(
               " · ",
             )}
-            <SeoBatchTaskLink check={pageCheck} />
+            <SeoBatchTaskLink check={pageCheck} site={t("pageCheck")} />
           </caption>
           <TableHeader>
             <TableRow>

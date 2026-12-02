@@ -15512,7 +15512,8 @@
           "pageCheck": "Comprobación de página gratuita",
           "page": "Página",
           "openReport": "Abrir informe",
-          "openReportFor": "Abrir informe de {site}"
+          "openReportFor": "Abrir informe de {site}",
+          "openTaskFor": "Abrir tarea de {site}"
         }
       },
       "runDiff": {
