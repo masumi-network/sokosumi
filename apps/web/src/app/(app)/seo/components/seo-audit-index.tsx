@@ -179,9 +179,9 @@ export function SeoAuditIndex({
             The count is the server's page: a row the refresh drops does not change what the search left out. */}
         <p
           role="status"
-          className="text-muted-foreground basis-full text-xs empty:hidden"
+          className="text-muted-foreground basis-full text-xs empty:sr-only"
         >
-          {truncated
+          {truncated && hasAudits
             ? t("audits.searchTruncated", { count: serverAudits.length })
             : null}
         </p>

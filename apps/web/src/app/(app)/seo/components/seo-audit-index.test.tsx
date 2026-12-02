@@ -425,6 +425,27 @@ describe("SEO audit list", () => {
       expect(screen.getByText(note)).toBeVisible();
     });
 
+    it("drops the truncation note when a refresh leaves no row of the search", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json({ audits: [], pagination: null })),
+      );
+      show([{ ...AUDIT, lastCheck: check("running") }], false, {
+        searching: true,
+        truncated: true,
+      });
+      const note = messages.App.Seo.audits.searchTruncated.replace(
+        "{count}",
+        "1",
+      );
+      expect(screen.getByText(note)).toBeVisible();
+      await tick();
+      await waitFor(() =>
+        expect(screen.queryByText(AUDIT.name)).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+    });
+
     // The app's own client: its retry setting is the one a viewer gets.
     describe("with the production query client", () => {
       const client = getQueryClient();
