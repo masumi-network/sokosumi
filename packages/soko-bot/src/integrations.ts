@@ -16,6 +16,10 @@ export interface SokoBotIntegrationProvider {
     listMessages?: string;
     getMessage?: string;
     listEvents?: string;
+    /** Writes to the person's own calendar from the workspace Calendar. */
+    createEvent?: string;
+    updateEvent?: string;
+    deleteEvent?: string;
     /** Adds and removes labels on many messages: read, unread, archive. */
     modifyMessages?: string;
     createDraft?: string;
@@ -46,7 +50,12 @@ export const SOKO_BOT_INTEGRATION_PROVIDERS: readonly SokoBotIntegrationProvider
       logoUrl: "https://logos.composio.dev/api/googlecalendar",
       name: "Google Calendar",
       kinds: ["calendar"],
-      tools: { listEvents: "GOOGLECALENDAR_EVENTS_LIST" },
+      tools: {
+        listEvents: "GOOGLECALENDAR_EVENTS_LIST",
+        createEvent: "GOOGLECALENDAR_CREATE_EVENT",
+        updateEvent: "GOOGLECALENDAR_PATCH_EVENT",
+        deleteEvent: "GOOGLECALENDAR_DELETE_EVENT",
+      },
     },
     {
       id: "outlook",
@@ -57,6 +66,9 @@ export const SOKO_BOT_INTEGRATION_PROVIDERS: readonly SokoBotIntegrationProvider
         listMessages: "OUTLOOK_OUTLOOK_LIST_MESSAGES",
         getMessage: "OUTLOOK_OUTLOOK_GET_MESSAGE",
         listEvents: "OUTLOOK_OUTLOOK_CALENDAR_LIST_EVENTS",
+        createEvent: "OUTLOOK_CALENDAR_CREATE_EVENT",
+        updateEvent: "OUTLOOK_UPDATE_CALENDAR_EVENT",
+        deleteEvent: "OUTLOOK_DELETE_CALENDAR_EVENT",
       },
     },
   ];
@@ -184,4 +196,10 @@ export interface SokoBotCalendarEvent {
   contactReferences?: { email: string; link: string; name?: string }[];
   description: string | null;
   link: string | null;
+  /** The Meet or Teams link to join from, when the event has one. */
+  joinUrl?: string | null;
+  /** Google's non-meeting kinds and Outlook's out-of-office; a plain meeting has none. */
+  eventType?: "workingLocation" | "outOfOffice" | "focusTime" | "birthday";
+  /** The working location's label when `eventType` is `workingLocation`: home, office, or a custom name. */
+  workingLocation?: string | null;
 }

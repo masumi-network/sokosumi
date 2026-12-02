@@ -86,6 +86,11 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         expect(new Map(rows.map((row) => [row.id, row.jobId]))).toEqual(
           expected,
         );
+        for (const row of rows) {
+          const keys = Object.keys(row);
+          expect(keys.indexOf("taskId")).toBeGreaterThanOrEqual(0);
+          expect(keys.indexOf("jobId")).toBe(keys.indexOf("taskId") + 1);
+        }
         expect(rows.every((row) => !("jobLink" in row))).toBe(true);
       }
       check(
@@ -117,7 +122,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     });
 
     it("batches displayed IDs once per represented Network and skips empty turns", async () => {
-      const row = { id: world.ids.mainnet, network: "mainnet", jobId: null };
+      const row = { id: world.ids.mainnet, network: "mainnet", taskId: null };
       const turns = [
         { delegations: [row, { ...row, id: world.ids.untagged }] },
       ];

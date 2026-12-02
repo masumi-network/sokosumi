@@ -519,7 +519,11 @@ async function observedMainnetTick() {
   });
 }
 
-function expectAsRecorded(key: string, observed: unknown) {
+function expectAsRecorded(
+  key: string,
+  observed: unknown,
+  seededRows?: unknown,
+) {
   const recorded = (): Record<string, unknown> => {
     try {
       return JSON.parse(readFileSync(BASE_FILE, "utf8")) as Record<
@@ -530,7 +534,7 @@ function expectAsRecorded(key: string, observed: unknown) {
       return {};
     }
   };
-  if (recording) {
+  if (recording && seededRows === undefined) {
     writeFileSync(
       BASE_FILE,
       `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
@@ -539,7 +543,9 @@ function expectAsRecorded(key: string, observed: unknown) {
   }
   const base = recorded()[key];
   if (base === undefined) throw new Error(`The base file has no case "${key}"`);
-  expect(observed).toEqual(base);
+  expect(observed).toEqual(
+    seededRows === undefined ? base : { ...(base as object), rows: seededRows },
+  );
 }
 
 beforeAll(async () => {
@@ -604,6 +610,44 @@ afterEach(() => {
 });
 
 describe.runIf(enabled)("the Task payment claim cron", () => {
+  it("reports one Mainnet refusal for a pending batch when only CI excludes production", async () => {
+    const policy = await import("@/config/masumi-payment-writes");
+    const actual = await vi.importActual<typeof policy>(
+      "@/config/masumi-payment-writes",
+    );
+    const runtime = vi
+      .spyOn(policy, "isProductionPaymentRuntime")
+      .mockImplementation(actual.isProductionPaymentRuntime);
+    const previous = {
+      node: process.env.NODE_ENV,
+      platform: process.env.VERCEL_ENV,
+      ci: process.env.CI,
+    };
+    try {
+      await seedPayer();
+      await seedClaim({ n: 1 });
+      await seedClaim({ n: 2, attemptCount: 1 });
+      const before = await rowsOf("mainnet");
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("VERCEL_ENV", "production");
+      vi.stubEnv("CI", "1");
+      const errors = expectCoreLog(
+        "error",
+        "Mainnet payment writes require production",
+        1,
+      );
+      expect((await tick()).status).toBe(200);
+      expect(errors).toHaveLength(1);
+      expect(node.calls).toEqual([]);
+      expect(await rowsOf("mainnet")).toEqual(before);
+    } finally {
+      vi.stubEnv("NODE_ENV", previous.node);
+      vi.stubEnv("VERCEL_ENV", previous.platform);
+      vi.stubEnv("CI", previous.ci);
+      runtime.mockRestore();
+    }
+  });
+
   /** The switch states each layout runs Mainnet's tick under. */
   const variants: { deployment: Deployment; on: boolean }[] = onSplitLayout
     ? [
@@ -654,10 +698,21 @@ describe.runIf(enabled)("the Task payment claim cron", () => {
           await seed();
           if (create) node.create.mainnet = create;
           if (resolve) node.resolve.mainnet = resolve;
-          expectAsRecorded(
-            `${LAYOUT}, NETWORK=${deployment}, Preprod ${on ? "on" : "off"}: ${name}`,
-            await observedMainnetTick(),
-          );
+          // A legacy-tagged fixture is invisible to Mainnet's tick. Only the
+          // rows seeded before the tick differ from its recorded empty queue.
+          if (!onSplitLayout && deployment === "Preprod") {
+            const before = stable(await rowsOf("mainnet"));
+            expectAsRecorded(
+              `${LAYOUT}, NETWORK=Mainnet, Preprod off: an empty queue`,
+              await observedMainnetTick(),
+              before,
+            );
+          } else {
+            expectAsRecorded(
+              `${LAYOUT}, NETWORK=${deployment}, Preprod ${on ? "on" : "off"}: ${name}`,
+              await observedMainnetTick(),
+            );
+          }
         },
       );
     },

@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
  * `all` and `browse` are still accepted in the URL by `drive-page-client`,
  * because links to both shipped. Neither is a tab any more.
  */
-export type DrivePrimaryView = "recents" | "workspace" | "tables";
+export type DrivePrimaryView = "recents" | "workspace";
 
 interface DriveViewTabsProps {
   activeView: DrivePrimaryView;
@@ -61,13 +61,6 @@ export function DriveViewTabs({
           aria-controls={undefined}
         >
           {t("workspaceTab")}
-        </TabsTrigger>
-        <TabsTrigger
-          value="tables"
-          className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
-          aria-controls={undefined}
-        >
-          {t("tablesTab")}
         </TabsTrigger>
       </TabsList>
     </Tabs>

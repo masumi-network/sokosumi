@@ -26,7 +26,7 @@ const COMPUTED_SITES: Record<string, { digest: string; reason: string }> = {
     reason: "Tool: literal Core route root, already inventoried",
   },
   "apps/core/vitest.config.ts": {
-    digest: "e980de2279c842d27838e8ad3298bbc4009b127c8ea17f3cc0a0b7c9a1b366dd",
+    digest: "1cfa4e2ec3d656166ff0b92b87c2e352dd25da40a5bfc7c712c0e2cabf6eb740",
     reason: "Test config: literal split-layout test helper",
   },
   "apps/web/docs/images/studio-headline-brand-font/render.ts": {

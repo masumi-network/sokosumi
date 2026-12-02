@@ -201,6 +201,11 @@ export function createTaskEventRequestSchema(
         .string()
         .optional()
         .openapi({ example: "Task Event is running" }),
+      // Operator display only. The assigned SEO worker's completed event stores a valid summary.
+      fullAuditRecovery: z.unknown().optional().openapi({
+        description:
+          "Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.",
+      }),
       mentionedUserIds: z
         .array(z.string())
         .optional()

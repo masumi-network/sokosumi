@@ -110,9 +110,23 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       ]);
     });
     it("leaves a mismatching Job and an absent tool call alone", async () => {
+      // The former writer matched the physical column before attempting a link.
       expect(
-        (await write("main", "refuse", "mainnet", "different-job")).rowCount,
+        (
+          await db.query(
+            `INSERT INTO ${link("mainnet")} ("delegationId", network, "jobId")
+        SELECT id, 'mainnet', "jobId" FROM ${delegation} WHERE "turnId"=$1 AND "toolCallId"=$2 AND "jobId"=$3`,
+            [ids.turn, "main", "different-job"],
+          )
+        ).rowCount,
       ).toBe(0);
+      await db.query("SAVEPOINT missing_job");
+      await expect(
+        write("main", "refuse", "mainnet", "different-job"),
+      ).rejects.toMatchObject({
+        constraint: "soko_bot_delegation_job_jobId_fkey",
+      });
+      await db.query("ROLLBACK TO missing_job");
       expect((await write("missing", "refuse")).rowCount).toBe(0);
       expect(await rows("mainnet")).toEqual([]);
     });

@@ -65,14 +65,11 @@
         <img class="brand__dark" src="/assets/logo/cmo-xyz-lockup-stacked-text-white.svg" alt="" width="1044" height="393" />
       </a>
       <nav class="nav__links" aria-label="Main">
-        <a href="#month">How it works</a>
-        <a href="#pricing">Pricing</a>
-        <a href="#faq">FAQ</a>
         <a href="/connect">Connect to your agent</a>
+        <a href="#pricing">Pricing</a>
       </nav>
       <div class="nav__actions">
-        <a class="nav__login" href="https://app.cmo.xyz/login" data-cta="nav_login">Log in</a>
-        <a class="btn btn--accent" href="https://app.cmo.xyz/signup" data-cta="nav">Try Cuso free</a>
+        <a class="btn btn--accent" href="#waitlist" data-cta="nav">Join the waitlist</a>
       </div>
     </div>
   </header>
@@ -87,8 +84,23 @@
           for your small business. You get a month of posts, made and
           posted for you.
         </p>
-        <a class="btn btn--accent btn--xl" href="https://app.cmo.xyz/signup" data-cta="hero">Try Cuso free</a>
-        <p class="hero__note">Free to start. See your strategy and first example posts before you pay.</p>
+        <div class="waitlist-wrap">
+          <form class="waitlist" id="waitlist" action="/api/waitlist" method="POST" data-waitlist data-endpoint="/api/waitlist" novalidate>
+            <div class="waitlist__fields">
+              <div class="waitlist__field waitlist__field--email">
+                <label class="sr-only" for="hero-waitlist-email">Email address</label>
+                <input class="waitlist__input" id="hero-waitlist-email" type="email" name="email" required placeholder="Enter your email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" data-error="hero-waitlist-msg" />
+              </div>
+              <div class="waitlist__field waitlist__field--url">
+                <label class="sr-only" for="hero-waitlist-url">Website (optional)</label>
+                <input class="waitlist__input waitlist__input--url" id="hero-waitlist-url" type="text" inputmode="url" name="website" placeholder="yourcompany.com (optional)" autocomplete="url" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" data-error="hero-waitlist-msg" />
+              </div>
+            </div>
+            <button class="btn btn--accent waitlist__btn" type="submit" data-cta="hero">Join the waitlist</button>
+          </form>
+          <p class="waitlist__msg" id="hero-waitlist-msg" data-waitlist-msg role="status" aria-live="polite"></p>
+        </div>
+        <p class="hero__note">Early access is rolling out now. One email when your spot opens.</p>
       </div>
       <div class="hero__art">
         <button class="cuso" type="button" data-cuso aria-label="Cuso, the CMO.XYZ mascot. Press him to see him react.">
@@ -249,10 +261,10 @@
       </div>
       <div class="pricing__grid">
         <div class="promise reveal">
-          <p class="promise__big">Try Cuso free.</p>
-          <p>Sign up and give him your website. He shows you a strategy and your first example posts. Like them? Subscribe and he makes and posts the whole month.</p>
+          <p class="promise__big">Early access opens soon.</p>
+          <p>Join the waitlist and add your website. When your spot opens, Cuso shows you a strategy and your first example posts before you subscribe.</p>
           <img class="promise__logo" src="/assets/logo/cmo-xyz-lockup-block-white.svg" alt="" width="1318" height="624" loading="lazy" decoding="async" />
-          <a class="btn btn--accent" href="https://app.cmo.xyz/signup" data-cta="pricing">Try Cuso free</a>
+          <a class="btn btn--accent" href="#waitlist" data-cta="pricing">Join the waitlist</a>
         </div>
         <ul class="tiers">
           <li class="tier">
@@ -339,11 +351,11 @@
     <section class="mcp-callout" aria-labelledby="mcp-callout-title">
       <div class="mcp-callout__card reveal">
         <div class="mcp-callout__text">
-          <h2 id="mcp-callout-title">Already live in Claude, Cursor, or Codex?</h2>
-          <p>Connect your agent directly to Cuso over MCP at <code class="connect-inline-code">https://mcp.cmo.xyz</code> and hire, onboard, and run him straight from chat.</p>
+          <h2 id="mcp-callout-title">Built for AI agents too.</h2>
+          <p>Run Cuso straight from Claude, Cursor, or Codex over MCP once your early-access spot opens.</p>
         </div>
         <div class="mcp-callout__actions">
-          <a class="btn btn--accent" href="/connect" data-cta="home_connect_agent">Connect to your agent</a>
+          <a class="btn btn--accent" href="/connect" data-cta="home_connect_agent">Explore MCP</a>
         </div>
       </div>
     </section>
@@ -352,11 +364,26 @@
       <div class="final__card reveal">
         <img class="on-light brand-primary" src="/assets/logo/cmo-xyz-lockup-mascot-top-outline-black.svg" alt="CMO.XYZ" width="947" height="621" loading="lazy" decoding="async" />
         <img class="on-dark brand-primary" src="/assets/logo/cmo-xyz-lockup-mascot-top-white.svg" alt="CMO.XYZ" width="911" height="603" loading="lazy" decoding="async" />
-        <h2>Hire Cuso today.</h2>
+        <h2>Get early access.</h2>
         <p class="final__line">He does the marketing. You run the business.</p>
+        <div class="waitlist-wrap">
+          <form class="waitlist waitlist--center" action="/api/waitlist" method="POST" data-waitlist data-endpoint="/api/waitlist" novalidate>
+            <div class="waitlist__fields">
+              <div class="waitlist__field waitlist__field--email">
+                <label class="sr-only" for="final-waitlist-email">Email address</label>
+                <input class="waitlist__input" id="final-waitlist-email" type="email" name="email" required placeholder="Enter your email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" data-error="final-waitlist-msg" />
+              </div>
+              <div class="waitlist__field waitlist__field--url">
+                <label class="sr-only" for="final-waitlist-url">Website (optional)</label>
+                <input class="waitlist__input waitlist__input--url" id="final-waitlist-url" type="text" inputmode="url" name="website" placeholder="yourcompany.com (optional)" autocomplete="url" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" data-error="final-waitlist-msg" />
+              </div>
+            </div>
+            <button class="btn btn--accent waitlist__btn" type="submit" data-cta="final">Join the waitlist</button>
+          </form>
+          <p class="waitlist__msg" id="final-waitlist-msg" data-waitlist-msg role="status" aria-live="polite"></p>
+        </div>
         <div class="final__actions">
-          <a class="btn btn--ink btn--accent-shadow btn--xl" href="https://app.cmo.xyz/signup" data-cta="final">Try Cuso free</a>
-          <a class="btn btn--xl" href="https://cal.com/patricktobler" target="_blank" rel="noopener" data-cta="final_call">Schedule a call</a>
+          <a class="btn" href="https://cal.com/patricktobler" target="_blank" rel="noopener" data-cta="final_call">Schedule a call</a>
         </div>
       </div>
     </section>
@@ -395,6 +422,7 @@
 
 
   <script src="/script.js" defer></script>
+  <script src="/waitlist.js" defer></script>
   <script src="/analytics.js" defer></script>
   <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" defer></script>
 </body>

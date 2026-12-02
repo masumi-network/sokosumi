@@ -22,13 +22,16 @@ import {
   seedDecisionJob,
 } from "@/test-fixtures/decision-job";
 import {
-  checkDelegationJobGate,
   delegation,
   delegationJobGateSql,
   link,
   net,
   shared,
 } from "@/test-fixtures/delegation-job";
+import {
+  delegationRole,
+  grantDelegationRole,
+} from "@/test-fixtures/delegation-job-reader";
 import { deletePersonalWorkspace } from "./personal-workspace";
 import { readDelegationReservation } from "./soko-bot-delegation-job";
 import { prepareTasksForUserDeletion } from "./user-deletion-tasks";
@@ -112,13 +115,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       vi.mocked(ssrfSafeFetch).mockImplementation(async (url, init) =>
         decisionSellerResponse(world.ids.agent, url, init.body),
       );
-      return async () => {
-        try {
-          await checkDelegationJobGate(db, world.ids.turn, "deletion");
-        } finally {
-          await world.cleanup();
-        }
-      };
+      return world.cleanup;
     }, 60000);
     it.each(["account", "workspace", "bot", "direct turn delete"] as const)(
       "preserves the answer, counts and all other tables for %s",
@@ -130,6 +127,15 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           jobId: result.resultingEntityId,
           network: "mainnet",
         });
+        const role = delegationRole();
+        await db.query("BEGIN");
+        try {
+          await grantDelegationRole(db, role);
+          await db.query("COMMIT");
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
         vi.useFakeTimers({ toFake: ["Date"] });
         const txRun = prisma.$transaction.bind(prisma);
         try {
@@ -210,9 +216,11 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               }
               async function observe() {
                 state.counts = [];
+                await tx.$executeRawUnsafe(`SET LOCAL ROLE ${role}`);
                 const answer = await remove().catch((error) => ({
                   refusal: refusal(error),
                 }));
+                await tx.$executeRawUnsafe("RESET ROLE");
                 const tables = (await digests(tx)).filter(
                   ({ name }) => !name.endsWith(".soko_bot_delegation_job"),
                 );
@@ -300,6 +308,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         } finally {
           state.tx = undefined;
           vi.useRealTimers();
+          await db.query(`DROP OWNED BY ${role}`);
+          await db.query(`DROP ROLE ${role}`);
         }
       },
       120000,

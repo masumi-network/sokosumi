@@ -19,6 +19,10 @@ import {
 } from "@/schemas/seo-audit.schema";
 import { getProjectSeoWorkspace } from "./project-seo.service";
 import {
+  seoAuditSlotChecks,
+  seoCheckNeedsAttention,
+} from "./project-seo-analysis-concurrency";
+import {
   normalizeSeoUrl,
   requireSeoWorkspace,
   type SeoWorkspaceActor,
@@ -69,6 +73,7 @@ export async function listSeoAudits(
     ...scope,
     deletedAt: null,
     archivedAt: query.status === "archived" ? { not: null } : null,
+    ...(query.ids && { id: { in: query.ids } }),
   };
   const [rows, total] = await Promise.all([
     prisma.seoAudit.findMany({
@@ -111,20 +116,30 @@ export async function listSeoAudits(
         ) c`)
     : [];
   const checkByAudit = new Map(checks.map((check) => [check.auditId, check]));
-  const taskIds = checks.flatMap(({ taskId }) => (taskId ? [taskId] : []));
+  const slotChecks = await seoAuditSlotChecks(
+    prisma,
+    page.map(({ id }) => id),
+  );
+  const taskIds = [
+    ...new Set([
+      ...checks.flatMap(({ taskId }) => (taskId ? [taskId] : [])),
+      ...[...slotChecks.values()].flat().map(({ taskId }) => taskId),
+    ]),
+  ];
   // The reader sees a Task's status only where the audit page would show that Task.
-  const taskStatuses = new Map(
+  const taskById = new Map(
     taskIds.length
       ? (
           await prisma.task.findMany({
             where: { id: { in: taskIds }, ...seoLinkedTaskWhere(actor, true) },
-            select: { id: true, status: true },
+            select: { id: true, status: true, archivedAt: true },
           })
-        ).map((task) => [task.id, task.status])
+        ).map((task) => [task.id, task])
       : [],
   );
   const audits = page.map(({ _count, ...row }) => {
     const check = checkByAudit.get(row.id);
+    const holders = slotChecks.get(row.id) ?? [];
     return seoAuditSummarySchema.parse({
       ...row,
       pageCount: _count.pages,
@@ -133,12 +148,21 @@ export async function listSeoAudits(
             kind: check.kind,
             status: seoAnalysisStatus(
               check.status,
-              check.taskId ? taskStatuses.get(check.taskId) : undefined,
+              check.taskId ? taskById.get(check.taskId) : undefined,
             ),
             createdAt: check.createdAt,
             updatedAt: check.updatedAt,
           }
         : null,
+      hasActiveCheck: holders.length > 0,
+      activeCheckNeedsAttention: holders.some((holder) => {
+        const task = taskById.get(holder.taskId);
+        return seoCheckNeedsAttention(
+          seoAnalysisStatus(holder.status, task),
+          task,
+          true,
+        );
+      }),
     });
   });
   return {

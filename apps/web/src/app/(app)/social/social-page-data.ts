@@ -37,21 +37,11 @@ const ALL_PROJECTS_ATTENTION_STATUSES = [
 /** Social's calendar shows Social posts and asks Core for nothing else. */
 export const SOCIAL_CALENDAR_TYPES: readonly CalendarType[] = ["social"];
 
-/**
- * Social's calendar has no agenda list, but older links (and the workspace
- * calendar's phone default) can still carry `view=agenda`; loading that
- * range would leave the month grid missing posts. Task filters would also
- * hide Social posts on the Core read, so drop them here.
- */
+/** Social's calendar has no Team view; an older link naming one opens the month. */
 function socialCalendarQuery(query: CalendarPageSearchParams) {
   return {
     ...query,
-    assigneeId: undefined,
-    assigneeUserId: undefined,
-    // Older links may still carry a Tasks source filter; Social has none.
-    sourceId: undefined,
-    status: undefined,
-    view: query.view === "agenda" ? undefined : query.view,
+    view: query.view === "team" ? undefined : query.view,
   };
 }
 
@@ -78,9 +68,9 @@ async function readWorkspaceSocialPage(
     // to a project that is not there.
     readWorkspaceCalendarPage(
       {
-        complete: searchTab === "calendar",
         requested: { ...socialCalendarQuery(query), projectId: undefined },
         types: SOCIAL_CALENDAR_TYPES,
+        defaultView: "month",
         timezone,
       },
       session,
@@ -165,9 +155,9 @@ async function readProjectSocialPage(
     readWorkspaceCalendarPage(
       {
         projectId,
-        complete: searchTab === "calendar",
         requested: socialCalendarQuery(query),
         types: SOCIAL_CALENDAR_TYPES,
+        defaultView: "month",
         timezone,
       },
       session,

@@ -1,19 +1,4 @@
 "use client";
-import {
-  type Announcements,
-  type CollisionDetection,
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  type DraggableSyntheticListeners,
-  DragOverlay,
-  type DragStartEvent,
-  PointerSensor,
-  useDraggable,
-  useDroppable,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
 import type {
   DataTable,
   TableColumn,
@@ -21,53 +6,42 @@ import type {
   TableView,
 } from "@sokosumi/core-client";
 import { encodeTableCsv } from "@sokosumi/utils";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  AlignJustify,
   ArrowLeft,
   Bot,
-  Clock,
-  GripVertical,
-  ListFilter,
+  ChevronLeft,
+  History,
   MoreHorizontal,
-  Plus,
   RotateCcw,
+  Search,
   Table2,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
-import {
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { DRIVE_SURFACE_PANEL_CLASS } from "@/app/drive/components/drive-view-layout";
 import { EmptyState } from "@/components/common/empty-state";
-import { ColumnResizeHandle } from "@/components/data-grid/column-resize-handle";
-import {
-  GRID_HEAD_CHROME,
-  GRID_ROW_BACKGROUND,
-  GRID_ROW_CHROME,
-  GRID_ROW_NUMBER,
-  GRID_SCROLL_CONTAINER,
-  GRID_STICKY_FIRST_COLUMN,
-  GRID_STICKY_ROW_NUMBER,
-} from "@/components/data-grid/grid-classes";
-import {
-  fitGridColumn,
-  ROW_NUMBER_WIDTH,
-} from "@/components/data-grid/grid-layout";
-import { useGridFocus } from "@/components/data-grid/use-grid-focus";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import {
   Dialog,
   DialogContent,
@@ -82,34 +56,31 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableHead,
-  TableHeader,
-  TableRow as TableRowShell,
-} from "@/components/ui/table";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
 import { useSession } from "@/lib/auth/auth.client";
 import { dataTableService } from "@/lib/services/data-table.client";
 import { cn } from "@/lib/utils";
 import { withEditableTextSize } from "@/lib/utils/editable-text-size";
 import { moveIdToSlot } from "@/lib/utils/move-id";
+import { SheetFilterDialog } from "./sheet-filter-dialog";
+import { SheetGrid } from "./sheet-grid";
+import { cellSelection } from "./sheet-selection";
+import { SheetStatus } from "./sheet-status";
 import { TableAppendCsv } from "./table-append-csv";
-import { TableCell, TableUpdatedCell } from "./table-cell";
 import { TableColumnDialog } from "./table-column-dialog";
 import { tableRows } from "./table-csv";
 import { TableFindReplace } from "./table-find-replace";
-import { cellWrap, columnWidth } from "./table-layout";
+import { columnWidth } from "./table-layout";
 import { createTableMutations, isTableRejection } from "./table-mutations";
-import { archivePatch, hideRows, saveArchive } from "./table-row-archive";
 import {
   parseTableInput,
   tableError,
@@ -118,149 +89,20 @@ import {
 } from "./table-value";
 import { encodeTableXlsx } from "./table-xlsx";
 import { useColumnLayout } from "./use-column-layout";
+import { useSheet } from "./use-sheet";
 
-/**
- * Toolbar controls: 40px where a finger lands, and the 32px the Files toolbar
- * uses once there is a pointer. `Button size="sm"` keeps the small padding and
- * gap at both widths; only the height responds.
- *
- * Viewport queries and not the Files header row's container query, because
- * this route has **no `@container` ancestor** — `@md`/`@xl` would never fire
- * here. These controls also have no tab strip to stay level with: nothing in
- * this toolbar sets the height of a row something else is centred in, which is
- * what forces `DRIVE_HEADER_CONTROL_CLASS` onto a container query. Kept local
- * and separately named so the two are not swapped for one another.
- */
-const EDITOR_TOOLBAR_CONTROL = "h-10 md:h-8";
-const TOOLBAR_ICON_CONTROL = "size-10 md:size-8";
-
-interface ReorderItem {
-  kind: "column" | "row";
-  id: string;
-}
-
-/** A row drag only lands on rows, a column drag only on columns. */
-const sameKindCollision: CollisionDetection = (args) =>
-  closestCenter({
-    ...args,
-    droppableContainers: args.droppableContainers.filter(
-      (container) =>
-        container.data.current?.kind === args.active.data.current?.kind,
-    ),
-  });
-
-/** A drag source and drop slot in one element; the drag starts on its handle. */
-function Reorderable({
-  item,
-  disabled,
-  children,
-}: {
-  item: ReorderItem;
-  disabled: boolean;
-  children: (state: {
-    ref: (node: HTMLElement | null) => void;
-    listeners: DraggableSyntheticListeners;
-    isDragging: boolean;
-    isOver: boolean;
-  }) => ReactNode;
-}) {
-  const id = `${item.kind}:${item.id}`;
-  const draggable = useDraggable({ id, data: item, disabled });
-  const droppable = useDroppable({ id, data: item, disabled });
-  const { setNodeRef: setDragRef } = draggable;
-  const { setNodeRef: setDropRef } = droppable;
-  const ref = useCallback(
-    (node: HTMLElement | null) => {
-      setDragRef(node);
-      setDropRef(node);
+function useOnline() {
+  return useSyncExternalStore(
+    (notify) => {
+      window.addEventListener("online", notify);
+      window.addEventListener("offline", notify);
+      return () => {
+        window.removeEventListener("online", notify);
+        window.removeEventListener("offline", notify);
+      };
     },
-    [setDragRef, setDropRef],
-  );
-  return children({
-    ref,
-    listeners: draggable.listeners,
-    isDragging: draggable.isDragging,
-    isOver: droppable.isOver && !draggable.isDragging,
-  });
-}
-
-/** Drag by pointer; the arrow keys along `axis` are the keyboard path. */
-function ReorderHandle({
-  label,
-  listeners,
-  axis,
-  onMove,
-  className,
-}: {
-  className?: string;
-  label: string;
-  listeners: DraggableSyntheticListeners;
-  axis: "x" | "y";
-  onMove: (step: -1 | 1) => void;
-}) {
-  function handleKeyDown(event: KeyboardEvent) {
-    const step =
-      event.key === (axis === "x" ? "ArrowLeft" : "ArrowUp")
-        ? -1
-        : event.key === (axis === "x" ? "ArrowRight" : "ArrowDown")
-          ? 1
-          : 0;
-    if (!step) return;
-    event.preventDefault();
-    onMove(step);
-  }
-  return (
-    <button
-      type="button"
-      {...listeners}
-      onKeyDown={handleKeyDown}
-      aria-label={label}
-      className={cn(
-        "text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area flex size-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-md outline-none focus-visible:ring-2 active:cursor-grabbing",
-        className,
-      )}
-    >
-      <GripVertical aria-hidden className="size-4" />
-    </button>
-  );
-}
-
-/** One line, with a toggle only when the text is longer than that. */
-function TableDescription({ text }: { text: string }) {
-  const t = useTranslations("App.Tables");
-  const id = useId();
-  const [element, setElement] = useState<HTMLParagraphElement | null>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-  useResizeObserver(
-    expanded ? null : element,
-    () => {
-      if (!element) return;
-      setOverflows(element.scrollHeight > element.clientHeight + 1);
-    },
-    { immediate: true, resetKey: text },
-  );
-  return (
-    <div className="mt-1 max-w-2xl text-sm">
-      <p
-        ref={setElement}
-        id={id}
-        className={cn("text-muted-foreground", !expanded && "line-clamp-1")}
-      >
-        {text}
-      </p>
-      {(overflows || expanded) && (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={id}
-          onClick={() => setExpanded(!expanded)}
-          className="text-foreground hover:text-muted-foreground focus-visible:ring-ring mt-1 rounded-sm font-medium transition-colors outline-none focus-visible:ring-2"
-        >
-          {expanded ? t("showLess") : t("showMore")}
-        </button>
-      )}
-    </div>
+    () => navigator.onLine,
+    () => true,
   );
 }
 
@@ -296,7 +138,7 @@ export function TableEditor({ id }: { id: string }) {
         action={
           <div className="flex flex-wrap justify-center gap-2">
             <Button asChild variant="outline" className="min-h-11 md:min-h-10">
-              <Link href="/drive?view=tables">
+              <Link href="/tables">
                 <ArrowLeft aria-hidden />
                 {t("backToFiles")}
               </Link>
@@ -337,10 +179,6 @@ function TableWorkspace({
   const format = useFormatter();
   const cache = useQueryClient();
   const [mutate] = useState(createTableMutations);
-  const [editingRows, setEditingRows] = useState<
-    Record<string, { row: TableRow; columns: string[] }>
-  >({});
-  const hasDrafts = Object.keys(editingRows).length > 0;
   function allowNavigation(
     ignoreCurrentMutation = false,
     completedSlot?: string,
@@ -354,9 +192,8 @@ function TableWorkspace({
       setError(t("errors.unresolved"));
       return false;
     }
-    return !hasDrafts || window.confirm(t("discardDrafts"));
+    return true;
   }
-  const [cursor, setCursor] = useQueryState("cursor");
   const [definition, setDefinition] = useState<TableView["definition"]>(
     view?.definition ?? { filters: [], sort: null, visibleColumnIds: [] },
   );
@@ -364,7 +201,6 @@ function TableWorkspace({
     tableValueText(view?.definition.filters?.[0]?.value ?? null),
   );
   const [archivedRows, setArchivedRows] = useState(false);
-  const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [retryAction, setRetryAction] = useState<
     (() => Promise<unknown>) | null
@@ -396,7 +232,7 @@ function TableWorkspace({
     columnId?: string;
   }>({});
   const [viewVersion, setViewVersion] = useState(view?.version);
-  const [renameVersion, setRenameVersion] = useState(table.version);
+  const [renameVersion, _setRenameVersion] = useState(table.version);
   const [viewName, setViewName] = useState(view?.name ?? "");
   const [title, setTitle] = useState(table.title);
   const [prompt, setPrompt] = useState("");
@@ -416,7 +252,7 @@ function TableWorkspace({
     !!retryAction ||
     mutate.hasPending() ||
     (!!enrichmentRequest && !taskId);
-  const guardNavigation = hasDrafts || isUnresolved();
+  const guardNavigation = isUnresolved();
 
   useEventListener(
     guardNavigation ? "window" : null,
@@ -447,23 +283,33 @@ function TableWorkspace({
     true,
   );
   const moveInFlight = useRef(false);
-  const rowsKey = ["table-rows", table.id, definition, cursor, archivedRows];
-  const rows = useQuery({
+
+  const rowsKey = ["table-rows", table.id, definition, archivedRows];
+  type Page = Awaited<ReturnType<typeof dataTableService.query>>;
+  const rows = useInfiniteQuery({
     queryKey: rowsKey,
-    queryFn: () =>
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
       dataTableService.query(table.id, {
         ...definition,
-        cursor: cursor ?? undefined,
-        limit: 50,
+        cursor: pageParam,
+        limit: 100,
         archived: archivedRows,
       }),
-    // A poll during a move or archive would read the rows from before it.
-    refetchInterval: () => (moveInFlight.current ? false : 3000),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    // A poll during a write would read the rows from before it, and a long
+    // table would refetch every page it has loaded, so only a short one polls.
+    refetchInterval: (query) =>
+      moveInFlight.current ||
+      pending ||
+      mutate.hasPending() ||
+      (query.state.data?.pages.length ?? 0) > 3
+        ? false
+        : 3000,
   });
-  const displayedRows = [...(rows.data?.rows ?? [])];
-  for (const { row } of Object.values(editingRows))
-    if (!displayedRows.some((item) => item.id === row.id))
-      displayedRows.push(row);
+  const displayedRows = rows.data?.pages.flatMap((page) => page.rows) ?? [];
+  const totalRows = rows.data?.pages[0]?.total ?? displayedRows.length;
+
   const history = useQuery({
     queryKey: ["table-history", table.id, historyCell, historyCursor],
     queryFn: () =>
@@ -490,19 +336,6 @@ function TableWorkspace({
         )
       : table.columns
   ).map(columnLayout.withLayout);
-  const gridWidth = columns.reduce(
-    (total, column) => total + columnWidth(column),
-    ROW_NUMBER_WIDTH,
-  );
-  const grid = useRef<HTMLTableElement>(null);
-  const { gridId, cellProps } = useGridFocus(
-    displayedRows.map((row) => row.id),
-    columns.map((column) => column.id),
-  );
-  function handleFit(columnId: string) {
-    const width = fitGridColumn(grid.current, columnId);
-    if (width !== null) columnLayout.setWidth(columnId, width);
-  }
   async function refresh() {
     await Promise.all([
       cache.invalidateQueries({ queryKey: ["table-rows", table.id] }),
@@ -532,21 +365,225 @@ function TableWorkspace({
       setPending(false);
     }
   }
-  async function handleCell(
-    row: TableRow,
-    column: TableColumn,
-    version: number,
-    value: TableRow["values"][string],
-  ) {
-    await mutate(
-      `cell:${row.id}:${column.id}`,
-      {
-        patch: [{ id: row.id, version, values: { [column.id]: value } }],
-      },
-      (body) => dataTableService.batch(table.id, body),
-    );
-    await refresh();
+  /** Row heights and the frozen column count are remembered per table, in this browser. */
+  const prefKey = `table-sheet:${table.id}`;
+  const [prefs, setPrefs] = useState<{ rowHeight: number; frozen: number }>(
+    () => {
+      try {
+        return {
+          rowHeight: 32,
+          frozen: 1,
+          ...JSON.parse(localStorage.getItem(prefKey) ?? "{}"),
+        };
+      } catch {
+        return { rowHeight: 32, frozen: 1 };
+      }
+    },
+  );
+  function savePrefs(next: Partial<typeof prefs>) {
+    const merged = { ...prefs, ...next };
+    setPrefs(merged);
+    try {
+      localStorage.setItem(prefKey, JSON.stringify(merged));
+    } catch {}
   }
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [filterFor, setFilterFor] = useState<TableColumn | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findText, setFindText] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
+  const findInput = useRef<HTMLInputElement>(null);
+  const online = useOnline();
+
+  /** Writes show at once in the loaded pages; the next read confirms them. */
+  function applied(
+    changed: TableRow[],
+    optimistic?: Map<
+      string,
+      { values?: TableRow["values"]; archived?: boolean }
+    >,
+  ) {
+    if (!changed.length && !optimistic) return void refresh();
+    cache.setQueryData<InfiniteData<Page, string | undefined>>(
+      rowsKey,
+      (previous) => {
+        if (!previous) return previous;
+        const byId = new Map(changed.map((row) => [row.id, row]));
+        return {
+          ...previous,
+          pages: previous.pages.map((page) => ({
+            ...page,
+            rows: page.rows.flatMap((row) => {
+              const saved = byId.get(row.id);
+              if (saved)
+                return archivedRows === !!saved.archivedAt ? [saved] : [];
+              const guess = optimistic?.get(row.id);
+              if (!guess) return [row];
+              if (guess.archived !== undefined)
+                return guess.archived === archivedRows ? [row] : [];
+              return [
+                {
+                  ...row,
+                  version: row.version + 1,
+                  values: { ...row.values, ...guess.values },
+                },
+              ];
+            }),
+          })),
+        };
+      },
+    );
+  }
+  const scroller = useRef<HTMLDivElement>(null);
+  const sheet = useSheet({
+    rows: displayedRows,
+    scroller,
+    geometry: () => ({
+      rowHeight: prefs.rowHeight,
+      widths: columns.map(columnWidth),
+      frozen: Math.min(prefs.frozen, columns.length),
+    }),
+    columns,
+    readOnly: !!table.archivedAt || archivedRows,
+    canMoveRows: !definition.sort && !definition.filters?.length,
+    hasMore: !!rows.hasNextPage,
+    getRows: () =>
+      cache
+        .getQueryData<InfiniteData<Page>>(rowsKey)
+        ?.pages.flatMap((page) => page.rows) ?? displayedRows,
+    run,
+    send: async (body, slot) =>
+      (
+        await mutate(slot, body, (request) =>
+          dataTableService.batch(table.id, request),
+        )
+      ).rows,
+    addColumns: async (fresh) => {
+      const latest = latestTable();
+      await mutate(
+        "columns",
+        {
+          version: latest.version,
+          columns: [...latest.columns, ...fresh],
+        },
+        (body) => dataTableService.update(table.id, body),
+      );
+    },
+    applied,
+  });
+  /** The rows of the selected range, for "Ask an agent". */
+  const selected = sheet.range
+    ? displayedRows
+        .slice(sheet.range.r0, sheet.range.r1 + 1)
+        .map((row) => row.id)
+    : [];
+
+  function latestTable(): DataTable {
+    return cache
+      .getQueriesData<DataTable>({ queryKey: ["data-table", table.id] })
+      .reduce(
+        (latest, [, data]) =>
+          data && data.version > latest.version ? data : latest,
+        table,
+      );
+  }
+  /** Column changes go through the table's own update, one at a time. */
+  function saveColumns(
+    change: (columns: DataTable["columns"]) => DataTable["columns"],
+  ) {
+    void run(async () => {
+      const latest = latestTable();
+      await mutate(
+        "columns",
+        { version: latest.version, columns: change(latest.columns) },
+        (body) => dataTableService.update(table.id, body),
+      );
+    }, "columns");
+  }
+  function handleRename(columnId: string, name: string | null) {
+    setRenaming(null);
+    const next = name?.trim();
+    if (!next || next === table.columns.find((c) => c.id === columnId)?.name)
+      return;
+    saveColumns((all) =>
+      all.map((column) =>
+        column.id === columnId ? { ...column, name: next } : column,
+      ),
+    );
+  }
+  function insertColumnLeft(columnId: string) {
+    const id = crypto.randomUUID();
+    saveColumns((all) => {
+      const at = all.findIndex((column) => column.id === columnId);
+      const fresh = {
+        id,
+        name: t("sheet.newColumn"),
+        type: "text",
+      } as TableColumn;
+      return [...all.slice(0, at), fresh, ...all.slice(at)];
+    });
+    setRenaming(id);
+  }
+  function saveTitle(value: string) {
+    const next = value.trim();
+    if (!next || next === table.title) return;
+    void run(async () => {
+      await mutate(
+        "title",
+        { version: latestTable().version, title: next },
+        (body) => dataTableService.update(table.id, body),
+      );
+    }, "title");
+  }
+  /** Fit: the widest loaded value, measured, within sane bounds. */
+  function handleFit(columnId: string) {
+    const index = columns.findIndex((column) => column.id === columnId);
+    if (index < 0) return;
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) return;
+    context.font = "14px Inter, system-ui, sans-serif";
+    let widest = context.measureText(columns[index].name).width + 60;
+    for (const row of displayedRows.slice(0, 500))
+      widest = Math.max(
+        widest,
+        context.measureText(tableValueText(row.values[columnId])).width + 28,
+      );
+    columnLayout.setWidth(
+      columnId,
+      Math.round(Math.min(480, Math.max(80, widest))),
+    );
+  }
+
+  // Find (Ctrl/Cmd+F): matches among the loaded rows, shown in the grid.
+  const matches: { r: number; c: number }[] = [];
+  const needle = findText.trim().toLowerCase();
+  if (findOpen && needle)
+    displayedRows.forEach((row, r) =>
+      columns.forEach((column, c) => {
+        if (
+          tableValueText(row.values[column.id]).toLowerCase().includes(needle)
+        )
+          matches.push({ r, c });
+      }),
+    );
+  const marks = new Set(matches.map((match) => `${match.r}:${match.c}`));
+  function jumpToMatch(step: 1 | -1) {
+    if (!matches.length) return;
+    const next = (findIndex + step + matches.length) % matches.length;
+    setFindIndex(next);
+    sheet.select(cellSelection({ row: matches[next].r, col: matches[next].c }));
+  }
+  useEventListener("window", "keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      setFindOpen(true);
+      requestAnimationFrame(() => findInput.current?.select());
+    }
+  });
+
+  const sort = definition.sort ?? null;
+  const hiddenCount = table.columns.length - columns.length;
+
   const filterColumn = table.columns.find(
     (column) => column.id === definition.filters?.[0]?.columnId,
   );
@@ -569,66 +606,19 @@ function TableWorkspace({
       setError(tableError(error, t));
     }
   }
-  const optionColumns = table.columns.filter(
-    (column) =>
-      column.type === "single_select" || column.type === "multiple_select",
-  );
   const filters = definition.filters ?? [];
-  /** Options a quick filter has picked for this column. */
-  function pickedOptions(columnId: string): string[] {
-    const value = filters.find(
-      (filter) => filter.columnId === columnId && filter.operator !== "empty",
-    )?.value;
-    if (Array.isArray(value)) return value;
-    return typeof value === "string" && value ? [value] : [];
-  }
-  /** One filter per column, applied to the unsaved view like the dialog's. */
-  function setPickedOptions(column: TableColumn, options: string[]) {
-    const others = filters.filter((filter) => filter.columnId !== column.id);
-    const own: NonNullable<TableView["definition"]["filters"]> = !options.length
-      ? []
-      : column.type === "multiple_select"
-        ? [{ columnId: column.id, operator: "contains", value: options }]
-        : [{ columnId: column.id, operator: "equals", value: options[0] }];
-    setFilterDraft("");
-    handleDefinition({ ...definition, filters: [...others, ...own] });
-  }
-  function toggleOption(column: TableColumn, option: string) {
-    const picked = pickedOptions(column.id);
-    setPickedOptions(
-      column,
-      picked.includes(option)
-        ? picked.filter((item) => item !== option)
-        : column.type === "multiple_select"
-          ? [...picked, option]
-          : [option],
-    );
-  }
-  function handleTagClick(column: TableColumn, tag: string) {
-    if (!pickedOptions(column.id).includes(tag)) toggleOption(column, tag);
-  }
   function filterText(filter: (typeof filters)[number]): string {
-    return filter.operator === "empty"
-      ? t("isEmpty")
-      : Array.isArray(filter.value)
-        ? filter.value.join(", ")
-        : tableValueText(filter.value ?? null);
+    if (filter.operator === "empty") return t("isEmpty");
+    const value = Array.isArray(filter.value)
+      ? filter.value.join(", ")
+      : tableValueText(filter.value ?? null);
+    const sign = { not_equals: "≠ ", gt: "> ", lt: "< ", starts_with: "…" }[
+      filter.operator as string
+    ];
+    return `${sign ?? ""}${value}${filter.operator === "starts_with" ? "…" : ""}`;
   }
   function handleDefinition(next: TableView["definition"]) {
-    // Edited rows stay pinned; view changes must not hide their cells.
-    if (
-      hasDrafts &&
-      next.visibleColumnIds?.length &&
-      Object.values(editingRows).some((item) =>
-        item.columns.some((id) => !next.visibleColumnIds?.includes(id)),
-      )
-    ) {
-      setError(t("resolveDrafts"));
-      return;
-    }
     setDefinition(next);
-    void setCursor(null);
-    setSelected([]);
   }
   async function handleExport(format: "csv" | "xlsx") {
     const rows = await tableRows(table.id, columns, {
@@ -648,19 +638,6 @@ function TableWorkspace({
     URL.revokeObjectURL(url);
   }
   // A sort or filter defines the order; archived rows have none to change.
-  const canMoveRows =
-    !definition.sort &&
-    !definition.filters?.length &&
-    !archivedRows &&
-    !table.archivedAt;
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-  );
-  const [dragLabel, setDragLabel] = useState<string | null>(null);
-  /**
-   * One move at a time: the next one needs the versions this one returns, so
-   * it waits for the refresh. A failed move refreshes, undoing its preview.
-   */
   async function runMove(
     slot: string,
     preview: () => void,
@@ -712,199 +689,324 @@ function TableWorkspace({
     const neighbour = columns[index + step];
     if (neighbour) void handleColumnMove(columnId, neighbour.id);
   }
-  async function handleRowMove(rowId: string, overId: string) {
-    const page = rows.data?.rows ?? [];
-    const row = page.find((item) => item.id === rowId);
-    const ids = page.map((item) => item.id);
-    const order = moveIdToSlot(ids, rowId, overId);
-    if (!row || order === ids) return;
-    const index = order.indexOf(rowId);
-    // The page cursor is the last row of the page before, so a row dropped
-    // first on a later page lands right after it, not at the top of the table.
-    const afterRowId = index > 0 ? order[index - 1] : (cursor ?? null);
-    await runMove(
-      "move-row",
-      () =>
-        cache.setQueryData<typeof rows.data>(
-          rowsKey,
-          (previous) =>
-            previous && {
-              ...previous,
-              rows: order.flatMap(
-                (id) => previous.rows.find((item) => item.id === id) ?? [],
-              ),
-            },
-        ),
-      () =>
-        mutate(
-          "move-row",
-          { patch: [{ id: row.id, version: row.version, afterRowId }] },
-          (body) => dataTableService.batch(table.id, body),
-        ),
-    );
+
+  const frozen = Math.min(prefs.frozen, columns.length);
+  function viewSelect(id: string | null) {
+    if (!allowNavigation()) return;
+    onViewChange(id);
   }
-  function handleRowStep(rowId: string, step: -1 | 1) {
-    const page = rows.data?.rows ?? [];
-    const neighbour = page[page.findIndex((row) => row.id === rowId) + step];
-    if (neighbour) void handleRowMove(rowId, neighbour.id);
+  const saving = pending || mutate.hasPending();
+  function openHistory() {
+    setHistoryCursor(undefined);
+    setHistoryCell({});
+    setDialog("history");
   }
-  /** What a person calls the item: a column name or the row's first value. */
-  function reorderLabel(data: unknown): string {
-    const item = data as ReorderItem | undefined;
-    if (item?.kind === "column")
-      return (
-        table.columns.find((column) => column.id === item.id)?.name ??
-        t("unknown")
-      );
-    const row = displayedRows.find((row) => row.id === item?.id);
-    const first = columns[0];
-    return (row && first && tableValueText(row.values[first.id])) || t("row");
+  function copyLink() {
+    void navigator.clipboard?.writeText(window.location.href);
+    toast(t("sheet.linkCopied"));
   }
-  const announcements: Announcements = {
-    onDragStart: ({ active }) =>
-      t("dnd.pickedUp", { item: reorderLabel(active.data.current) }),
-    onDragOver: ({ active, over }) =>
-      over
-        ? t("dnd.over", {
-            item: reorderLabel(active.data.current),
-            target: reorderLabel(over.data.current),
-          })
-        : undefined,
-    onDragEnd: ({ active, over }) =>
-      over
-        ? t("dnd.dropped", {
-            item: reorderLabel(active.data.current),
-            target: reorderLabel(over.data.current),
-          })
-        : t("dnd.cancelled", { item: reorderLabel(active.data.current) }),
-    onDragCancel: ({ active }) =>
-      t("dnd.cancelled", { item: reorderLabel(active.data.current) }),
-  };
-  function handleDragStart({ active }: DragStartEvent) {
-    setDragLabel(reorderLabel(active.data.current));
-  }
-  function handleDragEnd({ active, over }: DragEndEvent) {
-    setDragLabel(null);
-    const from = active.data.current as ReorderItem | undefined;
-    const to = over?.data.current as ReorderItem | undefined;
-    if (!from || !to || from.kind !== to.kind || from.id === to.id) return;
-    if (from.kind === "column") void handleColumnMove(from.id, to.id);
-    else void handleRowMove(from.id, to.id);
-  }
+  const chip =
+    "bg-accent inline-flex h-6 items-center gap-1.5 rounded-full ps-2.5 pe-1 text-xs whitespace-nowrap";
+  const chipX =
+    "text-tertiary hover:text-foreground hover:bg-quinary hit-area grid size-4 place-items-center rounded-full";
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {/* The same labelled back affordance the project and task detail pages
-      use. It stays at every width: the app chrome's chevron and the sidebar's
-      Files row both go to `/drive`, which lands on Recents, so this link is the only
-      route back to the Tables tab — and `display: none` would have taken it
-      out of the accessibility tree on phones too. */}
-      <Link
-        href="/drive?view=tables"
-        className="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-1.5 text-sm transition-colors"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        <span>{t("backToFiles")}</span>
-      </Link>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="truncate text-xl leading-tight font-semibold tracking-tight">
-              {table.title}
-            </h1>
-            {/* Archived rows are a mode, not a filter chip you can miss. The
-            only other cues are a shorter list and disabled inputs, which read
-            as "this table is empty". */}
-            {archivedRows && (
-              <Badge variant="secondary">{t("archivedRowsBadge")}</Badge>
-            )}
+    <div className="-m-4 flex h-[calc(100dvh-4rem)] min-w-0 flex-col">
+      <div className="flex h-12 shrink-0 items-center gap-1.5 px-3.5">
+        <Link
+          href="/tables"
+          aria-label={t("backToFiles")}
+          className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring grid size-7 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2"
+        >
+          <ChevronLeft aria-hidden className="size-4" />
+        </Link>
+        <input
+          key={table.title}
+          defaultValue={table.title}
+          aria-label={t("title")}
+          readOnly={!!table.archivedAt}
+          onBlur={(event) => saveTitle(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+            if (event.key === "Escape") {
+              event.currentTarget.value = table.title;
+              event.currentTarget.blur();
+            }
+          }}
+          className="hover:bg-accent focus:bg-accent max-w-[40vw] min-w-16 rounded-md bg-transparent px-1.5 py-1 text-base font-semibold tracking-tight outline-none"
+          style={{ width: `${Math.max(8, table.title.length + 2)}ch` }}
+        />
+        <div className="hidden min-w-0 items-center gap-1.5 overflow-hidden md:flex">
+          {view && (
+            <button
+              type="button"
+              onClick={() => viewSelect(null)}
+              className={cn(chip, "pe-1.5")}
+              aria-label={t("sheet.leaveView", { name: view.name })}
+            >
+              {view.name}
+              <X aria-hidden className="text-tertiary hit-area size-3" />
+            </button>
+          )}
+          {sort && (
+            <span className={chip}>
+              {t("sheet.sortedBy", {
+                column:
+                  table.columns.find((c) => c.id === sort.columnId)?.name ??
+                  t("unknown"),
+                direction: sort.direction,
+              })}
+              <button
+                type="button"
+                aria-label={t("sheet.removeSort")}
+                onClick={() => handleDefinition({ ...definition, sort: null })}
+                className={cn(chipX, "hit-area")}
+              >
+                <X aria-hidden className="size-3" />
+              </button>
+            </span>
+          )}
+          {filters.map((filter) => {
+            const name =
+              table.columns.find((c) => c.id === filter.columnId)?.name ??
+              t("unknown");
+            return (
+              <span key={filter.columnId} className={cn(chip, "max-w-56")}>
+                <span className="truncate">
+                  {name}: {filterText(filter)}
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("removeFilter", { column: name })}
+                  onClick={() => {
+                    setFilterDraft("");
+                    handleDefinition({
+                      ...definition,
+                      filters: filters.filter((item) => item !== filter),
+                    });
+                  }}
+                  className={cn(chipX, "hit-area")}
+                >
+                  <X aria-hidden className="size-3" />
+                </button>
+              </span>
+            );
+          })}
+          {hiddenCount > 0 && (
+            <span className={chip}>
+              {t("sheet.hidden", { count: hiddenCount })}
+              <button
+                type="button"
+                aria-label={t("sheet.showAll")}
+                onClick={() =>
+                  handleDefinition({ ...definition, visibleColumnIds: [] })
+                }
+                className={cn(chipX, "hit-area")}
+              >
+                <X aria-hidden className="size-3" />
+              </button>
+            </span>
+          )}
+          {archivedRows && (
+            <Badge variant="secondary">{t("archivedRowsBadge")}</Badge>
+          )}
+        </div>
+        <div className="flex-1" />
+        {findOpen ? (
+          <div className="bg-accent flex h-7 items-center gap-1.5 rounded-md ps-2 pe-1">
+            <Search aria-hidden className="text-muted-foreground size-3.5" />
+            <input
+              ref={findInput}
+              // biome-ignore lint/a11y/noAutofocus: find opens to type
+              autoFocus
+              value={findText}
+              onChange={(event) => {
+                setFindText(event.target.value);
+                setFindIndex(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  jumpToMatch(event.shiftKey ? -1 : 1);
+                } else if (event.key === "Escape") {
+                  setFindOpen(false);
+                  setFindText("");
+                }
+              }}
+              placeholder={t("sheet.find")}
+              aria-label={t("sheet.find")}
+              className="w-28 bg-transparent text-sm outline-none md:w-44"
+            />
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {needle
+                ? t("sheet.matches", {
+                    index: matches.length ? findIndex + 1 : 0,
+                    count: matches.length,
+                  })
+                : ""}
+            </span>
+            <button
+              type="button"
+              aria-label={t("sheet.closeFind")}
+              onClick={() => {
+                setFindOpen(false);
+                setFindText("");
+              }}
+              className="text-muted-foreground hover:text-foreground hit-area grid size-5 place-items-center"
+            >
+              <X aria-hidden className="size-3.5" />
+            </button>
           </div>
-          {table.description && <TableDescription text={table.description} />}
-        </div>
-        <div className="flex items-center gap-2">
+        ) : (
           <Button
-            size="sm"
-            variant="outline"
-            className={EDITOR_TOOLBAR_CONTROL}
-            onClick={() => {
-              setHistoryCursor(undefined);
-              setHistoryCell({});
-              setDialog("history");
-            }}
+            size="icon"
+            variant="ghost"
+            className="hidden md:inline-flex md:size-8"
+            aria-label={t("sheet.find")}
+            onClick={() => setFindOpen(true)}
           >
-            {t("history")}
+            <Search aria-hidden className="size-4" />
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="icon"
-                variant="ghost"
-                ref={tableMenu}
-                className={TOOLBAR_ICON_CONTROL}
-                aria-label={t("tableMenu")}
-              >
-                <MoreHorizontal className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="hidden md:inline-flex md:size-8"
+              aria-label={t("sheet.rowHeight")}
+            >
+              <AlignJustify aria-hidden className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuRadioGroup
+              value={String(prefs.rowHeight)}
+              onValueChange={(value) => savePrefs({ rowHeight: Number(value) })}
+            >
+              <DropdownMenuRadioItem value="24">
+                {t("sheet.compact")}
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="32">
+                {t("sheet.comfortable")}
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="48">
+                {t("sheet.tall")}
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="hidden md:inline-flex md:size-8"
+          aria-label={t("history")}
+          onClick={openHistory}
+        >
+          <History aria-hidden className="size-4" />
+        </Button>
+        <Button
+          size="sm"
+          className="hidden h-7 md:inline-flex"
+          onClick={copyLink}
+        >
+          {t("sheet.share")}
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="icon"
+              variant="ghost"
+              ref={tableMenu}
+              className="size-10 md:size-8"
+              aria-label={t("tableMenu")}
+            >
+              <MoreHorizontal aria-hidden className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-52">
+            <DropdownMenuItem className="md:hidden" onClick={openHistory}>
+              {t("history")}
+            </DropdownMenuItem>
+            <DropdownMenuItem className="md:hidden" onClick={copyLink}>
+              {t("sheet.share")}
+            </DropdownMenuItem>
+            {table.views.length > 0 && (
+              <>
+                <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+                  {t("view")}
+                </DropdownMenuLabel>
+                <DropdownMenuRadioGroup
+                  value={view?.id ?? ""}
+                  onValueChange={(value) => viewSelect(value || null)}
+                >
+                  <DropdownMenuRadioItem value="">
+                    {t("allRows")}
+                  </DropdownMenuRadioItem>
+                  {table.views.map((item) => (
+                    <DropdownMenuRadioItem key={item.id} value={item.id}>
+                      {item.name}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </>
+            )}
+            <DropdownMenuItem onClick={() => setDialog("views")}>
+              {t("configureView")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {!table.archivedAt && (
+              <DropdownMenuItem onClick={() => setFindReplace(true)}>
+                {t("findReplace.title")}
+              </DropdownMenuItem>
+            )}
+            {!table.archivedAt && (
+              <DropdownMenuItem onClick={() => setAppendCsv(true)}>
+                {t("appendCsv.title")}
+              </DropdownMenuItem>
+            )}
+            {!table.archivedAt && selected.length > 0 && (
               <DropdownMenuItem
                 onClick={() => {
-                  setTitle(table.title);
-                  setRenameVersion(table.version);
-                  setDialog("rename");
+                  setEnrichmentKey(crypto.randomUUID());
+                  setEnrichmentRequest(undefined);
+                  setTaskId(null);
+                  setDialog("enrich");
                 }}
               >
-                {t("rename")}
+                <Bot aria-hidden />
+                {t("askAgent")}
               </DropdownMenuItem>
-              {!table.archivedAt && (
-                <DropdownMenuItem onClick={() => setFindReplace(true)}>
-                  {t("findReplace.title")}
-                </DropdownMenuItem>
-              )}
-              {!table.archivedAt && (
-                <DropdownMenuItem onClick={() => setAppendCsv(true)}>
-                  {t("appendCsv.title")}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem
-                onClick={() => void run(() => handleExport("csv"))}
-              >
-                {t("exportCsv")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => void run(() => handleExport("xlsx"))}
-              >
-                {t("exportXlsx")}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              {/* A checkbox item, so assistive technology gets the mode too,
-              and separated from the destructive table-level action below. */}
-              <DropdownMenuCheckboxItem
-                checked={archivedRows}
-                onCheckedChange={() => {
-                  setArchivedRows(!archivedRows);
-                  setSelected([]);
-                  void setCursor(null);
-                }}
-              >
-                {t("showArchivedRows")}
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={() => {
-                  setArchiving(!table.archivedAt);
-                  setDialog("archive");
-                }}
-              >
-                {table.archivedAt ? t("restore") : t("archive")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+            )}
+            <DropdownMenuItem
+              onClick={() => void run(() => handleExport("csv"))}
+            >
+              {t("exportCsv")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => void run(() => handleExport("xlsx"))}
+            >
+              {t("exportXlsx")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem
+              checked={archivedRows}
+              onCheckedChange={() => setArchivedRows(!archivedRows)}
+            >
+              {t("showArchivedRows")}
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuItem
+              onClick={() => {
+                setArchiving(!table.archivedAt);
+                setDialog("archive");
+              }}
+            >
+              {table.archivedAt ? t("restore") : t("archive")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {table.archivedAt && (
-        // Restore sits in the notice that asks for it, not only in the menu.
-        // Same confirmation and save as the menu item.
-        <div className="bg-muted flex flex-wrap items-center justify-between gap-3 rounded-md p-3">
+        <div className="bg-muted mx-3.5 mb-2 flex flex-wrap items-center justify-between gap-3 rounded-md p-3">
           <p role="status" className="text-sm">
             {t("archivedNotice")}
           </p>
@@ -923,214 +1025,8 @@ function TableWorkspace({
           </Button>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          className={withEditableTextSize(
-            "bg-background rounded-md border px-2",
-            EDITOR_TOOLBAR_CONTROL,
-          )}
-          aria-label={t("view")}
-          value={view?.id ?? ""}
-          onChange={(event) => {
-            if (!allowNavigation()) return;
-            void setCursor(null);
-            onViewChange(event.target.value || null);
-          }}
-        >
-          <option value="">{t("allRows")}</option>
-          {table.views.map((view) => (
-            <option key={view.id} value={view.id}>
-              {view.name}
-            </option>
-          ))}
-        </select>
-        <Button
-          size="sm"
-          variant="outline"
-          className={EDITOR_TOOLBAR_CONTROL}
-          onClick={() => setDialog("views")}
-        >
-          {t("configureView")}
-        </Button>
-        {optionColumns.map((column) => {
-          const picked = pickedOptions(column.id);
-          return (
-            <DropdownMenu key={column.id}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  size="sm"
-                  variant={picked.length ? "secondary" : "outline"}
-                  className={EDITOR_TOOLBAR_CONTROL}
-                  aria-label={t("quickFilter", {
-                    column: column.name,
-                    count: picked.length,
-                  })}
-                >
-                  <ListFilter aria-hidden className="size-4" />
-                  <span className="max-w-32 truncate">{column.name}</span>
-                  {picked.length > 0 && (
-                    <Badge variant="outline" className="px-1.5">
-                      {picked.length}
-                    </Badge>
-                  )}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="max-h-80">
-                {column.type === "multiple_select" && (
-                  <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
-                    {t("matchAllOptions")}
-                  </DropdownMenuLabel>
-                )}
-                {column.options?.map((option) => (
-                  <DropdownMenuCheckboxItem
-                    key={option}
-                    checked={picked.includes(option)}
-                    // Stays open, so several tags can be picked in a row.
-                    onSelect={(event) => event.preventDefault()}
-                    onCheckedChange={() => toggleOption(column, option)}
-                  >
-                    {option}
-                  </DropdownMenuCheckboxItem>
-                ))}
-                {picked.length > 0 && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={() => setPickedOptions(column, [])}
-                    >
-                      {t("clearFilter")}
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          );
-        })}
-        <Button
-          size="sm"
-          className={EDITOR_TOOLBAR_CONTROL}
-          disabled={pending || !!table.archivedAt}
-          onClick={() =>
-            void run(
-              () =>
-                mutate("add-row", { insert: [{ values: {} }] }, (body) =>
-                  dataTableService.batch(table.id, body),
-                ),
-              "add-row",
-            )
-          }
-        >
-          <Plus aria-hidden className="size-4" />
-          {t("addRow")}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className={EDITOR_TOOLBAR_CONTROL}
-          disabled={!!table.archivedAt}
-          onClick={() => setColumn("new")}
-        >
-          <Plus aria-hidden className="size-4" />
-          {t("addColumn")}
-        </Button>
-        {/* Selection actions sit in their own trailing group so selecting a
-        row cannot reflow the controls the pointer just left. */}
-        {selected.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 md:ms-auto">
-            <span className="text-muted-foreground text-sm">
-              {t("selected", { count: selected.length })}
-            </span>
-            <Button
-              size="sm"
-              className={EDITOR_TOOLBAR_CONTROL}
-              disabled={!!table.archivedAt}
-              onClick={() => {
-                setEnrichmentKey(crypto.randomUUID());
-                setEnrichmentRequest(undefined);
-                setTaskId(null);
-                setDialog("enrich");
-              }}
-            >
-              <Bot aria-hidden className="size-4" />
-              {t("askAgent")}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className={EDITOR_TOOLBAR_CONTROL}
-              disabled={pending || !!table.archivedAt}
-              onClick={() => {
-                const patch = archivePatch(rows.data, selected, !archivedRows);
-                if (!patch.length) return;
-                void runMove(
-                  "archive-rows",
-                  () => {
-                    hideRows(cache, rowsKey, selected);
-                    setSelected([]);
-                  },
-                  (slot) =>
-                    saveArchive(t, slot, patch, mutate, (body) =>
-                      dataTableService.batch(table.id, body),
-                    ),
-                );
-              }}
-            >
-              {archivedRows ? t("restoreRows") : t("archiveRows")}
-            </Button>
-          </div>
-        )}
-      </div>
-      {/* An active filter is a state, not a hidden setting: it names what
-      narrows the grid, how many rows match and how to undo it. */}
-      {filters.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span role="status" className="text-muted-foreground">
-            {t("matchingRows", { count: rows.data?.total ?? 0 })}
-          </span>
-          {filters.map((filter) => {
-            const column = table.columns.find(
-              (column) => column.id === filter.columnId,
-            );
-            const name = column?.name ?? t("unknown");
-            return (
-              <span
-                key={filter.columnId}
-                className="bg-secondary text-secondary-foreground inline-flex max-w-full items-center gap-1 rounded-full py-0.5 ps-2.5 pe-1 text-xs font-medium"
-              >
-                <span className="truncate">
-                  {name}: {filterText(filter)}
-                </span>
-                <button
-                  type="button"
-                  aria-label={t("removeFilter", { column: name })}
-                  onClick={() => {
-                    setFilterDraft("");
-                    handleDefinition({
-                      ...definition,
-                      filters: filters.filter((item) => item !== filter),
-                    });
-                  }}
-                  className="hover:bg-muted focus-visible:ring-ring hit-area flex size-5 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2"
-                >
-                  <X aria-hidden className="size-3" />
-                </button>
-              </span>
-            );
-          })}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setFilterDraft("");
-              handleDefinition({ ...definition, filters: [] });
-            }}
-          >
-            {t("clearFilters")}
-          </Button>
-        </div>
-      )}
       {error && (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="mx-3.5 mb-2 w-auto">
           <AlertDescription className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 break-words">{error}</span>
             {retryAction && (
@@ -1147,7 +1043,7 @@ function TableWorkspace({
         </Alert>
       )}
       {rows.error && (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="mx-3.5 mb-2 w-auto">
           <AlertDescription className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 break-words">
               {tableError(rows.error, t)}
@@ -1162,412 +1058,306 @@ function TableWorkspace({
           </AlertDescription>
         </Alert>
       )}
-      <div
-        className={cn(DRIVE_SURFACE_PANEL_CLASS, "min-w-0")}
-        style={
-          {
-            "--sheet-sticky": `${ROW_NUMBER_WIDTH + (columns[0] ? columnWidth(columns[0]) : 0)}px`,
-          } as CSSProperties
-        }
-      >
-        <DndContext
-          sensors={sensors}
-          collisionDetection={sameKindCollision}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-          onDragCancel={() => setDragLabel(null)}
-          accessibility={{
-            announcements,
-            screenReaderInstructions: { draggable: t("dnd.instructions") },
-          }}
-        >
-          {/* Bounded to the viewport on both axes, so the horizontal scrollbar
-          and the sticky header stay in reach on a tall table. Fixed layout:
-          every column is exactly its saved width, whatever its content. The
-          scroll padding keeps a focused cell clear of the sticky header and
-          the sticky first columns. */}
-          <Table
-            ref={grid}
-            role="grid"
-            aria-describedby={`${gridId}-keys`}
-            className="table-fixed border-separate border-spacing-0"
-            style={{ width: gridWidth }}
-            containerClassName={cn("max-h-[80dvh]", GRID_SCROLL_CONTAINER)}
-          >
-            <caption className="sr-only">{table.title}</caption>
-            <colgroup>
-              <col style={{ width: ROW_NUMBER_WIDTH }} />
-              {columns.map((column) => (
-                <col key={column.id} style={{ width: columnWidth(column) }} />
-              ))}
-            </colgroup>
-            <TableHeader className="bg-card-background sticky top-0 z-20">
-              <TableRowShell className="hover:bg-transparent">
-                <TableHead className="bg-card-background sticky start-0 z-10 border-e border-b px-0">
-                  <div className="flex items-center justify-center">
-                    <Checkbox
-                      aria-label={t("selectAll")}
-                      checked={
-                        !rows.data?.rows.length || !selected.length
-                          ? false
-                          : selected.length === rows.data.rows.length
-                            ? true
-                            : "indeterminate"
-                      }
-                      onCheckedChange={(checked) =>
-                        setSelected(
-                          checked
-                            ? (rows.data?.rows.map((row) => row.id) ?? [])
-                            : [],
-                        )
-                      }
-                    />
-                  </div>
-                </TableHead>
-                {columns.map((column, columnIndex) => (
-                  <Reorderable
-                    key={column.id}
-                    item={{ kind: "column", id: column.id }}
-                    disabled={!!table.archivedAt || pending}
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div className="border-border relative flex min-h-0 flex-1 flex-col border-t">
+            <SheetGrid
+              key={prefs.rowHeight}
+              scroller={scroller}
+              columns={columns}
+              rows={displayedRows}
+              sheet={sheet}
+              rowHeight={prefs.rowHeight}
+              frozen={frozen}
+              sort={sort}
+              readOnly={!!table.archivedAt || archivedRows}
+              hasMore={!!rows.hasNextPage}
+              loading={rows.isPending || rows.isFetchingNextPage}
+              title={table.title}
+              marks={marks}
+              activeMark={matches[findIndex]}
+              onMore={() => void rows.fetchNextPage()}
+              onAddRow={() => sheet.actions.insertRow("end")}
+              onAddColumn={() => setColumn("new")}
+              renaming={renaming}
+              onRename={handleRename}
+              onResize={columnLayout.setWidth}
+              onResizePreview={columnLayout.preview}
+              onFit={handleFit}
+              renderColumnMenu={(col, i) => (
+                <>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      handleDefinition({
+                        ...definition,
+                        sort: { columnId: col.id, direction: "asc" },
+                      })
+                    }
                   >
-                    {({ ref, listeners, isDragging, isOver }) => (
-                      <TableHead
-                        ref={ref}
-                        scope="col"
-                        data-column={column.id}
-                        className={cn(
-                          "group/head bg-card-background relative border-e border-b ps-2 pe-3",
-                          columnIndex === 0 && GRID_STICKY_FIRST_COLUMN,
-                          isDragging && "opacity-50",
-                          isOver && "bg-muted",
-                        )}
-                      >
-                        <div className="relative flex min-w-0 items-center gap-1">
-                          {column.type === "last_updated" && (
-                            <Clock
-                              aria-hidden
-                              className="text-muted-foreground size-3.5 shrink-0"
-                            />
-                          )}
-                          <span
-                            data-fit
-                            className="text-muted-foreground min-w-0 flex-1 truncate"
-                            title={column.description || column.name}
-                          >
-                            {column.name}
-                          </span>
-                          {/* Over the end of the name with a pointer, where it
-                          shows only on hover; beside it on touch, where it
-                          always shows. */}
-                          <div
-                            className={cn(
-                              "bg-card-background flex shrink-0 items-center pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:end-0",
-                              GRID_HEAD_CHROME,
-                            )}
-                          >
-                            {!table.archivedAt && (
-                              <ReorderHandle
-                                label={t("reorderColumn", {
-                                  column: column.name,
-                                })}
-                                listeners={listeners}
-                                axis="x"
-                                onMove={(step) =>
-                                  handleColumnStep(column.id, step)
-                                }
-                              />
-                            )}
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="text-muted-foreground size-10 shrink-0 md:size-8"
-                                  aria-label={t("columnMenu", {
-                                    column: column.name,
-                                  })}
-                                >
-                                  <MoreHorizontal className="size-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent>
-                                <DropdownMenuItem
-                                  onClick={() => setColumn(column)}
-                                >
-                                  {t("editColumn")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    handleColumnStep(column.id, -1)
-                                  }
-                                >
-                                  {t("moveLeft")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => handleColumnStep(column.id, 1)}
-                                >
-                                  {t("moveRight")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    handleDefinition({
-                                      ...definition,
-                                      sort: {
-                                        columnId: column.id,
-                                        direction: "asc",
-                                      },
-                                    })
-                                  }
-                                >
-                                  {t("sortAscending")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    handleDefinition({
-                                      ...definition,
-                                      sort: {
-                                        columnId: column.id,
-                                        direction: "desc",
-                                      },
-                                    })
-                                  }
-                                >
-                                  {t("sortDescending")}
-                                </DropdownMenuItem>
-                                {!table.archivedAt && (
-                                  <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuCheckboxItem
-                                      checked={cellWrap(column) !== "clip"}
-                                      onCheckedChange={(checked) =>
-                                        columnLayout.setWrap(column.id, checked)
-                                      }
-                                    >
-                                      {t("wrapText")}
-                                    </DropdownMenuCheckboxItem>
-                                    <DropdownMenuItem
-                                      onClick={() => handleFit(column.id)}
-                                    >
-                                      {t("fitColumn")}
-                                    </DropdownMenuItem>
-                                  </>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </div>
-                        </div>
-                        {!table.archivedAt && (
-                          <ColumnResizeHandle
-                            label={t("resizeColumn", { column: column.name })}
-                            width={columnWidth(column)}
-                            onPreview={(width) =>
-                              columnLayout.preview(column.id, width)
-                            }
-                            onResize={(width) =>
-                              columnLayout.setWidth(column.id, width)
-                            }
-                            onFit={() => handleFit(column.id)}
-                          />
-                        )}
-                      </TableHead>
-                    )}
-                  </Reorderable>
-                ))}
-              </TableRowShell>
-            </TableHeader>
-            <TableBody>
-              {displayedRows.map((row, rowIndex) => (
-                <Reorderable
-                  key={row.id}
-                  item={{ kind: "row", id: row.id }}
-                  disabled={!canMoveRows || pending}
-                >
-                  {({ ref, listeners, isDragging, isOver }) => (
-                    <TableRowShell
-                      ref={ref}
-                      className={cn(
-                        "group/row",
-                        isDragging && "opacity-50",
-                        isOver && "bg-muted",
-                      )}
-                      data-state={
-                        selected.includes(row.id) ? "selected" : undefined
-                      }
-                    >
-                      <th
-                        scope="row"
-                        className={cn(
-                          GRID_ROW_BACKGROUND,
-                          GRID_STICKY_ROW_NUMBER,
-                          "border-e border-b p-0 align-top font-normal",
-                        )}
-                      >
-                        <div className="relative h-8">
-                          <span
-                            className={cn(
-                              "text-muted-foreground absolute inset-0 flex items-center justify-center text-xs tabular-nums",
-                              selected.length ? "opacity-0" : GRID_ROW_NUMBER,
-                            )}
-                          >
-                            {rowIndex + 1}
-                          </span>
-                          <div
-                            className={cn(
-                              "absolute inset-0 flex items-center justify-center gap-1",
-                              !selected.length && GRID_ROW_CHROME,
-                            )}
-                          >
-                            {canMoveRows ? (
-                              <ReorderHandle
-                                label={t("reorderRow")}
-                                listeners={listeners}
-                                axis="y"
-                                onMove={(step) => handleRowStep(row.id, step)}
-                              />
-                            ) : (
-                              <span aria-hidden className="size-7 shrink-0" />
-                            )}
-                            <Checkbox
-                              aria-label={t("selectRow")}
-                              checked={selected.includes(row.id)}
-                              onCheckedChange={(checked) =>
-                                setSelected(
-                                  checked
-                                    ? [...selected, row.id]
-                                    : selected.filter((id) => id !== row.id),
-                                )
-                              }
-                            />
-                          </div>
-                        </div>
-                      </th>
-                      {columns.map((column, columnIndex) => {
-                        const grid = {
-                          ...cellProps(rowIndex, columnIndex),
-                          className:
-                            columnIndex === 0
-                              ? cn(
-                                  GRID_ROW_BACKGROUND,
-                                  GRID_STICKY_FIRST_COLUMN,
-                                )
-                              : undefined,
-                        };
-                        return column.type === "last_updated" ? (
-                          <TableUpdatedCell
-                            key={column.id}
-                            {...grid}
-                            row={row}
-                            columnId={column.id}
-                          />
-                        ) : (
-                          <TableCell
-                            key={column.id}
-                            {...grid}
-                            column={column}
-                            row={row}
-                            onEditingChange={(editing) =>
-                              setEditingRows((previous) => {
-                                const next = { ...previous };
-                                const columns = new Set(
-                                  next[row.id]?.columns ?? [],
-                                );
-                                if (editing) columns.add(column.id);
-                                else columns.delete(column.id);
-                                if (columns.size)
-                                  next[row.id] = {
-                                    row: next[row.id]?.row ?? row,
-                                    columns: [...columns],
-                                  };
-                                else delete next[row.id];
-                                return next;
-                              })
-                            }
-                            disabled={!!table.archivedAt || !!row.archivedAt}
-                            onSave={(version, value) =>
-                              handleCell(row, column, version, value)
-                            }
-                            onTagClick={(tag) => handleTagClick(column, tag)}
-                            onHistory={() => {
-                              setHistoryCursor(undefined);
-                              setHistoryCell({
-                                rowId: row.id,
-                                columnId: column.id,
-                              });
-                              setDialog("history");
-                            }}
-                          />
-                        );
-                      })}
-                    </TableRowShell>
+                    {t("sortAscending")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      handleDefinition({
+                        ...definition,
+                        sort: { columnId: col.id, direction: "desc" },
+                      })
+                    }
+                  >
+                    {t("sortDescending")}
+                  </DropdownMenuItem>
+                  {col.type !== "last_updated" && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => setFilterFor(col)}>
+                        {t("sheet.filterEllipsis")}
+                      </DropdownMenuItem>
+                    </>
                   )}
-                </Reorderable>
-              ))}
-            </TableBody>
-          </Table>
-          <p id={`${gridId}-keys`} hidden>
-            {t("gridKeys")}
-          </p>
-          <DragOverlay dropAnimation={null}>
-            {dragLabel !== null && (
-              <div className="bg-background max-w-64 cursor-grabbing truncate rounded-md border px-3 py-1.5 text-sm shadow-md">
-                {dragLabel}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      savePrefs({ frozen: frozen > i ? i : i + 1 })
+                    }
+                  >
+                    {frozen > i ? t("sheet.unfreeze") : t("sheet.freeze")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => handleFit(col.id)}>
+                    {t("fitColumn")}
+                  </DropdownMenuItem>
+                  {!table.archivedAt && (
+                    <>
+                      <DropdownMenuItem onSelect={() => setRenaming(col.id)}>
+                        {t("sheet.renameColumn")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          setColumn(
+                            table.columns.find((c) => c.id === col.id) ?? "new",
+                          )
+                        }
+                      >
+                        {t("editColumn")}
+                      </DropdownMenuItem>
+                      <DropdownMenuCheckboxItem
+                        checked={col.wrap === true}
+                        onCheckedChange={(checked) =>
+                          columnLayout.setWrap(col.id, checked)
+                        }
+                      >
+                        {t("wrapText")}
+                      </DropdownMenuCheckboxItem>
+                    </>
+                  )}
+                  <DropdownMenuItem
+                    disabled={columns.length < 2}
+                    onSelect={() =>
+                      handleDefinition({
+                        ...definition,
+                        visibleColumnIds: columns
+                          .filter((c) => c.id !== col.id)
+                          .map((c) => c.id),
+                      })
+                    }
+                  >
+                    {t("sheet.hide")}
+                  </DropdownMenuItem>
+                  {!table.archivedAt && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onSelect={() => insertColumnLeft(col.id)}
+                      >
+                        {t("sheet.insertLeft")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => handleColumnStep(col.id, -1)}
+                      >
+                        {t("moveLeft")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => handleColumnStep(col.id, 1)}
+                      >
+                        {t("moveRight")}
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </>
+              )}
+            />
+            {!rows.isPending && displayedRows.length === 0 && (
+              <div className="absolute inset-x-0 top-8 z-30 flex flex-col items-center gap-4 px-6 pt-16 text-center">
+                <p className="text-muted-foreground max-w-sm text-sm">
+                  {filters.length > 0
+                    ? t("sheet.noMatch")
+                    : archivedRows
+                      ? t("noRowsArchived")
+                      : t("sheet.emptyTitle")}
+                </p>
+                {!table.archivedAt && !archivedRows && (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {filters.length > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          handleDefinition({ ...definition, filters: [] })
+                        }
+                      >
+                        {t("clearFilters")}
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setColumn("new")}
+                        >
+                          {t("sheet.emptyAddColumn")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={sheet.actions.paste}
+                        >
+                          {t("sheet.emptyPaste")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setAppendCsv(true)}
+                        >
+                          {t("sheet.emptyImport")}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             )}
-          </DragOverlay>
-        </DndContext>
-        {rows.isPending ? (
-          <p role="status" className="p-6 text-sm">
-            {t("loading")}
-          </p>
-        ) : (
-          !displayedRows.length && (
-            <p className="text-muted-foreground p-8 text-center text-sm">
-              {/* A filter or archived-rows mode can hide rows; then the
-                  filter hint still applies, without the disabled Add row. */}
-              {t(
-                !table.archivedAt
-                  ? "noRows"
-                  : definition.filters?.length || archivedRows
-                    ? "noRowsArchivedFiltered"
-                    : "noRowsArchived",
-              )}
-            </p>
-          )
-        )}
-        {/* Pagination and the live-update note belong to the grid, so they
-        ride inside its surface the way every other table in the app does. */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t px-3 py-2">
-          <p role="status" className="text-muted-foreground text-xs">
-            {t("liveUpdates")}
-          </p>
-          <div className="flex gap-2">
-            {cursor && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  void setCursor(null);
-                  setSelected([]);
-                }}
-              >
-                {t("firstPage")}
-              </Button>
-            )}
-            {rows.data?.nextCursor && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  void setCursor(rows.data?.nextCursor ?? null);
-                  setSelected([]);
-                }}
-              >
-                {t("nextPage")}
-              </Button>
+            {rows.isPending && (
+              <div aria-hidden className="bg-background absolute inset-0 z-40">
+                {Array.from({ length: 14 }, (_, i) => (
+                  <div
+                    key={i}
+                    className="border-border flex items-center border-b ps-14"
+                    style={{ height: i ? prefs.rowHeight : 32 }}
+                  >
+                    <Skeleton className="h-3 w-40" />
+                  </div>
+                ))}
+              </div>
             )}
           </div>
-        </div>
-      </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onSelect={sheet.actions.cut}>
+            {t("sheet.cut")}
+            <ContextMenuShortcut>⌘X</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={sheet.actions.copy}>
+            {t("sheet.copy")}
+            <ContextMenuShortcut>⌘C</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={sheet.actions.paste}>
+            {t("sheet.paste")}
+            <ContextMenuShortcut>⌘V</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={sheet.actions.fillDown}>
+            {t("sheet.fillDown")}
+            <ContextMenuShortcut>⌘D</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={sheet.actions.fillRight}>
+            {t("sheet.fillRight")}
+            <ContextMenuShortcut>⌘R</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={sheet.actions.clear}>
+            {t("sheet.clear")}
+            <ContextMenuShortcut>⌫</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => sheet.actions.insertRow("above")}>
+            {t("sheet.insertAbove")}
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => sheet.actions.insertRow("below")}>
+            {t("sheet.insertBelow")}
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={!!sort || filters.length > 0}
+            onSelect={() => sheet.actions.moveRows("up")}
+          >
+            {t("sheet.moveUp")}
+            <ContextMenuShortcut>⌥↑</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={!!sort || filters.length > 0}
+            onSelect={() => sheet.actions.moveRows("down")}
+          >
+            {t("sheet.moveDown")}
+            <ContextMenuShortcut>⌥↓</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={sheet.actions.deleteRows}>
+            {t("sheet.deleteRows")}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            disabled={!sheet.canUndo}
+            onSelect={sheet.actions.undo}
+          >
+            {t("sheet.undo")}
+            <ContextMenuShortcut>⌘Z</ContextMenuShortcut>
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={!sheet.canRedo}
+            onSelect={sheet.actions.redo}
+          >
+            {t("sheet.redo")}
+            <ContextMenuShortcut>⇧⌘Z</ContextMenuShortcut>
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+      <SheetStatus
+        selected={
+          sheet.range
+            ? {
+                rows: sheet.range.r1 - sheet.range.r0 + 1,
+                cols: sheet.range.c1 - sheet.range.c0 + 1,
+              }
+            : null
+        }
+        stats={sheet.stats}
+        shown={displayedRows.length}
+        total={totalRows}
+        saving={saving}
+        online={online}
+      />
+      {filterFor && (
+        <SheetFilterDialog
+          column={filterFor}
+          current={filters.find((f) => f.columnId === filterFor.id)}
+          onClose={() => setFilterFor(null)}
+          onApply={(filter) => {
+            // A greater-than and a less-than on one column make a range; any
+            // other filter replaces the column's own.
+            const range = (op: string) => op === "gt" || op === "lt";
+            const others = filters.filter(
+              (f) =>
+                f.columnId !== filterFor.id ||
+                (filter &&
+                  range(f.operator) &&
+                  range(filter.operator) &&
+                  f.operator !== filter.operator),
+            );
+            setFilterFor(null);
+            setFilterDraft("");
+            handleDefinition({
+              ...definition,
+              filters: filter ? [...others, filter] : others,
+            });
+          }}
+        />
+      )}
       {column && (
         <TableColumnDialog
           table={table}

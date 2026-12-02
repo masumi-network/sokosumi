@@ -17,11 +17,13 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import useIsClient from "@/hooks/use-is-client";
 import {
   CoreApiRequestError,
   coreClient,
 } from "@/lib/clients/core.browser.client";
+import { PREPROD } from "@/lib/network/network-choice";
 import { cn } from "@/lib/utils";
 import { getJobQueryKey } from "@/queries/jobs";
 
@@ -37,6 +39,7 @@ export default function JobShareModal({
   job,
 }: JobShareModalProps) {
   const t = useTranslations("Components.Jobs.JobDetails.JobShare.Modal");
+  const network = useCoreNetwork();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [isLoading, setIsLoading] = useState(false);
@@ -52,7 +55,13 @@ export default function JobShareModal({
 
   function syncJobShare(nextJobShare: JobShare | null) {
     setJobShare(nextJobShare);
-    queryClient.setQueryData<Job>(getJobQueryKey(job.id), (currentJob) => {
+    const queryKey = getJobQueryKey(job.id, network);
+    if (
+      network === PREPROD &&
+      queryClient.getQueryState(queryKey)?.status !== "success"
+    )
+      return;
+    queryClient.setQueryData<Job>(queryKey, (currentJob) => {
       if (!currentJob) {
         return currentJob;
       }

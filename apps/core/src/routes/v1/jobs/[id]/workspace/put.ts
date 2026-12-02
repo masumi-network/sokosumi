@@ -102,7 +102,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           throw notFound("Job not found");
         }
 
-        return serializeJobDetails(mapJobWithStatus(existingJob));
+        return serializeJobDetails(
+          mapJobWithStatus(existingJob),
+          networkScope.network,
+        );
       }
 
       // `null` targets the authenticated user's personal workspace.
@@ -161,7 +164,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         throw notFound("Job not found");
       }
 
-      return serializeJobDetails(mapJobWithStatus(updatedJob));
+      return serializeJobDetails(
+        mapJobWithStatus(updatedJob),
+        networkScope.network,
+      );
     }, "Job changed by a concurrent request. Please retry.");
 
     return ok(c, jobSchema.parse(job));

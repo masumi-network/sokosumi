@@ -4,21 +4,15 @@ import type { CmoOverview } from "@sokosumi/core-client";
 import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
-import {
-  BRAND_SECTIONS,
-  brandProfile,
-  sourceHost,
-} from "../../lib/brand-sections";
+import { BRAND_SECTIONS } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { hostOf } from "../brand-profile";
 import { CusoAvatar } from "../cuso";
 import { SubmitButton } from "../submit-button";
 import type { SkipSubscription, StartTopUp } from "../top-up";
-import { brandTiles, tileSource } from "./brand-step";
 import {
   Checklist,
   RESEARCH_PHASES,
-  SkeletonTile,
   useElapsed,
   workChecklist,
   workNow,
@@ -32,9 +26,6 @@ import {
 } from "./questions";
 import { Refusal } from "./refusal";
 import type { SitePhase } from "./step";
-
-/** Found items (or skeletons for sections to come) shown at most. */
-const MAX_FOUND = 3;
 
 interface SiteStepProps {
   overview: CmoOverview;
@@ -131,7 +122,6 @@ export function SiteStep({
     ? {
         saved: work.sectionsSaved,
         total: work.sectionsTotal,
-        sections: work.sections,
       }
     : null;
   // Every section is saved and Cuso is writing the summary and his questions
@@ -277,80 +267,6 @@ export function SiteStep({
               : "My questions come when the read lands."}
         </p>
       )}
-
-      {found || brain ? (
-        // Open while the read is the only thing on screen; folded once a
-        // question or the next step asks for attention.
-        <details
-          className="ob-fold ob-found"
-          open={running && !(asking && question)}
-        >
-          <summary>
-            <h2>What I found so far</h2>
-            {found ? (
-              <span className="ob-small num">
-                {found.saved} of {found.total} sections
-              </span>
-            ) : null}
-          </summary>
-          {brain ? (
-            <ul className="ob-found-list">
-              {brandTiles(brain, async () => {})
-                .slice(0, MAX_FOUND)
-                .map((tile) => (
-                  <li key={tile.id}>
-                    <span className="ob-small muted">{tile.label}</span>
-                    <b>{tile.value}</b>
-                    <span className="ob-tile-source">
-                      Source:{" "}
-                      {sourceHost(
-                        tileSource(
-                          tile,
-                          brandProfile(brain),
-                          overview.websiteUrl,
-                        ),
-                      )}
-                    </span>
-                  </li>
-                ))}
-            </ul>
-          ) : found ? (
-            <>
-              {found.sections.length > 0 ? (
-                // The latest sections Cuso saved, as he saves them.
-                <ul className="ob-found-list">
-                  {found.sections.slice(-MAX_FOUND).map((section) => (
-                    <li key={section.key}>
-                      <span className="ob-small muted">
-                        {BRAND_SECTIONS[section.key].title}
-                      </span>
-                      <b>{section.headline}</b>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {composing !== null ? (
-                <p className="muted">All {composing} sections are in.</p>
-              ) : (
-                <div className="ob-skeletons">
-                  {Array.from(
-                    {
-                      length: Math.min(
-                        Math.max(found.total - found.saved, 0),
-                        MAX_FOUND,
-                      ),
-                    },
-                    (_, skeleton) => (
-                      // Placeholders have no identity beyond their place.
-                      <SkeletonTile key={skeleton} />
-                    ),
-                  )}
-                </div>
-              )}
-            </>
-          ) : null}
-        </details>
-      ) : null}
     </section>
   );
 }

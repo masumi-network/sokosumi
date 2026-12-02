@@ -104,3 +104,17 @@ export const COLUMN_STATUS_COLORS: Record<KanbanColumnId, string> = {
   "input-required": "bg-semantic-warning",
   done: "bg-semantic-success",
 };
+
+export interface PendingMove {
+  version: number;
+  fromColumn: KanbanColumnId;
+}
+
+export interface TasksBoardDataState {
+  snapshot: TaskWithCoworker[];
+  items: TaskWithCoworker[];
+  columnCursorById: Record<KanbanColumnId, string | null>;
+  columnHiddenById: Record<KanbanColumnId, number>;
+  loadedBoardColumnByTaskId: ReadonlyMap<string, KanbanColumnId>;
+  pendingArchiveIdsByColumn: ReadonlyMap<KanbanColumnId, readonly string[]>;
+}

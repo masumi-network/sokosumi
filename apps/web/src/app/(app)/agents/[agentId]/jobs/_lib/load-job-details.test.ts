@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getSessionMock = vi.fn();
+const getRequestNetworkMock = vi.fn();
+vi.mock("@/lib/network/request-network.server", () => ({
+  getRequestNetwork: () => getRequestNetworkMock(),
+}));
 const getAgentByIdMock = vi.fn();
 const getJobByIdMock = vi.fn();
 const setQueryDataMock = vi.fn();
@@ -53,7 +57,10 @@ vi.mock("@/lib/services/project.service", () => ({
 }));
 
 vi.mock("@/queries/jobs", () => ({
-  getJobQueryKey: (jobId: string) => ["jobs", jobId],
+  getJobQueryKey: (jobId: string, network = "mainnet") =>
+    network === "preprod"
+      ? ["network", "preprod", "jobs", jobId]
+      : ["jobs", jobId],
 }));
 vi.mock("@/queries/get-query-client", () => ({
   getQueryClient: () => ({
@@ -65,44 +72,63 @@ describe("loadJobDetails", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
+    getRequestNetworkMock.mockResolvedValue({
+      network: "mainnet",
+      workspaceId: null,
+    });
     getWorkspaceAccessMock.mockResolvedValue({
       hasPersonalWorkspace: true,
     });
   });
 
-  it("returns workspace-visible jobs in read-only mode", async () => {
-    getSessionMock.mockResolvedValue({
-      user: { id: "user-1", name: "Ada Lovelace" },
-      session: { activeOrganizationId: "org-1" },
-    });
-    getAgentByIdMock.mockResolvedValue({ data: { id: "agent-1" } });
-    getJobByIdMock.mockResolvedValue({
-      data: {
-        id: "job-1",
-        agent: { id: "agent-1" },
-        ownerId: "other-user",
-      },
-    });
+  it.each(["mainnet", "preprod"] as const)(
+    "seeds workspace-visible %s jobs in read-only mode",
+    async (network) => {
+      getRequestNetworkMock.mockResolvedValue({
+        network,
+        workspaceId: network === "preprod" ? "workspace" : null,
+      });
+      getSessionMock.mockResolvedValue({
+        user: { id: "user-1", name: "Ada Lovelace" },
+        session: { activeOrganizationId: "org-1" },
+      });
+      getAgentByIdMock.mockResolvedValue({ data: { id: "agent-1" } });
+      getJobByIdMock.mockResolvedValue({
+        data: {
+          id: "job-1",
+          agent: { id: "agent-1" },
+          ownerId: "other-user",
+        },
+      });
 
-    const { loadJobDetails } = await import("./load-job-details");
-    const result = await loadJobDetails({ agentId: "agent-1", jobId: "job-1" });
+      const { loadJobDetails } = await import("./load-job-details");
+      const result = await loadJobDetails({
+        agentId: "agent-1",
+        jobId: "job-1",
+      });
 
-    expect(setQueryDataMock).toHaveBeenCalledWith(["jobs", "job-1"], {
-      id: "job-1",
-      agent: { id: "agent-1" },
-      ownerId: "other-user",
-    });
-    expect(result).toMatchObject({
-      job: {
-        id: "job-1",
-      },
-      readOnly: true,
-      activeOrganizationId: "org-1",
-      dehydratedState: "dehydrated-state",
-      personalWorkspaceLabel: "Ada Lovelace",
-      hasPersonalWorkspace: true,
-    });
-  });
+      expect(setQueryDataMock).toHaveBeenCalledWith(
+        network === "preprod"
+          ? ["network", "preprod", "jobs", "job-1"]
+          : ["jobs", "job-1"],
+        {
+          id: "job-1",
+          agent: { id: "agent-1" },
+          ownerId: "other-user",
+        },
+      );
+      expect(result).toMatchObject({
+        job: {
+          id: "job-1",
+        },
+        readOnly: true,
+        activeOrganizationId: "org-1",
+        dehydratedState: "dehydrated-state",
+        personalWorkspaceLabel: "Ada Lovelace",
+        hasPersonalWorkspace: true,
+      });
+    },
+  );
 
   it("returns owned jobs without read-only mode", async () => {
     getSessionMock.mockResolvedValue({

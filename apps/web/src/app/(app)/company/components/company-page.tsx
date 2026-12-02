@@ -20,7 +20,7 @@ export function CompanyPage({
 }) {
   return (
     <WorkspacePageShell title={title}>
-      <div className="flex min-w-0 flex-col gap-3 p-4">
+      <div className="flex min-w-0 flex-col gap-3">
         {actions ? (
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             {actions}

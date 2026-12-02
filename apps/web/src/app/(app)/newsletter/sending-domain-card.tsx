@@ -631,7 +631,7 @@ function WarmupPausedNotice({
   return (
     <section
       aria-labelledby="newsletter-domain-warmup"
-      className="bg-semantic-warning-quinary border-semantic-warning-tertiary min-w-0 space-y-2 rounded-md border p-3"
+      className="bg-muted border-border min-w-0 space-y-2 rounded-md border p-3"
     >
       <h4 id="newsletter-domain-warmup" className="text-sm font-medium">
         {t("warmup.paused")}

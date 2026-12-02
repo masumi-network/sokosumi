@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { SimilarTasksHint } from "./similar-tasks-hint";
 
 const getTasks = vi.fn();
@@ -10,9 +11,12 @@ vi.mock("next-intl", () => ({
     values ? `${key} ${JSON.stringify(values)}` : key,
 }));
 vi.mock("use-debounce", () => ({ useDebounce: (value: unknown) => [value] }));
-vi.mock("@/lib/clients/core.browser.client", () => ({
-  coreClient: { getTasks: (query: unknown) => getTasks(query) },
-}));
+vi.mock("@/lib/clients/core.browser.client", () => {
+  const clients = {
+    coreClient: { getTasks: (query: unknown) => getTasks(query) },
+  };
+  return { ...clients, getNetworkCoreClient: () => clients.coreClient };
+});
 
 const task = (id: string, name: string, identifier: string | null = null) => ({
   id,
@@ -133,4 +137,34 @@ describe("SimilarTasksHint", () => {
     expect(screen.queryByRole("heading")).toBeNull();
     expect(getTasks).not.toHaveBeenCalled();
   });
+});
+
+it("does not keep another Network's Task placeholders in the same workspace", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+  });
+  getTasks.mockResolvedValue({
+    data: [task("same", "Launch newsletter", "MAIN-1")],
+  });
+  const view = render(
+    <CoreNetworkProvider network="mainnet">
+      {hint(client, "Write the launch newsletter", "org-1")}
+    </CoreNetworkProvider>,
+  );
+  await screen.findByRole("link", { name: /MAIN-1/ });
+  getTasks.mockReturnValue(new Promise(() => {}));
+  view.rerender(
+    <CoreNetworkProvider network="preprod">
+      {hint(client, "Write the launch newsletter", "org-1")}
+    </CoreNetworkProvider>,
+  );
+  expect(screen.queryByRole("link", { name: /MAIN-1/ })).toBeNull();
+  expect(
+    client
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.queryKey[0]),
+  ).toContain("network");
+  view.unmount();
+  client.clear();
 });

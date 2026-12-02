@@ -1265,10 +1265,17 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
               );
               return { status: response.status, body: await response.json() };
             });
-            expect(outcome).toMatchObject({
-              status: 403,
-              body: { kind: "preprod_off" },
-            });
+            expect(outcome).toMatchObject(
+              deploymentNetwork === "Mainnet"
+                ? { status: 403, body: { kind: "preprod_off" } }
+                : {
+                    status: 422,
+                    body: {
+                      message:
+                        "Key: masumiPayment.PaymentSource.network - PaymentSource.network must match server network (Mainnet)",
+                    },
+                  },
+            );
             expect(log.length).toBeGreaterThan(0);
             expect(log.some((s) => s.values.includes(metadata.key))).toBe(
               false,

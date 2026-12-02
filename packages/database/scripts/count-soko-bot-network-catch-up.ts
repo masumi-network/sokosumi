@@ -23,8 +23,6 @@ async function main() {
       SELECT
         (SELECT count(*)::text FROM ${sharedTable("soko_bot_turn").sql}
           WHERE "network" IS NULL) AS soko_bot_turn,
-        (SELECT count(*)::text FROM ${sharedTable("soko_bot_delegation").sql}
-          WHERE "network" IS NULL AND "jobId" IS NOT NULL) AS soko_bot_delegation,
         (SELECT count(*)::text FROM ${netTable("mainnet", "soko_bot_schedule").sql}
           WHERE "network" IS NULL AND "jobId" IS NOT NULL) AS soko_bot_schedule
     `);

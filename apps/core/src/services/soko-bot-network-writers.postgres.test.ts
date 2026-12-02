@@ -81,7 +81,7 @@ const enabled =
 // Public attach and hire recovery also read the delegation’s Job link.
 const mainnetStatements = {
   "hire approval": [33, 33],
-  "input refusal": [33, 33],
+  "input refusal": [34, 34],
   "attach null": [33, 32],
   "attach mainnet": [33, 32],
   "recover mainnet": [12, 11],
@@ -252,15 +252,20 @@ async function seedHireDecision(status: "PENDING" | "PROCESSING" = "PENDING") {
       expiresAt: new Date(Date.now() + 60_000),
     },
   });
-  const reservation = () =>
-    prisma.sokoBotDelegation.findUniqueOrThrow({
-      where: {
-        turnId_toolCallId: {
-          turnId: turn.id,
-          toolCallId: `decision:${decision.id}`,
-        },
-      },
-    });
+  const reservation = async (target = decision.id) => {
+    const [row] = await prisma.$queryRaw<
+      {
+        network: string | null;
+        jobId: string | null;
+        linked: string | null;
+        outcome: string;
+      }[]
+    >`
+      SELECT d.network,d."jobId",l."jobId" AS linked,d.outcome FROM ${sharedTable("soko_bot_delegation")} d
+      LEFT JOIN ${networkTable("soko_bot_delegation_job")} l ON l."delegationId"=d.id AND l.network=d.network
+      WHERE d."turnId"=${turn.id}::uuid AND d."toolCallId"=${"decision:" + target}`;
+    return row;
+  };
   const createJob = async (tx: Prisma.TransactionClient) => {
     await tx.$executeRaw`
       INSERT INTO ${networkTable("Job")} (
@@ -299,10 +304,12 @@ async function seedHireReservation(
         kind: "JOB",
         action: "hire_agent",
         outcome: recovering ? "processing" : "failed",
-        jobId: recovering ? jobId : null,
+
         network,
       },
     });
+    if (recovering && network !== "mainnet")
+      await tx.$executeRaw`UPDATE ${sharedTable("soko_bot_delegation")} SET "jobId"=${jobId} WHERE "turnId"=${turn.id}::uuid AND "toolCallId"=${"decision:" + decision.id}`;
     if (recovering && network === "mainnet") {
       expect(
         await tx.$executeRaw(
@@ -346,11 +353,6 @@ async function setupNetworkGate(turnId: string, workspaceId: string) {
       CREATE VIEW ${view("soko_bot_turn").sql} AS
       SELECT "network" FROM ${sharedTable("soko_bot_turn").sql}
       WHERE "id" = ${escapeLiteral(turnId)}
-    `);
-    await tx.$executeRawUnsafe(`
-      CREATE VIEW ${view("soko_bot_delegation").sql} AS
-      SELECT "network", "jobId" FROM ${sharedTable("soko_bot_delegation").sql}
-      WHERE "turnId" = ${escapeLiteral(turnId)}
     `);
     await tx.$executeRawUnsafe(`
       CREATE VIEW ${networkView("mainnet", "soko_bot_schedule").sql} AS
@@ -454,7 +456,8 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
     ).resolves.toMatchObject({ status: "ACCEPTED", resultingEntityId: jobId });
     expect(await reservation()).toMatchObject({
       network: "mainnet",
-      jobId,
+      jobId: null,
+      linked: jobId,
       outcome: "accepted",
     });
 
@@ -474,19 +477,6 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       targetId: jobId,
     });
 
-    if (onSplitLayout) {
-      // These Job models in the decision service still use the legacy client.
-      const findInput = vi
-        .spyOn(prisma.jobInput, "findUnique")
-        .mockImplementation((args) => networkDb.jobInput.findUnique(args));
-      const findEvent = vi
-        .spyOn(prisma.jobEvent, "findFirst")
-        .mockImplementation((args) => networkDb.jobEvent.findFirst(args));
-      onTestFinished(() => {
-        findInput.mockRestore();
-        findEvent.mockRestore();
-      });
-    }
     const eventId = randomUUID();
     await withFixtureSchemas(
       (tx) => tx.$executeRaw`
@@ -512,13 +502,10 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
         sokoBotRuntimeService.resolveDecision(userId, provide.id, true),
       ),
     ).rejects.toThrow("Seller fixture refused input");
-    await expect(
-      prisma.sokoBotDelegation.findFirstOrThrow({
-        where: { turnId: turn.id, toolCallId: `decision:${provide.id}` },
-      }),
-    ).resolves.toMatchObject({
+    await expect(reservation(provide.id)).resolves.toMatchObject({
       network: "mainnet",
-      jobId,
+      jobId: null,
+      linked: jobId,
       outcome: "failed",
     });
     await expect(debits()).resolves.toBe(initialDebits);
@@ -585,14 +572,14 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
         resultingEntityId: jobId,
       });
       expect(await reservation()).toMatchObject({
-        jobId,
+        jobId: null,
+        linked: jobId,
         network: "mainnet",
         outcome: "accepted",
       });
       if (count) {
         await expect(count()).resolves.toMatchObject({
-          stdout:
-            "soko_bot_turn: 0\nsoko_bot_delegation: 0\nsoko_bot_schedule: 0\n",
+          stdout: "soko_bot_turn: 0\nsoko_bot_schedule: 0\n",
         });
       }
     },
@@ -652,12 +639,19 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
         resolvedAt: null,
         resultingEntityId: null,
       });
-      if (count)
+      if (count) {
+        await expect(count()).resolves.toMatchObject({
+          stdout: "soko_bot_turn: 0\nsoko_bot_schedule: 0\n",
+        });
+        await prisma.sokoBotTurn.update({
+          where: { id: turn.id },
+          data: { network: null },
+        });
         await expect(count()).rejects.toMatchObject({
           code: 1,
-          stdout:
-            "soko_bot_turn: 0\nsoko_bot_delegation: 1\nsoko_bot_schedule: 0\n",
+          stdout: "soko_bot_turn: 1\nsoko_bot_schedule: 0\n",
         });
+      }
     },
     20_000,
   );

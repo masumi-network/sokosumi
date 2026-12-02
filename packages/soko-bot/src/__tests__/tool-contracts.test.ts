@@ -1032,5 +1032,35 @@ describe("ad campaign management contracts", () => {
         /never for your owner/i,
       );
     });
+
+    it("documents synchronous image readiness, waiting: false continuation, non-owner schedule read-only capabilities, and complete schedule audits", () => {
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.wait_for).toMatch(
+        /End your turn only when wait_for returns waiting: true/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.wait_for).toMatch(
+        /waiting: false.*do not end your turn/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.generate_image).toMatch(
+        /already returns status SUCCEEDED.*call get_image in this same turn/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.generate_image).toMatch(
+        /omit projectId only when the workspace has a single open Project/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_schedule).toMatch(
+        /non-owner wakes.*pass explicit read-only `capabilities`/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_schedule).toMatch(
+        /create the schedule only; do not also kick off an immediate one-off `create_task`/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.list_schedules).toMatch(
+        /list all returned schedules with who created each \(createdBy\)/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.save_task_schedule).toMatch(
+        /Standalone recurring work done solely by a Coworker belongs here/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.save_task_schedule).toMatch(
+        /one create_schedule whose run calls create_task with followUp/i,
+      );
+    });
   });
 });

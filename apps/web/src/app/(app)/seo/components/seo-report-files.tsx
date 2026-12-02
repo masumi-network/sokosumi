@@ -24,13 +24,27 @@ import {
   useSeoReportFiles,
 } from "./use-seo-report-files";
 
-export function SeoReportFiles({ model, versions }: SeoReportFileProps) {
+export function SeoReportFiles({
+  model,
+  versions,
+  label,
+  ariaLabel,
+}: SeoReportFileProps & {
+  /** The trigger text where the button opens the report of one check. */
+  label?: string;
+  ariaLabel?: string;
+}) {
   const t = useTranslations("App.Seo.reportFiles");
   const title = t("title");
   const trigger = (
-    <Button size="sm" variant="ghost" disabled={!versions.length}>
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={!versions.length}
+      aria-label={ariaLabel}
+    >
       <Files aria-hidden />
-      {title}
+      {label ?? title}
     </Button>
   );
   if (!versions.length) return trigger;

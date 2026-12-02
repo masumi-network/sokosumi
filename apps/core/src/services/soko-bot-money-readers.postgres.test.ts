@@ -14,6 +14,10 @@ import mountUsage, { mountById } from "@/routes/v1/soko-bots/me/usage/get";
 import { linkFixtureEvents, setHistoricalEventDebit } from "@/test/charge-link";
 import { observing } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
+import {
+  createFixtureDelegation,
+  setHistoricalDelegationJob,
+} from "@/test-fixtures/delegation-job-writes";
 import { activityStats } from "./soko-bot-activity-stats.service";
 import { sokoBotUsageTotals } from "./soko-bot-usage.service";
 
@@ -218,20 +222,17 @@ async function moneyFixture() {
     network: "mainnet" | "preprod" | null,
     action = "hire_agent",
   ) => {
-    const row = await prisma.sokoBotDelegation.create({
-      data: {
+    const row = await createFixtureDelegation(
+      {
         turnId: turn.id,
         toolCallId: randomUUID(),
         kind: "JOB",
         action,
-        jobId,
         network,
       },
-    });
-    if (network === "mainnet")
-      await main.sokoBotDelegationJob.create({
-        data: { network, delegationId: row.id, jobId },
-      });
+      network === "mainnet" ? jobId : undefined,
+    );
+    if (network !== "mainnet") await setHistoricalDelegationJob(row.id, jobId);
     return row;
   };
   await jobReceipt(legacyJob.id, null);
@@ -351,6 +352,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
       (await sokoBotUsageTotals(f.bot.id)).delegatedCredits;
     const baseline = await spent();
     const row = await f.jobReceipt(a.id, "mainnet");
+    await setHistoricalDelegationJob(row.id, a.id);
     const key = {
       delegationId_network: { delegationId: row.id, network: "mainnet" },
     };
@@ -359,10 +361,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
       data: { jobId: b.id },
     });
     expect(await spent()).toBe(baseline + 4);
-    await prisma.sokoBotDelegation.update({
-      where: { id: row.id },
-      data: { jobId: null },
-    });
+    await setHistoricalDelegationJob(row.id, null);
     expect(await spent()).toBe(baseline + 4);
     await f.jobReceipt(b.id, "mainnet");
     expect(await spent()).toBe(baseline + 8);

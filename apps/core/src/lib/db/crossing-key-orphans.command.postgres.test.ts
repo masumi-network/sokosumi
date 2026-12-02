@@ -42,7 +42,11 @@ describe.runIf(ON_POSTGRES)("the orphan check command", () => {
     expect(
       output
         .split("\n")
-        .some((line) => line.split("\t")[1] === "taskEvent.transactionId"),
+        .some((line) =>
+          ["taskEvent.transactionId", "soko_bot_delegation.jobId"].includes(
+            line.split("\t")[1],
+          ),
+        ),
     ).toBe(false);
     expect(status).toBe(0);
   }, 90_000);

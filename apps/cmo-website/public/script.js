@@ -225,13 +225,13 @@ async function bringCusoToLife() {
   }
 
   // Pressed: he pops up, wobbles like a bobblehead in his next pose, then goes back to waving.
-  async function react() {
+  async function react(forcedPose) {
     const mine = ++token;
     idle = false;
     arrive();
     Object.assign(st, { x: 0, gy: 0, squash: 0, alpha: 1 }); // pressed mid walk-in: he is at his spot
     turn(rig.wave, WAVE_PIVOT, 0);
-    show(REACTIONS[next++ % REACTIONS.length]);
+    show(forcedPose && poses[forcedPose] ? forcedPose : REACTIONS[next++ % REACTIONS.length]);
     if (!(await tween(900, (t, r) => {
       const s = r * 0.9;
       st.rot = 13 * Math.exp(-4.2 * s) * Math.sin(2 * Math.PI * 3 * s);
@@ -264,7 +264,8 @@ async function bringCusoToLife() {
     requestAnimationFrame(idleLoop);
   })(performance.now());
 
-  cuso.addEventListener("click", react);
+  cuso.addEventListener("click", () => react());
+  document.addEventListener("waitlist:joined", () => react("correct"));
   walkIn();
 }
 

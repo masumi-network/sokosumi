@@ -58281,7 +58281,7 @@
           {
             "sql": "UPDATE \"public\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"soko_bot\".\"id\" = $3 AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
-              "v40",
+              "v42",
               "<time>",
               "<Organization's Cuso>"
             ]
@@ -58376,7 +58376,7 @@
           {
             "sql": "UPDATE \"public\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"soko_bot\".\"id\" = $3 AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
-              "v40",
+              "v42",
               "<time>",
               "<Organization's Cuso>"
             ]
@@ -58883,7 +58883,7 @@
           {
             "sql": "UPDATE \"public\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"soko_bot\".\"id\" = $3 AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
-              "v40",
+              "v42",
               "<time>",
               "<Organization's Cuso>"
             ]
@@ -59125,7 +59125,7 @@
           {
             "sql": "UPDATE \"public\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"soko_bot\".\"id\" = $3 AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
-              "v40",
+              "v42",
               "<time>",
               "<Organization's Cuso>"
             ]
@@ -59668,7 +59668,7 @@
           {
             "sql": "UPDATE \"public\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"soko_bot\".\"id\" = $3 AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
-              "v40",
+              "v42",
               "<time>",
               "<Organization's Cuso>"
             ]
@@ -69555,7 +69555,7 @@
           {
             "sql": "UPDATE \"shared\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"soko_bot\".\"id\" = $3 AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
-              "v40",
+              "v42",
               "<time>",
               "<Organization's Cuso>"
             ]
@@ -69642,7 +69642,7 @@
           {
             "sql": "UPDATE \"shared\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"soko_bot\".\"id\" = $3 AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
-              "v40",
+              "v42",
               "<time>",
               "<Organization's Cuso>"
             ]
@@ -70149,7 +70149,7 @@
           {
             "sql": "UPDATE \"shared\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"soko_bot\".\"id\" = $3 AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
-              "v40",
+              "v42",
               "<time>",
               "<Organization's Cuso>"
             ]
@@ -70391,7 +70391,7 @@
           {
             "sql": "UPDATE \"shared\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"soko_bot\".\"id\" = $3 AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
-              "v40",
+              "v42",
               "<time>",
               "<Organization's Cuso>"
             ]
@@ -70926,7 +70926,7 @@
           {
             "sql": "UPDATE \"shared\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"soko_bot\".\"id\" = $3 AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
-              "v40",
+              "v42",
               "<time>",
               "<Organization's Cuso>"
             ]

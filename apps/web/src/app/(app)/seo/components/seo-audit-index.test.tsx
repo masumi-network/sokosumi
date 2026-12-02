@@ -10,7 +10,10 @@ import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived"
 import { getQueryClient } from "@/queries/get-query-client";
 import messages from "../../../../../messages/en.json";
 import { SeoAuditIndex } from "./seo-audit-index";
-import { SEO_AUDIT_LIST_REFRESH_MS } from "./seo-audit-status";
+import {
+  SEO_AUDIT_LIST_PAGE_MAX,
+  SEO_AUDIT_LIST_REFRESH_MS,
+} from "./seo-audit-status";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -38,6 +41,8 @@ const AUDIT: SeoAuditSummary = {
   projectId: null,
   pageCount: 1,
   lastCheck: null,
+  hasActiveCheck: false,
+  activeCheckNeedsAttention: false,
   createdAt: new Date("2026-01-02T12:00:00Z"),
   updatedAt: new Date("2026-01-02T12:00:00Z"),
 };
@@ -50,6 +55,7 @@ function show(
     nextCursor?: string;
     archived?: boolean;
     searching?: boolean;
+    truncated?: boolean;
     client?: QueryClient;
   } = {},
 ) {
@@ -70,6 +76,7 @@ function show(
           audits={list}
           archived={options.archived}
           searching={options.searching}
+          truncated={options.truncated}
           cursor={options.cursor ?? null}
           nextCursor={options.nextCursor ?? null}
           projectId={options.projectId ?? null}
@@ -161,6 +168,63 @@ describe("SEO audit list", () => {
           done.getByText(messages.App.Seo.audits.created),
         ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("says an Audit runs a check while another of its checks holds the slot after the newest one finished", () => {
+    const at = new Date();
+    show(
+      [
+        {
+          ...AUDIT,
+          lastCheck: {
+            kind: "page_check",
+            status: "completed",
+            createdAt: at,
+            updatedAt: at,
+          },
+          hasActiveCheck: true,
+        },
+      ],
+      false,
+    );
+    const row = within(screen.getByRole("link", { name: /Battery audit/ }));
+    expect(
+      row.getByText(messages.App.Seo.setup.checkRunningBadge),
+    ).toBeVisible();
+    expect(row.queryByText(/Last check: Page check/)).toBeNull();
+  });
+
+  it("says an Audit needs attention, without the pulse of a running check, while a rejected report keeps its Task open", () => {
+    const at = new Date();
+    show(
+      [
+        {
+          ...AUDIT,
+          lastCheck: {
+            kind: "page_check",
+            status: "failed",
+            createdAt: at,
+            updatedAt: at,
+          },
+          hasActiveCheck: true,
+          activeCheckNeedsAttention: true,
+        },
+      ],
+      false,
+    );
+    const row = within(screen.getByRole("link", { name: /Battery audit/ }));
+    expect(
+      row.getByText(messages.App.Seo.setup.checkAttentionBadge),
+    ).toBeVisible();
+    expect(
+      row.queryByText(messages.App.Seo.setup.checkRunningBadge),
+    ).toBeNull();
+    expect(row.queryByText(messages.App.Seo.audits.checkFailed)).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: /Battery audit/ })
+        .querySelector(".motion-safe\\:animate-pulse"),
+    ).toBeNull();
   });
 
   it("reads the list again while a check runs and shows the finished check without a reload", async () => {
@@ -277,17 +341,14 @@ describe("SEO audit list", () => {
       ).toHaveAttribute("href", "/seo?cursor=after-added");
     });
 
-    it("refreshes the rows of a search in the search's order", async () => {
+    it("refreshes only the rows of a search, in the search's order", async () => {
       const other = { ...AUDIT, id: "other", name: "Battery other" };
-      const fetchMock = vi.fn(async (url: string) =>
-        Response.json(
-          url.includes("cursor=")
-            ? { audits: [other], pagination: null }
-            : {
-                audits: [{ ...AUDIT, lastCheck: check("completed") }],
-                pagination: { nextCursor: "page-2" },
-              },
-        ),
+      const fetchMock = vi.fn(async (_url: string) =>
+        Response.json({
+          // Core returns its own order; the list keeps the search's.
+          audits: [{ ...AUDIT, lastCheck: check("completed") }, other],
+          pagination: null,
+        }),
       );
       vi.stubGlobal("fetch", fetchMock);
       show([other, { ...AUDIT, lastCheck: check("running") }], false, {
@@ -304,11 +365,34 @@ describe("SEO audit list", () => {
         .map((link) => link.textContent);
       expect(names[0]).toContain(other.name);
       expect(names[1]).toContain(AUDIT.name);
-      // Pages of Core's largest size: 1,000 active audits take 10 reads per poll.
+      // One read of the shown rows, not every Audit of the Workspace page by page.
       expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-        "/api/seo/audits?limit=100",
-        "/api/seo/audits?cursor=page-2&limit=100",
+        `/api/seo/audits?limit=2&ids=other%2C${AUDIT.id}`,
       ]);
+    });
+
+    it("reads a search of Core's largest page in one request", async () => {
+      const rows = Array.from(
+        { length: SEO_AUDIT_LIST_PAGE_MAX },
+        (_, index) => ({
+          ...AUDIT,
+          id: `audit-${index}`,
+          name: `Battery ${index}`,
+          lastCheck: index === 0 ? check("running") : null,
+        }),
+      );
+      const fetchMock = vi.fn(async (_url: string) =>
+        Response.json({ audits: [], pagination: null }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      show(rows, false, { searching: true });
+      await tick();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(
+        fetchMock.mock.calls.map(([url]) =>
+          new URL(url, "http://localhost").searchParams.get("ids")?.split(","),
+        ),
+      ).toEqual([rows.map((row) => row.id)]);
     });
 
     it("drops a search row that a successful read no longer returns", async () => {
@@ -324,13 +408,42 @@ describe("SEO audit list", () => {
       );
       show([{ ...archived, lastCheck: check("running") }, AUDIT], false, {
         searching: true,
+        truncated: true,
       });
       expect(screen.getByText(archived.name)).toBeVisible();
+      const note = messages.App.Seo.audits.searchTruncated.replace(
+        "{count}",
+        "2",
+      );
+      expect(screen.getByText(note)).toBeVisible();
       await tick();
       await waitFor(() =>
         expect(screen.queryByText(archived.name)).not.toBeInTheDocument(),
       );
       expect(screen.getByText(AUDIT.name)).toBeVisible();
+      // The note counts the search's page, not the rows a refresh kept.
+      expect(screen.getByText(note)).toBeVisible();
+    });
+
+    it("drops the truncation note when a refresh leaves no row of the search", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json({ audits: [], pagination: null })),
+      );
+      show([{ ...AUDIT, lastCheck: check("running") }], false, {
+        searching: true,
+        truncated: true,
+      });
+      const note = messages.App.Seo.audits.searchTruncated.replace(
+        "{count}",
+        "1",
+      );
+      expect(screen.getByText(note)).toBeVisible();
+      await tick();
+      await waitFor(() =>
+        expect(screen.queryByText(AUDIT.name)).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
     });
 
     // The app's own client: its retry setting is the one a viewer gets.

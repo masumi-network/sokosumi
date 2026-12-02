@@ -352,6 +352,8 @@ export interface UpdateSocialPostInput
   expectedApprovedStrategy?: boolean;
   /** Optional approval timestamp (ms) guard for CMO production turns. */
   expectedApprovedAtMs?: number;
+  /** When true (direct owner CHAT edits), allow reusing a month picture across paired variants. */
+  allowMonthMediaReuse?: boolean;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -773,10 +775,16 @@ async function monthMediaReuseProblems(
 async function requireOwnInMonth(
   tx: Prisma.TransactionClient,
   post: { id: string; marketingStrategyId: string; planning?: unknown },
-  change: { text: string | null; media: readonly SocialPostMediaRef[] },
+  change: {
+    text: string | null;
+    media: readonly SocialPostMediaRef[];
+    allowMediaReuse?: boolean;
+  },
 ): Promise<void> {
-  const reuseProblems = await monthMediaReuseProblems(tx, post, change.media);
-  if (reuseProblems.length > 0) throw badRequest(reuseProblems.join("\n"));
+  if (!change.allowMediaReuse) {
+    const reuseProblems = await monthMediaReuseProblems(tx, post, change.media);
+    if (reuseProblems.length > 0) throw badRequest(reuseProblems.join("\n"));
+  }
   if (change.text === null) return;
   const caveats = stackedCaveatsProblem(change.text);
   if (caveats) throw badRequest(`Rewrite the post: it ${caveats}.`);
@@ -802,6 +810,8 @@ export async function botSocialPostUpdateProblems(input: {
   quotedPostId?: string | null;
   media?: readonly SocialPostMediaRef[];
   threadParts?: readonly { text: string }[];
+  allowMonthMediaReuse?: boolean;
+  onWarning?: (warning: string) => void;
 }): Promise<string[]> {
   const post = await prisma.socialPost.findFirst({
     where: {
@@ -872,17 +882,20 @@ export async function botSocialPostUpdateProblems(input: {
       if (caveats) problems.push(`Rewrite the post: it ${caveats}.`);
     }
     if (input.media && input.media.length > 0) {
-      problems.push(
-        ...(await monthMediaReuseProblems(
-          prisma,
-          {
-            id: post.id,
-            marketingStrategyId: post.marketingStrategyId,
-            planning: post.planning,
-          },
-          input.media,
-        )),
+      const reuseProblems = await monthMediaReuseProblems(
+        prisma,
+        {
+          id: post.id,
+          marketingStrategyId: post.marketingStrategyId,
+          planning: post.planning,
+        },
+        input.media,
       );
+      if (input.allowMonthMediaReuse) {
+        for (const warning of reuseProblems) input.onWarning?.(warning);
+      } else {
+        problems.push(...reuseProblems);
+      }
     }
   }
   return problems;
@@ -1052,7 +1065,13 @@ export function linkedInOpening(text: string): string {
  * Jev's hook rule on 2 of 2 runs with openings that gave advice.
  */
 export async function linkedInOpeningProblem(
-  input: { postId: string; workspaceId: string; text: string },
+  input: {
+    postId: string;
+    workspaceId: string;
+    text: string;
+    /** Skip the Jev LINKEDIN_HOOK_RULE check while keeping duplicate-opening detection active. */
+    skipHookRule?: boolean;
+  },
   evaluate: typeof evaluateWithJev = evaluateWithJev,
   embed?: EmbedTexts,
 ): Promise<SocialPostCheck> {
@@ -1107,6 +1126,7 @@ export async function linkedInOpeningProblem(
       problem: `${OPENING_REFUSAL}: it opens like another LinkedIn post of the month ("${echoed}"). Open with another true fact from the piece: its own result, number, customer or decision.`,
       costUsd: compared,
     };
+  if (input.skipHookRule) return { problem: null, costUsd: compared };
   try {
     const { answers, costUsd } = await evaluate({
       state: { opening },
@@ -2220,6 +2240,7 @@ export async function updateSocialPost(
       {
         text: input.text !== undefined ? text : null,
         media: input.media !== undefined ? media : [],
+        allowMediaReuse: input.allowMonthMediaReuse,
       },
     );
 

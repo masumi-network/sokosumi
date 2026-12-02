@@ -3528,6 +3528,43 @@ describe("cmoFollowCadenceChange", () => {
     );
     expect(taught.length / cut.calendar.length).toBe(0.5);
   });
+
+  it("syncs funnel play cadences whose numeric range disagrees with an updated channel cadence", () => {
+    const withVariedFunnel = plan({
+      ...before,
+      channels: [
+        channel("x", "3 posts/week"),
+        channel("linkedin", "2 posts/week"),
+      ],
+      funnel: [
+        {
+          stage: "awareness",
+          goal: "Reach buyers",
+          channels: ["x", "linkedin"],
+          metric: "Profile visits",
+          cusoDoes: "Posts weekly updates.",
+          plays: [
+            { channel: "x", what: "Short threads", cadence: "3x/week" },
+            { channel: "linkedin", what: "Case notes", cadence: "2/week" },
+          ],
+        },
+      ],
+      calendar: [],
+    });
+    const updated = cmoFollowCadenceChange(
+      plan({
+        ...withVariedFunnel,
+        channels: [
+          channel("x", "5 posts/week"),
+          channel("linkedin", "2 posts/week"),
+        ],
+      }),
+      withVariedFunnel,
+    );
+    expect(updated.funnel[0]?.plays[0]?.cadence).toBe("5 posts/week");
+    expect(updated.funnel[0]?.plays[1]?.cadence).toBe("2/week");
+    expect(cmoFunnelPlanProblems(updated)).toEqual([]);
+  });
 });
 
 // Owner, 2026-11-21, on NMKR's month: too few on X, too many on LinkedIn,

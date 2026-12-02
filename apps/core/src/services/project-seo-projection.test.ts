@@ -85,6 +85,7 @@ function observation(
     payload,
     observedAt: new Date(capturedAt),
     createdAt: new Date(capturedAt),
+    checkSummary: null,
     needsAuditRecheck: false,
   };
 }
@@ -1583,6 +1584,32 @@ describe("stored SEO workspace projections", () => {
     ];
     input.tasks = [{ id: taskId, status: "COMPLETED", completedAt: now }];
     expect(projectSeoProjection(input).analyses[0].status).toBe("failed");
+  });
+  it("hides the Task of a check the reader cannot open, in the check and in the timeline", () => {
+    const input = fixture();
+    const hiddenTaskId = randomUUID();
+    input.analyses = [
+      {
+        id: randomUUID(),
+        projectId: input.project.id,
+        auditId: null,
+        kind: "page_check",
+        status: "requested",
+        taskId: hiddenTaskId,
+        pageIds: input.scope.pageIds,
+        scopeVersion: 0,
+        request: {},
+        requestedBy: randomUUID(),
+        requestHash: "hash",
+        idempotencyKey: "hidden-task",
+        failureReason: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+    const projection = projectSeoProjection(input);
+    expect(projection.analyses[0].taskId).toBeNull();
+    expect(JSON.stringify(projection)).not.toContain(hiddenTaskId);
   });
   it("shows a keyword's conversion estimate and feature, and null for a row without one", () => {
     const { input, original } = actionFixture();

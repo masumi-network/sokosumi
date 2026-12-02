@@ -36,8 +36,42 @@ const LINK_IN_BIO = new Set(["instagram", "tiktok"]);
 
 const ACTION_STAGES = new Set(["action", "conversion"]);
 const OFFER_APPROACHES = ["promotional", "product-led"];
+const SCOPED_OFFER_SIGNAL_RE =
+  /\b(?:(?:free|\d+-day)\s+trial|start\s+(?:a|your)\s+(?:free\s+)?(?:trial|account|plan)|sign[\s-]*up|signup|cta|call\s+to\s+action|(?:the|our|this|new|launch|special|pricing|limited[\s-]*time|intro(?:ductory)?)\s+offer|offer\s+(?:cta|link|page|code)|discount|promo(?:\s+code)?|waitlist|register\s+now)\b/gi;
+const VERB_NEGATION_PREFIX_RE =
+  /\b(?:don'?t|do\s+not|doesn'?t|does\s+not|never|avoid(?:ing)?|skip(?:ping)?|omit(?:ting)?|drop(?:ping)?)\b[^.!?\n;]{0,60}$/i;
+const PHRASE_NEGATION_PREFIX_RE = /\b(?:no|not|without)\b[^.!?\n;,]{0,45}$/i;
 
 type Entry = CmoCalendarEntry;
+
+/**
+ * On a scoped mid-month patch, only promotional entries or entries whose own
+ * brief/claim explicitly asks for an offer/trial/signup/CTA (and not under
+ * a negated instruction) carry the offer CTA.
+ */
+export function cmoEntryRequestsOffer(
+  entry: Pick<Entry, "approach" | "brief" | "claim">,
+): boolean {
+  if (entry.approach === "promotional") return true;
+  const text = [entry.brief, entry.claim]
+    .filter(
+      (part): part is string =>
+        typeof part === "string" && part.trim().length > 0,
+    )
+    .join("\n");
+  if (text.length === 0) return false;
+  for (const match of text.matchAll(SCOPED_OFFER_SIGNAL_RE)) {
+    const prefix = text.slice(0, match.index ?? 0);
+    if (
+      VERB_NEGATION_PREFIX_RE.test(prefix) ||
+      PHRASE_NEGATION_PREFIX_RE.test(prefix)
+    ) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
 
 function live(entry: Entry): boolean {
   return entry.status !== "skipped" && entry.status !== "published";
@@ -59,9 +93,12 @@ function weekOf(date: string, start: string): number {
  * The pieces that carry the offer, the same set on every call: on each
  * network of the funnel's action stage, CMO_OFFER_PIECES_PER_WEEK a week,
  * promotional and product-led pieces first, on different days.
+ * When `scoped` is true (mid-month patch), restricts selection to entries
+ * that explicitly ask for an offer CTA (`cmoEntryRequestsOffer`).
  */
 export function cmoOfferPieceIds(
   strategy: Pick<MarketingStrategyPlan, "funnel" | "calendar">,
+  options?: { scoped?: boolean; onlyIds?: ReadonlySet<string> },
 ): Set<string> {
   const channels = new Set(
     (strategy.funnel ?? [])
@@ -72,7 +109,11 @@ export function cmoOfferPieceIds(
       ),
   );
   const pieces = strategy.calendar.filter(
-    (entry) => ownPiece(entry) && channels.has(entry.channel),
+    (entry) =>
+      ownPiece(entry) &&
+      channels.has(entry.channel) &&
+      (!options?.onlyIds || options.onlyIds.has(entry.id)) &&
+      (!options?.scoped || cmoEntryRequestsOffer(entry)),
   );
   const start = pieces.map((entry) => entry.date).sort()[0];
   if (!start) return new Set();

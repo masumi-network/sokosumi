@@ -137,10 +137,17 @@ export async function seedDecisionJob(db: Client) {
         prisma.sokoBotPendingDecision.findUniqueOrThrow({
           where: { id: row.id },
         }),
-      reservation: () =>
-        prisma.sokoBotDelegation.findUnique({
-          where: { turnId_toolCallId: key },
-        }),
+      reservation: async () =>
+        (
+          await db.query<
+            import("@sokosumi/database").SokoBotDelegation & {
+              jobId: string | null;
+            }
+          >(
+            `SELECT * FROM ${delegation} WHERE "turnId"=$1 AND "toolCallId"=$2`,
+            [ids.turn, toolCallId],
+          )
+        ).rows[0] ?? null,
       links: async () =>
         (
           await db.query(
@@ -179,7 +186,7 @@ export async function seedDecisionJob(db: Client) {
     }
     await mainnet.creditCost.deleteMany({ where: { id: costId } });
   }
-  return { ids, scope, decision, cleanup };
+  return { ids, scope, eventId: event.id, decision, cleanup };
 }
 
 export function decisionSellerResponse(

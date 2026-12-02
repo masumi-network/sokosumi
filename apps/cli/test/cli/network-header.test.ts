@@ -52,6 +52,7 @@ interface DispatchCase {
 const DISPATCH_CASES: Readonly<Record<string, DispatchCase>> = {
   discover: { argv: ["discover", "--json"], reachesCore: true },
   "auth status": { argv: ["auth", "status", "--json"], reachesCore: false },
+  status: { argv: ["status", "--json"], reachesCore: false },
   "coworkers provision": {
     argv: [
       "coworkers",

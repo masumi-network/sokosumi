@@ -608,7 +608,11 @@ export type CmoChatSetup =
   /** An approved month with an ad budget and the competitors' searches read. */
   | "cmo-competitor-ads"
   /** The same, after a check that stored what the competitors say of themselves. */
-  | "cmo-competitor-landing-page";
+  | "cmo-competitor-landing-page"
+  /** cal.com with a deterministic Trend Radar watchlist breakout and pattern seeded. */
+  | "cmo-trends"
+  /** cal.com with Brand Brain, clean posts, and an active LinkedIn account for A/B drafts. */
+  | "cmo-ab-linkedin";
 
 /** The brand Cuso's chat and replies cases run for, and the comments it answers. */
 export const CMO_CHAT_BRAND = "cal.com";

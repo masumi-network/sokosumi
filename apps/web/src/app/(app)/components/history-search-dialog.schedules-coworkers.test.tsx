@@ -31,14 +31,17 @@ vi.mock("@/app/components/new-task-wizard-provider", () => ({
   }),
 }));
 
-vi.mock("@/lib/clients/core.browser.client", () => ({
-  CoreApiRequestError,
-  coreClient: {
-    getHistory: async () => ({ data: [], meta: { nextCursor: null } }),
-    listTaskSchedules: listTaskSchedulesMock,
-    getTaskScheduleAssignees: getAssigneesMock,
-  },
-}));
+vi.mock("@/lib/clients/core.browser.client", () => {
+  const clients = {
+    CoreApiRequestError,
+    coreClient: {
+      getHistory: async () => ({ data: [], meta: { nextCursor: null } }),
+      listTaskSchedules: listTaskSchedulesMock,
+      getTaskScheduleAssignees: getAssigneesMock,
+    },
+  };
+  return { ...clients, getNetworkCoreClient: () => clients.coreClient };
+});
 
 vi.mock("@/lib/utils/file-search.client", () => ({
   EMPTY_FILE_FILTERS: {},

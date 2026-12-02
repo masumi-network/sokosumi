@@ -127,7 +127,7 @@ describe("version integrity", () => {
       VERSIONS.filter((version) => version.strongOwnerChat === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["v40", "v41", "cmo-v29", "cmo-v30"]);
+    ).toEqual(["v40", "v41", "v42", "cmo-v29", "cmo-v30"]);
 
     const v33 = getSokoBotVersion("v33");
     expect(

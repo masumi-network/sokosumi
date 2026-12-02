@@ -292,12 +292,18 @@ export { SOKO_BOT_TURN_TOKEN_HEADER } from "./runtime.js";
 export { A2A_SCENARIOS } from "./scenario-a2a.js";
 export { SEO_EVAL_CAPABILITIES, SEO_SCENARIOS } from "./scenario-seo.js";
 export {
+  CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+  CMO_MARKETING_COUNCIL_CASE_ID,
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
   CMO_SCENARIOS,
+  CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
   CMO_SEO_BEFORE_AFTER_CASE_ID,
   CMO_SEO_REPORT_CASE_IDS,
   CMO_SEO_WEEKLY_REPORT_CASE_ID,
   CMO_SEO_WRITE_ARTICLE_CASE_ID,
+  CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
+  CMO_TREND_CASE_IDS,
+  CMO_TREND_POST_TRANSCRIPT_CASE_ID,
   evaluateScenario,
   SAVES_FILE_TOOLS,
   type ScenarioCheck,
@@ -533,6 +539,7 @@ export {
 } from "./versions/deferred-tools.js";
 export {
   applyAutoResultCardsSkill,
+  applyLeanCloseoutSkill,
   applyVersionCapabilities,
   BUILD_ON_RESULT_RULE,
   CMO_SOKO_BOT_VERSION_ID,
@@ -542,9 +549,11 @@ export {
   composeSystemPrompt,
   composeTurnPreamble,
   DECLINE_OPTIONS_RULE,
+  DECLINE_OPTIONS_V2_RULE,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkillForVersion,
   getSokoBotVersion,
+  LEAN_CLOSEOUT_AND_GROUNDING_RULE,
   OWNER_CLOSEOUT_HYGIENE_RULE,
   PARALLEL_READS_GUIDANCE,
   SOKO_BOT_PRODUCT_VERSIONS,

@@ -15,6 +15,7 @@ import {
   COMPLETION_DECIDER_EVENT,
   type CompletionDeciderContext,
   type CompletionReadSummary,
+  type CompletionReadyWaitSummary,
   type CompletionReceiptSummary,
   type CompletionRefusalSummary,
   decideCompletionWithJev,
@@ -28,6 +29,7 @@ import {
   readRequestPlan,
   resolveRequestId,
 } from "@/lib/soko-bot/request-chain";
+import { isStoredSystemTurnRoute } from "@/lib/soko-bot/system-routes";
 import {
   CHANGE_CLAIM,
   changeTools,
@@ -80,6 +82,8 @@ const OWNER_TURN = {
   sokoBotId: true,
   versionId: true,
   source: true,
+  classifierVersion: true,
+  classification: true,
   chainDepth: true,
   askedByUserId: true,
   requestedByUserId: true,
@@ -115,7 +119,11 @@ async function ownerRequest(
   turnId: string,
   found: NonNullable<Awaited<ReturnType<typeof turnPlan>>>,
 ): Promise<boolean> {
-  if (isOwnerRequest(found.turn, { schedules: true })) return true;
+  if (
+    !isStoredSystemTurnRoute(found.turn) &&
+    isOwnerRequest(found.turn, { schedules: true })
+  )
+    return true;
   if (found.turn.source !== "EVENT" || found.requestId === turnId) return false;
   const first = await prisma.sokoBotTurn.findUnique({
     where: { id: found.requestId },
@@ -123,6 +131,7 @@ async function ownerRequest(
   });
   return (
     first?.sokoBotId === found.turn.sokoBotId &&
+    !isStoredSystemTurnRoute(first) &&
     isOwnerRequest(first, { schedules: true })
   );
 }
@@ -723,9 +732,15 @@ async function ownerBlocker(turnId: string): Promise<boolean> {
   );
 }
 
+const waitForReadyResultSchema = z.object({
+  waiting: z.literal(false),
+  outcome: z.string().optional(),
+  note: z.string().optional(),
+});
+
 /**
- * Core write receipts, read summaries, and unresolved refusals across all
- * turns of a request, for the Jev completion decider (experiment E3).
+ * Core write receipts, read summaries, ready `wait_for` results, and unresolved
+ * refusals across all turns of a request, for the Jev completion decider (E3).
  */
 async function completionEvidence(
   turnId: string,
@@ -733,6 +748,7 @@ async function completionEvidence(
 ): Promise<{
   receipts: CompletionReceiptSummary[];
   readCalls: CompletionReadSummary[];
+  readyWaits: CompletionReadyWaitSummary[];
   pendingDecisionCount: number;
   unresolvedRefusals: CompletionRefusalSummary[];
 }> {
@@ -799,6 +815,16 @@ async function completionEvidence(
   }
 
   const turnCalls = calls.filter((call) => call.turnId === turnId);
+  const readyWaits: CompletionReadyWaitSummary[] = [];
+  for (const call of turnCalls) {
+    if (call.capability !== "wait_for" || call.status !== "COMPLETED") continue;
+    const parsed = waitForReadyResultSchema.safeParse(call.result);
+    if (!parsed.success) continue;
+    readyWaits.push({
+      outcome: parsed.data.outcome ?? null,
+      note: parsed.data.note ?? null,
+    });
+  }
   const unresolvedRefusals: CompletionRefusalSummary[] = [];
   for (let index = 0; index < turnCalls.length; index++) {
     const call = turnCalls[index];
@@ -823,21 +849,25 @@ async function completionEvidence(
   return {
     receipts,
     readCalls: [...readsByCap.values()],
+    readyWaits,
     pendingDecisionCount,
     unresolvedRefusals,
   };
 }
 
 /**
- * Turns eligible for the Jev completion decider: direct owner chat/schedule
- * requests, plus owner-originated delegation/watch follow-up wakes. Built-in
- * rhythms (requestedByUserId === null) and autonomous/teammate turns stay out.
+ * Turns eligible for the Jev completion decider: direct owner chat/custom
+ * schedule requests, plus owner-originated delegation/watch follow-up wakes.
+ * Built-in system rhythms (both personal and shared bots) and
+ * autonomous/teammate turns stay out.
  */
 async function completionTurnEligibility(
   turn: {
     id: string;
     sokoBotId: string;
     source: string;
+    classifierVersion?: string | null;
+    classification?: unknown;
     chainDepth: number;
     askedByUserId: string | null;
     requestedByUserId: string | null;
@@ -857,6 +887,7 @@ async function completionTurnEligibility(
 }> {
   if (
     turn.requestedByUserId !== null &&
+    !isStoredSystemTurnRoute(turn) &&
     isOwnerRequest(turn, { schedules: true })
   ) {
     return { eligible: true, isFollowUpWake: false, rootRequest: null };
@@ -867,6 +898,8 @@ async function completionTurnEligibility(
       select: {
         sokoBotId: true,
         source: true,
+        classifierVersion: true,
+        classification: true,
         chainDepth: true,
         askedByUserId: true,
         requestedByUserId: true,
@@ -886,6 +919,7 @@ async function completionTurnEligibility(
       root &&
       root.sokoBotId === turn.sokoBotId &&
       root.requestedByUserId !== null &&
+      !isStoredSystemTurnRoute(root) &&
       isOwnerRequest(root, { schedules: true })
     ) {
       return {
@@ -1072,6 +1106,9 @@ export async function evaluateTurnDoneCheck(input: {
     openSteps: open,
     receipts: evidence.receipts,
     readCalls: evidence.readCalls,
+    ...(evidence.readyWaits.length > 0
+      ? { readyWaits: evidence.readyWaits }
+      : {}),
     pendingDecisionCount: evidence.pendingDecisionCount,
     unresolvedRefusals: evidence.unresolvedRefusals,
     waitingOnOthers: waiting,

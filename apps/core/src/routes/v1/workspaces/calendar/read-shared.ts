@@ -6,8 +6,11 @@ import {
 } from "@sokosumi/database";
 
 import { getCalendarSourceId } from "@/helpers/calendar-source";
+import { toLocalDateKey } from "@/helpers/task-schedule";
+import prisma from "@/lib/db/prisma";
 import type {
   CalendarType,
+  calendarPersonSchema,
   workspaceCalendarEntrySchema,
 } from "@/schemas/workspace-calendar.schema";
 import type { TaskScheduleReader } from "@/services/task-schedule-read.service";
@@ -31,6 +34,9 @@ export interface WorkspaceCalendarReadQuery {
   limit: number;
   scope: "owned" | "workspace";
   status?: TaskStatus;
+  collapse?: "day";
+  /** The member whose view of connected calendars to read; the caller otherwise. */
+  viewAs?: string;
 }
 
 /**
@@ -50,6 +56,68 @@ export interface WorkspaceCalendarReadOptions {
 }
 
 export type CalendarEntry = z.infer<typeof workspaceCalendarEntrySchema>;
+export type CalendarPerson = z.infer<typeof calendarPersonSchema>;
+
+interface PersonAccount {
+  id: string;
+  name: string;
+  image?: string | null;
+}
+
+/** The person an entry carries, from a user row; null when nobody is behind it. */
+export function calendarPerson(
+  user: PersonAccount | null | undefined,
+): CalendarPerson | null {
+  return user
+    ? { id: user.id, name: user.name, image: user.image ?? null }
+    : null;
+}
+
+/** The users behind ids a row keeps without a relation, in one query. */
+export async function usersById(
+  ids: readonly (string | null | undefined)[],
+): Promise<Map<string, CalendarPerson>> {
+  const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  if (wanted.length === 0) return new Map();
+  const users = await prisma.user.findMany({
+    where: { id: { in: wanted } },
+    select: { id: true, name: true, image: true },
+  });
+  return new Map(users.map((user) => [user.id, calendarPerson(user)!]));
+}
+
+/**
+ * `collapse=day`: the runs of one schedule on one day become the day's first
+ * run with `count`. Only Task Schedule Runs and Soko Bot runs fold; every
+ * other kind is one plan a person made. Order is kept.
+ */
+export function collapseRunsByDay(
+  entries: readonly CalendarEntry[],
+  timeZone: string,
+): CalendarEntry[] {
+  const seen = new Map<string, CalendarEntry & { count?: number }>();
+  const out: CalendarEntry[] = [];
+  for (const entry of entries) {
+    const scheduleId =
+      entry.kind === "RUN" || entry.kind === "sokoBotRun"
+        ? entry.scheduleId
+        : null;
+    if (!scheduleId) {
+      out.push(entry);
+      continue;
+    }
+    const key = `${entry.kind}:${scheduleId}:${toLocalDateKey(new Date(entry.scheduledAt), timeZone)}`;
+    const first = seen.get(key);
+    if (first) {
+      first.count = (first.count ?? 1) + 1;
+      continue;
+    }
+    const copy = { ...entry, count: 1 };
+    seen.set(key, copy);
+    out.push(copy);
+  }
+  return out;
+}
 
 export interface CalendarReadContext {
   workspaceId: string;

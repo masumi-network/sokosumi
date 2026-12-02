@@ -144,13 +144,17 @@ describe("MenuItems", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows Calendar to everyone", () => {
+  it("shows the Calendar page and its connections to everyone, as their own group", () => {
+    pathnameRef.current = "/calendar";
     renderMenu();
 
-    expect(screen.getByRole("link", { name: "calendar" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "calendarPage" })).toHaveAttribute(
       "href",
       "/calendar",
     );
+    expect(
+      screen.getByRole("link", { name: "calendarConnections" }),
+    ).toHaveAttribute("href", "/calendar/connections");
   });
 
   it("shows Schedules to everyone", () => {
@@ -178,12 +182,7 @@ describe("MenuItems", () => {
       (element) => element.textContent ?? "",
     );
 
-    const primaryOrder = [
-      "exploreAgents",
-      "taskManager",
-      "schedules",
-      "calendar",
-    ];
+    const primaryOrder = ["exploreAgents", "taskManager", "schedules"];
     const positions = primaryOrder.map((label) =>
       menuLabels.findIndex((text) => text.includes(label)),
     );
@@ -277,12 +276,22 @@ describe("MenuItems groups", () => {
       "exploreAgents",
       "taskManager",
       "schedules",
-      "calendar",
     ]);
     unmount();
+    pathnameRef.current = "/calendar";
+    const calendar = renderMenu(true, false);
+    expect(destinationsUnder("groups.calendar")).toEqual([
+      "calendarPage",
+      "calendarConnections",
+    ]);
+    calendar.unmount();
     pathnameRef.current = "/drive";
     const records = renderMenu(true, false);
-    expect(destinationsUnder("groups.records")).toEqual(["contacts", "drive"]);
+    expect(destinationsUnder("groups.records")).toEqual([
+      "contacts",
+      "tables",
+      "drive",
+    ]);
     records.unmount();
     pathnameRef.current = "/company/team";
     const company = renderMenu(true, false, false, true);
@@ -353,7 +362,6 @@ describe("MenuItems groups", () => {
       "exploreAgents",
       "taskManager",
       "schedules",
-      "calendar",
     ]);
   });
 });
@@ -537,7 +545,7 @@ describe("MenuItems project scope", () => {
       ["schedules", "/schedules"],
       ["ads", "/ads", "/studio"],
       ["seo", "/seo", "/studio"],
-      ["calendar", "/calendar"],
+      ["calendarPage", "/calendar", "/calendar"],
       ["contacts", "/contacts", "/contacts"],
       ["contentStudio", "/studio", "/studio"],
       ["drive", "/drive", "/drive"],
@@ -554,7 +562,7 @@ describe("MenuItems project scope", () => {
     for (const [name, href, pathname = "/tasks"] of [
       ["taskManager", "/tasks?projectId=p-1"],
       ["schedules", "/schedules?projectId=p-1"],
-      ["calendar", "/calendar?projectId=p-1"],
+      ["calendarPage", "/calendar?projectId=p-1", "/calendar"],
       // Contacts belong to the workspace, not a project.
       ["contacts", "/contacts", "/contacts"],
       ["contentStudio", "/studio?projectId=p-1", "/studio"],
@@ -619,7 +627,7 @@ describe("MenuItems prefetch", () => {
     ["schedules", "/schedules"],
     ["ads", "/ads"],
     ["seo", "/seo"],
-    ["calendar", "/calendar"],
+    ["calendarPage", "/calendar"],
     ["social", "/social"],
     ["exploreAgents", "/agents"],
     ["contentStudio", "/studio"],
@@ -627,6 +635,8 @@ describe("MenuItems prefetch", () => {
     if (["ads", "seo", "social"].includes(label))
       pathnameRef.current = "/studio";
     if (label === "contentStudio") pathnameRef.current = "/social";
+    // The Calendar rows show in their own group; from the connections page the Calendar row is another page.
+    if (label === "calendarPage") pathnameRef.current = "/calendar/connections";
     renderMenu(true, false);
 
     restOn(new RegExp(`^${label}$`));

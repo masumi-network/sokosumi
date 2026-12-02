@@ -220,8 +220,9 @@ describe("generated response transformers keep nullable objects null-safe", () =
 });
 
 it.each([null, { observedAt: meta.timestamp, rows: [] }])(
-  "keeps an SEO workspace without saved query rows readable (%j)",
+  "keeps nullable SEO workspace data readable (%j)",
   async (searchQueries) => {
+    const activeCheckCreatedAt = "2026-10-01T01:00:00.000Z";
     const empty = {
       pages: [],
       observations: [],
@@ -241,17 +242,30 @@ it.each([null, { observedAt: meta.timestamp, rows: [] }])(
         ...empty,
         searchQueries,
         siteSpeed: searchQueries && { ...searchQueries },
+        activeCheck: searchQueries && {
+          analysisId: "00000000-0000-4000-8000-000000000001",
+          kind: "audit_full",
+          status: "running",
+          pageIds: [],
+          createdAt: activeCheckCreatedAt,
+        },
       },
       meta: { ...meta },
     });
     expect(result.data.siteSpeed?.observedAt ?? null).toEqual(
       searchQueries && new Date(meta.timestamp),
     );
-    if (searchQueries)
+    if (searchQueries) {
       expect(result.data.searchQueries?.observedAt).toEqual(
         new Date(meta.timestamp),
       );
-    else expect(result.data.searchQueries).toBeNull();
+      expect(result.data.activeCheck?.createdAt).toEqual(
+        new Date(activeCheckCreatedAt),
+      );
+    } else {
+      expect(result.data.searchQueries).toBeNull();
+      expect(result.data.activeCheck).toBeNull();
+    }
   },
 );
 

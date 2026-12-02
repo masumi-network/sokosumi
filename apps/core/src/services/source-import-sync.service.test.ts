@@ -225,6 +225,38 @@ describe("sourceImportSyncService.importPendingResultBlobs", () => {
     expect(processedCount).toBe(6);
   });
 
+  it.each(["mainnet", "preprod"] as const)(
+    "persists the returned %s object URL with its existing Job pathname",
+    async (network) => {
+      const service = await getSourceImportSyncService();
+      const blob = createPendingBlob(1);
+      blobFindManyMock.mockResolvedValue([blob]);
+      blobFindUniqueMock.mockResolvedValue(blob);
+      global.fetch = vi.fn(
+        async () =>
+          new Response("hello", { headers: { "content-type": "text/plain" } }),
+      );
+      const options = createImportOptions();
+      await service.importPendingResultBlobs({
+        ...options,
+        scope: { ...options.scope, network },
+      });
+      const pathname = `${network === "preprod" ? "preprod/" : ""}jobs/job-1/blob-1.txt`;
+      expect(blobPutMock).toHaveBeenCalledWith(
+        pathname,
+        expect.any(File),
+        expect.any(Object),
+      );
+      expect(blobUpdateMock).toHaveBeenCalledWith({
+        where: { id: blob.id },
+        data: expect.objectContaining({
+          fileUrl: `https://blob.example/${pathname}`,
+          status: BlobStatus.READY,
+        }),
+      });
+    },
+  );
+
   it("stores imported blobs under jobs/{jobId}/ pathname", async () => {
     const sourceImportSyncService = await getSourceImportSyncService();
     const pendingBlob = createPendingBlob(1);
