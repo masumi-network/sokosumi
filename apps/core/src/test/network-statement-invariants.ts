@@ -1,0 +1,190 @@
+import { Client } from "pg";
+import { afterAll, expect } from "vitest";
+import tables from "../../../../packages/database/prisma/network-tables.json" with {
+  type: "json",
+};
+import type { recordStatements } from "./record-statements";
+import { testSchemaNames } from "./split-layout";
+import { planOf } from "./statement-log";
+
+const networkTables = new Set([
+  ...Object.values(tables.network),
+  ...tables.networkJoinTables,
+]);
+const sharedTables = new Set(Object.values(tables.shared));
+const controls = new Set([
+  "BEGIN",
+  "COMMIT",
+  "ROLLBACK",
+  "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+  "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
+  "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+]);
+type Recording = Pick<
+  ReturnType<typeof recordStatements>,
+  "texts" | "statements" | "clients"
+>;
+
+/**
+ * Plan each distinct SQL text once, in this file's own database, without executing it.
+ * Function bodies, triggers and FK actions need review; planning evaluates immutable/stable calls.
+ */
+export function networkStatementInspector() {
+  const cache = new Map<string, Awaited<ReturnType<typeof planOf>>>();
+  let client: Client | undefined;
+  let connected: Promise<Client> | undefined;
+  afterAll(async () => {
+    await connected;
+    await client?.end();
+  });
+  return async (recording: Recording, network: "mainnet" | "preprod") => {
+    const names = testSchemaNames();
+    const networkSchema =
+      network === "mainnet"
+        ? names.DATABASE_SCHEMA_MAINNET
+        : names.DATABASE_SCHEMA_PREPROD;
+    const open = new Map<unknown, number>();
+    let nextTransaction = 0;
+    const entries = [];
+    for (const [index, text] of recording.texts.entries()) {
+      const recordedClient = recording.clients[index];
+      const control = text.trim().toUpperCase();
+      if (control === "BEGIN") open.set(recordedClient, nextTransaction++);
+      if (controls.has(control)) {
+        if (control === "COMMIT" || control === "ROLLBACK")
+          open.delete(recordedClient);
+        continue;
+      }
+      let plan = cache.get(text);
+      if (!plan) {
+        try {
+          client ??= new Client({ connectionString: process.env.DATABASE_URL });
+          connected ??= client.connect();
+          await connected;
+          plan = await planOf(process.env.DATABASE_URL!, text, {
+            requireQualified: true,
+            client,
+          });
+        } catch (cause) {
+          throw new Error(
+            `Cannot classify statement: ${String(cause)}. Qualify its table/type with the owning schema; add a new non-query control to network-statement-invariants.ts only if PostgreSQL cannot EXPLAIN it. SQL: ${text}`,
+            { cause },
+          );
+        }
+        cache.set(text, plan);
+      }
+      for (const relation of [...plan.reads, ...plan.writes]) {
+        const dot = relation.indexOf(".");
+        const schema = relation.slice(0, dot);
+        const table = relation.slice(dot + 1);
+        const expected = networkTables.has(table)
+          ? networkSchema
+          : sharedTables.has(table)
+            ? names.DATABASE_SCHEMA_SHARED
+            : undefined;
+        expect(
+          expected,
+          `Unclassified relation ${relation}: add ${table} to prisma/network-tables.json's network or shared inventory`,
+        ).toBeDefined();
+        expect(schema, `${network} statement reaches ${relation}`).toBe(
+          expected,
+        );
+      }
+      entries.push({
+        index,
+        transaction: open.get(recordedClient),
+        values: recording.statements[index] ?? [],
+        ...plan,
+      });
+    }
+    return entries;
+  };
+}
+
+export type InspectedStatements = Awaited<
+  ReturnType<ReturnType<typeof networkStatementInspector>>
+>;
+
+/** Only the row-lock fence and the writes it protects must retain their order. */
+export function expectFencedWrites(
+  entries: InspectedStatements,
+  fence: string,
+  protectedTables: string[],
+) {
+  const locks = entries.filter((entry) => entry.locks.includes(fence));
+  expect(locks.length, `Missing row-lock fence on ${fence}`).toBeGreaterThan(0);
+  const writes = entries.filter((entry) =>
+    entry.writes.some((table) => protectedTables.includes(table)),
+  );
+  expect(
+    writes.length,
+    `Missing protected write to ${protectedTables.join(", ")}`,
+  ).toBeGreaterThan(0);
+  for (const write of writes) {
+    expect(
+      locks.some(
+        (lock) =>
+          lock.index < write.index &&
+          lock.transaction !== undefined &&
+          lock.transaction === write.transaction,
+      ),
+      `Write to ${write.writes.join(", ")} at statement ${write.index} precedes its ${fence} fence in the same transaction`,
+    ).toBe(true);
+  }
+}
+
+/** Claim acquisition and release surround the work; unrelated reads may move freely. */
+export function expectScheduleLease(
+  entries: InspectedStatements,
+  schema: string,
+) {
+  const runTable = `${schema}.soko_bot_schedule_run`;
+  const claims = entries.filter((entry) =>
+    entry.modifies.some(
+      ({ operation, table }) => operation === "Insert" && table === runTable,
+    ),
+  );
+  expect(
+    claims.length,
+    `Missing claim/lease acquisition on ${runTable}`,
+  ).toBeGreaterThan(0);
+  const releases = entries.filter(
+    (entry) =>
+      entry.modifies.some(
+        ({ operation, table }) => operation === "Update" && table === runTable,
+      ) &&
+      entry.values.includes("COMPLETED") &&
+      entry.values.includes(null),
+  );
+  expect(
+    releases.length,
+    `Missing completed-run lease release on ${runTable}`,
+  ).toBeGreaterThan(0);
+  const turns = entries.filter((entry) =>
+    entry.writes.some((table) => table.endsWith(".soko_bot_turn")),
+  );
+  expect(
+    turns.every((turn) => claims.some((claim) => claim.index < turn.index)),
+    "Turn write precedes claim/lease acquisition",
+  ).toBe(true);
+  for (const claim of claims) {
+    const fence = entries.filter(
+      (entry) =>
+        entry.transaction === claim.transaction && entry.index <= claim.index,
+    );
+    expectFencedWrites(fence, `${schema}.soko_bot_schedule`, [
+      `${schema}.soko_bot_schedule`,
+      runTable,
+    ]);
+    expect(
+      releases.some((release) => release.index > claim.index),
+      `Lease release precedes claim on ${runTable}`,
+    ).toBe(true);
+    const firstTurn = entries.find(
+      (entry) =>
+        entry.index > claim.index &&
+        entry.writes.some((table) => table.endsWith(".soko_bot_turn")),
+    );
+    expect(firstTurn, "Missing turn protected by schedule lease").toBeDefined();
+  }
+}
