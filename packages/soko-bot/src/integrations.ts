@@ -202,4 +202,10 @@ export interface SokoBotCalendarEvent {
   eventType?: "workingLocation" | "outOfOffice" | "focusTime" | "birthday";
   /** The working location's label when `eventType` is `workingLocation`: home, office, or a custom name. */
   workingLocation?: string | null;
+  /** Event visibility or sensitivity from the calendar provider (e.g. "private", "confidential"). */
+  visibility?: string | null;
+  /** Event status from the calendar provider (e.g. "cancelled", "confirmed"). */
+  status?: string | null;
+  /** True when the calendar owner declined this event or the provider marked it cancelled. */
+  declined?: boolean;
 }

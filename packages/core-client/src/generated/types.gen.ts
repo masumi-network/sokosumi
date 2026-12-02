@@ -1432,6 +1432,7 @@ export type SokoBot = {
     versionId?: string | null;
     followWholeBoard?: boolean;
     joinsTeamStandup?: boolean;
+    shareWorkContextInStandup?: boolean;
     mailAutoRead?: boolean;
     ingestTimezone?: string;
     proactivePaused?: boolean;
@@ -18181,6 +18182,7 @@ export type SokoBotState = {
         versionId?: string | null;
         followWholeBoard?: boolean;
         joinsTeamStandup?: boolean;
+        shareWorkContextInStandup?: boolean;
         mailAutoRead?: boolean;
         ingestTimezone?: string;
         proactivePaused?: boolean;
@@ -18387,7 +18389,8 @@ export type UpdateSokoBotBoardFollowingRequest = {
 };
 
 export type UpdateSokoBotTeamStandupRequest = {
-    enabled: boolean;
+    enabled?: boolean;
+    shareWorkContext?: boolean;
 };
 
 export type RenameSokoBotRequest = {

@@ -6207,6 +6207,9 @@ export const SokoBotSchema = {
         joinsTeamStandup: {
             type: 'boolean'
         },
+        shareWorkContextInStandup: {
+            type: 'boolean'
+        },
         mailAutoRead: {
             type: 'boolean'
         },
@@ -76110,6 +76113,9 @@ export const SokoBotStateSchema = {
                 joinsTeamStandup: {
                     type: 'boolean'
                 },
+                shareWorkContextInStandup: {
+                    type: 'boolean'
+                },
                 mailAutoRead: {
                     type: 'boolean'
                 },
@@ -77063,11 +77069,11 @@ export const UpdateSokoBotTeamStandupRequestSchema = {
     properties: {
         enabled: {
             type: 'boolean'
+        },
+        shareWorkContext: {
+            type: 'boolean'
         }
     },
-    required: [
-        'enabled'
-    ],
     additionalProperties: false
 } as const;
 

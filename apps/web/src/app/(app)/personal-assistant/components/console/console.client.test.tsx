@@ -179,6 +179,7 @@ function chatState(viewerCanManage: boolean): SokoBotChatState {
       versionId: null,
       followWholeBoard: false,
       joinsTeamStandup: false,
+      shareWorkContextInStandup: true,
       mailAutoRead: false,
       ingestTimezone: "Europe/Berlin",
       proactivePaused: false,

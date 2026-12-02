@@ -19,6 +19,10 @@ This directory contains documentation for the Sokosumi monorepo.
 
 Root [`AGENTS.md`](../AGENTS.md) is the loading table and trigger list. Task-specific files live in [`agents/`](./agents/). Do not restate that list here.
 
+## Core HTTP API
+
+- [`core-http-api-review.md`](./core-http-api-review.md) — `/v1` checked against MDN HTTP semantics: gaps, deliberate exceptions, and the Biome + OpenAPI test plan to keep new routes compliant
+
 ## Soko Bot
 
 - [`soko-bot/`](./soko-bot/) — sandbox loop, Core as the control plane, in-process as the eval adapter

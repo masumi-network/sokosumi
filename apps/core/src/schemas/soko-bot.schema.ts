@@ -331,6 +331,7 @@ export const sokoBotSchema = z
     versionId: z.string().nullable().optional(),
     followWholeBoard: z.boolean().optional(),
     joinsTeamStandup: z.boolean().optional(),
+    shareWorkContextInStandup: z.boolean().optional(),
     mailAutoRead: z.boolean().optional(),
     ingestTimezone: z.string().optional(),
     proactivePaused: z.boolean().optional(),
@@ -924,8 +925,16 @@ export const updateSokoBotBoardFollowingRequestSchema = z
   .openapi("UpdateSokoBotBoardFollowingRequest");
 
 export const updateSokoBotTeamStandupRequestSchema = z
-  .object({ enabled: z.boolean() })
+  .object({
+    enabled: z.boolean().optional(),
+    shareWorkContext: z.boolean().optional(),
+  })
   .strict()
+  .refine(
+    (input) =>
+      input.enabled !== undefined || input.shareWorkContext !== undefined,
+    { message: "Provide enabled or shareWorkContext" },
+  )
   .openapi("UpdateSokoBotTeamStandupRequest");
 
 export const updateSokoBotVersionRequestSchema = z
