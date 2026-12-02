@@ -744,10 +744,13 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       });
     }
 
+    // 4.1 s with 10 ms added per statement; the limit is over twice that (#8925).
     it("leaves zero rows behind after many one-time follow-ups fire and settle", async () => {
-      // Four claim ticks of five. Each run costs about 19 statements: 200 runs
-      // were 3,800 and ran past the 5 s limit on a slow runner (#8925).
+      // Twenty fire through the real claim path (about 19 statements each:
+      // 200 were 3,800 and ran past the 5 s limit on slow runners, #8925);
+      // copies of their settled rows fill the purge past one batch of 200.
       const followUps = 20;
+      const purged = 201;
       await mainnetSchedules.sokoBotSchedule.createMany({
         data: Array.from({ length: followUps }, (_, index) => ({
           sokoBotId: botId,
@@ -843,6 +846,38 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         "Paused by the owner",
       ]);
 
+      // The rest as the fired ones were left: a copy of a spent schedule and
+      // of its completed run, without the turn (its id is unique).
+      const {
+        id: firedId,
+        name: _name,
+        authority,
+        ...spent
+      } = await mainnetSchedules.sokoBotSchedule.findFirstOrThrow({
+        where: { sokoBotId: botId, runOnce: true },
+      });
+      const {
+        id: _runId,
+        scheduleId: _scheduleId,
+        turnId: _turnId,
+        ...settled
+      } = await mainnetSchedules.sokoBotScheduleRun.findFirstOrThrow({
+        where: { scheduleId: firedId },
+      });
+      const copies = await mainnetSchedules.sokoBotSchedule.createManyAndReturn(
+        {
+          data: Array.from({ length: purged - followUps }, (_, index) => ({
+            ...spent,
+            ...(authority === null ? {} : { authority }),
+            name: `Copied follow-up ${index}`,
+          })),
+          select: { id: true },
+        },
+      );
+      await mainnetSchedules.sokoBotScheduleRun.createMany({
+        data: copies.map(({ id }) => ({ ...settled, scheduleId: id })),
+      });
+
       // Inside the retention window nothing goes: the Calendar shows the run.
       expect(
         (
@@ -864,7 +899,11 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         createNetworkScope("mainnet"),
         later,
       );
-      expect(first.spentOneTime + second.spentOneTime).toBe(followUps);
+      // One batch is 200; the next tick takes the rest.
+      expect([first.spentOneTime, second.spentOneTime]).toEqual([
+        200,
+        purged - 200,
+      ]);
       expect(
         await mainnetSchedules.sokoBotSchedule.findMany({
           where: { sokoBotId: botId },
@@ -876,7 +915,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           where: { schedule: { sokoBotId: botId } },
         }),
       ).toBe(0);
-    });
+    }, 10_000);
 
     it("keeps a failed one-time run for the retention window, then removes it", async () => {
       const schedule = await oneTime("Failed follow-up");
@@ -1758,7 +1797,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       ]);
     });
 
-    // About 930 statements, each check distinct: 9.5 s measured with 10 ms added per statement (#8925).
+    // Each check distinct: 8.9 s with 10 ms added per statement; the limit is over twice that (#8925).
     it("enforces SokoBotSchedule.authority on scheduled runs and admin retries across draft_only, schedule_posts, Project scope, and expiry on PostgreSQL", async () => {
       const { failedRetryInput, loadAdminScheduleRun, scheduleRetryInput } =
         await import("@/services/soko-bot-admin-retry.service");
@@ -1846,6 +1885,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
             requestedByUserId: userId,
             workspaceId,
             source: input.source,
+            eveSessionId: sessionId,
             status: "RUNNING",
             clientTurnId: input.clientTurnId,
             versionId: "v36",
@@ -2322,7 +2362,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       ).rejects.toThrow(SCHEDULE_AUTHORITY_UNAVAILABLE_MESSAGE);
     }, 20_000);
 
-    // About 2,100 statements, each check distinct: 20 s measured with 10 ms added per statement (#8925).
+    // Each check distinct: 19.3 s with 10 ms added per statement; the limit is over twice that (#8925).
     it("refuses recurring write schedules whose first run cannot perform the write while allowing direct personal writes and read-only checks", async () => {
       const fireScheduleRun = async (
         targetBotId: string,
@@ -2398,6 +2438,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       });
       const directChat = await prisma.sokoBotTurn.create({
         data: {
+          eveSessionId: ownerSessionId,
           network: "mainnet",
           sokoBotId: botId,
           requestedByUserId: userId,
@@ -2455,6 +2496,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       // prompt on its stored tools, in either spelling; timing still changes.
       const narrowTurn = await prisma.sokoBotTurn.create({
         data: {
+          eveSessionId: ownerSessionId,
           network: "mainnet",
           sokoBotId: botId,
           requestedByUserId: userId,
@@ -2527,6 +2569,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       //      with write_table_rows.
       const bgBroadTurn = await prisma.sokoBotTurn.create({
         data: {
+          eveSessionId: ownerSessionId,
           network: "mainnet",
           sokoBotId: botId,
           requestedByUserId: userId,
@@ -2723,6 +2766,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       // - refused when explicitly declaring publish_social_post even with allowScheduledPosts: true.
       const directSocialChat = await prisma.sokoBotTurn.create({
         data: {
+          eveSessionId: ownerSessionId,
           network: "mainnet",
           sokoBotId: botId,
           requestedByUserId: userId,
@@ -3202,6 +3246,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
 
         const cusoBroadTurn = await prisma.sokoBotTurn.create({
           data: {
+            eveSessionId: cusoSessionId,
             network: "mainnet",
             sokoBotId: cusoBotId,
             requestedByUserId: teammateId,
@@ -3320,7 +3365,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           await tx.user.deleteMany({ where: { id: teammateId } });
         });
       }
-    }, 30_000);
+    }, 40_000);
 
     it("enforces SokoBotWatch social authority and watch/schedule media limits across occurrences and admin retries on PostgreSQL", async () => {
       const rootChatTurn = await prisma.sokoBotTurn.create({
