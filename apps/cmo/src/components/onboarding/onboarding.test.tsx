@@ -10,6 +10,7 @@ import {
   brain,
   draft,
   reading,
+  richBrain,
   strategy,
   work,
 } from "../../test-fixtures/onboarding";
@@ -184,7 +185,7 @@ describe("Site while Cuso reads", () => {
     expect(html).not.toContain("working-why");
   });
 
-  it("shows the read live and says questions come when it lands", () => {
+  it("shows the read live without a preview card and says questions come when it lands", () => {
     const html = site(reading());
     expect(html).toContain("Reading acme.io.");
     expect(html).toContain("Cuso is reading");
@@ -195,39 +196,37 @@ describe("Site while Cuso reads", () => {
     // The wait shows: what he is doing now, and the running bar.
     expect(html).toContain("ob-scene-now");
     expect(html).toContain("ob-scene-bar");
-    expect(html).toContain("What I found so far");
-    expect(html).toContain("7 of 16 sections");
+    expect(html).not.toContain("What I found so far");
+    expect(html).not.toContain("ob-found-list");
+    expect(html).not.toContain("ob-skeleton");
     expect(html).toContain("questions come when the read lands");
     expect(html).not.toContain("Quick read");
     expect(html).not.toContain("See your brand");
   });
 
-  it("shows what was found once the Brand Brain exists, not skeletons", () => {
-    const html = site(asking({ work: work("research") }));
-    expect(html).toContain("What I found so far");
-    expect(html).toContain("What you sell");
-    expect(html).toContain("Source: acme.io");
-    expect(html).not.toContain("ob-skeleton");
-    expect(site(reading())).toContain("ob-skeleton");
-  });
-
-  it("shows the latest sections Cuso saved, with skeletons for the rest", () => {
-    const html = site(
+  it("does not render a What I found so far card while saving sections or once the Brand Brain exists", () => {
+    const partial = site(
       reading({ work: work("research", { sectionsSaved: 3 }) }),
     );
-    expect(html).toContain("Company basics");
-    expect(html).toContain("Rockets for founders, since 2019");
-    expect(html).toContain("Launches take months, not days");
-    expect(html).toContain("ob-skeleton");
+    expect(partial).not.toContain("What I found so far");
+    expect(partial).not.toContain("ob-found-list");
+    expect(partial).not.toContain("ob-skeleton");
+
+    const landed = site(
+      asking({ brandBrain: richBrain, work: work("research") }),
+    );
+    expect(landed).not.toContain("What I found so far");
+    expect(landed).not.toContain("ob-found-list");
+    expect(landed).not.toContain("ob-skeleton");
   });
 
   it("says what happens once every section is in, before the Brand Brain lands", () => {
     const html = site(
       reading({ work: work("research", { sectionsSaved: 16 }) }),
     );
-    expect(html).toContain("16 of 16 sections");
-    expect(html).toContain("All 16 sections are in.");
     expect(html).toContain("Now I&#x27;m putting your 16 sections together");
+    expect(html).not.toContain("What I found so far");
+    expect(html).not.toContain("All 16 sections are in.");
     expect(html).not.toContain("ob-skeleton");
     expect(html).not.toContain("questions come when the read lands");
   });
@@ -301,6 +300,45 @@ describe("Site while Cuso reads", () => {
     expect(html).toContain("Do most customers find you through Google?");
     expect(html).toContain("Not sure");
     expect(html).toContain("Skip for now");
+  });
+
+  it("unlocks asking and See your brand once the reveal lands, even while research still runs", () => {
+    const withReveal = site(
+      asking({ brandBrain: richBrain, work: work("research") }),
+    );
+    expect(withReveal).toContain(
+      "I read acme.io. Answer a few before I show you.",
+    );
+    expect(withReveal).not.toContain("Answer a few while you wait");
+    expect(withReveal).toContain("Quick read");
+
+    const answeredWithReveal: Brain = {
+      ...richBrain,
+      questions: (richBrain.questions ?? []).map((question) => ({
+        ...question,
+        answer: "yes" as const,
+      })),
+    };
+    const doneWithReveal = site(
+      asking({ brandBrain: answeredWithReveal, work: work("research") }),
+      { finished: true },
+    );
+    expect(doneWithReveal).toContain("That&#x27;s all I need.");
+    expect(doneWithReveal).toContain("See your brand");
+
+    // Without a reveal yet, answering all questions while research runs waits on Site.
+    const answeredWithoutReveal: Brain = {
+      ...brain,
+      questions: (brain.questions ?? []).map((question) => ({
+        ...question,
+        answer: "yes" as const,
+      })),
+    };
+    const waiting = site(
+      asking({ brandBrain: answeredWithoutReveal, work: work("research") }),
+    );
+    expect(waiting).toContain("Thanks. I&#x27;m finishing the read.");
+    expect(waiting).not.toContain("See your brand");
   });
 
   it("opens on the first question left", () => {
