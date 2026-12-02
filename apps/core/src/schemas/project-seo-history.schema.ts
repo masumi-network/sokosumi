@@ -75,7 +75,7 @@ export const seoAnalysisBatchSchema = z
         kind: z.enum(["audit_full", "page_check"]),
         status: seoJobStatusSchema,
         taskId: z.string().nullable(),
-        /** The open check's Task waits for its owner (credits, an input, an approval, a sign-in). False where the reader cannot see that Task. */
+        /** As the active check's: the Task holds the slot, and the check failed or the Task waits for its owner. A Task the reader cannot see counts through a failed check only. */
         needsAttention: z.boolean(),
         pageIds: z.array(seoIdSchema),
         /** The focus page of a full audit. Null for the page check. */

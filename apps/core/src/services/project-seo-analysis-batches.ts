@@ -2,6 +2,7 @@ import type {
   Prisma,
   ProjectSeoAnalysis,
   ProjectSeoObservation,
+  TaskStatus,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
@@ -11,7 +12,7 @@ import type {
   ProjectSeoWorkspace,
   SeoActor,
 } from "@/schemas/project-seo.schema";
-import { SEO_ATTENTION_TASK_STATUSES } from "./project-seo-analysis-concurrency";
+import { seoCheckNeedsAttention } from "./project-seo-analysis-concurrency";
 import {
   BATCH_CHECK_KINDS,
   type SeoCheckSummary,
@@ -124,7 +125,9 @@ export async function loadSeoAnalysisBatches(
   includePrivateIndexing: boolean,
   read: {
     ids: ReadonlySet<string>;
-    tasks: { id: string; status: string; archivedAt: Date | null }[];
+    tasks: { id: string; status: TaskStatus; archivedAt: Date | null }[];
+    /** The Tasks the slot read found: a check shows it waits for its owner as the active check does. */
+    slotTaskIds: ReadonlySet<string>;
   },
 ): Promise<{ batches: SeoAnalysisBatch[]; pageCheckTaskIds: Set<string> }> {
   const knownTasks = new Set(inView.map((row) => row.taskId));
@@ -241,9 +244,11 @@ export async function loadSeoAnalysisBatches(
           status,
           // The same Task read as the status and the Task id: a Task the reader cannot see says nothing.
           taskId: task ? task.id : null,
-          needsAttention:
-            (status === "requested" || status === "running") &&
-            SEO_ATTENTION_TASK_STATUSES.includes(task?.status ?? ""),
+          needsAttention: seoCheckNeedsAttention(
+            status,
+            task,
+            read.slotTaskIds.has(row.taskId ?? ""),
+          ),
           pageIds: row.pageIds,
           focusPageId: storedSeoAnalysisBatch(row.request)?.focusPageId ?? null,
           savedAt: result ? result.observedAt.toISOString() : null,

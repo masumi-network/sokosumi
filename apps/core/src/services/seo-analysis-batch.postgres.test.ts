@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { TaskStatus } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { CORE_API_ERROR_KINDS, seoFullAuditPrice } from "@sokosumi/utils";
 import {
@@ -26,6 +27,10 @@ import {
   addProjectSeoPage,
   getProjectSeoWorkspace,
 } from "./project-seo.service";
+import {
+  activeSeoAnalyses,
+  seoTaskHoldsSlot,
+} from "./project-seo-analysis-concurrency";
 import { seoCheckSummary } from "./project-seo-check-summary";
 import { listSeoAudits } from "./seo-audit.service";
 
@@ -1299,7 +1304,11 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       workspace.analysisBatches
         ?.flatMap((batch) => batch.checks)
         .find((item) => item.analysisId === check.id),
-    ).toMatchObject({ status: "failed" });
+    ).toMatchObject({
+      status: "failed",
+      taskId: check.taskId,
+      needsAttention: true,
+    });
     expect(
       (await listSeoAudits(actor, {})).audits.find(
         (audit) => audit.id === auditId,
@@ -1310,6 +1319,31 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     expect(await refused.json()).toMatchObject({
       kind: CORE_API_ERROR_KINDS.SEO_AUDIT_ACTIVE_CHECK,
     });
+  });
+
+  it("holds the slot by one Task rule in SQL and for a Task already read", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const check = (await analyses()).find((row) => row.kind === "page_check")!;
+    await prisma.task.updateMany({
+      where: { workspaceId, id: { not: check.taskId! } },
+      data: { status: "COMPLETED" },
+    });
+    for (const status of Object.values(TaskStatus))
+      for (const archivedAt of [null, new Date()]) {
+        const task = await prisma.task.update({
+          where: { id: check.taskId! },
+          data: { status, archivedAt },
+          select: { status: true, archivedAt: true },
+        });
+        const inSql = (await activeSeoAnalyses(prisma, actor)).some(
+          (row) => row.id === check.id,
+        );
+        expect({ status, archivedAt, holds: seoTaskHoldsSlot(task) }).toEqual({
+          status,
+          archivedAt,
+          holds: inSql,
+        });
+      }
   });
 
   it("creates nothing new when the same request is sent again", async () => {

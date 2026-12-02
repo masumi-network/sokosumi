@@ -78,7 +78,11 @@ export async function readSeoCheckSnapshot(
         view.pages,
         view.privateMetricsAllowed,
         view.includePrivateIndexing,
-        { ids: new Set(snapshotTaskIds), tasks },
+        {
+          ids: new Set(snapshotTaskIds),
+          tasks,
+          slotTaskIds: new Set((slots ?? []).map((slot) => slot.taskId)),
+        },
       );
       return { slots, analyses, taskIds, tasks, batches };
     },

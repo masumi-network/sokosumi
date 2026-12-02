@@ -59,11 +59,28 @@ const SEO_SLOT_TASK = PrismaRaw.sql`t."archivedAt" IS NULL
       AND t.status::text NOT IN (${PrismaRaw.join(SEO_INACTIVE_TASK_STATUSES)})`;
 
 /** `SEO_SLOT_TASK` for a Task already read. */
-function seoTaskHoldsSlot(task: {
+export function seoTaskHoldsSlot(task: {
   status: TaskStatus;
   archivedAt: Date | null;
 }): boolean {
   return !task.archivedAt && !SEO_INACTIVE_TASK_STATUSES.includes(task.status);
+}
+
+/**
+ * Whether a check waits for its owner: its Task holds the slot, and the check failed (only closing that Task frees
+ * the slot) or the Task waits for its owner. `status` is the check's `seoAnalysisStatus`. A Task the reader cannot
+ * see holds the slot where the slot read found it (`inSlotRead`) and shows no status: only a failed check speaks.
+ */
+export function seoCheckNeedsAttention(
+  status: string,
+  task: { status: TaskStatus; archivedAt: Date | null } | undefined,
+  inSlotRead: boolean,
+): boolean {
+  if (task ? !seoTaskHoldsSlot(task) : !inSlotRead) return false;
+  return (
+    status === "failed" ||
+    SEO_ATTENTION_TASK_STATUSES.includes(task?.status ?? "")
+  );
 }
 
 type ActiveSeoAnalysisRow = {
@@ -150,9 +167,7 @@ export function seoActiveCheck(
         pageIds: row.pageIds,
         createdAt: row.createdAt.toISOString(),
         taskId: task ? row.taskId : null,
-        needsAttention:
-          status === "failed" ||
-          SEO_ATTENTION_TASK_STATUSES.includes(task?.status ?? ""),
+        needsAttention: seoCheckNeedsAttention(status, task, true),
       },
     ];
   });
