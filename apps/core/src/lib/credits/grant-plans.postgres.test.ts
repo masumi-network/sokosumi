@@ -26,8 +26,8 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { Hono } from "hono";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
-
 import { coreLogEntries, expectCoreLog } from "@/test/core-log";
+import { recordingBaseline } from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
   baseFile,
@@ -126,7 +126,7 @@ const BASE_FILE = fileURLToPath(
 );
 const { expectAsOnBase } = baseFile(
   BASE_FILE,
-  process.env.RECORD_GRANT_PLANS_BASE === "true",
+  recordingBaseline(),
   // No debit is written: every statement is compared as recorded.
   { debitMoved: false },
 );

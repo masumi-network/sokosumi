@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { getUrlBasename } from "@sokosumi/utils";
 import { Hono } from "hono";
@@ -13,6 +12,11 @@ import {
   vi,
 } from "vitest";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import {
+  baselineValue,
+  expectRecordedParity,
+  withoutRecordedFields,
+} from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { blobStore, uploads } from "@/test/source-import-blob-store";
 import {
@@ -321,7 +325,13 @@ describe.skipIf(
           expect(outcome).toEqual([200, { message: "Syncing started" }]);
           const locks = await shared.lock.findMany();
           expect(locks).toHaveLength(1);
-          const owner = log[4].values[1];
+          const owner = log
+            .flatMap((entry) => entry.values)
+            .find(
+              (value) =>
+                typeof value === "string" &&
+                value.startsWith("test-instance-id:"),
+            );
           expect(owner).toMatch(/^test-instance-id:/);
           const record = {
             outcome,
@@ -334,13 +344,16 @@ describe.skipIf(
           const stable = JSON.stringify(record)
             .replaceAll(locks[0].id, "<lock id>")
             .replaceAll(String(owner), "<owner token>");
-          expect(JSON.parse(stable)).toEqual(
-            JSON.parse(
-              readFileSync(
-                new URL(`./base-${scenario}.json`, import.meta.url),
-                "utf8",
-              ),
+          expectRecordedParity(
+            JSON.parse(stable),
+            baselineValue(
+              new URL(`./base-${scenario}.json`, import.meta.url),
+              JSON.parse(stable),
             ),
+            {
+              caseName: scenario,
+              business: (value) => withoutRecordedFields(value, ["sql"]),
+            },
           );
         } finally {
           vi.useRealTimers();

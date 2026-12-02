@@ -1,4 +1,10 @@
 import { fixtureChargeIds } from "@/test/charge-link";
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 /**
  * The Task writer (`createTaskEventTransaction`) on a real PostgreSQL, at the
  * entry points that reach it: a Coworker's Task event over HTTP with a real
@@ -28,7 +34,7 @@ import { fixtureChargeIds } from "@/test/charge-link";
 import "@hono/zod-openapi";
 
 import crypto, { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -246,7 +252,7 @@ const CREDIT = convertCreditsToCents(1);
 const BASE_FILE = fileURLToPath(
   new URL("./task-credits-spend.base.json", import.meta.url),
 );
-const recording = process.env.RECORD_TASK_CREDITS_SPEND_BASE === "true";
+const recording = recordingBaseline();
 const LAYOUT = onSplitLayout ? "split layout" : "today's layout";
 
 function recorded(): Record<string, Record<string, unknown>> {
@@ -266,7 +272,7 @@ function recorded(): Record<string, Record<string, unknown>> {
 function expectAsOnBase(key: string, observed: unknown) {
   if (recording) {
     const all = recorded();
-    writeFileSync(
+    writeRecordedBaselineText(
       BASE_FILE,
       `${JSON.stringify(
         { ...all, [LAYOUT]: { ...all[LAYOUT], [key]: observed } },
@@ -278,7 +284,20 @@ function expectAsOnBase(key: string, observed: unknown) {
   }
   const base = recorded()[LAYOUT]?.[key];
   expect(base, `no base recorded for "${key}" on ${LAYOUT}`).toBeDefined();
-  expect(observed).toEqual(base);
+  expectRecordedParity(observed, base, {
+    caseName: key,
+    business: (value) =>
+      withoutRecordedFields(value, [
+        "statements",
+        "paused.statements",
+        "woken.statements",
+        "charged.statements",
+        "failed.statements",
+        "again.statements",
+        "first.statements",
+        "replay.statements",
+      ]),
+  });
 }
 
 const mainnet = () => createNetworkScope("mainnet").networkDb;

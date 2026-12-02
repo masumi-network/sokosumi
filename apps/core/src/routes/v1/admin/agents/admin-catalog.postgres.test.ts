@@ -1,9 +1,15 @@
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 // The admin Agent and rate routes as `origin/main` at e8e19a5d9 answers them,
 // with the same routes, seed and clock. RECORD_ADMIN_CATALOG_BASE=true writes
 // the public-layout recording.
 import "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import { afterAll, expect, it, vi } from "vitest";
@@ -140,7 +146,7 @@ const clock = new Date("2026-11-27T12:00:00.000Z");
 const createdAt = new Date("2026-11-25T01:02:03.456Z");
 const laterAt = new Date("2026-11-25T09:00:00.000Z");
 const updatedAt = new Date("2026-11-26T04:05:06.789Z");
-const recording = process.env.RECORD_ADMIN_CATALOG_BASE === "true";
+const recording = recordingBaseline() && !onSplitLayout;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 
 // Registry name, override name (or none), status, createdAt, priced.
@@ -693,13 +699,27 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
       );
       if (recording) {
         expect(onSplitLayout).toBe(false);
-        writeFileSync(path, JSON.stringify(result, null, 2) + "\n");
+        writeRecordedBaselineText(path, JSON.stringify(result, null, 2) + "\n");
       } else {
         const base = JSON.parse(readFileSync(path, "utf8")) as typeof result;
         if (onSplitLayout) {
-          expect(resolved(result)).toEqual(withoutHire(resolved(base)));
+          expectRecordedParity(resolved(result), withoutHire(resolved(base)), {
+            business: (value) =>
+              withoutRecordedFields(value, [
+                "*.transactions",
+                "*.outside",
+                "*.count",
+              ]),
+          });
         } else {
-          expect(result).toEqual(base);
+          expectRecordedParity(result, base, {
+            business: (value) =>
+              withoutRecordedFields(resolved(value as typeof result), [
+                "*.transactions",
+                "*.outside",
+                "*.count",
+              ]),
+          });
         }
       }
     } finally {

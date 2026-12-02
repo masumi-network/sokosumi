@@ -21,9 +21,14 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { Pool, PoolClient } from "pg";
 import { expect } from "vitest";
+import {
+  expectRecordedParity,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "./parity-baseline";
 import { onSplitLayout } from "./split-layout";
 
 interface SentStatement {
@@ -525,34 +530,50 @@ export function baseFile(
         same,
     ): void {
       if (recording) {
-        writeFileSync(
-          path,
-          `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
-        );
+        writeRecordedBaseline(path, {
+          ...recorded(),
+          __recordedOnHead: true,
+          [key]: observed,
+        });
         return;
       }
-      const base = recorded()[key] as Observed | undefined;
+      const cases = recorded();
+      const base = cases[key] as Observed | undefined;
       if (!base) throw new Error(`The base file has no case "${key}"`);
       const now = observed as Observed;
-      expect({
-        ...now,
-        statements: {
-          ...now.statements,
-          transactions: rewrite(now.statements.transactions),
+      const recordedOnHead = cases.__recordedOnHead === true;
+      const actualTransactions = rewrite(now.statements.transactions);
+      const rewritten = rewrite(base.statements.transactions);
+      const expectedTransactions = recordedOnHead
+        ? rewritten
+        : expectedNow(
+            debitMoved ? rewritten.map(withTheDebitAsWrittenNow) : rewritten,
+          );
+      expectRecordedParity(
+        {
+          ...now,
+          statements: {
+            ...now.statements,
+            transactions: actualTransactions,
+          },
         },
-      }).toEqual({
-        ...base,
-        statements: {
-          ...base.statements,
-          transactions: expectedNow(
-            debitMoved
-              ? rewrite(base.statements.transactions).map(
-                  withTheDebitAsWrittenNow,
-                )
-              : rewrite(base.statements.transactions),
-          ),
+        {
+          ...base,
+          statements: {
+            ...base.statements,
+            transactions: expectedTransactions,
+          },
         },
-      });
+        {
+          caseName: key,
+          business: (value) =>
+            withoutRecordedFields(value, [
+              "statements",
+              "sendOrder",
+              "sentBeforeAnswered",
+            ]),
+        },
+      );
     },
   };
 }

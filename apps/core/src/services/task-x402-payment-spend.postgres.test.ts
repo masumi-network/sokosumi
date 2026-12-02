@@ -1,4 +1,5 @@
 import { fixtureChargeIds } from "@/test/charge-link";
+import { recordingBaseline } from "@/test/parity-baseline";
 /**
  * The Task x402 payment (`POST /v1/tasks/{id}/x402-payments`) on a real
  * PostgreSQL, over HTTP with a real Coworker key, on a deployment whose
@@ -158,14 +159,14 @@ const base = baseFile(
   fileURLToPath(
     new URL("./task-x402-payment-spend.base.json", import.meta.url),
   ),
-  process.env.RECORD_TASK_X402_SPEND_BASE === "true",
+  recordingBaseline(),
   // The Task writer's debit was `recordSpend`'s on `origin/main` already.
   { debitMoved: false },
 );
 
 const catalogBase = baseFile(
   fileURLToPath(new URL("./task-payment-catalog.base.json", import.meta.url)),
-  process.env.RECORD_TASK_PAYMENT_CATALOG_BASE === "true",
+  recordingBaseline(),
   { debitMoved: false },
 );
 

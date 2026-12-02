@@ -1,3 +1,9 @@
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 /**
  * `GET /sync/task-payment-claims` and `GET /sync/preprod/task-payment-claims`
  * on a real PostgreSQL: the real route, the real handler and lease, the real
@@ -30,7 +36,7 @@
 // `.openapi` on the ones `@sokosumi/utils` exports.
 import "@hono/zod-openapi";
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { expectConsole } from "@sokosumi/utils/test-console";
 import { err, ok } from "neverthrow";
@@ -253,7 +259,7 @@ const url = process.env.DATABASE_URL;
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   url?.startsWith("postgres");
-const recording = process.env.RECORD_CLAIMS_MAINNET_BASE === "true";
+const recording = recordingBaseline();
 const LAYOUT = onSplitLayout ? "split layout" : "today's layout";
 const BASE_FILE = new URL("./claims-mainnet.base.json", import.meta.url);
 
@@ -535,7 +541,7 @@ function expectAsRecorded(
     }
   };
   if (recording && seededRows === undefined) {
-    writeFileSync(
+    writeRecordedBaselineText(
       BASE_FILE,
       `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
     );
@@ -543,8 +549,13 @@ function expectAsRecorded(
   }
   const base = recorded()[key];
   if (base === undefined) throw new Error(`The base file has no case "${key}"`);
-  expect(observed).toEqual(
+  expectRecordedParity(
+    observed,
     seededRows === undefined ? base : { ...(base as object), rows: seededRows },
+    {
+      caseName: key,
+      business: (value) => withoutRecordedFields(value, ["sql", "fanOut"]),
+    },
   );
 }
 

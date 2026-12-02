@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { recordingBaseline } from "@/test/parity-baseline";
 
 const readers = vi.hoisted(() => ({
   readCompetitorPage: vi.fn(),
@@ -97,10 +98,7 @@ const PRICE = convertCreditsToCents(COMPETITOR_CHECK_CREDITS * 2);
 const BASE_FILE = fileURLToPath(
   new URL("./competitor-check-spend.base.json", import.meta.url),
 );
-const { expectAsOnBase } = baseFile(
-  BASE_FILE,
-  process.env.RECORD_COMPETITOR_CHECK_SPEND_BASE === "true",
-);
+const { expectAsOnBase } = baseFile(BASE_FILE, recordingBaseline());
 
 const mainnet = () => createNetworkScope("mainnet").networkDb;
 

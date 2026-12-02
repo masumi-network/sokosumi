@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { fixtureChargeIds } from "@/test/charge-link";
+import { recordingBaseline } from "@/test/parity-baseline";
 
 /** Work handed to `waitUntil`, awaited as part of the call observed. */
 const background = vi.hoisted(() => [] as Promise<unknown>[]);
@@ -117,7 +118,7 @@ const UUID_PATTERN =
 const BASE_FILE = fileURLToPath(new URL("./grant.base.json", import.meta.url));
 const { expectAsOnBase } = baseFile(
   BASE_FILE,
-  process.env.RECORD_GRANT_BASE === "true",
+  recordingBaseline(),
   // No debit is written: every statement is compared as recorded.
   { debitMoved: false },
 );

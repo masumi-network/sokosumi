@@ -1,3 +1,9 @@
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 /**
  * The hire's lookup (`requireAgentForHire`), on a real PostgreSQL at the
  * hire's entry point `createAgentJobForUser`, which the Agent hire, the Task
@@ -29,7 +35,7 @@
  * catalog it reads holds only its own rows.
  */
 import "@hono/zod-openapi";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
 import { afterAll, expect, it, vi } from "vitest";
@@ -176,7 +182,7 @@ vi.mock("@/helpers/billing-notifications", async (load) => ({
 }));
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-const recording = process.env.RECORD_AGENT_HIRE_BASE === "true";
+const recording = recordingBaseline() && !onSplitLayout;
 const basePath = new URL("./hire.base.json", import.meta.url);
 
 let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>> | undefined;
@@ -753,7 +759,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
     const base = existsBase();
     if (recording) {
       expect(onSplitLayout).toBe(false);
-      writeFileSync(
+      writeRecordedBaselineText(
         basePath,
         `${JSON.stringify({ ...base, ...recorded }, null, 2)}\n`,
       );
@@ -761,7 +767,11 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
     }
     if (!onSplitLayout) {
       for (const [key, observed] of Object.entries(recorded))
-        expect(observed, key).toEqual(base[key]);
+        expectRecordedParity(observed, base[key], {
+          caseName: key,
+          business: (value) =>
+            withoutRecordedFields(value, ["statements", "lookup"]),
+        });
       return;
     }
     // Split layout: the lookup as on today's layout, and a case the lookup
@@ -772,10 +782,14 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         statements: { transactions: unknown[] };
         outside: unknown[];
       };
-      expect(now.lookup, key).toEqual(then.lookup);
+      expectRecordedParity(now.lookup, then.lookup, {
+        caseName: key,
+        part: "SQL list / bindings / order",
+      });
       const endedInTheLookup =
         then.outside.length === 0 && then.statements.transactions.length === 0;
-      if (endedInTheLookup) expect(now.outcome, key).toEqual(then.outcome);
+      if (endedInTheLookup)
+        expectRecordedParity(now.outcome, then.outcome, { caseName: key });
     }
   },
   180_000,

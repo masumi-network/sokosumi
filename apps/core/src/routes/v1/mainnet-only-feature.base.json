@@ -1,0 +1,261 @@
+{
+  "expectedStatusAndProviders": {
+    "seo_audits_read": {
+      "status": 200,
+      "statementCount": 16,
+      "providers": [],
+      "concurrentReads": true
+    },
+    "seo_audits_write": {
+      "status": 204,
+      "statementCount": 31,
+      "providers": []
+    },
+    "project_seo_read": {
+      "status": 200,
+      "statementCount": 41,
+      "providers": [],
+      "concurrentReads": true
+    },
+    "project_seo_write": {
+      "status": 200,
+      "statementCount": 66,
+      "providers": [],
+      "concurrentReads": true
+    },
+    "image_studio_catalog_read": {
+      "status": 200,
+      "statementCount": 5,
+      "providers": ["fal.ensureImageCatalogFresh"]
+    },
+    "image_studio_state_read": {
+      "status": 200,
+      "statementCount": 44,
+      "providers": [
+        "fal.fetchQueueStatus",
+        "fal.fetchQueueResult",
+        "fal.downloadMedia",
+        "blob.put"
+      ],
+      "concurrentReads": true
+    },
+    "project_image_studio_read": {
+      "status": 200,
+      "statementCount": 50,
+      "providers": [
+        "fal.fetchQueueStatus",
+        "fal.fetchQueueResult",
+        "fal.downloadMedia",
+        "blob.put"
+      ],
+      "concurrentReads": true
+    },
+    "project_image_studio_talking_videos_read": {
+      "status": 200,
+      "statementCount": 16,
+      "providers": []
+    },
+    "project_image_studio_write": {
+      "status": 200,
+      "statementCount": 13,
+      "providers": []
+    },
+    "v1_image_studio_agent_read": {
+      "status": 200,
+      "statementCount": 3,
+      "providers": []
+    },
+    "v1_image_studio_agent_write": {
+      "status": 201,
+      "statementCount": 9,
+      "providers": []
+    },
+    "root_image_studio_agent_read": {
+      "status": 200,
+      "statementCount": 2,
+      "providers": ["fal.ensureImageCatalogFresh"]
+    },
+    "root_image_studio_agent_write": {
+      "status": 200,
+      "statementCount": 6,
+      "providers": []
+    },
+    "project_competitors_read": {
+      "status": 200,
+      "statementCount": 15,
+      "providers": []
+    },
+    "project_competitors_write": {
+      "status": 200,
+      "statementCount": 29,
+      "providers": []
+    },
+    "contact_list_find_write": {
+      "status": 200,
+      "statementCount": 16,
+      "providers": ["exa.searchExa"]
+    },
+    "contact_enrich_write": {
+      "status": 200,
+      "statementCount": 14,
+      "providers": ["exa.searchExa"]
+    },
+    "cmo_read": {
+      "status": 200,
+      "statementCount": 9,
+      "providers": []
+    },
+    "cmo_write": {
+      "status": 200,
+      "statementCount": 13,
+      "providers": []
+    },
+    "admin_cmo_spend_read": {
+      "status": 200,
+      "statementCount": 17,
+      "providers": []
+    },
+    "job_share_put": {
+      "status": 200,
+      "statementCount": 15,
+      "providers": []
+    },
+    "job_share_delete": {
+      "status": 200,
+      "statementCount": 7,
+      "providers": []
+    }
+  },
+  "originMainStatementsByFamily": {
+    "seo_audits_write": [
+      "SELECT \"public\".\"oauthAccessToken\"",
+      "SELECT \"public\".\"oauthRefreshToken\"",
+      "SELECT \"public\".\"user\"",
+      "SELECT \"public\".\"oauthClient\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"oauthAccessToken\"",
+      "SELECT \"public\".\"oauthRefreshToken\"",
+      "SELECT \"public\".\"user\"",
+      "SELECT \"public\".\"oauthClient\"",
+      "SELECT \"public\".\"workspace\"",
+      "BEGIN",
+      "SELECT \"public\".\"member\"",
+      "SELECT pg_advisory_xact_lock( hashtextextended($1::TEXT, 0) ",
+      "SELECT \"public\".\"user\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"seo_audit\"",
+      "UPDATE \"public\".\"seo_audit\"",
+      "SELECT \"public\".\"project_seo_analysis\"",
+      "SELECT \"public\".\"seo_audit_chat_turn\"",
+      "SELECT \"public\".\"task_schedule\"",
+      "UPDATE \"public\".\"seo_audit\"",
+      "SELECT \"public\".\"seo_audit\"",
+      "SELECT \"public\".\"project_seo_analysis\"",
+      "SELECT \"public\".\"project_seo_action_task\"",
+      "SELECT \"public\".\"task\"",
+      "SELECT \"public\".\"task\"",
+      "SELECT \"public\".\"task\"",
+      "UPDATE \"public\".\"task\"",
+      "UPDATE \"public\".\"seo_audit\"",
+      "COMMIT"
+    ],
+    "image_studio_catalog_read": [
+      "SELECT \"public\".\"oauthAccessToken\"",
+      "SELECT \"public\".\"oauthRefreshToken\"",
+      "SELECT \"public\".\"user\"",
+      "SELECT \"public\".\"oauthClient\"",
+      "SELECT \"public\".\"workspace\""
+    ],
+    "v1_image_studio_agent_read": [
+      "SELECT \"public\".\"project\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"project_studio_product_catalog\""
+    ],
+    "root_image_studio_agent_read": [
+      "SELECT \"public\".\"project\"",
+      "SELECT \"public\".\"workspace\""
+    ],
+    "project_competitors_read": [
+      "SELECT \"public\".\"oauthAccessToken\"",
+      "SELECT \"public\".\"oauthRefreshToken\"",
+      "SELECT \"public\".\"user\"",
+      "SELECT \"public\".\"oauthClient\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"project\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"soko_bot\"",
+      "SELECT \"public\".\"tracked_competitor\"",
+      "SELECT \"public\".\"competitor_signal\"",
+      "SELECT \"public\".\"competitor_signal\"",
+      "SELECT \"public\".\"competitor_check\"",
+      "SELECT \"public\".\"project_social_connection\"",
+      "SELECT \"public\".\"project\"",
+      "SELECT \"public\".\"competitor_feed\""
+    ],
+    "contact_list_find_write": [
+      "SELECT \"public\".\"oauthAccessToken\"",
+      "SELECT \"public\".\"oauthRefreshToken\"",
+      "SELECT \"public\".\"user\"",
+      "SELECT \"public\".\"oauthClient\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"contact_list\"",
+      "SELECT \"public\".\"workspace\"",
+      "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.a",
+      "SELECT \"public\".\"contact_suggestion\"",
+      "SELECT \"public\".\"contact_channel\"",
+      "BEGIN",
+      "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+      "INSERT \"public\".\"contact_people_search\"",
+      "SELECT \"public\".\"contact_suggestion\"",
+      "COMMIT"
+    ],
+    "contact_enrich_write": [
+      "SELECT \"public\".\"oauthAccessToken\"",
+      "SELECT \"public\".\"oauthRefreshToken\"",
+      "SELECT \"public\".\"user\"",
+      "SELECT \"public\".\"oauthClient\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"contact\"",
+      "SELECT \"public\".\"contact_channel\"",
+      "SELECT \"public\".\"workspace\"",
+      "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.a",
+      "BEGIN",
+      "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+      "INSERT \"public\".\"contact_people_search\"",
+      "COMMIT"
+    ],
+    "cmo_read": [
+      "SELECT \"public\".\"oauthAccessToken\"",
+      "SELECT \"public\".\"oauthRefreshToken\"",
+      "SELECT \"public\".\"user\"",
+      "SELECT \"public\".\"oauthClient\"",
+      "SELECT \"public\".\"soko_bot\"",
+      "SELECT \"public\".\"project\"",
+      "SELECT \"public\".\"workspace\"",
+      "SELECT \"public\".\"marketing_strategy\"",
+      "SELECT \"public\".\"organization\""
+    ],
+    "admin_cmo_spend_read": [
+      "SELECT \"public\".\"oauthAccessToken\"",
+      "SELECT \"public\".\"oauthRefreshToken\"",
+      "SELECT \"public\".\"user\"",
+      "SELECT \"public\".\"oauthClient\"",
+      "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+      "SELECT \"public\".\"eval_lane\"",
+      "SELECT \"public\".\"soko_bot\"",
+      "SELECT \"public\".\"project\"",
+      "WITH RECURSIVE lab_up AS ( SELECT t.\"id\" AS \"start\", t.\"pare",
+      "SELECT \"public\".\"user\"",
+      "SELECT \"public\".\"soko_bot_turn\"",
+      "SELECT \"public\".\"soko_bot_turn\"",
+      "SELECT \"public\".\"soko_bot_tool_call\"",
+      "SELECT \"public\".\"project_image_job\"",
+      "SELECT \"public\".\"soko_bot_usage\"",
+      "SELECT \"public\".\"soko_bot_tool_call\"",
+      "SELECT \"public\".\"soko_bot_turn\""
+    ]
+  }
+}

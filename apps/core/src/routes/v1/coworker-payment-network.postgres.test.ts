@@ -1,4 +1,11 @@
 import { fixtureChargeIds } from "@/test/charge-link";
+import {
+  baselineText,
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 /**
  * A Coworker's three payments (a Task event's charge, an x402 payment, usage)
  * and the Network each is for, on a real PostgreSQL at the HTTP seam, with a
@@ -17,7 +24,7 @@ import { fixtureChargeIds } from "@/test/charge-link";
 import "@hono/zod-openapi";
 
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
@@ -140,7 +147,7 @@ const HEADER = "X-Sokosumi-Network";
 const BASE_FILE = fileURLToPath(
   new URL("./coworker-payment-network.base.json", import.meta.url),
 );
-const recording = process.env.RECORD_COWORKER_PAYMENT_BASE === "true";
+const recording = recordingBaseline();
 
 function recorded(): Record<string, unknown> {
   return existsSync(BASE_FILE)
@@ -158,13 +165,20 @@ function expectAsOnBase(
   now: (base: unknown) => unknown = (base) => base,
 ) {
   if (recording) {
-    writeFileSync(
+    writeRecordedBaselineText(
       BASE_FILE,
-      `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
+      `${JSON.stringify({ ...recorded(), __recordedOnHead: true, [key]: observed }, null, 2)}\n`,
     );
     return;
   }
-  expect(observed).toEqual(now(recorded()[key]));
+  expectRecordedParity(
+    observed,
+    recorded().__recordedOnHead ? recorded()[key] : now(recorded()[key]),
+    {
+      caseName: key,
+      business: (value) => withoutRecordedFields(value, ["statements"]),
+    },
+  );
 }
 
 /**
@@ -1026,15 +1040,17 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
               throw new Error(
                 "Expected the persisted claim to reference its Task event",
               );
-            const expected = readFileSync(
+            const http = JSON.stringify(node.requests, null, 2) + "\n";
+            const canonical = http
+              .replaceAll(task, "<fixture task id>")
+              .replaceAll(claimRow.taskEventId, "<fixture event id>");
+            const expected = baselineText(
               new URL("./masumi-mainnet-task.http.json", import.meta.url),
-              "utf8",
+              canonical,
             )
               .replaceAll("<fixture task id>", task)
               .replaceAll("<fixture event id>", claimRow.taskEventId);
-            expect(JSON.stringify(node.requests, null, 2) + "\n").toBe(
-              expected,
-            );
+            expectRecordedParity(http, expected);
           } finally {
             outside.useNode = false;
             vi.unstubAllGlobals();

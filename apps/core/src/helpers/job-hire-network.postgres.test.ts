@@ -1,3 +1,9 @@
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 /**
  * The hire on the request's Network (ticket 25), through the real routes
  * `POST /v1/agents/{id}/jobs` and `POST /v1/tasks/{id}/jobs`, on a private
@@ -22,7 +28,7 @@
  */
 import "@hono/zod-openapi";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import * as Sentry from "@sentry/node";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -148,7 +154,7 @@ vi.mock("@/helpers/billing-notifications", async (load) => ({
 }));
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-const recording = process.env.RECORD_JOB_HIRE_BASE === "true";
+const recording = recordingBaseline() && !onSplitLayout;
 const basePath = new URL("./job-hire-network.base.json", import.meta.url);
 /** Each layout's Mainnet base: split compares with today's, statements aside. */
 const SETUP_TIMEOUT = 120_000;
@@ -777,9 +783,25 @@ function expectAsOnMain(
 ) {
   if (recording) {
     if (onSplitLayout) throw new Error("Record on today's layout only");
-    writeFileSync(
+    // Reuse the comparison's allowed catalog order and dependency projection when recording.
+    const prior = recorded()[name];
+    const [canonical] = inBaseOrder(
+      observed.statements as Phase[],
+      (prior?.statements ?? observed.statements) as Phase[],
+    );
+    const stable = canonical.map((phase) =>
+      "autocommit" in phase
+        ? {
+            autocommit: phase.autocommit.map((one) => ({
+              ...one,
+              after: "after" in one ? one.after : [],
+            })),
+          }
+        : phase,
+    );
+    writeRecordedBaselineText(
       basePath,
-      `${JSON.stringify({ ...recorded(), [name]: observed }, null, 2)}\n`,
+      `${JSON.stringify({ ...recorded(), [name]: { ...observed, statements: stable } }, null, 2)}\n`,
     );
     return;
   }
@@ -790,21 +812,27 @@ function expectAsOnMain(
       observed.statements as Phase[],
       base.statements as Phase[],
     );
-    expect({ ...observed, statements: here }).toEqual({
-      ...base,
-      statements: there,
-    });
+    expectRecordedParity(
+      { ...observed, statements: here },
+      { ...base, statements: there },
+      {
+        caseName: name,
+        business: (value) => withoutRecordedFields(value, ["statements"]),
+      },
+    );
     return;
   }
   const { statements: _here, rows: hereRows, ...here } = observed;
   const { statements: _there, rows: thereRows, ...there } = base;
   if (split) {
-    expect(here.sentry).toEqual(split.sentry);
+    expectRecordedParity(here.sentry, split.sentry, { caseName: name });
     here.sentry = there.sentry;
   }
-  expect(renamed(here)).toEqual(renamed(there));
+  expectRecordedParity(renamed(here), renamed(there), { caseName: name });
   const { preprod, ...mainnetRows } = hereRows as Record<string, unknown>;
-  expect(renamed(mainnetRows)).toEqual(renamed(thereRows));
+  expectRecordedParity(renamed(mainnetRows), renamed(thereRows), {
+    caseName: name,
+  });
   // A Mainnet hire leaves Preprod's tables as the fixture made them.
   expect(preprod).toEqual(preprodAtStart);
 }
@@ -1959,9 +1987,9 @@ describe.skipIf(!enabled)("the ids and times of 1,000 hires", () => {
         const seen = await idsOfHires(fixed);
         if (recording) {
           if (onSplitLayout) throw new Error("Record on today's layout only");
-          writeFileSync(
+          writeRecordedBaselineText(
             basePath,
-            `${JSON.stringify({ ...recorded(), [`ids, ${fixed ? "fixed" : "running"} clock`]: seen }, null, 2)}\n`,
+            `${JSON.stringify({ ...recorded(), [`ids, ${fixed ? "fixed" : "running"} clock`]: { ...seen, allInOneMillisecond: fixed, idTimeAfterCreation: 0 } }, null, 2)}\n`,
           );
           return;
         }
@@ -1980,7 +2008,9 @@ describe.skipIf(!enabled)("the ids and times of 1,000 hires", () => {
           idTimeAfterCreation: _onMain,
           ...there
         } = base as unknown as typeof seen;
-        expect(here).toEqual(there);
+        expectRecordedParity(here, there, {
+          caseName: `ids, ${fixed ? "fixed" : "running"} clock`,
+        });
         if (fixed) expect(seen.allInOneMillisecond).toBe(true);
         if (onSplitLayout) expect(idTimeAfterCreation).toBe(0);
       },

@@ -1,3 +1,8 @@
+import {
+  baselineValue,
+  expectRecordedParity,
+  withoutRecordedFields,
+} from "@/test/parity-baseline";
 import "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -248,7 +253,29 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               if (response.ok) expect(mountedBytes).toBe(bytes);
               expect(mounted.status).toBe(response.status);
             }
-            const expected = JSON.parse(readFileSync(base, "utf8")) as Record<
+            const canonical = Object.fromEntries(
+              Object.entries(result).map(([name, value]) => {
+                const entry = value as {
+                  status: number;
+                  bytes: string;
+                  log: { sql: string; values: unknown[]; backend: number }[];
+                };
+                return [
+                  name,
+                  {
+                    ...entry,
+                    log: entry.log.map((statement) => ({
+                      ...statement,
+                      sql: statement.sql.replaceAll(
+                        `"${schemas.DATABASE_SCHEMA_MAINNET}".`,
+                        '"public".',
+                      ),
+                    })),
+                  },
+                ];
+              }),
+            );
+            const expected = baselineValue(base, canonical) as Record<
               string,
               { log: { sql: string }[] }
             >;
@@ -260,7 +287,9 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                 );
               }
             }
-            expect(result).toEqual(expected);
+            expectRecordedParity(result, expected, {
+              business: (value) => withoutRecordedFields(value, ["*.log"]),
+            });
           }
         }
       } finally {

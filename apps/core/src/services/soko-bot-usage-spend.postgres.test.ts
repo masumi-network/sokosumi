@@ -34,6 +34,7 @@ import {
 } from "@sokosumi/database/sql-tables";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { recordingBaseline } from "@/test/parity-baseline";
 import { onSplitLayout } from "@/test/split-layout";
 
 const background = vi.hoisted(() => [] as Promise<unknown>[]);
@@ -126,10 +127,7 @@ const CHECK_PRICE = convertCreditsToCents(CHECK_CREDITS);
 const BASE_PATH = fileURLToPath(
   new URL("./soko-bot-usage-spend.base.json", import.meta.url),
 );
-const { expectAsOnBase } = baseFile(
-  BASE_PATH,
-  process.env.RECORD_SOKO_BOT_USAGE_SPEND_BASE === "true",
-);
+const { expectAsOnBase } = baseFile(BASE_PATH, recordingBaseline());
 
 /**
  * `expectedNow` for a stale Preprod turn (30-3, Carbon, PR 2 round 3): its

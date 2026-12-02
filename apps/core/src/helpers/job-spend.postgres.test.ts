@@ -37,6 +37,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  expectRecordedParity,
+  recordingBaseline,
+} from "@/test/parity-baseline";
 
 vi.mock("@vercel/functions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@vercel/functions")>();
@@ -154,10 +158,7 @@ const PRICE = PRICE_LOVELACE * CENTS_PER_LOVELACE;
 const BASE_PATH = fileURLToPath(
   new URL("./job-spend.base.json", import.meta.url),
 );
-const { expectAsOnBase } = baseFile(
-  BASE_PATH,
-  process.env.RECORD_JOB_SPEND_BASE === "true",
-);
+const { expectAsOnBase } = baseFile(BASE_PATH, recordingBaseline());
 /** Each layout has its own base, recorded there on `origin/main`. */
 const layout = onSplitLayout ? "split" : "today";
 
@@ -1023,7 +1024,9 @@ describe.skipIf(!enabled)(
       // The split layout's answer, calls, rows and time relations are
       // today's, as origin/main recorded them.
       if (onSplitLayout) {
-        expect(asSeen(observed)).toEqual(asSeen(todayOnMain(name)));
+        expectRecordedParity(asSeen(observed), asSeen(todayOnMain(name)), {
+          caseName: name,
+        });
       }
     };
 

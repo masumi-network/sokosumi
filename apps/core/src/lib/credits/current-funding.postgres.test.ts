@@ -4,10 +4,14 @@ import { expect, it, vi } from "vitest";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { cmoPaidFor, readCmoBilling } from "@/services/cmo-billing.service";
+import {
+  baselineValue,
+  expectRecordedParity,
+  withoutRecordedFields,
+} from "@/test/parity-baseline";
 import { observing, statementDigest } from "@/test/spend-comparison";
 import { cusoFunding } from "./balance";
 import { refundParts, turnCharges } from "./commercial-funding";
-import base from "./current-funding.base.json";
 import { getCurrentSubscriptionCredits } from "./funding";
 import { organizationSpendByUser } from "./history";
 
@@ -150,7 +154,15 @@ it.runIf(enabled)(
       );
       await capture("turnCharge", () => turnCharges(scope, projectId));
       await capture("refund", () => refundParts(scope, [projectId]));
-      expect(captures).toEqual(base.public);
+      expectRecordedParity(
+        captures,
+        baselineValue(
+          new URL("./current-funding.base.json", import.meta.url),
+          captures,
+          ["public"],
+        ),
+        { business: (value) => withoutRecordedFields(value, ["*.statements"]) },
+      );
     } finally {
       await db.creditConsumption.deleteMany({ where: { id: consumption } });
       await db.creditBucket.deleteMany({ where: { id: { in: buckets } } });

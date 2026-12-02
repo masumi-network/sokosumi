@@ -11,7 +11,7 @@
  *
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/routes/sync/jobs/get.postgres.test.ts
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { CMO_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
 import { makeJobStatusChannelName } from "@sokosumi/utils";
@@ -32,6 +32,12 @@ import {
 import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 import type { Network } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { inFlow, observePool, observing } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
@@ -811,7 +817,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
 );
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url;
-const recording = process.env.RECORD_JOBS_MAINNET_BASE === "true";
+const recording = recordingBaseline();
 const LAYOUT = onSplitLayout ? "split layout" : "today's layout";
 const BASE_FILE = new URL("./jobs-mainnet.base.json", import.meta.url);
 const auth = { headers: { authorization: "Bearer test-cron-secret" } };
@@ -1182,7 +1188,7 @@ function recorded(): Record<string, Observed> {
 /** The base case as `origin/main` recorded it; while recording, writes it. */
 function baseOf(key: string, observed: Observed): Observed {
   if (recording) {
-    writeFileSync(
+    writeRecordedBaselineText(
       BASE_FILE,
       `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
     );
@@ -1546,7 +1552,11 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
         "sends origin/main's statements, cursor writes included, and leaves its rows, for $name",
         async (item) => {
           const { reads, ...head } = await runMainnetCase(item);
-          expect(head).toEqual(baseOf(keyOf(item), head));
+          expectRecordedParity(head, baseOf(keyOf(item), head), {
+            caseName: keyOf(item),
+            business: (value) =>
+              withoutRecordedFields(value, ["observed.sql", "cursorWrites"]),
+          });
           expectConcurrentReads(reads);
         },
         30_000,
@@ -1558,7 +1568,11 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
         const item = cases.find((candidate) => candidate.takeover);
         if (!item) throw new Error("No takeover case");
         const { reads, ...head } = await runMainnetCase(item);
-        expect(head).toEqual(baseOf(keyOf(item), head));
+        expectRecordedParity(head, baseOf(keyOf(item), head), {
+          caseName: keyOf(item),
+          business: (value) =>
+            withoutRecordedFields(value, ["observed.sql", "cursorWrites"]),
+        });
         expectConcurrentReads(reads);
         const observed = head.observed as {
           cursorImages: unknown[];

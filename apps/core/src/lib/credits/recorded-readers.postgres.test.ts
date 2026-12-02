@@ -12,6 +12,11 @@ import { streamTransactionCsv } from "@/helpers/transaction-history-csv";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { requireSeoChatBalance } from "@/lib/seo/chat-billing";
+import {
+  baselineValue,
+  expectRecordedParity,
+  withoutRecordedFields,
+} from "@/test/parity-baseline";
 import { observing, statementDigest } from "@/test/spend-comparison";
 import { getBalance, getOrganizationPoolBalance } from "./balance";
 import { countTransactionHistory, findTransactionHistoryPage } from "./history";
@@ -46,22 +51,51 @@ async function queries<T>(
   run: () => Promise<T>,
   expected: { sha256: string; bindings: unknown[] }[],
   bindings: Map<string, string>,
+  verifyBusiness: (outcome: T) => void,
 ) {
   const { outcome, log } = await observing(run);
   expect(outcome).not.toHaveProperty("threw");
+  verifyBusiness(outcome as T);
   expect(log.length).toBeGreaterThan(0);
-  expect(
-    log.map(({ text, values }) => ({
-      sha256: statementDigest(text),
-      bindings: values,
-    })),
-  ).toEqual(
-    expected.map(({ sha256, bindings: args }) => ({
-      sha256,
-      bindings: args.map((arg) =>
-        typeof arg === "string" ? (bindings.get(arg) ?? arg) : arg,
-      ),
-    })),
+  const actual = log.map(({ text, values }) => ({
+    sha256: statementDigest(text),
+    bindings: values,
+  }));
+  const keys =
+    expected === base.agentPreview.queries
+      ? ["agentPreview", "queries"]
+      : expected === base.balanceQueries
+        ? ["balanceQueries"]
+        : ["historyQueries"];
+  const inverse = new Map(
+    [...bindings].map(([label, value]) => [value, label]),
+  );
+  const normalized = actual.map((entry) => ({
+    ...entry,
+    bindings: entry.bindings.map((value) =>
+      typeof value === "string" ? (inverse.get(value) ?? value) : value,
+    ),
+  }));
+  const saved = baselineValue(
+    new URL("./readers.base.json", import.meta.url),
+    normalized,
+    keys,
+  ) as typeof expected;
+  expectRecordedParity(
+    { businessChecked: true, statements: actual },
+    {
+      businessChecked: true,
+      statements: saved.map(({ sha256, bindings: args }) => ({
+        sha256,
+        bindings: args.map((arg) =>
+          typeof arg === "string" ? (bindings.get(arg) ?? arg) : arg,
+        ),
+      })),
+    },
+    {
+      part: "SQL list / bindings / order",
+      business: (value) => withoutRecordedFields(value, ["statements"]),
+    },
   );
   return outcome;
 }
@@ -89,12 +123,21 @@ describe.runIf(enabled)(
               pricing: { create: { id: pricingId, pricingType: "FREE" } },
             },
           });
-          const rows = await queries(
+          await queries(
             async () => [...(await loadAgentPreviewsByIds([id], db)).values()],
             base.agentPreview.queries,
             new Map([["$agentId", id]]),
+            (rows) => {
+              expectRecordedParity(
+                rows,
+                baselineValue(
+                  new URL("./readers.base.json", import.meta.url),
+                  rows,
+                  ["agentPreview", "rows"],
+                ),
+              );
+            },
           );
-          expect(rows).toEqual(base.agentPreview.rows);
         } finally {
           await db.agent.deleteMany({ where: { id } });
           await db.agentPricing.deleteMany({ where: { id: pricingId } });
@@ -168,7 +211,7 @@ describe.runIf(enabled)(
           });
           vi.useFakeTimers({ toFake: ["Date"] });
           vi.setSystemTime(readAt);
-          const balances = await queries(
+          await queries(
             async () => [
               await getBalance(scope, userId, null, prisma),
               await getBalance(scope, null, organizationId, prisma, {
@@ -179,10 +222,28 @@ describe.runIf(enabled)(
             ],
             base.balanceQueries,
             bindings,
+            (balances) => {
+              if (!Array.isArray(balances))
+                throw new Error("Balance reader threw");
+              const savedPersonal = baselineValue(
+                new URL("./readers.base.json", import.meta.url),
+                String(balances[0]),
+                ["personal"],
+              );
+              const savedBalances = baselineValue(
+                new URL("./readers.base.json", import.meta.url),
+                balances.slice(1).map(String),
+                ["balances"],
+              ) as string[];
+              expectRecordedParity(
+                balances,
+                [savedPersonal, ...savedBalances].map((value) =>
+                  BigInt(String(value)),
+                ),
+              );
+            },
           );
-          expect(balances).toEqual(
-            [base.personal, ...base.balances].map(BigInt),
-          );
+
           vi.useRealTimers();
           // Each charge takes one credit from the Project before two from the pool.
           // Fund the other 29 after recording the balance at the first charge.
@@ -237,7 +298,10 @@ describe.runIf(enabled)(
                   cursors.push(cursor);
                 }
               } while (cursor);
-              expect(cursors).toEqual(base.cursorIndices.map((i) => ids[i]));
+              expectRecordedParity(
+                cursors,
+                base.cursorIndices.map((i) => ids[i]),
+              );
               const expected = base.debits
                 .map(({ time }, i) => ({
                   id: ids[i],
@@ -245,30 +309,56 @@ describe.runIf(enabled)(
                   projectId,
                 }))
                 .reverse();
-              expect(rows).toEqual(
+              expectRecordedParity(
+                rows,
                 expected.map((row) => ({
                   ...base.row,
                   ...row,
                   amount: BigInt(base.row.amount),
                 })),
               );
-              expect(rows.map((row) => view.item(row))).toEqual(
+              expectRecordedParity(
+                rows.map((row) => view.item(row)),
                 expected.map((row) => ({
                   ...base.item,
                   ...row,
                   consumedAt: row.consumedAt.toISOString(),
                 })),
               );
-              expect(await view.total(filter)).toEqual(base.total);
-              expect(await countTransactionHistory(filter)).toBe(base.count);
+              const total = await view.total(filter);
+              expectRecordedParity(
+                total,
+                baselineValue(
+                  new URL("./readers.base.json", import.meta.url),
+                  total,
+                  ["total"],
+                ),
+              );
+              const count = await countTransactionHistory(filter);
+              expectRecordedParity(
+                count,
+                baselineValue(
+                  new URL("./readers.base.json", import.meta.url),
+                  count,
+                  ["count"],
+                ),
+              );
               const csv = Buffer.from(
                 await new Response(streamTransactionCsv(filter)).arrayBuffer(),
               );
-              expect(csv.equals(Buffer.from(base.csv))).toBe(true);
+              expectRecordedParity(
+                csv.toString(),
+                baselineValue(
+                  new URL("./readers.base.json", import.meta.url),
+                  csv.toString(),
+                  ["csv"],
+                ),
+              );
               return true;
             },
             base.historyQueries,
             bindings,
+            (outcome) => expectRecordedParity(outcome, true),
           );
         } finally {
           vi.useRealTimers();
@@ -331,16 +421,44 @@ describe.runIf(enabled)(
             await notifyLowBalanceAfterCharge(wallet, scope);
           });
           expect(log.length).toBeGreaterThan(0);
-          expect(log.map((s) => statementDigest(s.text))).toEqual(
-            base.publicAlert.statements,
-          );
+          const statements = log.map((s) => statementDigest(s.text));
+
           const notices = await prisma.notification.findMany({
             where: { userId },
             select: { eventId: true },
           });
-          expect(notices).toHaveLength(base.publicAlert.notices);
+          expectRecordedParity(
+            notices.length,
+            baselineValue(
+              new URL("./readers.base.json", import.meta.url),
+              notices.length,
+              ["publicAlert", "notices"],
+            ),
+          );
           expect(notices[0]?.eventId).toBe("low-balance:" + bucket);
-          expect(wire.email).toHaveBeenCalledTimes(base.publicAlert.emails);
+          expectRecordedParity(
+            wire.email.mock.calls.length,
+            baselineValue(
+              new URL("./readers.base.json", import.meta.url),
+              wire.email.mock.calls.length,
+              ["publicAlert", "emails"],
+            ),
+          );
+          expectRecordedParity(
+            { businessChecked: true, statements },
+            {
+              businessChecked: true,
+              statements: baselineValue(
+                new URL("./readers.base.json", import.meta.url),
+                statements,
+                ["publicAlert", "statements"],
+              ),
+            },
+            {
+              part: "SQL list / bindings / order",
+              business: (value) => withoutRecordedFields(value, ["statements"]),
+            },
+          );
         } finally {
           await prisma.notification.deleteMany({
             where: { userId, eventId: "low-balance:" + bucket },

@@ -1,3 +1,9 @@
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 /**
  * A result card reads the Network that recorded it, on a real PostgreSQL with
  * equal Job ids on Mainnet and Preprod: the live preview tags a Preprod Job
@@ -17,7 +23,7 @@
 import "@hono/zod-openapi";
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { SOKO_BOT_TURN_TOKEN_HEADER } from "@sokosumi/soko-bot";
 import type { Pool } from "pg";
@@ -807,12 +813,15 @@ describe.runIf(Boolean(privateDatabase))(
         }
         const recording = comparable(observed);
         const layout = onSplitLayout ? "split" : "today";
-        if (process.env.RECORD_RESULT_NETWORK_BASE === "true") {
+        if (recordingBaseline()) {
           const bases = existsSync(basePath)
             ? JSON.parse(readFileSync(basePath, "utf8"))
             : {};
           bases[layout] = recording;
-          writeFileSync(basePath, `${JSON.stringify(bases, null, 2)}\n`);
+          writeRecordedBaselineText(
+            basePath,
+            `${JSON.stringify(bases, null, 2)}\n`,
+          );
         }
         const base: Record<string, ComparableObservation> = JSON.parse(
           readFileSync(basePath, "utf8"),
@@ -845,9 +854,20 @@ describe.runIf(Boolean(privateDatabase))(
             { title: "Mainnet elsewhere", summary: `Updated ${ELSEWHERE}` },
           ]);
         // The outcomes and the statements are origin/main's, unrewritten.
-        expect(Object.keys(recording)).toEqual(Object.keys(base));
+        expectRecordedParity(Object.keys(recording), Object.keys(base), {
+          caseName: "result fixture cases",
+        });
         for (const [name, expected] of Object.entries(base)) {
           const actual = recording[name];
+          expectRecordedParity(
+            actual,
+            { ...expected, digest: digest(expected.statements) },
+            {
+              caseName: name,
+              business: (value) =>
+                withoutRecordedFields(value, ["statements", "digest"]),
+            },
+          );
           expect(actual.outcome, name).toEqual(expected.outcome);
           expect(actual.statements, name).toEqual(expected.statements);
           expect(actual.digest, name).toBe(digest(expected.statements));
@@ -861,7 +881,9 @@ describe.runIf(Boolean(privateDatabase))(
           for (const [name, expected] of Object.entries(base)) {
             if (name === "settlement") continue;
             const actual = on[name];
-            expect(actual.outcome, `${name} on`).toEqual(expected.outcome);
+            expectRecordedParity(actual.outcome, expected.outcome, {
+              caseName: `${name} on`,
+            });
             // The room reads' first pass created their vendor grant, so only
             // the turn mounts' statements compare here.
             if (!name.startsWith("turn-results")) continue;
@@ -874,18 +896,38 @@ describe.runIf(Boolean(privateDatabase))(
               (statement) =>
                 !expected.statements.map(key).includes(key(statement)),
             );
-            expect(actual.statements, `${name} on`).toHaveLength(
-              expected.statements.length,
+            expectRecordedParity(
+              {
+                outcome: actual.outcome,
+                statements: [actual.statements.length, onlyOnMain.length],
+              },
+              {
+                outcome: expected.outcome,
+                statements: [expected.statements.length, 1],
+              },
+              {
+                caseName: `${name} on statement inventory`,
+                business: (value) =>
+                  withoutRecordedFields(value, ["statements"]),
+              },
             );
-            expect(onlyOnMain, `${name} on`).toHaveLength(1);
             const projected = onlyOnMain[0].text.replace(
               `SELECT ${turnColumn} FROM`,
               `SELECT ${turnColumn}, "shared"."soko_bot_turn"."network" FROM`,
             );
             expect(projected, `${name} on`).not.toBe(onlyOnMain[0].text);
-            expect(onlyOn, `${name} on`).toEqual([
-              { text: projected, binds: onlyOnMain[0].binds },
-            ]);
+            expectRecordedParity(
+              { outcome: actual.outcome, statements: onlyOn },
+              {
+                outcome: expected.outcome,
+                statements: [{ text: projected, binds: onlyOnMain[0].binds }],
+              },
+              {
+                caseName: `${name} on turn Network column`,
+                business: (value) =>
+                  withoutRecordedFields(value, ["statements"]),
+              },
+            );
           }
         }
       } finally {
@@ -1018,12 +1060,15 @@ describe.runIf(Boolean(privateDatabase))(
         import.meta.url,
       );
       const layout = onSplitLayout ? "split" : "today";
-      if (process.env.RECORD_RESULT_CREDENTIALS_BASE === "true") {
+      if (recordingBaseline()) {
         const bases = existsSync(credentialsPath)
           ? JSON.parse(readFileSync(credentialsPath, "utf8"))
           : {};
         bases[layout] = cells;
-        writeFileSync(credentialsPath, `${JSON.stringify(bases, null, 2)}\n`);
+        writeRecordedBaselineText(
+          credentialsPath,
+          `${JSON.stringify(bases, null, 2)}\n`,
+        );
       }
       const base: typeof cells = JSON.parse(
         readFileSync(credentialsPath, "utf8"),
@@ -1062,9 +1107,16 @@ describe.runIf(Boolean(privateDatabase))(
             ),
             cell,
           ).toEqual(JSON.parse(unseen));
-        } else expect(cells[cell], cell).toEqual(expected);
+        } else
+          expectRecordedParity(cells[cell], expected, {
+            caseName: cell,
+            business: (value) =>
+              withoutRecordedFields(value, ["statements", "digest"]),
+          });
       }
-      expect(Object.keys(cells)).toEqual(Object.keys(base));
+      expectRecordedParity(Object.keys(cells), Object.keys(base), {
+        caseName: "credential fixture cases",
+      });
       // The message whose turn id is no UUID is answered, as on main.
       expect(cells["session / no header / access / batch"]?.status).toBe(200);
       // Carbon, round 3: a Preprod-bound key the header contradicts, or

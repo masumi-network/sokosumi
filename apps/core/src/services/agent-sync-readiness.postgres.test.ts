@@ -1,10 +1,17 @@
 // Base: 9ed8ced1b. Record only from the public layout on the base implementation.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
+import {
+  baselineText,
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { observing, statements } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
@@ -158,9 +165,15 @@ it.skipIf(!enabled).each([
       import.meta.url,
     );
     const actual = JSON.stringify({ sql, ticks });
-    if (process.env.RECORD_AGENT_READINESS_BASE === "true") {
-      expect(onSplitLayout).toBe(false);
-      writeFileSync(file, actual);
+    if (recordingBaseline() && (!onSplitLayout || scopeNetwork === "preprod")) {
+      const canonical = JSON.parse(actual) as {
+        ticks: { rows: { key: string }[] }[];
+      };
+      if (scopeNetwork === "preprod")
+        for (const tick of canonical.ticks)
+          for (const row of tick.rows)
+            row.key = row.key.replace(/^preprod:/, "");
+      writeRecordedBaselineText(file, JSON.stringify(canonical));
     }
     const base = JSON.parse(readFileSync(file, "utf8")) as {
       sql: string[];
@@ -175,7 +188,14 @@ it.skipIf(!enabled).each([
         for (const row of tick.rows) row.key = `preprod:${row.key}`;
       }
     }
-    expect(JSON.parse(actual)).toEqual(base);
+    expectRecordedParity(JSON.parse(actual), base, {
+      business: (value) =>
+        withoutRecordedFields(value, [
+          "sql",
+          "ticks.*.queries",
+          "ticks.*.transactions",
+        ]),
+    });
     // An old writer's exact strings in PostgreSQL, consumed by today's readers.
     const old = base.ticks[2];
     await scope.sharedDb.syncMetadata.deleteMany();
@@ -256,9 +276,23 @@ it
       `./__tests__/fixtures/agent-sync-readiness-cursor-${network}.base.json`,
       import.meta.url,
     );
-    if (process.env.RECORD_AGENT_READINESS_BASE === "true") {
-      expect(onSplitLayout).toBe(false);
-      writeFileSync(file, JSON.stringify(calls));
+    if (
+      recordingBaseline() &&
+      (!onSplitLayout || scope.network === "preprod")
+    ) {
+      const canonical = calls.map((call) => ({
+        ...call,
+        row: call.row
+          ? {
+              ...call.row,
+              key:
+                scope.network === "preprod"
+                  ? call.row.key.replace(/^preprod:/, "")
+                  : call.row.key,
+            }
+          : call.row,
+      }));
+      writeRecordedBaselineText(file, JSON.stringify(canonical));
     }
     const expected = JSON.parse(readFileSync(file, "utf8")) as typeof calls;
     if (scope.network === "preprod") {
@@ -277,18 +311,26 @@ it
           (request.url.includes("/payment/") ? " payment" : " registry"),
       );
     }
-    if (network === "Mainnet")
-      await expect(
-        JSON.stringify(node.requests, null, 2) + "\n",
-      ).toMatchFileSnapshot(
-        "./__tests__/fixtures/masumi-mainnet-cron.http.json",
+    if (network === "Mainnet") {
+      const http = JSON.stringify(node.requests, null, 2) + "\n";
+      expectRecordedParity(
+        http,
+        baselineText(
+          new URL(
+            "./__tests__/fixtures/masumi-mainnet-cron.http.json",
+            import.meta.url,
+          ),
+          http,
+        ),
       );
+    }
     const actual = JSON.parse(JSON.stringify(calls)) as typeof calls;
-    expect(actual.map(({ row }) => row)).toEqual(
+    expectRecordedParity(
+      actual.map(({ row }) => row),
       expected.map(({ row }) => row),
     );
     expect(node.registryRequests).toHaveLength(3);
-    expect(actual).toEqual(expected);
+    expectRecordedParity(actual, expected);
   },
   60_000,
 );

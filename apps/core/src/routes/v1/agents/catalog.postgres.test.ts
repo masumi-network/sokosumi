@@ -1,7 +1,13 @@
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 // Recorded on origin/main at 18d849492, with the same routes, seed and clock.
 // RECORD_AGENT_CATALOG_BASE=true writes the public-layout recording.
 import "@hono/zod-openapi";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import { afterAll, expect, it, onTestFinished, vi } from "vitest";
@@ -90,7 +96,7 @@ const ids = [
 ];
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-const recording = process.env.RECORD_AGENT_CATALOG_BASE === "true";
+const recording = recordingBaseline() && !onSplitLayout;
 
 // Import the full /v1 router during file collection, as the recording did.
 // A busy worker can take minutes to transform it before any test starts.
@@ -350,9 +356,24 @@ it
       if (scopeNetwork === "preprod") return;
       if (recording) {
         expect(onSplitLayout).toBe(false);
-        writeFileSync(path, JSON.stringify(result, null, 2) + "\n");
+        writeRecordedBaselineText(path, JSON.stringify(result, null, 2) + "\n");
       } else {
-        expect(result).toEqual(JSON.parse(readFileSync(path, "utf8")));
+        const business = (value: unknown) => {
+          const captured = value as typeof result;
+          return Object.fromEntries(
+            Object.entries(captured.calls).map(([name, index]) => [
+              name,
+              withoutRecordedFields(captured.results[index], [
+                "count",
+                "transactions",
+                "outside",
+              ]),
+            ]),
+          );
+        };
+        expectRecordedParity(result, JSON.parse(readFileSync(path, "utf8")), {
+          business,
+        });
       }
     } finally {
       vi.useRealTimers();

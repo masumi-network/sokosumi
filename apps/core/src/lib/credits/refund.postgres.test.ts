@@ -23,6 +23,10 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
+import {
+  expectRecordedParity,
+  recordingBaseline,
+} from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { baseFile, plain, statements, thrown } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
@@ -119,7 +123,7 @@ const LAYOUT = onSplitLayout ? "split layout" : "today's layout";
 
 const base = baseFile(
   fileURLToPath(new URL("./refund.base.json", import.meta.url)),
-  process.env.RECORD_CREDIT_REFUND_BASE === "true",
+  recordingBaseline(),
   // No debit is written: every statement is compared as recorded.
   { debitMoved: false },
 );
@@ -1120,8 +1124,10 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
           base.expectAsOnBase(caseKey, observed);
         }
         if (onSplitLayout && (kind === "seam" || kind === "job")) {
-          expect(sameOnBothLayouts(observed)).toEqual(
+          expectRecordedParity(
+            sameOnBothLayouts(observed),
             sameOnBothLayouts(recordedOnToday(caseKey)),
+            { caseName: caseKey },
           );
         }
       };

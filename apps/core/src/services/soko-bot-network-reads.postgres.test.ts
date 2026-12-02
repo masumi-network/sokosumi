@@ -1,8 +1,9 @@
+import { writeFileSync } from "node:fs";
+import { baselineValue, expectRecordedParity } from "@/test/parity-baseline";
 import { createFixtureDelegation } from "@/test-fixtures/delegation-job-writes";
 import "@hono/zod-openapi";
 
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
 import type { Prisma } from "@sokosumi/database";
 import { workspaceRepository } from "@sokosumi/database/repositories";
 import { sharedTable } from "@sokosumi/database/sql-tables";
@@ -52,7 +53,6 @@ import {
   resolveChatResultReference,
 } from "./chat-result-preview.service";
 import { SokoBotControlPlane } from "./soko-bot-control-plane.service";
-import baseline from "./soko-bot-network-reads.base.json";
 import {
   requireMutationAuthority,
   requireWriteScope,
@@ -699,15 +699,21 @@ describe.runIf(Boolean(privateDatabase))(
           actionResponse: json(action.outcome),
         };
         if (!onSplitLayout) {
-          expect(
-            Object.fromEntries(
-              Object.entries(outputs).map(([field, value]) => [
-                field,
-                createHash("sha256").update(value).digest("hex"),
-              ]),
+          const hashes = Object.fromEntries(
+            Object.entries(outputs).map(([field, value]) => [
+              field,
+              createHash("sha256").update(value).digest("hex"),
+            ]),
+          );
+          expectRecordedParity(
+            hashes,
+            baselineValue(
+              new URL("./soko-bot-network-reads.base.json", import.meta.url),
+              hashes,
+              [name],
             ),
-            `${name} bytes from origin/main 3da719187`,
-          ).toEqual(baseline[name]);
+            { caseName: name },
+          );
         }
         observations[name] = {
           ...outputs,

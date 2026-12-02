@@ -5,6 +5,7 @@ import { Client, type Pool } from "pg";
 import type Stripe from "stripe";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fixtureChargeIds } from "@/test/charge-link";
+import { recordingBaseline } from "@/test/parity-baseline";
 
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
@@ -100,7 +101,7 @@ vi.mock("@/services/task-topup.service", async (original) => {
 
 const base = baseFile(
   fileURLToPath(new URL("./grant-stripe.base.json", import.meta.url)),
-  process.env.RECORD_GRANT_STRIPE_BASE === "true",
+  recordingBaseline(),
   { debitMoved: false },
 );
 async function loadCore() {

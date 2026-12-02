@@ -1,3 +1,9 @@
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 /**
  * Slice 25-3: Job writes that move no money, shared Task move Job update,
  * and refusal of Preprod Job shares.
@@ -242,7 +248,7 @@ vi.mock("@/lib/evlog", async (load) => {
 const BASE_DATABASE_URL =
   process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-const recording = process.env.RECORD_JOB_WRITES_BASE === "true";
+const recording = recordingBaseline();
 const rawTracePath = process.env.JOB_WRITES_RAW_PATH;
 const raceTracePath = process.env.JOB_WRITES_RACE_PATH;
 const basePath = new URL("./writes.base.json", import.meta.url);
@@ -1999,8 +2005,10 @@ describe.runIf(enabled && !onSplitLayout)(
               values,
             }));
             if (
-              name === "move_task_noop" ||
-              name === "move_task_with_job_to_org_b"
+              !recording &&
+              !baseline?.__recordedOnHead &&
+              (name === "move_task_noop" ||
+                name === "move_task_with_job_to_org_b")
             ) {
               // Restore the historical position of the debit after checking both relation reads.
               const linkIndex = name === "move_task_noop" ? 48 : 63;
@@ -2044,6 +2052,16 @@ describe.runIf(enabled && !onSplitLayout)(
 
             const expected = baseline[key];
             expect(expected, `missing baseline ${key}`).toBeDefined();
+            expectRecordedParity(entry, expected, {
+              caseName: key,
+              part: "SQL list / bindings / order",
+              business: (value) =>
+                withoutRecordedFields(value, [
+                  "statementCount",
+                  "statementsOrdered",
+                  "txBoundaries",
+                ]),
+            });
             expect(entry.status, key).toBe(expected.status);
             expect(entry.body, `${key} body`).toBe(expected.body);
             expect(
@@ -2145,7 +2163,10 @@ describe.runIf(enabled && !onSplitLayout)(
       }
 
       if (recording) {
-        writeFileSync(basePath, `${JSON.stringify(nextBaseline, null, 2)}\n`);
+        writeRecordedBaselineText(
+          basePath,
+          `${JSON.stringify({ ...nextBaseline, __recordedOnHead: true }, null, 2)}\n`,
+        );
       }
       if (rawTracePath) {
         writeFileSync(rawTracePath, `${JSON.stringify(recorded, null, 2)}\n`);

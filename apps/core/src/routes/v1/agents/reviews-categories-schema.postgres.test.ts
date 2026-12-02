@@ -1,8 +1,14 @@
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaselineText,
+} from "@/test/parity-baseline";
 // Recorded on origin/main at 48866eb2b, with the same routes, seed and clock.
 // RECORD_AGENT_CATALOG_PR2_BASE=true writes the public-layout recording.
 import "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -126,7 +132,7 @@ const v2Policy = "a".repeat(56);
 const v2Address = "addr_test1_pr2_v2_contract";
 const readinessKey = "cardano-v2-rail-readiness";
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-const recording = process.env.RECORD_AGENT_CATALOG_PR2_BASE === "true";
+const recording = recordingBaseline() && !onSplitLayout;
 
 function replaceLabels(text: string, labels: ReadonlyMap<string, string>) {
   let out = text;
@@ -1050,10 +1056,17 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
       } as RecordedSnapshot;
       if (recording) {
         expect(onSplitLayout).toBe(false);
-        writeFileSync(path, `${JSON.stringify(result, null, 2)}\n`);
+        writeRecordedBaselineText(path, `${JSON.stringify(result, null, 2)}\n`);
       } else {
         const base = JSON.parse(readFileSync(path, "utf8")) as RecordedSnapshot;
-        expect(expandRecorded(result)).toEqual(expectedFromBase(base));
+        expectRecordedParity(expandRecorded(result), expectedFromBase(base), {
+          business: (value) =>
+            withoutRecordedFields(value, [
+              "*.count",
+              "*.transactions",
+              "*.outside",
+            ]),
+        });
       }
 
       // Allowed behaviour change: naming Preprod while Preprod is off returns

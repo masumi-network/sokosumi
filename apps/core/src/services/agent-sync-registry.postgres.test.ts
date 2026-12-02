@@ -1,6 +1,5 @@
 // The public-layout recording commit ran the writers at de314fe8c.
 // The notification statement and matched rows reflect the Network predicate.
-import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import {
@@ -17,6 +16,11 @@ import {
   registrySyncRevision,
   stubMasumiSyncHttp,
 } from "@/test/masumi-sync-http";
+import {
+  baselineValue,
+  expectRecordedParity,
+  withoutRecordedFields,
+} from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
   observing,
@@ -482,7 +486,10 @@ it
         await expect(crossed()).rejects.toThrow("does not belong");
       expect(node.requests).toHaveLength(sends);
     }
-    expect(actual).toEqual(JSON.parse(readFileSync(file, "utf8")));
+    expectRecordedParity(actual, baselineValue(file, actual), {
+      business: (value) =>
+        withoutRecordedFields(value, ["*.queries", "*.transactions"]),
+    });
   },
   60_000,
 );

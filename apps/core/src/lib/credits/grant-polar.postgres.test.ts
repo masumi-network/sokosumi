@@ -28,8 +28,8 @@ import { Hono } from "hono";
 import { ok } from "neverthrow";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
-
 import { coreLogEntries, expectCoreLog } from "@/test/core-log";
+import { recordingBaseline } from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
   baseFile,
@@ -211,7 +211,7 @@ const BASE_FILE = fileURLToPath(
 );
 const { expectAsOnBase } = baseFile(
   BASE_FILE,
-  process.env.RECORD_GRANT_POLAR_BASE === "true",
+  recordingBaseline(),
   // No debit is written by `recordSpend`: every statement as recorded.
   { debitMoved: false },
 );
