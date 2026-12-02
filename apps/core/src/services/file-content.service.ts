@@ -326,17 +326,20 @@ export async function openStoredFileContentStream(input: {
 
   // From whichever store holds it: a data room's files are in the private
   // one, and this route is the only way in to them.
-  const read = await driveRead(input.objectKey, { range: input.range }).catch(
-    (error: unknown) => {
-      // Distinct from 404: the entry is real, the store is simply not reachable
-      // from this deployment. A caller should retry, not conclude it is gone.
-      if (error instanceof HTTPException) throw error;
-      if (input.range && isRangeNotSatisfiableBlobError(error)) {
-        throw new HTTPException(416, { message: "Range Not Satisfiable" });
-      }
-      return null;
-    },
-  );
+  // Text is what a person edits and saves back: a CDN copy of the text from
+  // before the last save would be edited as if it were current.
+  const read = await driveRead(input.objectKey, {
+    range: input.range,
+    useCache: !(input.mimeType ?? "").startsWith("text/"),
+  }).catch((error: unknown) => {
+    // Distinct from 404: the entry is real, the store is simply not reachable
+    // from this deployment. A caller should retry, not conclude it is gone.
+    if (error instanceof HTTPException) throw error;
+    if (input.range && isRangeNotSatisfiableBlobError(error)) {
+      throw new HTTPException(416, { message: "Range Not Satisfiable" });
+    }
+    return null;
+  });
   if (!read) throw notFound("File bytes are no longer available");
 
   const totalSize = totalSizeFromContentRange(read.contentRange);

@@ -226,76 +226,78 @@ export function DocumentPage(props: Props) {
 
   return (
     <div className="documents-page mx-auto flex min-h-[calc(100dvh-4rem)] w-full flex-col">
-      <header
-        className="sticky top-0 z-10 flex h-12 items-center gap-2 bg-background px-3 transition-opacity duration-150 data-[quiet=true]:opacity-40 print:hidden"
-        data-quiet={typing || focus}
-      >
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t("back")}
-          onClick={() => router.back()}
+      <header className="sticky top-0 z-10 bg-background print:hidden">
+        <div
+          className="flex h-12 items-center gap-2 px-3 transition-opacity duration-150 data-[quiet=true]:opacity-40"
+          data-quiet={typing || focus}
         >
-          <ChevronLeft className="size-4" />
-        </Button>
-        <h1 className="truncate font-medium text-sm">{props.name}</h1>
-        <span className="text-muted-foreground text-xs" role="status">
-          {label}
-        </span>
-        <span className="flex-1" />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label={t("more")}>
-              <MoreHorizontal className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => setSource((s) => !s)}>
-              {source ? t("showDocument") : t("showSource")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setFocus((f) => !f)}>
-              {t("focus")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setOutline((o) => !o)}>
-              {t("outline")}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={() => download(props.name, "text/markdown", text)}
-            >
-              {t("exportMarkdown")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={async () => {
-                const { renderToStaticMarkup } = await import(
-                  "react-dom/server"
-                );
-                download(
-                  props.name.replace(/\.\w+$/, "") + ".html",
-                  "text/html",
-                  `<!doctype html><meta charset="utf-8"><title>${props.name}</title><body>${renderToStaticMarkup(<Markdown>{text}</Markdown>)}`,
-                );
-              }}
-            >
-              {t("exportHtml")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => window.print()}>
-              {t("exportPdf")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() =>
-                navigator.clipboard
-                  .writeText(text)
-                  .then(() => toast.success(t("copied")))
-              }
-            >
-              {t("copyMarkdown")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button size="sm" onClick={() => setShare(true)}>
-          {t("share")}
-        </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t("back")}
+            onClick={() => router.back()}
+          >
+            <ChevronLeft className="size-4" />
+          </Button>
+          <h1 className="truncate font-medium text-sm">{props.name}</h1>
+          <span className="text-muted-foreground text-xs" role="status">
+            {label}
+          </span>
+          <span className="flex-1" />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label={t("more")}>
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setSource((s) => !s)}>
+                {source ? t("showDocument") : t("showSource")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setFocus((f) => !f)}>
+                {t("focus")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setOutline((o) => !o)}>
+                {t("outline")}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => download(props.name, "text/markdown", text)}
+              >
+                {t("exportMarkdown")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={async () => {
+                  const { renderToStaticMarkup } = await import(
+                    "react-dom/server"
+                  );
+                  download(
+                    props.name.replace(/\.\w+$/, "") + ".html",
+                    "text/html",
+                    `<!doctype html><meta charset="utf-8"><title>${props.name}</title><body>${renderToStaticMarkup(<Markdown>{text}</Markdown>)}`,
+                  );
+                }}
+              >
+                {t("exportHtml")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => window.print()}>
+                {t("exportPdf")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() =>
+                  navigator.clipboard
+                    .writeText(text)
+                    .then(() => toast.success(t("copied")))
+                }
+              >
+                {t("copyMarkdown")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button size="sm" onClick={() => setShare(true)}>
+            {t("share")}
+          </Button>
+        </div>
       </header>
 
       {conflict && (
