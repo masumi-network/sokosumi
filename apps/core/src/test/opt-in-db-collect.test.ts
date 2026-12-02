@@ -107,12 +107,12 @@ describe("PostgreSQL run test limit", () => {
     expect(await unitTestTimeout(["calendar-erasure"])).toBe(50_000);
   });
 
-  it("keeps the unit run on Vitest's 5 s", async ({ task }) => {
+  it("keeps the unit run on Vitest's 5 s", async () => {
+    // Unset means Vitest's default. Not this file's own limit: a mixed
+    // PostgreSQL run collects it too and gives it 50 s.
     expect(await unitTestTimeout([])).toBeUndefined();
     expect(
       await unitTestTimeout(["src/routes/v1/projects/get.test.ts"]),
     ).toBeUndefined();
-    // This file runs in the unit run: the limit Vitest resolved for it.
-    expect(task.timeout).toBe(5_000);
   });
 });
