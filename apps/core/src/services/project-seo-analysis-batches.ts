@@ -105,7 +105,8 @@ async function checkSummaries(
 /**
  * Every check of each batch that has a check in `inView`, with its status and result. The page and date filters of
  * the read do not cut a batch: its siblings, their Task status and their saved results are read again here, and the
- * results the workspace already loaded are reused. A check names its Task only where the reader can see that Task;
+ * results the workspace already loaded are reused. `read` is the workspace's Task read: its Tasks are not read again,
+ * so a check here and the active check say the same. A check names its Task only where the reader can see that Task;
  * `pageCheckTaskIds` holds every page check's Task, for the runs rows that the reader sees without the Task.
  */
 export async function loadSeoAnalysisBatches(
@@ -115,6 +116,10 @@ export async function loadSeoAnalysisBatches(
   pages: { id: string; url: string }[],
   privateMetricsAllowed: boolean,
   includePrivateIndexing: boolean,
+  read: {
+    ids: ReadonlySet<string>;
+    tasks: { id: string; status: string; archivedAt: Date | null }[];
+  },
 ): Promise<{ batches: SeoAnalysisBatch[]; pageCheckTaskIds: Set<string> }> {
   const knownTasks = new Set(inView.map((row) => row.taskId));
   const resultTasks = [
@@ -157,14 +162,15 @@ export async function loadSeoAnalysisBatches(
     },
   });
   const taskIds = children.flatMap((row) => (row.taskId ? [row.taskId] : []));
+  const unread = taskIds.filter((id) => !read.ids.has(id));
   const auditTaskIds = children.flatMap((row) =>
     row.kind === "audit_full" && row.taskId ? [row.taskId] : [],
   );
   const [tasks, results, privateRows] = await Promise.all([
-    taskIds.length
+    unread.length
       ? prisma.task.findMany({
           where: {
-            id: { in: taskIds },
+            id: { in: unread },
             ...seoLinkedTaskWhere(actor, privateMetricsAllowed),
           },
           select: { id: true, status: true, archivedAt: true },
@@ -189,7 +195,9 @@ export async function loadSeoAnalysisBatches(
         })
       : [],
   ]);
-  const taskById = new Map(tasks.map((task) => [task.id, task]));
+  const taskById = new Map(
+    [...read.tasks, ...tasks].map((task) => [task.id, task]),
+  );
   const checkStatus = (row: ProjectSeoAnalysis) =>
     seoAnalysisStatus(
       row.status,

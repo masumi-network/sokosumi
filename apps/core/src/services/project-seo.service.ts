@@ -35,8 +35,8 @@ import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.s
 import { withSeoActionImpact } from "./project-seo-action-impact";
 import { loadSeoAnalysisBatches } from "./project-seo-analysis-batches";
 import {
+  activeSeoAnalyses,
   seoActiveCheck,
-  seoActiveCheckIsStale,
 } from "./project-seo-analysis-concurrency";
 import { listProjectSeoMonitors } from "./project-seo-monitor.service";
 import { seoMonitorOfTasks } from "./project-seo-monitor-runs";
@@ -451,7 +451,7 @@ export async function getProjectSeoWorkspace(
     monitors,
     rankSources,
     brandTerms,
-    firstActiveCheck,
+    slots,
   ] = await Promise.all([
     prisma.projectSeoPage.findMany({
       where: seoOwnerWhere(actor),
@@ -493,7 +493,7 @@ export async function getProjectSeoWorkspace(
     loadSeoBrandTerms(actor),
     options.includeActiveCheck === false
       ? undefined
-      : seoActiveCheck(prisma, actor, privateMetricsAllowed),
+      : activeSeoAnalyses(prisma, actor),
   ]);
   const taskIds = [
     ...new Set([
@@ -515,10 +515,14 @@ export async function getProjectSeoWorkspace(
       ...analyses.flatMap((item) => (item.taskId ? [item.taskId] : [])),
     ]),
   ];
-  const taskRows = taskIds.length
+  // One Task read for the workspace, the active check and the check rows of its batches: they never disagree.
+  const snapshotTaskIds = [
+    ...new Set([...taskIds, ...(slots ?? []).map((slot) => slot.taskId)]),
+  ];
+  const snapshot = snapshotTaskIds.length
     ? await prisma.task.findMany({
         where: {
-          id: { in: taskIds },
+          id: { in: snapshotTaskIds },
           ...seoLinkedTaskWhere(actor, privateMetricsAllowed),
         },
         select: {
@@ -538,12 +542,8 @@ export async function getProjectSeoWorkspace(
         },
       })
     : [];
-  // The slot and the check statuses come from two reads. When the later Task read disagrees with the slot holder, the
-  // slot is read again: the response never shows one check as open and as ended.
-  const activeCheck =
-    firstActiveCheck && seoActiveCheckIsStale(firstActiveCheck, taskRows)
-      ? await seoActiveCheck(prisma, actor, privateMetricsAllowed)
-      : firstActiveCheck;
+  const taskRows = snapshot.filter((task) => taskIds.includes(task.id));
+  const activeCheck = slots && seoActiveCheck(slots, snapshot);
   const tasks = taskRows.map((task) => ({
     id: task.id,
     status: task.status,
@@ -644,6 +644,7 @@ export async function getProjectSeoWorkspace(
       pages,
       privateMetricsAllowed,
       options.includePrivateIndexing !== false,
+      { ids: new Set(snapshotTaskIds), tasks: snapshot },
     );
   const monitored = {
     ...workspace,

@@ -1124,7 +1124,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     });
   });
 
-  it("reads the slot again when its Task ends between the slot read and the status read", async () => {
+  it("shows no slot holder whose Task ended between the slot read and the Task read", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     const check = (await analyses()).find((row) => row.kind === "page_check")!;
     await prisma.task.updateMany({
@@ -1161,6 +1161,79 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("shows the slot holder as its batch row does when its Task fails after the Task read", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const check = (await analyses()).find((row) => row.kind === "page_check")!;
+    await prisma.task.updateMany({
+      where: { workspaceId, id: { not: check.taskId! } },
+      data: { status: "COMPLETED" },
+    });
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "INPUT_REQUIRED" },
+    });
+    // The Task fails before any Task read that follows the workspace's own.
+    const findMany = prisma.task.findMany.bind(prisma.task);
+    let read = false;
+    const spy = vi.spyOn(prisma.task, "findMany").mockImplementation(((
+      args: Parameters<typeof findMany>[0],
+    ) => {
+      if (read)
+        return prisma.task
+          .update({ where: { id: check.taskId! }, data: { status: "FAILED" } })
+          .then(() => findMany(args));
+      if (args?.select && "events" in args.select) read = true;
+      return findMany(args);
+    }) as typeof prisma.task.findMany);
+    try {
+      // The page filter leaves the check out of `analyses`: only its batch and the slot name it.
+      const workspace = await getProjectSeoWorkspace(actor, {
+        pageIds: [ids.aHome],
+      });
+      expect(read).toBe(true);
+      expect(workspace.activeCheck).toMatchObject({
+        analysisId: check.id,
+        status: "requested",
+        needsAttention: true,
+      });
+      expect(
+        workspace.analysisBatches
+          ?.flatMap((batch) => batch.checks)
+          .find((item) => item.analysisId === check.id),
+      ).toMatchObject({ status: "requested", needsAttention: true });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("shows no failed check as active, also while its Task holds the slot", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const check = (await analyses()).find((row) => row.kind === "page_check")!;
+    await prisma.task.updateMany({
+      where: { workspaceId, id: { not: check.taskId! } },
+      data: { status: "COMPLETED" },
+    });
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "RUNNING" },
+    });
+    // A rejected report fails the check; its Task stays open.
+    await prisma.projectSeoAnalysis.update({
+      where: { id: check.id },
+      data: { status: "failed", failureReason: "rejected" },
+    });
+
+    const workspace = await getProjectSeoWorkspace(actor, {
+      pageIds: [ids.aHome],
+    });
+    expect(workspace.activeCheck).toBeNull();
+    expect(
+      workspace.analysisBatches
+        ?.flatMap((batch) => batch.checks)
+        .find((item) => item.analysisId === check.id),
+    ).toMatchObject({ status: "failed" });
   });
 
   it("creates nothing new when the same request is sent again", async () => {

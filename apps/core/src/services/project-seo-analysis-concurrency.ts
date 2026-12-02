@@ -8,7 +8,6 @@ import type {
   ProjectSeoWorkspace,
   SeoActor,
 } from "@/schemas/project-seo.schema";
-import { seoLinkedTaskWhere } from "./project-seo-store";
 import { seoAnalysisStatus } from "./seo-analysis-status";
 
 type SeoActiveCheck = NonNullable<ProjectSeoWorkspace["activeCheck"]>;
@@ -61,13 +60,12 @@ type ActiveSeoAnalysisRow = {
   kind: string;
   status: string;
   taskId: string;
-  taskStatus: string;
   pageIds: string[];
   createdAt: Date;
 };
 
 /** The owner's checks whose Task is still open: the owner runs one check at a time, on any of its pages. */
-async function activeSeoAnalyses(
+export async function activeSeoAnalyses(
   db: Pick<Prisma.TransactionClient, "$queryRaw">,
   actor: Pick<SeoActor, "owner">,
   ignoreTaskId?: string,
@@ -77,7 +75,7 @@ async function activeSeoAnalyses(
       ? PrismaRaw.sql`a."auditId" = ${actor.owner.id}::uuid AND a."projectId" IS NULL`
       : PrismaRaw.sql`a."projectId" = ${actor.owner.id}::uuid AND a."auditId" IS NULL`;
   return db.$queryRaw<ActiveSeoAnalysisRow[]>`
-    SELECT a.id, a.kind, a.status, t.id AS "taskId", t.status::text AS "taskStatus", a."pageIds", a."createdAt"
+    SELECT a.id, a.kind, a.status, t.id AS "taskId", a."pageIds", a."createdAt"
     FROM ${sharedTable("project_seo_analysis")} a
     JOIN ${sharedTable("task")} t ON t.id = a."taskId"
     WHERE ${owner} AND ${SEO_SLOT_TASK}
@@ -115,46 +113,40 @@ export async function seoAuditsWithActiveCheck(
 }
 
 /**
- * The check that makes `requireNoActiveSeoAnalysis` refuse a new one, read with the same rule. Null when none does.
- * Its Task's status and id show only where the reader can see that Task; otherwise the stored status speaks.
+ * The check that makes `requireNoActiveSeoAnalysis` refuse a new one, from the `slots` of `activeSeoAnalyses` and the
+ * reader's one Task read, which holds every slot Task the reader can see. The check rows of the response read the same
+ * Tasks, so a check this read shows ended, or one that already failed, is not shown as open. Null when none is left.
+ * A Task the reader cannot see shows neither its status nor its id; the stored status speaks.
  */
-export async function seoActiveCheck(
-  db: Pick<Prisma.TransactionClient, "$queryRaw" | "task">,
-  actor: Pick<SeoActor, "owner" | "workspaceId" | "userId">,
-  ownerPrivateAccess: boolean,
-): Promise<SeoActiveCheck | null> {
-  const rows = await activeSeoAnalyses(db, actor);
-  const visible = new Set(
-    rows.length
-      ? (
-          await db.task.findMany({
-            where: {
-              id: { in: rows.map((row) => row.taskId) },
-              ...seoLinkedTaskWhere(actor, ownerPrivateAccess),
-            },
-            select: { id: true },
-          })
-        ).map((task) => task.id)
-      : [],
-  );
-  const checks = rows.map((row) => {
-    const taskStatus = visible.has(row.taskId) ? row.taskStatus : undefined;
-    return {
-      analysisId: row.id,
-      kind: row.kind as SeoActiveCheck["kind"],
-      // A saved result does not free the slot while its Task stays open.
-      status:
-        seoAnalysisStatus(
-          row.status,
-          taskStatus ? { status: taskStatus } : undefined,
-        ) === "requested"
-          ? ("requested" as const)
-          : ("running" as const),
-      pageIds: row.pageIds,
-      createdAt: row.createdAt.toISOString(),
-      taskId: taskStatus ? row.taskId : null,
-      needsAttention: SEO_ATTENTION_TASK_STATUSES.includes(taskStatus ?? ""),
-    };
+export function seoActiveCheck(
+  slots: ActiveSeoAnalysisRow[],
+  tasks: { id: string; status: TaskStatus; archivedAt: Date | null }[],
+): SeoActiveCheck | null {
+  const checks = slots.flatMap((row) => {
+    const task = tasks.find((item) => item.id === row.taskId);
+    const status = seoAnalysisStatus(row.status, task);
+    if (
+      status === "failed" ||
+      (task && SEO_INACTIVE_TASK_STATUSES.includes(task.status))
+    )
+      return [];
+    return [
+      {
+        analysisId: row.id,
+        kind: row.kind as SeoActiveCheck["kind"],
+        // A saved result does not free the slot while its Task stays open.
+        status:
+          status === "requested"
+            ? ("requested" as const)
+            : ("running" as const),
+        pageIds: row.pageIds,
+        createdAt: row.createdAt.toISOString(),
+        taskId: task ? row.taskId : null,
+        needsAttention: SEO_ATTENTION_TASK_STATUSES.includes(
+          task?.status ?? "",
+        ),
+      },
+    ];
   });
   // A check that waits for its owner comes first: the reader can move it on.
   const rank = (check: SeoActiveCheck) =>
@@ -168,27 +160,6 @@ export async function seoActiveCheck(
         b.createdAt.localeCompare(a.createdAt) ||
         a.analysisId.localeCompare(b.analysisId),
     )[0] ?? null
-  );
-}
-
-/**
- * Whether a later read of the active check's Task disagrees with it: the Task ended or was archived, its wait for the
- * owner changed, or the agent started it. A Task the later read does not hold cannot disagree.
- */
-export function seoActiveCheckIsStale(
-  check: SeoActiveCheck,
-  tasks: { id: string; status: TaskStatus; archivedAt: Date | null }[],
-): boolean {
-  const task = check.taskId
-    ? tasks.find((row) => row.id === check.taskId)
-    : undefined;
-  if (!task) return false;
-  return (
-    task.archivedAt !== null ||
-    SEO_INACTIVE_TASK_STATUSES.includes(task.status) ||
-    SEO_ATTENTION_TASK_STATUSES.includes(task.status) !==
-      check.needsAttention ||
-    (check.status === "requested" && task.status === TaskStatus.RUNNING)
   );
 }
 

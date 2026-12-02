@@ -324,7 +324,7 @@ vi.mock("@/lib/db/prisma", () => {
       },
     },
     $queryRaw: async (query: TemplateStringsArray, id: string) => {
-      if (query.join("").includes('AS "taskStatus"')) {
+      if (query.join("").includes('AS "taskId", a."pageIds"')) {
         state.activeCheckReads++;
         return [];
       }
