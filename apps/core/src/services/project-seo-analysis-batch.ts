@@ -102,6 +102,7 @@ export function seoAnalysisBatchChildren(
       (entry) => entry.pageId === focusPageId,
     )?.propertyId;
     const host = pages[0] && new URL(pages[0].url).host;
+    // Every page a sibling audit of this host reads, its focus page and the pages it was given: that audit pays for them.
     const excludePageUrls = scopePages
       .filter(
         (page) => !pageIds.includes(page.id) && new URL(page.url).host === host,

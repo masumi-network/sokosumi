@@ -791,6 +791,10 @@ describe("public SEO report trust boundary", () => {
     expect(() => check(one, 1, [added])).toThrow("frozen page scope");
     expect(() => check(failed, 2, [other])).toThrow("frozen page scope");
     expect(() => check(one, 1, [other])).not.toThrow();
+    // The worker reads an escaped unreserved character as the character itself: it is the same page.
+    expect(() => check(one, 1, ["https://shop.example.test/%61dded"])).toThrow(
+      "frozen page scope",
+    );
   });
 
   it("keeps a site audit's strategy results: page per keyword group, and only web links as targets", () => {
