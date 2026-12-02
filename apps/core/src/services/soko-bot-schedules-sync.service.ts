@@ -1239,15 +1239,21 @@ export class SokoBotSchedulesSyncService {
             lastDelivered,
           });
           // Preserve legacy null-prompt rows (`expectedPrompt: null`), and keep
-          // non-null run prompts equal to `message` so `bindScheduleReservation`
-          // binds cleanly on the wrapped prompt.
+          // non-null run prompts equal to `message` under the claimed lease so
+          // a stalled worker cannot clobber a reclaiming worker's prompt.
           if (run.prompt !== null) {
-            await (
+            const updated = await (
               sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
-            ).sokoBotScheduleRun.update({
-              where: { id: run.id },
+            ).sokoBotScheduleRun.updateMany({
+              where: {
+                id: run.id,
+                status: "CLAIMED",
+                attempt: run.attempt,
+                leaseToken: run.leaseToken,
+              },
               data: { prompt: message },
             });
+            if (updated.count === 0) return "deferred";
           }
         }
         const started = await sokoBotControlPlane.startTurn({

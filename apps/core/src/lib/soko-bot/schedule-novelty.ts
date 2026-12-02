@@ -11,19 +11,26 @@ import {
   parseActionNarrative,
   parseActionNarrativeText,
 } from "@/lib/soko-bot/action-response";
+import {
+  buildCustomSchedulePrompt,
+  CUSTOM_SCHEDULE_RULES_MARKER,
+  type LastDeliveredScheduleMessage,
+  MAX_LAST_DELIVERED_CHARS,
+  stripCustomSchedulePromptFraming,
+} from "@/lib/soko-bot/custom-schedule-prompt";
 import { askSmallModel } from "@/lib/soko-bot/small-model";
 import {
   ACTION_CAPABILITIES,
   isExternalEffectToolCall,
 } from "@/lib/soko-bot/tool-effects";
 
-export const CUSTOM_SCHEDULE_RULES_MARKER = "[Scheduled check rules]";
-export const MAX_LAST_DELIVERED_CHARS = 600;
-
-export interface LastDeliveredScheduleMessage {
-  scheduledFor: Date;
-  text: string;
-}
+export {
+  buildCustomSchedulePrompt,
+  CUSTOM_SCHEDULE_RULES_MARKER,
+  type LastDeliveredScheduleMessage,
+  MAX_LAST_DELIVERED_CHARS,
+  stripCustomSchedulePromptFraming,
+};
 
 export interface CustomScheduleNoveltyDecision {
   shouldPost: boolean;
@@ -31,10 +38,11 @@ export interface CustomScheduleNoveltyDecision {
 }
 
 /**
- * CMO tools that write visible marketing artifacts (Brand Brain, strategy,
- * monthly pieces, comment replies, SEO suggestions) outside `ACTION_CAPABILITIES`.
+ * Visible write / state-changing tools outside `ACTION_CAPABILITIES` (CMO
+ * marketing artifacts, background run control, reply watches, competitor feeds,
+ * and batch social post edits).
  */
-const CMO_VISIBLE_WRITE_CAPABILITIES: ReadonlySet<string> = new Set([
+const EXTRA_VISIBLE_WRITE_CAPABILITIES: ReadonlySet<string> = new Set([
   "save_brand_brain",
   "save_strategy",
   "report_update",
@@ -42,6 +50,11 @@ const CMO_VISIBLE_WRITE_CAPABILITIES: ReadonlySet<string> = new Set([
   "write_strategy",
   "handle_social_comment",
   "save_seo_suggestions",
+  "start_background_run",
+  "stop_background_run",
+  "wait_for",
+  "save_competitor_feed",
+  "update_social_posts",
 ]);
 
 const scheduleNoveltySchema = z.object({
@@ -61,50 +74,6 @@ const NOVELTY_SYSTEM_PROMPT = [
 ].join(" ");
 
 /**
- * Removes the Core-appended custom-schedule runtime guidance block so retries
- * never double-wrap the prompt and owner-schedule room-permission parsing
- * inspects only the original schedule occurrence prompt.
- */
-export function stripCustomSchedulePromptFraming(prompt: string): string {
-  const index = prompt.indexOf(`\n\n${CUSTOM_SCHEDULE_RULES_MARKER}\n`);
-  return index >= 0 ? prompt.slice(0, index) : prompt;
-}
-
-function truncateExcerpt(text: string, maxChars: number): string {
-  const normalized = text.trim();
-  if (normalized.length <= maxChars) return normalized;
-  return `${normalized.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
-}
-
-/**
- * Wraps a custom schedule's runtime prompt with concise silence rules and,
- * when available, an excerpt of the last chat message actually delivered by
- * this same schedule.
- */
-export function buildCustomSchedulePrompt(input: {
-  schedulePrompt: string;
-  lastDelivered: LastDeliveredScheduleMessage | null;
-}): string {
-  const base = stripCustomSchedulePromptFraming(input.schedulePrompt).trimEnd();
-  const lines = [
-    CUSTOM_SCHEDULE_RULES_MARKER,
-    "This is a recurring scheduled check. Report ONLY what is genuinely new, changed, or needs the owner's action since the last update.",
-    "Do NOT repeat status items or open questions you already reported unless something changed or the schedule explicitly asks for an unconditional report every run (for example, a fixed reminder or an unconditional daily digest).",
-    "If nothing new happened and no action is needed, reply with the exact sentinel `Nothing to add.` (never translate it, and never write a 'no new changes found' summary).",
-  ];
-  const excerpt = input.lastDelivered?.text.trim()
-    ? truncateExcerpt(input.lastDelivered.text, MAX_LAST_DELIVERED_CHARS)
-    : null;
-  if (excerpt && input.lastDelivered) {
-    lines.push(
-      `Last delivered update (${input.lastDelivered.scheduledFor.toISOString()}):`,
-      excerpt,
-    );
-  }
-  return `${base}\n\n${lines.join("\n")}`;
-}
-
-/**
  * True when a completed tool call committed a visible workspace or external
  * write (excluding internal `update_memory` bookkeeping and reads/searches).
  */
@@ -117,7 +86,7 @@ export function isVisibleMutatingToolCall(call: {
   if (call.capability === "update_memory") return false;
   return (
     ACTION_CAPABILITIES.has(call.capability) ||
-    CMO_VISIBLE_WRITE_CAPABILITIES.has(call.capability) ||
+    EXTRA_VISIBLE_WRITE_CAPABILITIES.has(call.capability) ||
     isExternalEffectToolCall(call.capability, call.input)
   );
 }
@@ -194,7 +163,7 @@ export async function readLastDeliveredScheduleMessage(
     if (!row || !text) return null;
     return { scheduledFor: row.scheduledFor, text };
   }
-  const [row] = await prisma.$queryRaw<
+  const [row] = await scope.sharedDb.$queryRaw<
     { scheduledFor: Date; finalAnswer: string | null }[]
   >`
     SELECT r."scheduledFor", t."finalAnswer"
@@ -239,7 +208,7 @@ async function readScheduleRunForTurn(
       ? { scheduleId: row.scheduleId, schedule: row.schedule }
       : null;
   }
-  const [row] = await prisma.$queryRaw<
+  const [row] = await scope.sharedDb.$queryRaw<
     {
       scheduleId: string;
       name: string;

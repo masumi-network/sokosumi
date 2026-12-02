@@ -172,6 +172,19 @@ describe("isVisibleMutatingToolCall", () => {
       true,
     );
     expect(
+      isVisibleMutatingToolCall({ capability: "start_background_run" }),
+    ).toBe(true);
+    expect(
+      isVisibleMutatingToolCall({ capability: "stop_background_run" }),
+    ).toBe(true);
+    expect(isVisibleMutatingToolCall({ capability: "wait_for" })).toBe(true);
+    expect(
+      isVisibleMutatingToolCall({ capability: "save_competitor_feed" }),
+    ).toBe(true);
+    expect(
+      isVisibleMutatingToolCall({ capability: "update_social_posts" }),
+    ).toBe(true);
+    expect(
       isVisibleMutatingToolCall({
         capability: "investor_warm_paths",
         input: {
@@ -265,15 +278,23 @@ describe("readLastDeliveredScheduleMessage", () => {
     );
   });
 
-  it("uses split-layout raw SQL when network tables live in a separate schema", async () => {
+  it("uses scope.sharedDb.$queryRaw on split layout instead of global prisma.$queryRaw", async () => {
     const sentAt = new Date("2026-12-02T09:00:00.000Z");
     envState.split = true;
-    queryRawMock.mockResolvedValue([
-      { scheduledFor: sentAt, finalAnswer: "Split layout update." },
-    ]);
+    const scopeQueryRaw = vi
+      .fn()
+      .mockResolvedValue([
+        { scheduledFor: sentAt, finalAnswer: "Split layout update." },
+      ]);
+    const baseScope = createNetworkScope("mainnet");
+    const splitScope: typeof baseScope = Object.defineProperty(
+      Object.create(baseScope),
+      "sharedDb",
+      { value: { ...baseScope.sharedDb, $queryRaw: scopeQueryRaw } },
+    );
 
     const result = await readLastDeliveredScheduleMessage(
-      createNetworkScope("mainnet"),
+      splitScope,
       SCHEDULE_ID,
       TURN_ID,
     );
@@ -282,7 +303,8 @@ describe("readLastDeliveredScheduleMessage", () => {
       scheduledFor: sentAt,
       text: "Split layout update.",
     });
-    expect(queryRawMock).toHaveBeenCalledTimes(1);
+    expect(scopeQueryRaw).toHaveBeenCalledTimes(1);
+    expect(queryRawMock).not.toHaveBeenCalled();
     expect(scheduleRunFindFirstMock).not.toHaveBeenCalled();
   });
 });
