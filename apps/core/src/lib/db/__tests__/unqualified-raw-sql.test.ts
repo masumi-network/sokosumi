@@ -249,6 +249,7 @@ describe("unqualified table names in raw SQL", () => {
     ).toEqual([]);
   });
 
+  // Reads and matches 47 MB in 4,742 files: 0.2 s alone, 1.6 s in a loaded unit run, 7.7 s at worst.
   it("reports unqualified table names and fails only where enforced", () => {
     const found = repositoryFindings(unqualifiedTables);
     const counts = GROUPS.map((group) => {
@@ -267,5 +268,5 @@ describe("unqualified table names in raw SQL", () => {
       found.filter(({ file }) => ENFORCED.includes(groupOf(file))),
       "Name the table through sharedTable or netTable (@sokosumi/database/sql-tables).",
     ).toEqual([]);
-  });
+  }, 20_000);
 });
