@@ -3,11 +3,17 @@
 import type {
   CalendarConnection,
   CalendarTeamPerson,
+  WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
-import { layerStyle } from "@/app/calendar/calendar-model";
+import { hourOf, layerStyle } from "@/app/calendar/calendar-model";
+import {
+  type FreeSlot,
+  findFreeSlots,
+  unseenPeople,
+} from "@/app/calendar/find-a-time";
 import {
   parseQuickAdd,
   type QuickAddInput,
@@ -61,6 +67,10 @@ export interface EventFormProps {
   initial: EventFormValues;
   input: QuickAddInput;
   people: readonly CalendarTeamPerson[];
+  /** What the page read, every person's, and the days it covers: free time is found in them. */
+  entries: readonly WorkspaceCalendarEntry[];
+  range?: { fromDay: string; toDay: string };
+  timeZone: string;
   connections: readonly CalendarConnection[];
   /** Set after the calendar refused the write for want of scope. */
   scopeError: boolean;
@@ -91,6 +101,9 @@ export function CalendarEventForm({
   initial,
   input,
   people,
+  entries,
+  range,
+  timeZone,
   connections,
   scopeError,
   busy,
@@ -101,6 +114,7 @@ export function CalendarEventForm({
   className,
 }: EventFormProps) {
   const t = useTranslations("App.Calendar");
+  const format = useFormatter();
   const [values, setValues] = useState(initial);
   const report = (next: EventFormValues) =>
     onDraftChange?.({ date: next.date, start: next.start, end: next.end });
@@ -204,6 +218,34 @@ export function CalendarEventForm({
     if (!values.guests.includes(address))
       set("guests", [...values.guests, address]);
     setEmail("");
+  }
+  const invited = new Set(values.guests);
+  const guestMembers = members.filter((person) => invited.has(person.email!));
+  const guestIds = guestMembers.map((person) => person.id);
+  const [startH = 0, startM = 0] = values.start.split(":").map(Number);
+  const [endH = 0, endM = 0] = values.end.split(":").map(Number);
+  const length = endH * 60 + endM - (startH * 60 + startM);
+  const findTime = Boolean(range && !editingId && guestIds.length > 0);
+  const slots =
+    range && findTime
+      ? findFreeSlots({
+          entries,
+          personIds: input.viewerId ? [input.viewerId, ...guestIds] : guestIds,
+          range,
+          today: input.today,
+          nowHour: hourOf(new Date(), timeZone),
+          minutes: length > 0 ? length : 60,
+          timeZone,
+        })
+      : [];
+  const unseenIds = new Set(unseenPeople(entries, guestIds));
+  const unseen = guestMembers
+    .filter((person) => unseenIds.has(person.id))
+    .map((person) => person.name);
+  function handlePickSlot(slot: FreeSlot) {
+    const next = { ...values, ...slot };
+    setValues(next);
+    report(next);
   }
   const landsElsewhere = Boolean(parse && parse.kind !== "meetings");
   const canSave =
@@ -373,6 +415,48 @@ export function CalendarEventForm({
                       />
                     </span>
                   ))}
+                </div>
+              ) : null}
+              {findTime ? (
+                <div className="grid gap-1" data-testid="calendar-find-a-time">
+                  <span className="text-muted-foreground">
+                    {t("form.freeTitle")}
+                  </span>
+                  {slots.length > 0 ? (
+                    <div className="flex flex-wrap gap-1">
+                      {slots.map((slot) => (
+                        <button
+                          aria-pressed={
+                            slot.date === values.date &&
+                            slot.start === values.start
+                          }
+                          className="border-border hover:bg-quinary aria-pressed:bg-muted h-7 rounded-full border px-2.5 text-xs tabular-nums"
+                          key={`${slot.date}T${slot.start}`}
+                          onClick={() => handlePickSlot(slot)}
+                          type="button"
+                        >
+                          {format.dateTime(new Date(`${slot.date}T12:00:00Z`), {
+                            weekday: "short",
+                            day: "numeric",
+                            month: "short",
+                            timeZone: "UTC",
+                          })}
+                          {`, ${slot.start}`}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground leading-4">
+                      {t("form.freeNone")}
+                    </p>
+                  )}
+                  {unseen.length > 0 ? (
+                    <p className="text-muted-foreground leading-4">
+                      {t("form.freeUnseen", {
+                        names: format.list(unseen, { type: "conjunction" }),
+                      })}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               <Input

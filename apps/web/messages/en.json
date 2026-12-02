@@ -12192,6 +12192,7 @@
         "clearSearch": "Clear search"
       },
       "rail": {
+        "manageCalendars": "Manage calendars",
         "people": "People",
         "you": "you",
         "viewAs": "View as",
@@ -12414,6 +12415,9 @@
         "deleteBody": "The event is removed from your {provider} calendar and guests are told. This cannot be undone.",
         "guestSearch": "Add a name or e-mail",
         "addNotes": "Add notes",
+        "freeTitle": "Everyone's free",
+        "freeNone": "No time when everyone is free in this view. Try the next one.",
+        "freeUnseen": "No meetings visible for {names}. Their calendar may be private or not connected.",
         "undo": "Undo"
       },
       "show": {
