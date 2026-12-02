@@ -892,7 +892,9 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
     RETRIED_CASE_TIMEOUT,
   );
 
-  it(
+  // A long Serializable wait keeps other workers' predicate locks alive
+  // and can exhaust PostgreSQL's shared lock table.
+  it.runIf(process.env.RUN_HIRE_LOCK_HOLD === "true")(
     "answers 409 and writes nothing when a Task lock outlasts the transaction",
     async () => {
       expectCoreLog("warn", "Serializable database transaction expired");
