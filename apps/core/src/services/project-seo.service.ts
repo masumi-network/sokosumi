@@ -12,6 +12,7 @@ import {
   seoSharingFor,
   seoVisibilityFor,
 } from "@/lib/seo/data-visibility";
+import { seoPageIdentityKey } from "@/lib/seo/related-page-selection";
 import {
   addSeoPageSchema,
   createSeoScopeSchema,
@@ -78,11 +79,29 @@ export async function addProjectSeoPage(
     await hooks.authorize?.(tx);
     if (input.relatedToPageId)
       await requireSeoPages(actor, [input.relatedToPageId], tx);
+    const url = normalizeSeoUrl(input.url);
+    // The worker reads http as https and decodes escaped unreserved characters, so a saved page in another
+    // scheme or encoding is this page: reuse it, so one page is never audited and charged twice.
+    // The stored URL keeps its scheme, as some sites serve only http.
+    const key = seoPageIdentityKey(url);
+    const { hostname } = new URL(url);
+    const twin = (
+      await tx.projectSeoPage.findMany({
+        where: {
+          ...seoOwnerWhere(actor),
+          OR: ["http", "https"].map((scheme) => ({
+            url: { startsWith: `${scheme}://${hostname}` },
+          })),
+        },
+        orderBy: { createdAt: "asc" },
+      })
+    ).find((page) => seoPageIdentityKey(page.url) === key);
+    if (twin) return commitSeoMutation(tx, twin, hooks);
     const result = await tx.projectSeoPage.upsert({
-      where: seoOwnerUnique(actor, "url", { url: normalizeSeoUrl(input.url) }),
+      where: seoOwnerUnique(actor, "url", { url }),
       create: {
         ...seoOwnerWhere(actor),
-        url: normalizeSeoUrl(input.url),
+        url,
         label: input.label ?? "",
         relationship: input.relationship,
         relatedToPageId: input.relatedToPageId ?? null,

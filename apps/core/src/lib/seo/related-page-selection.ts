@@ -36,6 +36,13 @@ export function seoPageComparisonKey(value: string) {
   });
 }
 
+/** One page for the worker, which also reads http as https: http://host/%61bout is https://host/about. */
+export function seoPageIdentityKey(value: string) {
+  const url = new URL(value);
+  if (url.protocol === "http:") url.protocol = "https:";
+  return seoPageComparisonKey(url.href);
+}
+
 /** Discovery selects indexing evidence on the approved exact host, never additional full-audit pages. */
 export function selectSeoRelatedPages(
   seedPageUrls: string[],
@@ -93,12 +100,14 @@ export function selectSeoRelatedPages(
         "Related pages cannot be private, utility, query or file URLs",
       );
   }
-  const unique = new Map<string, string>();
-  for (const url of [...seeds, ...related]) {
-    const key = seoPageComparisonKey(url);
-    if (!unique.has(key)) unique.set(key, url);
+  // A related page never repeats a seed or another related page, also in the other scheme.
+  const keys = new Set(seeds.map(seoPageIdentityKey));
+  const pageUrls = [...seeds];
+  for (const url of related) {
+    const key = seoPageIdentityKey(url);
+    if (!keys.has(key)) pageUrls.push(url);
+    keys.add(key);
   }
-  const pageUrls = [...unique.values()];
   if (pageUrls.length > SEO_MAX_PAGES)
     throw badRequest("An indexing check can include at most ten pages");
   return pageUrls;
