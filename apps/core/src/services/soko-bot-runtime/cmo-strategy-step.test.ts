@@ -1152,6 +1152,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
       {
         applyChange,
+        syncChildSaveStrategyCalls: vi.fn(async () => 0),
         loadSourceExcerpts,
         loadVersion: vi.fn(async () => ({
           projectId: "proj-1",
@@ -1614,6 +1615,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     };
 
     const endOnReadError = await withOwnerApply(baseEnd, commonInput, {
+      syncChildSaveStrategyCalls: vi.fn(async () => 0),
       applyChange: vi.fn(async () => ({
         applied: true as const,
         receipts: [],
@@ -1670,6 +1672,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
 
     const endOnVersionError = await withOwnerApply(baseEnd, commonInput, {
+      syncChildSaveStrategyCalls: vi.fn(async () => 0),
       applyChange: vi.fn(async () => ({
         applied: true as const,
         receipts: ["updated e-1 on x"],
