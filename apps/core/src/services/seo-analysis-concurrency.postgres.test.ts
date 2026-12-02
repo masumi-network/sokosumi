@@ -14,8 +14,12 @@ import { getEnv } from "@/config/env";
 import { lockTaskRows } from "@/helpers/calendar-locks";
 import { SEO_REPORT_IMPORT_REJECTED } from "@/helpers/project-seo-public-report";
 import { applyGuardedTaskStatusUpdate } from "@/helpers/task-event-charge";
+import { moveTask } from "@/helpers/task-subtask-move";
 import prisma from "@/lib/db/prisma";
-import { serializableTransaction } from "@/lib/db/transaction";
+import {
+  retriedTransaction,
+  serializableTransaction,
+} from "@/lib/db/transaction";
 import {
   requestSeoAnalysisSchema,
   type SeoActor,
@@ -34,7 +38,7 @@ import {
 } from "./project-seo-operations.service";
 import { createSeoAudit } from "./seo-audit.service";
 import { setSeoAuditArchived } from "./seo-audit-archive";
-import { restoreTaskRecord } from "./task-domain-archive";
+import { archiveTaskRecord, restoreTaskRecord } from "./task-domain-archive";
 import { taskScheduleReleaseService } from "./task-schedule-runs.service";
 
 vi.mock("@/lib/ably/publish", async (importOriginal) => ({
@@ -574,7 +578,7 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
         sweep = failSeoAnalysesOfEndedTasks().finally(() => {
           done = true;
         });
-        // The sweep either waits on this reopen's Task row or finishes against the old status.
+        // The sweep skips this reopen's locked Task row, or finishes against the old status.
         const until = performance.now() + 5_000;
         let waiting = false;
         while (!waiting && !done && performance.now() < until) {
@@ -592,7 +596,25 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
     const { row } = await activeCheckOf(check.id);
     expect(row).toMatchObject({ status: "requested", failureReason: null });
   });
-  it("locks ended Tasks in the order Audit archive locks them", async () => {
+  /** Whether the sweep finishes before any backend waits on `holderPid`. */
+  async function sweepWithoutWaitingOn(holderPid: number) {
+    let done = false;
+    const sweep = failSeoAnalysesOfEndedTasks().finally(() => {
+      done = true;
+    });
+    const until = performance.now() + 5_000;
+    let waiting = false;
+    while (!waiting && !done && performance.now() < until) {
+      const [{ blocked }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity WHERE ${holderPid}::int = ANY(pg_blocking_pids(pid))
+        ) AS blocked
+      `;
+      waiting = blocked;
+    }
+    return { waiting, sweep };
+  }
+  it("skips a Task that Audit archive holds and settles it on the next run", async () => {
     // "a" sorts first in the database collation and comes first in the heap; "B" sorts first bytewise, as archive locks.
     const ids = [`seo-sweep-a-${randomUUID()}`, `seo-sweep-B-${randomUUID()}`];
     for (const [index, status] of (["CANCELED", "FAILED"] as const).entries()) {
@@ -606,34 +628,142 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
         data: { taskId: ids[index] },
       });
     }
-    let sweep: Promise<number> | undefined;
+    let run: Awaited<ReturnType<typeof sweepWithoutWaitingOn>> | undefined;
     await prisma.$transaction(
       async (tx) => {
-        // Archive holds its first Task in `lockTaskRows` order while the sweep starts.
+        // Archive holds its first Task in `lockTaskRows` order while the sweep runs.
         await lockTaskRows(tx, [ids[1]]);
         const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
           SELECT pg_backend_pid() AS pid
         `;
-        let done = false;
-        sweep = failSeoAnalysesOfEndedTasks().finally(() => {
-          done = true;
-        });
-        const until = performance.now() + 5_000;
-        let waiting = false;
-        while (!waiting && !done && performance.now() < until) {
-          const [{ blocked }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
-            SELECT EXISTS (
-              SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))
-            ) AS blocked
-          `;
-          waiting = blocked;
-        }
-        expect(waiting).toBe(true);
+        run = await sweepWithoutWaitingOn(pid);
+        expect(run.waiting).toBe(false);
+        expect(await run.sweep).toBe(1);
         await lockTaskRows(tx, ids);
       },
       { timeout: 10_000 },
     );
-    expect(await sweep).toBe(2);
+    await run?.sweep;
+    expect(await failSeoAnalysesOfEndedTasks()).toBe(1);
+  });
+  it("skips a check whose analysis row another writer holds", async () => {
+    const check = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    let run: Awaited<ReturnType<typeof sweepWithoutWaitingOn>> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT id FROM project_seo_analysis WHERE id = ${check.id}::uuid FOR UPDATE
+        `;
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+        run = await sweepWithoutWaitingOn(pid);
+        expect(run.waiting).toBe(false);
+        expect(await run.sweep).toBe(0);
+      },
+      { timeout: 10_000 },
+    );
+    await run?.sweep;
+    expect(await failSeoAnalysesOfEndedTasks()).toBe(1);
+  });
+  it("skips a Task that native archive holds while it waits for a sub-task", async () => {
+    // The failed leaf sorts before its canceled root bytewise; archive locks the root first, then each level below.
+    const tree = [
+      [`seo-nested-z-${randomUUID()}`, "CANCELED"],
+      [`seo-nested-m-${randomUUID()}`, "COMPLETED"],
+      [`seo-nested-A-${randomUUID()}`, "FAILED"],
+    ] as const;
+    for (const [id, status] of tree) {
+      const check = await requestProjectSeoAnalysis(actor, request());
+      await prisma.task.update({
+        where: { id: check.taskId! },
+        data: { id, status },
+      });
+      await prisma.projectSeoAnalysis.update({
+        where: { id: check.id },
+        data: { taskId: id },
+      });
+    }
+    const [root, bridge, leaf] = tree.map(([id]) => id);
+    const auth = {
+      source: "session" as const,
+      actor: "user" as const,
+      userId,
+      role: "user" as const,
+      organizationId: null,
+    };
+    for (const [taskId, parentTaskId] of [
+      [bridge, root],
+      [leaf, bridge],
+    ])
+      await serializableTransaction(
+        (tx) => moveTask(tx, auth, { taskId, parentTaskId }),
+        "Move Task",
+      );
+    const held = barrier(),
+      release = barrier(),
+      archiving = barrier();
+    let blockerPid = 0,
+      archivePid = 0;
+    const blocker = prisma.$transaction(
+      async (tx) => {
+        await lockTaskRows(tx, [bridge]);
+        [{ pid: blockerPid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+        held.resolve();
+        await release.promise;
+      },
+      { timeout: 10_000 },
+    );
+    await held.promise;
+    const archive = retriedTransaction(async (tx) => {
+      [{ pid: archivePid }] = await tx.$queryRaw<{ pid: number }[]>`
+        SELECT pg_backend_pid() AS pid
+      `;
+      archiving.resolve();
+      return archiveTaskRecord(
+        tx,
+        await tx.task.findUniqueOrThrow({ where: { id: root } }),
+      );
+    }, "Archive Task");
+    let run: Awaited<ReturnType<typeof sweepWithoutWaitingOn>> | undefined;
+    try {
+      await archiving.promise;
+      // Archive holds the root and waits for the sub-task the blocker holds.
+      const until = performance.now() + 5_000;
+      let archiveWaits = false;
+      while (!archiveWaits && performance.now() < until) {
+        const [{ blocked }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+          SELECT ${blockerPid}::int = ANY(pg_blocking_pids(${archivePid}::int)) AS blocked
+        `;
+        archiveWaits = blocked;
+      }
+      expect(archiveWaits).toBe(true);
+      run = await sweepWithoutWaitingOn(archivePid);
+    } finally {
+      release.resolve();
+      await blocker;
+    }
+    const [swept, archived] = await Promise.allSettled([run.sweep, archive]);
+    expect(run.waiting).toBe(false);
+    expect(swept).toEqual({ status: "fulfilled", value: 1 });
+    expect(archived).toMatchObject({ status: "fulfilled" });
+    expect(await failSeoAnalysesOfEndedTasks()).toBe(1);
+    expect(
+      await prisma.task.count({
+        where: { id: { in: [root, bridge, leaf] }, archivedAt: { not: null } },
+      }),
+    ).toBe(3);
+    expect(
+      await prisma.projectSeoAnalysis.count({
+        where: { taskId: { in: [root, leaf] }, status: "requested" },
+      }),
+    ).toBe(0);
   });
   it("revives a check when a reopen read before the sweep failed it", async () => {
     const check = await requestProjectSeoAnalysis(actor, request());
