@@ -5,7 +5,6 @@ const nextConfig: NextConfig = {
   // user in the app's sidebar footer.
   devIndicators: { position: "bottom-right" },
   experimental: {
-    turbopackGc: true,
     turbopackLazyDynamicImports: true,
     agentUpgrade: "security",
   },
