@@ -34,7 +34,10 @@ import {
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { withSeoActionImpact } from "./project-seo-action-impact";
 import { loadSeoAnalysisBatches } from "./project-seo-analysis-batches";
-import { seoActiveCheck } from "./project-seo-analysis-concurrency";
+import {
+  seoActiveCheck,
+  seoActiveCheckIsStale,
+} from "./project-seo-analysis-concurrency";
 import { listProjectSeoMonitors } from "./project-seo-monitor.service";
 import { seoMonitorOfTasks } from "./project-seo-monitor-runs";
 import { projectSeoProjection } from "./project-seo-projection";
@@ -448,7 +451,7 @@ export async function getProjectSeoWorkspace(
     monitors,
     rankSources,
     brandTerms,
-    activeCheck,
+    firstActiveCheck,
   ] = await Promise.all([
     prisma.projectSeoPage.findMany({
       where: seoOwnerWhere(actor),
@@ -535,6 +538,12 @@ export async function getProjectSeoWorkspace(
         },
       })
     : [];
+  // The slot and the check statuses come from two reads. When the later Task read disagrees with the slot holder, the
+  // slot is read again: the response never shows one check as open and as ended.
+  const activeCheck =
+    firstActiveCheck && seoActiveCheckIsStale(firstActiveCheck, taskRows)
+      ? await seoActiveCheck(prisma, actor, privateMetricsAllowed)
+      : firstActiveCheck;
   const tasks = taskRows.map((task) => ({
     id: task.id,
     status: task.status,

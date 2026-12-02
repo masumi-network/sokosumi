@@ -166,6 +166,27 @@ export async function seoActiveCheck(
   );
 }
 
+/**
+ * Whether a later read of the active check's Task disagrees with it: the Task ended or was archived, its wait for the
+ * owner changed, or the agent started it. A Task the later read does not hold cannot disagree.
+ */
+export function seoActiveCheckIsStale(
+  check: SeoActiveCheck,
+  tasks: { id: string; status: TaskStatus; archivedAt: Date | null }[],
+): boolean {
+  const task = check.taskId
+    ? tasks.find((row) => row.id === check.taskId)
+    : undefined;
+  if (!task) return false;
+  return (
+    task.archivedAt !== null ||
+    SEO_INACTIVE_TASK_STATUSES.includes(task.status) ||
+    SEO_ATTENTION_TASK_STATUSES.includes(task.status) !==
+      check.needsAttention ||
+    (check.status === "requested" && task.status === TaskStatus.RUNNING)
+  );
+}
+
 /** Restoring or reopening a linked Task must acquire the same Audit slot as a new dispatch. */
 export async function requireSeoTaskReactivation(
   tx: Prisma.TransactionClient,

@@ -988,6 +988,45 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     });
   });
 
+  it("reads the slot again when its Task ends between the slot read and the status read", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const check = (await analyses()).find((row) => row.kind === "page_check")!;
+    await prisma.task.updateMany({
+      where: { workspaceId, id: { not: check.taskId! } },
+      data: { status: "COMPLETED" },
+    });
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "INPUT_REQUIRED" },
+    });
+    // The Task fails after the slot read and before the read the check statuses come from.
+    const findMany = prisma.task.findMany.bind(prisma.task);
+    let ended = false;
+    const spy = vi.spyOn(prisma.task, "findMany").mockImplementation(((
+      args: Parameters<typeof findMany>[0],
+    ) => {
+      if (!ended && args?.select && "events" in args.select) {
+        ended = true;
+        return prisma.task
+          .update({ where: { id: check.taskId! }, data: { status: "FAILED" } })
+          .then(() => findMany(args));
+      }
+      return findMany(args);
+    }) as typeof prisma.task.findMany);
+    try {
+      const workspace = await getProjectSeoWorkspace(actor, {
+        pageIds: [ids.cHome],
+      });
+      expect(ended).toBe(true);
+      expect(
+        workspace.analyses.find((row) => row.id === check.id)?.status,
+      ).toBe("failed");
+      expect(workspace.activeCheck).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("creates nothing new when the same request is sent again", async () => {
     const body = fullAudit();
     expect((await request(body)).status).toBe(200);
