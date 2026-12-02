@@ -271,6 +271,7 @@ interface TransactionMock {
   $executeRaw?: ReturnType<typeof vi.fn>;
   projectSeoAnalysis?: {
     findUnique: ReturnType<typeof vi.fn>;
+    updateMany: ReturnType<typeof vi.fn>;
   };
   taskEvent: {
     create: ReturnType<typeof vi.fn>;
@@ -414,6 +415,7 @@ function mockTransaction(tx: TransactionMock) {
   tx.$executeRaw ??= vi.fn().mockResolvedValue(1);
   tx.projectSeoAnalysis ??= {
     findUnique: vi.fn().mockResolvedValue(null),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
   };
   if (!tx.taskLink) {
     tx.taskLink = {
