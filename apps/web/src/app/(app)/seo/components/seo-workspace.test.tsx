@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type {
   ProjectSeoAction,
   ProjectSeoWorkspace,
@@ -6281,6 +6283,20 @@ describe("SEO workspace integration", () => {
     expect(
       within(timeline).getByRole("link", { name: "Open task" }),
     ).toHaveAttribute("href", "/tasks/task-1");
+    // A color class with no theme color behind it paints nothing: the mark of the wait must name real colors.
+    const theme = readFileSync(
+      resolve(process.cwd(), "src/app/globals.css"),
+      "utf8",
+    );
+    const mark = within(timeline)
+      .getByText("Needs attention")
+      .querySelector("svg");
+    const colors = [...(mark?.classList ?? [])].filter((name) =>
+      /^(?:bg|text)-semantic-/.test(name),
+    );
+    expect(colors).not.toEqual([]);
+    for (const name of colors)
+      expect(theme).toContain(`--color-${name.replace(/^(?:bg|text)-/, "")}:`);
   });
 
   it("schedules the full audit from its own confirmation, with its timing and its price per run", async () => {

@@ -379,9 +379,10 @@ export function SeoRuns({
                   >
                     {progress.needsAttention ? (
                       // The Task waits for its owner: no spinner, because nothing moves until the owner answers.
+                      // Yellow is a fill under a dark glyph: as text on white it does not show.
                       <CircleAlert
                         aria-hidden
-                        className="text-semantic-warning-label bg-background -mt-[3px] mb-[3px] size-4 rounded-full"
+                        className="bg-semantic-warning text-semantic-warning-foreground -mt-[3px] mb-[3px] size-4 rounded-full"
                       />
                     ) : progress.queued ? (
                       // Accepted, not started: a hollow dashed dot, no spinner and no estimate.
