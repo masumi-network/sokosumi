@@ -120,6 +120,23 @@ describe("useTasksBoardServerSync", () => {
     expect(refs.isLoadingListMoreRef.current).toBe(false);
   });
 
+  it("clears the loading flags when the view switches back to the board", () => {
+    const { rerender, callbacks, refs } = setup({
+      tasks: [task("a")],
+      defaultViewMode: "list",
+    });
+    callbacks.clearLoadingColumns.mockClear();
+    callbacks.stopListLoadingMore.mockClear();
+    refs.isLoadingListMoreRef.current = true;
+
+    // The board merge leaves loading flags alone, so only the view switch clears them.
+    rerender({ tasks: [task("a")], defaultViewMode: "board" });
+
+    expect(callbacks.clearLoadingColumns).toHaveBeenCalledTimes(1);
+    expect(callbacks.stopListLoadingMore).toHaveBeenCalledTimes(1);
+    expect(refs.isLoadingListMoreRef.current).toBe(false);
+  });
+
   it("keeps a pending-move task and drops archived and settled local-only tasks on a new board snapshot", () => {
     const server = [task("srv"), task("moving", "server copy")];
     const local = [
