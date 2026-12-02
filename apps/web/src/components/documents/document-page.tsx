@@ -225,7 +225,7 @@ export function DocumentPage(props: Props) {
   );
 
   return (
-    <div className="documents-page mx-auto flex min-h-[calc(100dvh-4rem)] flex-col">
+    <div className="documents-page mx-auto flex min-h-[calc(100dvh-4rem)] w-full flex-col">
       <header
         className="sticky top-0 z-10 flex h-12 items-center gap-2 bg-background px-3 transition-opacity duration-150 data-[quiet=true]:opacity-40 print:hidden"
         data-quiet={typing || focus}
