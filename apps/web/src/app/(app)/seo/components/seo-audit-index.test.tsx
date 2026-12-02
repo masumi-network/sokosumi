@@ -55,6 +55,7 @@ function show(
     nextCursor?: string;
     archived?: boolean;
     searching?: boolean;
+    truncated?: boolean;
     client?: QueryClient;
   } = {},
 ) {
@@ -75,6 +76,7 @@ function show(
           audits={list}
           archived={options.archived}
           searching={options.searching}
+          truncated={options.truncated}
           cursor={options.cursor ?? null}
           nextCursor={options.nextCursor ?? null}
           projectId={options.projectId ?? null}
@@ -401,13 +403,21 @@ describe("SEO audit list", () => {
       );
       show([{ ...archived, lastCheck: check("running") }, AUDIT], false, {
         searching: true,
+        truncated: true,
       });
       expect(screen.getByText(archived.name)).toBeVisible();
+      const note = messages.App.Seo.audits.searchTruncated.replace(
+        "{count}",
+        "2",
+      );
+      expect(screen.getByText(note)).toBeVisible();
       await tick();
       await waitFor(() =>
         expect(screen.queryByText(archived.name)).not.toBeInTheDocument(),
       );
       expect(screen.getByText(AUDIT.name)).toBeVisible();
+      // The note counts the search's page, not the rows a refresh kept.
+      expect(screen.getByText(note)).toBeVisible();
     });
 
     // The app's own client: its retry setting is the one a viewer gets.

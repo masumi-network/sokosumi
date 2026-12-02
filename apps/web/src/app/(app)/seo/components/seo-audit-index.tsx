@@ -175,6 +175,16 @@ export function SeoAuditIndex({
             </DropdownMenuContent>
           </DropdownMenu>
         </PageSearchActions>
+        {/* Above the list, where the reader refines the search. The region stays mounted so a new note is read out.
+            The count is the server's page: a row the refresh drops does not change what the search left out. */}
+        <p
+          role="status"
+          className="text-muted-foreground basis-full text-xs empty:hidden"
+        >
+          {truncated
+            ? t("audits.searchTruncated", { count: serverAudits.length })
+            : null}
+        </p>
       </div>
       {hasAudits ? (
         <section
@@ -252,11 +262,6 @@ export function SeoAuditIndex({
               );
             })}
           </ul>
-          {truncated ? (
-            <p role="status" className="text-muted-foreground px-2 text-xs">
-              {t("audits.searchTruncated", { count: audits.length })}
-            </p>
-          ) : null}
           {nextCursor ? (
             <div className="px-2">
               <Button variant="outline" asChild>

@@ -229,6 +229,12 @@ describe("native SEO audit entry", () => {
     );
     expect(note).toBeVisible();
     expect(note).toHaveAttribute("role", "status");
+    // Above the list, where the reader refines the search.
+    expect(
+      note.compareDocumentPosition(
+        screen.getByRole("heading", { name: "Launch 0" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("reads archived reports in the chosen project and keeps the cursor in the archive", async () => {
