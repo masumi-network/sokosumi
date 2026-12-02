@@ -70,6 +70,7 @@ export async function listSeoAudits(
     ...scope,
     deletedAt: null,
     archivedAt: query.status === "archived" ? { not: null } : null,
+    ...(query.ids && { id: { in: query.ids } }),
   };
   const [rows, total] = await Promise.all([
     prisma.seoAudit.findMany({

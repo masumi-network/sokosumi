@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { LIMITS } from "@/config/constants";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { cursorPaginationQuerySchema } from "./pagination.schema";
 import { addSeoPageSchema, seoIdSchema } from "./project-seo.schema";
@@ -63,6 +64,16 @@ export const seoAuditListQuerySchema = cursorPaginationQuerySchema
     status: z.enum(["active", "archived"]).optional(),
     // The header's Project scope: only the Audits linked to this Project.
     projectId: seoIdSchema.optional(),
+    ids: z
+      .string()
+      .transform((list) => list.split(","))
+      .pipe(z.array(seoIdSchema).min(1).max(LIMITS.MAX_PAGINATION_LIMIT))
+      .optional()
+      .openapi({
+        param: { name: "ids", in: "query" },
+        description: `Comma-separated Audit ids (1-${LIMITS.MAX_PAGINATION_LIMIT}): only these Audits, for a list that reads its visible rows again`,
+        example: "0195d2c4-8a1f-7c3e-9b2a-4f6d8e1a2b3c",
+      }),
   })
   .openapi("SeoAuditListQuery");
 

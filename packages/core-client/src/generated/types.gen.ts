@@ -90070,6 +90070,10 @@ export type ListSeoAuditsData = {
         limit?: number;
         status?: 'active' | 'archived';
         projectId?: string;
+        /**
+         * Comma-separated Audit ids (1-100): only these Audits, for a list that reads its visible rows again
+         */
+        ids?: string;
     };
     url: '/seo/audits';
 };
