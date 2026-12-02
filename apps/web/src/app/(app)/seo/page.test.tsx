@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import german from "../../../../messages/de.json";
 import messages from "../../../../messages/en.json";
+import { SEO_AUDIT_LIST_PAGE_MAX } from "./components/seo-audit-status";
 import {
   SEO_TEST_AUDIT,
   SEO_TEST_PAGE,
@@ -189,6 +190,34 @@ describe("native SEO audit entry", () => {
       [undefined, SEO_TEST_PROJECT, "archived"],
       ["second", SEO_TEST_PROJECT, "archived"],
     ]);
+  });
+
+  it("shows a search's best matches up to one list page", async () => {
+    m.listAudits.mockResolvedValueOnce({
+      audits: Array.from(
+        { length: SEO_AUDIT_LIST_PAGE_MAX + 1 },
+        (_, index) => ({
+          id: `audit-${index}`,
+          name: `Launch ${index}`,
+          projectId: null,
+          pageCount: 1,
+          createdAt: new Date("2026-01-02T12:00:00Z"),
+        }),
+      ),
+      pagination: { nextCursor: null },
+    });
+    await show({ q: "Launch" });
+    expect(screen.getByRole("heading", { name: "Launch 0" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        name: `Launch ${SEO_AUDIT_LIST_PAGE_MAX - 1}`,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", {
+        name: `Launch ${SEO_AUDIT_LIST_PAGE_MAX}`,
+      }),
+    ).toBeNull();
   });
 
   it("reads archived reports in the chosen project and keeps the cursor in the archive", async () => {

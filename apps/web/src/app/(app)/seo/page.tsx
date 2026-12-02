@@ -15,6 +15,7 @@ import { seoService } from "@/lib/services/seo.service";
 import { rankPageItems } from "@/lib/utils/page-search";
 import english from "../../../../messages/en.json";
 import { SeoAuditIndex } from "./components/seo-audit-index";
+import { SEO_AUDIT_LIST_PAGE_MAX } from "./components/seo-audit-status";
 import { SeoPageError } from "./components/seo-page-error";
 import { SeoWorkspace } from "./components/seo-workspace";
 import { SeoWorkspaceSwitchDialog } from "./components/seo-workspace-switch-dialog";
@@ -73,13 +74,14 @@ export default async function SeoPage({
         ...(archived && { status: "archived" as const }),
       };
       const term = q?.trim();
+      // A search shows its best matches up to one list page, so a poll reads them again in one request.
       const index = term
         ? {
             audits: rankPageItems(
               await loadSeoAuditSearch(filters),
               term,
               (audit) => ({ primary: [audit.name] }),
-            ),
+            ).slice(0, SEO_AUDIT_LIST_PAGE_MAX),
             pagination: null,
           }
         : await loadSeoAuditIndex({ ...filters, cursor });

@@ -10,7 +10,10 @@ import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived"
 import { getQueryClient } from "@/queries/get-query-client";
 import messages from "../../../../../messages/en.json";
 import { SeoAuditIndex } from "./seo-audit-index";
-import { SEO_AUDIT_LIST_REFRESH_MS } from "./seo-audit-status";
+import {
+  SEO_AUDIT_LIST_PAGE_MAX,
+  SEO_AUDIT_LIST_REFRESH_MS,
+} from "./seo-audit-status";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -332,25 +335,28 @@ describe("SEO audit list", () => {
       ]);
     });
 
-    it("reads a search of more rows than Core's largest page in pages of that size", async () => {
-      const rows = Array.from({ length: 101 }, (_, index) => ({
-        ...AUDIT,
-        id: `audit-${index}`,
-        name: `Battery ${index}`,
-        lastCheck: index === 100 ? check("running") : null,
-      }));
+    it("reads a search of Core's largest page in one request", async () => {
+      const rows = Array.from(
+        { length: SEO_AUDIT_LIST_PAGE_MAX },
+        (_, index) => ({
+          ...AUDIT,
+          id: `audit-${index}`,
+          name: `Battery ${index}`,
+          lastCheck: index === 0 ? check("running") : null,
+        }),
+      );
       const fetchMock = vi.fn(async (_url: string) =>
         Response.json({ audits: [], pagination: null }),
       );
       vi.stubGlobal("fetch", fetchMock);
       show(rows, false, { searching: true });
       await tick();
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       expect(
         fetchMock.mock.calls.map(([url]) =>
           new URL(url, "http://localhost").searchParams.get("ids")?.split(","),
         ),
-      ).toEqual([rows.slice(0, 100).map((row) => row.id), [rows[100]!.id]]);
+      ).toEqual([rows.map((row) => row.id)]);
     });
 
     it("drops a search row that a successful read no longer returns", async () => {

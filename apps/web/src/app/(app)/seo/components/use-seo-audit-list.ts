@@ -4,16 +4,13 @@ import type { SeoAuditSummary } from "@sokosumi/core-client";
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth/auth.client";
 import { seoViewerHeaders } from "@/lib/seo/owner";
-import {
-  SEO_AUDIT_LIST_PAGE_MAX,
-  seoAuditListRefetchMs,
-} from "./seo-audit-status";
+import { seoAuditListRefetchMs } from "./seo-audit-status";
 
 type AuditListScope = {
   projectId: string | null;
   archived: boolean;
   cursor: string | null;
-  /** The rows are a ranked search: keep their order, refresh each one. */
+  /** The rows are a ranked search of at most one list page: keep their order, refresh each one. */
   searching: boolean;
 };
 
@@ -97,26 +94,13 @@ export function useSeoAuditList(
     ],
     queryFn: async ({ signal }): Promise<SeoAuditListPage> => {
       if (!searching) return read(cursor, signal);
-      // The search ranked the Audits on the server: read again only the rows it shows, in Core's largest pages,
-      // and keep their order. A row the read no longer returns (archived, deleted) leaves the list.
+      // The search ranked the Audits on the server: read again only the rows it shows, in one request, and keep
+      // their order. A row the read no longer returns (archived, deleted) leaves the list.
       const ids = server.audits.map((audit) => audit.id);
-      const pages = await Promise.all(
-        Array.from(
-          { length: Math.ceil(ids.length / SEO_AUDIT_LIST_PAGE_MAX) },
-          (_, index) =>
-            read(
-              null,
-              signal,
-              ids.slice(
-                index * SEO_AUDIT_LIST_PAGE_MAX,
-                (index + 1) * SEO_AUDIT_LIST_PAGE_MAX,
-              ),
-            ),
-        ),
-      );
-      const byId = new Map(
-        pages.flatMap((page) => page.audits).map((audit) => [audit.id, audit]),
-      );
+      const { audits } = ids.length
+        ? await read(null, signal, ids)
+        : { audits: [] };
+      const byId = new Map(audits.map((audit) => [audit.id, audit]));
       return {
         audits: server.audits.flatMap((audit) => byId.get(audit.id) ?? []),
         nextCursor: server.nextCursor,
