@@ -699,6 +699,22 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     });
     expect(await facts(true)).toEqual(fromPayload);
     expect(payloadReads()).toHaveLength(1);
+    // A summary that names one of the two pages twice counts one page: the payload answers too.
+    const onePage = seoCheckSummary(
+      reports[0]!.result.payload,
+      new Set([pages.aHome]),
+    )!;
+    await prisma.projectSeoObservation.update({
+      where: { id: reports[0]!.result.id },
+      data: {
+        checkSummary: {
+          ...onePage,
+          scopeUrls: [onePage.scopeUrls[0]!, onePage.scopeUrls[0]!],
+        },
+      },
+    });
+    expect(await facts(true)).toEqual(fromPayload);
+    expect(payloadReads()).toHaveLength(2);
   });
 
   it("reads only checks of a batch for the saved results outside the analyses in view", async () => {

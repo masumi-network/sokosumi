@@ -73,9 +73,10 @@ export function storedSeoCheckSummary(
 ): SeoCheckSummary | null {
   const parsed = seoCheckSummarySchema.safeParse(value);
   if (!parsed.success) return null;
-  const { scopeUrls } = parsed.data;
-  return scopeUrls.length === scope.size &&
-    scopeUrls.every((url) => scope.has(url))
+  const scopeUrls = new Set(parsed.data.scopeUrls);
+  return scopeUrls.size === parsed.data.scopeUrls.length &&
+    scopeUrls.size === scope.size &&
+    [...scopeUrls].every((url) => scope.has(url))
     ? parsed.data
     : null;
 }
