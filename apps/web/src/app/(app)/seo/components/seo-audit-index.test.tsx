@@ -164,6 +164,30 @@ describe("SEO audit list", () => {
     ).toBeTruthy();
   });
 
+  it("says an Audit runs a check while another of its checks holds the slot after the newest one finished", () => {
+    const at = new Date();
+    show(
+      [
+        {
+          ...AUDIT,
+          lastCheck: {
+            kind: "page_check",
+            status: "completed",
+            createdAt: at,
+            updatedAt: at,
+          },
+          hasActiveCheck: true,
+        },
+      ],
+      false,
+    );
+    const row = within(screen.getByRole("link", { name: /Battery audit/ }));
+    expect(
+      row.getByText(messages.App.Seo.setup.checkRunningBadge),
+    ).toBeVisible();
+    expect(row.queryByText(/Last check: Page check/)).toBeNull();
+  });
+
   it("reads the list again while a check runs and shows the finished check without a reload", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

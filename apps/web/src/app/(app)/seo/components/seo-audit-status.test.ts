@@ -4,6 +4,7 @@ import {
   type SeoAuditLastCheck,
   seoAuditCheckState,
   seoAuditListRefetchMs,
+  seoAuditRowState,
 } from "./seo-audit-status";
 
 const START = new Date("2026-11-25T10:00:00Z");
@@ -29,6 +30,39 @@ describe("seoAuditCheckState", () => {
   it("keeps a saved result or a failure whatever its age", () => {
     expect(seoAuditCheckState(check("completed"), after(600))).toBe("finished");
     expect(seoAuditCheckState(check("failed"), after(1))).toBe("failed");
+  });
+});
+
+describe("seoAuditRowState", () => {
+  it("says an Audit runs a check while another of its checks holds the slot after its newest check closed", () => {
+    for (const lastCheck of [check("completed"), check("failed"), null])
+      expect(
+        seoAuditRowState({ lastCheck, hasActiveCheck: true }, after(1)),
+      ).toBe("running");
+  });
+
+  it("keeps the newest check's own state while it is open, and without a slot", () => {
+    expect(
+      seoAuditRowState(
+        { lastCheck: check("requested"), hasActiveCheck: true },
+        after(1),
+      ),
+    ).toBe("queued");
+    expect(
+      seoAuditRowState(
+        { lastCheck: check("running"), hasActiveCheck: true },
+        after(180),
+      ),
+    ).toBe("late");
+    expect(
+      seoAuditRowState(
+        { lastCheck: check("completed"), hasActiveCheck: false },
+        after(1),
+      ),
+    ).toBe("finished");
+    expect(
+      seoAuditRowState({ lastCheck: null, hasActiveCheck: false }, after(1)),
+    ).toBeNull();
   });
 });
 

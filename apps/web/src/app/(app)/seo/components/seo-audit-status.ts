@@ -29,6 +29,26 @@ export function seoAuditCheckState(
   return check.status === "requested" ? "queued" : "running";
 }
 
+/**
+ * What the audit list says about an Audit: its newest check, unless another of its checks holds the check slot. Then
+ * the newest check is closed (or there is none yet) and the Audit still runs a check: a late newest check stays
+ * late, because it can be the check that holds the slot.
+ */
+export function seoAuditRowState(
+  audit: Pick<SeoAuditSummary, "lastCheck" | "hasActiveCheck">,
+  now: Date,
+): SeoAuditCheckState | null {
+  const state = audit.lastCheck
+    ? seoAuditCheckState(audit.lastCheck, now)
+    : null;
+  if (
+    audit.hasActiveCheck &&
+    (!state || state === "finished" || state === "failed")
+  )
+    return "running";
+  return state;
+}
+
 /** How often the Audit list reads again while a check is open. */
 export const SEO_AUDIT_LIST_REFRESH_MS = 15_000;
 

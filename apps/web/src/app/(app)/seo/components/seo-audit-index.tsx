@@ -43,7 +43,7 @@ import {
   SEO_ONBOARDING_TITLE_ID,
   SeoAuditOnboarding,
 } from "./seo-audit-onboarding";
-import { type SeoAuditLastCheck, seoAuditCheckState } from "./seo-audit-status";
+import { seoAuditRowState } from "./seo-audit-status";
 import { SeoDate } from "./seo-shared";
 import { useCreateSeoAudit } from "./use-create-seo-audit";
 import { useSeoAuditList } from "./use-seo-audit-list";
@@ -186,8 +186,8 @@ export function SeoAuditIndex({
                   <div className="min-w-0 flex-1 space-y-2">
                     <h3 className="font-medium break-words">{audit.name}</h3>
                     {/* The newest check leads: it is why the reader comes back to an audit. */}
-                    {audit.lastCheck ? (
-                      <SeoAuditCheckStatus check={audit.lastCheck} />
+                    {audit.lastCheck || audit.hasActiveCheck ? (
+                      <SeoAuditCheckStatus audit={audit} />
                     ) : null}
                     <p className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
                       <span>
@@ -302,13 +302,14 @@ export function SeoAuditIndex({
 /** The newest check of an audit: whether it runs, failed or when it last finished. */
 const CHECK_CLOCK_TICK_MS = 60_000;
 
-function SeoAuditCheckStatus({ check }: { check: SeoAuditLastCheck }) {
+function SeoAuditCheckStatus({ audit }: { audit: SeoAuditSummary }) {
   const t = useTranslations("App.Seo");
   // A running check turns late after its time limit, so the hydration-safe clock ticks each minute.
-  const state = seoAuditCheckState(
-    check,
+  const state = seoAuditRowState(
+    audit,
     useNow({ updateInterval: CHECK_CLOCK_TICK_MS }),
   );
+  const check = audit.lastCheck;
   if (state === "queued" || state === "running") {
     return (
       <StatusBadge
@@ -326,6 +327,7 @@ function SeoAuditCheckStatus({ check }: { check: SeoAuditLastCheck }) {
       </StatusBadge>
     );
   }
+  if (!check) return null;
   return (
     <p className="text-sm">
       {t("audits.lastCheck", { kind: t(`analysis.${check.kind}`) })}{" "}
