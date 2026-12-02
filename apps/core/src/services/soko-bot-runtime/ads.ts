@@ -71,17 +71,29 @@ export async function requireAdsAccess(
 }
 
 /**
+ * CMO connects ads under the Channels page rather than the Ads page.
+ */
+export function adSettingsPageLabel(
+  versionId: string | null | undefined,
+): string {
+  return getSokoBotVersion(versionId).profile === "cmo"
+    ? "Channels page"
+    : "Ads page";
+}
+
+/**
  * Ads reach the provider only through the Project's ad account and the
  * services behind the Ads page, never a Composio connection of the bot's
  * own. A service refusal or provider failure becomes a message the model
  * can read.
  */
 export async function executeAdsTool(
-  runtime: RuntimeOperations,
+  runtime: Pick<RuntimeOperations, "requireAdsAccess" | "resolveAdImages">,
   input: ExecuteSokoBotToolInput,
   authorized: AuthorizedSokoBotRuntime,
 ) {
-  const { workspaceId } = authorized.turn;
+  const { workspaceId, versionId } = authorized.turn;
+  const isCmo = getSokoBotVersion(versionId).profile === "cmo";
   switch (input.capability) {
     case "list_ad_accounts": {
       const params = SOKO_BOT_TOOL_INPUT_SCHEMAS.list_ad_accounts.parse(
@@ -105,7 +117,7 @@ export async function executeAdsTool(
         ),
         ...(accounts.length === 0
           ? {
-              note: "No ad account is connected to this Project. A person connects one on the Ads page; you never connect Google Ads or Meta Ads yourself.",
+              note: `No ad account is connected to this Project. A person connects one on the ${adSettingsPageLabel(versionId)}; you never connect Google Ads or Meta Ads yourself.`,
             }
           : {}),
       };
@@ -165,7 +177,9 @@ export async function executeAdsTool(
       if (!profile)
         return {
           keywords: [],
-          note: "No Market profile is set for this Project. A person sets one on the Ads page's Market tab.",
+          note: isCmo
+            ? "No Market profile is set for this Project; keyword numbers are not set up yet."
+            : "No Market profile is set for this Project. A person sets one on the Ads page's Market tab.",
         };
       const { keywords, fetchedAt } = await callAds(() =>
         listProjectAdMarketKeywords(scope),
@@ -206,7 +220,9 @@ export async function executeAdsTool(
       const account = await findAdAccount(projectId, accountId, workspaceId);
       if (account.provider !== "google_ads")
         throw new SokoBotRefusedUnsentError(
-          "Meta campaigns can be created on the Ads page",
+          isCmo
+            ? "Meta campaigns are not created with this tool; manage them in Meta Ads Manager."
+            : "Meta campaigns can be created on the Ads page",
         );
       const spec = parseAdSpec(
         googleCampaignSpecSchema,
@@ -296,7 +312,9 @@ export async function executeAdsTool(
       const account = await findAdAccount(projectId, accountId, workspaceId);
       if (account.provider !== "google_ads")
         throw new SokoBotRefusedUnsentError(
-          "Meta campaigns are edited on the Ads page",
+          isCmo
+            ? "Meta campaigns are not edited with this tool; manage them in Meta Ads Manager."
+            : "Meta campaigns are edited on the Ads page",
         );
       // New images (`fileId`) are resolved and cropped; kept ones (`assetId`)
       // stay as the details gave them, each in its place.

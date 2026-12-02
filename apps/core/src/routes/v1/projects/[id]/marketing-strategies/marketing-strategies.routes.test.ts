@@ -178,8 +178,20 @@ function projectRow(
   };
 }
 
+/** Query-aware mock so `hasOpenCmoApply` (`where.OR`) stays independent of version lookups. */
+function mockStrategyLookup(
+  found: MarketingStrategy | null,
+  options: { openApply?: { id: string } | null } = {},
+) {
+  m.strategyFindFirst.mockImplementation(
+    async (args?: { where?: { OR?: unknown } }) =>
+      args?.where?.OR ? (options.openApply ?? null) : found,
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  mockStrategyLookup(null);
   m.projectFindFirst.mockResolvedValue(projectRow());
   m.memberFindFirst.mockResolvedValue({ role: "admin" });
   m.turnFindFirst.mockResolvedValue(null);
@@ -295,7 +307,7 @@ describe("Marketing strategy routes", () => {
   });
 
   it("reads one version with its plan", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(OLD_ID, AT));
+    mockStrategyLookup(version(OLD_ID, AT));
 
     const response = await createApp().request(`${BASE}/${OLD_ID}`);
 
@@ -308,7 +320,7 @@ describe("Marketing strategy routes", () => {
   });
 
   it("approves a version for an admin and withdraws the other approval", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(NEW_ID));
+    mockStrategyLookup(version(NEW_ID));
 
     const response = await post(`${NEW_ID}/approve`);
 
@@ -325,7 +337,7 @@ describe("Marketing strategy routes", () => {
   });
 
   it("has the Project's Cuso make the approved month", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(NEW_ID));
+    mockStrategyLookup(version(NEW_ID));
     m.sokoBotFindFirst.mockResolvedValue({ id: "cuso-bot" });
 
     const response = await post(`${NEW_ID}/approve`);
@@ -336,7 +348,7 @@ describe("Marketing strategy routes", () => {
 
   it("turns the approved calendar into draft Social posts and cancels the old plan's", async () => {
     const author = "55555555-5555-4555-8555-555555555555";
-    m.strategyFindFirst.mockResolvedValue(
+    mockStrategyLookup(
       version(NEW_ID, null, {
         ...PLAN,
         calendar: [
@@ -452,7 +464,7 @@ describe("Marketing strategy routes", () => {
   });
 
   it("reverts by approving an older version", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(OLD_ID));
+    mockStrategyLookup(version(OLD_ID));
 
     const response = await post(`${OLD_ID}/approve`);
 
@@ -475,7 +487,7 @@ describe("Marketing strategy routes", () => {
     m.projectFindFirst.mockResolvedValue(
       projectRow({ userId: "user_1", organizationId: null }),
     );
-    m.strategyFindFirst.mockResolvedValue(version(NEW_ID));
+    mockStrategyLookup(version(NEW_ID));
 
     const response = await createApp({
       workspaceId: WORKSPACE_ID,
@@ -520,8 +532,17 @@ describe("Marketing strategy routes", () => {
     expect(m.strategyUpdate).not.toHaveBeenCalled();
   });
 
+  it("refuses with 409 while a strategy change apply or undo is open", async () => {
+    mockStrategyLookup(version(NEW_ID), { openApply: { id: NEW_ID } });
+
+    const response = await post(`${NEW_ID}/approve`);
+
+    expect(response.status).toBe(409);
+    expect(m.strategyUpdate).not.toHaveBeenCalled();
+  });
+
   it("answers a question on its own version only", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(OLD_ID));
+    mockStrategyLookup(version(OLD_ID));
 
     const response = await post(`${OLD_ID}/answers`, {
       questionId: "q1",
@@ -547,7 +568,7 @@ describe("Marketing strategy routes", () => {
   });
 
   it("clears the stored note when a strategy answer changes to yes", async () => {
-    m.strategyFindFirst.mockResolvedValue(
+    mockStrategyLookup(
       version(OLD_ID, null, {
         ...PLAN,
         questions: PLAN.questions.map((question) => ({
@@ -569,7 +590,7 @@ describe("Marketing strategy routes", () => {
   });
 
   it("is not found for a question the version does not have", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(OLD_ID));
+    mockStrategyLookup(version(OLD_ID));
 
     const response = await post(`${OLD_ID}/answers`, {
       questionId: "nope",

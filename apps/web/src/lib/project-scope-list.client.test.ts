@@ -1,3 +1,4 @@
+import { CancelledError } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fetchScopeList } from "./project-scope-list.client";
@@ -44,3 +45,32 @@ describe("fetchScopeList", () => {
     );
   });
 });
+
+it.each(["mainnet", "preprod"] as const)(
+  "rejects a response outside the captured %s Network",
+  async (network) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            scope: { userId: "user", organizationId: null },
+            data: [{ id: "same", jobCount: 9 }],
+          },
+          {
+            headers:
+              network === "mainnet" ? { "x-sokosumi-network": "preprod" } : {},
+          },
+        ),
+      ),
+    );
+    await expect(
+      fetchScopeList(
+        "/api/project-scope",
+        { userId: "user", organizationId: null },
+        undefined,
+        network,
+      ),
+    ).rejects.toBeInstanceOf(CancelledError);
+  },
+);

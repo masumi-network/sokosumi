@@ -324,7 +324,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await shot(page, size, "3-saved");
 
       // A Files Table, searched from the keyboard: the Find field keeps focus.
-      await page.goto(`${BASE_URL}/drive?view=tables`);
+      await page.goto(`${BASE_URL}/tables`);
       await page.getByRole("button", { name: "New table" }).click();
       const create = page.getByRole("dialog", { name: "New table" });
       await create.getByLabel("Title").fill("Price list");

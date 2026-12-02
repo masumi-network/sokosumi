@@ -13,6 +13,7 @@ import { JobInputsFlatForm } from "@/components/job-input/job-inputs-flat-form";
 import type { FormFooterProps } from "@/components/job-input/job-inputs-form-builder";
 import { JobInputsGroupedForm } from "@/components/job-input/job-inputs-grouped-form";
 import { Button } from "@/components/ui/button";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { useInputs } from "@/hooks/use-inputs";
 import { useOSDetection } from "@/hooks/use-os-detection";
 import { useProvideJobInput } from "@/hooks/use-provide-job-input";
@@ -97,6 +98,7 @@ function ProvideInputForm({
     return inputFields.map((inputField) => inputField.id);
   }, [inputFields]);
 
+  const network = useCoreNetwork();
   const queryClient = useQueryClient();
   const { handleSubmit, isSubmitting } = useProvideJobInput({
     jobId,
@@ -107,7 +109,9 @@ function ProvideInputForm({
     // push, so invalidate the cached job here to clear the awaiting-input form
     // (job-sync publishes the eventual status transition as usual).
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: getJobQueryKey(jobId) }),
+      queryClient.invalidateQueries({
+        queryKey: getJobQueryKey(jobId, network),
+      }),
   });
 
   const handleGroupClear = useCallback(

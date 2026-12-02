@@ -83,7 +83,7 @@ import {
   actsForOwner,
   requireSokoBotWorkspaceAccess,
 } from "./acting-scope";
-import { chargeCheck } from "./cmo";
+import { assertItemsInCmoProductionScope, chargeCheck } from "./cmo";
 import { type RuntimeOperations } from "./operations";
 import {
   claimAccountQuestion,
@@ -851,6 +851,25 @@ export async function executeSocialTool(
               SOKO_BOT_TOOL_INPUT_SCHEMAS.create_social_post.parse(input.input),
             )
           : {};
+      if (input.capability === "update_social_post") {
+        const params = SOKO_BOT_TOOL_INPUT_SCHEMAS.update_social_post.parse(
+          input.input,
+        );
+        const scopeTurn =
+          typeof prisma.sokoBotTurn?.findUnique === "function"
+            ? await prisma.sokoBotTurn.findUnique({
+                where: { id: authorized.turn.id },
+                select: { clientTurnId: true },
+              })
+            : null;
+        await assertItemsInCmoProductionScope({
+          turnId: authorized.turn.id,
+          clientTurnId: scopeTurn?.clientTurnId ?? authorized.turn.clientTurnId,
+          items: [{ id: params.postId }],
+          refusalMessage:
+            "This production run is scoped only to changed calendar entries; leave untouched posts alone.",
+        });
+      }
       // Resolved before the transaction: it reads the blob store, and a
       // serializable transaction should not wait on the network.
       let { media, threadParts } =

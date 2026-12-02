@@ -152,6 +152,7 @@ const {
   publishTaskEventDataMock,
   publishChatRoomMessageRealtimeByIdMock,
   seoReadMock,
+  socialPostFindManyMock,
   runtimeEventCreateMock,
 } = vi.hoisted(() => ({
   botFindFirstMock: vi.fn(),
@@ -165,6 +166,7 @@ const {
   workspaceFindUniqueMock: vi.fn(),
   projectFindManyMock: vi.fn().mockResolvedValue([]),
   runtimeEventFindFirstMock: vi.fn(),
+  socialPostFindManyMock: vi.fn().mockResolvedValue([]),
   uploadGrantMock: vi.fn(),
   speakMock: vi.fn(),
   chatRoomFindManyMock: vi.fn(),
@@ -739,7 +741,10 @@ vi.mock("@/lib/db/prisma", () => ({
       updateMany: decisionUpdateManyMock,
       findUniqueOrThrow: vi.fn(async () => ({ status: "REJECTED" })),
     },
-    sokoBotSchedule: { findFirst: scheduleFindFirstMock },
+    sokoBotSchedule: {
+      findFirst: scheduleFindFirstMock,
+      findMany: async () => [],
+    },
     sokoBotScheduleRun: { findFirst: scheduleRunOriginMock },
     sokoBotTurn: {
       findUnique: async (...args: unknown[]) => {
@@ -782,7 +787,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findUniqueOrThrow: workspaceFindUniqueMock,
     },
     member: { findFirst: memberFindFirstMock, findMany: memberFindManyMock },
-    socialPost: { findMany: async () => [] },
+    socialPost: { findMany: socialPostFindManyMock },
     marketingStrategyFile: { findMany: async () => [] },
   },
 }));
@@ -993,6 +998,7 @@ import {
 import { VoiceoverRefusedError } from "@/lib/soko-bot/voiceover";
 import { claimTaskEventAction } from "@/services/soko-bot-event-action.service";
 import {
+  type AuthorizedSokoBotRuntime,
   isSokoBotDecisionTargetAllowed,
   personAssignee,
   pinToBotProject,
@@ -10031,7 +10037,7 @@ describe("post_chat chain depth", () => {
     await new SokoBotRuntimeService()["postChat"](authorized, {
       toolCallId: "call_3:table-link:chat",
       roomId: "room_1",
-      content: "[Content tracker](/drive/tables/t-1)",
+      content: "[Content tracker](/tables/t-1)",
       publicationId: "11111111-1111-5111-8111-111111111111",
     });
     expect(transactionChatMessageCreateMock).toHaveBeenCalledTimes(2);
@@ -18426,6 +18432,365 @@ describe("CMO record saves", () => {
         undefined,
       );
     } finally {
+      images.startCmoProduction.mockReset();
+      runtimeEventFindFirstMock.mockReset();
+    }
+  });
+
+  it("refuses out-of-scope entries in save_strategy(part: pieces) during scoped production runs while filtering non-UUID queries, ignoring model-supplied videoOf, failing closed on empty entryIds, and allowing persisted videoOf copies and UUID-mapped posts", async () => {
+    const PROJECT = "01960001-0001-7001-8001-0000000000ad";
+    const VERSION_ID = "01960001-0001-7001-8001-0000000000d1";
+    const POST_IN_SCOPE_ID = "01960001-0001-7001-8001-0000000000e1";
+    const POST_UNTOUCHED_ID = "01960001-0001-7001-8001-0000000000e2";
+    const approvedAt = new Date("2026-11-01T09:00:00Z");
+    const baseEntry = {
+      date: "2026-11-10",
+      channel: "google_ads",
+      format: "search",
+      title: "Ad entry",
+      status: "idea",
+      draft: "Search copy",
+    };
+    const plan = {
+      month: "2026-11",
+      summary: "Founder-led LinkedIn posts that show the product working.",
+      goals: ["More demo requests"],
+      pillars: ["Product stories"],
+      channels: [{ channel: "linkedin", cadence: "3 a week" }],
+      calendar: [
+        { ...baseEntry, id: "entry-new" },
+        {
+          ...baseEntry,
+          id: "vid-copy-entry-id",
+          channel: "youtube",
+          format: "talking_video",
+          videoOf: "entry-new",
+        },
+      ],
+    };
+    const cusoBot = {
+      id: SCOPE.sokoBotId,
+      createdAt: new Date("2026-10-01T09:00:00Z"),
+      project: {
+        id: PROJECT,
+        workspaceId: SCOPE.workspaceId,
+        websiteUrl: "https://acme.io",
+        workspace: { organizationId: "org-1" },
+        brandBrain: null,
+      },
+    };
+    const approved = {
+      id: VERSION_ID,
+      projectId: PROJECT,
+      plan,
+      approvedAt,
+      updatedAt: approvedAt,
+    };
+    const scopedOwner: AuthorizedSokoBotRuntime = {
+      scope: createNetworkScope("mainnet"),
+      provenance: { network: "mainnet" },
+      askedByKind: "OWNER",
+      classificationConfidence: 1,
+      toolCallLimit: 50,
+      reader: {
+        userId: SCOPE.userId,
+        audience: "OWNER",
+        sharedScope: null,
+      },
+      turn: {
+        id: SCOPE.turnId,
+        sokoBotId: SCOPE.sokoBotId,
+        actingUserId: SCOPE.userId,
+        requestedByUserId: SCOPE.userId,
+        workspaceId: SCOPE.workspaceId,
+        eveSessionId: SCOPE.sessionId,
+        versionId: "cmo-v1",
+        source: "EVENT",
+        chainDepth: 0,
+      },
+      grant: {
+        userId: SCOPE.userId,
+        sokoBotId: SCOPE.sokoBotId,
+        workspaceId: SCOPE.workspaceId,
+        issuer: "test",
+        audience: "test",
+        subject: SCOPE.userId,
+        jwtId: "jwt-1",
+        sessionId: SCOPE.sessionId,
+        turnId: SCOPE.turnId,
+        contextSnapshotId: "snap-1",
+        memoryRevisionId: null,
+        memoryVersion: 1,
+        capabilities: ["save_strategy"],
+        issuedAt: 0,
+        expiresAt: 60_000,
+      },
+    };
+    marketingStrategyFindFirstMock.mockResolvedValue(approved);
+    socialPostFindManyMock.mockResolvedValue([
+      {
+        id: POST_IN_SCOPE_ID,
+        provider: "linkedin",
+        text: "Scoped launch post copy",
+        firstComment: null,
+        media: [],
+        status: "DRAFT",
+        lastError: null,
+        revision: 1,
+        scheduledAt: new Date("2026-11-10T09:00:00Z"),
+        createdAt: new Date("2026-11-01T09:00:00Z"),
+        planning: {
+          id: "entry-new",
+          title: "Scoped launch post",
+          format: "post",
+        },
+      },
+      {
+        id: POST_UNTOUCHED_ID,
+        provider: "linkedin",
+        text: "Untouched existing post copy",
+        firstComment: null,
+        media: [],
+        status: "DRAFT",
+        lastError: null,
+        revision: 1,
+        scheduledAt: new Date("2026-11-11T09:00:00Z"),
+        createdAt: new Date("2026-11-01T09:00:00Z"),
+        planning: {
+          id: "ad-untouched",
+          title: "Untouched existing post",
+          format: "post",
+        },
+      },
+    ]);
+
+    const invokePiecesSave = async (options: {
+      turn: { source: "EVENT" | "CHAT" | "SCHEDULE"; clientTurnId: string };
+      snapshotData?: Record<string, unknown> | null;
+      calendar: Record<string, unknown>[];
+      expectTransaction?: boolean;
+    }) => {
+      images.startCmoProduction.mockReset();
+      images.startCmoProduction.mockResolvedValue(undefined);
+      runtimeEventFindFirstMock.mockReset();
+      runtimeEventFindFirstMock.mockResolvedValue(
+        options.snapshotData ? { data: options.snapshotData } : null,
+      );
+      botFindFirstMock.mockResolvedValueOnce(cusoBot);
+      turnFindUniqueMock.mockResolvedValueOnce({
+        ...options.turn,
+        createdAt: new Date("2026-11-02T09:00:00Z"),
+      });
+      if (options.expectTransaction !== false) {
+        const tx = {
+          sokoBot: {
+            findFirst: vi.fn().mockResolvedValue(cusoBot),
+          },
+          marketingStrategy: {
+            findFirst: vi
+              .fn()
+              .mockImplementation(async (args: { where: { OR?: unknown } }) =>
+                args.where.OR ? null : approved,
+              ),
+            update: vi.fn().mockResolvedValue(approved),
+          },
+          socialPost: {
+            findMany: vi.fn().mockResolvedValue([]),
+            createMany: vi.fn().mockResolvedValue({ count: 0 }),
+            updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          },
+          projectSocialConnection: {
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+          sokoBotSchedule: {
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+        };
+        transactionMock.mockImplementationOnce(
+          async (operation: (client: typeof tx) => unknown) => operation(tx),
+        );
+        serializableTransactionMock.mockResolvedValueOnce(undefined);
+      }
+      const service = new SokoBotRuntimeService();
+      service["requireMutationAuthority"] = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      service["writeCmoPieceFiles"] = vi.fn().mockResolvedValue(0);
+      service["reviewCmoPlan"] = vi.fn().mockResolvedValue(null);
+      return service["saveCmoRecord"](scopedOwner, {
+        ...SCOPE,
+        capability: "save_strategy",
+        toolCallId: "strategy-pieces-scope",
+        cmoBaseVersionId: approved.id,
+        cmoExpectedPostRevisions: {},
+        input: {
+          part: "pieces",
+          strategy: { calendar: options.calendar },
+        },
+      });
+    };
+
+    try {
+      transactionMock.mockClear();
+      const productionClientTurnId = `cmo:production:${SCOPE.sokoBotId}:${approvedAt.getTime()}:1:0`;
+      const scopedSnapshot = {
+        versionId: approved.id,
+        approvedAtMs: approvedAt.getTime(),
+        postRevisions: {},
+        entryIds: ["entry-new"],
+      };
+
+      // 1. Out-of-scope non-UUID calendar entry ID rejects without querying socialPost with non-UUIDs
+      socialPostFindManyMock.mockClear();
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: scopedSnapshot,
+          calendar: [{ ...baseEntry, id: "ad-untouched" }],
+          expectTransaction: false,
+        }),
+      ).rejects.toThrow(
+        "This production run is scoped only to changed calendar entries; leave untouched entries alone.",
+      );
+      expect(transactionMock).not.toHaveBeenCalled();
+      expect(socialPostFindManyMock).not.toHaveBeenCalled();
+
+      // 2. Untrusted model-supplied videoOf cannot bypass scope for an untouched entry
+      socialPostFindManyMock.mockClear();
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: scopedSnapshot,
+          calendar: [
+            { ...baseEntry, id: "ad-untouched", videoOf: "entry-new" },
+          ],
+          expectTransaction: false,
+        }),
+      ).rejects.toThrow(
+        "This production run is scoped only to changed calendar entries; leave untouched entries alone.",
+      );
+      expect(transactionMock).not.toHaveBeenCalled();
+      expect(socialPostFindManyMock).not.toHaveBeenCalled();
+
+      // 3. Explicit empty or blank entryIds fail closed on non-empty mutations
+      for (const emptyEntryIds of [[], [""]]) {
+        await expect(
+          invokePiecesSave({
+            turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+            snapshotData: {
+              ...scopedSnapshot,
+              entryIds: emptyEntryIds,
+            },
+            calendar: [{ ...baseEntry, id: "entry-new" }],
+            expectTransaction: false,
+          }),
+        ).rejects.toThrow(
+          "This production run is scoped only to changed calendar entries; leave untouched entries alone.",
+        );
+      }
+      expect(transactionMock).not.toHaveBeenCalled();
+
+      // 4. Out-of-scope mapped SocialPost UUID rejects and never queries non-UUID calendar IDs
+      socialPostFindManyMock.mockClear();
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: scopedSnapshot,
+          calendar: [
+            {
+              ...baseEntry,
+              id: POST_UNTOUCHED_ID,
+              channel: "linkedin",
+              format: "post",
+              visual: "Studio desk",
+            },
+          ],
+          expectTransaction: false,
+        }),
+      ).rejects.toThrow(
+        "This production run is scoped only to changed calendar entries; leave untouched entries alone.",
+      );
+      expect(transactionMock).not.toHaveBeenCalled();
+      expect(socialPostFindManyMock).toHaveBeenCalledTimes(1);
+      expect(socialPostFindManyMock.mock.calls[0]?.[0]?.where).toEqual({
+        marketingStrategyId: VERSION_ID,
+        id: { in: [POST_UNTOUCHED_ID] },
+      });
+
+      // 5. Filtering check with realistic slug ID in entryIds: only UUID item.id reaches socialPost.findMany
+      socialPostFindManyMock.mockClear();
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: {
+            ...scopedSnapshot,
+            entryIds: ["cal-nov10-li-team-booking"],
+          },
+          calendar: [
+            {
+              ...baseEntry,
+              id: POST_IN_SCOPE_ID,
+              channel: "linkedin",
+              format: "post",
+            },
+          ],
+          expectTransaction: false,
+        }),
+      ).rejects.toThrow(
+        "This production run is scoped only to changed calendar entries; leave untouched entries alone.",
+      );
+      expect(socialPostFindManyMock.mock.calls[0]?.[0]?.where).toEqual({
+        marketingStrategyId: VERSION_ID,
+        id: { in: [POST_IN_SCOPE_ID] },
+      });
+
+      // 6. Persisted videoOf entry (omitting videoOf in model input), direct entry ID, and mapped SocialPost UUID succeed
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: scopedSnapshot,
+          calendar: [
+            { ...baseEntry, id: "entry-new" },
+            {
+              ...baseEntry,
+              id: "vid-copy-entry-id",
+              channel: "youtube",
+              format: "talking_video",
+            },
+            {
+              ...baseEntry,
+              id: POST_IN_SCOPE_ID,
+              channel: "linkedin",
+              format: "post",
+            },
+          ],
+        }),
+      ).resolves.toBeDefined();
+
+      // 7. Unscoped full-month production run (no entryIds) remains unrestricted
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: {
+            versionId: approved.id,
+            approvedAtMs: approvedAt.getTime(),
+            postRevisions: {},
+          },
+          calendar: [{ ...baseEntry, id: "ad-untouched" }],
+        }),
+      ).resolves.toBeDefined();
+
+      // 8. Normal CHAT turn remains unrestricted
+      await expect(
+        invokePiecesSave({
+          turn: { source: "CHAT", clientTurnId: "chat:1" },
+          snapshotData: null,
+          calendar: [{ ...baseEntry, id: "ad-untouched" }],
+        }),
+      ).resolves.toBeDefined();
+    } finally {
+      socialPostFindManyMock.mockReset().mockResolvedValue([]);
+      marketingStrategyFindFirstMock.mockReset();
       images.startCmoProduction.mockReset();
       runtimeEventFindFirstMock.mockReset();
     }

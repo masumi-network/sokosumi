@@ -1,5 +1,4 @@
 import type { ReactElement, ReactNode } from "react";
-import { Fragment } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
@@ -156,11 +155,6 @@ vi.mock("@/components/impersonation/impersonation-banner", () => ({
   ImpersonationBanner: () => null,
 }));
 
-function topLevelChildren(frame: ReactElement<{ children: ReactNode[] }>) {
-  expect(frame.type).toBe(Fragment);
-  return frame.props.children;
-}
-
 async function renderFrame() {
   const { default: AuthenticatedAppFrame } = await import(
     "../authenticated-app-frame"
@@ -171,8 +165,15 @@ async function renderFrame() {
   );
   const frame = (await AuthenticatedAppFrame({
     children: <div>app</div>,
-  })) as ReactElement<{ children: ReactNode[] }>;
-  return { children: topLevelChildren(frame), CoreNetworkHydrator };
+  })) as ReactElement<{ children: ReactNode[]; network: string }>;
+  expect(frame.type).toBe(
+    (await import("@/contexts/core-network-context")).CoreNetworkProvider,
+  );
+  return {
+    children: frame.props.children,
+    network: frame.props.network,
+    CoreNetworkHydrator,
+  };
 }
 
 describe("AuthenticatedAppFrame Network hydrator", () => {
@@ -187,7 +188,8 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
       workspaceId: null,
     });
 
-    const { children, CoreNetworkHydrator } = await renderFrame();
+    const { children, network, CoreNetworkHydrator } = await renderFrame();
+    expect(network).toBe("mainnet");
 
     expect(
       children.filter(
@@ -202,7 +204,8 @@ describe("AuthenticatedAppFrame Network hydrator", () => {
       workspaceId: WORKSPACE_A,
     });
 
-    const { children, CoreNetworkHydrator } = await renderFrame();
+    const { children, network, CoreNetworkHydrator } = await renderFrame();
+    expect(network).toBe("preprod");
     const hydrators = children.filter(
       (child) => (child as ReactElement | null)?.type === CoreNetworkHydrator,
     ) as ReactElement<{ workspaceId: string }>[];

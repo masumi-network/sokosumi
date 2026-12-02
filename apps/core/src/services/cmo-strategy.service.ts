@@ -2172,9 +2172,33 @@ export async function saveCmoStrategy(
       before,
       await cmoOwnerRequest(options.turnId),
     );
+  const preTurnBase =
+    own && options.turnId && (options.rules || options.part === "patch")
+      ? await db.marketingStrategy.findFirst({
+          where: options.baseVersionId
+            ? {
+                id: options.baseVersionId,
+                projectId: cuso.projectId,
+              }
+            : {
+                projectId: cuso.projectId,
+                OR: [
+                  { authorTurnId: null },
+                  { authorTurnId: { not: options.turnId } },
+                ],
+              },
+          orderBy: { createdAt: "desc" },
+          select: { approvedAt: true, plan: true },
+        })
+      : base;
+  const preTurnPlan =
+    own && options.turnId ? parseMarketingPlan(preTurnBase?.plan) : before;
   // A changed cadence reaches the funnel and the calendar, not the label alone.
   if (options.turnId && !options.executing)
-    stored = cmoFollowCadenceChange(stored, before);
+    stored = cmoFollowCadenceChange(
+      stored,
+      options.part === "patch" ? (preTurnPlan ?? before) : before,
+    );
   // A talking video shows a generated presenter, and a short a generated
   // voice: its script speaks for the brand, never as a customer of it.
   const testimonial = options.turnId
@@ -2207,27 +2231,6 @@ export async function saveCmoStrategy(
     throw unprocessableEntity(
       `The talking video ${unscripted.id} has no script. Give it script (the spoken words: a hook first, one point, one next step, 150 to 400 characters, never as a customer), presenter and voice, then save again.`,
     );
-  const preTurnBase =
-    own && options.turnId && (options.rules || options.part === "patch")
-      ? await db.marketingStrategy.findFirst({
-          where: options.baseVersionId
-            ? {
-                id: options.baseVersionId,
-                projectId: cuso.projectId,
-              }
-            : {
-                projectId: cuso.projectId,
-                OR: [
-                  { authorTurnId: null },
-                  { authorTurnId: { not: options.turnId } },
-                ],
-              },
-          orderBy: { createdAt: "desc" },
-          select: { approvedAt: true, plan: true },
-        })
-      : base;
-  const preTurnPlan =
-    own && options.turnId ? parseMarketingPlan(preTurnBase?.plan) : before;
   if (options.rules) {
     // A plan part saved before its calendar is checked with the calendar.
     const sendsCalendar =
@@ -2341,7 +2344,7 @@ export function withPlanFormats(save: CmoStrategySave): CmoStrategySave {
   };
 }
 
-const SOCIAL_POST_UUID_RE =
+export const SOCIAL_POST_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -2428,6 +2431,96 @@ function patchArrayField<T>(
   return [...sent];
 }
 
+const MAX_MEASUREMENT_ITEMS = 8;
+const MAX_MEASUREMENT_EXPERIMENTS = 4;
+
+type CmoMeasurementExperiment = NonNullable<
+  NonNullable<MarketingStrategyPlan["measurement"]>["experiment"]
+>;
+type CmoMeasurementRule = NonNullable<
+  MarketingStrategyPlan["measurement"]
+>["rules"][number];
+
+function mergeAdditiveStringArray(
+  sent: readonly string[] | undefined,
+  before: readonly string[],
+  replace: boolean,
+  max: number,
+): string[] {
+  if (sent === undefined) return [...before];
+  if (replace) return [...sent].slice(0, max);
+  if (sent.length === 0) return [...before];
+  const merged = [...before];
+  const seen = new Set(before.map((item) => item.trim().toLowerCase()));
+  for (const item of sent) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    if (merged.length >= max) break;
+    seen.add(key);
+    merged.push(item);
+  }
+  return merged;
+}
+
+function mergeAdditiveRules(
+  sent: readonly CmoMeasurementRule[] | undefined,
+  before: readonly CmoMeasurementRule[],
+  replace: boolean,
+  max: number,
+): CmoMeasurementRule[] {
+  if (sent === undefined) return [...before];
+  if (replace) return [...sent].slice(0, max);
+  if (sent.length === 0) return [...before];
+  const ruleKey = (rule: CmoMeasurementRule) =>
+    `${rule.when.trim().toLowerCase()}|${rule.then.trim().toLowerCase()}`;
+  const merged = [...before];
+  const seen = new Set(before.map(ruleKey));
+  for (const rule of sent) {
+    const key = ruleKey(rule);
+    if (seen.has(key)) continue;
+    if (merged.length >= max) break;
+    seen.add(key);
+    merged.push(rule);
+  }
+  return merged;
+}
+
+function experimentKey(experiment: CmoMeasurementExperiment): string {
+  return [experiment.change, experiment.expect, experiment.judge]
+    .map((part) => part.trim().toLowerCase())
+    .join("|");
+}
+
+function normalizeSentExperiment(
+  sent: CmoMeasurementExperiment | undefined,
+  fallback?: CmoMeasurementExperiment,
+): CmoMeasurementExperiment | undefined {
+  if (!sent) return undefined;
+  const change = nonEmptyPatchString(sent.change) ?? fallback?.change;
+  const expect = nonEmptyPatchString(sent.expect) ?? fallback?.expect;
+  const judge = nonEmptyPatchString(sent.judge) ?? fallback?.judge;
+  if (!change || !expect || !judge) return undefined;
+  return { change, expect, judge };
+}
+
+function dedupeExperiments(
+  candidates: readonly CmoMeasurementExperiment[],
+  primary: CmoMeasurementExperiment | undefined,
+): CmoMeasurementExperiment[] {
+  const seen = new Set<string>(primary ? [experimentKey(primary)] : []);
+  const result: CmoMeasurementExperiment[] = [];
+  for (const item of candidates) {
+    const key = experimentKey(item);
+    if (seen.has(key)) continue;
+    if (result.length >= MAX_MEASUREMENT_EXPERIMENTS) break;
+    seen.add(key);
+    result.push(item);
+  }
+  return result;
+}
+
 function mergePatchMeasurement(
   before: MarketingStrategyPlan["measurement"],
   sent: CmoStrategySave["measurement"],
@@ -2436,41 +2529,57 @@ function mergePatchMeasurement(
   if (!sent) return before;
   if (!before) return sent;
   const clearAll = clearSet.has("measurement");
-  const experiment = sent.experiment
-    ? before.experiment
-      ? {
-          change:
-            nonEmptyPatchString(sent.experiment.change) ??
-            before.experiment.change,
-          expect:
-            nonEmptyPatchString(sent.experiment.expect) ??
-            before.experiment.expect,
-          judge:
-            nonEmptyPatchString(sent.experiment.judge) ??
-            before.experiment.judge,
-        }
-      : sent.experiment
-    : before.experiment;
+  const clearExperiment = clearAll || clearSet.has("measurement.experiment");
+  const clearExperiments = clearAll || clearSet.has("measurement.experiments");
+  const beforeExperiment = before.experiment;
+  const sentExperiment = normalizeSentExperiment(
+    sent.experiment,
+    clearExperiment ? undefined : beforeExperiment,
+  );
+  let experiment: CmoMeasurementExperiment | undefined;
+  const extraCandidates: CmoMeasurementExperiment[] = clearExperiments
+    ? []
+    : [...(before.experiments ?? [])];
+  if (clearExperiment) {
+    experiment = sentExperiment;
+  } else if (beforeExperiment && sentExperiment) {
+    // Preserve the existing primary experiment and append distinct mid-month tests.
+    experiment = beforeExperiment;
+    if (experimentKey(sentExperiment) !== experimentKey(beforeExperiment)) {
+      extraCandidates.push(sentExperiment);
+    }
+  } else {
+    experiment = beforeExperiment ?? sentExperiment;
+  }
+  for (const extra of sent.experiments ?? []) {
+    const normalized = normalizeSentExperiment(extra);
+    if (normalized) extraCandidates.push(normalized);
+  }
+  const experiments = dedupeExperiments(extraCandidates, experiment);
   return {
     primary: nonEmptyPatchString(sent.primary) ?? before.primary,
-    supporting: patchArrayField(
+    supporting: mergeAdditiveStringArray(
       sent.supporting,
       before.supporting,
       clearAll || clearSet.has("measurement.supporting"),
+      MAX_MEASUREMENT_ITEMS,
     ),
-    tracking: patchArrayField(
+    tracking: mergeAdditiveStringArray(
       sent.tracking,
       before.tracking,
       clearAll || clearSet.has("measurement.tracking"),
+      MAX_MEASUREMENT_ITEMS,
     ),
-    rules: patchArrayField(
+    rules: mergeAdditiveRules(
       sent.rules,
       before.rules,
       clearAll || clearSet.has("measurement.rules"),
+      MAX_MEASUREMENT_ITEMS,
     ),
     sourceOfTruth:
       nonEmptyPatchString(sent.sourceOfTruth) ?? before.sourceOfTruth,
     ...(experiment ? { experiment } : {}),
+    ...(experiments.length > 0 ? { experiments } : {}),
   };
 }
 
@@ -2511,14 +2620,86 @@ function mergePatchAds(
   };
 }
 
+function mergePatchBudget(
+  before: MarketingStrategyPlan["budget"],
+  sent: CmoStrategySave["budget"],
+  clearSet: ReadonlySet<string>,
+): CmoStrategySave["budget"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  return {
+    total: nonEmptyPatchString(sent.total) ?? before.total,
+    basis: sent.basis ?? before.basis,
+    lines: patchArrayField(
+      sent.lines,
+      before.lines,
+      clearSet.has("budget") || clearSet.has("budget.lines"),
+    ),
+  };
+}
+
+function mergePatchFocus(
+  before: MarketingStrategyPlan["focus"],
+  sent: CmoStrategySave["focus"],
+  clearSet: ReadonlySet<string>,
+): CmoStrategySave["focus"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  const clearTrigger = clearSet.has("focus") || clearSet.has("focus.trigger");
+  const trigger = clearTrigger
+    ? nonEmptyPatchString(sent.trigger)
+    : (nonEmptyPatchString(sent.trigger) ?? before.trigger);
+  return {
+    segment: nonEmptyPatchString(sent.segment) ?? before.segment,
+    problem: nonEmptyPatchString(sent.problem) ?? before.problem,
+    ...(trigger !== undefined ? { trigger } : {}),
+    objections: patchArrayField(
+      sent.objections,
+      before.objections,
+      clearSet.has("focus") || clearSet.has("focus.objections"),
+    ),
+    where: patchArrayField(
+      sent.where,
+      before.where,
+      clearSet.has("focus") || clearSet.has("focus.where"),
+    ),
+  };
+}
+
+function mergePatchStart(
+  before: MarketingStrategyPlan["start"],
+  sent: CmoStrategySave["start"],
+  clearSet: ReadonlySet<string>,
+): CmoStrategySave["start"] {
+  if (!sent) return before;
+  if (!before) return sent;
+  return {
+    working: patchArrayField(
+      sent.working,
+      before.working,
+      clearSet.has("start") || clearSet.has("start.working"),
+    ),
+    gaps: patchArrayField(
+      sent.gaps,
+      before.gaps,
+      clearSet.has("start") || clearSet.has("start.gaps"),
+    ),
+    resources: patchArrayField(
+      sent.resources,
+      before.resources,
+      clearSet.has("start") || clearSet.has("start.resources"),
+    ),
+  };
+}
+
 /**
  * A patch on a plan: each sent entry replaces its own (keeping what it
  * leaves out, such as a draft), a new id is added, and every other entry and
- * plan field stays as it was. Nested `measurement`, `offer`, and `ads` objects
- * merge field-by-field onto `before` so omitted or empty sub-fields never wipe
- * existing settings (unless explicitly listed in `options.clear`, such as
- * `"offer.proof"`). Each entry it changed keeps how it was before, the first
- * time across one turn's saves.
+ * plan field stays as it was. Nested `measurement`, `offer`, `ads`, `budget`,
+ * `focus`, and `start` objects merge field-by-field onto `before` so omitted
+ * or empty sub-fields never wipe existing settings (unless explicitly listed
+ * in `options.clear`, such as `"offer.proof"`). Each entry it changed keeps
+ * how it was before, the first time across one turn's saves.
  */
 export function patchPlan(
   before: MarketingStrategyPlan,
@@ -2532,6 +2713,9 @@ export function patchPlan(
     measurement,
     offer,
     ads,
+    budget,
+    focus,
+    start,
     ...fields
   } = sent;
   const old = new Map(before.calendar.map((entry) => [entry.id, entry]));
@@ -2588,6 +2772,9 @@ export function patchPlan(
   );
   const mergedOffer = mergePatchOffer(before.offer, offer, clearSet);
   const mergedAds = mergePatchAds(before.ads, ads);
+  const mergedBudget = mergePatchBudget(before.budget, budget, clearSet);
+  const mergedFocus = mergePatchFocus(before.focus, focus, clearSet);
+  const mergedStart = mergePatchStart(before.start, start, clearSet);
   return marketingStrategyPlanSchema.parse({
     ...before,
     ...fields,
@@ -2596,6 +2783,9 @@ export function patchPlan(
       : {}),
     ...(mergedOffer !== undefined ? { offer: mergedOffer } : {}),
     ...(mergedAds !== undefined ? { ads: mergedAds } : {}),
+    ...(mergedBudget !== undefined ? { budget: mergedBudget } : {}),
+    ...(mergedFocus !== undefined ? { focus: mergedFocus } : {}),
+    ...(mergedStart !== undefined ? { start: mergedStart } : {}),
     calendar,
     changes: changes ?? [],
     patched: [...patched.values()],

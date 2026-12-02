@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChannelProvider, useChannel } from "ably/react";
 import { MarkNotificationsRead } from "@/components/notifications/mark-notifications-read.client";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { jobStatusChannelName } from "@/lib/ably/job-status-channel";
 import { jobStatusDataSchema } from "@/lib/ably/schema";
@@ -16,11 +17,12 @@ export default function JobDetails({
   job: initialJob,
   ...viewProps
 }: JobDetailsViewProps) {
+  const network = useCoreNetwork();
   const { data: session } = useSession();
   const queryClient = useQueryClient();
 
   const { data: job } = useQuery({
-    ...getJobQueryOptions(initialJob.id, session),
+    ...getJobQueryOptions(initialJob.id, session, network),
     enabled: !!session,
     initialData: initialJob,
   });
@@ -31,7 +33,7 @@ export default function JobDetails({
 
   function handleStatusUpdate() {
     queryClient.invalidateQueries({
-      queryKey: getJobQueryKey(initialJob.id),
+      queryKey: getJobQueryKey(initialJob.id, network),
     });
   }
 

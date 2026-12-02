@@ -6205,7 +6205,7 @@ export type TableView = {
     definition: {
         filters?: Array<{
             columnId: string;
-            operator: 'equals' | 'contains' | 'empty';
+            operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
             value?: string | number | boolean | Array<string> | null;
         }>;
         sort?: {
@@ -10202,6 +10202,11 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 expect: string;
                 judge: string;
             };
+            experiments?: Array<{
+                change: string;
+                expect: string;
+                judge: string;
+            }>;
         };
         openQuestions?: Array<string>;
         questions?: Array<{
@@ -10669,6 +10674,11 @@ export type MarketingStrategyRequest = {
                 expect: string;
                 judge: string;
             };
+            experiments?: Array<{
+                change: string;
+                expect: string;
+                judge: string;
+            }>;
         };
         openQuestions?: Array<string>;
         questions?: Array<{
@@ -16913,6 +16923,11 @@ export type CmoPlan = {
             expect: string;
             judge: string;
         };
+        experiments?: Array<{
+            change: string;
+            expect: string;
+            judge: string;
+        }>;
     };
     openQuestions?: Array<string>;
     questions?: Array<{
@@ -53225,7 +53240,7 @@ export type PostDriveTablesByIdQueryData = {
     body?: {
         filters?: Array<{
             columnId: string;
-            operator: 'equals' | 'contains' | 'empty';
+            operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
             value?: string | number | boolean | Array<string> | null;
         }>;
         sort?: {
@@ -53551,7 +53566,7 @@ export type PostDriveTablesByIdViewsData = {
         definition: {
             filters?: Array<{
                 columnId: string;
-                operator: 'equals' | 'contains' | 'empty';
+                operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
                 value?: string | number | boolean | Array<string> | null;
             }>;
             sort?: {

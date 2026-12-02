@@ -17,9 +17,11 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { JobErrorCode } from "@/lib/actions/errors/error-codes/job";
 import { updateJobName } from "@/lib/actions/job/action";
+import { PREPROD } from "@/lib/network/network-choice";
 import {
   type JobDetailsNameFormSchemaType,
   jobDetailsNameFormSchema,
@@ -46,6 +48,7 @@ export function useJobDetailsNameController(
   job: Job,
 ): UseJobDetailsNameControllerResult {
   const t = useTranslations("Components.Jobs.JobDetails.Header.JobName");
+  const network = useCoreNetwork();
   const router = useRouter();
   // The public share page renders this view with no query provider.
   const queryClient = useContext(QueryClientContext);
@@ -75,11 +78,17 @@ export function useJobDetailsNameController(
     if (result.ok) {
       // The page reads the job from this query, and a refresh does not
       // replace its data. Without this write the old name stays on screen.
-      queryClient?.setQueryData<Job>(getJobQueryKey(job.id), (current) =>
-        current
-          ? { ...current, name: data.name === "" ? null : data.name }
-          : current,
-      );
+      const queryKey = getJobQueryKey(job.id, network);
+      if (
+        network !== PREPROD ||
+        queryClient?.getQueryState(queryKey)?.status === "success"
+      ) {
+        queryClient?.setQueryData<Job>(queryKey, (current) =>
+          current
+            ? { ...current, name: data.name === "" ? null : data.name }
+            : current,
+        );
+      }
       setEditing(false);
       toast.success(t("success"));
       router.refresh();

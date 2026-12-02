@@ -50,6 +50,21 @@ describe("shared Soko Bot rhythms", () => {
       ).toBe(true);
     }
   });
+
+  it("has monthly-review cite the pre-counted packet sections directly in both personal and shared prompts", () => {
+    const monthly = SOKO_BOT_SYSTEM_SCHEDULES.find(
+      (schedule) => schedule.key === "monthly-review",
+    );
+    expect(monthly).toBeDefined();
+    for (const shared of [false, true]) {
+      const prompt = monthly && sokoBotSystemSchedulePrompt(monthly, shared);
+      expect(prompt).toContain("From the packet below");
+      expect(prompt).toContain('"Last 31 days in numbers"');
+      expect(prompt).toContain('"Invoices and subscriptions in mail"');
+      expect(prompt).toContain("pre-counted across the full 31-day window");
+      expect(prompt).not.toMatch(/[\u2013\u2014]/);
+    }
+  });
 });
 
 describe("shared Soko Bot system prompt", () => {
