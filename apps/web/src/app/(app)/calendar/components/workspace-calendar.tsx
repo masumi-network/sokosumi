@@ -124,8 +124,8 @@ export interface WorkspaceCalendarProps {
   todayKey: string;
   /** The view the server read the range for. */
   loadedView: CalendarView | null;
-  /** The days the server read; `toDay` is not among them. */
-  loadedRange?: { fromDay: string; toDay: string };
+  /** The days Find a time may suggest in; absent or null turns it off. */
+  freeTimeRange?: { fromDay: string; toDay: string } | null;
   items: WorkspaceCalendarEntry[];
   latestDate: string;
   newsletterEnabled?: boolean;
@@ -219,7 +219,7 @@ function WorkspaceCalendarView({
   initialDate,
   todayKey,
   loadedView: _loadedView,
-  loadedRange,
+  freeTimeRange,
   items,
   latestDate,
   newsletterEnabled = false,
@@ -1209,7 +1209,7 @@ function WorkspaceCalendarView({
         entries={items}
         onSubmit={submitForm}
         people={people}
-        range={loadedRange}
+        range={freeTimeRange ?? undefined}
         scopeError={scopeError}
         timeZone={timeZone}
       />

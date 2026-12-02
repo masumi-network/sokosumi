@@ -1,7 +1,8 @@
-import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
+import { createFormats, type HourCycle } from "@/i18n/time-format";
+import { meetingEntry } from "@/test/calendar-entries";
 import messages from "../../../../../messages/en.json";
 import { CalendarEventForm } from "./calendar-event-form";
 
@@ -11,30 +12,50 @@ const people = [
   { id: "ben", name: "Ben Example", image: null, email: "ben@example.com" },
 ];
 
-const anaBusy = {
-  id: "m1",
-  kind: "meeting",
-  eventType: "meeting",
-  allDay: false,
-  scheduledAt: new Date("2026-12-07T08:00:00.000Z"),
-  endsAt: new Date("2026-12-07T10:00:00.000Z"),
-  person: { id: "ana", name: "Ana Example", image: null },
-} as unknown as WorkspaceCalendarEntry;
+const anaBusy = meetingEntry(
+  "ana",
+  "2026-12-07T08:00:00.000Z",
+  "2026-12-07T10:00:00.000Z",
+);
+const meBusy = meetingEntry(
+  "me",
+  "2026-12-07T12:00:00.000Z",
+  "2026-12-07T13:00:00.000Z",
+);
 
-function renderForm(guests: string[]) {
+function renderForm({
+  guests,
+  entries = [anaBusy],
+  range = { fromDay: "2026-12-07", toDay: "2026-12-08" },
+  start = "15:00",
+  end = "16:00",
+  hourCycle = "h23",
+}: {
+  guests: string[];
+  entries?: ReturnType<typeof meetingEntry>[];
+  range?: { fromDay: string; toDay: string } | null;
+  start?: string;
+  end?: string;
+  hourCycle?: HourCycle;
+}) {
   const onDraftChange = vi.fn();
   render(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+    <NextIntlClientProvider
+      formats={createFormats(hourCycle)}
+      locale="en"
+      messages={messages}
+      timeZone="UTC"
+    >
       <CalendarEventForm
         busy={false}
         connections={[]}
         editingId={null}
-        entries={[anaBusy]}
+        entries={entries}
         initial={{
           title: "Plan",
           date: "2026-12-07",
-          start: "15:00",
-          end: "16:00",
+          start,
+          end,
           connectionId: null,
           guests,
           location: "",
@@ -45,7 +66,7 @@ function renderForm(guests: string[]) {
         onDraftChange={onDraftChange}
         onSubmit={vi.fn()}
         people={people}
-        range={{ fromDay: "2026-12-07", toDay: "2026-12-08" }}
+        range={range ?? undefined}
         scopeError={false}
         timeZone="UTC"
       />
@@ -55,21 +76,29 @@ function renderForm(guests: string[]) {
 }
 
 describe("CalendarEventForm find a time", () => {
-  it("says nothing until a teammate is a guest", () => {
-    renderForm([]);
+  it("says nothing until a teammate is a guest, or when the read cannot tell", () => {
+    renderForm({ guests: [] });
+    expect(screen.queryByTestId("calendar-find-a-time")).toBeNull();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("offers no times when the page read no availability", () => {
+    renderForm({ guests: ["ana@example.com"], range: null });
     expect(screen.queryByTestId("calendar-find-a-time")).toBeNull();
   });
 
-  it("offers the first free hours and sets the time on a click", () => {
-    const { onDraftChange } = renderForm([
-      "ana@example.com",
-      "ben@example.com",
-    ]);
+  it("offers the first times with no visible conflict and sets the time on a click", () => {
+    const { onDraftChange } = renderForm({
+      guests: ["ana@example.com", "ben@example.com"],
+      entries: [anaBusy, meBusy],
+    });
     const box = screen.getByTestId("calendar-find-a-time");
+    expect(box).toHaveTextContent("No conflicts we can see");
+    expect(screen.getByRole("status")).toHaveTextContent("3 times found");
     const first = screen.getByRole("button", { name: "Mon, Dec 7, 10:00" });
     expect(first).toHaveAttribute("aria-pressed", "false");
     expect(box).toHaveTextContent(
-      "No meetings visible for Ben Example. Their calendar may be private or not connected.",
+      "Not checked: Ben Example. Their calendars are not visible here.",
     );
 
     fireEvent.click(first);
@@ -80,5 +109,50 @@ describe("CalendarEventForm find a time", () => {
       end: "11:00",
     });
     expect(first).toHaveAttribute("aria-pressed", "true");
+    expect(first.className).toContain("aria-pressed:border-foreground");
+  });
+
+  it("names the host and outside guests it cannot check", () => {
+    renderForm({ guests: ["ana@example.com", "kim@outside.example"] });
+    expect(screen.getByTestId("calendar-find-a-time")).toHaveTextContent(
+      "Not checked: you and kim@outside.example.",
+    );
+  });
+
+  it("shows times in the viewer's 12-hour clock", () => {
+    renderForm({ guests: ["ana@example.com"], hourCycle: "h12" });
+    expect(
+      screen.getByRole("button", { name: "Mon, Dec 7, 10:00 AM" }),
+    ).toBeInTheDocument();
+  });
+
+  it("counts a 23:00 to 23:59 draft as a full hour", () => {
+    const { onDraftChange } = renderForm({
+      guests: ["ana@example.com"],
+      start: "23:00",
+      end: "23:59",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Mon, Dec 7, 10:00" }));
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      date: "2026-12-07",
+      start: "10:00",
+      end: "11:00",
+    });
+  });
+
+  it("says so, out loud too, when nobody has a free hour", () => {
+    renderForm({
+      guests: ["ana@example.com"],
+      entries: [
+        meetingEntry(
+          "ana",
+          "2026-12-07T00:00:00.000Z",
+          "2026-12-07T23:00:00.000Z",
+        ),
+      ],
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "No time without a visible conflict in this view.",
+    );
   });
 });

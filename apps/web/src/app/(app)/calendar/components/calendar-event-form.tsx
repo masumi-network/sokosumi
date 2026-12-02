@@ -10,6 +10,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { hourOf, layerStyle } from "@/app/calendar/calendar-model";
 import {
+  eventMinutes,
   type FreeSlot,
   findFreeSlots,
   unseenPeople,
@@ -222,9 +223,6 @@ export function CalendarEventForm({
   const invited = new Set(values.guests);
   const guestMembers = members.filter((person) => invited.has(person.email!));
   const guestIds = guestMembers.map((person) => person.id);
-  const [startH = 0, startM = 0] = values.start.split(":").map(Number);
-  const [endH = 0, endM = 0] = values.end.split(":").map(Number);
-  const length = endH * 60 + endM - (startH * 60 + startM);
   const findTime = Boolean(range && !editingId && guestIds.length > 0);
   const slots =
     range && findTime
@@ -234,14 +232,25 @@ export function CalendarEventForm({
           range,
           today: input.today,
           nowHour: hourOf(new Date(), timeZone),
-          minutes: length > 0 ? length : 60,
+          minutes: eventMinutes(values.start, values.end),
           timeZone,
         })
       : [];
-  const unseenIds = new Set(unseenPeople(entries, guestIds));
-  const unseen = guestMembers
-    .filter((person) => unseenIds.has(person.id))
-    .map((person) => person.name);
+  // Whoever Sokosumi cannot check: no visible meeting, or not on the team.
+  const unseenIds = new Set(
+    unseenPeople(
+      entries,
+      input.viewerId ? [input.viewerId, ...guestIds] : guestIds,
+    ),
+  );
+  const memberEmails = new Set(guestMembers.map((person) => person.email));
+  const unchecked = [
+    ...(input.viewerId && unseenIds.has(input.viewerId) ? [t("rail.you")] : []),
+    ...guestMembers
+      .filter((person) => unseenIds.has(person.id))
+      .map((person) => person.name),
+    ...values.guests.filter((guest) => !memberEmails.has(guest)),
+  ];
   function handlePickSlot(slot: FreeSlot) {
     const next = { ...values, ...slot };
     setValues(next);
@@ -417,6 +426,13 @@ export function CalendarEventForm({
                   ))}
                 </div>
               ) : null}
+              <p className="sr-only" role="status">
+                {findTime
+                  ? slots.length > 0
+                    ? t("form.freeFound", { count: slots.length })
+                    : t("form.freeNone")
+                  : ""}
+              </p>
               {findTime ? (
                 <div className="grid gap-1" data-testid="calendar-find-a-time">
                   <span className="text-muted-foreground">
@@ -430,7 +446,7 @@ export function CalendarEventForm({
                             slot.date === values.date &&
                             slot.start === values.start
                           }
-                          className="border-border hover:bg-quinary aria-pressed:bg-muted h-7 rounded-full border px-2.5 text-xs tabular-nums"
+                          className="border-border hover:bg-quinary aria-pressed:border-foreground aria-pressed:bg-muted aria-pressed:font-medium h-7 rounded-full border px-2.5 text-xs tabular-nums"
                           key={`${slot.date}T${slot.start}`}
                           onClick={() => handlePickSlot(slot)}
                           type="button"
@@ -441,7 +457,11 @@ export function CalendarEventForm({
                             month: "short",
                             timeZone: "UTC",
                           })}
-                          {`, ${slot.start}`}
+                          {`, ${format.dateTime(
+                            new Date(`${slot.date}T${slot.start}:00Z`),
+                            "time",
+                            { timeZone: "UTC" },
+                          )}`}
                         </button>
                       ))}
                     </div>
@@ -450,10 +470,10 @@ export function CalendarEventForm({
                       {t("form.freeNone")}
                     </p>
                   )}
-                  {unseen.length > 0 ? (
+                  {unchecked.length > 0 ? (
                     <p className="text-muted-foreground leading-4">
                       {t("form.freeUnseen", {
-                        names: format.list(unseen, { type: "conjunction" }),
+                        names: format.list(unchecked, { type: "conjunction" }),
                       })}
                     </p>
                   ) : null}

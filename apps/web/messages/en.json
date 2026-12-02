@@ -12415,9 +12415,10 @@
         "deleteBody": "The event is removed from your {provider} calendar and guests are told. This cannot be undone.",
         "guestSearch": "Add a name or e-mail",
         "addNotes": "Add notes",
-        "freeTitle": "Everyone's free",
-        "freeNone": "No time when everyone is free in this view. Try the next one.",
-        "freeUnseen": "No meetings visible for {names}. Their calendar may be private or not connected.",
+        "freeTitle": "No conflicts we can see",
+        "freeNone": "No time without a visible conflict in this view. Try the next one.",
+        "freeUnseen": "Not checked: {names}. Their calendars are not visible here.",
+        "freeFound": "{count, plural, one {# time found} other {# times found}}",
         "undo": "Undo"
       },
       "show": {

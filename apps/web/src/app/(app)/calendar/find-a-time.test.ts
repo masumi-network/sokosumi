@@ -1,39 +1,10 @@
-import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
 
-import { findFreeSlots, unseenPeople } from "./find-a-time";
-
-const person = (id: string) => ({ id, name: id, image: null });
-
-function meeting(
-  who: string,
-  from: string,
-  to: string,
-  extra: Record<string, unknown> = {},
-): WorkspaceCalendarEntry {
-  return {
-    id: `${who}-${from}`,
-    kind: "meeting",
-    eventType: "meeting",
-    allDay: false,
-    scheduledAt: new Date(from),
-    endsAt: new Date(to),
-    person: person(who),
-    ...extra,
-  } as unknown as WorkspaceCalendarEntry;
-}
-
-function leave(who: string, date: string): WorkspaceCalendarEntry {
-  return {
-    id: `leave-${who}-${date}`,
-    kind: "companyLeave",
-    date,
-    person: person(who),
-    personName: who,
-    leaveKind: null,
-    scheduledAt: new Date(`${date}T00:00:00.000Z`),
-  } as unknown as WorkspaceCalendarEntry;
-}
+import {
+  leaveEntry as leave,
+  meetingEntry as meeting,
+} from "@/test/calendar-entries";
+import { eventMinutes, findFreeSlots, unseenPeople } from "./find-a-time";
 
 // 2026-12-07 is a Monday.
 const base = {
@@ -141,5 +112,13 @@ describe("unseenPeople", () => {
       leave("ben", "2026-12-07"),
     ];
     expect(unseenPeople(entries, ["ana", "ben"])).toEqual(["ben"]);
+  });
+});
+
+describe("eventMinutes", () => {
+  it("reads the form's times and counts a capped 23:59 end as a full hour", () => {
+    expect(eventMinutes("10:00", "10:45")).toBe(45);
+    expect(eventMinutes("23:00", "23:59")).toBe(60);
+    expect(eventMinutes("12:00", "11:00")).toBe(60);
   });
 });

@@ -12415,9 +12415,10 @@
         "deleteBody": "El evento se quita de tu calendario de {provider} y se avisa a los invitados. Esto no se puede deshacer.",
         "guestSearch": "Añadir nombre o correo",
         "addNotes": "Añadir notas",
-        "freeTitle": "Todos libres",
-        "freeNone": "No hay un hueco libre para todos en esta vista. Prueba la siguiente.",
-        "freeUnseen": "No se ven reuniones de {names}. Su calendario puede ser privado o no estar conectado.",
+        "freeTitle": "Sin conflictos visibles",
+        "freeNone": "No hay un hueco sin conflictos visibles en esta vista. Prueba la siguiente.",
+        "freeUnseen": "Sin comprobar: {names}. Sus calendarios no se ven aquí.",
+        "freeFound": "{count, plural, one {# hora encontrada} other {# horas encontradas}}",
         "undo": "Deshacer"
       },
       "show": {

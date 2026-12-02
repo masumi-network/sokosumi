@@ -12415,9 +12415,10 @@
         "deleteBody": "Der Termin wird aus deinem {provider}-Kalender entfernt und Gäste werden informiert. Das lässt sich nicht rückgängig machen.",
         "guestSearch": "Name oder E-Mail hinzufügen",
         "addNotes": "Notizen hinzufügen",
-        "freeTitle": "Alle haben Zeit",
-        "freeNone": "Keine gemeinsame freie Zeit in dieser Ansicht. Probiere die nächste.",
-        "freeUnseen": "Keine Termine sichtbar für {names}. Der Kalender ist vielleicht privat oder nicht verbunden.",
+        "freeTitle": "Keine sichtbaren Konflikte",
+        "freeNone": "Keine Zeit ohne sichtbaren Konflikt in dieser Ansicht. Probiere die nächste.",
+        "freeUnseen": "Nicht geprüft: {names}. Diese Kalender sind hier nicht sichtbar.",
+        "freeFound": "{count, plural, one {# Zeit gefunden} other {# Zeiten gefunden}}",
         "undo": "Rückgängig"
       },
       "show": {
