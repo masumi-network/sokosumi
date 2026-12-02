@@ -142,6 +142,8 @@ function build(view: EditorView): DecorationSet {
         }
         if (INLINE_MARKS.has(name)) {
           const parent = node.node.parent;
+          // Fences stay visible, as a quiet marker of where code starts.
+          if (parent?.name === "FencedCode") return;
           const touched = parent
             ? sel.from <= parent.to && sel.to >= parent.from
             : false;

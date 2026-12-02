@@ -80,7 +80,11 @@ export function DocumentPage(props: Props) {
   const [outline, setOutline] = useState(false);
   const [editorReady, setEditorReady] = useState(false);
   const [typing, setTyping] = useState(false);
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflictState] = useState(false);
+  const setConflict = (v: boolean) => {
+    conflictRef.current = v;
+    setConflictState(v);
+  };
   const [share, setShare] = useState(false);
   const [remote, setRemote] = useState<{ text: string; etag: string } | null>(
     null,
@@ -89,6 +93,8 @@ export function DocumentPage(props: Props) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const idle = useRef<ReturnType<typeof setTimeout>>(undefined);
   const dirty = useRef(false);
+  const saving = useRef<false | "busy" | "again">(false);
+  const conflictRef = useRef(false);
   const latest = useRef({ text, etag });
   latest.current = { text, etag };
   const draft = draftKey(props.id, props.initialEtag);
@@ -103,6 +109,13 @@ export function DocumentPage(props: Props) {
 
   const flush = useCallback(async () => {
     clearTimeout(timer.current);
+    // One save at a time: a second PUT with the same `If-Match` would race
+    // the first. The change that arrived meanwhile goes out right after.
+    if (saving.current) {
+      saving.current = "again";
+      return;
+    }
+    saving.current = "busy";
     const { text: body, etag: tag } = latest.current;
     setSave("saving");
     try {
@@ -122,6 +135,8 @@ export function DocumentPage(props: Props) {
         setSave("readonly");
         return;
       }
+      if (res.response && res.response.status >= 500)
+        throw new Error("save failed");
       if (!res.data) throw new Error("save failed");
       setEtag(res.data.data.entityTag);
       if (latest.current.text === body) {
@@ -135,6 +150,10 @@ export function DocumentPage(props: Props) {
     } catch {
       // Network down: the draft in IndexedDB keeps the text, retried on `online`.
       setSave("offline");
+    } finally {
+      const again = (saving.current as string) === "again";
+      saving.current = false;
+      if (again && !conflictRef.current) void flush();
     }
   }, [props.id, draft]);
 

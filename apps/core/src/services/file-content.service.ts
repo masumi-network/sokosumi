@@ -400,11 +400,18 @@ export async function saveFileText(input: {
     ownerId: input.ownerId,
     pathname: row.objectKey,
   };
+  // A second save that passed the check at the same moment loses the race
+  // for the next revision number: that is a conflict, not a server error.
   const { resourceId } = await reserveDriveUploadResource({
     key,
     displayName: row.displayName,
     mimeType: mime,
     sizeBytes,
+  }).catch((error: unknown) => {
+    if ((error as { code?: string }).code === "P2002") {
+      throw conflict("The file changed since you opened it");
+    }
+    throw error;
   });
   await drivePut(row.objectKey, input.text, {
     contentType: mime,
