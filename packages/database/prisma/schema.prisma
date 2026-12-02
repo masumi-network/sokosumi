@@ -1642,7 +1642,7 @@ model Transaction {
 
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")
-  taskEvents               TaskEvent[]       @relation("TransactionTaskEvent") @ignore
+
   taskEventCharges         TaskEventCharge[]
   taskPaymentClaim         TaskPaymentClaim? @relation("TransactionTaskPaymentClaim")
   refundedTaskPaymentClaim TaskPaymentClaim? @relation("RefundedTransactionTaskPaymentClaim")
@@ -4197,15 +4197,13 @@ model TaskEvent {
   sokoBotId String?  @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: SetNull)
 
-  transactionId String? @ignore
-  transaction   Transaction? @relation("TransactionTaskEvent", fields: [transactionId], references: [id], onDelete: SetNull) @ignore
   /// "mainnet" or "preprod": the Network of this event's charge. It stays
-  /// when the Transaction is deleted and `transactionId` is cleared. Null on
+  /// when the Transaction and its charge link are deleted. Null on
   /// an uncharged event, and on a row written before the column or by a
   /// release that does not know it. The check `taskEvent_network_check`
   /// holds the two values; it lives in SQL only, because Prisma cannot
   /// express CHECKs.
-  network       String?
+  network String?
 
   paymentClaim TaskPaymentClaim?
   x402Payment  TaskX402Payment?
@@ -4214,7 +4212,6 @@ model TaskEvent {
 
   /// The target of `TaskEventCharge`'s key to the event and its tag.
   @@unique([id, network], map: "taskEvent_id_network_key")
-  @@index([transactionId])
   @@index([sokoBotId])
   @@index([taskId, createdAt])
   @@index([createdAt])

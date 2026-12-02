@@ -2,6 +2,14 @@ import "@hono/zod-openapi";
 import type { Client, Pool } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
+
 import {
   backfillDatabase,
   readChargeBackfill,

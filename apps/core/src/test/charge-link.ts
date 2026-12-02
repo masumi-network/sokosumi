@@ -11,7 +11,7 @@ import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { Client, Pool } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { expect, vi } from "vitest";
-
+import { restoreEventDebitCatalog } from "@/test/historical-task-event-database";
 import type { Network } from "../lib/network";
 import { historyReadsLinkReverseSql } from "../test-fixtures/history-reads-link-reverse";
 import { copyPostgresTestDatabase } from "./postgres-database-copy";
@@ -159,7 +159,6 @@ export async function withEventColumnPrivileges<T>(
 interface InsertedEvent {
   id: unknown;
   network: unknown;
-  transactionId: unknown;
 }
 interface Plan {
   "Node Type"?: string;
@@ -257,11 +256,9 @@ async function insertedEvent(
     }
     return statement.values[Number(parameter[1]) - 1];
   };
-  return {
-    id: bound("id"),
-    network: bound("network"),
-    transactionId: bound("transactionId"),
-  };
+  if (eventColumns.includes("transactionId"))
+    expect(bound("transactionId")).toBeNull();
+  return { id: bound("id"), network: bound("network") };
 }
 
 export interface ChargeLink {
@@ -293,7 +290,6 @@ export async function withoutChargeLinks<S extends Statement>(
       for (const [at, statement] of transaction.entries()) {
         const before = transaction[at - 1];
         const event = before ? await insertedEvent(db, before) : null;
-        if (event) expect(event.transactionId).toBeNull();
         const plan = await insertPlan(db, statement.sql);
         if (plan?.relation === "Transaction" && plan.row[0] === "$1") {
           debitId = statement.values[0];
@@ -618,6 +614,7 @@ export async function backfillDatabase() {
   // the bodies that read the event's column, as the database it meets has.
   const db = await connect();
   try {
+    await restoreEventDebitCatalog(db);
     await db.query(
       historyReadsLinkReverseSql(onSplitLayout ? "split" : "today"),
     );

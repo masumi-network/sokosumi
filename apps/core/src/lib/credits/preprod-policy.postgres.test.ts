@@ -13,6 +13,13 @@ import { convertCentsToCredits } from "@sokosumi/utils";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
+
 import type { NetworkScope } from "@/lib/db/network-scope";
 import { linkFixtureEvents, setHistoricalEventDebit } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";

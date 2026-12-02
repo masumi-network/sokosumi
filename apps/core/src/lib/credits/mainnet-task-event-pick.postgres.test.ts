@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
+import { copyHistoricalTaskEventDatabase } from "@/test/historical-task-event-database";
 import { onSplitLayout } from "@/test/split-layout";
 
 const pools = vi.hoisted(() => [] as Pool[]);
@@ -95,7 +95,7 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
   let app: ReturnType<
     typeof import("@/test-fixtures/core-session").createCoreApp
   >;
-  let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
+  let database: Awaited<ReturnType<typeof copyHistoricalTaskEventDatabase>>;
 
   beforeAll(async () => {
     const source =
@@ -103,7 +103,10 @@ describe.runIf(onPostgres)("Mainnet's Task event pick (PostgreSQL)", () => {
     if (!source) throw new Error("The Task event pick needs PostgreSQL");
     // Prior files can leave ledger statistics and dead rows that make
     // PostgreSQL JIT-compile ledger reads even for this small fixture.
-    database = await copyPostgresTestDatabase(source, "task_event_pick_test");
+    database = await copyHistoricalTaskEventDatabase(
+      source,
+      "task_event_pick_test",
+    );
     vi.stubEnv("DATABASE_URL", database.url);
     vi.stubEnv("DATABASE_URL_UNPOOLED", database.url);
     network = await import("@/lib/db/network-scope");

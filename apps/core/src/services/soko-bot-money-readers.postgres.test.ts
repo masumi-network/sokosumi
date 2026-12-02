@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+
 import * as env from "@/config/env";
 import { errorHandler } from "@/helpers/error-handler";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
@@ -21,11 +22,17 @@ import {
 import { activityStats } from "./soko-bot-activity-stats.service";
 import { sokoBotUsageTotals } from "./soko-bot-usage.service";
 
-const useHistoricalColumn = await vi.hoisted(async () =>
-  (
-    await import("@/test-fixtures/delegation-job-history")
-  ).useDelegationTestCopy(),
-);
+const useHistoricalColumn = await vi.hoisted(async () => {
+  const { copyHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  const { useDelegationTestCopy } = await import(
+    "@/test-fixtures/delegation-job-history"
+  );
+  return useDelegationTestCopy((source) =>
+    copyHistoricalTaskEventDatabase(source, "task_event_pick_test"),
+  );
+});
 
 vi.mock("@vercel/functions", async (original) => {
   const actual = await original<typeof import("@vercel/functions")>();

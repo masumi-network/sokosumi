@@ -20,7 +20,6 @@ model Transaction {
   amountCents      BigInt
   job              Job?              @relation("TransactionJob")
   taskEventCharges TaskEventCharge[]
-  taskEvents       TaskEvent[]       @relation("TransactionTaskEvent")
   competitorCheck  CompetitorCheck?  @relation("TransactionCompetitorCheck")
 
   @@map("Transaction")
