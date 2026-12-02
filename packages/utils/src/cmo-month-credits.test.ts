@@ -12,8 +12,9 @@ describe("cmoPieceCredits", () => {
   });
 
   it("prices pictures per slide, short videos, five-second videos and words", () => {
-    expect(cmoPieceCredits("x", "image")).toBe(4);
-    expect(cmoPieceCredits("instagram", "carousel")).toBe(40);
+    expect(CMO_PIECE_CREDITS.picture).toBe(8);
+    expect(cmoPieceCredits("x", "image")).toBe(8);
+    expect(cmoPieceCredits("instagram", "carousel")).toBe(80);
     expect(cmoPieceCredits("tiktok", "video")).toBe(14);
     expect(cmoPieceCredits("linkedin", "video")).toBe(21);
     expect(cmoPieceCredits("x", "post")).toBe(0);

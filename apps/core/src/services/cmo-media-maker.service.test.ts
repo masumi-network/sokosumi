@@ -1992,7 +1992,8 @@ describe("cmo-v9's scene visuals", () => {
 });
 
 // cmo-v11 (owner, 2026-11-21): the reference lends only its layout, Core
-// makes five alternatives of every picture and the check model picks one.
+// makes three alternatives of every picture (trimmed from five) and the check
+// model picks one.
 describe("a cmo-v11 picture", () => {
   const styledPiece = (patch: Partial<CmoMediaPiece> = {}) =>
     piece({
@@ -2011,7 +2012,7 @@ describe("a cmo-v11 picture", () => {
       ...patch,
     });
 
-  it("starts five alternatives, waits for all, then asks for a pick", () => {
+  it("starts three alternatives, waits for all, then asks for a pick", () => {
     const one = styledPiece();
     expect(cmoSlotAction(one, [], { picker: true })).toMatchObject({
       kind: "start",
@@ -2020,18 +2021,18 @@ describe("a cmo-v11 picture", () => {
     expect(
       cmoSlotAction(one, [alt(1), alt(2)], { picker: true }),
     ).toMatchObject({ kind: "start", attempt: "p3" });
-    const five = [1, 2, 3, 4, 5].map((n) => alt(n));
+    const three = [1, 2, 3].map((n) => alt(n));
     expect(
-      cmoSlotAction(one, [...five.slice(0, 4), alt(5, { status: "RUNNING" })]),
+      cmoSlotAction(one, [...three.slice(0, 2), alt(3, { status: "RUNNING" })]),
     ).toEqual({ kind: "wait" });
     // Picker mode is read from the jobs themselves, so every caller agrees.
-    expect(cmoSlotAction(one, five)).toEqual({ kind: "pick", jobs: five });
+    expect(cmoSlotAction(one, three)).toEqual({ kind: "pick", jobs: three });
     expect(
-      cmoSlotAction(one, five, { pick: { chosenJobId: "alt-4" } }),
-    ).toEqual({ kind: "attach", job: five[3] });
+      cmoSlotAction(one, three, { pick: { chosenJobId: "alt-3" } }),
+    ).toEqual({ kind: "attach", job: three[2] });
     // None passed: one remake, then the piece goes back to Cuso.
     expect(
-      cmoSlotAction(one, five, { pick: { chosenJobId: null } }),
+      cmoSlotAction(one, three, { pick: { chosenJobId: null } }),
     ).toMatchObject({ kind: "start", attempt: "r1" });
     const remake = job({
       id: "r",
@@ -2040,26 +2041,36 @@ describe("a cmo-v11 picture", () => {
       visualKey: cmoVisualKey(one),
     });
     expect(
-      cmoSlotAction(one, [...five, remake], { pick: { chosenJobId: null } }),
+      cmoSlotAction(one, [...three, remake], { pick: { chosenJobId: null } }),
     ).toEqual({ kind: "failed" });
-    expect(cmoMediaState(one, five)).toBe("making");
+    expect(cmoMediaState(one, three)).toBe("making");
     // The state reads no pick: a remake only starts after one, so a rejected
     // remake still fails the piece and the month moves on to its review.
-    expect(cmoMediaState(one, [...five, remake])).toBe("failed");
+    expect(cmoMediaState(one, [...three, remake])).toBe("failed");
   });
 
-  it("makes three on Muse and two on MAI where MAI can, and remakes on GPT Image", () => {
+  it("handles in-flight pieces with legacy 4 or 5 picker alternatives without starting more or crashing", () => {
+    const one = styledPiece();
+    const five = [1, 2, 3, 4, 5].map((n) => alt(n));
     expect(
-      ["p1", "p2", "p3", "p4", "p5"].map((a) => cmoPickModel(a, "4:5")),
-    ).toEqual([
+      cmoSlotAction(one, [...five.slice(0, 4), alt(5, { status: "RUNNING" })]),
+    ).toEqual({ kind: "wait" });
+    expect(cmoSlotAction(one, five)).toEqual({ kind: "pick", jobs: five });
+    expect(
+      cmoSlotAction(one, five, { pick: { chosenJobId: "alt-5" } }),
+    ).toEqual({ kind: "attach", job: five[4] });
+    expect(cmoPickModel("p4", "4:5")).toBe("muse-image");
+    expect(cmoPickModel("p5", "4:5")).toBe("muse-image");
+  });
+
+  it("makes two on Muse and one on MAI where MAI can, and remakes on GPT Image", () => {
+    expect(["p1", "p2", "p3"].map((a) => cmoPickModel(a, "4:5"))).toEqual([
       "muse-image",
       "muse-image",
-      "muse-image",
-      "mai-image-2-7",
       "mai-image-2-7",
     ]);
     // MAI needs both sides at 768 px: a wide X picture stays on Muse.
-    expect(cmoPickModel("p4", "16:9")).toBe("muse-image");
+    expect(cmoPickModel("p3", "16:9")).toBe("muse-image");
     expect(cmoPickModel("r1", "16:9")).toBe("gpt-image-2-6");
   });
 
@@ -2445,16 +2456,14 @@ describe("a cmo-v11 picture", () => {
       });
     });
 
-    it("starts all five alternatives at once, layout only", async () => {
+    it("starts all three alternatives at once, layout only", async () => {
       jobFindMany.mockResolvedValue([]);
       await advanceCmoMedia(context, [styledPiece()]);
-      expect(createImageJob).toHaveBeenCalledTimes(5);
+      expect(createImageJob).toHaveBeenCalledTimes(3);
       const calls = createImageJob.mock.calls.map(([input]) => input);
       expect(calls.map((input) => input.modelId)).toEqual([
         "muse-image",
         "muse-image",
-        "muse-image",
-        "mai-image-2-7",
         "mai-image-2-7",
       ]);
       expect(calls.every((input) => input.styleLayoutOnly)).toBe(true);
@@ -2466,7 +2475,7 @@ describe("a cmo-v11 picture", () => {
     it("checks each alternative, picks among those that passed, records why, and posts the winner", async () => {
       const made = styledPiece();
       jobFindMany.mockResolvedValue(
-        [1, 2, 3, 4, 5].map((n) => ({
+        [1, 2, 3].map((n) => ({
           id: `alt-${n}`,
           idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(made)}:p${n}`,
           status: "SUCCEEDED",
@@ -2488,13 +2497,13 @@ describe("a cmo-v11 picture", () => {
         verdicts.set(where.id, data.error);
         return { count: 1 };
       });
-      const passing = new Set(["alt-2", "alt-4"]);
+      const passing = new Set(["alt-1", "alt-3"]);
       checkStyledPicture.mockImplementation(async () => ({
         passes: true,
         costUsd: 0.01,
         verdict: { problems: [], logo: "absent", plainCorner: "bottom-right" },
       }));
-      // Each job's own verdict: two of the five pass.
+      // Each job's own verdict: two of the three pass.
       jobs.updateMany.mockImplementation(async ({ where, data }) => {
         verdicts.set(
           where.id,
@@ -2520,7 +2529,7 @@ describe("a cmo-v11 picture", () => {
 
       await advanceCmoMedia(context, [made]);
 
-      expect(checkStyledPicture).toHaveBeenCalledTimes(5);
+      expect(checkStyledPicture).toHaveBeenCalledTimes(3);
       expect(checkStyledPicture.mock.calls[0]?.[0].layoutOnly).toBe(true);
       expect(pickBest).toHaveBeenCalledTimes(1);
       expect(pickBest.mock.calls[0]?.[0].candidates).toHaveLength(2);
@@ -2528,20 +2537,71 @@ describe("a cmo-v11 picture", () => {
       expect(row).toMatchObject({
         pieceId: "post-1",
         slot: 0,
-        candidateJobIds: ["alt-1", "alt-2", "alt-3", "alt-4", "alt-5"],
-        chosenJobId: "alt-4",
+        candidateJobIds: ["alt-1", "alt-2", "alt-3"],
+        chosenJobId: "alt-3",
         reason: "Clearest headline",
         costUsd: 0.02,
       });
       // The winner goes to its post.
       expect(ensureDriveFile).toHaveBeenCalledWith(
-        expect.objectContaining({ jobId: "alt-4" }),
+        expect.objectContaining({ jobId: "alt-3" }),
+      );
+    });
+
+    it("picks across all 5 legacy in-flight alternatives without starting more jobs", async () => {
+      const made = styledPiece();
+      jobFindMany.mockResolvedValue(
+        [1, 2, 3, 4, 5].map((n) => ({
+          id: `alt-${n}`,
+          idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(made)}:p${n}`,
+          status: "SUCCEEDED",
+          prompt: "prompt",
+          error: "Style passed: logo bottom-right",
+          styleLayoutOnly: true,
+          createdAt: new Date(1000 + n),
+          asset: { id: `asset-${n}` },
+        })),
+      );
+      jobs.findUnique.mockResolvedValue({
+        error: "Style passed: logo bottom-right",
+        workspaceId: "ws-1",
+        requestedByUserId: "runner-1",
+        referenceFileIds: [],
+        workspace: { organizationId: "org-1" },
+      });
+      pickBest.mockResolvedValue({
+        index: 4,
+        reason: "Legacy fifth alternative won",
+        costUsd: 0.02,
+      });
+      let stored: { chosenJobId: string | null } | null = null;
+      picks.createMany.mockImplementation(async ({ data }) => {
+        stored ??= data[0];
+        return { count: 1 };
+      });
+      picks.findUnique.mockImplementation(async () => ({
+        id: "pick-legacy",
+        ...stored,
+      }));
+      ensureDriveFile.mockResolvedValue(null);
+
+      await advanceCmoMedia(context, [made]);
+
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(pickBest).toHaveBeenCalledTimes(1);
+      expect(pickBest.mock.calls[0]?.[0].candidates).toHaveLength(5);
+      expect(picks.createMany.mock.calls[0]?.[0].data[0]).toMatchObject({
+        candidateJobIds: ["alt-1", "alt-2", "alt-3", "alt-4", "alt-5"],
+        chosenJobId: "alt-5",
+      });
+      expect(ensureDriveFile).toHaveBeenCalledWith(
+        expect.objectContaining({ jobId: "alt-5" }),
       );
     });
 
     it("judges an r1 remake with layoutOnly: true and passes prior QA failure reasons into its prompt", async () => {
       const made = styledPiece();
-      const alts = [1, 2, 3, 4, 5].map((n) => ({
+      const alts = [1, 2, 3].map((n) => ({
         id: `alt-${n}`,
         idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(made)}:p${n}`,
         status: "SUCCEEDED",
@@ -2578,7 +2638,7 @@ describe("a cmo-v11 picture", () => {
 
       await advanceCmoMedia(context, [made]);
 
-      // All 5 failed -> starts r1 remake on GPT Image 2.6 with failure feedback!
+      // All 3 failed -> starts r1 remake on GPT Image 2.6 with failure feedback!
       expect(createImageJob).toHaveBeenCalledTimes(1);
       expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
         modelId: "gpt-image-2-6",
@@ -2637,7 +2697,7 @@ describe("a cmo-v11 picture", () => {
         media: ["drive/slide-0.jpg"],
       });
       jobFindMany.mockResolvedValue(
-        [1, 2, 3, 4, 5].map((n) => ({
+        [1, 2, 3].map((n) => ({
           id: `alt-${n}`,
           idempotencyKey: `cmo-media:version-1:post-1:1:image:${cmoVisualKey(carousel)}:p${n}`,
           status: "SUCCEEDED",
@@ -2691,7 +2751,7 @@ describe("a cmo-v11 picture", () => {
 
       await advanceCmoMedia(context, [photoPiece]);
 
-      expect(createImageJob).toHaveBeenCalledTimes(5);
+      expect(createImageJob).toHaveBeenCalledTimes(3);
       const input = createImageJob.mock.calls[0]?.[0];
       expect(input.referenceFileIds).toEqual(["f-photo"]);
       expect(input.prompt).toContain("Image 2 is nmkr.io's own picture");

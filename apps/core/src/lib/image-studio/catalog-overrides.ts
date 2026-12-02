@@ -135,7 +135,7 @@ function imageModelOverrides(): ImageModelOverride[] {
       sourceUrls: ["https://fal.ai/models/openai/gpt-image-2.6/flare/edit/api"],
       verifiedAt: "2026-11-17",
     },
-    // Two of the five alternatives of a cmo-v11 picture (2026-11-21 model
+    // One of the three alternatives of a cmo-v11 picture (2026-11-21 model
     // test: 10 of 16 passed the style check, the richest scenes of the new
     // models). fal bills it in units; a 896x1120 picture billed 0.0432 units
     // at $1 a unit (x-fal-billable-units), priced here at 5 credits. Both
