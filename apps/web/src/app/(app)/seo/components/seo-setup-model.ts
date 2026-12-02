@@ -219,10 +219,10 @@ export function seoRunAction(workspace: ProjectSeoWorkspace) {
     workspace.availableActions;
   const check = seoRunningCheck(workspace);
   const running = check !== null;
-  // Accepted, and its Task has not started.
-  const queued = check?.status === "requested";
   // Its Task waits for the owner: an input, an approval, credits or a sign-in.
   const needsAttention = check?.needsAttention === true;
+  // Accepted, and its Task has not started. A Task that waits for its owner is not queued for the agent.
+  const queued = check?.status === "requested" && !needsAttention;
   const pageIds = new Set(workspace.scope.pageIds);
   if (!canEdit || !pageIds.size || (!canRequestAnalysis && !running))
     return null;

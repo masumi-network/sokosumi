@@ -283,6 +283,10 @@ describe("SEO first-run setup", () => {
       queued: false,
       needsAttention: true,
     });
+    expect(seoRunAction(workspace)).toMatchObject({
+      queued: false,
+      needsAttention: true,
+    });
     // Nor is it late: it waits for the owner, so "longer than usual" would blame the agent.
     expect(
       seoRunProgress(workspace, new Date("2026-01-02T16:00:00Z")),
