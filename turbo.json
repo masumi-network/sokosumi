@@ -71,9 +71,11 @@
       "dependsOn": ["^build", "prisma:generate"]
     },
     "//#test:scripts": {
+      "dependsOn": ["@sokosumi/database#prisma:generate"],
       "cache": false
     },
     "//#test:scripts:quick": {
+      "dependsOn": ["@sokosumi/database#prisma:generate"],
       "cache": false
     },
     "@masumi_network/sokosumi#test": {
