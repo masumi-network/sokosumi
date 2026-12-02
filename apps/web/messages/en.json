@@ -11148,7 +11148,7 @@
       "copyMarkdown": "Copy as Markdown",
       "copied": "Copied",
       "words": "{count, plural, one {# word} other {# words}}",
-      "hint": "Cmd+/ source · Cmd+Shift+F focus",
+      "hint": "Type / for commands. Select text to format.",
       "conflict": "Changed elsewhere.",
       "reload": "Reload",
       "keepMine": "Keep mine",
@@ -11157,7 +11157,7 @@
       "untitled": "Untitled",
       "openAsDocument": "Open as document",
       "editor": {
-        "placeholder": "Start writing, or type / for blocks",
+        "placeholder": "Type '/' for commands",
         "editor": "Document",
         "slashTitle": "Insert block",
         "toolbar": "Format",
@@ -11182,7 +11182,12 @@
         "tool_indent": "Indent",
         "tool_quote": "Quote",
         "accessory": "Formatting"
-      }
+      },
+      "breadcrumb": "Files",
+      "formatting": "Formatting",
+      "source": "Source",
+      "titleLabel": "Document title",
+      "renameFailed": "Could not rename"
     },
     "Drive": {
       "breadcrumbNavLabel": "Files folder navigation",

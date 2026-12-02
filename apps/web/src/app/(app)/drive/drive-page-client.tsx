@@ -931,7 +931,7 @@ function DrivePageWorkspace({
       }
       const name = highest === 0 ? "Untitled.md" : `Untitled ${highest + 1}.md`;
       const result = await uploadDriveFile(
-        new File(["# "], name, { type: "text/markdown" }),
+        new File(["\n"], name, { type: "text/markdown" }),
         { ...driveStore, ...(currentFolder ? { folder: currentFolder } : {}) },
       );
       if (result.resourceId) router.push(`/documents/${result.resourceId}`);

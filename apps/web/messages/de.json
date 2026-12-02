@@ -11148,7 +11148,7 @@
       "copyMarkdown": "Als Markdown kopieren",
       "copied": "Kopiert",
       "words": "{count, plural, one {# Wort} other {# Wörter}}",
-      "hint": "Cmd+/ Quelltext · Cmd+Umschalt+F Fokus",
+      "hint": "Tippe / für Befehle. Markiere Text zum Formatieren.",
       "conflict": "Anderswo geändert.",
       "reload": "Neu laden",
       "keepMine": "Meine behalten",
@@ -11157,7 +11157,7 @@
       "untitled": "Unbenannt",
       "openAsDocument": "Als Dokument öffnen",
       "editor": {
-        "placeholder": "Schreib los oder tippe / für Blöcke",
+        "placeholder": "Tippe „/“ für Befehle",
         "editor": "Dokument",
         "slashTitle": "Block einfügen",
         "toolbar": "Formatieren",
@@ -11182,7 +11182,12 @@
         "tool_indent": "Einrücken",
         "tool_quote": "Zitat",
         "accessory": "Formatierung"
-      }
+      },
+      "breadcrumb": "Dateien",
+      "formatting": "Formatierung",
+      "source": "Quelltext",
+      "titleLabel": "Dokumenttitel",
+      "renameFailed": "Umbenennen fehlgeschlagen"
     },
     "Drive": {
       "breadcrumbNavLabel": "Dateien-Ordner-Navigation",

@@ -26,6 +26,7 @@ import {
   livePreview,
   markdownLanguage,
   sourceTheme,
+  tableBlocks,
 } from "./live-preview";
 import { SelectionToolbar } from "./selection-toolbar";
 import { SLASH_ITEMS, type SlashItem, SlashMenu } from "./slash-menu";
@@ -48,8 +49,20 @@ const sourceColors = syntaxHighlighting(
   ]),
 );
 
+export type FormatKind =
+  | "bold"
+  | "italic"
+  | "heading"
+  | "list"
+  | "task"
+  | "link"
+  | "quote"
+  | "code"
+  | "image";
+
 export interface DocumentEditorHandle {
   view: EditorView | null;
+  format(kind: FormatKind): void;
   setText(text: string): void;
   focus(): void;
 }
@@ -158,6 +171,29 @@ export default function DocumentEditor(props: Props) {
         });
     },
     focus: () => viewRef.current?.focus(),
+    format(kind) {
+      const v = viewRef.current;
+      if (!v) return;
+      v.focus();
+      if (kind === "bold") wrap(v, "**");
+      else if (kind === "italic") wrap(v, "*");
+      else if (kind === "code") wrap(v, "`");
+      else if (kind === "link") link(v);
+      else if (kind === "heading") linePrefix(v, "## ");
+      else if (kind === "list") linePrefix(v, "- ");
+      else if (kind === "task") linePrefix(v, "- [ ] ");
+      else if (kind === "quote") linePrefix(v, "> ");
+      else if (kind === "image") {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = "image/*";
+        input.onchange = async () => {
+          const f = input.files?.[0];
+          if (f) insertAt(v, await latest.current.onUpload(f));
+        };
+        input.click();
+      }
+    },
   }));
 
   const items = (q: string) =>
@@ -203,7 +239,7 @@ export default function DocumentEditor(props: Props) {
           spellcheck: "true",
         }),
         mode.current.of(
-          p().source ? [sourceTheme, sourceColors] : [livePreview],
+          p().source ? [sourceTheme, sourceColors] : [livePreview, tableBlocks],
         ),
         documentTheme,
         keymap.of([
@@ -363,7 +399,9 @@ export default function DocumentEditor(props: Props) {
     (view, m) =>
       view.dispatch({
         effects: mode.current.reconfigure(
-          m === "source" ? [sourceTheme, sourceColors] : [livePreview],
+          m === "source"
+            ? [sourceTheme, sourceColors]
+            : [livePreview, tableBlocks],
         ),
       }),
     props.source ? "source" : "document",

@@ -1,6 +1,6 @@
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
-import { type Range } from "@codemirror/state";
+import { type EditorState, type Range, StateField } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -47,6 +47,91 @@ class Checkbox extends WidgetType {
   }
 }
 
+class Bullet extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    const el = document.createElement("span");
+    el.className = "cm-bullet";
+    el.textContent = "•";
+    return el;
+  }
+}
+
+class ImageWidget extends WidgetType {
+  constructor(
+    readonly src: string,
+    readonly alt: string,
+  ) {
+    super();
+  }
+  eq(o: ImageWidget) {
+    return o.src === this.src && o.alt === this.alt;
+  }
+  toDOM() {
+    const img = document.createElement("img");
+    img.src = this.src;
+    img.alt = this.alt;
+    img.className = "cm-image";
+    img.loading = "lazy";
+    return img;
+  }
+}
+
+/** Cells of one pipe-table row. */
+function cellsOf(row: string): string[] {
+  return row
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim());
+}
+
+class TableWidget extends WidgetType {
+  constructor(
+    readonly source: string,
+    readonly from: number,
+  ) {
+    super();
+  }
+  eq(o: TableWidget) {
+    return o.source === this.source && o.from === this.from;
+  }
+  toDOM(view: EditorView) {
+    const [head, rule, ...body] = this.source.split("\n");
+    const align = cellsOf(rule ?? "").map((c) =>
+      /^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : "left",
+    );
+    const table = document.createElement("table");
+    table.className = "cm-rendered-table";
+    const row = (cells: string[], tag: "th" | "td") => {
+      const tr = document.createElement("tr");
+      cells.forEach((text, i) => {
+        const cell = document.createElement(tag);
+        cell.textContent = text;
+        cell.style.textAlign = align[i] ?? "left";
+        tr.appendChild(cell);
+      });
+      return tr;
+    };
+    table.appendChild(row(cellsOf(head ?? ""), "th"));
+    for (const r of body)
+      if (r.trim()) table.appendChild(row(cellsOf(r), "td"));
+    // Clicking puts the caret in the table, which swaps this back for its source.
+    table.onmousedown = (e) => {
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: this.from } });
+      view.focus();
+    };
+    return table;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
 const HEADING = /^(?:ATX|Setext)Heading([1-6])$/;
 const INLINE_MARKS = new Set([
   "EmphasisMark",
@@ -69,7 +154,11 @@ function build(view: EditorView): DecorationSet {
   const sel = state.selection.main;
   const activeFrom = state.doc.lineAt(sel.from).number;
   const activeTo = state.doc.lineAt(sel.to).number;
+  // Markers show on the caret's line only while the editor has focus: a page
+  // opened to read shows no `#` and `**` at all.
+  const focused = view.hasFocus;
   const onActive = (from: number, to: number) =>
+    focused &&
     state.doc.lineAt(to).number >= activeFrom &&
     state.doc.lineAt(from).number <= activeTo;
   // Only what is on screen is decorated, so a 40,000-line file costs the same
@@ -125,16 +214,37 @@ function build(view: EditorView): DecorationSet {
         }
         if (name === "HorizontalRule") {
           out.push(line("cm-hr").range(state.doc.lineAt(node.from).from));
-          return;
-        }
-        if (name === "Table") {
-          for (let p = node.from; p <= node.to; ) {
-            const l = state.doc.lineAt(p);
-            out.push(line("cm-table").range(l.from));
-            p = l.to + 1;
+          if (!onActive(node.from, node.to) && node.to > node.from) {
+            out.push(hidden.range(node.from, node.to));
           }
           return;
         }
+        if (name === "ListMark") {
+          const mark = state.doc.sliceString(node.from, node.to);
+          if (/^[-*+]$/.test(mark) && !onActive(node.from, node.to)) {
+            out.push(
+              Decoration.replace({ widget: new Bullet() }).range(
+                node.from,
+                node.to,
+              ),
+            );
+          }
+          return;
+        }
+        if (name === "Image") {
+          const m = /^!\[([^\]]*)\]\(([^)\s]+)[^)]*\)$/.exec(
+            state.doc.sliceString(node.from, node.to),
+          );
+          if (m && !onActive(node.from, node.to)) {
+            out.push(
+              Decoration.replace({
+                widget: new ImageWidget(m[2] ?? "", m[1] ?? ""),
+              }).range(node.from, node.to),
+            );
+          }
+          return false;
+        }
+        if (name === "Table") return false; // drawn by `tableBlocks`
         const style = INLINE_STYLE[name];
         if (style && node.to > node.from) {
           out.push(mark(style).range(node.from, node.to));
@@ -144,9 +254,10 @@ function build(view: EditorView): DecorationSet {
           const parent = node.node.parent;
           // Fences stay visible, as a quiet marker of where code starts.
           if (parent?.name === "FencedCode") return;
-          const touched = parent
-            ? sel.from <= parent.to && sel.to >= parent.from
-            : false;
+          const touched =
+            focused && parent
+              ? sel.from <= parent.to && sel.to >= parent.from
+              : false;
           // A link keeps its text and hides `](url)` until the caret is in it.
           if (!touched && node.to > node.from) {
             out.push(hidden.range(node.from, node.to));
@@ -177,6 +288,53 @@ export const livePreview = ViewPlugin.fromClass(
   },
   { decorations: (v) => v.decorations },
 );
+
+function buildTables(state: EditorState): DecorationSet {
+  const out: Range<Decoration>[] = [];
+  const sel = state.selection.main;
+  syntaxTree(state).iterate({
+    enter(node) {
+      if (node.name !== "Table") return;
+      // Rendered until the caret is inside it, then its source is shown.
+      const inside = sel.to >= node.from && sel.from <= node.to;
+      if (!inside && node.to > node.from) {
+        out.push(
+          Decoration.replace({
+            widget: new TableWidget(
+              state.sliceDoc(node.from, node.to),
+              node.from,
+            ),
+            block: true,
+          }).range(node.from, node.to),
+        );
+      }
+      return false;
+    },
+  });
+  return Decoration.set(out, true);
+}
+
+/** Tables are block widgets, which only a state field may provide. */
+export const tableBlocks = StateField.define<DecorationSet>({
+  create: buildTables,
+  update(value, tr) {
+    if (!tr.docChanged && !tr.selection) return value;
+    if (tr.docChanged) {
+      // Typing elsewhere only moves the widgets; a pipe or a change inside a
+      // table redraws them.
+      let touches = false;
+      tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+        if (inserted.toString().includes("|")) touches = true;
+        value.between(fromA, toA, () => {
+          touches = true;
+        });
+      });
+      if (!touches) return value.map(tr.changes);
+    }
+    return buildTables(tr.state);
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
 
 /** Typography in the app's tokens. The same numbers as the read view. */
 export const documentTheme = EditorView.theme({

@@ -11148,7 +11148,7 @@
       "copyMarkdown": "Copiar como Markdown",
       "copied": "Copiado",
       "words": "{count, plural, one {# palabra} other {# palabras}}",
-      "hint": "Cmd+/ fuente · Cmd+Mayús+F enfoque",
+      "hint": "Escribe / para comandos. Selecciona texto para dar formato.",
       "conflict": "Cambiado en otro lugar.",
       "reload": "Recargar",
       "keepMine": "Conservar el mío",
@@ -11157,7 +11157,7 @@
       "untitled": "Sin título",
       "openAsDocument": "Abrir como documento",
       "editor": {
-        "placeholder": "Empieza a escribir o teclea / para bloques",
+        "placeholder": "Escribe «/» para comandos",
         "editor": "Documento",
         "slashTitle": "Insertar bloque",
         "toolbar": "Formato",
@@ -11182,7 +11182,12 @@
         "tool_indent": "Sangría",
         "tool_quote": "Cita",
         "accessory": "Formato"
-      }
+      },
+      "breadcrumb": "Archivos",
+      "formatting": "Formato",
+      "source": "Fuente",
+      "titleLabel": "Título del documento",
+      "renameFailed": "No se pudo renombrar"
     },
     "Drive": {
       "breadcrumbNavLabel": "Navegación de carpetas de Archivos",

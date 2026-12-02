@@ -380,6 +380,7 @@ export function DriveRecentsPanel({
                     <li key={item.pathname}>
                       <DriveFilePreview
                         name={item.name}
+                        pathname={item.pathname}
                         fileUrl={driveFileUrl(item)}
                         sizeBytes={item.size}
                         detailsHref={

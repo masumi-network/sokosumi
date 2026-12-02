@@ -1,7 +1,24 @@
 "use client";
 
-import { putDriveResourcesByIdContent } from "@sokosumi/core-client";
-import { ChevronLeft, MoreHorizontal } from "lucide-react";
+import {
+  patchDriveFilesRename,
+  putDriveResourcesByIdContent,
+} from "@sokosumi/core-client";
+import {
+  Bold,
+  ChevronLeft,
+  Code,
+  FileCode,
+  Heading2,
+  Image as ImageIcon,
+  Italic,
+  Link2,
+  List,
+  ListChecks,
+  ListTree,
+  MoreHorizontal,
+  Quote,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -72,6 +89,9 @@ export function DocumentPage(props: Props) {
     ? { scope: "org" as const, organizationId: props.organizationId }
     : { scope: "me" as const };
 
+  const ext = /\.\w+$/.exec(props.name)?.[0] ?? ".md";
+  const [title, setTitle] = useState(props.name.replace(/\.\w+$/, ""));
+  const [pathname, setPathname] = useState(props.pathname);
   const [text, setText] = useState(props.initialText);
   const [etag, setEtag] = useState(props.initialEtag);
   const [save, setSave] = useState<Save>(props.readOnly ? "readonly" : "saved");
@@ -202,7 +222,7 @@ export function DocumentPage(props: Props) {
 
   const onUpload = useCallback(
     async (file: File) => {
-      const folder = props.pathname?.split("/").slice(0, -1).slice(2).join("/");
+      const folder = pathname?.split("/").slice(0, -1).slice(2).join("/");
       const r = await uploadDriveFile(file, {
         ...store,
         folder: folder || undefined,
@@ -223,6 +243,32 @@ export function DocumentPage(props: Props) {
       { cache: "no-store" },
     );
     return { text: await res.text(), etag: res.headers.get("etag") ?? "" };
+  }
+
+  async function commitTitle(next: string) {
+    const name = next.trim();
+    if (
+      !pathname ||
+      props.readOnly ||
+      !name ||
+      name === props.name.replace(/\.\w+$/, "")
+    ) {
+      setTitle(props.name.replace(/\.\w+$/, ""));
+      return;
+    }
+    try {
+      const res = await patchDriveFilesRename({
+        client: getBrowserCoreClient(),
+        body: { oldPathname: pathname, newFilename: name + ext },
+        throwOnError: true,
+      });
+      setPathname(res.data.data.pathname);
+      setTitle(name);
+      document.title = name + ext;
+    } catch {
+      setTitle(props.name.replace(/\.\w+$/, ""));
+      toast.error(t("renameFailed"));
+    }
   }
 
   const headings = useMemo(() => documentOutline(text), [text]);
@@ -258,7 +304,9 @@ export function DocumentPage(props: Props) {
           >
             <ChevronLeft className="size-4" />
           </Button>
-          <h1 className="truncate font-medium text-sm">{props.name}</h1>
+          <span className="truncate text-muted-foreground text-sm">
+            {t("breadcrumb")}
+          </span>
           <span className="text-muted-foreground text-xs" role="status">
             {label}
           </span>
@@ -347,8 +395,86 @@ export function DocumentPage(props: Props) {
         />
       )}
 
-      <div className="flex flex-1 justify-center gap-12 px-4 pt-8 pb-40 sm:px-6">
+      {save === "readonly" ? null : (
+        <div className="sticky top-12 z-10 bg-background print:hidden">
+          <div
+            role="toolbar"
+            aria-label={t("formatting")}
+            className="mx-auto flex max-w-[720px] items-center gap-0.5 overflow-x-auto px-3 py-1 transition-opacity duration-150 data-[quiet=true]:opacity-60"
+            data-quiet={typing}
+          >
+            {(
+              [
+                [Bold, "bold"],
+                [Italic, "italic"],
+                [Heading2, "heading"],
+                [List, "list"],
+                [ListChecks, "task"],
+                [Link2, "link"],
+                [Quote, "quote"],
+                [Code, "code"],
+                [ImageIcon, "image"],
+              ] as const
+            ).map(([Icon, kind]) => (
+              <Button
+                key={kind}
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 text-muted-foreground"
+                disabled={!editorReady || source}
+                aria-label={labels[`tool_${kind}`] ?? kind}
+                title={labels[`tool_${kind}`] ?? kind}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editor.current?.format(kind)}
+              >
+                <Icon className="size-4" />
+              </Button>
+            ))}
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+            <Button
+              type="button"
+              variant={source ? "secondary" : "ghost"}
+              size="sm"
+              className="h-8 text-muted-foreground"
+              aria-pressed={source}
+              onClick={() => setSource((v) => !v)}
+            >
+              <FileCode className="size-4" />
+              {t("source")}
+            </Button>
+            <Button
+              type="button"
+              variant={outline ? "secondary" : "ghost"}
+              size="sm"
+              className="hidden h-8 text-muted-foreground xl:inline-flex"
+              aria-pressed={outline}
+              onClick={() => setOutline((v) => !v)}
+            >
+              <ListTree className="size-4" />
+              {t("outline")}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-1 justify-center gap-12 px-4 pt-6 pb-40 sm:px-6">
         <main className="w-full max-w-[720px] text-[17px] leading-7">
+          <input
+            value={title}
+            readOnly={props.readOnly}
+            placeholder={t("untitled")}
+            aria-label={t("titleLabel")}
+            onChange={(e) => setTitle(e.target.value)}
+            onBlur={(e) => void commitTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                editor.current?.focus();
+              }
+            }}
+            className="mb-4 w-full bg-transparent font-semibold text-[34px] leading-10 tracking-tight outline-none placeholder:text-muted-foreground/60"
+          />
           {/* Read view paints first; the editor takes its place under the same padding. */}
           {editorReady ? null : (
             <div data-testid="document-read-view">
@@ -359,7 +485,7 @@ export function DocumentPage(props: Props) {
             <div hidden={!editorReady}>
               <DocumentEditor
                 handle={editor}
-                text={props.initialText}
+                text={props.initialText.trim() === "" ? "" : props.initialText}
                 source={source}
                 focusMode={focus}
                 onChange={onChange}
