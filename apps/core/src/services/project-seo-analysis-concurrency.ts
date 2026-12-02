@@ -100,11 +100,16 @@ export async function seoAuditsWithActiveCheck(
   auditIds: string[],
 ): Promise<Set<string>> {
   if (!auditIds.length) return new Set();
+  // One probe per listed Audit that stops at its first open Task, not a join over every check of the page.
   const rows = await db.$queryRaw<Array<{ auditId: string }>>`
-    SELECT DISTINCT a."auditId"
-    FROM ${sharedTable("project_seo_analysis")} a
-    JOIN ${sharedTable("task")} t ON t.id = a."taskId"
-    WHERE a."auditId" = ANY(${auditIds}::uuid[]) AND a."projectId" IS NULL AND ${SEO_SLOT_TASK}
+    SELECT o.id AS "auditId"
+    FROM unnest(${auditIds}::uuid[]) AS o(id)
+    WHERE EXISTS (
+      SELECT 1
+      FROM ${sharedTable("project_seo_analysis")} a
+      JOIN ${sharedTable("task")} t ON t.id = a."taskId"
+      WHERE a."auditId" = o.id AND a."projectId" IS NULL AND ${SEO_SLOT_TASK}
+    )
   `;
   return new Set(rows.map((row) => row.auditId));
 }
