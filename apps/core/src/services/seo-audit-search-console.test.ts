@@ -269,9 +269,15 @@ describe("full audit Search Console coverage", () => {
   );
 
   it("requires one choice covering every page when the owner has not selected one", async () => {
-    boundary.read.mockResolvedValueOnce(sites(domain, prefix));
+    boundary.read.mockResolvedValueOnce(
+      sites(domain, prefix, "https://other.test/"),
+    );
+    // The error lists the readable properties that cover the pages, so the caller can offer them as the choice.
     await expect(checkAuditSearchConsole(actor, pages)).rejects.toMatchObject({
-      cause: { kind: "seo_gsc_property" },
+      cause: {
+        kind: "seo_gsc_property",
+        extensions: { searchConsolePropertyIds: [domain, prefix] },
+      },
     });
     await expect(
       checkAuditSearchConsole(actor, [

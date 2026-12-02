@@ -175,7 +175,7 @@ it("sends only the selected goal reference when the reader starts a full audit",
     screen.queryByText("Purchases and signups from organic search"),
   ).toBeNull();
   await user.click(screen.getByRole("checkbox", { name: /Guide · Read/ }));
-  await user.click(screen.getByRole("button", { name: "Start full audit" }));
+  await user.click(screen.getByRole("button", { name: "Run full audit" }));
   expect(execute).toHaveBeenCalledOnce();
   const command = execute.mock.calls[0][0];
   expect(command.kind).toBe("request_analysis");
@@ -228,7 +228,7 @@ it("explains why a rankings check cannot save a draft, and sends the goal alone 
   expect(checkbox).toBeChecked();
   await user.click(checkbox);
   expect(checkbox).not.toBeChecked();
-  await user.click(screen.getByRole("button", { name: "Start full audit" }));
+  await user.click(screen.getByRole("button", { name: "Run full audit" }));
   expect(execute).toHaveBeenCalledOnce();
   const body = execute.mock.calls[0][0].body;
   expect(body.setupGoal).toEqual({

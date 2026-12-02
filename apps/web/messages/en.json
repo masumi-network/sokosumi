@@ -15071,6 +15071,7 @@
           "notConnected": "Connect Search Console to check indexing and read search statistics for these pages.",
           "reconnect": "Choose or reconnect a Google account to use Search Console for these pages.",
           "property": "Choose a Search Console site that you can access. It must include every selected page.",
+          "focusProperty": "Choose the Search Console site for the audit of {site}. It must include every page of that audit.",
           "unavailable": "Sokosumi could not verify Search Console access. Try again.",
           "retry": "Retry and start audit",
           "retryMonitor": "Retry and create schedule",
@@ -15107,10 +15108,9 @@
         "htmlOnly": "Checks the HTML of each selected page for issues such as a missing title. Uses no paid search data or AI models.",
         "freePrice": "Free, 0 credits",
         "freePricePerRun": "Free, 0 credits per run",
-        "fullNeedsOneHost": "To run a full audit, select pages from the same host.",
+        "fullNeedsOneHost": "To schedule a full audit, select pages from the same host.",
         "maxCredits": "Up to {credits, plural, =1 {# credit} other {# credits}}",
         "maxCreditsPerRun": "Up to {credits, plural, =1 {# credit} other {# credits}} per run",
-        "fullAuditCredits": "Approximately {credits, plural, =1 {# credit} other {# credits}}",
         "fullAuditCreditsPerRun": "Approximately {credits, plural, =1 {# credit} other {# credits}} per run",
         "htmlService": "This check service supports HTML page checks. Search data and full audits are unavailable here.",
         "queued": "Check requested",
@@ -15146,7 +15146,22 @@
         "lightCreditsPerRun": "From {credits, plural, =1 {# credit} other {# credits}} per run",
         "includeGoogle": "Include Google search data",
         "googleShared": "Report viewers can see included Search Console data.",
-        "paidUnavailable": "This check needs paid search data, which this workspace's check service does not provide. Nothing was sent."
+        "paidUnavailable": "This check needs paid search data, which this workspace's check service does not provide. Nothing was sent.",
+        "runFullAudits": "{count, plural, =1 {Run full audit} other {Run # full audits}}",
+        "fullAuditsPrice": "{count, plural, =1 {# full audit} other {# full audits}} · approximately {credits, plural, =1 {# credit} other {# credits}}",
+        "focus": {
+          "label": "Focus pages",
+          "help": "Each focus page gets its own full audit. You pay what each audit uses, at least {credits} credits each. Page checks are free.",
+          "choose": "Choose focus pages",
+          "search": "Search pages",
+          "empty": "No page found.",
+          "limit": "Up to {count} focus pages",
+          "remove": "Remove {page}",
+          "checked": "+ {count, plural, =1 {# page in the free page check} other {# pages in the free page check}}",
+          "status": "Focus pages: {pages}",
+          "show": "Show",
+          "hide": "Hide"
+        }
       },
       "statistics": {
         "title": "Google connections",
@@ -15321,6 +15336,7 @@
       },
       "historyLimited": "Showing the latest {limit} checks and the latest {limit} syncs for these pages. Earlier history is not included.",
       "audits": {
+        "searchTruncated": "Showing the top {count} matches. Refine your search to see more.",
         "archive": "Archive audit",
         "archiveTitle": "Archive “{name}”?",
         "archiveDescription": "This audit will be archived for everyone in this workspace, along with all its checks, results and related tasks. You can restore it from Archived audits. Tasks that were waiting to run return as unscheduled drafts.",
@@ -15347,7 +15363,7 @@
         "created": "Created",
         "lastCheck": "Last check: {kind}",
         "checkFailed": "Last check failed",
-        "checkUnfinished": "Last check did not finish",
+        "checkLate": "Last check runs late",
         "projectWorkspace": "Project SEO workspace",
         "emptyBody": "Create an audit and add its first page. You can add related pages later.",
         "createHelp": "Add a public page URL. You can add related pages later.",
@@ -15716,7 +15732,35 @@
         "shown": "Showing {range}.",
         "shownUntil": "Showing up to {day}.",
         "scheduled": "Scheduled",
-        "next": "Next check"
+        "next": "Next check",
+        "batch": {
+          "title": "{count, plural, one {# full audit} other {# full audits}}",
+          "state": {
+            "running": "Running",
+            "completed": "Done",
+            "partial": "Partly done: {count, plural, one {a check failed} other {# checks failed}}",
+            "failed": "Failed"
+          },
+          "checkStatus": {
+            "requested": "Waiting to start",
+            "running": "Running",
+            "completed": "Done",
+            "failed": "Failed"
+          },
+          "partial": "Partly done",
+          "site": "Site",
+          "status": "Status",
+          "issues": "Issues",
+          "report": "Report",
+          "issueCount": "{count, plural, one {# issue} other {# issues}}",
+          "noResult": "No result",
+          "noResultYet": "No result yet",
+          "pageCheck": "Free page check",
+          "page": "Page",
+          "openReport": "Open report",
+          "openReportFor": "Open report for {site}",
+          "openTaskFor": "Open task for {site}"
+        }
       },
       "runDiff": {
         "title": "Since the check on {day}",
@@ -15864,6 +15908,10 @@
         "checkEnded": "The check ended.",
         "checkLeft": "About {minutes, plural, one {# minute} other {# minutes}} left (estimate).",
         "checkLate": "It takes longer than usual.",
+        "checkAttentionBadge": "Needs attention",
+        "checkAttention": "Its Task waits for you.",
+        "checkRejected": "The last report was rejected. Its Task is still open: wait for it to finish, or cancel it to run another check.",
+        "checkRejectedHidden": "The last report was rejected. Its Task is still open: a new check can start when it ends.",
         "checkProgress": "Progress of the check (estimate)",
         "googleTitle": "Search statistics"
       },
@@ -16642,6 +16690,8 @@
         "action": "Check fix",
         "checking": "Checking this page",
         "running": "A check is running",
+        "checkAttention": "Your last check waits in its Task. Finish it to check this fix.",
+        "openCheckTask": "Open check task",
         "queued": "Free page recheck requested.",
         "help": "Rechecks this page’s HTML for the reported issue. Costs 0 credits.",
         "fixed": "Fixed in the check on {day}",

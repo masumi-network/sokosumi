@@ -23,7 +23,7 @@ import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { useSeoFixCheckResults } from "@/hooks/effects/use-seo-fix-check-results";
 import { useSeoWorkspaceSessionGuard } from "@/hooks/effects/use-seo-workspace-session-guard";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
-import { mutateSeo } from "@/lib/actions/seo/action";
+import { mutateSeo, type SeoActionError } from "@/lib/actions/seo/action";
 import { type SeoCommand, seoReviewIdentity } from "@/lib/actions/seo/types";
 import { useSession } from "@/lib/auth/auth.client";
 import {
@@ -39,7 +39,11 @@ import {
   seoReviewDismissals,
   seoReviewView,
 } from "./seo-review-dismissals";
-import { seoCheckBlocking, seoSetup } from "./seo-setup-model";
+import {
+  seoCheckBlocking,
+  seoSetup,
+  seoWorkspacePolls,
+} from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
 import { useSeoAutopilot } from "./use-seo-autopilot";
@@ -148,10 +152,8 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     refetchInterval: (state) =>
       !seoLoadRecovery({ status: seoLoadErrorStatus(state.state.error) })
         .contextual &&
-      state.state.data?.analyses.some(
-        (analysis) =>
-          analysis.status === "requested" || analysis.status === "running",
-      )
+      state.state.data &&
+      seoWorkspacePolls(state.state.data, new Date())
         ? SEO_RUNNING_REFRESH_MS
         : false,
   });
@@ -169,7 +171,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     google.data?.status === "connected" || googleSkippedFor === setupIdentity;
   // A page/date filter can hide a previous check. Reuse the whole-Audit cache before deciding it is first-run.
   const needsSetupChoice =
-    data.availableActions.canEdit && !seoCheckBlocking(data, new Date());
+    data.availableActions.canEdit && !seoCheckBlocking(data);
   const needsSetupHistory =
     needsSetupChoice &&
     Boolean(query.toString()) &&
@@ -245,7 +247,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
    * nothing and says why: the buttons, the steps of the Agent tab and the replies in the chat.
    */
   function checkInFlight() {
-    if (!seoCheckBlocking(data, new Date())) return false;
+    if (!seoCheckBlocking(data)) return false;
     toast.info(t("analysis.alreadyRunning"));
     return true;
   }
@@ -298,7 +300,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   async function execute(
     command: SeoCommand,
     success = t("saved"),
-    handleRefusal?: (kind: string | undefined) => boolean,
+    handleRefusal?: (error: SeoActionError) => boolean,
     onAnalysisAccepted?: (analyses: ProjectSeoWorkspace["analyses"]) => void,
   ) {
     if (pendingRef.current || activeSessionKey.current !== sessionKey)
@@ -372,7 +374,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         unconfirmed.current = null;
       }
       if (!response.ok) {
-        if (handleRefusal?.(response.error.kind)) return false;
+        if (handleRefusal?.(response.error)) return false;
         const reason = seoSearchConsoleWarning(response.error.kind);
         if (reason) {
           toast.error(t(`analysis.coverage.${reason}`));

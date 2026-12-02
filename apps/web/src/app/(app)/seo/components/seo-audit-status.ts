@@ -9,12 +9,13 @@ export type SeoAuditCheckState =
   | "queued"
   | "running"
   | "failed"
-  | "unfinished"
+  | "late"
   | "finished";
 
 /**
- * What the audit list says about an audit's newest check. A check still open after the longest check could run
- * did not finish: Core has no end for a check whose Task ended without a result.
+ * What the audit list says about an audit's newest check. A check still open after the longest check could run is
+ * late: its Task can still hold the slot, so the Audit can block a new check, and the list cannot tell it from a
+ * check that never ends.
  */
 export function seoAuditCheckState(
   check: SeoAuditLastCheck,
@@ -23,26 +24,53 @@ export function seoAuditCheckState(
   if (check.status === "completed") return "finished";
   if (check.status === "failed") return "failed";
   if (now.getTime() - new Date(check.createdAt).getTime() >= SEO_CHECK_STALE_MS)
-    return "unfinished";
+    return "late";
   // Core says "requested" until the agent's Task starts.
   return check.status === "requested" ? "queued" : "running";
+}
+
+/**
+ * What the audit list says about an Audit: its newest check, unless another of its checks holds the check slot. Then
+ * the newest check is closed (or there is none yet) and the Audit still runs a check: a late newest check stays
+ * late, because it can be the check that holds the slot. A check that holds the slot and waits for the reader (a
+ * rejected report, or a Task that waits for its owner) comes first: only the reader moves it on.
+ */
+export function seoAuditRowState(
+  audit: Pick<
+    SeoAuditSummary,
+    "lastCheck" | "hasActiveCheck" | "activeCheckNeedsAttention"
+  >,
+  now: Date,
+): SeoAuditCheckState | "attention" | null {
+  if (audit.activeCheckNeedsAttention) return "attention";
+  const state = audit.lastCheck
+    ? seoAuditCheckState(audit.lastCheck, now)
+    : null;
+  if (
+    audit.hasActiveCheck &&
+    (!state || state === "finished" || state === "failed")
+  )
+    return "running";
+  return state;
 }
 
 /** How often the Audit list reads again while a check is open. */
 export const SEO_AUDIT_LIST_REFRESH_MS = 15_000;
 
 /**
- * When the Audit list reads again: only while an Audit's newest check is still requested or running. A check
- * that is `unfinished` never ends by itself, so it must not keep the list polling.
+ * When the Audit list reads again: while an Audit holds a check slot, also through a sibling of its newest check, or
+ * while its newest check is open and younger than the longest check. A late check alone does not keep the reads
+ * going: Core frees the slot when its Task ends, and a Task that ended without a result never ends the check.
  */
 export function seoAuditListRefetchMs(
-  audits: Pick<SeoAuditSummary, "lastCheck">[],
+  audits: Pick<SeoAuditSummary, "lastCheck" | "hasActiveCheck">[],
   now: Date,
 ): number | false {
   return audits.some(
-    ({ lastCheck }) =>
-      lastCheck &&
-      ["queued", "running"].includes(seoAuditCheckState(lastCheck, now)),
+    ({ lastCheck, hasActiveCheck }) =>
+      hasActiveCheck ||
+      (lastCheck &&
+        ["queued", "running"].includes(seoAuditCheckState(lastCheck, now))),
   )
     ? SEO_AUDIT_LIST_REFRESH_MS
     : false;

@@ -20,6 +20,10 @@ import {
   toCoreApiActionError,
 } from "@/lib/clients/core.client";
 import type { SeoOwner } from "@/lib/seo/owner";
+import {
+  type SeoSearchConsolePropertyChoice,
+  seoSearchConsolePropertyChoice,
+} from "@/lib/seo/search-console-warning";
 import { seoServiceNoRedirect } from "@/lib/services/seo.service";
 import { taskScheduleService } from "@/lib/services/task-schedule.service";
 import {
@@ -38,6 +42,11 @@ function withFullAuditPrice(
       }
     : analysis;
 }
+
+/** A batch audit refusal can name the focus page that needs its own Search Console property. */
+export type SeoActionError = ActionError & {
+  propertyChoice?: SeoSearchConsolePropertyChoice;
+};
 
 const scheduleRevision = z.number().int().nonnegative();
 /** Monitor commands go straight to the Task Schedule routes: check their shape before the id goes into a path. */
@@ -79,7 +88,7 @@ export const mutateSeo = withSession<
       sessionId?: string;
     };
   },
-  ActionResultDto<ProjectSeoWorkspace["analyses"] | null, ActionError>
+  ActionResultDto<ProjectSeoWorkspace["analyses"] | null, SeoActionError>
 >(async ({ owner, command, briefViewer, session }) => {
   if (
     !z
@@ -227,14 +236,21 @@ export const mutateSeo = withSession<
       command.kind === "monitor_run_now" ||
       command.kind === "set_action_dismissed" ||
       command.kind === "set_review_dismissed"
-    )
+    ) {
+      const propertyChoice =
+        command.kind === "request_analysis" &&
+        error instanceof CoreApiRequestError
+          ? seoSearchConsolePropertyChoice(refusal.kind, error.details)
+          : undefined;
       return toActionResult(
         err({
           code: refusal.code,
           kind: refusal.kind,
           ...(error instanceof CoreApiRequestError && { status: error.status }),
+          ...(propertyChoice && { propertyChoice }),
         }),
       );
+    }
     return toActionResult(err(refusal));
   }
 });

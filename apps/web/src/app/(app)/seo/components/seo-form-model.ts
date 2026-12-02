@@ -71,9 +71,14 @@ export const SEO_ANALYSIS_MODULES = [
   "keyword.refresh",
   "links.refresh",
 ] as const;
+/**
+ * The checks these pages allow. A one-off full audit of pages on several hosts runs one full audit per focus page; a
+ * schedule repeats one request, so its full audit reads pages of one host.
+ */
 export function allowedSeoAnalysisKinds(
   paidSearchData: boolean,
   workspace: Pick<ProjectSeoWorkspace, "pages" | "scope">,
+  monitor = false,
 ) {
   const pageIds = new Set(workspace.scope.pageIds);
   const hosts = new Set(
@@ -83,7 +88,7 @@ export function allowedSeoAnalysisKinds(
   );
   return SEO_ANALYSIS_KINDS.filter((kind) =>
     kind === "audit_full"
-      ? paidSearchData && hosts.size === 1
+      ? paidSearchData && (!monitor || hosts.size === 1)
       : paidSearchData || kind === "page_check" || kind === "audit_lite",
   );
 }
@@ -91,8 +96,9 @@ export function allowedSeoAnalysisKinds(
 export function allowedSeoChecks(
   paidSearchData: boolean,
   workspace: Pick<ProjectSeoWorkspace, "pages" | "scope">,
+  monitor = false,
 ): SeoCheckKind[] {
-  return allowedSeoAnalysisKinds(paidSearchData, workspace).flatMap(
+  return allowedSeoAnalysisKinds(paidSearchData, workspace, monitor).flatMap(
     // Without paid search data the custom check has no keyword or backlink to choose: it would be the page check
     // under another name, so neither it nor the Light audit is offered.
     (kind): SeoCheckKind[] =>
@@ -303,13 +309,14 @@ export function editSeoCommand(
 export function analysisSeoBody(
   form: FormData,
   workspace: ProjectSeoWorkspace,
+  monitor = false,
 ): Omit<RequestProjectSeoAnalysisRequest, "idempotencyKey"> {
   const kindText = formText(form, "kind");
   const light = kindText === SEO_LIGHT_AUDIT_KIND;
   const paidSearchData =
     workspace.availableActions.canUsePaidSearchData === true;
   // A named check that these pages or this service cannot run is refused, never swapped for another.
-  const kind = allowedSeoAnalysisKinds(paidSearchData, workspace).find(
+  const kind = allowedSeoAnalysisKinds(paidSearchData, workspace, monitor).find(
     (item) => item === (light ? "audit_lite" : kindText),
   );
   const countryCode = SEO_COUNTRIES.find(
