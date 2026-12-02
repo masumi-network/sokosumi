@@ -38,7 +38,20 @@ const {
   turnCount,
   subscriptionFindFirst,
   toolCallFindMany,
+  readCmoSitePages,
+  readCmoIndustry,
 } = vi.hoisted(() => ({
+  readCmoSitePages: vi.fn(
+    async (): Promise<{
+      complete: boolean;
+      pages: { url: string; title: string; facts: string[] }[];
+    } | null> => null,
+  ),
+  readCmoIndustry: vi.fn(
+    async (): Promise<{
+      items: { id: string; point: string; sourceTitle: string }[];
+    } | null> => null,
+  ),
   toolCallFindMany: vi.fn(async () => []),
   listMediaJobs: vi.fn(),
   advanceMedia: vi.fn(),
@@ -156,10 +169,12 @@ vi.mock("@/services/cmo-site-pages.service", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/services/cmo-site-pages.service")
   >()),
+  readCmoSitePages,
   scheduleCmoSitePages: vi.fn(async () => undefined),
 }));
 vi.mock("@/services/cmo-industry.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/cmo-industry.service")>()),
+  readCmoIndustry,
   scheduleCmoIndustry: vi.fn(async () => undefined),
 }));
 
@@ -1072,6 +1087,125 @@ describe("advanceCmoProduction", () => {
         }),
       }),
     );
+  });
+
+  it("wires site-page and industry research into brandFacts for ready month reviews", async () => {
+    getBrandBrain.mockResolvedValueOnce({
+      body: {
+        summary: "Acme routes inbound leads.",
+        voice: { tone: "Clear", do: [], dont: [], examples: [] },
+        audience: [],
+        products: [],
+        competitors: [],
+        channels: [],
+        questions: [],
+        profile: {},
+      },
+    });
+    readCmoSitePages.mockResolvedValueOnce({
+      complete: true,
+      pages: [
+        {
+          url: "https://acme.example/pricing",
+          title: "Pricing",
+          facts: ["Starter plan costs $29/mo with a 14-day free trial"],
+        },
+      ],
+    });
+    readCmoIndustry.mockResolvedValueOnce({
+      items: [
+        {
+          id: "ind-1",
+          point: "Buyers expect routing setup under ten minutes",
+          sourceTitle: "Industry Benchmark",
+        },
+      ],
+    });
+
+    await advanceCmoProduction(
+      cuso(
+        [post({ draft: "Done." })],
+        [
+          {
+            clientTurnId: `${RUN}:1:0`,
+            status: "COMPLETED",
+            createdAt: hoursAgo(2),
+          },
+        ],
+      ),
+      NOW,
+    );
+
+    const [input] = advanceCmoMonthReview.mock.calls[0] ?? [];
+    expect(readCmoSitePages).toHaveBeenCalledWith("project-1");
+    expect(readCmoIndustry).toHaveBeenCalledWith("project-1");
+    expect(input.facts).toMatchObject({
+      summary: "Acme routes inbound leads.",
+      sitePages: [
+        {
+          url: "https://acme.example/pricing",
+          title: "Pricing",
+          facts: ["Starter plan costs $29/mo with a 14-day free trial"],
+        },
+      ],
+      industryResearch: [
+        {
+          id: "ind-1",
+          point: "Buyers expect routing setup under ten minutes",
+          sourceTitle: "Industry Benchmark",
+        },
+      ],
+    });
+  });
+
+  it("skips eager site-page and industry reads when monthReview does not need facts (round 2 or running rewrite)", async () => {
+    getBrandBrain.mockResolvedValue({
+      body: {
+        summary: "Acme routes inbound leads.",
+        voice: { tone: "Clear", do: [], dont: [], examples: [] },
+        audience: [],
+        products: [],
+        competitors: [],
+        channels: [],
+        questions: [],
+        profile: {},
+      },
+    });
+    const completedRun = [
+      {
+        clientTurnId: `${RUN}:1:0`,
+        status: "COMPLETED",
+        createdAt: hoursAgo(2),
+      },
+    ];
+    const baseCus = cuso([post({ draft: "Done." })], completedRun);
+    const baseStrategy = await approvedStrategy();
+
+    // Case 1: round 2 already complete.
+    approvedStrategy.mockResolvedValueOnce({
+      ...baseStrategy,
+      monthReview: {
+        round: 2,
+        checkedAt: hoursAgo(1).toISOString(),
+        pieces: { e1: "Recipes" },
+      },
+    });
+    await advanceCmoProduction(baseCus, NOW);
+    expect(readCmoSitePages).not.toHaveBeenCalled();
+    expect(readCmoIndustry).not.toHaveBeenCalled();
+
+    // Case 2: round 1 completed review with no rewriteRunId (nothing to rewrite).
+    approvedStrategy.mockResolvedValueOnce({
+      ...baseStrategy,
+      monthReview: {
+        round: 1,
+        checkedAt: hoursAgo(1).toISOString(),
+        pieces: { e1: "Recipes" },
+      },
+    });
+    await advanceCmoProduction(baseCus, NOW);
+    expect(readCmoSitePages).not.toHaveBeenCalled();
+    expect(readCmoIndustry).not.toHaveBeenCalled();
   });
 
   it("shows the pillars Jev read beside the plan's", async () => {

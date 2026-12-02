@@ -50,7 +50,10 @@ import {
   listCmoChannels,
   listCusosWithApprovedStrategy,
 } from "@/services/cmo-cuso.service";
-import { scheduleCmoIndustry } from "@/services/cmo-industry.service";
+import {
+  readCmoIndustry,
+  scheduleCmoIndustry,
+} from "@/services/cmo-industry.service";
 import {
   advanceCmoMedia,
   type CmoMediaJob,
@@ -76,12 +79,16 @@ import {
   advanceCmoMonthReview,
   type CmoPillarShare,
   cmoBrandFacts,
+  cmoMonthReviewNeedsFacts,
   cmoPillarShares,
   parseCmoMonthReview,
 } from "@/services/cmo-month-review.service";
 import { cmoQuietDayShortfall } from "@/services/cmo-month-slots";
 import { cmoMonthByCore } from "@/services/cmo-plan-review.service";
-import { scheduleCmoSitePages } from "@/services/cmo-site-pages.service";
+import {
+  readCmoSitePages,
+  scheduleCmoSitePages,
+} from "@/services/cmo-site-pages.service";
 import {
   approvedMarketingStrategy,
   entryMedia,
@@ -1344,7 +1351,18 @@ export async function advanceCmoProduction(
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
     await alertCmoMonthBelowFloor(cuso, version.id, current, now);
+    const needsReviewFacts = cmoMonthReviewNeedsFacts(
+      version.monthReview,
+      runs,
+    );
     const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
+    const [site, industry] =
+      brain && needsReviewFacts
+        ? await Promise.all([
+            readCmoSitePages(cuso.projectId).catch(() => null),
+            readCmoIndustry(cuso.projectId).catch(() => null),
+          ])
+        : [null, null];
     await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
@@ -1352,7 +1370,14 @@ export async function advanceCmoProduction(
       version,
       strategy,
       voice: brain?.voice ?? null,
-      facts: brain ? cmoBrandFacts(brain, strategy.offer) : null,
+      facts: brain
+        ? needsReviewFacts
+          ? cmoBrandFacts(brain, strategy.offer, {
+              sitePages: site?.pages,
+              industry: industry?.items,
+            })
+          : cmoBrandFacts(brain, strategy.offer)
+        : null,
       runs,
       runIdPrefix: approvalRunPrefix(cuso.sokoBotId, approvedAt),
       ready: current.ready,
