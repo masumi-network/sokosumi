@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 /**
  * Restores and persists the Image Studio conversation draft in `sessionStorage`
@@ -20,9 +20,10 @@ export function useStudioChatDraft(projectId: string) {
    */
   const draftRef = useRef("");
 
+  // Restore before paint so the loading and live composers size to the draft.
   // Restore the draft once, on mount. Storage can throw in a private window
   // or with site data blocked, so the composer must work without it.
-  useEffect(() => {
+  useLayoutEffect(() => {
     try {
       const saved = window.sessionStorage.getItem(draftKey);
       if (saved) {

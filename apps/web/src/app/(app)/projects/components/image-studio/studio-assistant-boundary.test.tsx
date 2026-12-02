@@ -389,7 +389,14 @@ describe("ImageStudio assistant lazy boundary", () => {
     ).toHaveValue("Updated draft");
   });
 
-  it("renders the composer frame immediately with its loading state while a cold first open is in flight, then enables it when ready", async () => {
+  it.each([
+    ["empty", ""],
+    ["single-line", "Make the mug warmer"],
+    [
+      "multiline",
+      "Make the mug warmer\nSoften the shadows\nKeep the handle visible\nAdd room for a headline\nUse the original crop",
+    ],
+  ])("holds the %s draft through a delayed first open", async (_, draft) => {
     const deferred = Promise.withResolvers<void>();
     vi.doMock("./studio-chat", async (importOriginal) => {
       mocks.studioChatModuleLoad();
@@ -398,6 +405,7 @@ describe("ImageStudio assistant lazy boundary", () => {
       return mod;
     });
 
+    window.sessionStorage.setItem("sokosumi:image-studio:draft:proj-1", draft);
     await renderFreshStudio();
 
     const trigger = screen.getByRole("button", { name: "Assistant.title" });
@@ -408,18 +416,22 @@ describe("ImageStudio assistant lazy boundary", () => {
     });
     expect(panel.querySelector('[aria-busy="true"]')).toBeInTheDocument();
     expect(within(panel).getByText("resuming")).toBeVisible();
-    expect(
-      within(panel).getByRole("textbox", { name: "placeholder" }),
-    ).toBeDisabled();
+    const loadingComposer = within(panel).getByRole("textbox", {
+      name: "placeholder",
+    });
+    expect(loadingComposer).toBeDisabled();
+    expect(loadingComposer).toHaveValue(draft);
     expect(within(panel).getByRole("button", { name: "send" })).toBeDisabled();
 
     deferred.resolve();
 
-    await waitFor(() =>
-      expect(
-        within(panel).getByRole("textbox", { name: "placeholder" }),
-      ).toBeEnabled(),
-    );
+    await waitFor(() => {
+      const composer = within(panel).getByRole("textbox", {
+        name: "placeholder",
+      });
+      expect(composer).toBeEnabled();
+      expect(composer).toHaveValue(draft);
+    });
     expect(panel.querySelector('[aria-busy="true"]')).not.toBeInTheDocument();
   });
 });

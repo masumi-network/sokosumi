@@ -46,6 +46,7 @@ import {
   usePrefetchStudioChat,
 } from "@/hooks/effects/use-prefetch-studio-chat";
 import { useScrollIntoViewWhen } from "@/hooks/effects/use-scroll-into-view-when";
+import { useStudioChatDraft } from "@/hooks/effects/use-studio-chat-draft";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
 import {
   listStudioBatchAssets,
@@ -145,12 +146,15 @@ const EMPTY_STUDIO_STATE: StudioState = {
 
 function StudioChatLoading({
   labels,
+  projectId,
   selectedAsset,
 }: {
   labels: StudioLabels;
+  projectId: string;
   selectedAsset: StudioAsset | null;
 }) {
   const t = useTranslations("App.Studio.Assistant");
+  const { draft } = useStudioChatDraft(projectId);
   return (
     <div aria-busy="true" className="flex min-h-0 flex-1 flex-col">
       <div className="border-border flex items-center justify-between gap-2 border-b px-4 py-2">
@@ -192,7 +196,7 @@ function StudioChatLoading({
           disabled
           placeholder={t("placeholder")}
           readOnly
-          value=""
+          value={draft}
         />
         <Button aria-label={t("send")} disabled size="icon" type="button">
           <SendHorizonal aria-hidden />
@@ -291,7 +295,11 @@ function StudioChatPanel({
     >
       <Suspense
         fallback={
-          <StudioChatLoading labels={labels} selectedAsset={selectedAsset} />
+          <StudioChatLoading
+            labels={labels}
+            projectId={projectId}
+            selectedAsset={selectedAsset}
+          />
         }
       >
         <StudioChatComponent
