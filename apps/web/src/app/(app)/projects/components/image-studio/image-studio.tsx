@@ -15,8 +15,10 @@ import {
   ChevronDown,
   Columns2,
   Download,
+  Loader2,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -74,7 +76,6 @@ import type {
   StudioBatchDownloadReview,
   StudioBatchProduct,
 } from "./studio-batch";
-import { StudioChat } from "./studio-chat";
 import {
   STUDIO_COLUMN_FEED_HEIGHT_CLASS,
   STUDIO_COLUMN_MOBILE_APPLE_HEIGHT_CLASS,
@@ -132,6 +133,39 @@ const EMPTY_STUDIO_STATE: StudioState = {
   jobs: [],
   nextCursor: null,
 };
+
+let studioChatPromise: Promise<typeof import("./studio-chat")> | null = null;
+
+function loadStudioChat() {
+  studioChatPromise ??= import("./studio-chat").catch((error) => {
+    studioChatPromise = null;
+    throw error;
+  });
+  return studioChatPromise;
+}
+
+function preloadStudioChat() {
+  void loadStudioChat().catch(() => {});
+}
+
+function StudioChatLoading() {
+  return (
+    <div
+      aria-busy="true"
+      className="text-muted-foreground flex min-h-48 flex-1 items-center justify-center p-4"
+    >
+      <Loader2 aria-hidden className="size-4 animate-spin" />
+    </div>
+  );
+}
+
+const StudioChat = dynamic(
+  () => loadStudioChat().then((module) => module.StudioChat),
+  {
+    ssr: false,
+    loading: () => <StudioChatLoading />,
+  },
+);
 
 /** Which images the lightbox is showing, and why. */
 type Viewing = { mode: "single" } | { mode: "compare" } | null;
@@ -1338,6 +1372,7 @@ export function ImageStudio({
           assistantControls={assistant ? "studio-assistant-panel" : undefined}
           assistantOpen={assistantOpen}
           assistantTriggerRef={assistantTriggerRef}
+          onAssistantIntent={preloadStudioChat}
           onAssistantToggle={() => {
             if (assistantOpen) closeAssistant();
             else openAssistant(assistant?.asset ?? null);
@@ -1653,6 +1688,9 @@ export function ImageStudio({
           onHeadlineChange={readOnly ? undefined : changeHeadline}
           onEditWithAssistant={
             activeProjectId && !readOnly ? openAssistant : undefined
+          }
+          onEditWithAssistantIntent={
+            activeProjectId && !readOnly ? preloadStudioChat : undefined
           }
           editWithAssistantLabel={t("Assistant.edit")}
           onRegenerate={

@@ -37,4 +37,24 @@ describe("Studio project toolbar", () => {
     fireEvent.click(assistant);
     expect(onAssistantToggle).toHaveBeenCalledOnce();
   });
+
+  it("signals assistant intent on pointer enter, focus, and pointer down", () => {
+    const onAssistantIntent = vi.fn();
+    render(
+      <StudioProjectToolbar
+        assistantOpen={false}
+        onAssistantIntent={onAssistantIntent}
+        onAssistantToggle={vi.fn()}
+      >
+        <button type="button">Brand kit</button>
+      </StudioProjectToolbar>,
+    );
+
+    const assistant = screen.getByRole("button", { name: "Assistant.title" });
+    fireEvent.pointerEnter(assistant);
+    fireEvent.focus(assistant);
+    fireEvent.pointerDown(assistant);
+
+    expect(onAssistantIntent).toHaveBeenCalledTimes(3);
+  });
 });

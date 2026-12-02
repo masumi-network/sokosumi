@@ -569,7 +569,7 @@ describe("a gallery with work in it", () => {
     expect(mocks.loadOlder).toHaveBeenCalledOnce();
   });
 
-  it("hands the selected ad to the assistant and keeps the generation draft", () => {
+  it("hands the selected ad to the assistant and keeps the generation draft", async () => {
     const product = { id: "mug", name: "Stoneware mug" };
     mount([{ ...ASSET, projectId: "p", product }]);
     const draft = screen.getByRole("textbox", { name: "promptPlaceholder" });
@@ -586,7 +586,7 @@ describe("a gallery with work in it", () => {
       name: "Assistant.title",
     });
     expect(
-      within(panel).getByText(/editingProduct.*Stoneware mug/),
+      await within(panel).findByText(/editingProduct.*Stoneware mug/),
     ).toBeVisible();
     fireEvent.click(within(panel).getByRole("button", { name: "close" }));
     expect(
