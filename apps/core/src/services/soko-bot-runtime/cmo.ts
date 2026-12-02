@@ -9,6 +9,7 @@ import {
   parseCmoStrategySave,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "@sokosumi/soko-bot";
+import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
 import { ComposioToolError } from "@/clients/social-post-providers/tools";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -16,7 +17,12 @@ import { COMPETITOR_CHECK_MODEL } from "@/lib/competitors/model";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { EMBEDDING_MODEL } from "@/lib/embeddings";
-import { recordCoreWarning, tryUseLogger } from "@/lib/evlog";
+import {
+  emitCoreWarning,
+  recordCoreWarning,
+  runAsBackgroundWork,
+  tryUseLogger,
+} from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { commitActionReceipt } from "@/lib/soko-bot/action-receipts";
@@ -682,16 +688,16 @@ export async function assertItemsInCmoProductionScope(input: {
   clientTurnId: string | null | undefined;
   items: readonly { id: string }[];
   refusalMessage?: string;
-}): Promise<void> {
+}): Promise<CmoProductionTurnSnapshot | null> {
   if (
     input.items.length === 0 ||
     !input.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)
   ) {
-    return;
+    return null;
   }
   const snapshot = await loadCmoProductionTurnSnapshot(input.turnId);
   if (snapshot?.entryIds === undefined) {
-    return;
+    return snapshot;
   }
   if (snapshot.entryIds.length === 0) {
     throw new SokoBotRuntimeValidationError(
@@ -705,7 +711,7 @@ export async function assertItemsInCmoProductionScope(input: {
   const directMiss = input.items.some(
     (item) => !expandedScope.has(normalizeScopeId(item.id)),
   );
-  if (!directMiss) return;
+  if (!directMiss) return snapshot;
 
   const pieceEntryIds = new Map<string, string>();
   const persistedVideoOf = new Map<string, string>();
@@ -821,6 +827,7 @@ export async function assertItemsInCmoProductionScope(input: {
       input.refusalMessage ?? SCOPED_CMO_PRODUCTION_REFUSAL,
     );
   }
+  return snapshot;
 }
 
 async function loadDirectProductionTurnGuards(
@@ -1090,7 +1097,24 @@ export async function saveCmoRecord(
               ),
           );
         if (save.brandBrain || save.reveal) {
-          await trySeedProjectTrendWatchlist(saved.projectId);
+          waitUntil(
+            runAsBackgroundWork(() =>
+              trySeedProjectTrendWatchlist(saved.projectId).catch((error) => {
+                emitCoreWarning(
+                  {
+                    operation: "trend_watchlist_auto_seed",
+                    project: { id: saved.projectId },
+                    failure: messageSafeErrorFields(error),
+                  },
+                  {
+                    message: "Could not auto-seed Trend Radar watchlist",
+                    why: "Watchlist seeding threw after Brand Brain save",
+                    fix: "Brand Brain was saved; watchlist seeding retries on the next save or manual add.",
+                  },
+                );
+              }),
+            ),
+          );
         }
         const stored = parseBrandBrain(saved.body);
         // The owner opens on the reveal and answers the questions next, so

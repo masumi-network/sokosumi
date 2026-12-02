@@ -253,6 +253,121 @@ export const AdminSeoAlertsSchema = {
                                 type: 'null'
                             }
                         ]
+                    },
+                    recovery: {
+                        anyOf: [
+                            {
+                                type: 'object',
+                                properties: {
+                                    version: {
+                                        type: 'number',
+                                        enum: [
+                                            1
+                                        ]
+                                    },
+                                    brightData: {
+                                        type: 'object',
+                                        properties: {
+                                            succeeded: {
+                                                type: 'integer',
+                                                minimum: 0,
+                                                maximum: 9007199254740991
+                                            },
+                                            failed: {
+                                                type: 'integer',
+                                                minimum: 0,
+                                                maximum: 9007199254740991
+                                            },
+                                            skipped: {
+                                                type: 'integer',
+                                                minimum: 0,
+                                                maximum: 9007199254740991
+                                            }
+                                        },
+                                        required: [
+                                            'succeeded',
+                                            'failed',
+                                            'skipped'
+                                        ],
+                                        additionalProperties: false
+                                    },
+                                    archive: {
+                                        type: 'object',
+                                        properties: {
+                                            succeeded: {
+                                                type: 'integer',
+                                                minimum: 0,
+                                                maximum: 9007199254740991
+                                            },
+                                            failed: {
+                                                type: 'integer',
+                                                minimum: 0,
+                                                maximum: 9007199254740991
+                                            },
+                                            skipped: {
+                                                type: 'integer',
+                                                minimum: 0,
+                                                maximum: 9007199254740991
+                                            }
+                                        },
+                                        required: [
+                                            'succeeded',
+                                            'failed',
+                                            'skipped'
+                                        ],
+                                        additionalProperties: false
+                                    },
+                                    unresolved: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    },
+                                    limitSkipped: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    },
+                                    failures: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                url: {
+                                                    type: 'string',
+                                                    maxLength: 2048,
+                                                    format: 'uri'
+                                                },
+                                                reason: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'unresolved',
+                                                        'limit'
+                                                    ]
+                                                }
+                                            },
+                                            required: [
+                                                'url',
+                                                'reason'
+                                            ],
+                                            additionalProperties: false
+                                        },
+                                        maxItems: 100
+                                    }
+                                },
+                                required: [
+                                    'version',
+                                    'brightData',
+                                    'archive',
+                                    'unresolved',
+                                    'limitSkipped',
+                                    'failures'
+                                ],
+                                additionalProperties: false
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
                     }
                 },
                 required: [
@@ -558,6 +673,40 @@ export const SeoFullAuditCostDetailSchema = {
                 },
                 required: [
                     'endpoint',
+                    'reads',
+                    'microUsd'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 200
+        },
+        otherApi: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    provider: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 200,
+                        description: '1 to 200 characters, with no NUL character and no unpaired UTF-16 surrogate.'
+                    },
+                    reads: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 9007199254740991
+                    },
+                    microUsd: {
+                        type: [
+                            'integer',
+                            'null'
+                        ],
+                        minimum: 0,
+                        maximum: 1000000000000
+                    }
+                },
+                required: [
+                    'provider',
                     'reads',
                     'microUsd'
                 ],
@@ -10501,6 +10650,13 @@ export const JobSummarySchema = {
             type: 'boolean',
             example: false,
             description: 'True when the job status is settled for UI (FREE: completed; PAID: past external dispute unlock).'
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
         }
     },
     required: [
@@ -64960,6 +65116,13 @@ export const JobSchema = {
                 }
             ],
             example: null
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
         }
     },
     required: [

@@ -10,6 +10,7 @@ import {
   brain,
   draft,
   reading,
+  richBrain,
   strategy,
   work,
 } from "../../test-fixtures/onboarding";
@@ -184,7 +185,7 @@ describe("Site while Cuso reads", () => {
     expect(html).not.toContain("working-why");
   });
 
-  it("shows the read live and says questions come when it lands", () => {
+  it("shows the read live without a preview card and says questions come when it lands", () => {
     const html = site(reading());
     expect(html).toContain("Reading acme.io.");
     expect(html).toContain("Cuso is reading");
@@ -195,39 +196,37 @@ describe("Site while Cuso reads", () => {
     // The wait shows: what he is doing now, and the running bar.
     expect(html).toContain("ob-scene-now");
     expect(html).toContain("ob-scene-bar");
-    expect(html).toContain("What I found so far");
-    expect(html).toContain("7 of 16 sections");
+    expect(html).not.toContain("What I found so far");
+    expect(html).not.toContain("ob-found-list");
+    expect(html).not.toContain("ob-skeleton");
     expect(html).toContain("questions come when the read lands");
     expect(html).not.toContain("Quick read");
     expect(html).not.toContain("See your brand");
   });
 
-  it("shows what was found once the Brand Brain exists, not skeletons", () => {
-    const html = site(asking({ work: work("research") }));
-    expect(html).toContain("What I found so far");
-    expect(html).toContain("What you sell");
-    expect(html).toContain("Source: acme.io");
-    expect(html).not.toContain("ob-skeleton");
-    expect(site(reading())).toContain("ob-skeleton");
-  });
-
-  it("shows the latest sections Cuso saved, with skeletons for the rest", () => {
-    const html = site(
+  it("does not render a What I found so far card while saving sections or once the Brand Brain exists", () => {
+    const partial = site(
       reading({ work: work("research", { sectionsSaved: 3 }) }),
     );
-    expect(html).toContain("Company basics");
-    expect(html).toContain("Rockets for founders, since 2019");
-    expect(html).toContain("Launches take months, not days");
-    expect(html).toContain("ob-skeleton");
+    expect(partial).not.toContain("What I found so far");
+    expect(partial).not.toContain("ob-found-list");
+    expect(partial).not.toContain("ob-skeleton");
+
+    const landed = site(
+      asking({ brandBrain: richBrain, work: work("research") }),
+    );
+    expect(landed).not.toContain("What I found so far");
+    expect(landed).not.toContain("ob-found-list");
+    expect(landed).not.toContain("ob-skeleton");
   });
 
   it("says what happens once every section is in, before the Brand Brain lands", () => {
     const html = site(
       reading({ work: work("research", { sectionsSaved: 16 }) }),
     );
-    expect(html).toContain("16 of 16 sections");
-    expect(html).toContain("All 16 sections are in.");
     expect(html).toContain("Now I&#x27;m putting your 16 sections together");
+    expect(html).not.toContain("What I found so far");
+    expect(html).not.toContain("All 16 sections are in.");
     expect(html).not.toContain("ob-skeleton");
     expect(html).not.toContain("questions come when the read lands");
   });
@@ -301,6 +300,45 @@ describe("Site while Cuso reads", () => {
     expect(html).toContain("Do most customers find you through Google?");
     expect(html).toContain("Not sure");
     expect(html).toContain("Skip for now");
+  });
+
+  it("unlocks asking and See your brand once the reveal lands, even while research still runs", () => {
+    const withReveal = site(
+      asking({ brandBrain: richBrain, work: work("research") }),
+    );
+    expect(withReveal).toContain(
+      "I read acme.io. Answer a few before I show you.",
+    );
+    expect(withReveal).not.toContain("Answer a few while you wait");
+    expect(withReveal).toContain("Quick read");
+
+    const answeredWithReveal: Brain = {
+      ...richBrain,
+      questions: (richBrain.questions ?? []).map((question) => ({
+        ...question,
+        answer: "yes" as const,
+      })),
+    };
+    const doneWithReveal = site(
+      asking({ brandBrain: answeredWithReveal, work: work("research") }),
+      { finished: true },
+    );
+    expect(doneWithReveal).toContain("That&#x27;s all I need.");
+    expect(doneWithReveal).toContain("See your brand");
+
+    // Without a reveal yet, answering all questions while research runs waits on Site.
+    const answeredWithoutReveal: Brain = {
+      ...brain,
+      questions: (brain.questions ?? []).map((question) => ({
+        ...question,
+        answer: "yes" as const,
+      })),
+    };
+    const waiting = site(
+      asking({ brandBrain: answeredWithoutReveal, work: work("research") }),
+    );
+    expect(waiting).toContain("Thanks. I&#x27;m finishing the read.");
+    expect(waiting).not.toContain("See your brand");
   });
 
   it("opens on the first question left", () => {
@@ -681,7 +719,7 @@ describe("Brand", () => {
 });
 
 describe("Plan", () => {
-  it("waits on the planning screen while Cuso writes the plan", () => {
+  it("waits on the planning screen with a three-step checklist and no Live feed box", () => {
     const html = plan(
       draft({ strategy: null, work: work("strategy") }),
       "planning",
@@ -689,12 +727,13 @@ describe("Plan", () => {
     expect(html).toContain("Writing your strategy");
     expect(html).toContain("This takes a few minutes.");
     expect(html).toContain(" so far");
-    expect(html).toContain("Reviewing your channels");
-    expect(html).toContain("Mapping your positioning and topics");
-    expect(html).toContain("Writing your posts");
-    expect(html).not.toContain("Planning four weeks, day by day");
-    expect(html).toContain("Checking the strategy against your brand");
-    expect(html).toContain("Choosing your idea, channels and pillars");
+    expect(html).toContain("Reviewing your brand and channels");
+    expect(html).toContain("Writing your strategy and example posts");
+    expect(html).not.toContain("Writing your four-week strategy");
+    expect(html).toContain("Final checks against your brand");
+    expect(html).not.toContain("ob-feed");
+    expect(html).not.toContain("ob-live");
+    expect(html).not.toContain("What Cuso is writing");
     expect(html).not.toContain("Approve strategy");
   });
 
@@ -710,19 +749,13 @@ describe("Plan", () => {
       }),
       "planning",
     );
-    expect(html).toContain("Reviewing your channels");
+    expect(html).toContain("Reviewing your brand and channels");
     expect(html).not.toContain("save_strategy");
     expect(html).not.toContain("working-why");
+    expect(html).not.toContain("ob-feed");
   });
 
-  it("shows the plan in the feed as Cuso saves it", () => {
-    const before = plan(
-      draft({ strategy: null, work: work("strategy") }),
-      "planning",
-    );
-    expect(before).toContain("Choosing your idea, channels and pillars");
-    expect(before).not.toContain("Getting started");
-
+  it("advances the planning checklist to four-week wording once a full-month strategy lands", () => {
     const after = plan(
       draft({
         work: work("strategy"),
@@ -730,10 +763,8 @@ describe("Plan", () => {
       }),
       "planning",
     );
-    expect(after).toContain("Show the rockets working.");
-    expect(after).toContain("LinkedIn, 2 a week");
-    expect(after).toContain("Topic: Product stories");
-    expect(after).toContain("Writing four weeks, day by day");
+    expect(after).toContain("Writing your four-week strategy");
+    expect(after).not.toContain("ob-feed");
     expect(after.match(/Writing your strategy/g)).toHaveLength(1);
   });
 
@@ -909,19 +940,29 @@ describe("Plan", () => {
     expect(html).toContain("An owner or admin approves the strategy.");
   });
 
-  it("asks the plan's questions as chips with Yes and No", () => {
+  it("asks the plan's questions one at a time in a QuestionCard matching Brand", () => {
     const html = plan(questionsOn([undefined, "yes"]));
-    expect(html).toContain("Did I get these right?");
+    expect(html).toContain("Quick read");
+    expect(html).toContain("1 of 2");
+    expect(html).toContain("Strategy check");
     expect(html).toContain("Do you sell 0 things?");
-    expect(html).toContain("Do you sell 1 things?");
-    expect(html.match(/>Yes</g)).toHaveLength(2);
-    expect(html.match(/>No</g)).toHaveLength(2);
-    expect(html.match(/>Not sure</g)).toHaveLength(2);
+    expect(html).not.toContain("Do you sell 1 things?");
+    expect(html.match(/>Yes</g)).toHaveLength(1);
+    expect(html.match(/>No</g)).toHaveLength(1);
+    expect(html.match(/>Not sure</g)).toHaveLength(1);
+    expect(html).toContain("Add more details");
     expect(html).toContain("Approve strategy");
+
+    const singleDone = plan(questionsOn(["yes"]));
+    expect(singleDone).toContain("1 question answered");
+    expect(singleDone).toContain("Change answers");
+    expect(singleDone).not.toContain("Quick read");
   });
 
   it("updates the plan instead of approving while a no is not fitted", () => {
     const html = plan(questionsOn(["yes", "no"]));
+    expect(html).toContain("All 2 questions answered");
+    expect(html).toContain("Change answers");
     expect(html).toContain("Update strategy");
     expect(html).not.toContain("Approve strategy");
     // Said beside the checks, where the owner just answered.
@@ -929,7 +970,6 @@ describe("Plan", () => {
     expect(plan(questionsOn(["yes", "yes"]))).not.toContain(
       "still shows your old answer",
     );
-    expect(html).toContain("Many more");
   });
 
   it("asks about the ad budget in the checks strip, with no pace", () => {

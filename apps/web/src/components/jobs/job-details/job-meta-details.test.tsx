@@ -12,9 +12,11 @@ vi.mock("next-intl", () => ({
   }),
 }));
 
+const deployment = vi.hoisted(() => ({ network: "Preprod" }));
+
 vi.mock("@/config/env.public", () => ({
   getEnvPublicConfig: () => ({
-    NEXT_PUBLIC_NETWORK: "Testnet",
+    NEXT_PUBLIC_NETWORK: deployment.network,
   }),
 }));
 
@@ -82,6 +84,35 @@ function createJob(overrides: Partial<Job> = {}): Job {
 }
 
 describe("JobMetaDetails", () => {
+  it.each([
+    ["mainnet", "Preprod", "https://cardanoscan.io/transaction/tx-123"],
+    ["preprod", "Mainnet", "https://preprod.cardanoscan.io/transaction/tx-123"],
+    [undefined, "Preprod", "https://cardanoscan.io/transaction/tx-123"],
+  ] as const)(
+    "links Network %s independently of deployment %s",
+    (network, configured, href) => {
+      deployment.network = configured;
+      render(
+        <JobMetaDetails
+          job={createJob({ network, onChainTransactionHash: "tx-123" })}
+        />,
+      );
+      const link = screen.getByRole("link", { name: "tx-123" });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noreferrer");
+    },
+  );
+
+  it.each(["mainnet", "preprod", undefined] as const)(
+    "renders no explorer link without a hash on %s",
+    (network) => {
+      render(<JobMetaDetails job={createJob({ network })} />);
+      expect(screen.queryByRole("link")).not.toBeInTheDocument();
+      expect(screen.getAllByText("—")).toHaveLength(2);
+    },
+  );
+
   it("shows credits from the job payload without requiring transaction data", () => {
     render(<JobMetaDetails job={createJob({ credits: 5 })} />);
 

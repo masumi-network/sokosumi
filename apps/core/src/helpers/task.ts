@@ -15,7 +15,7 @@ import {
   type AuthenticationContext,
   isCoworkerAuthContext,
 } from "@/middleware/auth";
-import { flattenJob } from "@/types/job";
+import { flattenJob, type JobWithNetwork } from "@/types/job";
 import {
   type TaskDetailPayload,
   type TaskListItemWithIncludes,
@@ -531,7 +531,7 @@ function mapTaskBase(
         onBehalfOfOwner: isCoworkerAuthContext(authContext),
       }),
     ),
-    jobs: task.jobs.map(flattenJob),
+    jobs: task.jobs.map((job) => flattenJob(job as JobWithNetwork)),
     credits,
   };
 }

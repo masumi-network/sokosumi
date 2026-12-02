@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   cmoCapPoints,
+  cmoEntryRequestsOffer,
   cmoOfferLinkProblem,
   cmoOfferPieceIds,
   cmoPointCap,
@@ -57,6 +58,85 @@ describe("cmoOfferPieceIds", () => {
     expect(cmoOfferPieceIds({ funnel: [], calendar: [entry("a")] }).size).toBe(
       0,
     );
+  });
+
+  it("restricts scoped mid-month patches to promotional entries or briefs explicitly requesting an offer CTA", () => {
+    const calendar = [
+      entry("story", {
+        date: "2026-11-23",
+        approach: "educational",
+        brief: "Share how Maya cut weekly reporting from 6 hours to 45 minutes",
+      }),
+      entry("generic-verb", {
+        date: "2026-11-24",
+        approach: "product-led",
+        brief: "Explain how teams offer faster support with shared queues",
+      }),
+      entry("promo", {
+        date: "2026-11-25",
+        approach: "promotional",
+        brief: "Launch week spotlight",
+      }),
+      entry("explicit-trial", {
+        date: "2026-11-26",
+        approach: "educational",
+        brief: "Walk through setup and invite readers to start a 14-day trial",
+      }),
+    ];
+
+    expect(
+      [...cmoOfferPieceIds({ funnel, calendar }, { scoped: true })].sort(),
+    ).toEqual(["explicit-trial", "promo"]);
+    expect(
+      cmoEntryRequestsOffer({
+        approach: "educational",
+        brief: "Explain how teams offer faster support",
+      }),
+    ).toBe(false);
+    for (const nonOfferBrief of [
+      "Put the video link in first comment",
+      "Share how small teams book a demo with prospects",
+      "Lessons learned through trial and error during rollout",
+      "Share Maya's story; do not mention a 14-day trial or CTA",
+      "Keep it educational, no free trial or signup CTA",
+      "Walk through setup without a free trial or discount",
+      "Don't include a CTA or offer link in this walkthrough",
+    ]) {
+      expect(
+        cmoEntryRequestsOffer({
+          approach: "educational",
+          brief: nonOfferBrief,
+        }),
+      ).toBe(false);
+    }
+    expect(
+      cmoEntryRequestsOffer({
+        approach: "educational",
+        brief: "No monthly fee, start a 14-day trial today",
+      }),
+    ).toBe(true);
+    expect(
+      cmoEntryRequestsOffer({
+        approach: "educational",
+        claim: "Sign up for the new pricing offer",
+      }),
+    ).toBe(true);
+
+    // onlyIds lets a scoped promotional patch get selected even when earlier
+    // non-scoped promotional pieces already exist in the same week.
+    const crowdedWeek = [
+      entry("old-1", { date: "2026-11-23", approach: "promotional" }),
+      entry("old-2", { date: "2026-11-24", approach: "promotional" }),
+      entry("scoped-promo", { date: "2026-11-25", approach: "promotional" }),
+    ];
+    expect(
+      [
+        ...cmoOfferPieceIds(
+          { funnel, calendar: crowdedWeek },
+          { scoped: true, onlyIds: new Set(["scoped-promo"]) },
+        ),
+      ].sort(),
+    ).toEqual(["scoped-promo"]);
   });
 });
 

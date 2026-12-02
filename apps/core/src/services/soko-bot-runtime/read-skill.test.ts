@@ -6,23 +6,30 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const resolveSokoBotVersion = vi.fn();
+const sokoBotToolCallFindMany = vi.hoisted(() => vi.fn());
 vi.mock("@/services/soko-bot-version.service", () => ({
   resolveSokoBotVersion: (id: string | null) => resolveSokoBotVersion(id),
 }));
 vi.mock("@/services/cmo-cuso.service", () => ({
   ONBOARDING_TURN_PREFIX: "cmo:onboarding:",
 }));
-vi.mock("@/lib/db/prisma", () => ({ default: {} }));
+vi.mock("@/lib/db/prisma", () => ({
+  default: { sokoBotToolCall: { findMany: sokoBotToolCallFindMany } },
+}));
 
 const { isSkillRead, readSkill, readSkillAgain } = await import("./read-skill");
 const { skillOccasions } = await import("./context");
 
-function authorized(versionId: string) {
-  return { turn: { versionId } } as never;
+function authorized(versionId: string, id?: string) {
+  return { turn: { versionId, ...(id ? { id } : {}) } };
 }
 
 describe("read_skill", () => {
-  beforeEach(() => resolveSokoBotVersion.mockReset());
+  beforeEach(() => {
+    resolveSokoBotVersion.mockReset();
+    sokoBotToolCallFindMany.mockReset();
+    sokoBotToolCallFindMany.mockResolvedValue([]);
+  });
 
   it("reads one of the version's skills in full", async () => {
     resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("cmo-v24"));
@@ -463,6 +470,149 @@ describe("read_skill", () => {
       "never fire multiple create_social_post calls in parallel",
     );
     expect(v42Skill.content).toContain("offer to publish or schedule it");
+  });
+
+  it("deduplicates repeat read_skill calls within the same turn while allowing new skills, progressive council advisors, and replays", async () => {
+    const cmoV30 = getSokoBotVersion("cmo-v30");
+    resolveSokoBotVersion.mockResolvedValue(cmoV30);
+
+    // First read in turn-1 returns full content.
+    sokoBotToolCallFindMany.mockResolvedValueOnce([]);
+    const first = await readSkill(authorized("cmo-v30", "turn-1"), {
+      skill: "cmo-strategy-v22",
+    });
+    expect(first.content).toBeTruthy();
+    expect(first.alreadyLoaded).toBeUndefined();
+
+    // Repeat read of the exact same skill in turn-1 returns compact alreadyLoaded marker.
+    sokoBotToolCallFindMany.mockResolvedValueOnce([
+      { input: { skill: "cmo-strategy-v22" } },
+    ]);
+    const repeat = await readSkill(authorized("cmo-v30", "turn-1"), {
+      skill: "cmo-strategy-v22",
+    });
+    expect(repeat).toEqual({
+      skill: "cmo-strategy-v22",
+      alreadyLoaded: true,
+      note: "Already loaded earlier in this turn.",
+    });
+    expect(sokoBotToolCallFindMany).toHaveBeenLastCalledWith({
+      where: {
+        turnId: "turn-1",
+        capability: { in: ["read_skill", "read_writing_skill"] },
+        status: "COMPLETED",
+      },
+      select: { input: true },
+    });
+
+    // Different skill in the same turn still returns full content.
+    sokoBotToolCallFindMany.mockResolvedValueOnce([
+      { input: { skill: "cmo-strategy-v22" } },
+    ]);
+    const otherSkill = await readSkill(authorized("cmo-v30", "turn-1"), {
+      skill: "linkedin",
+    });
+    expect(otherSkill.content).toContain("## Before you save");
+    expect(otherSkill.alreadyLoaded).toBeUndefined();
+
+    // Replays via readSkillAgain always return full content without consulting dedup state.
+    sokoBotToolCallFindMany.mockClear();
+    const replayed = await readSkillAgain(
+      authorized("cmo-v30", "turn-1"),
+      "read_skill",
+      { skill: "cmo-strategy-v22" },
+    );
+    expect(replayed.content).toBe(first.content);
+    expect(replayed.alreadyLoaded).toBeUndefined();
+    expect(sokoBotToolCallFindMany).not.toHaveBeenCalled();
+
+    // Marketing Council: protocol-only earlier read does NOT suppress loading new advisors,
+    // while re-requesting already-loaded advisors in any order deduplicates cleanly.
+    sokoBotToolCallFindMany.mockResolvedValueOnce([
+      { input: { skill: "marketing-council" } },
+    ]);
+    const withNewAdvisors = await readSkill(authorized("cmo-v30", "turn-1"), {
+      skill: "marketing-council",
+      advisors: ["april-dunford", "alex-hormozi"],
+    });
+    expect(withNewAdvisors.content).toContain("# April Dunford");
+    expect(withNewAdvisors.alreadyLoaded).toBeUndefined();
+
+    sokoBotToolCallFindMany.mockResolvedValueOnce([
+      {
+        input: {
+          skill: "marketing-council",
+          advisors: ["april-dunford", "alex-hormozi"],
+        },
+      },
+    ]);
+    const dupAdvisors = await readSkill(authorized("cmo-v30", "turn-1"), {
+      skill: "marketing-council",
+      advisors: ["alex-hormozi", "april-dunford"],
+    });
+    expect(dupAdvisors).toEqual({
+      skill: "marketing-council",
+      advisors: ["alex-hormozi", "april-dunford"],
+      alreadyLoaded: true,
+      note: "Already loaded earlier in this turn.",
+    });
+
+    // Adding an unloaded advisor still returns the requested dossiers.
+    sokoBotToolCallFindMany.mockResolvedValueOnce([
+      {
+        input: {
+          skill: "marketing-council",
+          advisors: ["april-dunford"],
+        },
+      },
+    ]);
+    const extendedAdvisors = await readSkill(authorized("cmo-v30", "turn-1"), {
+      skill: "marketing-council",
+      advisors: ["april-dunford", "byron-sharp"],
+    });
+    expect(extendedAdvisors.content).toContain("# Byron Sharp");
+    expect(extendedAdvisors.alreadyLoaded).toBeUndefined();
+
+    // Protocol-only read after an advisor-scoped read deduplicates cleanly.
+    sokoBotToolCallFindMany.mockResolvedValueOnce([
+      {
+        input: {
+          skill: "marketing-council",
+          advisors: ["april-dunford"],
+        },
+      },
+    ]);
+    const protocolAfterAdvisor = await readSkill(
+      authorized("cmo-v30", "turn-1"),
+      { skill: "marketing-council" },
+    );
+    expect(protocolAfterAdvisor).toEqual({
+      skill: "marketing-council",
+      alreadyLoaded: true,
+      note: "Already loaded earlier in this turn.",
+    });
+
+    // Separate turn (turn-2) queries turn-2 and reloads full skill content cleanly.
+    sokoBotToolCallFindMany.mockClear();
+    sokoBotToolCallFindMany.mockResolvedValueOnce([]);
+    const crossTurn = await readSkill(authorized("cmo-v30", "turn-2"), {
+      skill: "cmo-strategy-v22",
+    });
+    expect(crossTurn.content).toBe(first.content);
+    expect(crossTurn.alreadyLoaded).toBeUndefined();
+    expect(sokoBotToolCallFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ turnId: "turn-2" }),
+      }),
+    );
+
+    // Fails open to full content when sokoBotToolCall.findMany rejects.
+    sokoBotToolCallFindMany.mockRejectedValueOnce(new Error("db down"));
+    const dbFailureFallback = await readSkill(authorized("cmo-v30", "turn-1"), {
+      skill: "cmo-strategy-v22",
+    });
+    expect(dbFailureFallback.content).toBe(first.content);
+    expect(dbFailureFallback.alreadyLoaded).toBeUndefined();
   });
 });
 

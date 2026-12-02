@@ -65,6 +65,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         })
       : await renameJobReturningDetailsOnSplit(networkScope, id, name);
 
-    return ok(c, jobSchema.parse(serializeJobDetails(mapJobWithStatus(job))));
+    return ok(
+      c,
+      jobSchema.parse(
+        serializeJobDetails(mapJobWithStatus(job), networkScope.network),
+      ),
+    );
   });
 }

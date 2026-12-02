@@ -4,7 +4,7 @@ name: Release
 # - the Mac app (apps/apple/release-please-config.json): merging it tags macos-v<version>,
 #   and the tag push starts the Apple workflow;
 # - the CLI (apps/cli/release-please-config.json): merging it tags cli-v<version>, and the
-#   tag push starts cli-publish.yml (tarball and SHA256SUMS on the release).
+#   tag push starts cli-publish.yml (tarball on the release, npm publish).
 # Both need the masumi GitHub App's token: a Release PR opened with GITHUB_TOKEN runs no
 # checks, and a tag it pushes starts no workflow.
 

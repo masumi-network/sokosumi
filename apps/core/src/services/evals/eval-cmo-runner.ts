@@ -85,6 +85,7 @@ import {
   startCmoMonthCalendarCase,
 } from "./eval-cmo-month-calendar";
 import { clearCmoSeoReport, prepareCmoSeoReport } from "./eval-cmo-seo-report";
+import { clearCmoTrends, prepareCmoTrendsCase } from "./eval-cmo-trends";
 import { prepareCmoWeeklyReview } from "./eval-cmo-weekly-review";
 import {
   evalInfrastructureFailure,
@@ -549,8 +550,13 @@ export async function seedCmoReports(lane: EvalLaneRecord): Promise<void> {
 export async function prepareCmoChatCase(
   lane: EvalLaneRecord,
   setup: CmoChatSetup,
-): Promise<{ comments?: Record<string, string>; signalIds?: string[] }> {
+): Promise<{
+  comments?: Record<string, string>;
+  signalIds?: string[];
+  trendPostId?: string;
+}> {
   await clearCmoSeoReport(lane);
+  await clearCmoTrends(lane);
   if (setup === "cmo-plan" || setup === "cmo-plan-ads") {
     await prepareCmoPlan(lane, setup === "cmo-plan-ads");
     return {};
@@ -560,6 +566,37 @@ export async function prepareCmoChatCase(
     return prepareCompetitorCase(lane, setup);
   }
   await prepareCmoChat(lane, setup !== "cmo-new-client");
+  if (setup === "cmo-trends") {
+    return prepareCmoTrendsCase(lane);
+  }
+  if (setup === "cmo-ab-linkedin") {
+    await prisma.socialComment.deleteMany({
+      where: { projectId: lane.cusoProjectId },
+    });
+    await prisma.socialPost.deleteMany({
+      where: { projectId: lane.cusoProjectId },
+    });
+    const existing = await prisma.projectSocialConnection.findFirst({
+      where: { projectId: lane.cusoProjectId, provider: "linkedin" },
+      select: { id: true, status: true },
+    });
+    if (!existing) {
+      await connectEvalSocialAccount({
+        projectId: lane.cusoProjectId,
+        connectorUserId: lane.userId,
+        network: "linkedin",
+        key: `eval-${lane.lane}-cuso-linkedin`,
+        handle: "calcom",
+        displayName: "Cal.com",
+      });
+    } else if (existing.status !== "active") {
+      await prisma.projectSocialConnection.update({
+        where: { id: existing.id },
+        data: { status: "active" },
+      });
+    }
+    return {};
+  }
   if (setup === "cmo-report") {
     await seedCmoReports(lane);
     return {};

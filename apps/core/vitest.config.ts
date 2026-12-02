@@ -156,6 +156,7 @@ const isolatedFiles = [
   "src/lib/db/__tests__/prepare-raw-sql.test.ts",
   "src/lib/hono-openapi-headers.test.ts",
   "src/test/owner-filter-guard.test.ts",
+  "src/types/job-network-contract.test.ts",
 ];
 
 /**
