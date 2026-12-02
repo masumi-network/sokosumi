@@ -43,6 +43,13 @@ const PROPER_PHRASES = [
   "to You",
   // Catch up's Decisions tab, named as a destination ("Open in Decisions").
   "in Decisions",
+  // Company › Holidays, Schedules and Social, named as destinations from the Calendar.
+  "in Holidays",
+  "Open Schedules",
+  "Open Social",
+  "Company › Holidays",
+  // The Calendar's five views, listed in its keyboard help.
+  "Day · Week · Month · Team · Agenda",
   // The Ads Market tab, named as a destination ("Add from Market").
   "from Market",
   // Legal documents, capitalised as titles in the sign-up consent copy too.

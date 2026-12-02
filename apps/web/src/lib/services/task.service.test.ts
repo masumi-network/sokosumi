@@ -185,20 +185,27 @@ describe("task.service", () => {
           },
         ],
         features: ["tasks", "social", "contacts", "marketing"],
+        people: [],
+        canViewAs: false,
       },
     });
     const { taskService } = await import("./task.service");
 
-    await expect(taskService.getWorkspaceCalendarSources()).resolves.toEqual([
-      {
-        sourceId: "workspace:workspace-1",
-        sourceType: "WORKSPACE",
-        displayName: "Ada's workspace",
-        logoUrl: null,
-        paletteToken: "blue",
-        isSchedulable: true,
-      },
-    ]);
+    await expect(taskService.getWorkspaceCalendarSources()).resolves.toEqual({
+      sources: [
+        {
+          sourceId: "workspace:workspace-1",
+          sourceType: "WORKSPACE",
+          displayName: "Ada's workspace",
+          logoUrl: null,
+          paletteToken: "blue",
+          isSchedulable: true,
+        },
+      ],
+      features: ["tasks", "social", "contacts", "marketing"],
+      people: [],
+      canViewAs: false,
+    });
     expect(coreClientMock.getWorkspaceCalendarSources).toHaveBeenCalledOnce();
   });
 
@@ -210,14 +217,19 @@ describe("task.service", () => {
       },
     ];
     coreClientMock.getWorkspaceCalendarSources.mockResolvedValue({
-      data: { sources, features: ["tasks", "social"] },
+      data: {
+        sources,
+        features: ["tasks", "social"],
+        people: [],
+        canViewAs: false,
+      },
     });
     const { taskService } = await import("./task.service");
     const query = { includeSocialPosts: "true", scope: "owned" } as const;
 
     await expect(
       taskService.getWorkspaceCalendarSources(query),
-    ).resolves.toEqual(sources);
+    ).resolves.toMatchObject({ sources });
     expect(coreClientMock.getWorkspaceCalendarSources).toHaveBeenCalledWith(
       query,
     );

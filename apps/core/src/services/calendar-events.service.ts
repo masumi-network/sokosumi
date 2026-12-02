@@ -1,0 +1,226 @@
+import type { z } from "@hono/zod-openapi";
+import { badRequest, forbidden } from "@/helpers/error";
+import { toLocalDateKey } from "@/helpers/task-schedule";
+import { field as pick, text as str } from "@/lib/contacts/capture-provider";
+import prisma from "@/lib/db/prisma";
+import { clearMeetingsCache } from "@/routes/v1/workspaces/calendar/read-meetings";
+import type {
+  createCalendarEventRequestSchema,
+  updateCalendarEventRequestSchema,
+} from "@/schemas/workspace-calendar.schema";
+import {
+  type ComposioIntegrationAccount,
+  executeIntegrationTool,
+  SokoBotIntegrationError,
+} from "@/services/composio-integration-tools.service";
+import { resolveProvider } from "@/services/soko-bot-integrations.service";
+
+type CreateInput = z.infer<typeof createCalendarEventRequestSchema>;
+type UpdateInput = z.infer<typeof updateCalendarEventRequestSchema>;
+
+export interface CalendarConnectionForWrite {
+  id: string;
+  sokoBotId: string;
+  provider: string;
+  composioAccountId: string;
+}
+
+function integrationOf(
+  row: CalendarConnectionForWrite,
+): ComposioIntegrationAccount {
+  return {
+    sokoBotId: row.sokoBotId,
+    provider: resolveProvider(row.provider),
+    composioAccountId: row.composioAccountId,
+  };
+}
+
+/** `YYYY-MM-DDTHH:MM:SS` on the wall clock of `timeZone`, the shape both providers take. */
+function wallClock(at: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(at);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "00";
+  const hour = value("hour") === "24" ? "00" : value("hour");
+  return `${toLocalDateKey(at, timeZone)}T${hour}:${value("minute")}:${value("second")}`;
+}
+
+/** Forget what this instance read, and bump the row so every other instance does too. */
+async function forget(row: CalendarConnectionForWrite) {
+  clearMeetingsCache(row.id);
+  await prisma.sokoBotIntegration.update({
+    where: { id: row.id },
+    data: { updatedAt: new Date() },
+    select: { id: true },
+  });
+}
+
+function requireTool(
+  integration: ComposioIntegrationAccount,
+  tool: "createEvent" | "updateEvent" | "deleteEvent",
+): string {
+  const slug = integration.provider.tools[tool];
+  if (!slug)
+    throw badRequest(
+      `${integration.provider.name} events cannot be written from here`,
+    );
+  return slug;
+}
+
+/**
+ * A provider that refuses the write for want of scope answers 403 with a
+ * kind the Web form knows: reconnect the calendar to create events here.
+ */
+function rethrow(error: unknown): never {
+  if (error instanceof SokoBotIntegrationError) {
+    const text = error.message.toLowerCase();
+    if (
+      /insufficient|scope|permission|forbidden|unauthori[sz]ed|403|401/.test(
+        text,
+      )
+    ) {
+      throw forbidden(
+        "The connected calendar allows reading only. Reconnect it to create and edit events here.",
+        { kind: "calendar_write_scope" },
+      );
+    }
+    throw badRequest(error.message);
+  }
+  throw error;
+}
+
+function googleArgs(input: CreateInput | UpdateInput) {
+  return {
+    summary: input.title,
+    description: input.description ?? undefined,
+    location: input.location ?? undefined,
+    attendees: input.guests,
+    timezone: input.timeZone,
+  };
+}
+
+function outlookArgs(input: CreateInput | UpdateInput) {
+  return {
+    subject: input.title,
+    body: input.description ?? undefined,
+    location: input.location ?? undefined,
+    time_zone: input.timeZone,
+    start_datetime: wallClock(new Date(input.startsAt), input.timeZone),
+    end_datetime: wallClock(new Date(input.endsAt), input.timeZone),
+  };
+}
+
+function assertRange(input: CreateInput | UpdateInput) {
+  if (new Date(input.endsAt) <= new Date(input.startsAt))
+    throw badRequest("endsAt must be after startsAt");
+}
+
+function resultOf(data: Record<string, unknown>, fallbackId?: string) {
+  const payload = pick(data, "response_data", "data") ?? data;
+  return {
+    eventId:
+      str(pick(payload, "id")) || str(pick(data, "id")) || fallbackId || "",
+    link: str(pick(payload, "htmlLink", "webLink")) || null,
+  };
+}
+
+/** Writes a new event to the person's own calendar through their Soko Bot connection. */
+export async function createCalendarEvent(
+  row: CalendarConnectionForWrite,
+  input: CreateInput,
+) {
+  assertRange(input);
+  const integration = integrationOf(row);
+  const slug = requireTool(integration, "createEvent");
+  const google = integration.provider.id === "googlecalendar";
+  const minutes = Math.round(
+    (new Date(input.endsAt).getTime() - new Date(input.startsAt).getTime()) /
+      60_000,
+  );
+  const args = google
+    ? {
+        ...googleArgs(input),
+        calendar_id: "primary",
+        start_datetime: wallClock(new Date(input.startsAt), input.timeZone),
+        event_duration_hour: Math.floor(minutes / 60),
+        event_duration_minutes: minutes % 60,
+        create_meeting_room: input.conference,
+        send_updates: "all",
+      }
+    : {
+        ...outlookArgs(input),
+        attendees_info: input.guests.map((email) => ({
+          email,
+          type: "required",
+        })),
+        is_online_meeting: input.conference,
+        ...(input.conference
+          ? { online_meeting_provider: "teamsForBusiness" }
+          : {}),
+      };
+  try {
+    const data = await executeIntegrationTool(integration, slug, args);
+    await forget(row);
+    const result = resultOf(data);
+    if (!result.eventId)
+      throw badRequest("The calendar did not return the new event");
+    return result;
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+export async function updateCalendarEvent(
+  row: CalendarConnectionForWrite,
+  eventId: string,
+  input: UpdateInput,
+) {
+  assertRange(input);
+  const integration = integrationOf(row);
+  const slug = requireTool(integration, "updateEvent");
+  const google = integration.provider.id === "googlecalendar";
+  const args = google
+    ? {
+        ...googleArgs(input),
+        event_id: eventId,
+        calendar_id: "primary",
+        start_time: wallClock(new Date(input.startsAt), input.timeZone),
+        end_time: wallClock(new Date(input.endsAt), input.timeZone),
+        send_updates: "all",
+      }
+    : {
+        ...outlookArgs(input),
+        event_id: eventId,
+        attendees: input.guests.map((email) => ({ email, type: "required" })),
+      };
+  try {
+    const data = await executeIntegrationTool(integration, slug, args);
+    await forget(row);
+    return resultOf(data, eventId);
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+export async function deleteCalendarEvent(
+  row: CalendarConnectionForWrite,
+  eventId: string,
+) {
+  const integration = integrationOf(row);
+  const slug = requireTool(integration, "deleteEvent");
+  const google = integration.provider.id === "googlecalendar";
+  const args = google
+    ? { event_id: eventId, calendar_id: "primary", send_updates: "all" }
+    : { event_id: eventId };
+  try {
+    await executeIntegrationTool(integration, slug, args);
+    await forget(row);
+  } catch (error) {
+    rethrow(error);
+  }
+}

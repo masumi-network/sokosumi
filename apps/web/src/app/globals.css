@@ -137,6 +137,15 @@
   /* Link/hashtag colors inside native-looking social post previews. */
   --color-social-x-link: var(--social-x-link);
   --color-social-linkedin-link: var(--social-linkedin-link);
+  --color-calendar-task: var(--calendar-task);
+  --color-calendar-bot: var(--calendar-bot);
+  --color-calendar-social: var(--calendar-social);
+  --color-calendar-newsletter: var(--calendar-newsletter);
+  --color-calendar-marketing: var(--calendar-marketing);
+  --color-calendar-contact: var(--calendar-contact);
+  --color-calendar-leave: var(--calendar-leave);
+  --color-calendar-meeting: var(--calendar-meeting);
+  --color-calendar-today: var(--calendar-today);
   --color-social-instagram-link: var(--social-instagram-link);
   --color-social-facebook-link: var(--social-facebook-link);
   --color-social-youtube-link: var(--social-youtube-link);
@@ -368,6 +377,21 @@
   --sheet-selection: #ffeeff;
   --sheet-link: #2f5fa8; /* a quiet blue for link cells */
   --sidebar: #f5f5f5; /* Neutral 100 */
+  /* Calendar layers (docs/adr/0089-one-calendar-with-layers.md): each
+     colour is text on a block tinted by `--calendar-tint` of it over the
+     card. Dark steps of the Masumi palette so they read on white. */
+  --calendar-tint: 15%;
+  --calendar-task: #171717; /* Neutral 900 */
+  --calendar-bot: #b826b8; /* Iris, deepened to read as text */
+  --calendar-social: #c94f00; /* Persimmon, deepened */
+  --calendar-newsletter: #8a6c00; /* Golden Yellow, deepened */
+  --calendar-marketing: #7d5f1d; /* Sand, deepened */
+  --calendar-contact: #525252; /* Neutral 600 */
+  --calendar-leave: #a3a3a3; /* Neutral 400 */
+  --calendar-meeting: #3f5f8f; /* Slate */
+  --calendar-google: #2a62c9; /* Google calendar, deepened to read as text */
+  --calendar-outlook: #54627c; /* Outlook, slate */
+  --calendar-today: #fcf7fc; /* Iris at 2% over white */
   --sidebar-foreground: #171717; /* Neutral 900 */
   --sidebar-primary: #ff51ff; /* Iris Flower */
   --sidebar-primary-foreground: #0c0c0c; /* Neutral 950 */
@@ -472,6 +496,18 @@
   --sheet-selection: #2a1629; /* Iris at .14 over the page, frozen */
   --sheet-link: #8fb3ef;
   --sidebar: #171717; /* Neutral 900 */
+  --calendar-tint: 24%;
+  --calendar-task: #ededed; /* Neutral 200 */
+  --calendar-bot: #ff8dff; /* Iris, lightened */
+  --calendar-social: #ff9b63; /* Persimmon, lightened */
+  --calendar-newsletter: #f3d65a; /* Golden Yellow, lightened */
+  --calendar-marketing: #e4cfa0; /* Sand, lightened */
+  --calendar-contact: #c8c8c8; /* Neutral 300 */
+  --calendar-leave: #9a9a9a; /* Neutral 400 */
+  --calendar-meeting: #9ab7e6; /* Slate, lightened */
+  --calendar-google: #8db4ff;
+  --calendar-outlook: #b3bfd3;
+  --calendar-today: #17101a; /* Iris at 5% over Neutral 950 */
   --sidebar-foreground: #fafafa; /* Neutral 50 */
   --sidebar-primary: #d141d1; /* Dark Iris */
   --sidebar-primary-foreground: #0c0c0c; /* Neutral 950 */
@@ -619,79 +655,6 @@
         background-color: var(--foreground);
       }
     }
-  }
-}
-
-.workspace-calendar-theme {
-  --fc-classic-border: var(--border);
-  --fc-classic-foreground: var(--foreground);
-  --fc-classic-faint-foreground: var(--muted-foreground);
-  --fc-classic-muted: var(--accent);
-  --fc-classic-faint: var(--muted);
-  --fc-classic-muted-foreground: var(--muted-foreground);
-  --fc-classic-background: var(--card-background);
-  --fc-classic-today: var(--muted);
-}
-
-/*
- * Today's day number is a filled ink disc, as on the phone month
- * (`social-calendar-day.tsx`). Targets FullCalendar's DOM: today's cell has
- * `aria-current="date"`, its first presentation child holds the sr date and
- * the visible number (`aria-hidden`); Social's "+" and week number are
- * portalled into the cell, not this node. Recheck on a FullCalendar upgrade.
- * 24px disc with 2px/4px margin keeps the 28px top row and the number's end edge.
- * The cell keeps the panel fill (`--fc-classic-today` is `--muted`): a white
- * tile merged with the page where today sits in the panel's edge column.
- */
-.workspace-calendar-theme
-  [role="cell"][aria-current="date"]
-  > [role="presentation"]:first-child
-  > [aria-hidden="true"] {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  min-width: 1.5rem;
-  height: 1.5rem;
-  margin: 0.125rem 0.25rem;
-  border-radius: 9999px;
-  /* Ink, not Iris: Iris on the light panel is 2.45:1 and needed an outline
-     to pass 3:1 (WCAG 1.4.11). The text colour clears it on its own in
-     both themes and keeps Iris for the one primary action. */
-  background-color: var(--foreground);
-  color: var(--background);
-  font-weight: 600;
-}
-
-/* Week view has no day number in the cell: today's header label carries it. */
-.workspace-calendar-theme [role="columnheader"][aria-current="date"] {
-  color: var(--foreground);
-  font-weight: 600;
-}
-
-/*
- * Week chips must not grow past the day column. FullCalendar's event host
- * sizes to content; clip here so the thumb stays inside the chip.
- */
-.workspace-calendar-theme [data-testid="calendar-social-post"] {
-  max-width: 100%;
-}
-
-/*
- * Below md the day grids keep readable 7rem columns and pan sideways inside
- * the wrapper's overflow-x-auto instead of squeezing seven days into a phone
- * width. FullCalendar's own dayMinWidth needs the premium scrollgrid plugin.
- */
-@media (width < 48rem) {
-  .workspace-calendar-theme:not([data-view="agenda"]) > * {
-    min-width: 49rem;
-  }
-}
-
-@media (hover: hover) {
-  .workspace-calendar-theme[data-can-create="true"]
-    [role="gridcell"][data-date]:hover {
-    cursor: pointer;
   }
 }
 
@@ -1301,4 +1264,146 @@ time {
   opacity: 0;
   pointer-events: none;
   transition-delay: 0ms;
+}
+
+/* Calendar (docs/adr/0089-one-calendar-with-layers.md). An entry is a block:
+   the colour `--k` (meeting blue or neutral) as text on a tint of it and a 2px
+   bar on the left, no edge, no shadow. Busy blocks and days away are hatched. */
+.calendar-block {
+  color: var(--k);
+  font-weight: 500;
+  background: color-mix(in srgb, var(--k) var(--calendar-tint), var(--card));
+}
+/* Motion: 150ms ease-out, a 4px slide with a fade; none when asked not to. */
+@keyframes calendar-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes calendar-grow {
+  from {
+    opacity: 0;
+    transform: scaleY(0.6);
+  }
+}
+.calendar-in {
+  animation: calendar-in 150ms ease-out;
+}
+.calendar-grow {
+  transform-origin: top;
+  animation: calendar-grow 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-in,
+  .calendar-grow {
+    animation: none;
+  }
+}
+/* Hover lifts a block one step of tint; no shadow. */
+.calendar-block:not(.calendar-block-busy):hover {
+  background: color-mix(
+    in srgb,
+    var(--k) calc(var(--calendar-tint) * 1.5),
+    var(--card)
+  );
+}
+/* A day's event in Month: a coloured dot and a line of text, no tint. */
+.calendar-block-plain {
+  color: var(--foreground);
+  background: none;
+  font-weight: 400;
+}
+.calendar-block-plain:hover {
+  background: var(--quinary);
+}
+/* A selected block deepens its tint; no ring. */
+.calendar-block-selected {
+  background: color-mix(
+    in srgb,
+    var(--k) calc(var(--calendar-tint) * 2),
+    var(--card)
+  );
+}
+/* The popover: Apple's translucent sheet with a hairline and a soft shadow. */
+@keyframes calendar-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.calendar-popover {
+  transform-origin: var(--radix-popover-content-transform-origin);
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+  background: color-mix(in srgb, var(--popover) 84%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow: 0 16px 48px -12px rgb(0 0 0 / 0.28);
+  animation: calendar-pop 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-popover {
+    animation: none;
+  }
+}
+/* All-day chips (birthdays, follow-ups) sit lighter than timed meetings. */
+.calendar-block-light {
+  color: color-mix(in srgb, var(--k) 65%, var(--muted-foreground));
+  background: color-mix(
+    in srgb,
+    var(--k) calc(var(--calendar-tint) * 0.45),
+    var(--card)
+  );
+}
+/* The ghost of an event being dragged out on the grid. */
+.calendar-ghost {
+  background: color-mix(in srgb, var(--calendar-google) 18%, var(--card));
+  color: var(--calendar-google);
+}
+/* A folded layer's day: "12 runs" with the layer's colour as a dot. */
+.calendar-pill-dot {
+  background: var(--k);
+}
+/* Team view: one slot an hour from 08:00 to 18:00; a meeting fills it, busy half. */
+.calendar-slot-meeting {
+  background: var(--calendar-meeting);
+}
+.calendar-slot-busy {
+  background: color-mix(in srgb, var(--calendar-meeting) 55%, var(--card));
+}
+/* Chips and strips are positioned for the bar; timed blocks are absolute
+   already, and unlayered CSS must not override that utility. */
+.calendar-block:not(.absolute) {
+  position: relative;
+}
+
+.calendar-block-busy {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--k) 10%, var(--card)) 0 5px,
+    color-mix(in srgb, var(--k) 18%, var(--card)) 5px 6px
+  );
+}
+.calendar-hatched {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--muted) 0 6px,
+    var(--border) 6px 7px
+  );
+}
+/* The hour grid: a faint hairline every 44px. */
+.calendar-hours {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--foreground) 5%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 100% 44px;
+}
+.calendar-swatch {
+  background: var(--k);
+}
+.calendar-swatch-off {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--k);
 }

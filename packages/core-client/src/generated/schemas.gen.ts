@@ -43074,6 +43074,14 @@ export const WorkspaceCalendarEntrySchema = {
                     type: 'string',
                     format: 'date-time',
                     example: '2021-01-01T00:00:00.000Z'
+                },
+                endsAt: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
                 }
             },
             required: [
@@ -43102,6 +43110,9 @@ export const WorkspaceCalendarEntrySchema = {
                 },
                 {
                     $ref: '#/components/schemas/CompanyLeaveCalendarItem'
+                },
+                {
+                    $ref: '#/components/schemas/MeetingCalendarItem'
                 }
             ]
         }
@@ -43248,6 +43259,26 @@ export const WorkspaceCalendarItemSchema = {
             ],
             format: 'uuid',
             description: 'Project captured as the Calendar source, when applicable'
+        },
+        person: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarPerson'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The person behind the entry; null when nobody is'
+        },
+        count: {
+            type: 'integer',
+            minimum: 1,
+            description: 'Runs of this schedule on this day folded into this entry; present with `collapse=day`'
+        },
+        automation: {
+            type: 'boolean',
+            description: 'Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person'
         }
     },
     required: [
@@ -43267,7 +43298,32 @@ export const WorkspaceCalendarItemSchema = {
         'sourceId',
         'sourceWorkspaceId',
         'sourceType',
-        'sourceProjectId'
+        'sourceProjectId',
+        'person'
+    ]
+} as const;
+
+export const CalendarPersonSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            description: 'The member\'s user id, or `person:<id>` for a Company team row without an account'
+        },
+        name: {
+            type: 'string'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'image'
     ]
 } as const;
 
@@ -43460,6 +43516,21 @@ export const SocialPostCalendarItemSchema = {
             enum: [
                 'PROJECT'
             ]
+        },
+        person: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarPerson'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The person behind the entry; null when nobody is'
+        },
+        automation: {
+            type: 'boolean',
+            description: 'Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person'
         }
     },
     required: [
@@ -43488,7 +43559,8 @@ export const SocialPostCalendarItemSchema = {
         'sourceId',
         'sourceProjectId',
         'sourceWorkspaceId',
-        'sourceType'
+        'sourceType',
+        'person'
     ]
 } as const;
 
@@ -43547,6 +43619,17 @@ export const NewsletterIssueCalendarItemSchema = {
             enum: [
                 'PROJECT'
             ]
+        },
+        person: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarPerson'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The person behind the entry; null when nobody is'
         }
     },
     required: [
@@ -43560,7 +43643,8 @@ export const NewsletterIssueCalendarItemSchema = {
         'sourceId',
         'sourceProjectId',
         'sourceWorkspaceId',
-        'sourceType'
+        'sourceType',
+        'person'
     ]
 } as const;
 
@@ -43631,6 +43715,17 @@ export const ContactFollowUpCalendarItemSchema = {
             enum: [
                 'WORKSPACE'
             ]
+        },
+        person: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarPerson'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The person behind the entry; null when nobody is'
         }
     },
     required: [
@@ -43647,7 +43742,8 @@ export const ContactFollowUpCalendarItemSchema = {
         'sourceId',
         'sourceProjectId',
         'sourceWorkspaceId',
-        'sourceType'
+        'sourceType',
+        'person'
     ]
 } as const;
 
@@ -43720,6 +43816,17 @@ export const MarketingPieceCalendarItemSchema = {
             enum: [
                 'PROJECT'
             ]
+        },
+        person: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarPerson'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The person behind the entry; null when nobody is'
         }
     },
     required: [
@@ -43737,7 +43844,8 @@ export const MarketingPieceCalendarItemSchema = {
         'sourceId',
         'sourceProjectId',
         'sourceWorkspaceId',
-        'sourceType'
+        'sourceType',
+        'person'
     ]
 } as const;
 
@@ -43826,6 +43934,26 @@ export const SokoBotRunCalendarItemSchema = {
                 'WORKSPACE',
                 'PROJECT'
             ]
+        },
+        person: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarPerson'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The person behind the entry; null when nobody is'
+        },
+        count: {
+            type: 'integer',
+            minimum: 1,
+            description: 'Runs of this schedule on this day folded into this entry; present with `collapse=day`'
+        },
+        automation: {
+            type: 'boolean',
+            description: 'Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person'
         }
     },
     required: [
@@ -43844,7 +43972,8 @@ export const SokoBotRunCalendarItemSchema = {
         'sourceId',
         'sourceProjectId',
         'sourceWorkspaceId',
-        'sourceType'
+        'sourceType',
+        'person'
     ]
 } as const;
 
@@ -43927,6 +44056,17 @@ export const CompanyLeaveCalendarItemSchema = {
             enum: [
                 'WORKSPACE'
             ]
+        },
+        person: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarPerson'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The person behind the entry; null when nobody is'
         }
     },
     required: [
@@ -43942,6 +44082,181 @@ export const CompanyLeaveCalendarItemSchema = {
         'from',
         'to',
         'allDay',
+        'sourceId',
+        'sourceProjectId',
+        'sourceWorkspaceId',
+        'sourceType',
+        'person'
+    ]
+} as const;
+
+export const MeetingCalendarItemSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'meeting'
+            ]
+        },
+        id: {
+            type: 'string'
+        },
+        scheduledAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        endsAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        allDay: {
+            type: 'boolean'
+        },
+        connectionId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'The connected calendar the event comes from'
+        },
+        provider: {
+            type: 'string',
+            enum: [
+                'googlecalendar',
+                'outlook'
+            ]
+        },
+        eventId: {
+            type: 'string'
+        },
+        busy: {
+            type: 'boolean',
+            description: 'A busy block: the owner shares the time, not the title'
+        },
+        eventType: {
+            type: 'string',
+            enum: [
+                'meeting',
+                'workingLocation',
+                'outOfOffice'
+            ],
+            description: 'A plain meeting, Google\'s working-location marker (a chip beside the day), or out of office (an away strip)'
+        },
+        workingLocation: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: '`home`, `office` or a custom label when `eventType` is `workingLocation`'
+        },
+        title: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        own: {
+            type: 'boolean',
+            description: 'The caller\'s own calendar; the fields below are filled'
+        },
+        visibility: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'PRIVATE',
+                'BUSY',
+                'SHARED',
+                null
+            ],
+            description: 'The calendar\'s setting; the owner sees it, others null',
+            example: 'BUSY'
+        },
+        location: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        guests: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        description: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        link: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        joinUrl: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The Meet or Teams link, for the owner only'
+        },
+        person: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CalendarPerson'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The person behind the entry; null when nobody is'
+        },
+        sourceId: {
+            type: 'string'
+        },
+        sourceProjectId: {
+            type: 'null'
+        },
+        sourceWorkspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        sourceType: {
+            type: 'string',
+            enum: [
+                'WORKSPACE'
+            ]
+        }
+    },
+    required: [
+        'kind',
+        'id',
+        'scheduledAt',
+        'endsAt',
+        'allDay',
+        'connectionId',
+        'provider',
+        'eventId',
+        'busy',
+        'eventType',
+        'workingLocation',
+        'title',
+        'own',
+        'visibility',
+        'location',
+        'guests',
+        'description',
+        'link',
+        'joinUrl',
+        'person',
         'sourceId',
         'sourceProjectId',
         'sourceWorkspaceId',
@@ -83531,16 +83846,30 @@ export const WorkspaceCalendarSourcesResponseSchema = {
                     'contacts',
                     'marketing',
                     'sokoBot',
-                    'leave'
+                    'leave',
+                    'meetings'
                 ],
                 description: 'A Calendar feature the Show filter can include'
             },
             description: 'Calendar features this viewer may show. Web offers only these in the Show filter.'
+        },
+        people: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CalendarTeamPerson'
+            },
+            description: 'The team: the organization\'s members and the Company team rows without an account. Present for an interactive session in an organization workspace.'
+        },
+        canViewAs: {
+            type: 'boolean',
+            description: 'The caller owns or administers the organization and may read the Calendar as another member sees it'
         }
     },
     required: [
         'sources',
-        'features'
+        'features',
+        'people',
+        'canViewAs'
     ]
 } as const;
 
@@ -83612,6 +83941,284 @@ export const WorkspaceCalendarSourceSchema = {
         'paletteToken',
         'isSchedulable'
     ]
+} as const;
+
+export const CalendarTeamPersonSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/CalendarPerson'
+        },
+        {
+            type: 'object',
+            properties: {
+                email: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    description: 'The member\'s e-mail, for inviting them to an event; null for a team row without an account'
+                }
+            },
+            required: [
+                'email'
+            ]
+        }
+    ]
+} as const;
+
+export const CalendarConnectionSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        provider: {
+            type: 'string',
+            enum: [
+                'googlecalendar',
+                'outlook'
+            ]
+        },
+        name: {
+            type: 'string',
+            example: 'Google Calendar'
+        },
+        calendarVisibility: {
+            type: 'string',
+            enum: [
+                'PRIVATE',
+                'BUSY',
+                'SHARED'
+            ],
+            description: 'What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too',
+            example: 'BUSY'
+        },
+        hiddenEventCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'CONNECTED',
+                'NEEDS_RECONNECT'
+            ],
+            description: 'CONNECTED reads and writes; NEEDS_RECONNECT lost access and shows no events until the owner signs in again'
+        },
+        connectedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When the account was last connected'
+        }
+    },
+    required: [
+        'id',
+        'provider',
+        'name',
+        'calendarVisibility',
+        'hiddenEventCount',
+        'status',
+        'connectedAt'
+    ]
+} as const;
+
+export const UpdateCalendarConnectionRequestSchema = {
+    type: 'object',
+    properties: {
+        calendarVisibility: {
+            type: 'string',
+            enum: [
+                'PRIVATE',
+                'BUSY',
+                'SHARED'
+            ],
+            description: 'What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too',
+            example: 'BUSY'
+        },
+        unhideEventId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 512
+        }
+    },
+    additionalProperties: false
+} as const;
+
+export const HideCalendarEventRequestSchema = {
+    type: 'object',
+    properties: {
+        eventId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 512
+        }
+    },
+    required: [
+        'eventId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const CalendarEventWriteResultSchema = {
+    type: 'object',
+    properties: {
+        eventId: {
+            type: 'string'
+        },
+        link: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Where the provider shows the event'
+        }
+    },
+    required: [
+        'eventId',
+        'link'
+    ]
+} as const;
+
+export const CreateCalendarEventRequestSchema = {
+    type: 'object',
+    properties: {
+        connectionId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One of the caller\'s own connected calendars'
+        },
+        title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        startsAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Instant the event starts'
+        },
+        endsAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Instant the event ends; after startsAt'
+        },
+        timeZone: {
+            type: 'string',
+            description: 'The zone the times are read in by the provider'
+        },
+        guests: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'email'
+            },
+            maxItems: 50,
+            default: []
+        },
+        location: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500,
+            default: null
+        },
+        description: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 5000,
+            default: null
+        },
+        conference: {
+            type: 'boolean',
+            default: true
+        }
+    },
+    required: [
+        'connectionId',
+        'title',
+        'startsAt',
+        'endsAt',
+        'timeZone'
+    ],
+    additionalProperties: false
+} as const;
+
+export const UpdateCalendarEventRequestSchema = {
+    type: 'object',
+    properties: {
+        connectionId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        startsAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Instant the event starts'
+        },
+        endsAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Instant the event ends; after startsAt'
+        },
+        timeZone: {
+            type: 'string',
+            description: 'The zone the times are read in by the provider'
+        },
+        guests: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'email'
+            },
+            maxItems: 50,
+            default: []
+        },
+        location: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500,
+            default: null
+        },
+        description: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 5000,
+            default: null
+        },
+        conference: {
+            type: 'boolean',
+            default: true
+        }
+    },
+    required: [
+        'connectionId',
+        'title',
+        'startsAt',
+        'endsAt',
+        'timeZone'
+    ],
+    additionalProperties: false
 } as const;
 
 export const WorkspaceSocialPostSchema = {
