@@ -70,26 +70,32 @@ export const validateXUser: NonNullable<
 
   const state = await getOAuthState();
   if (!state?.link) return { error: X_ACCOUNT_EXISTS };
-  if (
-    confirmedEmail &&
-    user.email?.toLowerCase() === state.link.email.toLowerCase()
-  )
-    return;
 
-  // Better Auth has validated the explicit link's initiating session before
-  // calling this hook. Use the signed-in user's verified local address when
-  // X supplies a different address or no address at all.
+  // Better Auth checks that the initiating session still exists. The browser
+  // completing the direct or proxied callback must also be signed in as its owner.
   const { userId, email } = state.link;
   const adapter = ctx.context.internalAdapter;
-  const owner = await adapter.findUserById(userId);
+  const token = await ctx.getSignedCookie(
+    ctx.context.authCookies.sessionToken.name,
+    ctx.context.secret,
+  );
+  const active = token ? await adapter.findSession(token) : null;
   if (
     !("encryptedSessionToken" in state.link) ||
     !state.link.encryptedSessionToken ||
-    !owner?.emailVerified ||
-    owner.email !== email
+    !active ||
+    active.session.userId !== userId ||
+    active.session.expiresAt <= new Date() ||
+    !active.user.emailVerified ||
+    active.user.email !== email
   ) {
     return { error: X_LINK_SESSION_REQUIRED };
   }
+  if (confirmedEmail && user.email?.toLowerCase() === email.toLowerCase())
+    return;
+
+  // The verified local address is sufficient when X supplies a different
+  // address or no address at all.
   const key = { providerId: "twitter", accountId };
   const existing = await adapter.findAccountByKey(key);
   if (existing && existing.userId !== userId)

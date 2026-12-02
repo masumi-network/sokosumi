@@ -203,6 +203,22 @@ describe("X sign-in", () => {
 
   it("connects X from a signed-in session and stores the handle on the link", async () => {
     const { callback, db, send } = createAuth(email);
+    await signInVerified(send, email);
+    const response = await callback("/link-social");
+    expect(response.headers.get("location")).toBe(`${origin}/connections`);
+    expect(db.user).toMatchObject([{ name: "Original", emailVerified: true }]);
+    expect(db.account).toMatchObject([
+      {
+        providerId: "twitter",
+        accountId: subject,
+        providerHandle: "@ada",
+        accessToken: null,
+      },
+    ]);
+  });
+
+  it("refuses an unverified local account even when X confirms its email", async () => {
+    const { callback, db, send } = createAuth(email);
     expect(
       (
         await send("/sign-up/email", {
@@ -213,18 +229,72 @@ describe("X sign-in", () => {
       ).ok,
     ).toBe(true);
     const response = await callback("/link-social");
-    expect(response.headers.get("location")).toBe(`${origin}/connections`);
+    expect(
+      new URL(response.headers.get("location") ?? "").searchParams.get("error"),
+    ).toBe("x_link_session_required");
     expect(db.user).toMatchObject([{ name: "Original", emailVerified: false }]);
-    expect(db.account).toMatchObject([
-      { providerId: "credential" },
-      {
-        providerId: "twitter",
-        accountId: subject,
-        providerHandle: "@ada",
-        accessToken: null,
-      },
-    ]);
+    expect(db.account).toMatchObject([{ providerId: "credential" }]);
   });
+
+  it.each([
+    { proxy: false, browser: "switched account" },
+    { proxy: true, browser: "switched account" },
+    { proxy: true, browser: "no session" },
+    { proxy: true, browser: "original session" },
+  ])(
+    "checks the callback's $browser with proxy=$proxy",
+    async ({ proxy, browser }) => {
+      const clientOrigin = proxy ? "https://preview.example.com" : origin;
+      const client = createAuth("other@example.com", clientOrigin, proxy);
+      const production = proxy
+        ? createAuth("other@example.com", origin, true)
+        : client;
+      await signInVerified(client.send, email);
+      const start = await client.send("/link-social", {
+        provider: "twitter",
+        callbackURL: `${clientOrigin}/connections`,
+        errorCallbackURL: `${clientOrigin}/signin`,
+      });
+      expect(start.ok).toBe(true);
+      const { url } = await start.json();
+      const state = new URL(url).searchParams.get("state");
+
+      if (browser === "switched account") {
+        await signInVerified(client.send, "second@example.com");
+        expect(client.db.session).toHaveLength(2);
+      } else if (browser === "no session") {
+        client.cookies.clear();
+        expect(client.db.session).toHaveLength(1);
+      }
+
+      const returned = await production.send(
+        `/callback/twitter?code=x-code&state=${state}`,
+      );
+      const handoff = new URL(returned.headers.get("location") ?? "");
+      if (proxy) {
+        expect(handoff.origin).toBe(clientOrigin);
+        expect(handoff.pathname).toBe("/auth/callback/twitter/oauth-proxy");
+        expect(production.db.account).toEqual([]);
+      }
+      const completed = proxy
+        ? await client.send(
+            `${handoff.pathname.slice("/auth".length)}${handoff.search}`,
+          )
+        : returned;
+      const destination = new URL(completed.headers.get("location") ?? "");
+      if (browser === "original session") {
+        expect(destination.href).toBe(`${clientOrigin}/connections`);
+        expect(client.db.account).toMatchObject([
+          { providerId: "twitter", providerHandle: "@ada" },
+        ]);
+      } else {
+        expect(destination.searchParams.get("error")).toBe(
+          "x_link_session_required",
+        );
+        expect(client.db.account).toEqual([]);
+      }
+    },
+  );
 
   it("never forwards caller-supplied scopes beyond X's identity lookup", async () => {
     const { send } = createAuth();
@@ -320,3 +390,26 @@ describe("X sign-in", () => {
     expect(preview.db.user).toEqual([]);
   });
 });
+
+async function signInVerified(
+  send: ReturnType<typeof createAuth>["send"],
+  address: string,
+) {
+  expect(
+    (
+      await send("/email-otp/send-verification-otp", {
+        email: address,
+        type: "sign-in",
+      })
+    ).ok,
+  ).toBe(true);
+  expect(
+    (
+      await send("/sign-in/email-otp", {
+        email: address,
+        otp,
+        name: "Original",
+      })
+    ).ok,
+  ).toBe(true);
+}

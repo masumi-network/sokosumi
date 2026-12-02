@@ -616,6 +616,7 @@ export const auth = betterAuth({
     autoSignInAfterVerification: true,
   },
   user: {
+    // Keep the X email and linking checks in this hook when adding validation.
     validateUserInfo: validateXUser,
     changeEmail: {
       enabled: true,

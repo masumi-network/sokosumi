@@ -137,6 +137,7 @@ export function XEmailSignUp({
           autoComplete="email"
           captchaEntry="signup"
           detour={{
+            when: "exists",
             title: t("alreadyRegistered"),
             description: errors("xAccountExists"),
             label: t("signIn"),
