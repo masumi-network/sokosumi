@@ -55,7 +55,7 @@ const HEAD_PX = 72;
 const SNAP_PX = HOUR_PX / 4;
 const snap = (y: number, max: number) =>
   Math.max(0, Math.min(max, Math.round(y / SNAP_PX) * SNAP_PX));
-const hourLabel = (y: number, from: number) =>
+const _hourLabel = (y: number, from: number) =>
   `${String(Math.floor(y / HOUR_PX) + from).padStart(2, "0")}:${String(Math.round(((y % HOUR_PX) / HOUR_PX) * 60)).padStart(2, "0")}`;
 
 export interface GridViewProps {
@@ -150,6 +150,23 @@ export function CalendarWeek({
   const nowDay = now ? dayKeyOf(now, timeZone) : null;
   const [drag, setDrag] = useState<Drag | null>(null);
   const [moving, setMoving] = useState<Moving | null>(null);
+  // A drag changes only these two nodes, straight in the DOM: a render of the
+  // whole week per pointer move is what made it janky. State changes once to
+  // start, once on a day change, and once at the drop.
+  const liveMove = useRef<{ top: number; height: number } | null>(null);
+  const liveDrag = useRef<number | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const previewLabel = useRef<HTMLSpanElement | null>(null);
+  const ghostRef = useRef<HTMLDivElement | null>(null);
+  const ghostLabel = useRef<HTMLSpanElement | null>(null);
+  const clockText = (hours: number) =>
+    format.dateTime(
+      new Date(
+        Date.UTC(2000, 0, 1, Math.floor(hours), Math.round((hours % 1) * 60)),
+      ),
+      "time",
+      { timeZone: "UTC" },
+    );
   // A drag ends in a click on the block; it must not open the panel.
   const dragged = useRef(false);
   // Whether entries wait above or below the part of the day on screen.
@@ -245,9 +262,19 @@ export function CalendarWeek({
     );
     const moved = drag.moved || Math.abs(y - drag.y0) > SNAP_PX / 2;
     const y1 = Math.max(drag.y0 + SNAP_PX, y);
-    // Only a new quarter hour is worth a render.
-    if (moved === drag.moved && y1 === drag.y1) return;
-    setDrag({ ...drag, moved, y1 });
+    if (moved !== drag.moved) {
+      liveDrag.current = y1;
+      setDrag({ ...drag, moved, y1 });
+      return;
+    }
+    // Only a new quarter hour changes anything, and only in the DOM.
+    if (y1 === (liveDrag.current ?? drag.y1)) return;
+    liveDrag.current = y1;
+    if (ghostRef.current) {
+      ghostRef.current.style.height = `${y1 - drag.y0}px`;
+      if (ghostLabel.current)
+        ghostLabel.current.textContent = `${clockText(from + drag.y0 / HOUR_PX)} – ${clockText(from + y1 / HOUR_PX)}`;
+    }
   });
   useEventListener("document", "pointermove", (event) => {
     if (!moving) return;
@@ -279,19 +306,27 @@ export function CalendarWeek({
     const moved =
       moving.moved ||
       dragStarted(event.clientX - moving.x0, event.clientY - moving.y0);
-    // Only a new quarter hour or day is worth a render.
-    if (
-      day === moving.day &&
-      moved === moving.moved &&
-      box.top === moving.top &&
-      box.height === moving.height
-    )
+    const live = liveMove.current;
+    const same =
+      live !== null && live.top === box.top && live.height === box.height;
+    liveMove.current = box;
+    // State changes only when the drag starts or crosses to another day.
+    if (day !== moving.day || moved !== moving.moved) {
+      setMoving({ ...moving, day, moved });
       return;
-    setMoving({ ...moving, day, ...box, moved });
+    }
+    if (same) return;
+    if (previewRef.current) {
+      previewRef.current.style.top = `${box.top}px`;
+      previewRef.current.style.height = `${box.height}px`;
+      if (previewLabel.current)
+        previewLabel.current.textContent = `${clockText(from + box.top / HOUR_PX)} – ${clockText(from + (box.top + box.height + 2) / HOUR_PX)}`;
+    }
   });
   useEventListener("document", "pointerup", () => {
     if (!moving) return;
-    const done = moving;
+    const done = { ...moving, ...(liveMove.current ?? {}) };
+    liveMove.current = null;
     setMoving(null);
     if (!done.moved) return;
     dragged.current = true;
@@ -308,19 +343,24 @@ export function CalendarWeek({
     );
   });
   useEventListener("document", "keydown", (event) => {
-    if (drag && event.key === "Escape") setDrag(null);
+    if (drag && event.key === "Escape") {
+      liveDrag.current = null;
+      setDrag(null);
+    }
     if (moving && event.key === "Escape") {
       event.stopPropagation();
       dragged.current = true;
       setTimeout(() => {
         dragged.current = false;
       }, 0);
+      liveMove.current = null;
       setMoving(null);
     }
   });
   useEventListener("document", "pointerup", () => {
     if (!drag) return;
-    const end = drag.moved ? drag.y1 : drag.y0 + HOUR_PX;
+    const end = drag.moved ? (liveDrag.current ?? drag.y1) : drag.y0 + HOUR_PX;
+    liveDrag.current = null;
     setDrag(null);
     const column = document.querySelector<HTMLElement>(
       `[data-day="${drag.day}"][data-grid]`,
@@ -640,23 +680,48 @@ export function CalendarWeek({
                   );
                 })}
                 {moving?.moved && moving.day === day ? (
-                  <EntryBlock
-                    className="z-[5] opacity-90"
-                    entry={moving.entry}
-                    height={moving.height}
-                    onSelect={select}
-                    selected
+                  <div
+                    className="pointer-events-none absolute inset-x-0 z-[5]"
+                    ref={previewRef}
                     style={{
-                      top: moving.top,
-                      height: moving.height,
-                      insetInlineStart: "2px",
-                      width: "calc(100% - 6px)",
-                      pointerEvents: "none",
+                      top: (liveMove.current ?? moving).top,
+                      height: (liveMove.current ?? moving).height,
                     }}
-                    timeZone={timeZone}
-                    variant="timed"
-                    viewerId={viewerId}
-                  />
+                  >
+                    <span
+                      className="bg-foreground text-background absolute -top-6 start-1 z-10 rounded px-1.5 py-0.5 text-xs tabular-nums"
+                      ref={previewLabel}
+                    >
+                      {clockText(
+                        from + (liveMove.current ?? moving).top / HOUR_PX,
+                      )}{" "}
+                      –{" "}
+                      {clockText(
+                        from +
+                          ((liveMove.current ?? moving).top +
+                            (liveMove.current ?? moving).height +
+                            2) /
+                            HOUR_PX,
+                      )}
+                    </span>
+                    <EntryBlock
+                      className="opacity-90"
+                      entry={moving.entry}
+                      height={(liveMove.current ?? moving).height}
+                      onSelect={select}
+                      selected
+                      style={{
+                        top: 0,
+                        height: "100%",
+                        insetInlineStart: "2px",
+                        width: "calc(100% - 6px)",
+                        pointerEvents: "none",
+                      }}
+                      timeZone={timeZone}
+                      variant="timed"
+                      viewerId={viewerId}
+                    />
+                  </div>
                 ) : null}
                 {draft && draft.day === day ? (
                   <div
@@ -679,11 +744,21 @@ export function CalendarWeek({
                     aria-hidden
                     className="calendar-ghost text-foreground pointer-events-none absolute inset-x-0.5 z-[4] rounded px-2 py-0.5 text-xs leading-4"
                     data-testid="calendar-ghost"
-                    style={{ top: ghost.y0, height: ghost.y1 - ghost.y0 }}
+                    ref={ghostRef}
+                    style={{
+                      top: ghost.y0,
+                      height: (liveDrag.current ?? ghost.y1) - ghost.y0,
+                    }}
                   >
                     <span className="font-medium">{t("form.newEvent")}</span>
-                    <span className="ms-1 opacity-75">
-                      {hourLabel(ghost.y0, from)} – {hourLabel(ghost.y1, from)}
+                    <span
+                      className="ms-1 opacity-75 tabular-nums"
+                      ref={ghostLabel}
+                    >
+                      {clockText(from + ghost.y0 / HOUR_PX)} –{" "}
+                      {clockText(
+                        from + (liveDrag.current ?? ghost.y1) / HOUR_PX,
+                      )}
                     </span>
                   </div>
                 ) : null}

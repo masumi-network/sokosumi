@@ -12427,7 +12427,8 @@
         "tasks": "Tasks with a start time and schedule runs",
         "sokoBot": "What your Soko Bots run and when",
         "social": "Scheduled and published posts"
-      }
+      },
+      "offline": "You're offline. Changes won't save until you're back."
     },
     "You": {
       "Metadata": {

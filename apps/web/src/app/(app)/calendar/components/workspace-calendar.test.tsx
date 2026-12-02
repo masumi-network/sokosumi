@@ -579,6 +579,25 @@ describe("WorkspaceCalendar", () => {
     );
   });
 
+  it("turns the week on a sideways swipe and ignores a vertical scroll", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    const grid = screen.getByTestId("calendar-week");
+    fireEvent.wheel(grid, { deltaX: 10, deltaY: 200 });
+    expect(urlUpdates).toHaveLength(0);
+    fireEvent.wheel(grid, { deltaX: 200, deltaY: 4 });
+    await waitFor(() =>
+      expect(urlUpdates.at(-1)?.get("date")).toBe("2026-12-08"),
+    );
+  });
+
+  it("says when the browser is offline", () => {
+    const online = vi.spyOn(window.navigator, "onLine", "get");
+    online.mockReturnValue(false);
+    renderCalendar("?view=week&timezone=UTC");
+    expect(screen.getByText("offline")).toBeInTheDocument();
+    online.mockRestore();
+  });
+
   it("cancels a drag on Escape and writes nothing", () => {
     patchEventMock.mockClear();
     renderCalendar("?view=week&timezone=UTC");

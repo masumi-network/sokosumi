@@ -12427,7 +12427,8 @@
         "tasks": "Tareas con hora de inicio y ejecuciones programadas",
         "sokoBot": "Lo que ejecutan tus Soko Bots y cuándo",
         "social": "Publicaciones programadas y publicadas"
-      }
+      },
+      "offline": "Sin conexión. Los cambios no se guardarán hasta que vuelvas a estar en línea."
     },
     "You": {
       "Metadata": {
