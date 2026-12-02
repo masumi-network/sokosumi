@@ -363,11 +363,7 @@ export function CheckoutStep({
                   key={plan.tier}
                   type="button"
                   aria-pressed={plan.tier === tier}
-                  className={
-                    top
-                      ? "card ob-plan-option ob-plan-top"
-                      : "card ob-plan-option"
-                  }
+                  className="card ob-plan-option"
                   onClick={() => {
                     setPicked(plan.tier);
                     track("select_item", {
