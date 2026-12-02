@@ -1,0 +1,9 @@
+// How a Job is paid (`Job.jobType`).
+
+enum JobType {
+  FREE
+  PAID
+  /// A hire of a listed x402 agent: Core signs, debits, then replays the
+  /// resource once. Status comes from the events, as for FREE.
+  X402
+}

@@ -90,7 +90,7 @@ BEGIN
       ('canonical_credit_cost_unit(text)', '7eb707322590dbe6169be1902a7cf904'),
       ('canonicalize_credit_cost_unit_write()', '0cc3908554473ec121e38746a4698ebb'),
       ('complete_task_x402_payment_action_snapshot()', '708d42f9fb18e6744588ae98a711607a'),
-      ('compute_history_job_status(text)', '11ed240e03d668a32d06b58b7fea0892'),
+      ('compute_history_job_status(text)', '4a76a0061da7491c059bd5930ecfabc1'),
       ('enforce_job_project_workspace_placement()', '236c56cf1e4537c8dc2ad7c2b8f1639c'),
       ('history_job_amount(text)', 'dac4d7e001dafb319b0639ea64f99cfb'),
       ('normalize_task_x402_payment_replay_key()', '03c423a077261b9551e660240868ab3c'),

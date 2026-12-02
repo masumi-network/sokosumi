@@ -61,13 +61,20 @@ BEGIN
   ORDER BY e."createdAt" DESC, e."id" DESC
   LIMIT 1;
 
-  IF source_job."jobType"::TEXT = 'FREE' THEN
+  IF source_job."jobType"::TEXT IN ('FREE', 'X402') THEN
     IF latest_status IS NULL THEN
       RETURN 'started';
     END IF;
 
     CASE latest_status
-      WHEN 'INITIATED' THEN RETURN 'processing';
+      WHEN 'INITIATED' THEN
+        -- Core writes an X402 Job's terminal event right after the paid
+        -- call. An INITIATED X402 Job older than 5 minutes was interrupted.
+        IF source_job."jobType"::TEXT = 'X402'
+            AND source_job."createdAt" < CURRENT_TIMESTAMP - INTERVAL '5 minutes' THEN
+          RETURN 'failed';
+        END IF;
+        RETURN 'processing';
       WHEN 'AWAITING_PAYMENT' THEN RETURN 'failed';
       WHEN 'AWAITING_INPUT' THEN
         IF latest_has_input THEN
