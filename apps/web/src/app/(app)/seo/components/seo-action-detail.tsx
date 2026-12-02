@@ -510,11 +510,13 @@ export function SeoActionDetail({
             }}
           >
             <SearchCheck />
-            {check.checking
-              ? t("fixCheck.checking")
-              : check.blocked
-                ? t("fixCheck.running")
-                : t("fixCheck.action")}
+            {check.needsAttention
+              ? t("setup.checkAttentionBadge")
+              : check.checking
+                ? t("fixCheck.checking")
+                : check.blocked
+                  ? t("fixCheck.running")
+                  : t("fixCheck.action")}
           </Button>
         ) : null}
         {action.status !== "needs_review" && (

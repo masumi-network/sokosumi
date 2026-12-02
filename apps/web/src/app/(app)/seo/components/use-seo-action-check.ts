@@ -27,8 +27,11 @@ export function useSeoActionCheck(
   const t = useTranslations("App.Seo");
   const target = seoFixCheckTarget(action, model.data);
   const running = seoRunningCheck(model.data);
+  // A check that waits for its owner is not checking the page: it blocks a new check until the owner moves it on.
+  const needsAttention = running?.needsAttention === true;
   const checking = Boolean(
     target.ok &&
+      !needsAttention &&
       running?.kind === "page_check" &&
       running.pageIds.includes(target.page.id),
   );
@@ -83,6 +86,7 @@ export function useSeoActionCheck(
   return {
     target,
     checking,
+    needsAttention,
     blocked: Boolean(running),
     canRequest,
     request,
