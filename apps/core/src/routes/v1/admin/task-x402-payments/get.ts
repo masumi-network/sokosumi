@@ -11,7 +11,7 @@ import {
   parseCursorPagination,
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
-import prisma from "@/lib/db/prisma";
+import { chargesCredits } from "@/lib/credits/policy";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireAdminAuthContext } from "@/middleware/auth";
 import {
@@ -48,8 +48,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ...(query.caip2Network ? { caip2Network: query.caip2Network } : {}),
     };
     const takePlusOne = take + 1;
-    const [payments, total] = await prisma.$transaction([
-      prisma.taskX402Payment.findMany({
+    const scope = c.var.networkScope;
+    const [payments, total] = await scope.netBatch((db) => [
+      db.taskX402Payment.findMany({
         where,
         take: takePlusOne,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -81,10 +82,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           transaction: { select: { amount: true } },
         },
       }),
-      prisma.taskX402Payment.count({ where }),
+      db.taskX402Payment.count({ where }),
     ]);
 
     const hasMore = payments.length === takePlusOne;
+    const charged = chargesCredits(scope.network);
     const items = payments.slice(0, take).map((payment) => {
       const { transaction, ...paymentData } = payment;
       // The debit transaction is stored NEGATIVE (createTaskEventTransaction:
@@ -97,7 +99,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         transaction.amount < 0n ? -transaction.amount : transaction.amount;
       return {
         ...paymentData,
-        creditsCharged: convertCentsToCredits(debitCents),
+        creditsCharged: charged ? convertCentsToCredits(debitCents) : 0,
       };
     });
     const pagination = createPaginationMeta(
