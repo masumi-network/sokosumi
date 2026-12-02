@@ -1217,6 +1217,57 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     });
   });
 
+  it("shows a visible check that waits for its owner before a hidden failed sibling", async () => {
+    expect((await request(fullAudit())).status).toBe(200);
+    const rows = await analyses();
+    const check = rows.find((row) => row.kind === "page_check")!;
+    const audit = rows.find((row) => row.kind === "audit_full")!;
+    await prisma.task.updateMany({
+      where: { workspaceId, id: { notIn: [check.taskId!, audit.taskId!] } },
+      data: { status: "COMPLETED" },
+    });
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "INPUT_REQUIRED" },
+    });
+    const otherId = randomUUID();
+    await prisma.user.create({
+      data: {
+        id: otherId,
+        name: "Other reader",
+        email: `${otherId}@example.test`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    try {
+      // The sibling failed and holds the slot, but its Task is private to another reader.
+      await prisma.task.update({
+        where: { id: audit.taskId! },
+        data: { status: "RUNNING", visibility: "PRIVATE", ownerId: otherId },
+      });
+      await prisma.projectSeoAnalysis.update({
+        where: { id: audit.id },
+        data: { status: "failed", failureReason: "rejected" },
+      });
+      expect(
+        (await getProjectSeoWorkspace(actor, { pageIds: [ids.aHome] }))
+          .activeCheck,
+      ).toMatchObject({
+        analysisId: check.id,
+        taskId: check.taskId,
+        needsAttention: true,
+      });
+    } finally {
+      await prisma.task.update({
+        where: { id: audit.taskId! },
+        data: { visibility: "PUBLIC", ownerId: userId },
+      });
+      await prisma.user.delete({ where: { id: otherId } });
+    }
+  });
+
   it.each([
     {
       write: "a rejected report",

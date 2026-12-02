@@ -174,9 +174,10 @@ export function seoActiveCheck(
       },
     ];
   });
-  // A check that waits for its owner comes first: the reader can move it on.
+  // A check that waits for its owner comes first: the reader can move it on. Among those, one whose Task the reader
+  // sees comes first: a hidden Task gives the reader nothing to open.
   const rank = (check: SeoActiveCheck) =>
-    (check.needsAttention ? 0 : 4) +
+    (check.needsAttention ? (check.taskId ? 0 : 4) : 8) +
     (check.status === "running" ? 0 : 2) +
     (check.kind === "audit_full" ? 0 : 1);
   return (
