@@ -15,6 +15,7 @@ import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 
 const prismaMock = vi.hoisted(() => ({
   sokoBotToolCall: { findMany: vi.fn() },
+  sokoBotTurn: { findUnique: vi.fn(), findFirst: vi.fn() },
 }));
 
 vi.mock("@/lib/db/prisma", () => ({ default: prismaMock }));
@@ -28,6 +29,7 @@ const {
   hasNewOrIncreasedPaidAds,
   hasSourceResultTruncation,
   isCmoExternalSourceTool,
+  loadPreviousChatExchange,
   loadTurnSourceExcerpts,
   ownerChatRequestsChange,
   paidAdApprovalReason,
@@ -1815,6 +1817,8 @@ describe("patch safety helpers and verifier prompts", () => {
     const verdict = await ownerChatRequestsChange(
       {
         ownerMessage: "It is our new routing feature. Goes live next Tuesday.",
+        previousOwnerMessage:
+          "Let's plan a product launch announcement next week.",
         previousAssistantReply: "What would you like to launch and when?",
         proposedChange: "Plan a Tuesday launch arc across LinkedIn and X.",
       },
@@ -1824,12 +1828,208 @@ describe("patch safety helpers and verifier prompts", () => {
     expect(capturedQuestions?.asksToApplyChange?.instructions).toContain(
       "after the owner stated an active goal",
     );
+    expect(capturedQuestions?.asksToApplyChange?.instructions).toContain(
+      "previousOwnerMessage",
+    );
+    expect(capturedQuestions?.matchesOwnerRequest?.instructions).toContain(
+      "previousOwnerMessage",
+    );
     expect(capturedQuestions?.matchesOwnerRequest?.instructions).toContain(
       "already-existing planned calendar entry",
     );
     expect(capturedQuestions?.matchesOwnerRequest?.instructions).toContain(
       "existing planned unlaunched ad draft",
     );
+  });
+
+  it("forwards previousOwnerMessage to Jev and fails closed if previousOwnerMessage exceeds the cap", async () => {
+    const evaluate: typeof evaluateWithJev = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "asksToApplyChange",
+          { type: "boolean" as const, value: true, probability: 0.92 },
+        ],
+        [
+          "matchesOwnerRequest",
+          { type: "boolean" as const, value: true, probability: 0.9 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+
+    const approved = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Next Tuesday, focused on revenue teams.",
+        previousOwnerMessage:
+          "Let's schedule a product launch arc for next week.",
+        previousAssistantReply: "What are we launching, when, and for who?",
+        proposedChange: "Schedule next Tuesday launch posts for revenue teams.",
+      },
+      evaluate,
+    );
+    expect(approved.approved).toBe(true);
+    expect(evaluate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: expect.objectContaining({
+          ownerMessage: "Next Tuesday, focused on revenue teams.",
+          previousOwnerMessage:
+            "Let's schedule a product launch arc for next week.",
+          previousAssistantReply: "What are we launching, when, and for who?",
+        }),
+      }),
+    );
+
+    const atCap = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Next Tuesday.",
+        previousOwnerMessage: "x".repeat(20_000),
+        previousAssistantReply: "When?",
+        proposedChange: "Schedule next Tuesday launch posts.",
+      },
+      evaluate,
+    );
+    expect(atCap.approved).toBe(true);
+
+    const oversized = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Next Tuesday.",
+        previousOwnerMessage: "x".repeat(20_001),
+        previousAssistantReply: "When?",
+        proposedChange: "Schedule next Tuesday launch posts.",
+      },
+      evaluate,
+    );
+    expect(oversized).toEqual({
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the previous owner message is too long to verify automatically; it waits for their approval",
+    });
+  });
+
+  it("loadPreviousChatExchange fetches both userMessage and finalAnswer while enforcing strict owner-direct and room isolation guards", async () => {
+    // 1. Direct owner turn in shared room prefers chatMention.message.content and queries room without filtering requestedByUserId
+    prismaMock.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      sokoBotId: "bot-1",
+      destinationRoomId: "room-1",
+      requestedByUserId: "owner-1",
+      createdAt: new Date("2026-12-01T12:00:00Z"),
+    });
+    prismaMock.sokoBotTurn.findFirst.mockResolvedValueOnce({
+      requestedByUserId: "owner-1",
+      askedByUserId: "owner-1",
+      chainDepth: 0,
+      clientTurnId: "chat:turn-1",
+      userMessage:
+        "Teammate: unrelated wrapper\n\nAdd a launch arc for the new API next week.",
+      finalAnswer: "What date does the API launch?",
+      chatMention: {
+        message: {
+          content: "Add a launch arc for the new API next week.",
+          metadata: null,
+        },
+      },
+    });
+    expect(await loadPreviousChatExchange("turn-2")).toEqual({
+      previousOwnerMessage: "Add a launch arc for the new API next week.",
+      previousAssistantReply: "What date does the API launch?",
+    });
+    const sharedRoomWhere =
+      prismaMock.sokoBotTurn.findFirst.mock.calls.at(-1)?.[0]?.where;
+    expect(sharedRoomWhere).toMatchObject({ destinationRoomId: "room-1" });
+    expect(sharedRoomWhere).not.toHaveProperty("requestedByUserId");
+
+    // 2. Intervening teammate turn in same room omits previousOwnerMessage
+    prismaMock.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      sokoBotId: "bot-1",
+      destinationRoomId: "room-1",
+      requestedByUserId: "owner-1",
+      createdAt: new Date("2026-12-01T12:05:00Z"),
+    });
+    prismaMock.sokoBotTurn.findFirst.mockResolvedValueOnce({
+      requestedByUserId: "teammate-2",
+      askedByUserId: "teammate-2",
+      chainDepth: 0,
+      clientTurnId: "chat:teammate",
+      userMessage: "Teammate note in room",
+      finalAnswer: "Got it, what date works?",
+      chatMention: null,
+    });
+    expect(await loadPreviousChatExchange("turn-3")).toEqual({
+      previousOwnerMessage: null,
+      previousAssistantReply: "Got it, what date works?",
+    });
+
+    // 3. MCP-delegated prior turn omits previousOwnerMessage
+    prismaMock.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      sokoBotId: "bot-1",
+      destinationRoomId: "room-1",
+      requestedByUserId: "owner-1",
+      createdAt: new Date("2026-12-01T12:06:00Z"),
+    });
+    prismaMock.sokoBotTurn.findFirst.mockResolvedValueOnce({
+      requestedByUserId: "owner-1",
+      askedByUserId: "owner-1",
+      chainDepth: 0,
+      clientTurnId: "chat:mcp-1",
+      userMessage: "MCP relayed prompt",
+      finalAnswer: "Sure, what date?",
+      chatMention: {
+        message: {
+          content: "MCP relayed prompt",
+          metadata: { source: "mcp" },
+        },
+      },
+    });
+    expect(await loadPreviousChatExchange("turn-4")).toEqual({
+      previousOwnerMessage: null,
+      previousAssistantReply: "Sure, what date?",
+    });
+
+    // 4. current.requestedByUserId === null omits previousOwnerMessage
+    prismaMock.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      sokoBotId: "bot-1",
+      destinationRoomId: "room-1",
+      requestedByUserId: null,
+      createdAt: new Date("2026-12-01T12:07:00Z"),
+    });
+    prismaMock.sokoBotTurn.findFirst.mockResolvedValueOnce({
+      requestedByUserId: "owner-1",
+      askedByUserId: "owner-1",
+      chainDepth: 0,
+      clientTurnId: "chat:owner-1",
+      userMessage: "Owner prompt",
+      finalAnswer: "Reply",
+      chatMention: null,
+    });
+    expect(await loadPreviousChatExchange("turn-5")).toEqual({
+      previousOwnerMessage: null,
+      previousAssistantReply: "Reply",
+    });
+
+    // 5. current.destinationRoomId === null explicitly queries destinationRoomId: null
+    prismaMock.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      sokoBotId: "bot-1",
+      destinationRoomId: null,
+      requestedByUserId: "owner-1",
+      createdAt: new Date("2026-12-01T12:08:00Z"),
+    });
+    prismaMock.sokoBotTurn.findFirst.mockResolvedValueOnce({
+      requestedByUserId: "owner-1",
+      askedByUserId: null,
+      chainDepth: 0,
+      clientTurnId: "chat:dm-1",
+      userMessage: "DM request",
+      finalAnswer: "DM reply",
+      chatMention: null,
+    });
+    expect(await loadPreviousChatExchange("turn-6")).toEqual({
+      previousOwnerMessage: "DM request",
+      previousAssistantReply: "DM reply",
+    });
+    expect(
+      prismaMock.sokoBotTurn.findFirst.mock.calls.at(-1)?.[0]?.where,
+    ).toMatchObject({ destinationRoomId: null });
   });
 
   it("classifies external source tools separately from internal CMO context reads", () => {

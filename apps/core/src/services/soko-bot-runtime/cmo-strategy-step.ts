@@ -58,7 +58,7 @@ import {
   formatProjectLocalDate,
   formatStrategyChangesSummary,
   isCmoExternalSourceTool,
-  loadPreviousAssistantReply,
+  loadPreviousChatExchange,
   loadTurnSourceExcerpts,
   ownerChatApproves,
   ownerChatRequestsChange,
@@ -2257,6 +2257,8 @@ export interface OwnerApplyGateResult {
   apply: boolean;
   /** Set when this was an owner direct chat on an apply-enabled version, but intent did not approve auto-apply. */
   declinedReason?: string;
+  /** Cached previous owner message for post-generation candidate verification. */
+  previousOwnerMessage?: string;
   /** Cached previous assistant reply for post-generation candidate verification. */
   previousAssistantReply?: string;
   costUsd: number;
@@ -2290,7 +2292,7 @@ export async function resolveOwnerApplyGate(
   },
   deps: {
     approves?: typeof ownerChatApproves;
-    previousReply?: typeof loadPreviousAssistantReply;
+    previousExchange?: typeof loadPreviousChatExchange;
     loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
     loadTimeZone?: (sokoBotId: string) => Promise<string>;
     requestsChange?: typeof ownerChatRequestsChange;
@@ -2310,8 +2312,8 @@ export async function resolveOwnerApplyGate(
   }
   const loadSources = deps.loadSourceExcerpts ?? loadTurnSourceExcerpts;
   const loadTimeZone = deps.loadTimeZone ?? resolveCusoTimeZone;
-  const [previousAssistantReply, sourceReads, timeZone] = await Promise.all([
-    (deps.previousReply ?? loadPreviousAssistantReply)(input.turn.id),
+  const [previousExchange, sourceReads, timeZone] = await Promise.all([
+    (deps.previousExchange ?? loadPreviousChatExchange)(input.turn.id),
     loadSources(input.turn.id).catch(
       (): CmoTurnSourceExcerpts | undefined => undefined,
     ),
@@ -2321,6 +2323,9 @@ export async function resolveOwnerApplyGate(
         : Promise.resolve("UTC")
       : Promise.resolve(undefined),
   ]);
+  const previousOwnerMessage = previousExchange?.previousOwnerMessage ?? null;
+  const previousAssistantReply =
+    previousExchange?.previousAssistantReply ?? null;
   const currentDate =
     input.ownerMessageAt && timeZone
       ? formatProjectLocalDate(input.ownerMessageAt, timeZone)
@@ -2328,6 +2333,7 @@ export async function resolveOwnerApplyGate(
   const intent = await (deps.requestsChange ?? ownerChatRequestsChange)({
     ownerMessage: input.ownerMessage,
     proposedChange: input.change,
+    previousOwnerMessage,
     previousAssistantReply,
     ...(sourceReads ? { sourceExcerpts: sourceReads.excerpts } : {}),
     ...(currentDate ? { currentDate } : {}),
@@ -2342,6 +2348,7 @@ export async function resolveOwnerApplyGate(
   }
   return {
     apply: true,
+    ...(previousOwnerMessage ? { previousOwnerMessage } : {}),
     ...(previousAssistantReply ? { previousAssistantReply } : {}),
     costUsd: intent.costUsd,
   };
@@ -2736,6 +2743,7 @@ export async function withOwnerApply(
     ownerAuthorization: {
       ownerMessage: input.ownerMessage,
       ...(input.ownerMessageAt ? { ownerMessageAt: input.ownerMessageAt } : {}),
+      previousOwnerMessage: input.gate.previousOwnerMessage ?? null,
       previousAssistantReply: input.gate.previousAssistantReply ?? null,
       sourceExcerpts: sourceReads.excerpts,
       sourceExcerptsTruncated: sourceReads.truncated,

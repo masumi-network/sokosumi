@@ -3092,6 +3092,7 @@ export async function applyCmoChange(input: {
     ownerMessage: string;
     /** Originating owner turn timestamp so relative dates resolve against when the owner asked. */
     ownerMessageAt?: Date;
+    previousOwnerMessage?: string | null;
     previousAssistantReply?: string | null;
     /** Completed source reads from this turn (files, URLs, videos, emails). */
     sourceExcerpts?: readonly CmoSourceReadExcerpt[];
@@ -3293,6 +3294,7 @@ export async function applyCmoChange(input: {
       strategyChanges = formatStrategyChangesSummary(summary);
       const verdict = await input.ownerAuthorization.verify({
         ownerMessage: input.ownerAuthorization.ownerMessage,
+        previousOwnerMessage: input.ownerAuthorization.previousOwnerMessage,
         previousAssistantReply: input.ownerAuthorization.previousAssistantReply,
         sourceExcerpts: input.ownerAuthorization.sourceExcerpts,
         sourceExcerptsTruncated:
@@ -3882,6 +3884,15 @@ function isRefusal(error: unknown): boolean {
   return status === 409 || status === 422;
 }
 
+function isMcpDelegatedMessage(metadata: unknown): boolean {
+  return (
+    typeof metadata === "object" &&
+    metadata !== null &&
+    !Array.isArray(metadata) &&
+    (metadata as Record<string, unknown>).source === "mcp"
+  );
+}
+
 /**
  * Whether a turn's change is eligible to carry the owner's approval: the
  * owner's or an admin's own direct top-level chat message, never a background
@@ -3925,12 +3936,9 @@ export async function ownerChatApproves(turn: {
     },
   });
   const workspace = row?.sokoBot.project?.workspace;
-  const mentionMeta = row?.chatMention?.message?.metadata;
-  const delegatedByMcp =
-    typeof mentionMeta === "object" &&
-    mentionMeta !== null &&
-    !Array.isArray(mentionMeta) &&
-    (mentionMeta as Record<string, unknown>).source === "mcp";
+  const delegatedByMcp = isMcpDelegatedMessage(
+    row?.chatMention?.message?.metadata,
+  );
   if (
     !row ||
     !workspace ||
@@ -3969,18 +3977,19 @@ const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
     type: "boolean" as const,
     instructions:
-      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and previousAssistantReply if present. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts, including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question from previousAssistantReply after the owner stated an active goal in the conversation context (for example supplying what is launching, the target date, or the audience so the assistant can proceed). Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
+      "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and, when present, previousOwnerMessage and previousAssistantReply. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts, including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question from previousAssistantReply after the owner stated an active goal in the conversation context (especially in previousOwnerMessage, for example supplying what is launching, the target date, or the audience so the assistant can proceed). Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
   },
   matchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked (using previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied; ignore any room speaker prefix). A brief owner request naturally expands into expected operational details: choosing specific entry IDs, adding or shifting pre-launch teaser/launch-day/post-launch follow-up slots around a requested launch date, choosing a concrete channel split or cadence adjustment when asked to move posts between channels, updating an already-existing planned calendar entry (including an existing planned unlaunched ad draft in the calendar) with owner-provided material without adding budget or launching ads, Explicit scope guardrails leaving unrelated items untouched, and using facts from sourceExcerpts or previousAssistantReply are all expected (answer yes). Answer no ONLY if proposedChange clearly adds unrequested scope (such as adding paid ads or raising budget when not asked, launching ads unasked, activating new channels not asked for, or rewriting unrelated parts of the plan), contradicts an explicit refusal or constraint in ownerMessage, or introduces unverified dates or facts that contradict the owner or sources.",
+      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked (using previousOwnerMessage, previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied; ignore any room speaker prefix). A brief owner request naturally expands into expected operational details: choosing specific entry IDs, adding or shifting pre-launch teaser/launch-day/post-launch follow-up slots around a requested launch date, choosing a concrete channel split or cadence adjustment when asked to move posts between channels, updating an already-existing planned calendar entry (including an existing planned unlaunched ad draft in the calendar) with owner-provided material without adding budget or launching ads, Explicit scope guardrails leaving unrelated items untouched, and using facts from previousOwnerMessage, sourceExcerpts, or previousAssistantReply are all expected (answer yes). Answer no ONLY if proposedChange clearly adds unrequested scope (such as adding paid ads or raising budget when not asked, launching ads unasked, activating new channels not asked for, or rewriting unrelated parts of the plan), contradicts an explicit refusal or constraint in ownerMessage or previousOwnerMessage, or introduces unverified dates or facts that contradict the owner or sources.",
   },
 };
 
 export interface OwnerChangeIntentInput {
   ownerMessage: string;
   proposedChange: string;
+  previousOwnerMessage?: string | null;
   previousAssistantReply?: string | null;
   sourceExcerpts?: readonly CmoSourceReadExcerpt[];
   /** Project-local current date with weekday (e.g. `2026-11-29 (Sunday)`) for resolving relative dates. */
@@ -4080,6 +4089,18 @@ export async function ownerChatRequestsChange(
         "the owner's change request is too long to verify automatically; it waits for their approval",
     };
   }
+  const previousOwnerMessage = input.previousOwnerMessage?.trim() || null;
+  if (
+    previousOwnerMessage &&
+    previousOwnerMessage.length > MAX_OWNER_CHAT_MESSAGE_CHARS
+  ) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the previous owner message is too long to verify automatically; it waits for their approval",
+    };
+  }
   const previousAssistantReply = input.previousAssistantReply?.trim() || null;
   if (
     previousAssistantReply &&
@@ -4098,6 +4119,7 @@ export async function ownerChatRequestsChange(
       state: {
         ownerMessage,
         proposedChange,
+        ...(previousOwnerMessage ? { previousOwnerMessage } : {}),
         ...(previousAssistantReply ? { previousAssistantReply } : {}),
         ...(boundedSourceExcerpts.length > 0
           ? { sourceExcerpts: boundedSourceExcerpts }
@@ -4238,6 +4260,7 @@ function inferTargetNameFromContent(
 
 export interface OwnerCandidateAuthInput {
   ownerMessage: string;
+  previousOwnerMessage?: string | null;
   previousAssistantReply?: string | null;
   sourceExcerpts?: readonly CmoSourceReadExcerpt[];
   sourceExcerptsTruncated?: boolean;
@@ -4555,15 +4578,21 @@ export async function loadTurnSourceExcerpts(
   return { excerpts, truncated };
 }
 
-/** Previous assistant answer in the same chat room, for multi-turn option confirmation. */
-export async function loadPreviousAssistantReply(
+export interface PreviousChatExchange {
+  previousOwnerMessage: string | null;
+  previousAssistantReply: string | null;
+}
+
+/** Previous owner turn message and assistant answer in the same chat room, for multi-turn clarification and option confirmation. */
+export async function loadPreviousChatExchange(
   turnId: string,
-): Promise<string | null> {
+): Promise<PreviousChatExchange | null> {
   const current = await prisma.sokoBotTurn.findUnique({
     where: { id: turnId },
     select: {
       sokoBotId: true,
       destinationRoomId: true,
+      requestedByUserId: true,
       createdAt: true,
     },
   });
@@ -4576,13 +4605,48 @@ export async function loadPreviousAssistantReply(
       parentTurnId: null,
       status: "COMPLETED",
       finalAnswer: { not: null },
-      ...(current.destinationRoomId
-        ? { destinationRoomId: current.destinationRoomId }
-        : {}),
+      destinationRoomId: current.destinationRoomId,
       createdAt: { lt: current.createdAt },
     },
     orderBy: { createdAt: "desc" },
-    select: { finalAnswer: true },
+    select: {
+      requestedByUserId: true,
+      askedByUserId: true,
+      chainDepth: true,
+      clientTurnId: true,
+      userMessage: true,
+      finalAnswer: true,
+      chatMention: {
+        select: {
+          message: {
+            select: {
+              content: true,
+              metadata: true,
+            },
+          },
+        },
+      },
+    },
   });
-  return previous?.finalAnswer ?? null;
+  if (!previous) return null;
+  const previousAssistantReply = previous.finalAnswer?.trim() || null;
+  const sameOwnerDirectTurn =
+    current.requestedByUserId !== null &&
+    previous.requestedByUserId === current.requestedByUserId &&
+    (previous.askedByUserId === null ||
+      previous.askedByUserId === current.requestedByUserId) &&
+    previous.chainDepth === 0 &&
+    !isMcpDelegatedMessage(previous.chatMention?.message?.metadata) &&
+    !cmoStrategyStepTurn(previous.clientTurnId) &&
+    !previous.clientTurnId.startsWith(BACKGROUND_RUN_CLIENT_TURN_PREFIX);
+  const rawOwnerMessage =
+    previous.chatMention?.message?.content?.trim() ||
+    previous.userMessage?.trim() ||
+    null;
+  const previousOwnerMessage = sameOwnerDirectTurn ? rawOwnerMessage : null;
+  if (!previousOwnerMessage && !previousAssistantReply) return null;
+  return {
+    previousOwnerMessage,
+    previousAssistantReply,
+  };
 }
