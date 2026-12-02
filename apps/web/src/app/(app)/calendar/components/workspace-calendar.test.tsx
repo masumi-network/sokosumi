@@ -717,6 +717,17 @@ describe("WorkspaceCalendar", () => {
     expect(urlUpdates.at(-1)?.get("view")).not.toBe("day");
   });
 
+  it("keeps an empty Team view's cells clear of the empty note", () => {
+    renderCalendar("?view=team&timezone=UTC&date=2026-12-01", {
+      items: [],
+      prefs: prefs([], ["user-2"]),
+    });
+    expect(screen.queryByText("empty.nothingComing")).toBeNull();
+    expect(
+      screen.getAllByRole("button", { name: /^team\.newTask/ }),
+    ).toHaveLength(20);
+  });
+
   it("lists plans and meetings in Agenda, never loops or busy rows, with a Join button", () => {
     renderCalendar("?view=agenda&timezone=UTC", {
       prefs: prefs(["tasks"], ["user-2"]),

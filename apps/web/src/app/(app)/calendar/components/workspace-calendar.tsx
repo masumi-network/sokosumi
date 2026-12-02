@@ -1191,8 +1191,10 @@ function WorkspaceCalendarView({
       />
     );
 
+  // Team always draws its people's rows; a note over them would cover their cells.
   const gridEmpty =
     view !== "agenda" &&
+    view !== "team" &&
     visible.filter((entry) => !isMarker(entry)).length === 0;
 
   const panelNode =
