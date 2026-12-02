@@ -709,6 +709,56 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     expect((entry?.content.offers as unknown[]).length).toBeGreaterThan(0);
   });
 
+  it("caps rule-picked brand:essentials on chat turns to CHAT_RULE_BRAND_BUDGET_BYTES (>2.5 KB guard) even with room left for calendar week", async () => {
+    const baseBrain = sources().brandBrain!;
+    const heavyBrain: BrandBrain = {
+      ...baseBrain,
+      summary: "NMKR enterprise tokenization platform. ".repeat(35),
+      audience: Array.from(
+        { length: 10 },
+        (_, i) => `Enterprise team ${i} launching digital passes`,
+      ),
+      products: Array.from(
+        { length: 10 },
+        (_, i) => `NMKR Studio product ${i} for hosted minting`,
+      ),
+      offers: Array.from({ length: 8 }, (_, i) => ({
+        name: `Plan ${i}`,
+        what: `Managed minting bundle ${i} with dedicated webhooks.`,
+        price: `$${(i + 1) * 149}/mo`,
+        cta: "Book a demo",
+        url: `https://nmkr.io/plan-${i}`,
+      })),
+    };
+    const context = await organizeCmoContext({
+      sources: sources({ brandBrain: heavyBrain }),
+      turn: chat("Look at this week and keep our voice aligned."),
+      now: NOW,
+      picker: async ({ topics }) =>
+        new Map(
+          Object.entries(topics).map(([key, title]) => [
+            key,
+            title.startsWith("calendar this week") ? 0.95 : 0.05,
+          ]),
+        ),
+    });
+    const log = logOf(context);
+    const pickedBrand = log.picked.find(
+      (pick) => pick.id === "brand:essentials",
+    );
+    expect(pickedBrand).toMatchObject({
+      id: "brand:essentials",
+      why: "rule",
+      cut: true,
+    });
+    expect(pickedBrand?.bytes).toBeGreaterThan(1_024);
+    expect(pickedBrand?.bytes).toBeLessThanOrEqual(2_750);
+    expect(log.picked.some((pick) => pick.id.startsWith("calendar:"))).toBe(
+      true,
+    );
+    expect(log.pickedBytes).toBeLessThanOrEqual(12 * 1_024);
+  });
+
   it("reserves room for compact brand:essentials alongside an overflowing named calendar week", async () => {
     const plan = bigPlan(180);
     for (const entry of plan.calendar) {
@@ -914,8 +964,8 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
         ]),
       });
 
-      // Non-skillsOnDemand (cmo-v23) omits redundant channel skills already in systemPrompt,
-      // while non-writing kinds on cmo-v29 omit core.writingSkills entirely.
+      // Frozen versions (cmo-v23) still keep channel writingSkills discovery on writing turns,
+      // while non-writing kinds (competitors, strategy) omit core.writingSkills entirely.
       versionOverride.current = null;
       const nonOnDemand = await organizeCmoContext({
         sources: sources({ versionId: "cmo-v23" }),
@@ -923,7 +973,11 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
         now: NOW,
         picker: async () => new Map(),
       });
-      expect(nonOnDemand.core).not.toHaveProperty("writingSkills");
+      expect(nonOnDemand.core).toMatchObject({
+        writingSkills: expect.arrayContaining([
+          expect.stringContaining("linkedin"),
+        ]),
+      });
 
       versionOverride.current = { ...cmoV29, marketingCouncil: true };
       const competitors = await organizeCmoContext({

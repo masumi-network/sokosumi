@@ -572,6 +572,47 @@ describe("read_skill", () => {
     });
     expect(extendedAdvisors.content).toContain("# Byron Sharp");
     expect(extendedAdvisors.alreadyLoaded).toBeUndefined();
+
+    // Protocol-only read after an advisor-scoped read deduplicates cleanly.
+    sokoBotToolCallFindMany.mockResolvedValueOnce([
+      {
+        input: {
+          skill: "marketing-council",
+          advisors: ["april-dunford"],
+        },
+      },
+    ]);
+    const protocolAfterAdvisor = await readSkill(
+      authorized("cmo-v30", "turn-1"),
+      { skill: "marketing-council" },
+    );
+    expect(protocolAfterAdvisor).toEqual({
+      skill: "marketing-council",
+      alreadyLoaded: true,
+      note: "Already loaded earlier in this turn.",
+    });
+
+    // Separate turn (turn-2) queries turn-2 and reloads full skill content cleanly.
+    sokoBotToolCallFindMany.mockClear();
+    sokoBotToolCallFindMany.mockResolvedValueOnce([]);
+    const crossTurn = await readSkill(authorized("cmo-v30", "turn-2"), {
+      skill: "cmo-strategy-v22",
+    });
+    expect(crossTurn.content).toBe(first.content);
+    expect(crossTurn.alreadyLoaded).toBeUndefined();
+    expect(sokoBotToolCallFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ turnId: "turn-2" }),
+      }),
+    );
+
+    // Fails open to full content when sokoBotToolCall.findMany rejects.
+    sokoBotToolCallFindMany.mockRejectedValueOnce(new Error("db down"));
+    const dbFailureFallback = await readSkill(authorized("cmo-v30", "turn-1"), {
+      skill: "cmo-strategy-v22",
+    });
+    expect(dbFailureFallback.content).toBe(first.content);
+    expect(dbFailureFallback.alreadyLoaded).toBeUndefined();
   });
 });
 

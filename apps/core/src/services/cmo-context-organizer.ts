@@ -749,23 +749,19 @@ export function cmoContextCore(input: {
     launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
     marketingCouncil: cmoUsesMarketingCouncil(version),
   });
-  // Non-skillsOnDemand versions already carry channel skills in systemPrompt;
-  // non-writing turns (strategy already gets full.writingSkills, plus brand/competitors/quiet) omit them.
+  // Non-writing turns (strategy already gets full.writingSkills, plus brand/competitors/quiet) omit them;
+  // keep channel writing-skill discovery on writing turns across frozen versions too.
   const writingSkillsList = NON_WRITING_CORE_KINDS.has(kind)
     ? []
     : [
-        ...(version.skillsOnDemand
-          ? [
-              allWritingSkills
-                .filter((skill) => skill.channels.length)
-                .map((skill) => skill.id)
-                .join(", "),
-            ].filter(Boolean)
-          : []),
+        allWritingSkills
+          .filter((skill) => skill.channels.length)
+          .map((skill) => skill.id)
+          .join(", "),
         ...allWritingSkills
           .filter((skill) => !skill.channels.length)
           .map((skill) => `${skill.id}: ${skill.description}`),
-      ];
+      ].filter(Boolean);
   const calendar = strategy?.calendar ?? [];
   return {
     business: {

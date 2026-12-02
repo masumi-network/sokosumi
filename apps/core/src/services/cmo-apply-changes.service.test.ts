@@ -363,7 +363,6 @@ describe("ownerChatRequestsChange (G2)", () => {
     const result = await ownerChatRequestsChange(
       {
         ownerMessage: "What options do we have for shaking up next week?",
-        proposedChange: "Move Friday posts to Monday",
       },
       evaluate as never,
     );
@@ -381,7 +380,6 @@ describe("ownerChatRequestsChange (G2)", () => {
       {
         ownerMessage:
           "Draft a proposal to reduce LinkedIn frequency so I can review it before changing anything.",
-        proposedChange: "Cut LinkedIn to once a week",
       },
       evaluate as never,
     );
@@ -394,8 +392,6 @@ describe("ownerChatRequestsChange (G2)", () => {
     const result = await ownerChatRequestsChange(
       {
         ownerMessage: "Push the launch to Thursday.",
-        proposedChange:
-          "Shift campaign launch slots across active channels (Dec 3->7, Dec 8->10, Dec 10->14)",
       },
       evaluate as never,
     );
@@ -407,7 +403,6 @@ describe("ownerChatRequestsChange (G2)", () => {
     const result = await ownerChatRequestsChange(
       {
         ownerMessage: "Move our Friday posts to Monday and update the price.",
-        proposedChange: "Move Friday posts to Monday and update pricing",
       },
       evaluate as never,
     );
@@ -419,7 +414,6 @@ describe("ownerChatRequestsChange (G2)", () => {
     const result = await ownerChatRequestsChange(
       {
         ownerMessage: "Yes, go ahead with option 2.",
-        proposedChange: "Swap LinkedIn posts for X threads",
         previousAssistantReply:
           "Option 1: keep LinkedIn weekly. Option 2: swap LinkedIn posts for X threads.",
       },
@@ -428,12 +422,11 @@ describe("ownerChatRequestsChange (G2)", () => {
     expect(result.approved).toBe(true);
     expect(evaluate).toHaveBeenCalledWith(
       expect.objectContaining({
-        state: expect.objectContaining({
+        state: {
           ownerMessage: "Yes, go ahead with option 2.",
-          proposedChange: "Swap LinkedIn posts for X threads",
           previousAssistantReply:
             "Option 1: keep LinkedIn weekly. Option 2: swap LinkedIn posts for X threads.",
-        }),
+        },
         questions: {
           asksToApplyChange: expect.objectContaining({
             instructions: expect.stringContaining(
@@ -445,14 +438,13 @@ describe("ownerChatRequestsChange (G2)", () => {
     );
   });
 
-  it("fails closed when Jev throws or inputs are empty", async () => {
+  it("fails closed when Jev throws or ownerMessage is empty", async () => {
     const throwing = vi.fn(async () => {
       throw new Error("gateway unavailable");
     });
     const failed = await ownerChatRequestsChange(
       {
         ownerMessage: "Move Friday posts to Monday.",
-        proposedChange: "Move Friday posts to Monday",
       },
       throwing as never,
     );
@@ -461,24 +453,14 @@ describe("ownerChatRequestsChange (G2)", () => {
 
     const unused = vi.fn();
     const empty = await ownerChatRequestsChange(
-      { ownerMessage: "   ", proposedChange: "Move posts" },
+      { ownerMessage: "   " },
       unused as never,
     );
     expect(empty.approved).toBe(false);
     expect(unused).not.toHaveBeenCalled();
-
-    const tooLongProposed = await ownerChatRequestsChange(
-      {
-        ownerMessage: "Update our pricing posts.",
-        proposedChange: "x".repeat(4_001),
-      },
-      unused as never,
-    );
-    expect(tooLongProposed).toMatchObject({ approved: false, costUsd: 0 });
-    expect(unused).not.toHaveBeenCalled();
   });
 
-  it("passes bounded in-turn sourceExcerpts and currentDate/timeZone and instructs Jev to allow grounded operational details and clarifying-question replies", async () => {
+  it("forwards previousAssistantReply and currentDate/timeZone without untrusted sourceExcerpts or proposedChange and instructs Jev to allow clarifying-question replies", async () => {
     let capturedInput:
       | {
           state: Record<string, unknown>;
@@ -499,45 +481,18 @@ describe("ownerChatRequestsChange (G2)", () => {
               "asksToApplyChange",
               { type: "boolean" as const, probability: 0.94 },
             ],
-            [
-              "matchesOwnerRequest",
-              { type: "boolean" as const, probability: 0.93 },
-            ],
           ]),
           costUsd: 0.00002,
         };
       },
     );
 
-    const longBody = "Metric detail ".repeat(300);
     const result = await ownerChatRequestsChange(
       {
         ownerMessage:
-          "It's our self-serve analytics module, goes live next Tuesday — update the calendar around it.",
-        proposedChange:
-          "Add launch posts on 2026-12-08 for entry e-launch-1 citing the 4.2% benchmark from the attached report and shift existing slot e-4.",
+          "It's our self-serve analytics module, goes live next Tuesday, update the calendar around it.",
         previousAssistantReply:
           "What are you launching and when does it go live so I can update the schedule?",
-        sourceExcerpts: [
-          {
-            tool: "read_file",
-            target: "file-1",
-            targetName: "launch-notes.pdf",
-            content: longBody,
-          },
-          {
-            tool: "list_social_post_statistics",
-            target: "linkedin",
-            content: "Top post: 4.2% engagement, 840 impressions.",
-          },
-          {
-            tool: "read_file",
-            target: "file-2",
-            targetName: "clipped.pdf",
-            content: "Should never be sent when truncated",
-            truncated: true,
-          },
-        ],
         currentDate: "2026-12-03 (Thursday)",
         timeZone: "America/New_York",
       },
@@ -546,76 +501,20 @@ describe("ownerChatRequestsChange (G2)", () => {
 
     expect(result).toEqual({ approved: true, costUsd: 0.00002 });
     expect(capturedInput?.timeoutMs).toBe(6_000);
-    expect(capturedInput?.state).toMatchObject({
+    expect(capturedInput?.state).toEqual({
+      ownerMessage:
+        "It's our self-serve analytics module, goes live next Tuesday, update the calendar around it.",
+      previousAssistantReply:
+        "What are you launching and when does it go live so I can update the schedule?",
       currentDate: "2026-12-03 (Thursday)",
       timeZone: "America/New_York",
     });
-    const sentSources = capturedInput?.state.sourceExcerpts as Array<
-      Record<string, unknown>
-    >;
-    expect(sentSources).toHaveLength(3);
-    expect(typeof sentSources[0]?.content).toBe("string");
-    expect((sentSources[0]?.content as string).length).toBeLessThanOrEqual(
-      2_500,
-    );
-    expect(sentSources[1]).toMatchObject({
-      tool: "list_social_post_statistics",
-      target: "linkedin",
-      content: "Top post: 4.2% engagement, 840 impressions.",
-    });
-    // Truncated external sources forward metadata only, never clipped content.
-    expect(sentSources[2]).toEqual({
-      tool: "read_file",
-      target: "file-2",
-      targetName: "clipped.pdf",
-      truncated: true,
-    });
+    expect(capturedInput?.state).not.toHaveProperty("sourceExcerpts");
+    expect(capturedInput?.state).not.toHaveProperty("proposedChange");
     expect(capturedInput?.questions.asksToApplyChange?.instructions).toContain(
       "clarifying follow-up question",
     );
     expect(capturedInput?.questions).not.toHaveProperty("matchesOwnerRequest");
-  });
-
-  it("caps total sourceExcerpts chars passed into ownerChatRequestsChange at 12,000", async () => {
-    let capturedSources: Array<Record<string, unknown>> = [];
-    const inspectEval = vi.fn(
-      async (input: { state: Record<string, unknown> }) => {
-        capturedSources =
-          (input.state.sourceExcerpts as Array<Record<string, unknown>>) ?? [];
-        return {
-          answers: new Map([
-            [
-              "asksToApplyChange",
-              { type: "boolean" as const, probability: 0.92 },
-            ],
-            [
-              "matchesOwnerRequest",
-              { type: "boolean" as const, probability: 0.92 },
-            ],
-          ]),
-          costUsd: 0.00001,
-        };
-      },
-    );
-    await ownerChatRequestsChange(
-      {
-        ownerMessage: "Update next week's posts using the research reads.",
-        proposedChange: "Update next week's posts with the findings.",
-        sourceExcerpts: Array.from({ length: 8 }, (_, index) => ({
-          tool: "read_calendar",
-          target: `week-${index}`,
-          content: `w${index} `.repeat(1_000),
-        })),
-      },
-      inspectEval as never,
-    );
-    const totalChars = capturedSources.reduce(
-      (sum, item) =>
-        sum + (typeof item.content === "string" ? item.content.length : 0),
-      0,
-    );
-    expect(totalChars).toBeLessThanOrEqual(12_000);
-    expect(totalChars).toBeGreaterThan(0);
   });
 
   it("approves concrete mid-month date-shift expansions at Gate 1 while leaving exploratory asks pending and gating paid spend at Gate 2", async () => {
@@ -642,7 +541,6 @@ describe("ownerChatRequestsChange (G2)", () => {
     const approved = await ownerChatRequestsChange(
       {
         ownerMessage: "Push the launch to Thursday.",
-        proposedChange: detailedBrief,
         currentDate: "2026-12-01 (Tuesday)",
         timeZone: "UTC",
       },
@@ -655,7 +553,6 @@ describe("ownerChatRequestsChange (G2)", () => {
     const calibratedApprove = await ownerChatRequestsChange(
       {
         ownerMessage: "Push the launch to Thursday.",
-        proposedChange: detailedBrief,
       },
       vi.fn<typeof evaluateWithJev>(async () => ({
         answers: new Map([
@@ -669,7 +566,6 @@ describe("ownerChatRequestsChange (G2)", () => {
     const askBelowThreshold = await ownerChatRequestsChange(
       {
         ownerMessage: "Maybe we could move the launch?",
-        proposedChange: detailedBrief,
       },
       vi.fn<typeof evaluateWithJev>(async () => ({
         answers: new Map([
@@ -686,7 +582,6 @@ describe("ownerChatRequestsChange (G2)", () => {
     const exploratory = await ownerChatRequestsChange(
       {
         ownerMessage: "Should we push the launch to Thursday or keep Tuesday?",
-        proposedChange: "Move the launch posts to Thursday.",
       },
       vi.fn<typeof evaluateWithJev>(async () => ({
         answers: new Map([
@@ -742,8 +637,6 @@ describe("ownerChatRequestsChange (G2)", () => {
       {
         ownerMessage:
           "I recorded a product walkthrough video, use it: https://example.com/walkthrough",
-        proposedChange:
-          "Attach the product walkthrough video link to this week's announcement post.",
       },
       evalImperative,
     );
@@ -760,8 +653,6 @@ describe("ownerChatRequestsChange (G2)", () => {
       {
         ownerMessage:
           "I recorded a product walkthrough video, any ideas how we could use it?",
-        proposedChange:
-          "Attach the product walkthrough video link to this week's announcement post.",
       },
       vi.fn<typeof evaluateWithJev>(async () => ({
         answers: new Map([
@@ -923,7 +814,6 @@ describe("summarizeCandidateChanges & deterministic safety helpers (F4)", () => 
     const reqResult = await ownerChatRequestsChange(
       {
         ownerMessage: longValidMessage,
-        proposedChange: "Update X hook to $19",
       },
       requestEval as never,
     );
@@ -939,7 +829,7 @@ describe("summarizeCandidateChanges & deterministic safety helpers (F4)", () => 
     const tooLongMessage = "a".repeat(20_001);
     expect(
       await ownerChatRequestsChange(
-        { ownerMessage: tooLongMessage, proposedChange: "Update hook" },
+        { ownerMessage: tooLongMessage },
         neverCalled as never,
       ),
     ).toMatchObject({ approved: false, costUsd: 0 });
@@ -1038,7 +928,6 @@ describe("summarizeCandidateChanges & deterministic safety helpers (F4)", () => 
     const req = await ownerChatRequestsChange(
       {
         ownerMessage: "Use option 2",
-        proposedChange: "Add the LinkedIn video draft",
         previousAssistantReply: longOffer,
       },
       requestEval as never,
@@ -1057,7 +946,6 @@ describe("summarizeCandidateChanges & deterministic safety helpers (F4)", () => 
       await ownerChatRequestsChange(
         {
           ownerMessage: "Use option 2",
-          proposedChange: "Add video draft",
           previousAssistantReply: tooLongOffer,
         },
         neverCalled as never,
@@ -1536,12 +1424,44 @@ describe("cmoPatchProductionEntryIds", () => {
       title: "Search ad for workflow automation",
       brief: "Target high-intent search queries.",
       time: "09:00",
+      searchAd: {
+        keywords: ["workflow automation", "routing software"],
+        headlines: ["Automate Lead Routing", "Route Leads Faster", "Try Now"],
+        descriptions: [
+          "Eliminate manual lead handoffs in minutes.",
+          "Start a free trial today.",
+        ],
+        finalUrl: "https://example.com/workflow",
+        location: "United States",
+        language: "English",
+      },
     });
 
     expect(
       cmoPatchProductionEntryIds({
         base: [adIdea],
-        candidate: [{ ...adIdea, date: "2026-12-11", time: "14:00" }],
+        candidate: [
+          {
+            ...adIdea,
+            date: "2026-12-11",
+            time: "14:00",
+            searchAd: {
+              finalUrl: "https://example.com/workflow",
+              language: "English",
+              location: "United States",
+              descriptions: [
+                "Eliminate manual lead handoffs in minutes.",
+                "Start a free trial today.",
+              ],
+              headlines: [
+                "Automate Lead Routing",
+                "Route Leads Faster",
+                "Try Now",
+              ],
+              keywords: ["workflow automation", "routing software"],
+            },
+          },
+        ],
         appliedOps: [],
         sameMonth: true,
         timeZone: "UTC",
@@ -1554,6 +1474,13 @@ describe("cmoPatchProductionEntryIds", () => {
       { ...adIdea, date: "2026-12-11", title: "Updated search ad title" },
       { ...adIdea, date: "2026-12-11", channel: "meta_ads" },
       { ...adIdea, format: "article" },
+      {
+        ...adIdea,
+        searchAd: {
+          ...adIdea.searchAd!,
+          headlines: ["Updated Search Headline", "Route Leads Faster", "Try"],
+        },
+      },
     ]) {
       expect(
         cmoPatchProductionEntryIds({
@@ -1780,7 +1707,6 @@ describe("patch safety helpers and verifier prompts", () => {
         previousOwnerMessage:
           "Let's plan a product launch announcement next week.",
         previousAssistantReply: "What would you like to launch and when?",
-        proposedChange: "Plan a Tuesday launch arc across LinkedIn and X.",
       },
       stub,
     );
@@ -1815,7 +1741,6 @@ describe("patch safety helpers and verifier prompts", () => {
         previousOwnerMessage:
           "Let's schedule a product launch arc for next week.",
         previousAssistantReply: "What are we launching, when, and for who?",
-        proposedChange: "Schedule next Tuesday launch posts for revenue teams.",
       },
       evaluate,
     );
@@ -1836,7 +1761,6 @@ describe("patch safety helpers and verifier prompts", () => {
         ownerMessage: "Next Tuesday.",
         previousOwnerMessage: "x".repeat(20_000),
         previousAssistantReply: "When?",
-        proposedChange: "Schedule next Tuesday launch posts.",
       },
       evaluate,
     );
@@ -1847,7 +1771,6 @@ describe("patch safety helpers and verifier prompts", () => {
         ownerMessage: "Next Tuesday.",
         previousOwnerMessage: "x".repeat(20_001),
         previousAssistantReply: "When?",
-        proposedChange: "Schedule next Tuesday launch posts.",
       },
       evaluate,
     );

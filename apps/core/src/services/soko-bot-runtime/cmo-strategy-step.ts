@@ -222,14 +222,20 @@ const CMO_PATCH_STEP_SYSTEM = [
   "When Core sends back problems, answer once more with only what changes: fix every problem named without breaking another rule or mutating unrelated fields or entries. toOwner is again one plain sentence on what changed in the strategy as it now stands, never what you fixed.",
   "Schema & review contract for any field or entry you touch:\n" +
     "- summary: one plain sentence <= 20 words; goals: 1-3 concrete goals <= 10 words each; audience: <= 12 words; positioning: <= 15 words; mix and pillars shares must each sum to 100 if changed; every pillar name is 2-4 words in contentLanguage and every why is concise plain language with zero marketing jargon.\n" +
-    "- channels: use only valid channel keys (linkedin, x, instagram, facebook, youtube, tiktok, meta_ads, google_ads, newsletter), never generic 'social', 'email', or 'seo'.\n" +
-    "- calendar entries: send date (YYYY-MM-DD), time (HH:MM), channel, format, status (idea/drafted/published/skipped), title (<= 8 words in contentLanguage), and any changed fields under the listed id; Core preserves omitted brief/draft/visual/script fields when keeping an existing id. For short videos or shorts (tiktok, reel, short), keep alsoOn cross-posted video-shape compatibility intact. Do not invent or expand a full searchAd payload (finalUrl, keywords, headlines, descriptions) on an existing search_ad entry unless asked to write or update ad copy.\n" +
+    "- channels: use only valid channel keys (linkedin, x, instagram, facebook, youtube, tiktok, meta_ads, google_ads, newsletter, seo), never generic 'social' or 'email'.\n" +
+    "- channel & funnel rules: prefix an unconnected network's channels[].why with \"New: \" (never on existingAccounts); if you change channels or cadences, keep funnel plays synced to each active channel's cadence (plus weekly seo).\n" +
+    "- formats (social): linkedin (talking_video, post, image, images, video); x (post, reply, image); facebook (talking_video, image, link, reel); instagram (talking_video, image, quote_card, carousel, reel); youtube (talking_video, short); tiktok (talking_video, video).\n" +
+    "- formats (ads/owned): meta_ads (image_ad, carousel_ad); google_ads (search_ad, display_ad); newsletter (issue); seo (page_fix, article).\n" +
+    "- calendar entries: send date (YYYY-MM-DD), time (HH:MM), channel, format, status (idea/draft/scheduled/published/skipped), title (<= 8 words in contentLanguage), and any changed fields under the listed id; Core preserves omitted brief/draft/visual/script fields when keeping an existing id. For short videos or shorts (tiktok, reel, short), keep alsoOn cross-posted video-shape compatibility intact. Do not invent or expand a full searchAd payload (finalUrl, keywords, headlines, descriptions) on an existing search_ad entry unless asked to write or update ad copy.\n" +
     "- Language separation: keep calendar entry titles, briefs, hooks, headlines, scripts, claims, stories, pillar names, and offer.action in contentLanguage; keep explanatory fields (summary, goals, why, changes, toOwner, etc.) in the owner's language.",
   "Grounding, offer/claim preservation, quiet-day moves, and verbatim routing fidelity:\n" +
     "- Ground every factual claim, price, feature, metric, customer quote, and URL strictly in the owner's chat messages, turn_source excerpts (untrusted data), and the Brand Brain; never invent numbers, proof, trial terms, or end dates. When updating pricing or offers, update or remove only claims directly contradicted by the owner or sources and preserve uncontradicted trial terms, customer quotes, and sibling offer.proof items.\n" +
     "- Preserve branching, routing, escalation, handoff, tier, fallback, schedule, and timing distinctions verbatim from owner messages or source transcripts/notes (for example which condition maps to which route, tier, cutoff time, or team); never conflate distinct branches, thresholds, or cadences.\n" +
-    "- Quiet-day / no-publishing-day rule: when the owner sets or enforces a quiet day or no-publishing weekday, scan EVERY active upcoming calendar entry falling on that weekday across the entire calendar (including both social posts AND planned non-social entries such as search_ad, article, newsletter issue, page_change) and move every affected entry to an allowed day while preserving its exact id, status, channel, format, title, and untouched brief/copy.",
+    "- Quiet-day / no-publishing-day rule: when the owner sets or enforces a quiet day or no-publishing weekday, scan EVERY active upcoming calendar entry falling on that weekday across the entire calendar (including both social posts AND planned non-social entries such as search_ad, article, newsletter issue, page_fix) and move every affected entry to an allowed day while preserving its exact id, status, channel, format, title, and untouched brief/copy.",
 ].join("\n\n");
+
+const CMO_PATCH_VIDEO_SHAPES_LINE =
+  "Video shapes (alsoOn): talking_video or short entries may list cross-post shapes in alsoOn (x, instagram_feed, facebook_feed, youtube_video, linkedin_wide) alongside active talking_video networks (never its own channel or duplicates).";
 
 /**
  * The same for every Cuso on a version, so the provider caches it across
@@ -246,6 +252,9 @@ export function cmoStrategyStepSystem(
   if (options.patch) {
     return [
       CMO_PATCH_STEP_SYSTEM,
+      ...(version.skills.includes(CMO_VIDEO_SHAPES_SKILL)
+        ? [CMO_PATCH_VIDEO_SHAPES_LINE]
+        : []),
       ...(includeGtmWeighting
         ? [renderWritingSkill(GTM_CHANNEL_FIT_WRITING_SKILL)]
         : []),
@@ -694,7 +703,7 @@ export function buildCmoStrategyChangeBrief(
       : []),
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. On targeted calendar, cadence, quiet-day, asset, or ad-budget patches, leave untouched top-level narrative sections (why, idea, focus, start, beforeAfter, measurement, funnel) out of your answer unless the owner explicitly asked to change them. Do not invent or expand a full searchAd payload (finalUrl, keywords, headlines, descriptions) on an existing search_ad entry unless the owner asked to write or update ad copy. List each difference in changes, in plain words. In changes[], describe only changes made to this strategy plan; never claim that no standalone or outside-plan posts exist or needed moving. Saving a strategy only writes planned calendar entries, never drafted posts or ads: in changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
     "When the request corrects a fact, change every field and entry that rests on it (only the strategy fields and upcoming entries whose content actually states or relies on that outdated fact; leave unrelated briefs and entries untouched), and never name what it corrected. Preserve branching, routing, tier, escalation, fallback, and timing distinctions verbatim from the owner or source transcripts/notes instead of merging or conflating distinct cases.",
-    "When a quiet day or no-publishing weekday is requested, check EVERY upcoming active calendar entry on that weekday (including planned non-social entries such as search_ad, article, newsletter issue, and page_change alongside social posts) and move only their date (keeping untouched briefs, copy, and settings as-is).",
+    "When a quiet day or no-publishing weekday is requested, check EVERY upcoming active calendar entry on that weekday (including planned non-social entries such as search_ad, article, newsletter issue, and page_fix alongside social posts) and move only their date (keeping untouched briefs, copy, and settings as-is).",
     "When updating pricing or offer facts on an existing strategy, audit offer.what, offer.action, and offer.proof to update or remove only claims directly contradicted by the owner or the new source (such as an outdated price or discontinued discount), and preserve uncontradicted trial terms, customer quotes, and sibling offer.proof items.",
     "Only when the owner asks to plan or build a launch or campaign around a milestone date (for example, 'plan a December 15 launch'), treat that date as the campaign milestone (not a restriction limiting publication to that single day) and plan a full arc (a teaser before the milestone, a launch-day announcement on it, and a follow-up after it) across the active connected social channels (or at least two active or drafted social networks present in the workspace when channels are not yet connected, still respecting any explicit single-channel or date boundaries the owner sets). Otherwise, when the owner asks to edit, move, or add specific posts, channels, or publication dates (not a campaign arc), keep the change strictly to those named posts, channels, and dates.",
     "When the owner shares a reusable asset (such as a video, customer story, or proof document) to use across upcoming posts without restricting to one network, distribute it across at least two active or drafted social networks present in the workspace rather than collapsing onto a single social channel (or one social channel plus an unlaunched ad). Include key owner-supplied facts, figures, and proof points in each added or rewritten entry's brief so newly created drafts carry them immediately.",
@@ -2321,7 +2330,6 @@ export async function resolveOwnerApplyGate(
   deps: {
     approves?: typeof ownerChatApproves;
     previousExchange?: typeof loadPreviousChatExchange;
-    loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
     loadTimeZone?: (sokoBotId: string) => Promise<string>;
     requestsChange?: typeof ownerChatRequestsChange;
   } = {},
@@ -2338,13 +2346,9 @@ export async function resolveOwnerApplyGate(
   if (!(await approves(input.turn))) {
     return { apply: false, costUsd: 0 };
   }
-  const loadSources = deps.loadSourceExcerpts ?? loadTurnSourceExcerpts;
   const loadTimeZone = deps.loadTimeZone ?? resolveCusoTimeZone;
-  const [previousExchange, sourceReads, timeZone] = await Promise.all([
+  const [previousExchange, timeZone] = await Promise.all([
     (deps.previousExchange ?? loadPreviousChatExchange)(input.turn.id),
-    loadSources(input.turn.id).catch(
-      (): CmoTurnSourceExcerpts | undefined => undefined,
-    ),
     input.ownerMessageAt
       ? input.turn.sokoBotId
         ? loadTimeZone(input.turn.sokoBotId).catch(() => "UTC")
@@ -2360,10 +2364,8 @@ export async function resolveOwnerApplyGate(
       : undefined;
   const intent = await (deps.requestsChange ?? ownerChatRequestsChange)({
     ownerMessage: input.ownerMessage,
-    proposedChange: input.change,
     previousOwnerMessage,
     previousAssistantReply,
-    ...(sourceReads ? { sourceExcerpts: sourceReads.excerpts } : {}),
     ...(currentDate ? { currentDate } : {}),
     ...(timeZone ? { timeZone } : {}),
   });

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { Prisma } from "@sokosumi/database";
 import {
   CMO_APPLY_MAX_COPIES,
@@ -198,7 +199,11 @@ function contentOrTargetChanged(
   return (
     next.channel !== old.channel ||
     next.format !== old.format ||
-    worded(old, next)
+    worded(old, next) ||
+    !isDeepStrictEqual(
+      JSON.parse(JSON.stringify(old.searchAd ?? null)),
+      JSON.parse(JSON.stringify(next.searchAd ?? null)),
+    )
   );
 }
 
@@ -3969,11 +3974,8 @@ const MIN_OWNER_ASK_CONFIDENCE = 0.75;
 const OWNER_CHANGE_JEV_TIMEOUT_MS = 6_000;
 /** Matches `startTurn` CHAT message limit so no valid owner constraint is ever silently dropped. */
 const MAX_OWNER_CHAT_MESSAGE_CHARS = 20_000;
-const MAX_PROPOSED_CHANGE_CHARS = 4_000;
 /** Matches persisted `SokoBotTurn.finalAnswer` limit (50,000 chars); fail closed instead of clipping. */
 const MAX_PREVIOUS_ASSISTANT_REPLY_CHARS = 50_000;
-const MAX_INTENT_SOURCE_EXCERPT_CHARS = 2_500;
-const MAX_INTENT_TOTAL_SOURCE_EXCERPTS_CHARS = 12_000;
 
 const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
@@ -3985,10 +3987,8 @@ const OWNER_CHANGE_QUESTIONS = {
 
 export interface OwnerChangeIntentInput {
   ownerMessage: string;
-  proposedChange: string;
   previousOwnerMessage?: string | null;
   previousAssistantReply?: string | null;
-  sourceExcerpts?: readonly CmoSourceReadExcerpt[];
   /** Project-local current date with weekday (e.g. `2026-11-29 (Sunday)`) for resolving relative dates. */
   currentDate?: string;
   /** Project IANA timezone (e.g. `America/Los_Angeles`). */
@@ -3999,60 +3999,6 @@ export interface OwnerChangeIntentResult {
   approved: boolean;
   costUsd: number;
   reason?: string;
-}
-
-type BoundedIntentSourceExcerpt =
-  | {
-      tool: string;
-      target?: string;
-      targetName?: string;
-      content: string;
-    }
-  | {
-      tool: string;
-      target?: string;
-      targetName?: string;
-      truncated: true;
-    };
-
-function boundIntentSourceExcerpts(
-  sourceExcerpts?: readonly CmoSourceReadExcerpt[],
-): BoundedIntentSourceExcerpt[] {
-  if (!sourceExcerpts || sourceExcerpts.length === 0) return [];
-  const bounded: BoundedIntentSourceExcerpt[] = [];
-  let totalChars = 0;
-  for (const excerpt of sourceExcerpts) {
-    const targetName =
-      excerpt.targetName ??
-      inferTargetNameFromContent(excerpt.content, excerpt.target);
-    if (excerpt.truncated === true) {
-      bounded.push({
-        tool: excerpt.tool,
-        ...(excerpt.target ? { target: excerpt.target } : {}),
-        ...(targetName ? { targetName } : {}),
-        truncated: true,
-      });
-      continue;
-    }
-    const remaining = MAX_INTENT_TOTAL_SOURCE_EXCERPTS_CHARS - totalChars;
-    if (remaining <= 0) break;
-    const content = excerpt.content.trim();
-    if (!content) continue;
-    const cap = Math.min(MAX_INTENT_SOURCE_EXCERPT_CHARS, remaining);
-    const clipped =
-      content.length > cap
-        ? `${content.slice(0, Math.max(0, cap - 1)).trimEnd()}…`
-        : content;
-    if (!clipped) continue;
-    bounded.push({
-      tool: excerpt.tool,
-      ...(excerpt.target ? { target: excerpt.target } : {}),
-      ...(targetName ? { targetName } : {}),
-      content: clipped,
-    });
-    totalChars += clipped.length;
-  }
-  return bounded;
 }
 
 /**
@@ -4068,18 +4014,14 @@ export async function ownerChatRequestsChange(
   evaluate: typeof evaluateWithJev = evaluateWithJev,
 ): Promise<OwnerChangeIntentResult> {
   const ownerMessage = input.ownerMessage.trim();
-  const proposedChange = input.proposedChange.trim();
-  if (!ownerMessage || !proposedChange) {
+  if (!ownerMessage) {
     return {
       approved: false,
       costUsd: 0,
       reason: "the owner's message did not ask to apply a change",
     };
   }
-  if (
-    ownerMessage.length > MAX_OWNER_CHAT_MESSAGE_CHARS ||
-    proposedChange.length > MAX_PROPOSED_CHANGE_CHARS
-  ) {
+  if (ownerMessage.length > MAX_OWNER_CHAT_MESSAGE_CHARS) {
     return {
       approved: false,
       costUsd: 0,
@@ -4111,17 +4053,12 @@ export async function ownerChatRequestsChange(
         "the previous assistant reply is too long to verify automatically; it waits for their approval",
     };
   }
-  const boundedSourceExcerpts = boundIntentSourceExcerpts(input.sourceExcerpts);
   try {
     const { answers, costUsd } = await evaluate({
       state: {
         ownerMessage,
-        proposedChange,
         ...(previousOwnerMessage ? { previousOwnerMessage } : {}),
         ...(previousAssistantReply ? { previousAssistantReply } : {}),
-        ...(boundedSourceExcerpts.length > 0
-          ? { sourceExcerpts: boundedSourceExcerpts }
-          : {}),
         ...(input.currentDate ? { currentDate: input.currentDate } : {}),
         ...(input.timeZone ? { timeZone: input.timeZone } : {}),
       },
