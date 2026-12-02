@@ -135,6 +135,7 @@ import { dataRoomOf, fetchDataRooms } from "@/lib/utils/data-room.client";
 import {
   driveStoreForActiveWorkspace,
   driveWorkspaceRootLabel,
+  listDriveItems,
 } from "@/lib/utils/drive-file-list.client";
 import {
   isDriveFileUploadDuplicate,
@@ -910,29 +911,34 @@ function DrivePageWorkspace({
   }
 
   /**
-   * `Untitled.md` in the folder on screen, opened as a Document. A name that
-   * is taken becomes `Untitled 2.md`, `Untitled 3.md`, and so on.
+   * `Untitled.md` in the folder on screen, opened as a Document. When that
+   * name is taken the number goes one past the highest `Untitled N.md` there,
+   * found in one listing rather than by trying names until one is free.
    */
   async function createDocument() {
-    for (let n = 1; n <= 20; n++) {
-      const name = n === 1 ? "Untitled.md" : `Untitled ${n}.md`;
-      try {
-        const file = new File(["# "], name, { type: "text/markdown" });
-        const result = await uploadDriveFile(file, {
-          ...driveStore,
-          ...(currentFolder ? { folder: currentFolder } : {}),
-        });
-        if (result.resourceId) {
-          router.push(`/documents/${result.resourceId}`);
-          return;
-        }
-        refreshDriveItems();
-        return;
-      } catch (err) {
-        if (!isDriveFileUploadDuplicate(err)) break;
+    try {
+      const existing = await listDriveItems({
+        ...driveStore,
+        q: "Untitled",
+        ...(currentFolder ? { folder: currentFolder } : {}),
+      });
+      let highest = 0;
+      for (const item of existing) {
+        const m = /^Untitled(?:[ _](\d+))?\.md$/.exec(
+          item.name.split("/").at(-1) ?? "",
+        );
+        if (m) highest = Math.max(highest, Number(m[1] ?? 1));
       }
+      const name = highest === 0 ? "Untitled.md" : `Untitled ${highest + 1}.md`;
+      const result = await uploadDriveFile(
+        new File(["# "], name, { type: "text/markdown" }),
+        { ...driveStore, ...(currentFolder ? { folder: currentFolder } : {}) },
+      );
+      if (result.resourceId) router.push(`/documents/${result.resourceId}`);
+      else refreshDriveItems();
+    } catch {
+      toast.error(t("uploadError"));
     }
-    toast.error(t("uploadError"));
   }
 
   function openCreateFolderDialog() {
