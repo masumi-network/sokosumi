@@ -128,41 +128,14 @@ export function extractCustomScheduleCandidateText(
 /**
  * Reads the most recent chat message actually published by this schedule.
  * Suppressed runs are ignored so recurring checks always compare against what
- * the user actually received. Works on both today's layout and split layout.
+ * the user actually received. Runs one schema-qualified SQL query on both
+ * today's layout and split layout (avoiding Prisma's extra relation lookup).
  */
 export async function readLastDeliveredScheduleMessage(
   scope: NetworkScope,
   scheduleId: string,
   excludeTurnId?: string,
 ): Promise<LastDeliveredScheduleMessage | null> {
-  const net = sharedTxAsNetworkDb(scope, scope.sharedDb);
-  if (net) {
-    const row = await net.sokoBotScheduleRun.findFirst({
-      where: {
-        scheduleId,
-        turnId: excludeTurnId
-          ? { not: null, notIn: [excludeTurnId] }
-          : { not: null },
-        turn: {
-          deliveries: {
-            some: {
-              status: "PUBLISHED",
-              purpose: "FINAL",
-              OR: [{ reason: null }, { reason: { not: "SILENT" } }],
-            },
-          },
-        },
-      },
-      orderBy: { scheduledFor: "desc" },
-      select: {
-        scheduledFor: true,
-        turn: { select: { finalAnswer: true } },
-      },
-    });
-    const text = row?.turn?.finalAnswer?.trim() ?? "";
-    if (!row || !text) return null;
-    return { scheduledFor: row.scheduledFor, text };
-  }
   const [row] = await scope.sharedDb.$queryRaw<
     { scheduledFor: Date; finalAnswer: string | null }[]
   >`
