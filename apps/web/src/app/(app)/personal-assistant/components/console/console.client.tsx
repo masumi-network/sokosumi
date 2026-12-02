@@ -615,6 +615,10 @@ export function SokoBotConsole({
                           />
                           <TeamStandupToggle
                             initial={bot.joinsTeamStandup ?? true}
+                            initialShareWorkContext={
+                              bot.shareWorkContextInStandup ?? true
+                            }
+                            isPersonal={bot.userId !== null}
                           />
                           <MailAutoReadToggle
                             initial={bot.mailAutoRead ?? false}

@@ -4308,6 +4308,10 @@ model SokoBot {
   /// When a member took this bot out of the daily stand-up; null = it joins
   /// (on by default, so every live bot speaks without a row written for it).
   leftTeamStandupAt   DateTime?
+  /// Whether this personal bot shares sanitized owner calendar and mail
+  /// context in the Organization Daily Stand-up (#Stand-up); public Tasks
+  /// remain included whenever the bot joins stand-up.
+  shareWorkContextInStandup Boolean @default(true)
   /// Kill switch for everything the bot starts on its own (rhythms, ingest, nudges).
   proactivePaused     Boolean   @default(false)
   /// Max self-started turns per local day; beyond it the syncs skip the bot.

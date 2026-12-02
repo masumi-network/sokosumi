@@ -68,6 +68,7 @@ function state(overrides: Partial<SokoBotChatState> = {}): SokoBotChatState {
       versionId: null,
       followWholeBoard: false,
       joinsTeamStandup: false,
+      shareWorkContextInStandup: true,
       mailAutoRead: false,
       ingestTimezone: "Europe/Berlin",
       proactivePaused: false,
