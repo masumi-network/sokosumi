@@ -26,6 +26,7 @@ vi.mock("next-intl/server", () => ({
 }));
 
 vi.mock("@/lib/auth/auth.server", () => ({
+  isXSignInEnabled: async () => false,
   getSession: getSessionMock,
   listUserAccounts: listUserAccountsMock,
 }));

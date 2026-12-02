@@ -22,9 +22,13 @@ import DisconnectModal from "./disconnect-modal";
 interface SocialAccountsProps {
   /** Every linked account, including the credential one. */
   accounts: Account[];
+  xSignInEnabled?: boolean;
 }
 
-export function SocialAccounts({ accounts }: SocialAccountsProps) {
+export function SocialAccounts({
+  accounts,
+  xSignInEnabled,
+}: SocialAccountsProps) {
   const socialAccounts = accounts.filter(
     (account) => account.providerId !== AccountProvider.CREDENTIAL,
   );
@@ -40,23 +44,38 @@ export function SocialAccounts({ accounts }: SocialAccountsProps) {
     const name = SOCIAL_PROVIDER_NAMES[provider];
     const label = t(account ? "connected" : "notConnected", { provider: name });
     return { provider, account, name, label };
-  });
+  }).filter(
+    ({ provider, account }) =>
+      provider !== AccountProvider.TWITTER || xSignInEnabled || account,
+  );
   const visible = usePageListSearch(providers, (entry) => ({
     primary: [entry.name],
     secondary: [entry.label],
   }));
 
-  const handleConnectAccount = async (provider: AccountProvider) => {
+  const handleConnectAccount = async (
+    provider: Exclude<AccountProvider, AccountProvider.CREDENTIAL>,
+  ) => {
     setLoading(true);
-    const result = await authClient.linkSocial({
-      provider,
-      callbackURL: getAbsoluteAuthRedirectUrl("/connections"),
-    });
-    if (result.error) {
-      const errorMessage = result.error.message ?? t("error", { provider });
-      toast.error(errorMessage);
+    try {
+      const callbackURL = getAbsoluteAuthRedirectUrl("/connections");
+      const result = await authClient.linkSocial({
+        provider,
+        callbackURL,
+        ...(provider === AccountProvider.TWITTER
+          ? { errorCallbackURL: callbackURL }
+          : {}),
+      });
+      if (result.error)
+        toast.error(
+          result.error.message ??
+            t("error", { provider: SOCIAL_PROVIDER_NAMES[provider] }),
+        );
+    } catch {
+      toast.error(t("error", { provider: SOCIAL_PROVIDER_NAMES[provider] }));
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const handleDisconnectAccount = (account: Account) => {

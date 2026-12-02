@@ -64,6 +64,7 @@
       "continueWithEmail": "Envíame un código",
       "continueWithGoogle": "Continuar con Google",
       "continueWithMicrosoft": "Continuar con Microsoft",
+      "continueWithX": "Continuar con X",
       "description": "Tu sesión es demasiado antigua para este cambio. Inicia sesión de nuevo para continuar.",
       "emailCodeError": "No pudimos enviar el código. Inténtalo de nuevo.",
       "noMethod": "Confirma primero tu dirección de correo y vuelve a intentarlo.",
@@ -1529,7 +1530,18 @@
     "OAuthClient": {
       "backTo": "Volver a {client}"
     },
+    "XEmailSignUp": {
+      "title": "Verifica tu correo para continuar con X",
+      "description": "Introduce un correo para tu cuenta de Sokosumi. Te enviaremos un código de verificación.",
+      "verify": "Verificar correo",
+      "changeEmail": "Cambiar correo",
+      "expired": "Este registro con X ha caducado. Vuelve a empezar con X para obtener un código nuevo.",
+      "restart": "Volver a empezar",
+      "signIn": "Iniciar sesión",
+      "alreadyRegistered": "Correo ya registrado"
+    },
     "SignInError": {
+      "xAccountExists": "Este correo ya tiene una cuenta de Sokosumi. Inicia sesión con tu método habitual y conecta X en Conexiones.",
       "accountNotLinked": "Este correo ya tiene una cuenta. Inicia sesión primero con tu contraseña o con un código por correo y luego conecta Google o Microsoft en Conexiones.",
       "cancelled": "Se canceló el inicio de sesión. Elige cómo quieres continuar.",
       "generic": "No pudimos iniciar tu sesión. Inténtalo de nuevo.",
@@ -8697,6 +8709,7 @@
         }
       },
       "SocialAccounts": {
+        "xLinkEmailRequired": "Verifica tu correo de Sokosumi antes de conectar X.",
         "title": "Inicio de sesión",
         "description": "Usa estas cuentas para iniciar sesión.",
         "connected": "{provider} está conectado",

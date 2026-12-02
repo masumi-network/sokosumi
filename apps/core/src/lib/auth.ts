@@ -118,13 +118,14 @@ import {
 import { signUpEmailStatus } from "./auth-sign-up-email-status";
 import {
   accountOptions,
-  isSocialProviderId,
+  isTrustedSocialProviderId,
   socialProviderOptions,
 } from "./auth-social-providers";
 import {
   validateUpdatedUserName,
   validateUserNameLength,
 } from "./auth-user-name";
+import { xIdentity } from "./auth-x-identity";
 import {
   betterAuthLogger,
   captureBetterAuthOAuthErrorURL,
@@ -246,7 +247,7 @@ export const auth = betterAuth({
     account: {
       create: {
         after: async (account, _ctx) => {
-          if (isSocialProviderId(account.providerId)) {
+          if (isTrustedSocialProviderId(account.providerId)) {
             await prisma.user.updateMany({
               where: { id: account.userId, emailVerified: false },
               data: { emailVerified: true },
@@ -657,6 +658,7 @@ export const auth = betterAuth({
     additionalFields: betterAuthUserAdditionalFields,
   },
   plugins: [
+    xIdentity(),
     createAuthCaptchaPlugin(env.TURNSTILE_SECRET_KEY),
     signUpEmailStatus(),
     pendingEmailChange({

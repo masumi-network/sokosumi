@@ -1,9 +1,11 @@
 import type { Account } from "@sokosumi/utils";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import messages from "@/../messages/en.json";
 import { PageListSearchContext } from "@/components/page-list-search";
+import { authClient } from "@/lib/auth/auth.client";
 import { SocialAccounts } from "./social-accounts";
 
 vi.mock("@/lib/auth/auth.client", () => ({
@@ -21,15 +23,33 @@ const googleAccount: Account = {
   userId: "user-1",
 };
 
-function setup(accounts: Account[]) {
+function setup(accounts: Account[], xSignInEnabled = false) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <SocialAccounts accounts={accounts} />
+      <SocialAccounts accounts={accounts} xSignInEnabled={xSignInEnabled} />
     </NextIntlClientProvider>,
   );
 }
 
 describe("SocialAccounts", () => {
+  it("hides Connect X without credentials", () => {
+    setup([]);
+    expect(
+      screen.queryByRole("button", { name: "Connect X" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("starts an explicit link from Connect X", async () => {
+    vi.mocked(authClient.linkSocial).mockResolvedValue({
+      data: { redirect: false },
+      error: null,
+    } as Awaited<ReturnType<typeof authClient.linkSocial>>);
+    setup([], true);
+    await userEvent.click(screen.getByRole("button", { name: "Connect X" }));
+    expect(authClient.linkSocial).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "twitter" }),
+    );
+  });
   it("names each provider in the row", () => {
     setup([googleAccount]);
 

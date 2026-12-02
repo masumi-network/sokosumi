@@ -2,15 +2,24 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { CoreAuthReadRetry } from "@/components/auth/core-auth-read-retry";
 import { SearchablePageContent } from "@/components/searchable-page-content";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
-import { getSession, listUserAccounts } from "@/lib/auth/auth.server";
+import {
+  getSession,
+  isXSignInEnabled,
+  listUserAccounts,
+} from "@/lib/auth/auth.server";
 import { cn } from "@/lib/utils";
 
 import { ConnectionsTabs } from "./connections-tabs";
 import { McpActiveKeyView } from "./mcp-active-key-view";
 import { SocialAccounts } from "./social-accounts";
 
-export async function ConnectionsPage() {
+export async function ConnectionsPage({
+  xConnectError,
+}: {
+  xConnectError?: string | undefined;
+} = {}) {
   const t = await getTranslations("App.Account.SocialAccounts");
   const tPage = await getTranslations("App.Connections");
   const session = await getSession();
@@ -19,7 +28,10 @@ export async function ConnectionsPage() {
     return null;
   }
 
-  const accountsResult = await listUserAccounts();
+  const [accountsResult, xSignInEnabled] = await Promise.all([
+    listUserAccounts(),
+    isXSignInEnabled(),
+  ]);
 
   const socialAccountsSection = accountsResult.isErr() ? (
     <CoreAuthReadRetry
@@ -28,7 +40,10 @@ export async function ConnectionsPage() {
       title={t("loadErrorTitle")}
     />
   ) : (
-    <SocialAccounts accounts={accountsResult.value} />
+    <SocialAccounts
+      accounts={accountsResult.value}
+      xSignInEnabled={xSignInEnabled}
+    />
   );
 
   return (
@@ -55,6 +70,15 @@ export async function ConnectionsPage() {
                     {t("description")}
                   </p>
                 </div>
+                {xConnectError && (
+                  <Alert variant="destructive">
+                    <AlertDescription>
+                      {xConnectError === "x_link_session_required"
+                        ? t("xLinkEmailRequired")
+                        : t("error", { provider: "X" })}
+                    </AlertDescription>
+                  </Alert>
+                )}
                 {socialAccountsSection}
               </section>
               <ConnectionsTabs

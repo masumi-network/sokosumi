@@ -7,6 +7,7 @@ import { ConnectionsPage } from "./components/connections-page";
 interface ConnectionsRouteProps {
   searchParams: Promise<{
     tab?: string | string[];
+    error?: string | string[];
   }>;
 }
 
@@ -26,5 +27,11 @@ export default async function ConnectionsRoute({
     redirect("/developer/api-keys");
   }
 
-  return <ConnectionsPage />;
+  return (
+    <ConnectionsPage
+      xConnectError={
+        typeof params.error === "string" ? params.error : undefined
+      }
+    />
+  );
 }

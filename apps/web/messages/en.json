@@ -64,6 +64,7 @@
       "continueWithEmail": "Email me a code",
       "continueWithGoogle": "Continue with Google",
       "continueWithMicrosoft": "Continue with Microsoft",
+      "continueWithX": "Continue with X",
       "description": "Your session is too old for this change. Log in again to continue.",
       "emailCodeError": "We could not send the code. Try again.",
       "noMethod": "Confirm your email address first, then try again.",
@@ -1529,7 +1530,18 @@
     "OAuthClient": {
       "backTo": "Back to {client}"
     },
+    "XEmailSignUp": {
+      "title": "Verify your email to continue with X",
+      "description": "Enter an email address for your Sokosumi account. We’ll send you a verification code.",
+      "verify": "Verify email",
+      "changeEmail": "Change email",
+      "expired": "This X sign-up has expired. Start again with X to get a new code.",
+      "restart": "Start again",
+      "signIn": "Sign in",
+      "alreadyRegistered": "Email already registered"
+    },
     "SignInError": {
+      "xAccountExists": "This email already has a Sokosumi account. Sign in with your usual method, then connect X under Connections.",
       "accountNotLinked": "This email already has an account. Log in with your password or an email code first, then connect Google or Microsoft under Connections.",
       "cancelled": "Sign-in was cancelled. Choose how you want to continue.",
       "generic": "We could not log you in. Please try again.",
@@ -8733,6 +8745,7 @@
         }
       },
       "SocialAccounts": {
+        "xLinkEmailRequired": "Verify your Sokosumi email before connecting X.",
         "title": "Sign-in",
         "description": "Use these accounts to sign in.",
         "connected": "{provider} is connected",

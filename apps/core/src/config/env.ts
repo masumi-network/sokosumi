@@ -167,7 +167,7 @@ const baseEnvSchema = z.object({
   // Better Auth
   BETTER_AUTH_SECRET: z.string().min(1),
   // Shared by Production and Preview so production can hand a preview its
-  // Google or Microsoft sign-in. Unset, the proxy uses BETTER_AUTH_SECRET,
+  // Google, Microsoft or X sign-in. Unset, the proxy uses BETTER_AUTH_SECRET,
   // which the two environments no longer share.
   OAUTH_PROXY_SECRET: z.string().min(32).optional(),
   TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
@@ -186,6 +186,8 @@ const baseEnvSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().min(1),
   MICROSOFT_CLIENT_ID: z.string().min(1),
   MICROSOFT_CLIENT_SECRET: z.string().min(1),
+  X_CLIENT_ID: z.string().trim().optional(),
+  X_CLIENT_SECRET: z.string().trim().optional(),
   RESEND_API_KEY: z.string().min(1),
   RESEND_FROM_EMAIL: z.email().default("noreply@sokosumi.com"),
 
