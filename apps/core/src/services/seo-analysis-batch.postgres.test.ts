@@ -1224,7 +1224,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     }
   });
 
-  it("shows no failed check as active, also while its Task holds the slot", async () => {
+  it("shows a failed check whose Task holds the slot as the check that blocks a new one", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     const check = (await analyses()).find((row) => row.kind === "page_check")!;
     await prisma.task.updateMany({
@@ -1244,12 +1244,27 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     const workspace = await getProjectSeoWorkspace(actor, {
       pageIds: [ids.aHome],
     });
-    expect(workspace.activeCheck).toBeNull();
+    // The open Task can still deliver a report that revives the check, so it keeps the slot and the reader is sent to it.
+    expect(workspace.activeCheck).toMatchObject({
+      analysisId: check.id,
+      taskId: check.taskId,
+      needsAttention: true,
+    });
     expect(
       workspace.analysisBatches
         ?.flatMap((batch) => batch.checks)
         .find((item) => item.analysisId === check.id),
     ).toMatchObject({ status: "failed" });
+    expect(
+      (await listSeoAudits(actor, {})).audits.find(
+        (audit) => audit.id === auditId,
+      ),
+    ).toMatchObject({ hasActiveCheck: true });
+    const refused = await request(fullAudit());
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      kind: CORE_API_ERROR_KINDS.SEO_AUDIT_ACTIVE_CHECK,
+    });
   });
 
   it("creates nothing new when the same request is sent again", async () => {

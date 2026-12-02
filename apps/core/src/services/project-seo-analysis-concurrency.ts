@@ -51,9 +51,20 @@ export async function requireNoActiveSeoAnalysis(
     );
 }
 
-/** The slot rule: a check holds its owner's slot while its Task is open and not archived. */
+/**
+ * The slot rule: a check holds its owner's slot while its Task is open and not archived, whatever its stored status.
+ * A failed check still holds it: its open Task can deliver again, and the next upload of a report revives the check.
+ */
 const SEO_SLOT_TASK = PrismaRaw.sql`t."archivedAt" IS NULL
       AND t.status::text NOT IN (${PrismaRaw.join(SEO_INACTIVE_TASK_STATUSES)})`;
+
+/** `SEO_SLOT_TASK` for a Task already read. */
+function seoTaskHoldsSlot(task: {
+  status: TaskStatus;
+  archivedAt: Date | null;
+}): boolean {
+  return !task.archivedAt && !SEO_INACTIVE_TASK_STATUSES.includes(task.status);
+}
 
 type ActiveSeoAnalysisRow = {
   id: string;
@@ -115,8 +126,9 @@ export async function seoAuditsWithActiveCheck(
 /**
  * The check that makes `requireNoActiveSeoAnalysis` refuse a new one, from the `slots` of `activeSeoAnalyses` and the
  * reader's one Task read, which holds every slot Task the reader can see. The check rows of the response read the same
- * Tasks, so a check this read shows ended, or one that already failed, is not shown as open. Null when none is left.
- * A Task the reader cannot see shows neither its status nor its id; the stored status speaks.
+ * Tasks, so a check this read shows ended is not shown as open. Null when none is left. A failed check whose Task
+ * stays open needs its owner: only closing that Task frees the slot. A Task the reader cannot see shows neither its
+ * status nor its id; the stored status speaks.
  */
 export function seoActiveCheck(
   slots: ActiveSeoAnalysisRow[],
@@ -124,12 +136,8 @@ export function seoActiveCheck(
 ): SeoActiveCheck | null {
   const checks = slots.flatMap((row) => {
     const task = tasks.find((item) => item.id === row.taskId);
+    if (task && !seoTaskHoldsSlot(task)) return [];
     const status = seoAnalysisStatus(row.status, task);
-    if (
-      status === "failed" ||
-      (task && SEO_INACTIVE_TASK_STATUSES.includes(task.status))
-    )
-      return [];
     return [
       {
         analysisId: row.id,
@@ -142,9 +150,9 @@ export function seoActiveCheck(
         pageIds: row.pageIds,
         createdAt: row.createdAt.toISOString(),
         taskId: task ? row.taskId : null,
-        needsAttention: SEO_ATTENTION_TASK_STATUSES.includes(
-          task?.status ?? "",
-        ),
+        needsAttention:
+          status === "failed" ||
+          SEO_ATTENTION_TASK_STATUSES.includes(task?.status ?? ""),
       },
     ];
   });

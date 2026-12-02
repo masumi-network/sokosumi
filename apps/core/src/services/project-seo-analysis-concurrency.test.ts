@@ -42,10 +42,16 @@ describe("seoActiveCheck", () => {
     ).toBeNull();
   });
 
-  it("shows no failed check, also while its Task holds the slot", () => {
+  it("shows a failed check whose Task holds the slot as waiting for its owner", () => {
     const failed = { ...slot, status: "failed" };
-    expect(seoActiveCheck([failed], task(TaskStatus.RUNNING))).toBeNull();
-    expect(seoActiveCheck([failed], [])).toBeNull();
+    expect(seoActiveCheck([failed], task(TaskStatus.RUNNING))).toMatchObject({
+      taskId: "t1",
+      needsAttention: true,
+    });
+    expect(seoActiveCheck([failed], [])).toMatchObject({
+      taskId: null,
+      needsAttention: true,
+    });
   });
 
   it("lets the stored status speak for a Task the reader cannot see", () => {
