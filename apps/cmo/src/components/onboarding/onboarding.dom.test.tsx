@@ -1305,11 +1305,17 @@ function planOverview(
   });
 }
 
-function planActions(overrides: Partial<OnboardingActions> = {}) {
+function planActions(
+  overrides: Partial<OnboardingActions> = {},
+  initialAnswers: Record<
+    string,
+    { answer: "yes" | "no" | "unsure"; note?: string }
+  > = {},
+) {
   const answers: Record<
     string,
     { answer: "yes" | "no" | "unsure"; note?: string }
-  > = {};
+  > = { ...initialAnswers };
   return actionsFor({
     answerPlanQuestion: vi.fn(async ({ questionId, answer, note }) => {
       answers[questionId] = { answer, note };
@@ -1325,7 +1331,7 @@ const buttonsNamed = (label: string) =>
     (element) => element.textContent === label,
   );
 
-it("saves a Yes on a plan chip", async () => {
+it("saves a Yes on a strategy QuestionCard and advances to the next unanswered question", async () => {
   const actions = planActions();
   await act(async () =>
     root.render(
@@ -1336,42 +1342,56 @@ it("saves a Yes on a plan chip", async () => {
       />,
     ),
   );
-  await act(async () => buttonsNamed("Yes")[0]?.click());
+  expect(text()).toContain("1 of 2");
+  expect(text()).toContain("Strategy check");
+  expect(text()).toContain("Do you ship every month?");
+  expect(text()).not.toContain("Are buyers on LinkedIn?");
+  await press("Yes");
   expect(actions.answerPlanQuestion).toHaveBeenCalledWith({
     questionId: "p1",
     answer: "yes",
     note: undefined,
   });
-  expect(buttonsNamed("Yes")[0]?.getAttribute("aria-pressed")).toBe("true");
+  expect(text()).toContain("2 of 2");
+  expect(text()).toContain("Are buyers on LinkedIn?");
 });
 
-it("round-trips Not sure on a plan chip", async () => {
-  const actions = planActions();
+it("round-trips Not sure and lets the owner revisit answers with Change answers", async () => {
+  const initial = { p2: { answer: "unsure" as const } };
+  const actions = planActions({}, initial);
   await act(async () =>
     root.render(
       <OnboardingFlow
-        overview={planOverview({ p2: { answer: "unsure" } })}
+        overview={planOverview(initial)}
         messages={[]}
         actions={actions}
       />,
     ),
   );
-  // A stored unsure shows as pressed.
-  expect(buttonsNamed("Not sure")[1]?.getAttribute("aria-pressed")).toBe(
-    "true",
-  );
-  await act(async () => buttonsNamed("Not sure")[0]?.click());
+  expect(text()).toContain("1 of 2");
+  expect(text()).toContain("Do you ship every month?");
+  await press("Not sure");
   expect(actions.answerPlanQuestion).toHaveBeenCalledWith({
     questionId: "p1",
     answer: "unsure",
     note: undefined,
   });
+  // p2 was already answered, so answering p1 finishes directly into the summary card.
+  expect(text()).toContain("All 2 questions answered");
+  await press("Change answers");
+  expect(text()).toContain("1 of 2");
+  expect(buttonsNamed("Not sure")[0]?.getAttribute("aria-pressed")).toBe(
+    "true",
+  );
+  await press("Yes");
+  expect(text()).toContain("2 of 2");
+  expect(text()).toContain("Are buyers on LinkedIn?");
   expect(buttonsNamed("Not sure")[0]?.getAttribute("aria-pressed")).toBe(
     "true",
   );
 });
 
-it("updates the plan after a No with a note, and shows it fitting", async () => {
+it("updates the plan after a No with details on QuestionCard, and shows it fitting", async () => {
   const fitting = pending();
   const actions = planActions({
     applyPlanAnswers: vi.fn(async () => ({
@@ -1388,25 +1408,68 @@ it("updates the plan after a No with a note, and shows it fitting", async () => 
       />,
     ),
   );
-  await act(async () => buttonsNamed("No")[0]?.click());
+  await press("Add more details");
   typeInto(
     container.querySelector<HTMLInputElement>(
-      'input[aria-label="What\'s true instead"]',
+      'input[aria-label="More details"]',
     ),
     "Every week",
   );
-  await press("Save");
+  await press("No");
   expect(actions.answerPlanQuestion).toHaveBeenCalledWith({
     questionId: "p1",
     answer: "no",
     note: "Every week",
   });
+  expect(text()).toContain("This strategy still shows your old answer.");
   expect(text()).toContain("Update strategy");
   expect(text()).not.toContain("Approve strategy");
   await press("Update strategy");
   expect(actions.applyPlanAnswers).toHaveBeenCalledTimes(1);
   expect(text()).toContain("Fitting your strategy to your answers");
   await act(async () => fitting.answer(null));
+});
+
+it("restores the failed strategy question when saving an edited answer rejects and keeps AdsChoice visible beside questions", async () => {
+  const answerPlanQuestion = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("network failed"));
+  const overviewWithQuestionsAndAds = draft({
+    strategy: {
+      ...strategy,
+      changes: [],
+      ads: {
+        monthly: 0,
+        currency: "EUR",
+        expect: "20 clicks a month",
+        without: "Organic only",
+        suggest: { channel: "google_ads", monthly: 400 },
+      },
+      questions: planQuestions.map((question) => ({
+        ...question,
+        answer: "yes" as const,
+      })),
+    },
+  });
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overviewWithQuestionsAndAds}
+        messages={[]}
+        actions={planActions({ answerPlanQuestion })}
+      />,
+    ),
+  );
+  expect(text()).toContain("All 2 questions answered");
+  expect(text()).toContain("Do you want ads?");
+  await press("Change answers");
+  expect(text()).toContain("1 of 2");
+  expect(text()).toContain("Do you ship every month?");
+  expect(text()).toContain("Do you want ads?");
+  await press("No");
+  // Save failed, so question 1 is restored instead of leaving the user on question 2.
+  expect(text()).toContain("1 of 2");
+  expect(text()).toContain("Do you ship every month?");
 });
 
 it("never blocks approval on a short month: one line, no number, Approve", async () => {

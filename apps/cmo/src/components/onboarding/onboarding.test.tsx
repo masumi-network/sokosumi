@@ -681,7 +681,7 @@ describe("Brand", () => {
 });
 
 describe("Plan", () => {
-  it("waits on the planning screen while Cuso writes the plan", () => {
+  it("waits on the planning screen with a three-step checklist and no Live feed box", () => {
     const html = plan(
       draft({ strategy: null, work: work("strategy") }),
       "planning",
@@ -689,12 +689,13 @@ describe("Plan", () => {
     expect(html).toContain("Writing your strategy");
     expect(html).toContain("This takes a few minutes.");
     expect(html).toContain(" so far");
-    expect(html).toContain("Reviewing your channels");
-    expect(html).toContain("Mapping your positioning and topics");
-    expect(html).toContain("Writing your posts");
-    expect(html).not.toContain("Planning four weeks, day by day");
-    expect(html).toContain("Checking the strategy against your brand");
-    expect(html).toContain("Choosing your idea, channels and pillars");
+    expect(html).toContain("Reviewing your brand and channels");
+    expect(html).toContain("Writing your strategy and example posts");
+    expect(html).not.toContain("Writing your four-week strategy");
+    expect(html).toContain("Final checks against your brand");
+    expect(html).not.toContain("ob-feed");
+    expect(html).not.toContain("ob-live");
+    expect(html).not.toContain("What Cuso is writing");
     expect(html).not.toContain("Approve strategy");
   });
 
@@ -710,19 +711,13 @@ describe("Plan", () => {
       }),
       "planning",
     );
-    expect(html).toContain("Reviewing your channels");
+    expect(html).toContain("Reviewing your brand and channels");
     expect(html).not.toContain("save_strategy");
     expect(html).not.toContain("working-why");
+    expect(html).not.toContain("ob-feed");
   });
 
-  it("shows the plan in the feed as Cuso saves it", () => {
-    const before = plan(
-      draft({ strategy: null, work: work("strategy") }),
-      "planning",
-    );
-    expect(before).toContain("Choosing your idea, channels and pillars");
-    expect(before).not.toContain("Getting started");
-
+  it("advances the planning checklist to four-week wording once a full-month strategy lands", () => {
     const after = plan(
       draft({
         work: work("strategy"),
@@ -730,10 +725,8 @@ describe("Plan", () => {
       }),
       "planning",
     );
-    expect(after).toContain("Show the rockets working.");
-    expect(after).toContain("LinkedIn, 2 a week");
-    expect(after).toContain("Topic: Product stories");
-    expect(after).toContain("Writing four weeks, day by day");
+    expect(after).toContain("Writing your four-week strategy");
+    expect(after).not.toContain("ob-feed");
     expect(after.match(/Writing your strategy/g)).toHaveLength(1);
   });
 
@@ -909,19 +902,29 @@ describe("Plan", () => {
     expect(html).toContain("An owner or admin approves the strategy.");
   });
 
-  it("asks the plan's questions as chips with Yes and No", () => {
+  it("asks the plan's questions one at a time in a QuestionCard matching Brand", () => {
     const html = plan(questionsOn([undefined, "yes"]));
-    expect(html).toContain("Did I get these right?");
+    expect(html).toContain("Quick read");
+    expect(html).toContain("1 of 2");
+    expect(html).toContain("Strategy check");
     expect(html).toContain("Do you sell 0 things?");
-    expect(html).toContain("Do you sell 1 things?");
-    expect(html.match(/>Yes</g)).toHaveLength(2);
-    expect(html.match(/>No</g)).toHaveLength(2);
-    expect(html.match(/>Not sure</g)).toHaveLength(2);
+    expect(html).not.toContain("Do you sell 1 things?");
+    expect(html.match(/>Yes</g)).toHaveLength(1);
+    expect(html.match(/>No</g)).toHaveLength(1);
+    expect(html.match(/>Not sure</g)).toHaveLength(1);
+    expect(html).toContain("Add more details");
     expect(html).toContain("Approve strategy");
+
+    const singleDone = plan(questionsOn(["yes"]));
+    expect(singleDone).toContain("1 question answered");
+    expect(singleDone).toContain("Change answers");
+    expect(singleDone).not.toContain("Quick read");
   });
 
   it("updates the plan instead of approving while a no is not fitted", () => {
     const html = plan(questionsOn(["yes", "no"]));
+    expect(html).toContain("All 2 questions answered");
+    expect(html).toContain("Change answers");
     expect(html).toContain("Update strategy");
     expect(html).not.toContain("Approve strategy");
     // Said beside the checks, where the owner just answered.
@@ -929,7 +932,6 @@ describe("Plan", () => {
     expect(plan(questionsOn(["yes", "yes"]))).not.toContain(
       "still shows your old answer",
     );
-    expect(html).toContain("Many more");
   });
 
   it("asks about the ad budget in the checks strip, with no pace", () => {

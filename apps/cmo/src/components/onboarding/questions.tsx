@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { useState, useTransition } from "react";
 
 import { StatusDisc } from "../status";
-import { SubmitButton } from "../submit-button";
 import type { SkipSubscription, StartTopUp } from "../top-up";
 import { Refusal } from "./refusal";
 
@@ -111,31 +110,6 @@ export function useAnswers<
     }
   };
   return [shown, save];
-}
-
-interface NoteFieldProps {
-  initial: string;
-  onSave: (note: string) => void;
-}
-
-/** A no opens a line for what is true instead; it saves with the no. */
-export function NoteField({ initial, onSave }: NoteFieldProps) {
-  const [note, setNote] = useState(initial);
-  return (
-    <form className="ob-note-form" action={() => onSave(note)}>
-      <input
-        value={note}
-        onChange={(event) => setNote(event.target.value)}
-        placeholder="What's true instead? (optional)"
-        maxLength={400}
-        aria-label="What's true instead"
-        autoFocus
-      />
-      <SubmitButton className="button button-secondary button-small">
-        Save
-      </SubmitButton>
-    </form>
-  );
 }
 
 /** How long a tapped answer stays down before the next question opens. */

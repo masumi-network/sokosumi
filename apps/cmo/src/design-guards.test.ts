@@ -786,3 +786,24 @@ describe("Subscribe layout", () => {
     expect(css).not.toContain("1.2fr");
   });
 });
+
+describe("Onboarding action bar", () => {
+  const css =
+    FILES.find((file) => file.rel === "components/onboarding/onboarding.css")
+      ?.text ?? "";
+  const rule = (selector: string) =>
+    css.match(
+      new RegExp(
+        `\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`,
+      ),
+    )?.[1] ?? "";
+
+  it("renders the onboarding sticky action bar as a solid page-matched dock with a top hairline", () => {
+    const barGround = rule(".ob-main .ob-bar::before");
+    expect(barGround).toContain("background: var(--background)");
+    expect(barGround).toContain("border-top: 1px solid var(--border)");
+    expect(barGround).not.toContain("var(--strip)");
+    expect(css).not.toMatch(/\.ob-bar[^{]*\{[^}]*--strip/);
+    expect(css).not.toMatch(/\.ob-bar[^{]*\{[^}]*--shadow-(?:on-strip|iris)/);
+  });
+});
