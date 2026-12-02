@@ -696,10 +696,10 @@ src/app/(app)/history/utils/group-soko-bot-turns.ts#groupSokoBotTurns|map|Map|1
 src/app/(app)/newsletter/issues/issue-preview.tsx#NewsletterIssuePreview/queryFn|fetch|fetch|1
 src/app/(app)/newsletter/issues/issue-preview.tsx#NewsletterIssuePreview|query|useQuery|1
 src/app/(app)/newsletter/sending-domain-card.tsx#ConnectedDomain|query-wrapper|useDomainConnect|1
-src/app/(app)/newsletter/sending-domain-card.tsx#useDomainConnect/queryFn|fetch|fetch|1
-src/app/(app)/newsletter/sending-domain-card.tsx#useDomainConnect|query|useQuery|1
 src/app/(app)/newsletter/subscribers/add-from-contacts-dialog.tsx#AddFromContactsDialog|query-wrapper|useContactLists|1
 src/app/(app)/newsletter/subscribers/add-from-contacts-dialog.tsx#AddFromContactsDialog|query-wrapper|useContactRows|1
+src/app/(app)/newsletter/use-domain-connect.ts#useDomainConnect/queryFn|fetch|fetch|1
+src/app/(app)/newsletter/use-domain-connect.ts#useDomainConnect|query|useQuery|1
 src/app/(app)/personal-assistant/components/chat/message-row.tsx#collapseDelegations|map|Map|1
 src/app/(app)/personal-assistant/components/chat/turn-explain.tsx#TurnExplain/queryFn|fetch|fetch|1
 src/app/(app)/personal-assistant/components/chat/turn-explain.tsx#TurnExplain|query|useQuery|1
