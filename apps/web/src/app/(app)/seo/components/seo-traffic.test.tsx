@@ -11,8 +11,17 @@ import {
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createFormats } from "@/i18n/time-format";
+import { nextDynamicLoaded } from "@/test/next-dynamic";
 import messages from "../../../../../messages/en.json";
 import { SeoSiteTrafficReportView } from "./seo-site-traffic";
 import {
@@ -22,6 +31,10 @@ import {
 } from "./seo-test-fixture";
 import { seoKeyEvents } from "./seo-traffic-model";
 import { SeoWorkspace } from "./seo-workspace";
+
+// The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
+vi.mock("next/dynamic", () => import("@/test/next-dynamic"));
+beforeAll(nextDynamicLoaded);
 
 const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }));
 vi.mock("@/lib/actions/seo/action", () => ({ mutateSeo: mutate }));

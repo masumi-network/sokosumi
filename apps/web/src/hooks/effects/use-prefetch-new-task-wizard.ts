@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { usePreloadWhenIdle } from "./use-preload-when-idle";
 
 // The wizard pulls in the whole task form, so it ships as its own chunk that
 // is warmed once the shell is idle rather than on the shell's critical path.
@@ -12,17 +12,5 @@ export const loadNewTaskWizard = () =>
  * falling back to a 2s timeout when `requestIdleCallback` is unavailable.
  */
 export function usePrefetchNewTaskWizard(): void {
-  useEffect(() => {
-    if (typeof window.requestIdleCallback === "function") {
-      const handle = window.requestIdleCallback(
-        () => void loadNewTaskWizard(),
-        {
-          timeout: 2000,
-        },
-      );
-      return () => window.cancelIdleCallback(handle);
-    }
-    const timeout = window.setTimeout(() => void loadNewTaskWizard(), 2000);
-    return () => window.clearTimeout(timeout);
-  }, []);
+  usePreloadWhenIdle(loadNewTaskWizard);
 }
