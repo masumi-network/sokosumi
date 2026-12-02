@@ -48,6 +48,10 @@ describe("SeoCheckRunning", () => {
     renderCheck(withCheck({ taskId: "task-1", needsAttention: true }));
 
     expect(screen.getByText(copy.setup.checkAttentionBadge)).toBeVisible();
+    // The words after the badge say the wait: a screen reader hears it once.
+    expect(
+      screen.getByText(copy.setup.checkAttentionBadge).closest("[aria-hidden]"),
+    ).not.toBeNull();
     expect(
       screen.getByText(copy.setup.checkAttention, { exact: false }),
     ).toBeVisible();

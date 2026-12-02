@@ -67,9 +67,12 @@ export function SeoCheckRunning({
   if (check.needsAttention)
     return (
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <StatusBadge tone="warning">
-          {t("setup.checkAttentionBadge")}
-        </StatusBadge>
+        {/* The words after it say the same for a screen reader. */}
+        <span aria-hidden>
+          <StatusBadge tone="warning">
+            {t("setup.checkAttentionBadge")}
+          </StatusBadge>
+        </span>
         <span className="text-muted-foreground text-sm">
           {now.getTime() - started.getTime() < MINUTE_MS
             ? t("setup.checkRequestedNow")
@@ -81,7 +84,7 @@ export function SeoCheckRunning({
         {check.taskId ? (
           <Link
             href={taskHref({ id: check.taskId, identifier: null, name: "" })}
-            className="text-sm underline underline-offset-4"
+            className="focus-visible:ring-ring hit-area rounded-sm text-sm underline underline-offset-4 outline-none focus-visible:ring-2"
           >
             {t("openTask")}
           </Link>
@@ -285,19 +288,18 @@ export function SeoSetupCard({
                   <CircleAlert className="mt-0.5 size-4 shrink-0" />
                   {t("setup.checkFailed")}
                 </span>
-              ) : (
+              ) : // The line under the button says the Task waits for its owner: the step says it once.
+              run?.needsAttention ? null : (
                 // A step that waits is a title only: the step before it has the action.
                 // Waiting steps are now hidden until the preceding step completes.
                 t(
-                  run?.needsAttention
-                    ? "setup.checkAttention"
-                    : run?.queued
-                      ? "setup.checkQueued"
-                      : setup.check === "running"
-                        ? "setup.checkRunning"
-                        : full
-                          ? "setup.auditBody"
-                          : "setup.checkBody",
+                  run?.queued
+                    ? "setup.checkQueued"
+                    : setup.check === "running"
+                      ? "setup.checkRunning"
+                      : full
+                        ? "setup.auditBody"
+                        : "setup.checkBody",
                 )
               )
             }

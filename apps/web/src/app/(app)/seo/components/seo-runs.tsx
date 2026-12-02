@@ -407,7 +407,8 @@ export function SeoRuns({
                           identifier: null,
                           name: "",
                         })}
-                        className="text-xs underline underline-offset-4"
+                        // The line scrolls sideways and clips a hit-area outside the link: the link itself is the target.
+                        className="focus-visible:ring-ring inline-flex min-h-10 items-center rounded-sm px-1 text-xs underline underline-offset-4 outline-none focus-visible:ring-2 md:min-h-8"
                       >
                         {t("openTask")}
                       </Link>

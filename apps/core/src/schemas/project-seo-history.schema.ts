@@ -89,8 +89,8 @@ export const seoAnalysisBatchSchema = z
 
 /**
  * The check that holds the owner's one check slot, whatever the page and date filters of the read. Core starts no
- * new check while its Task is open, also long after the usual run time. A running check comes before a waiting one,
- * a full audit before another kind, then the newest.
+ * new check while its Task is open, also long after the usual run time. A check whose Task waits for its owner comes
+ * first, then a running check before a waiting one, a full audit before another kind, then the newest.
  */
 export const seoActiveCheckSchema = z
   .object({

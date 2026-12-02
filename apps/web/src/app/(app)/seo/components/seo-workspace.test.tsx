@@ -6257,6 +6257,10 @@ describe("SEO workspace integration", () => {
     // The owner moves the check on: its step is the current one again, and it says why.
     expect(steps[2]).toHaveAttribute("aria-current", "step");
     expect(steps[2]).toHaveTextContent(messages.App.Seo.setup.checkAttention);
+    // The step says it once: the line under the button, not a second body above it.
+    expect(
+      steps[2].textContent?.split(messages.App.Seo.setup.checkAttention),
+    ).toHaveLength(2);
     expect(steps[2]).not.toHaveTextContent(messages.App.Seo.setup.checkRunning);
     // The setup step and the checks card each keep their run button, and both name the wait.
     const buttons = screen.getAllByRole("button", { name: "Needs attention" });
