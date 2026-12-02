@@ -1430,6 +1430,63 @@ it("updates the plan after a No with details on QuestionCard, and shows it fitti
   await act(async () => fitting.answer(null));
 });
 
+it("preserves a saved No note on re-tap during Change answers, prefills More details, and drops the old note when switching to Yes", async () => {
+  const initial = {
+    p1: { answer: "no" as const, note: "Every week" },
+    p2: { answer: "yes" as const },
+  };
+  const actions = planActions({}, initial);
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={planOverview(initial)}
+        messages={[]}
+        actions={actions}
+      />,
+    ),
+  );
+  expect(text()).toContain("All 2 questions answered");
+
+  // Re-tapping No without opening More details preserves the saved note.
+  await press("Change answers");
+  expect(text()).toContain("1 of 2");
+  expect(text()).toContain("Every week");
+  await press("No");
+  expect(actions.answerPlanQuestion).toHaveBeenLastCalledWith({
+    questionId: "p1",
+    answer: "no",
+    note: "Every week",
+  });
+  await press("Yes");
+  expect(text()).toContain("All 2 questions answered");
+
+  // Opening Add more details prefills the saved note for editing.
+  await press("Change answers");
+  await press("Add more details");
+  const detailsInput = container.querySelector<HTMLInputElement>(
+    'input[aria-label="More details"]',
+  );
+  expect(detailsInput?.value).toBe("Every week");
+  typeInto(detailsInput, "Twice a week");
+  await press("No");
+  expect(actions.answerPlanQuestion).toHaveBeenLastCalledWith({
+    questionId: "p1",
+    answer: "no",
+    note: "Twice a week",
+  });
+  await press("Yes");
+  expect(text()).toContain("All 2 questions answered");
+
+  // Switching from No to Yes without opening More details does not carry the old No note.
+  await press("Change answers");
+  await press("Yes");
+  expect(actions.answerPlanQuestion).toHaveBeenLastCalledWith({
+    questionId: "p1",
+    answer: "yes",
+    note: undefined,
+  });
+});
+
 it("restores the failed strategy question when saving an edited answer rejects and keeps AdsChoice visible beside questions", async () => {
   const answerPlanQuestion = vi
     .fn()

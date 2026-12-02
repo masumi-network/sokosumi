@@ -145,7 +145,7 @@ export function QuestionCard({
   onSkip,
 }: QuestionCardProps) {
   const [adding, setAdding] = useState(false);
-  const [details, setDetails] = useState("");
+  const [details, setDetails] = useState(question.note ?? "");
   const [failed, setFailed] = useState(false);
   // The tapped answer stays pressed down for a beat, then the next question
   // opens: the tap is seen before the card changes.
@@ -155,7 +155,11 @@ export function QuestionCard({
     setFailed(false);
     setDown(answer);
     setTimeout(() => {
-      onAnswer(answer, details.trim() || undefined)
+      const note =
+        adding || answer === question.answer
+          ? details.trim() || undefined
+          : undefined;
+      onAnswer(answer, note)
         .catch(() => setFailed(true))
         .finally(() => setDown(null));
     }, PRESS_MS);
