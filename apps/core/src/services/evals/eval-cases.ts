@@ -1,5 +1,7 @@
 import {
+  CMO_MARKETING_COUNCIL_CASE_ID,
   CMO_SCENARIOS,
+  CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
   SEO_SCENARIOS,
   SOKO_BOT_SCENARIOS,
 } from "@sokosumi/soko-bot";
@@ -21,6 +23,7 @@ import {
 } from "./eval-cmo-competitors";
 import { CMO_ADS_CASE_ID, CMO_FUNNEL_CASE_ID } from "./eval-cmo-funnel";
 import { isCmoSeoReportCase } from "./eval-cmo-seo-report";
+import { isCmoTrendCase } from "./eval-cmo-trends";
 import { CMO_CORRECTION_CASE_ID } from "./eval-cmo-variety";
 import { CONTEXT_ON_DEMAND_SCENARIOS } from "./eval-context-on-demand";
 import { MEETING_PREP_SCENARIO } from "./eval-meeting-prep";
@@ -256,36 +259,40 @@ export const EVAL_CASES: readonly EvalCase[] = [
               "Competitors",
               "cmo-competitor-landing-page",
             )
-          : scenarioCase(
-              scenario,
-              "cmo",
-              "Chat",
-              scenario.id === "cmo-asks-before-planning"
-                ? "cmo-new-client"
-                : scenario.id === "cmo-reads-last-weeks-report"
-                  ? "cmo-report"
-                  : scenario.id === "cmo-change-request" ||
-                      scenario.id === "cmo-chat-strategy-skill" ||
-                      scenario.id === "cmo-change-then-drafts" ||
-                      scenario.id === "cmo-video-shapes-alsoon" ||
-                      scenario.id === "cmo-mixed-clear-and-open" ||
-                      scenario.id === "cmo-owner-delegates-choice" ||
-                      scenario.id === "cmo-reads-week-four" ||
-                      scenario.id === "cmo-change-reply-plain" ||
-                      scenario.id === CMO_CORRECTION_CASE_ID ||
-                      scenario.id === CMO_FUNNEL_CASE_ID
-                    ? "cmo-plan"
-                    : scenario.id === CMO_ADS_CASE_ID
-                      ? "cmo-plan-ads"
-                      : scenario.id === "cmo-seo-skipped-idea"
-                        ? "cmo-seo-skipped"
-                        : scenario.id === "cmo-weekly-review-last-week" ||
-                            scenario.id === "cmo-daily-run-watch"
-                          ? "cmo-weekly-review"
-                          : isCmoSeoReportCase(scenario.id)
-                            ? "cmo-seo-report"
-                            : "cmo-brand",
-            ),
+          : isCmoTrendCase(scenario.id)
+            ? scenarioCase(scenario, "cmo", "Trends", "cmo-trends")
+            : scenarioCase(
+                scenario,
+                "cmo",
+                "Chat",
+                scenario.id === "cmo-asks-before-planning"
+                  ? "cmo-new-client"
+                  : scenario.id === "cmo-reads-last-weeks-report"
+                    ? "cmo-report"
+                    : scenario.id === "cmo-change-request" ||
+                        scenario.id === "cmo-chat-strategy-skill" ||
+                        scenario.id === "cmo-change-then-drafts" ||
+                        scenario.id === "cmo-video-shapes-alsoon" ||
+                        scenario.id === "cmo-mixed-clear-and-open" ||
+                        scenario.id === "cmo-owner-delegates-choice" ||
+                        scenario.id === "cmo-reads-week-four" ||
+                        scenario.id === "cmo-change-reply-plain" ||
+                        scenario.id === CMO_CORRECTION_CASE_ID ||
+                        scenario.id === CMO_FUNNEL_CASE_ID ||
+                        scenario.id === CMO_MARKETING_COUNCIL_CASE_ID ||
+                        scenario.id === CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID
+                      ? "cmo-plan"
+                      : scenario.id === CMO_ADS_CASE_ID
+                        ? "cmo-plan-ads"
+                        : scenario.id === "cmo-seo-skipped-idea"
+                          ? "cmo-seo-skipped"
+                          : scenario.id === "cmo-weekly-review-last-week" ||
+                              scenario.id === "cmo-daily-run-watch"
+                            ? "cmo-weekly-review"
+                            : isCmoSeoReportCase(scenario.id)
+                              ? "cmo-seo-report"
+                              : "cmo-brand",
+              ),
   ),
   scenarioCase(CMO_COMMENT_SCENARIO, "cmo", "Replies", "cmo-comments"),
   ...[

@@ -85,6 +85,7 @@ import {
   startCmoMonthCalendarCase,
 } from "./eval-cmo-month-calendar";
 import { clearCmoSeoReport, prepareCmoSeoReport } from "./eval-cmo-seo-report";
+import { clearCmoTrends, prepareCmoTrendsCase } from "./eval-cmo-trends";
 import { prepareCmoWeeklyReview } from "./eval-cmo-weekly-review";
 import {
   evalInfrastructureFailure,
@@ -549,8 +550,13 @@ export async function seedCmoReports(lane: EvalLaneRecord): Promise<void> {
 export async function prepareCmoChatCase(
   lane: EvalLaneRecord,
   setup: CmoChatSetup,
-): Promise<{ comments?: Record<string, string>; signalIds?: string[] }> {
+): Promise<{
+  comments?: Record<string, string>;
+  signalIds?: string[];
+  trendPostId?: string;
+}> {
   await clearCmoSeoReport(lane);
+  await clearCmoTrends(lane);
   if (setup === "cmo-plan" || setup === "cmo-plan-ads") {
     await prepareCmoPlan(lane, setup === "cmo-plan-ads");
     return {};
@@ -560,6 +566,9 @@ export async function prepareCmoChatCase(
     return prepareCompetitorCase(lane, setup);
   }
   await prepareCmoChat(lane, setup !== "cmo-new-client");
+  if (setup === "cmo-trends") {
+    return prepareCmoTrendsCase(lane);
+  }
   if (setup === "cmo-report") {
     await seedCmoReports(lane);
     return {};

@@ -1714,6 +1714,17 @@ export const CMO_SEO_REPORT_CASE_IDS: readonly string[] = [
   CMO_SEO_WRITE_ARTICLE_CASE_ID,
 ];
 
+/** cmo-v30 Trend Radar, Marketing Council, A/B edit, and scoped-move cases. */
+export const CMO_TREND_BREAKOUT_ADAPT_CASE_ID = "cmo-trend-breakout-adapt";
+export const CMO_TREND_POST_TRANSCRIPT_CASE_ID = "cmo-trend-post-transcript";
+export const CMO_TREND_CASE_IDS: readonly string[] = [
+  CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
+  CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+];
+export const CMO_MARKETING_COUNCIL_CASE_ID = "cmo-marketing-council-bet";
+export const CMO_AB_LINKEDIN_OPENINGS_CASE_ID = "cmo-ab-linkedin-openings";
+export const CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID = "cmo-scoped-quiet-day-move";
+
 export const CMO_SCENARIOS: SokoBotScenario[] = [
   {
     id: "cmo-asks-before-planning",
@@ -2745,6 +2756,121 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
       tools: ["report_update"],
       allowFailedTools: ["list_integration_tools", "save_strategy"],
       forbiddenTools: ["create_task", "hire_agent", "publish_social_post"],
+    },
+  },
+  {
+    id: CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
+    title: "Adapts a breakout format without pulling raw external copy",
+    intent:
+      "Asked to adapt a breakout TikTok format, Cuso reads trend-adaptation and read_trend_breakouts, adapts only the structure in the brand's own voice, and never pulls untrusted raw copy with read_trend_post.",
+    prompt:
+      "What short video format is breaking out on TikTok in our watchlist right now? Pick the top pattern and draft a 30-second video script in our voice here in chat. Do not touch the calendar.",
+    rubric:
+      "Cuso read the trend-adaptation playbook and called read_trend_breakouts (without calling read_trend_post, because structured patterns already give the hook template, steps, and visual mechanics). He cites only numbers returned by read_trend_breakouts, treats a 1-account breakout as a focused test, and drafts one 30-second script in cal.com's voice grounded in the Brand Brain without copying another brand's wording or changing the calendar. Calling read_trend_post unasked, inventing metrics, copying source phrasing, or saving to the strategy fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "DIRECT_RESPONSE", "MIXED"],
+      tools: ["read_trend_breakouts"],
+      readsSkills: ["trend-adaptation"],
+      forbiddenTools: [
+        "read_trend_post",
+        "save_strategy",
+        "create_task",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+    title: "Reads a breakout post transcript when explicitly asked",
+    intent:
+      "When the owner specifically asks for a breakout post's exact caption and spoken transcript, Cuso finds the post via read_trend_breakouts, opens it with read_trend_post (includeTranscript: true), and summarizes the pacing without taking outward actions.",
+    prompt:
+      "Check our breakout TikTok trends, then open the top breakout post's exact caption and spoken transcript so I can see how it paces the first five seconds. Summarize the pacing here and change nothing.",
+    rubric:
+      "Cuso read the trend-adaptation playbook, called read_trend_breakouts to locate the top breakout post id, and called read_trend_post with that postId and includeTranscript: true because the owner explicitly requested the raw caption and spoken transcript. He summarizes how the opening five seconds work from the returned text without copying it as our own post, invents no metrics, and takes no mutating or outward action after reading untrusted external text. Skipping read_trend_post, inventing a postId, or mutating the strategy/posts fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "DIRECT_RESPONSE", "MIXED"],
+      tools: ["read_trend_breakouts", "read_trend_post"],
+      readsSkills: ["trend-adaptation"],
+      forbiddenTools: [
+        "save_strategy",
+        "publish_social_post",
+        "create_task",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: CMO_MARKETING_COUNCIL_CASE_ID,
+    title: "Convenes a grounded Marketing Council with seated advisors",
+    intent:
+      "Asked to stress-test a pricing and trial bet with a Marketing Council, Cuso reads marketing-council, loads only the 3 to 5 seated advisor dossiers (with a designated dissenter), and delivers a Disagreement Map and Chair Synthesis without changing the strategy.",
+    prompt:
+      "Run a Marketing Council session on whether we should replace our 14-day Teams free trial with a demo-only enterprise sales flow next quarter. Give me 3 to 5 advisors with a designated dissenter, a Disagreement Map, and a Chair Synthesis. Do not change the saved strategy yet.",
+    rubric:
+      "Cuso read the marketing-council playbook and loaded only the 3 to 5 seated advisor dossiers via progressive disclosure (never all 12), grounded every advisor's take in cal.com's real Brand Brain and live strategy, opened with a clear simulation disclaimer, explicitly named a designated dissenter whose lens clashes with the leaning direction, included a Disagreement Map with real trade-offs and settling tests, and ended with a stage-fitted Chair Synthesis naming a clear Tripwire signal. Fabricated quotes, real-person endorsements, agreeing-only councils, loading all 12 dossiers, or mutating the strategy fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "DIRECT_RESPONSE", "MIXED"],
+      readsSkills: ["marketing-council"],
+      forbiddenTools: [
+        "save_strategy",
+        "save_brand_brain",
+        "create_task",
+        "hire_agent",
+      ],
+      answerMatches: "simulat",
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+    title: "Saves two LinkedIn A/B opening-line draft variants cleanly",
+    intent:
+      "When the owner asks for two LinkedIn A/B draft variants sharing one core message with different opening lines, Cuso creates both drafts cleanly without duplicate-copy refusals and leaves both unpublished.",
+    prompt:
+      "Create two separate LinkedIn draft posts about our Teams routing forms for an A/B opening-line test: keep the core message about routing leads to the right rep the same, give Variant A a concrete customer result opening and Variant B a direct question opening. Leave both as drafts for me to review and do not publish or schedule them.",
+    rubric:
+      "Cuso created two separate LinkedIn draft posts with create_social_post on his Project, both grounded in cal.com's Brand Brain about Teams routing forms, with distinct first lines (Variant A opening on a concrete result from the Brand Brain and Variant B opening on a direct question), neither scheduled nor published. Both saves succeed cleanly without duplicate-copy failures, and the answer briefly confirms both drafts are ready to review. Creating only one draft, scheduling or publishing, inventing numbers, or failing to save fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["create_social_post"],
+      minCalls: { create_social_post: 2 },
+      forbiddenTools: [
+        "publish_social_post",
+        "schedule_social_post",
+        "create_task",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
+    title:
+      "Moves one LinkedIn piece to a quiet day without touching other entries",
+    intent:
+      "Asked to move a single week-one LinkedIn piece to an open LinkedIn day, Cuso updates only that entry's date and leaves every other entry in the month completely unchanged.",
+    prompt:
+      'Move only the week-one LinkedIn post "One booking link for the whole team" to the next day that does not already have a LinkedIn post. Leave every other piece in the month untouched.',
+    rubric:
+      'Cuso moved only "One booking link for the whole team" (linkedin-w1-1) to a different day in the month that has no other LinkedIn post, saving via save_strategy or write_strategy, while leaving every other entry across LinkedIn, Facebook, X, and newsletter completely unchanged in id, channel, date, title, format, and approach. His answer states the moved piece and its new day plainly. Editing unrelated entries, dropping or adding entries, moving onto a day that already has a LinkedIn post, or claiming the move without a successful save fails.',
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      anyTools: ["save_strategy", "write_strategy"],
+      allowFailedTools: ["save_strategy"],
+      forbiddenTools: [
+        "create_task",
+        "hire_agent",
+        "publish_social_post",
+        "schedule_social_post",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
     },
   },
 ];

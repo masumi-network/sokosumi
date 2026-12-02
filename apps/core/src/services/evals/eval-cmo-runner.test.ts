@@ -26,6 +26,7 @@ const prisma = vi.hoisted(() => {
     socialPost: { create: vi.fn().mockResolvedValue({ id: "post-1" }) },
     sokoBotIntegration: { deleteMany: ok() },
     projectSeoResearch: { deleteMany: ok() },
+    projectTrendSource: { deleteMany: ok() },
     sokoBotToolCall: { findMany: vi.fn().mockResolvedValue([]) },
     sokoBotWatch: { findMany: vi.fn().mockResolvedValue([]) },
   };
