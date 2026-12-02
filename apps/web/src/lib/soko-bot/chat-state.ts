@@ -166,6 +166,7 @@ export interface ChatBot {
   versionId: string | null;
   followWholeBoard: boolean;
   joinsTeamStandup: boolean;
+  shareWorkContextInStandup: boolean;
   mailAutoRead: boolean;
   ingestTimezone: string;
   proactivePaused: boolean;
@@ -362,6 +363,7 @@ function toChatBot(bot: SokoBot): ChatBot {
     versionId: bot.versionId ?? null,
     followWholeBoard: bot.followWholeBoard ?? false,
     joinsTeamStandup: bot.joinsTeamStandup ?? true,
+    shareWorkContextInStandup: bot.shareWorkContextInStandup ?? true,
     mailAutoRead: bot.mailAutoRead ?? false,
     ingestTimezone: bot.ingestTimezone ?? "Europe/Berlin",
     proactivePaused: bot.proactivePaused ?? false,
