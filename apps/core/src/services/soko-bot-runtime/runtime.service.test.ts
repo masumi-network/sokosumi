@@ -356,7 +356,11 @@ vi.mock("@/helpers/data-table", () => ({
 }));
 
 const social = vi.hoisted(() => ({
-  updateProblems: vi.fn(async () => [] as string[]),
+  updateProblems: vi.fn(
+    async (_input?: {
+      onWarning?: (warning: string) => void;
+    }): Promise<string[]> => [],
+  ),
   ownMessage: vi.fn(
     async (_post: {
       postId: string;
@@ -371,6 +375,22 @@ const social = vi.hoisted(() => ({
       costUsd: 0,
     }),
   ),
+  linkedInOpening: vi.fn(
+    async (_post: {
+      postId: string;
+      workspaceId: string;
+      text: string;
+      skipHookRule?: boolean;
+    }): Promise<{
+      problem: string | null;
+      costUsd: number;
+      waitsForBatch?: true;
+    }> => ({
+      problem: null,
+      costUsd: 0,
+    }),
+  ),
+  variedMonth: vi.fn(() => false),
   stamp: vi.fn(
     async (_post: {
       postId: string;
@@ -464,6 +484,7 @@ vi.mock("@/services/social-posts.service", () => ({
   requireMonthPostPicture: vi.fn(),
   botSocialPostUpdateProblems: social.updateProblems,
   ownMessageProblem: social.ownMessage,
+  linkedInOpeningProblem: social.linkedInOpening,
   monthSiblingsStamp: social.stamp,
   MonthPostsChangedError: class extends Error {
     constructor() {
@@ -544,7 +565,7 @@ vi.mock("@/services/soko-bot-billing.service", () => ({
   recordSokoBotCheckUsage: vi.fn(),
 }));
 vi.mock("@/services/cmo-media-maker.service", () => ({
-  cmoMakesVariedMonth: () => false,
+  cmoMakesVariedMonth: () => social.variedMonth(),
   cmoWritesSceneVisuals: () => false,
   MAX_STYLE_BRAND_PICTURES: 2,
   REFERENCE_STYLE_MODELS: [
@@ -11299,9 +11320,44 @@ describe("Soko Bot project social tools", () => {
     },
   };
 
+  const baseTurn = (overrides: Record<string, unknown> = {}) => ({
+    ...SCOPE,
+    requestedByUserId: SCOPE.userId,
+    id: SCOPE.turnId,
+    eveSessionId: SCOPE.sessionId,
+    source: "CHAT",
+    chainDepth: 0,
+    capabilityNames: capabilities,
+    contextSnapshot: {
+      id: "snapshot",
+      packet: {
+        memory: { version: 1 },
+        trigger: { askedBy: { kind: "OWNER" } },
+      },
+    },
+    status: "RUNNING",
+    createdAt: new Date(),
+    deadlineAt: new Date(Date.now() + 60_000),
+    leaseExpiresAt: new Date(Date.now() + 60_000),
+    sokoBot: { archivedAt: null, adminPausedAt: null, status: "RUNNING" },
+    ...overrides,
+  });
+
+  const monthEventTurn = (overrides: Record<string, unknown> = {}) =>
+    baseTurn({
+      source: "EVENT",
+      versionId: "cmo-v30",
+      ...overrides,
+    });
+
   beforeEach(() => {
     vi.clearAllMocks();
     for (const mock of Object.values(social)) mock.mockReset();
+    social.updateProblems.mockResolvedValue([]);
+    social.ownMessage.mockResolvedValue({ problem: null, costUsd: 0 });
+    social.linkedInOpening.mockResolvedValue({ problem: null, costUsd: 0 });
+    social.variedMonth.mockReturnValue(false);
+    social.stamp.mockResolvedValue(null);
     availabilityMock.mockResolvedValue({ disabled: false });
     runtimeEventFindFirstMock.mockResolvedValue(null);
     getEnvMock.mockReturnValue({ SOKO_BOT_ENABLED: true });
@@ -11373,27 +11429,7 @@ describe("Soko Bot project social tools", () => {
     serializableTransactionMock.mockImplementation(async (operation) =>
       operation(tx),
     );
-    turnFindUniqueMock.mockResolvedValue({
-      ...SCOPE,
-      requestedByUserId: SCOPE.userId,
-      id: SCOPE.turnId,
-      eveSessionId: SCOPE.sessionId,
-      source: "CHAT",
-      chainDepth: 0,
-      capabilityNames: capabilities,
-      contextSnapshot: {
-        id: "snapshot",
-        packet: {
-          memory: { version: 1 },
-          trigger: { askedBy: { kind: "OWNER" } },
-        },
-      },
-      status: "RUNNING",
-      createdAt: new Date(),
-      deadlineAt: new Date(Date.now() + 60_000),
-      leaseExpiresAt: new Date(Date.now() + 60_000),
-      sokoBot: { archivedAt: null, adminPausedAt: null, status: "RUNNING" },
-    });
+    turnFindUniqueMock.mockResolvedValue(baseTurn());
   });
 
   it.each([null, "other", "utxo"])(
@@ -11441,6 +11477,7 @@ describe("Soko Bot project social tools", () => {
   );
 
   it("refuses a month post that repeats another before the save's transaction", async () => {
+    turnFindUniqueMock.mockResolvedValue(monthEventTurn());
     social.ownMessage.mockResolvedValueOnce({
       problem: 'Rewrite the post: it says nearly what the post "Fees" says.',
       costUsd: 0,
@@ -11462,6 +11499,7 @@ describe("Soko Bot project social tools", () => {
   });
 
   it("combines deterministic formatting, caveat, and picture problems with semantic duplicate checks into one refusal", async () => {
+    turnFindUniqueMock.mockResolvedValue(monthEventTurn());
     social.updateProblems.mockResolvedValueOnce([
       "Rewrite the post: it has an em dash.",
       'Use another picture: "hero.png" is already on post 0190e0c9-0000-7000-8000-0000000000aa ("Launch"), and each post gets its own. Generate a new image with generate_image, attach an unused file from list_files, or omit media.',
@@ -11511,6 +11549,7 @@ describe("Soko Bot project social tools", () => {
   });
 
   it("saves a batch of posts one by one and names every refused post in one answer", async () => {
+    turnFindUniqueMock.mockResolvedValue(monthEventTurn());
     const otherId = "0190e0c9-0000-7000-8000-0000000000b2";
     social.update.mockResolvedValueOnce(post);
     social.ownMessage
@@ -11786,6 +11825,9 @@ describe("Soko Bot project social tools", () => {
   });
 
   describe("a batch where one post takes another's words", () => {
+    beforeEach(() => {
+      turnFindUniqueMock.mockResolvedValue(monthEventTurn());
+    });
     const otherId = "0190e0c9-0000-7000-8000-0000000000b2";
     const wait = {
       problem:
@@ -11979,6 +12021,7 @@ describe("Soko Bot project social tools", () => {
   // Codex round 11 (#8277): two batches checked at once each passed against
   // the other's old words, and both saved "April release.".
   it("saves the same words once when two batches are checked at the same time", async () => {
+    turnFindUniqueMock.mockResolvedValue(monthEventTurn());
     const otherId = "0190e0c9-0000-7000-8000-0000000000b4";
     const rows = new Map([
       [postId, { text: "Launch notes.", revision: 2 }],
@@ -12078,6 +12121,494 @@ describe("Soko Bot project social tools", () => {
         },
       }),
     ).rejects.toThrow("Each post can be in one update_social_posts call once.");
+  });
+
+  it("enforces full LinkedIn hook checks on full-month builds, skips LINKEDIN_HOOK_RULE on scoped mid-month production, and downgrades direct owner CHAT A/B edits to non-blocking warnings", async () => {
+    social.variedMonth.mockReturnValue(true);
+    const productionClientTurnId = `cmo:production:${SCOPE.sokoBotId}:1795249520088:1:0`;
+
+    // (a) Full-month initial build (unscoped snapshot): enforces ownMessageProblem + full linkedInOpeningProblem without skipHookRule.
+    turnFindUniqueMock.mockResolvedValue(
+      monthEventTurn({
+        clientTurnId: productionClientTurnId,
+      }),
+    );
+    let snapshotData: Record<string, unknown> = {
+      versionId: "strat-v1",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { [postId]: 2 },
+    };
+    runtimeEventFindFirstMock.mockImplementation(
+      async (args: { where?: { type?: string } }) =>
+        args?.where?.type === "cmo.production.snapshot"
+          ? { data: snapshotData }
+          : null,
+    );
+    social.linkedInOpening.mockResolvedValueOnce({
+      problem:
+        "Rewrite the post's first line: weak opening gives no concrete hook.",
+      costUsd: 0,
+    });
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "full-month-hook",
+        input: { projectId, postId, revision: 2, text: "Generic advice line." },
+      }),
+    ).rejects.toThrow("weak opening gives no concrete hook");
+    expect(social.linkedInOpening).toHaveBeenLastCalledWith({
+      postId,
+      workspaceId: SCOPE.workspaceId,
+      text: "Generic advice line.",
+    });
+
+    // (b) Scoped mid-month production (entryIds present): passes skipHookRule: true,
+    // loads cmo.production.snapshot only once (reused from assertItemsInCmoProductionScope),
+    // attributes opening.costUsd to EMBEDDING_MODEL, and still hard-refuses duplicate openings.
+    const { EMBEDDING_MODEL } = await import("@/lib/embeddings");
+    let snapshotLookupCount = 0;
+    snapshotData = {
+      versionId: "strat-v1",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { [postId]: 2 },
+      entryIds: [postId],
+    };
+    runtimeEventFindFirstMock.mockImplementation(
+      async (args: { where?: { type?: string } }) => {
+        if (args?.where?.type === "cmo.production.snapshot") {
+          snapshotLookupCount += 1;
+          return { data: snapshotData };
+        }
+        return null;
+      },
+    );
+    social.linkedInOpening.mockResolvedValueOnce({
+      problem:
+        'Rewrite the post\'s first line: it opens like another LinkedIn post of the month ("Launch walkthrough").',
+      costUsd: 0.000_05,
+    });
+    const appendSpy = vi
+      .spyOn(RuntimeEventLog.prototype, "append")
+      .mockResolvedValue(undefined);
+    try {
+      await expect(
+        new SokoBotRuntimeService().executeTool({
+          ...SCOPE,
+          capability: "update_social_post",
+          toolCallId: "scoped-dup-opening",
+          input: {
+            projectId,
+            postId,
+            revision: 2,
+            text: "Launch walkthrough.\n\nDetails follow.",
+          },
+        }),
+      ).rejects.toThrow("opens like another LinkedIn post");
+      expect(snapshotLookupCount).toBe(1);
+      expect(social.linkedInOpening).toHaveBeenLastCalledWith({
+        postId,
+        workspaceId: SCOPE.workspaceId,
+        text: "Launch walkthrough.\n\nDetails follow.",
+        skipHookRule: true,
+      });
+      expect(appendSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: {
+            modelId: EMBEDDING_MODEL,
+            usage: { costUsd: 0.000_05 },
+          },
+        }),
+      );
+    } finally {
+      appendSpy.mockRestore();
+    }
+
+    // (c) Direct owner CHAT A/B hook edit (including shared CMO workspace member per ADR 0061):
+    // succeeds with non-blocking warnings instead of hard-refusing, while still hard-refusing formatting errors.
+    turnFindUniqueMock.mockResolvedValue(
+      baseTurn({
+        source: "CHAT",
+        versionId: "cmo-v30",
+        contextSnapshot: {
+          id: "snapshot",
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "TEAMMATE" } },
+          },
+        },
+      }),
+    );
+    social.updateProblems.mockImplementationOnce(
+      async (args?: { onWarning?: (warning: string) => void }) => {
+        args?.onWarning?.('Use another picture: "hero.png" is already used.');
+        return [];
+      },
+    );
+    social.ownMessage.mockResolvedValueOnce({
+      problem:
+        'Rewrite the post: it says nearly what the post "Variant A" says.',
+      costUsd: 0,
+    });
+    social.linkedInOpening.mockResolvedValueOnce({
+      problem: null,
+      costUsd: 0,
+    });
+    social.update.mockResolvedValueOnce({ ...post, revision: 3 });
+
+    const abResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_post",
+      toolCallId: "chat-ab-variant-b",
+      input: {
+        projectId,
+        postId,
+        revision: 2,
+        text: "Variant B opening.\n\nShared body for A/B hook test.",
+        media: [media],
+      },
+    });
+    expect(abResult).toMatchObject({
+      id: postId,
+      revision: 3,
+      warnings: [
+        'Use another picture: "hero.png" is already used.',
+        'Rewrite the post: it says nearly what the post "Variant A" says.',
+      ],
+    });
+    expect(social.linkedInOpening).toHaveBeenLastCalledWith({
+      postId,
+      workspaceId: SCOPE.workspaceId,
+      text: "Variant B opening.\n\nShared body for A/B hook test.",
+      skipHookRule: true,
+    });
+    expect(social.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowMonthMediaReuse: true }),
+      expect.anything(),
+    );
+
+    // Paired A/B variants saved via update_social_posts on direct owner CHAT succeed
+    // together without deadlocking and surface warnings on the saved entry.
+    const variantBId = "0190e0c9-0000-7000-8000-0000000000b6";
+    social.ownMessage
+      .mockResolvedValueOnce({ problem: null, costUsd: 0 })
+      .mockResolvedValueOnce({
+        problem:
+          'Rewrite the post: it says nearly what the post "Variant A opening." says.',
+        costUsd: 0,
+      });
+    social.update
+      .mockResolvedValueOnce({ ...post, id: postId, revision: 3 })
+      .mockResolvedValueOnce({ ...post, id: variantBId, revision: 2 });
+    const abBatchResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "chat-ab-batch",
+      input: {
+        projectId,
+        posts: [
+          {
+            postId,
+            revision: 2,
+            text: "Variant A opening.\n\nShared body for A/B hook test.",
+          },
+          {
+            postId: variantBId,
+            revision: 1,
+            text: "Variant B opening.\n\nShared body for A/B hook test.",
+          },
+        ],
+      },
+    });
+    expect(abBatchResult).toEqual({
+      saved: [
+        { postId, revision: 3, status: "DRAFT" },
+        {
+          postId: variantBId,
+          revision: 2,
+          status: "DRAFT",
+          warnings: [
+            'Rewrite the post: it says nearly what the post "Variant A opening." says.',
+          ],
+        },
+      ],
+      refused: [],
+    });
+
+    // Deterministic formatting errors still block on direct owner CHAT edits.
+    social.updateProblems.mockResolvedValueOnce([
+      "Rewrite the post: it uses Markdown (bold).",
+    ]);
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "chat-ab-bad-format",
+        input: {
+          projectId,
+          postId,
+          revision: 3,
+          text: "**Bold** Variant B.",
+        },
+      }),
+    ).rejects.toThrow("uses Markdown");
+
+    // (d) Nested background/child CHAT turn (chainDepth > 0) does NOT qualify as a
+    // direct owner CHAT edit and still hard-blocks on semantic and media-reuse checks.
+    turnFindUniqueMock.mockResolvedValue(
+      baseTurn({
+        source: "CHAT",
+        versionId: "cmo-v30",
+        chainDepth: 1,
+      }),
+    );
+    social.updateProblems.mockResolvedValueOnce([
+      'Use another picture: "hero.png" is already used.',
+    ]);
+    social.ownMessage.mockResolvedValueOnce({
+      problem:
+        'Rewrite the post: it says nearly what the post "Variant A" says.',
+      costUsd: 0,
+    });
+    social.linkedInOpening.mockResolvedValueOnce({
+      problem: null,
+      costUsd: 0,
+    });
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "nested-chat-blocked",
+        input: {
+          projectId,
+          postId,
+          revision: 3,
+          text: "Variant B copy from child turn.",
+          media: [media],
+        },
+      }),
+    ).rejects.toThrow(/Use another picture[\s\S]*says nearly what the post/);
+    expect(social.updateProblems).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ allowMonthMediaReuse: true }),
+    );
+    expect(social.linkedInOpening).toHaveBeenLastCalledWith({
+      postId,
+      workspaceId: SCOPE.workspaceId,
+      text: "Variant B copy from child turn.",
+    });
+  });
+
+  it("reopens rejected child soko_bot_tool_call rows in place on recoverable update_social_posts retries so zero FAILED rows remain", async () => {
+    turnFindUniqueMock.mockResolvedValue(monthEventTurn());
+    const otherId = "0190e0c9-0000-7000-8000-0000000000b5";
+    type ToolCallRow = {
+      id: string;
+      turnId: string;
+      toolCallId: string;
+      capability: string;
+      inputHash: string;
+      input: unknown;
+      status: string;
+      disposition: string | null;
+      verification: string;
+      committedAt: Date | null;
+      operationKey: string | null;
+      errorKind: string | null;
+      errorDetail: string | null;
+      result: unknown;
+    };
+    const store = new Map<string, ToolCallRow>();
+    let seq = 0;
+
+    const findRow = async (args: {
+      where: {
+        turnId_toolCallId?: { turnId: string; toolCallId: string };
+        operationKey?: string;
+      };
+    }) => {
+      if (args.where.turnId_toolCallId) {
+        return (
+          store.get(
+            `${args.where.turnId_toolCallId.turnId}:${args.where.turnId_toolCallId.toolCallId}`,
+          ) ?? null
+        );
+      }
+      if (args.where.operationKey) {
+        return (
+          [...store.values()].find(
+            (row) => row.operationKey === args.where.operationKey,
+          ) ?? null
+        );
+      }
+      return null;
+    };
+    const createRow = async (args: { data: Record<string, unknown> }) => {
+      const row: ToolCallRow = {
+        id: `tc-${(seq += 1)}`,
+        turnId: String(args.data.turnId),
+        toolCallId: String(args.data.toolCallId),
+        capability: String(args.data.capability),
+        inputHash: String(args.data.inputHash),
+        input: args.data.input ?? null,
+        status: "PENDING",
+        disposition: null,
+        verification: "NONE",
+        committedAt: null,
+        operationKey:
+          typeof args.data.operationKey === "string"
+            ? args.data.operationKey
+            : null,
+        errorKind: null,
+        errorDetail: null,
+        result: null,
+      };
+      store.set(`${row.turnId}:${row.toolCallId}`, row);
+      return row;
+    };
+    const updateRow = async (args: {
+      where: { turnId_toolCallId: { turnId: string; toolCallId: string } };
+      data: Record<string, unknown>;
+    }) => {
+      const key = `${args.where.turnId_toolCallId.turnId}:${args.where.turnId_toolCallId.toolCallId}`;
+      const row = store.get(key);
+      if (!row) throw new Error(`Missing row ${key}`);
+      Object.assign(row, args.data);
+      return row;
+    };
+    const updateManyRows = async (args: {
+      where: Record<string, unknown>;
+      data: Record<string, unknown>;
+    }) => {
+      let count = 0;
+      for (const row of store.values()) {
+        if (args.where.id && row.id !== args.where.id) continue;
+        if (args.where.turnId && row.turnId !== args.where.turnId) continue;
+        if (args.where.toolCallId && row.toolCallId !== args.where.toolCallId)
+          continue;
+        if (
+          typeof args.where.status === "string" &&
+          row.status !== args.where.status
+        )
+          continue;
+        if (
+          args.where.disposition !== undefined &&
+          row.disposition !== args.where.disposition
+        )
+          continue;
+        if (
+          args.where.verification !== undefined &&
+          row.verification !== args.where.verification
+        )
+          continue;
+        if (args.where.committedAt === null && row.committedAt !== null)
+          continue;
+        Object.assign(row, args.data);
+        count += 1;
+      }
+      return { count };
+    };
+
+    toolCallFindUniqueMock.mockImplementation(findRow);
+    transactionToolCallFindUniqueMock.mockImplementation(findRow);
+    transactionToolCallCreateMock.mockImplementation(createRow);
+    transactionToolCallUpdateMock.mockImplementation(updateRow);
+    toolCallUpdateManyMock.mockImplementation(updateManyRows);
+
+    // Scenario 1: WaitsForBatchPostError on post 1 in round 1 -> succeeds on round 2.
+    social.ownMessage
+      .mockResolvedValueOnce({
+        problem:
+          'Wait for another post of this batch: this text says nearly what the post "Fees" says now.',
+        costUsd: 0,
+        waitsForBatch: true as const,
+      })
+      .mockResolvedValueOnce({ problem: null, costUsd: 0 })
+      .mockResolvedValueOnce({ problem: null, costUsd: 0 });
+    social.update
+      .mockResolvedValueOnce({ ...post, id: otherId, revision: 2 })
+      .mockResolvedValueOnce({ ...post, id: postId, revision: 3 });
+
+    const waitBatchResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-wait-retry",
+      input: {
+        projectId,
+        posts: [
+          { postId, revision: 2, text: "Fees" },
+          { postId: otherId, revision: 1, text: "Staking" },
+        ],
+      },
+    });
+    expect(waitBatchResult).toEqual({
+      saved: [
+        { postId: otherId, revision: 2, status: "DRAFT" },
+        { postId, revision: 3, status: "DRAFT" },
+      ],
+      refused: [],
+    });
+    expect(
+      [...store.values()].filter((row) => row.status === "FAILED"),
+    ).toEqual([]);
+    expect(store.get(`${SCOPE.turnId}:batch-wait-retry:1`)?.status).toBe(
+      "COMPLETED",
+    );
+    expect(store.has(`${SCOPE.turnId}:batch-wait-retry:3`)).toBe(false);
+
+    // Scenario 2: MonthPostsChangedError on round 1 -> succeeds on round 2 with zero FAILED rows.
+    store.clear();
+    social.stamp
+      .mockResolvedValueOnce("other:1")
+      .mockResolvedValueOnce("other:2")
+      .mockResolvedValueOnce("other:2")
+      .mockResolvedValueOnce("other:2");
+    social.ownMessage.mockResolvedValue({ problem: null, costUsd: 0 });
+    social.update.mockResolvedValueOnce({ ...post, id: postId, revision: 3 });
+
+    const changedBatchResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-changed-retry",
+      input: {
+        projectId,
+        posts: [{ postId, revision: 2, text: "Updated post copy" }],
+      },
+    });
+    expect(changedBatchResult).toEqual({
+      saved: [{ postId, revision: 3, status: "DRAFT" }],
+      refused: [],
+    });
+    expect(
+      [...store.values()].filter((row) => row.status === "FAILED"),
+    ).toEqual([]);
+    expect(store.get(`${SCOPE.turnId}:batch-changed-retry:1`)?.status).toBe(
+      "COMPLETED",
+    );
+
+    // Scenario 3: Genuine unrecovered refusal still records its single FAILED row.
+    store.clear();
+    social.stamp.mockResolvedValue(null);
+    social.ownMessage.mockResolvedValueOnce({
+      problem: 'Rewrite the post: it says nearly what the post "Fees" says.',
+      costUsd: 0,
+    });
+    const refusedBatchResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-genuine-fail",
+      input: {
+        projectId,
+        posts: [{ postId, revision: 2, text: "Duplicate copy" }],
+      },
+    });
+    expect(refusedBatchResult).toMatchObject({
+      saved: [],
+      refused: [{ postId }],
+    });
+    expect(
+      [...store.values()].filter((row) => row.status === "FAILED"),
+    ).toHaveLength(1);
   });
 
   it("reads the Project's posting instructions in the turn's workspace", async () => {
