@@ -2,10 +2,11 @@
 
 import { Plug, RotateCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
+import { useSeoConnectionErrorReport } from "@/hooks/effects/use-seo-connection-error-report";
 import { useSession } from "@/lib/auth/auth.client";
 import { SeoConnectedAccount } from "./seo-connected-account";
 import { SEO_WRAP_CLASS } from "./seo-shared";
@@ -89,10 +90,7 @@ function SeoConnectionControl({
   // The view shows an error next to a button that can try again. A control
   // without that button, and a control that left the view, report none.
   const reported = data?.status === "unavailable" ? null : error;
-  useEffect(() => {
-    onError?.(reported);
-    return () => onError?.(null);
-  }, [onError, reported]);
+  useSeoConnectionErrorReport(onError, reported);
   // The view that takes the error shows it; here it would add a line and move the layout.
   // A shared model belongs to a view that shows its errors already.
   const ownError = onError || shared ? null : error;

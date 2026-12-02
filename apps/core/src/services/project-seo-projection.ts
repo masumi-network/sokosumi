@@ -576,14 +576,13 @@ export function projectSeoProjection(
   const analyses = input.analyses
     .filter((row) => overlaps(row.pageIds))
     .map((row) => {
+      const task = input.tasks.find((task) => task.id === row.taskId);
       return {
         id: row.id,
         kind: row.kind,
-        status: seoAnalysisStatus(
-          row.status,
-          input.tasks.find((task) => task.id === row.taskId),
-        ),
-        taskId: row.taskId,
+        status: seoAnalysisStatus(row.status, task),
+        // A Task the reader cannot open stays hidden: its id names it.
+        taskId: task ? row.taskId : null,
         pageIds: row.pageIds,
         scopeVersion: row.scopeVersion,
         createdAt: row.createdAt.toISOString(),
