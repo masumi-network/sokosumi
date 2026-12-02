@@ -18450,16 +18450,38 @@ describe("CMO record saves", () => {
     });
     const service = new SokoBotRuntimeService();
     service["requireMutationAuthority"] = vi.fn().mockResolvedValue(undefined);
+    const rejectedWarnings = expectCoreLog(
+      "warn",
+      "CMO save_strategy rejected with validation error",
+      1,
+    );
 
     await expect(
-      service["saveCmoRecord"](owner as never, {
-        ...SCOPE,
-        capability: "save_strategy",
-        toolCallId: "strategy",
-        input: { part: "plan", strategy: plan },
-      }),
+      service["saveCmoRecord"](
+        {
+          ...owner,
+          turn: { ...owner.turn, botProjectId: PROJECT },
+        } as never,
+        {
+          ...SCOPE,
+          capability: "save_strategy",
+          toolCallId: "strategy",
+          input: { part: "plan", strategy: plan },
+        },
+      ),
     ).rejects.toThrow(/Rule "20-word summary": the summary has 21 words/);
     expect(tx.marketingStrategy.create).not.toHaveBeenCalled();
+    expect(rejectedWarnings[0]?.event).toMatchObject({
+      operation: "cmo_save_strategy_rejected",
+      project: { id: PROJECT },
+      turn: { id: SCOPE.turnId },
+      projectId: PROJECT,
+      turnId: SCOPE.turnId,
+      part: "plan",
+      reason: expect.stringContaining(
+        'Rule "20-word summary": the summary has 21 words',
+      ),
+    });
   });
 
   it("asks for New: on a network without a profile after a patch save too", async () => {
@@ -19186,6 +19208,11 @@ describe("CMO record saves", () => {
     };
 
     try {
+      const scopeWarnings = expectCoreLog(
+        "warn",
+        "CMO save_strategy rejected with validation error",
+        6,
+      );
       transactionMock.mockClear();
       const productionClientTurnId = `cmo:production:${SCOPE.sokoBotId}:${approvedAt.getTime()}:1:0`;
       const scopedSnapshot = {
@@ -19297,6 +19324,14 @@ describe("CMO record saves", () => {
       expect(socialPostFindManyMock.mock.calls[0]?.[0]?.where).toEqual({
         marketingStrategyId: VERSION_ID,
         id: { in: [POST_IN_SCOPE_ID] },
+      });
+      expect(scopeWarnings[0]?.event).toMatchObject({
+        operation: "cmo_save_strategy_rejected",
+        turnId: SCOPE.turnId,
+        part: "pieces",
+        reason: expect.stringContaining(
+          "This production run is scoped only to changed calendar entries",
+        ),
       });
 
       // 6. Persisted videoOf entry (omitting videoOf in model input), direct entry ID, and mapped SocialPost UUID succeed

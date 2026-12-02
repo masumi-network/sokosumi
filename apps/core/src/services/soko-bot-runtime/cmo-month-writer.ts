@@ -44,9 +44,12 @@ import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import { sokoBotTurnPurpose } from "@/lib/ai-gateway-purpose";
 import prisma from "@/lib/db/prisma";
 import { EMBEDDING_MODEL } from "@/lib/embeddings";
-import { emitCoreError, emitCoreWarning } from "@/lib/evlog";
+import { createCoreLogger, emitCoreError, emitCoreWarning } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
-import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import {
+  messageSafeErrorFields,
+  type SafeErrorFields,
+} from "@/lib/safe-error-fields";
 import {
   socialPostFormattingError,
   stackedCaveatsProblem,
@@ -141,13 +144,18 @@ import { type RuntimeOperations } from "./operations";
  * time to answer; what it did not save stays pending for the next call.
  */
 /**
- * Three pieces a chunk, ten chunks at once. A piece takes about 1,700 output
- * tokens, and the gateway answered 3-piece chunks in 10 to 63 s. A 10-piece
- * chunk (about 17,000 tokens) ran past its 75 s limit every time: on
- * 2026-11-25 a 24-piece month wrote nothing, and NMKR's wrote 3 of 20 a call.
+ * Three pieces a chunk, up to eight chunks at once (24 pieces per call).
+ * A piece takes about 1,700 output tokens, and the gateway answered 3-piece
+ * chunks in 10 to 63 s. A 10-piece chunk (about 17,000 tokens) ran past its
+ * 75 s limit every time: on 2026-11-25 a 24-piece month wrote nothing, and
+ * NMKR's wrote 3 of 20 a call. Keeping calls capped at 24 pieces (down from
+ * 30) shrinks gateway burst and post-LLM save tail so paid chunks finish
+ * saving well inside the 100 s call deadline.
  */
-const PIECES_PER_CALL = 30;
+const PIECES_PER_CALL = 24;
 const PIECES_PER_CHUNK = 3;
+const STYLE_PREFETCH_CONCURRENCY = 6;
+const POST_PREFETCH_CONCURRENCY = 6;
 const MODEL_TIMEOUT_MS = 75_000;
 /**
  * Opt-in strongPostWriter (`openai/gpt-6.2-sol` at `medium`) chunk ceiling.
@@ -608,14 +616,42 @@ export function cmoSaidLines(
     .slice(-SAID_LINES);
 }
 
+/** Bounded-concurrency mapper preserving input order. */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const index = cursor;
+        cursor += 1;
+        if (index >= items.length) return;
+        results[index] = await worker(items[index]!, index);
+      }
+    }),
+  );
+  return results;
+}
+
 /** A chunk that failed writes nothing; the next call retries it. */
-function chunkFailed(turnId: string) {
+function chunkFailed(
+  turnId: string,
+  onFailure?: (fields: SafeErrorFields) => void,
+) {
   return (error: unknown): WrittenPiece[] => {
+    const failure = messageSafeErrorFields(error);
+    onFailure?.(failure);
     emitCoreWarning(
       {
         operation: "cmo_month_writer",
         turn: { id: turnId },
-        failure: messageSafeErrorFields(error),
+        failure,
       },
       {
         message: "A chunk of the month wrote nothing",
@@ -774,7 +810,8 @@ export async function writeCmoMonthPieces(
   left: number;
   next: string;
 }> {
-  const deadline = Date.now() + cmoMonthWriterBudgetMs();
+  const startedAt = Date.now();
+  const deadline = startedAt + cmoMonthWriterBudgetMs();
   const turn = await prisma.sokoBotTurn.findUnique({
     where: { id: authorized.turn.id },
     select: { clientTurnId: true },
@@ -790,6 +827,46 @@ export async function writeCmoMonthPieces(
   const turnSnapshot = await loadCmoProductionTurnSnapshot(authorized.turn.id);
   const cuso = await findCusoForBot(authorized.turn.sokoBotId);
   if (!cuso) throw new SokoBotRuntimeValidationError("This bot is no Cuso.");
+  let chunksLaunched = 0;
+  let chunkErrors = 0;
+  const chunkErrorDetails: SafeErrorFields[] = [];
+  let droppedOnDeadline = 0;
+  let repairedCount = 0;
+  const recordChunkFailure = (fields: SafeErrorFields) => {
+    chunkErrors += 1;
+    chunkErrorDetails.push(fields);
+  };
+  const writerSummaryFields = (counts: {
+    batch: number;
+    written: number;
+    refused: number;
+    left: number;
+  }) => ({
+    batch: counts.batch,
+    chunks: chunksLaunched,
+    chunkErrors,
+    ...(chunkErrorDetails.length > 0 ? { chunkErrorDetails } : {}),
+    written: counts.written,
+    refused: counts.refused,
+    droppedOnDeadline,
+    left: counts.left,
+    repaired: repairedCount,
+    durationMs: Math.max(0, Date.now() - startedAt),
+  });
+  const emitWriterSummary = (counts: {
+    batch: number;
+    written: number;
+    refused: number;
+    left: number;
+  }) => {
+    const log = createCoreLogger({
+      operation: "cmo_month_writer",
+      project: { id: cuso.projectId },
+      turn: { id: authorized.turn.id },
+    });
+    log.set(writerSummaryFields(counts));
+    log.emit();
+  };
   const connected = await cmoConnectedChannels(cuso.projectId);
   const read = () =>
     readCmoProduction(cuso, { connected, subscribed: true, now: new Date() });
@@ -981,6 +1058,7 @@ export async function writeCmoMonthPieces(
     const earlyBlocked = allWriterPieces.filter(
       (piece) => !handedBack.has(piece.id) && waitingOnHandedBackParent(piece),
     );
+    emitWriterSummary({ batch: 0, written: 0, refused: 0, left: 0 });
     return {
       written: 0,
       refused: [],
@@ -1223,13 +1301,20 @@ export async function writeCmoMonthPieces(
         () => true,
         writerInputFailed(false, authorized.turn.id, "points_save"),
       ));
-    if (saved)
+    if (saved) {
+      emitWriterSummary({
+        batch: batch.length,
+        written: 0,
+        refused: 0,
+        left: batch.length,
+      });
       return {
         written: 0,
         refused: [],
         left: batch.length,
         next: "Core gave each piece its point. Call write_month_pieces again to write them.",
       };
+    }
   }
 
   const batchIds = new Set(batch.map((piece) => piece.id));
@@ -1299,9 +1384,16 @@ export async function writeCmoMonthPieces(
     };
   };
 
-  type EntryResult =
-    | { ok: true; entry: CmoCalendarEntry | null }
-    | { ok: false; reason: string };
+  type PreparedEntryWork =
+    | { kind: "refused"; reason: string }
+    | { kind: "direct"; entry: CmoCalendarEntry | null }
+    | {
+        kind: "media";
+        visual: string;
+        short: ReturnType<typeof cmoShortOf>;
+        needsStyle: boolean;
+        purpose: WrittenPiece["purpose"];
+      };
 
   interface WriterRefusal {
     draft: string | null;
@@ -1319,14 +1411,27 @@ export async function writeCmoMonthPieces(
 
   const savedDraftById = new Map<string, string>();
 
-  const entryOf = async (
+  const allowedKindsFor = (
+    piece: CmoPiece,
+    purpose: WrittenPiece["purpose"],
+  ) => {
+    const resolvedPurpose = purpose ?? undefined;
+    return cmoAllowedKinds({
+      piece,
+      month: kinded,
+      infographicSuits: infographicSuits(resolvedPurpose),
+      planned,
+    }).filter((kind) => !picksPictures || LAYOUT_KINDS.has(kind));
+  };
+
+  const prepareEntryWork = (
     piece: CmoPiece,
     written: WrittenPiece,
-  ): Promise<EntryResult> => {
+  ): PreparedEntryWork => {
     const talking = cmoPieceIsTalking(piece) && !piece.videoOf;
     if (talking)
       return {
-        ok: true,
+        kind: "direct",
         entry: written.script
           ? {
               ...pieceEntry(piece),
@@ -1353,7 +1458,7 @@ export async function writeCmoMonthPieces(
         written.shortFormat !== null ||
         written.script !== null)
     ) {
-      return { ok: false, reason: shortVideoRefusalReason(written) };
+      return { kind: "refused", reason: shortVideoRefusalReason(written) };
     }
     const normalizeVisual = (value: string | null | undefined) =>
       (value ?? "").trim().replace(/\s+/g, " ");
@@ -1369,7 +1474,7 @@ export async function writeCmoMonthPieces(
           normalizeVisual(writtenVisual) === normalizeVisual(piece.visual)))
     ) {
       return {
-        ok: false,
+        kind: "refused",
         reason:
           "Its previous visual failed: write a different visual description.",
       };
@@ -1381,64 +1486,162 @@ export async function writeCmoMonthPieces(
         : null;
     if (needsShortScript && short && !visual) {
       return {
-        ok: false,
+        kind: "refused",
         reason:
           "Short video needs a visual description alongside its shortFormat and spoken script.",
       };
     }
     if (!cmoPieceNeedsMedia(piece) || cmoPieceIsTalking(piece) || !visual)
-      return { ok: true, entry: null };
-    let styleReferenceId: string | undefined;
-    if (styles && cmoPieceTakesStyle(piece)) {
-      const purpose = varied ? (written.purpose ?? undefined) : undefined;
-      const found = await findStyleReferences({
-        about: written.styleLook || visual,
-        limit: 8,
-        exclude: [...usedStyles],
-        ...(varied
-          ? {
-              purpose,
-              kinds: cmoAllowedKinds({
-                piece,
-                month: kinded,
-                infographicSuits: infographicSuits(purpose),
-                planned,
-              }).filter((kind) => !picksPictures || LAYOUT_KINDS.has(kind)),
-            }
-          : {}),
-      });
-      const picked = found.find((reference) => !usedStyles.has(reference.id));
-      if (picked) {
-        styleReferenceId = picked.id;
-        usedStyles.add(picked.id);
-        const at = kinded.findIndex((entry) => entry.id === piece.id);
-        if (at !== -1) kinded.splice(at, 1);
-        kinded.push({
-          id: piece.id,
-          channel: piece.channel,
-          date: piece.date,
-          time: piece.time,
-          kind: picked.kind,
-        });
-      }
-    }
-    const pictureKind =
-      picksPictures && styleReferenceId
-        ? cmoNeighbourlyKind(
-            written.pictureKind,
-            piece,
-            strategy.calendar,
-            pictureKinds,
-          )
-        : undefined;
-    if (pictureKind) pictureKinds.set(piece.id, pictureKind);
+      return { kind: "direct", entry: null };
     return {
-      ok: true,
-      entry: {
+      kind: "media",
+      visual,
+      short,
+      needsStyle: styles && cmoPieceTakesStyle(piece),
+      purpose: varied ? written.purpose : null,
+    };
+  };
+
+  /** Saves a chunk's results; returns what each piece's check refused. */
+  const save = async (
+    results: readonly WrittenPiece[],
+    allowedIds: ReadonlySet<string>,
+    repairRefusals?: ReadonlyMap<string, WriterRefusal>,
+  ): Promise<SaveOutcome> => {
+    const refused = new Map<string, WriterRefusal>();
+    const savedEntries = new Set<string>();
+    const savedDrafts = new Map<string, string>();
+    const droppedOnDeadlineIds = new Set<string>();
+    const seen = new Set<string>();
+    const mine: WrittenPiece[] = [];
+    for (const written of results) {
+      if (
+        !allowedIds.has(written.id) ||
+        !byId.has(written.id) ||
+        seen.has(written.id)
+      )
+        continue;
+      seen.add(written.id);
+      mine.push(written);
+    }
+    const prepared = mine.map((written) => {
+      const piece = byId.get(written.id)!;
+      return { piece, written, plan: prepareEntryWork(piece, written) };
+    });
+    // Pre-fetch style candidates in parallel without mutating `usedStyles` or
+    // `kinded`; selection still runs one at a time in date order below so
+    // neighbor kind and style-uniqueness rules stay deterministic.
+    const prefetchedStyles = new Map<
+      string,
+      Awaited<ReturnType<typeof findStyleReferences>>
+    >();
+    const entriesBeforeDeadline = Date.now() < deadline;
+    if (entriesBeforeDeadline) {
+      const excludeSnapshot = [...usedStyles];
+      const styleTargets = prepared.filter(
+        (
+          item,
+        ): item is {
+          piece: CmoPiece;
+          written: WrittenPiece;
+          plan: Extract<PreparedEntryWork, { kind: "media" }>;
+        } => item.plan.kind === "media" && item.plan.needsStyle,
+      );
+      const fetched = await mapWithConcurrency(
+        styleTargets,
+        STYLE_PREFETCH_CONCURRENCY,
+        ({ piece, written, plan }) =>
+          findStyleReferences({
+            about: written.styleLook || plan.visual,
+            limit: 8,
+            exclude: excludeSnapshot,
+            ...(varied
+              ? {
+                  purpose: plan.purpose ?? undefined,
+                  kinds: allowedKindsFor(piece, plan.purpose),
+                }
+              : {}),
+          }),
+      );
+      styleTargets.forEach((target, index) => {
+        prefetchedStyles.set(target.piece.id, fetched[index] ?? []);
+      });
+    }
+    // One at a time, in date order: each pick sees the kind its neighbour took.
+    const entries: CmoCalendarEntry[] = [];
+    for (const { piece, written, plan } of prepared) {
+      if (plan.kind === "refused") {
+        refused.set(piece.id, {
+          draft: written.draft,
+          reason: plan.reason,
+          needsEntry: true,
+          needsDraft: !savedDraftById.has(piece.id) && !piece.draft?.trim(),
+        });
+        continue;
+      }
+      if (plan.kind === "direct") {
+        if (plan.entry) entries.push(plan.entry);
+        continue;
+      }
+      let styleReferenceId: string | undefined;
+      if (plan.needsStyle && entriesBeforeDeadline && Date.now() < deadline) {
+        const liveAllowedKinds = varied
+          ? allowedKindsFor(piece, plan.purpose)
+          : null;
+        const liveAllowedSet: ReadonlySet<string> | null = liveAllowedKinds
+          ? new Set<string>(liveAllowedKinds)
+          : null;
+        const candidates = prefetchedStyles.get(piece.id) ?? [];
+        let picked = candidates.find(
+          (reference) =>
+            !usedStyles.has(reference.id) &&
+            (!liveAllowedSet ||
+              !reference.kind ||
+              liveAllowedSet.has(reference.kind)),
+        );
+        if (!picked && candidates.length > 0) {
+          const fallback = await findStyleReferences({
+            about: written.styleLook || plan.visual,
+            limit: 8,
+            exclude: [...usedStyles],
+            ...(varied
+              ? {
+                  purpose: plan.purpose ?? undefined,
+                  kinds: liveAllowedKinds ?? [],
+                }
+              : {}),
+          });
+          picked = fallback.find((reference) => !usedStyles.has(reference.id));
+        }
+        if (picked) {
+          styleReferenceId = picked.id;
+          usedStyles.add(picked.id);
+          const at = kinded.findIndex((entry) => entry.id === piece.id);
+          if (at !== -1) kinded.splice(at, 1);
+          kinded.push({
+            id: piece.id,
+            channel: piece.channel,
+            date: piece.date,
+            time: piece.time,
+            kind: picked.kind,
+          });
+        }
+      }
+      const pictureKind =
+        picksPictures && styleReferenceId
+          ? cmoNeighbourlyKind(
+              written.pictureKind,
+              piece,
+              strategy.calendar,
+              pictureKinds,
+            )
+          : undefined;
+      if (pictureKind) pictureKinds.set(piece.id, pictureKind);
+      entries.push({
         ...pieceEntry(piece),
-        visual,
+        visual: plan.visual,
         visualFileIds: (written.visualFileIds ?? []).slice(0, 3),
-        ...(short ?? {}),
+        ...(plan.short ?? {}),
         ...(pictureKind ? { pictureKind } : {}),
         ...(written.slides?.length
           ? { slides: written.slides.slice(0, 10) }
@@ -1454,176 +1657,188 @@ export async function writeCmoMonthPieces(
                 .map((line) => line.slice(0, 60)),
             }
           : {}),
-      },
-    };
-  };
-
-  /** Saves a chunk's results; returns what each piece's check refused. */
-  const save = async (
-    results: readonly WrittenPiece[],
-    allowedIds: ReadonlySet<string>,
-    repairRefusals?: ReadonlyMap<string, WriterRefusal>,
-  ): Promise<SaveOutcome> => {
-    const refused = new Map<string, WriterRefusal>();
-    const savedEntries = new Set<string>();
-    const savedDrafts = new Map<string, string>();
-    const seen = new Set<string>();
-    const mine: WrittenPiece[] = [];
-    for (const written of results) {
-      if (
-        !allowedIds.has(written.id) ||
-        !byId.has(written.id) ||
-        seen.has(written.id)
-      )
-        continue;
-      seen.add(written.id);
-      mine.push(written);
+      });
     }
-    // One at a time, in date order: each pick sees the kind its neighbour took.
-    const entries: CmoCalendarEntry[] = [];
-    for (const written of mine) {
-      const piece = byId.get(written.id)!;
-      const result = await entryOf(piece, written);
-      if (!result.ok) {
-        refused.set(piece.id, {
-          draft: written.draft,
-          reason: result.reason,
-          needsEntry: true,
-          needsDraft: !savedDraftById.has(piece.id) && !piece.draft?.trim(),
-        });
-        continue;
-      }
-      if (result.entry) entries.push(result.entry);
-    }
-    if (entries.length > 0 && Date.now() < deadline) {
-      // One save for the chunk; a refusal there is retried piece by piece,
-      // so one piece's problem never holds back the rest.
-      try {
-        await child(
-          "save_strategy",
-          {
-            part: "pieces",
-            strategy: { calendar: entries },
-          },
-          saveGuardsFor(entries),
-        );
-        advanceSavedRevisions(entries);
-        for (const entry of entries) {
-          recordParentVideo(entry);
-          savedEntries.add(entry.id);
-        }
-      } catch {
-        for (const entry of entries) {
-          try {
-            await child(
-              "save_strategy",
-              {
-                part: "pieces",
-                strategy: { calendar: [entry] },
-              },
-              saveGuardsFor([entry]),
-            );
-            advanceSavedRevisions([entry]);
+    if (entries.length > 0) {
+      if (Date.now() < deadline) {
+        // One save for the chunk; a refusal there is retried piece by piece,
+        // so one piece's problem never holds back the rest.
+        try {
+          await child(
+            "save_strategy",
+            {
+              part: "pieces",
+              strategy: { calendar: entries },
+            },
+            saveGuardsFor(entries),
+          );
+          advanceSavedRevisions(entries);
+          for (const entry of entries) {
             recordParentVideo(entry);
             savedEntries.add(entry.id);
+          }
+        } catch {
+          for (const entry of entries) {
+            try {
+              await child(
+                "save_strategy",
+                {
+                  part: "pieces",
+                  strategy: { calendar: [entry] },
+                },
+                saveGuardsFor([entry]),
+              );
+              advanceSavedRevisions([entry]);
+              recordParentVideo(entry);
+              savedEntries.add(entry.id);
+            } catch (error) {
+              refused.set(entry.id, {
+                draft: null,
+                reason: errorReason(error),
+                needsEntry: true,
+                needsDraft:
+                  !savedDraftById.has(entry.id) &&
+                  !byId.get(entry.id)?.draft?.trim(),
+              });
+            }
+          }
+        }
+      } else {
+        for (const entry of entries) droppedOnDeadlineIds.add(entry.id);
+      }
+    }
+    const draftTargets = mine.flatMap((written) => {
+      const piece = byId.get(written.id)!;
+      if (refused.has(piece.id)) return [];
+      const prior = repairRefusals?.get(piece.id);
+      const draft = written.draft?.trim();
+      if (!draft || (!prior?.needsDraft && piece.draft?.trim())) return [];
+      if (
+        prior?.mustChangeDraft &&
+        prior.draft &&
+        draft === prior.draft.trim()
+      ) {
+        return [];
+      }
+      return [{ piece, written, draft }];
+    });
+    if (draftTargets.length > 0) {
+      if (Date.now() > deadline) {
+        for (const target of draftTargets) {
+          droppedOnDeadlineIds.add(target.piece.id);
+        }
+      } else {
+        // Pre-fetch SocialPost rows in parallel; `update_social_post` writes
+        // stay sequential because `social.ts` verifies `monthSiblingsStamp`
+        // inside a serializable transaction across sibling posts of the month.
+        const prefetchedPosts = await mapWithConcurrency(
+          draftTargets,
+          POST_PREFETCH_CONCURRENCY,
+          async ({ piece }) => {
+            try {
+              const post = await getSocialPost({
+                projectId: cuso.projectId,
+                postId: piece.id,
+                workspaceId: authorized.turn.workspaceId,
+              });
+              return { ok: true as const, post };
+            } catch (error) {
+              return { ok: false as const, error };
+            }
+          },
+        );
+        for (let index = 0; index < draftTargets.length; index += 1) {
+          if (Date.now() > deadline) {
+            for (
+              let remaining = index;
+              remaining < draftTargets.length;
+              remaining += 1
+            ) {
+              droppedOnDeadlineIds.add(draftTargets[remaining]!.piece.id);
+            }
+            break;
+          }
+          const { piece, written, draft } = draftTargets[index]!;
+          const writtenFirstComment = written.firstComment?.trim() || null;
+          try {
+            const fetchedPost = prefetchedPosts[index]!;
+            if (!fetchedPost.ok) throw fetchedPost.error;
+            const post = fetchedPost.post;
+            const expectedRev = expectedPostRevisions.get(piece.id);
+            if (
+              (sourceVersionId &&
+                post.marketingStrategyId !== sourceVersionId) ||
+              (expectedRev !== undefined && post.revision !== expectedRev)
+            ) {
+              throw new SokoBotRuntimeConflictError(
+                `Post ${piece.id} changed while pieces were being written; reread the latest month before writing drafts`,
+              );
+            }
+            const postProvider =
+              typeof post.provider === "string" ? post.provider : piece.channel;
+            const effectiveFirstComment =
+              writtenFirstComment ??
+              (typeof post.firstComment === "string" && post.firstComment.trim()
+                ? post.firstComment.trim()
+                : null);
+            const postThreadTexts = Array.isArray(post.threadParts)
+              ? post.threadParts.map((part) => part.text)
+              : [];
+            const postFormat =
+              typeof post.planning?.format === "string"
+                ? post.planning.format
+                : piece.format;
+            const preflight = cmoWriterDraftPreflightProblems({
+              provider: postProvider,
+              format: postFormat,
+              draft,
+              firstComment: effectiveFirstComment,
+              threadTexts: postThreadTexts,
+              subscriptionType: post.socialConnection?.subscriptionType ?? null,
+              offerLineRequired: offers.has(piece.id),
+            });
+            if (preflight.length > 0) {
+              refused.set(piece.id, {
+                draft: written.draft,
+                reason: preflight.join("\n"),
+                needsEntry: false,
+                needsDraft: true,
+              });
+              continue;
+            }
+            const draftRevision = expectedRev ?? post.revision;
+            await child(
+              "update_social_post",
+              {
+                projectId: cuso.projectId,
+                postId: piece.id,
+                revision: draftRevision,
+                text: written.draft,
+                ...(written.firstComment?.trim()
+                  ? { firstComment: written.firstComment }
+                  : {}),
+              },
+              sourceVersionId
+                ? { cmoBaseVersionId: sourceVersionId }
+                : undefined,
+            );
+            if (expectedRev !== undefined) {
+              expectedPostRevisions.set(piece.id, draftRevision + 1);
+            }
+            savedDrafts.set(piece.id, written.draft!);
+            savedDraftById.set(piece.id, written.draft!);
           } catch (error) {
-            refused.set(entry.id, {
-              draft: null,
+            refused.set(piece.id, {
+              draft: written.draft,
               reason: errorReason(error),
-              needsEntry: true,
-              needsDraft:
-                !savedDraftById.has(entry.id) &&
-                !byId.get(entry.id)?.draft?.trim(),
+              needsEntry: false,
+              needsDraft: true,
             });
           }
         }
       }
     }
-    for (const written of mine) {
-      if (Date.now() > deadline) break;
-      const piece = byId.get(written.id)!;
-      if (refused.has(piece.id)) continue;
-      const prior = repairRefusals?.get(piece.id);
-      const draft = written.draft?.trim();
-      if (!draft || (!prior?.needsDraft && piece.draft?.trim())) continue;
-      if (prior?.mustChangeDraft && prior.draft && draft === prior.draft.trim())
-        continue;
-      const writtenFirstComment = written.firstComment?.trim() || null;
-      try {
-        const expectedRev = expectedPostRevisions.get(piece.id);
-        const post = await getSocialPost({
-          projectId: cuso.projectId,
-          postId: piece.id,
-          workspaceId: authorized.turn.workspaceId,
-        });
-        if (
-          (sourceVersionId && post.marketingStrategyId !== sourceVersionId) ||
-          (expectedRev !== undefined && post.revision !== expectedRev)
-        ) {
-          throw new SokoBotRuntimeConflictError(
-            `Post ${piece.id} changed while pieces were being written; reread the latest month before writing drafts`,
-          );
-        }
-        const postProvider =
-          typeof post.provider === "string" ? post.provider : piece.channel;
-        const effectiveFirstComment =
-          writtenFirstComment ??
-          (typeof post.firstComment === "string" && post.firstComment.trim()
-            ? post.firstComment.trim()
-            : null);
-        const postThreadTexts = Array.isArray(post.threadParts)
-          ? post.threadParts.map((part) => part.text)
-          : [];
-        const postFormat =
-          typeof post.planning?.format === "string"
-            ? post.planning.format
-            : piece.format;
-        const preflight = cmoWriterDraftPreflightProblems({
-          provider: postProvider,
-          format: postFormat,
-          draft,
-          firstComment: effectiveFirstComment,
-          threadTexts: postThreadTexts,
-          subscriptionType: post.socialConnection?.subscriptionType ?? null,
-          offerLineRequired: offers.has(piece.id),
-        });
-        if (preflight.length > 0) {
-          refused.set(piece.id, {
-            draft: written.draft,
-            reason: preflight.join("\n"),
-            needsEntry: false,
-            needsDraft: true,
-          });
-          continue;
-        }
-        const draftRevision = expectedRev ?? post.revision;
-        await child(
-          "update_social_post",
-          {
-            projectId: cuso.projectId,
-            postId: piece.id,
-            revision: draftRevision,
-            text: written.draft,
-            ...(written.firstComment?.trim()
-              ? { firstComment: written.firstComment }
-              : {}),
-          },
-          sourceVersionId ? { cmoBaseVersionId: sourceVersionId } : undefined,
-        );
-        if (expectedRev !== undefined) {
-          expectedPostRevisions.set(piece.id, draftRevision + 1);
-        }
-        savedDrafts.set(piece.id, written.draft!);
-        savedDraftById.set(piece.id, written.draft!);
-      } catch (error) {
-        refused.set(piece.id, {
-          draft: written.draft,
-          reason: errorReason(error),
-          needsEntry: false,
-          needsDraft: true,
-        });
-      }
-    }
+    droppedOnDeadline += droppedOnDeadlineIds.size;
     return { refused, savedEntries, savedDrafts };
   };
 
@@ -1653,6 +1868,7 @@ export async function writeCmoMonthPieces(
     (childPieces.length > 0 ? cmoWriterChunks(childPieces).length : 0);
   const pieceChunkKey = new Map<string, number>();
   const chunkProofByKey = new Map<number, string[]>();
+  chunksLaunched += primaryChunks.length;
   await Promise.all(
     primaryChunks.map((chunk, index) => {
       const chunkIds = new Set(chunk.map((piece) => piece.id));
@@ -1672,7 +1888,7 @@ export async function writeCmoMonthPieces(
         deadline,
         { reasoningEffort, chunkTimeoutMs },
       )
-        .catch(chunkFailed(input.turnId))
+        .catch(chunkFailed(input.turnId, recordChunkFailure))
         .then((results) => saveInTurn(results, chunkIds));
     }),
   );
@@ -1684,6 +1900,7 @@ export async function writeCmoMonthPieces(
     const childChunks = cmoWriterChunks(
       readyChildPieces.map(hydrateVideoChild),
     );
+    chunksLaunched += childChunks.length;
     const phase2Said =
       savedDraftById.size > 0
         ? cmoSaidLines([
@@ -1711,7 +1928,7 @@ export async function writeCmoMonthPieces(
           deadline,
           { reasoningEffort, chunkTimeoutMs },
         )
-          .catch(chunkFailed(input.turnId))
+          .catch(chunkFailed(input.turnId, recordChunkFailure))
           .then((results) => saveInTurn(results, chunkIds));
       }),
     );
@@ -1787,6 +2004,7 @@ export async function writeCmoMonthPieces(
         lead: cmoChunkProof(proof, index, list.length),
       })),
     ];
+    chunksLaunched += repairSpecs.length;
     const repaired = await Promise.all(
       repairSpecs.map(({ chunk, lead }) =>
         writeChunk(
@@ -1802,7 +2020,7 @@ export async function writeCmoMonthPieces(
           deadline,
           { reasoningEffort, chunkTimeoutMs },
         )
-          .catch(chunkFailed(input.turnId))
+          .catch(chunkFailed(input.turnId, recordChunkFailure))
           .then((results) => ({
             chunkIds: new Set(chunk.map((piece) => piece.id)),
             results,
@@ -1827,6 +2045,7 @@ export async function writeCmoMonthPieces(
             repairedDraftIds.add(id);
           } else {
             refused.delete(id);
+            repairedCount += 1;
           }
         }
       }
@@ -1867,6 +2086,7 @@ export async function writeCmoMonthPieces(
             });
           } else {
             refused.delete(id);
+            repairedCount += 1;
           }
         }
       } else {
@@ -1933,7 +2153,7 @@ export async function writeCmoMonthPieces(
     emitCoreError(
       {
         operation: "cmo_month_writer",
-        turn: { id: input.turnId },
+        turn: { id: authorized.turn.id },
         project: { id: cuso.projectId },
       },
       {
@@ -1941,7 +2161,15 @@ export async function writeCmoMonthPieces(
         why: "Every chunk of a write_month_pieces call failed; no piece was refused",
         fix: "Look up the chunk warnings of this turn (failure) and fix the writer; the month waits until then.",
       },
-      { alert: "cmo_month_writer_failed", left },
+      {
+        alert: "cmo_month_writer_failed",
+        ...writerSummaryFields({
+          batch: batch.length,
+          written,
+          refused: 0,
+          left,
+        }),
+      },
     );
     return {
       written,
@@ -1950,6 +2178,12 @@ export async function writeCmoMonthPieces(
       next: "Core's writer failed on our side and wrote nothing; we are alerted. Do not call write_month_pieces again in this run. End the run with one sentence: the month is paused by a fault on our side.",
     };
   }
+  emitWriterSummary({
+    batch: batch.length,
+    written,
+    refused: refused.size,
+    left,
+  });
   return {
     written,
     // Ids first: a stored receipt over 16 KB keeps only this list whole.
