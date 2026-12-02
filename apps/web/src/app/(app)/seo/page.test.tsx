@@ -3,8 +3,17 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createFormats } from "@/i18n/time-format";
+import { nextDynamicLoaded } from "@/test/next-dynamic";
 import german from "../../../../messages/de.json";
 import messages from "../../../../messages/en.json";
 import { SEO_AUDIT_LIST_PAGE_MAX } from "./components/seo-audit-status";
@@ -15,6 +24,10 @@ import {
   seoTestWorkspace,
 } from "./components/seo-test-fixture";
 import SeoPage from "./page";
+
+// The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
+vi.mock("next/dynamic", () => import("@/test/next-dynamic"));
+beforeAll(nextDynamicLoaded);
 
 const m = vi.hoisted(() => ({
   listAudits: vi.fn(),

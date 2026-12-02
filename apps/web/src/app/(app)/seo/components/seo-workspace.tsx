@@ -15,9 +15,10 @@ import {
   RotateCw,
   Settings2,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import {
   seoClientReadNeedsPage,
   seoLoadErrorStatus,
@@ -38,22 +39,15 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
+import { usePreloadWhenIdle } from "@/hooks/effects/use-preload-when-idle";
 import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
 import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";
-import { SeoActions } from "./seo-actions";
 import { SeoAgentHome } from "./seo-agent-home";
-import { SeoAnalysisDialog } from "./seo-analysis-dialog";
 import { SeoAskButton } from "./seo-ask-button";
 import { seoAuditNameIsHome } from "./seo-audit-name";
-import { SeoBriefDialog } from "./seo-brief-dialog";
 import { SeoChatPanel } from "./seo-chat-panel";
-import { SeoEditDialog } from "./seo-edit-dialog";
-import { SeoImproveDialog } from "./seo-improve";
-import { SeoHealth } from "./seo-overview";
-import { SeoPageChangeDialog } from "./seo-page-change-dialog";
 import { SeoPageError } from "./seo-page-error";
-import { SeoRankings } from "./seo-rankings";
 import { seoReportVersions } from "./seo-report-files-model";
 import { SeoRunButton } from "./seo-run-button";
 import { SeoRuns } from "./seo-runs";
@@ -67,12 +61,75 @@ import {
 } from "./seo-scope-bar";
 import { seoCheckRunning, seoRunAction } from "./seo-setup-model";
 import { SeoEmpty, SeoPageLink } from "./seo-shared";
-import { SeoStatisticsDialog } from "./seo-statistics-dialog";
 import { savedSeoStatistics } from "./seo-statistics-model";
-import { SeoTraffic } from "./seo-traffic";
 import { seoChannelLabel } from "./seo-traffic-model";
 import { SeoWorkspaceMenu } from "./seo-workspace-menu";
 import { useSeoWorkspace } from "./use-seo-workspace";
+
+// The Agent tab is the default view and stays in this chunk. The other tabs and every dialog load on their own
+// chunks: a tab named in the URL still renders on the server and preloads its chunk, the rest warm once the page
+// is idle, or when the reader points at a tab.
+// Each `dynamic` keeps its `import()` inline, where Next reads it to preload a server-rendered view's chunk.
+const SeoTraffic = dynamic(() =>
+  import("./seo-traffic").then((module) => module.SeoTraffic),
+);
+const SeoRankings = dynamic(() =>
+  import("./seo-rankings").then((module) => module.SeoRankings),
+);
+const SeoActions = dynamic(() =>
+  import("./seo-actions").then((module) => module.SeoActions),
+);
+const SeoHealth = dynamic(() =>
+  import("./seo-overview").then((module) => module.SeoHealth),
+);
+const SeoBriefDialog = dynamic(() =>
+  import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
+);
+const SeoEditDialog = dynamic(() =>
+  import("./seo-edit-dialog").then((module) => module.SeoEditDialog),
+);
+const SeoAnalysisDialog = dynamic(() =>
+  import("./seo-analysis-dialog").then((module) => module.SeoAnalysisDialog),
+);
+const SeoPageChangeDialog = dynamic(() =>
+  import("./seo-page-change-dialog").then(
+    (module) => module.SeoPageChangeDialog,
+  ),
+);
+const SeoStatisticsDialog = dynamic(() =>
+  import("./seo-statistics-dialog").then(
+    (module) => module.SeoStatisticsDialog,
+  ),
+);
+const SeoImproveDialog = dynamic(() =>
+  import("./seo-improve").then((module) => module.SeoImproveDialog),
+);
+
+const SEO_TAB_LOADERS: Record<
+  Exclude<SeoTab, "agent">,
+  () => Promise<unknown>
+> = {
+  traffic: () => import("./seo-traffic"),
+  rankings: () => import("./seo-rankings"),
+  actions: () =>
+    Promise.all([import("./seo-actions"), import("./seo-overview")]),
+};
+
+function preloadSeoTab(tab: SeoTab) {
+  if (tab !== "agent") void SEO_TAB_LOADERS[tab]();
+}
+
+function preloadSeoWorkspaceParts() {
+  return Promise.all([
+    ...Object.values(SEO_TAB_LOADERS).map((load) => load()),
+    import("./seo-brief-dialog"),
+    import("./seo-edit-dialog"),
+    import("./seo-analysis-dialog"),
+    import("./seo-page-change-dialog"),
+    import("./seo-statistics-dialog"),
+    import("./seo-improve"),
+  ]);
+}
 
 /** A load faster than this shows no skeleton at all. */
 const SKELETON_DELAY_MS = 150;
@@ -96,6 +153,38 @@ function TabIcon({ tab }: { tab: SeoTab }) {
   return <Icon className="size-4 max-sm:hidden" />;
 }
 
+/**
+ * The shape of a tab: a panel of white cards. The bones sit inside the cards, because a bone on the panel has the
+ * panel's own colour. The short fade keeps a fast load from flashing it.
+ */
+function SeoTabSkeleton() {
+  const t = useTranslations("App.Seo");
+  return (
+    <div
+      role="status"
+      className={cn(HOLDER_CLASS, "content-in space-y-3")}
+      style={{ animationDelay: `${SKELETON_DELAY_MS}ms` }}
+    >
+      <span className="sr-only">{t("loading")}</span>
+      <Skeleton className="mx-2 mt-1 h-4 w-24" />
+      <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4")}>
+        <Skeleton className="h-6 w-48 max-w-full" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
+      {SKELETON_ROWS.map((row) => (
+        <div
+          key={row}
+          className={cn(HOLDER_ITEM_CLASS, "flex items-center gap-3 p-4")}
+        >
+          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function SeoWorkspace({
   workspace,
   listProjectId = null,
@@ -105,6 +194,7 @@ export function SeoWorkspace({
 }) {
   const t = useTranslations("App.Seo");
   const model = useSeoWorkspace(workspace);
+  usePreloadWhenIdle(preloadSeoWorkspaceParts);
   const setup = model.setup;
   // Phones show the agent first; pages and filters open on demand (always open from md up).
   // With only the date filter left, its own button is enough and needs no fold.
@@ -456,6 +546,9 @@ export function SeoWorkspace({
               <TabsTrigger
                 key={tab}
                 value={tab}
+                // Warm the tab's chunk on the way to a click or a key press.
+                onPointerEnter={() => preloadSeoTab(tab)}
+                onFocus={() => preloadSeoTab(tab)}
                 className={cn(
                   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
                   "gap-1.5 max-sm:min-h-9 max-sm:flex-1 max-sm:px-1.5",
@@ -546,34 +639,7 @@ export function SeoWorkspace({
               {t("invalidDates")}
             </p>
           ) : (
-            // The shape of a tab: a panel of white cards. The bones sit inside
-            // the cards, because a bone on the panel has the panel's own colour.
-            // The short fade keeps a fast load from flashing it.
-            <div
-              role="status"
-              className={cn(HOLDER_CLASS, "content-in space-y-3")}
-              style={{ animationDelay: `${SKELETON_DELAY_MS}ms` }}
-            >
-              <span className="sr-only">{t("loading")}</span>
-              <Skeleton className="mx-2 mt-1 h-4 w-24" />
-              <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4")}>
-                <Skeleton className="h-6 w-48 max-w-full" />
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-2/3" />
-              </div>
-              {SKELETON_ROWS.map((row) => (
-                <div
-                  key={row}
-                  className={cn(
-                    HOLDER_ITEM_CLASS,
-                    "flex items-center gap-3 p-4",
-                  )}
-                >
-                  <Skeleton className="size-8 shrink-0 rounded-full" />
-                  <Skeleton className="h-4 w-2/3" />
-                </div>
-              ))}
-            </div>
+            <SeoTabSkeleton />
           )
         ) : (
           // While another day loads, the page in view dims: its numbers are of the day before the pick.
@@ -588,11 +654,16 @@ export function SeoWorkspace({
             <TabsContent value="agent" className="stagger">
               <SeoAgentHome model={model} />
             </TabsContent>
+            {/* A tab whose chunk is still on its way shows the loading shape of a tab. */}
             <TabsContent value="traffic" className="stagger">
-              <SeoTraffic model={model} />
+              <Suspense fallback={<SeoTabSkeleton />}>
+                <SeoTraffic model={model} />
+              </Suspense>
             </TabsContent>
             <TabsContent value="rankings" className="stagger space-y-6">
-              <SeoRankings model={model} />
+              <Suspense fallback={<SeoTabSkeleton />}>
+                <SeoRankings model={model} />
+              </Suspense>
             </TabsContent>
             {/* What to do first, then what the checks found: the health of the site stands under its fixes. */}
             <TabsContent
@@ -600,8 +671,10 @@ export function SeoWorkspace({
               value="actions"
               className="stagger focus-visible:outline-ring scroll-mt-4 space-y-6 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4"
             >
-              <SeoActions model={model} openPage={openPage} />
-              <SeoHealth model={model} />
+              <Suspense fallback={<SeoTabSkeleton />}>
+                <SeoActions model={model} openPage={openPage} />
+                <SeoHealth model={model} />
+              </Suspense>
             </TabsContent>
           </div>
         )}
@@ -613,7 +686,8 @@ export function SeoWorkspace({
         </>
       ) : null}
       {!unavailable ? (
-        <>
+        // A dialog opens once its chunk is in; the page around it stays as it is.
+        <Suspense fallback={null}>
           {model.dialog === "brief" ? (
             <SeoBriefDialog key={model.viewerKey} model={model} />
           ) : null}
@@ -638,7 +712,7 @@ export function SeoWorkspace({
           {model.dialog === "improve" ? (
             <SeoImproveDialog key={dialogKey} model={model} />
           ) : null}
-        </>
+        </Suspense>
       ) : null}
     </div>
   );

@@ -35,6 +35,7 @@ import {
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
+import { usePreloadWhenIdle } from "@/hooks/effects/use-preload-when-idle";
 import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived";
 import { cn } from "@/lib/utils";
 import { seoAuditHref, seoIndexHref, seoProjectHref } from "../seo-href";
@@ -45,6 +46,7 @@ import {
 } from "./seo-audit-onboarding";
 import { seoAuditRowState } from "./seo-audit-status";
 import { SeoDate } from "./seo-shared";
+import { loadSeoWorkspace } from "./seo-workspace-entry";
 import { useCreateSeoAudit } from "./use-create-seo-audit";
 import { useSeoAuditList } from "./use-seo-audit-list";
 
@@ -77,6 +79,8 @@ export function SeoAuditIndex({
 }) {
   const t = useTranslations("App.Seo");
   const tSearch = useTranslations("App.PageSearch");
+  // An Audit opens the workspace next: its chunk loads while the list is idle.
+  usePreloadWhenIdle(loadSeoWorkspace);
   const { audits, nextCursor } = useSeoAuditList(
     { audits: serverAudits, nextCursor: serverNextCursor },
     { projectId, archived, cursor, searching },
