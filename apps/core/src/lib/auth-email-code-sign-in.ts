@@ -102,14 +102,6 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
               ? new APIError("CONFLICT", { code: X_ACCOUNT_EXISTS })
               : userAlreadyExists();
           const internalAdapter = ctx.context.internalAdapter;
-          if (
-            xSignUp &&
-            (await internalAdapter.findUserByEmail(
-              ctx.body.email.toLowerCase(),
-            ))
-          ) {
-            throw existingAccount();
-          }
           try {
             const result = await runWithTransaction(
               ctx.context.adapter,

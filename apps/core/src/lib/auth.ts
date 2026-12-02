@@ -125,7 +125,7 @@ import {
   validateUpdatedUserName,
   validateUserNameLength,
 } from "./auth-user-name";
-import { xIdentity } from "./auth-x-identity";
+import { validateXUser, xIdentity } from "./auth-x-identity";
 import {
   betterAuthLogger,
   captureBetterAuthOAuthErrorURL,
@@ -616,6 +616,7 @@ export const auth = betterAuth({
     autoSignInAfterVerification: true,
   },
   user: {
+    validateUserInfo: validateXUser,
     changeEmail: {
       enabled: true,
     },

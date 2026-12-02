@@ -9,7 +9,7 @@ import {
   accountOptions,
   getTwitterProviderOptions,
 } from "./auth-social-providers";
-import { xIdentity } from "./auth-x-identity";
+import { validateXUser, xIdentity } from "./auth-x-identity";
 
 const origin = "https://auth.example.com";
 const email = "ada@example.com";
@@ -60,6 +60,7 @@ function createAuth(confirmedEmail?: string, baseURL = origin, proxy = false) {
       }),
     },
     account: accountOptions,
+    user: { validateUserInfo: validateXUser },
     plugins: [
       xIdentity(),
       emailCodeSignIn(
@@ -253,6 +254,13 @@ describe("X sign-in", () => {
     const attempt = new URL(
       response.headers.get("location") ?? "",
     ).searchParams.get("xAttempt");
+    const unproven = await send("/sign-in/email-otp", {
+      email,
+      otp,
+      xSignUpAttempt: attempt,
+    });
+    expect(await unproven.json()).toMatchObject({ code: "INVALID_OTP" });
+    await send("/email-otp/send-verification-otp", { email, type: "sign-in" });
     const refused = await send("/sign-in/email-otp", {
       email,
       otp,
@@ -263,17 +271,23 @@ describe("X sign-in", () => {
     expect(db.user).toHaveLength(1);
   });
 
-  it("connects X without a provider email from a verified local session", async () => {
-    const { callback, db, send } = createAuth();
-    await send("/email-otp/send-verification-otp", { email, type: "sign-in" });
-    await send("/sign-in/email-otp", { email, otp, name: "Original" });
-    const response = await callback("/link-social");
-    expect(response.headers.get("location")).toBe(`${origin}/connections`);
-    expect(db.account).toMatchObject([
-      { providerId: "twitter", providerHandle: "@ada" },
-    ]);
-    expect(db.user).toMatchObject([{ email, name: "Original" }]);
-  });
+  it.each([undefined, "other@example.com"])(
+    "connects X from a verified local session when its provider email is %s",
+    async (confirmedEmail) => {
+      const { callback, db, send } = createAuth(confirmedEmail);
+      await send("/email-otp/send-verification-otp", {
+        email,
+        type: "sign-in",
+      });
+      await send("/sign-in/email-otp", { email, otp, name: "Original" });
+      const response = await callback("/link-social");
+      expect(response.headers.get("location")).toBe(`${origin}/connections`);
+      expect(db.account).toMatchObject([
+        { providerId: "twitter", providerHandle: "@ada" },
+      ]);
+      expect(db.user).toMatchObject([{ email, name: "Original" }]);
+    },
+  );
 
   it("starts email confirmation in the preview after the production OAuth proxy", async () => {
     const previewOrigin = "https://preview.example.com";

@@ -38,7 +38,7 @@ const request = defineRequestState<{
   linked?: boolean;
 }>(() => ({}));
 
-const validateXUser: NonNullable<
+export const validateXUser: NonNullable<
   NonNullable<BetterAuthOptions["user"]>["validateUserInfo"]
 > = async ({ user, source }, ctx) => {
   if (source.oauth?.providerId !== "twitter") return;
@@ -70,11 +70,15 @@ const validateXUser: NonNullable<
 
   const state = await getOAuthState();
   if (!state?.link) return { error: X_ACCOUNT_EXISTS };
-  if (confirmedEmail) return;
+  if (
+    confirmedEmail &&
+    user.email?.toLowerCase() === state.link.email.toLowerCase()
+  )
+    return;
 
   // Better Auth has validated the explicit link's initiating session before
-  // calling this hook. For X without email, use the signed-in user's existing
-  // verified address and the X subject from the completed OAuth exchange.
+  // calling this hook. Use the signed-in user's verified local address when
+  // X supplies a different address or no address at all.
   const { userId, email } = state.link;
   const adapter = ctx.context.internalAdapter;
   const owner = await adapter.findUserById(userId);
@@ -171,7 +175,6 @@ export function xIdentity() {
     },
     init: () => ({
       options: {
-        user: { validateUserInfo: validateXUser },
         databaseHooks: {
           account: {
             create: { before: storeXAccountIdentity },
