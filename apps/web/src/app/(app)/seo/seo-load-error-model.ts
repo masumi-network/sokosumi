@@ -64,6 +64,8 @@ interface SeoLoadRecoveryInput {
   listProjectId?: string | null;
   status?: number;
   invalidFilters?: boolean;
+  /** The link names an audit ID that cannot exist, such as one cut off when pasted. */
+  brokenLink?: boolean;
   owner?: SeoOwner;
   hasSelection?: boolean;
 }
@@ -72,9 +74,18 @@ export function seoLoadRecovery({
   listProjectId = null,
   status,
   invalidFilters = false,
+  brokenLink = false,
   owner,
   hasSelection = false,
 }: SeoLoadRecoveryInput) {
+  if (brokenLink)
+    return {
+      contextual: false,
+      canRetry: false,
+      titleKey: "brokenLinkTitle" as const,
+      bodyKey: "brokenLinkBody" as const,
+      allPagesHref: null,
+    };
   const contextual =
     status !== undefined && CONTEXT_UNAVAILABLE_STATUSES.has(status);
   // A Project owner is the Project's own SEO workspace: without `view` the page lists its Audits.

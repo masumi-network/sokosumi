@@ -40,10 +40,14 @@ export default async function SeoPage({
   const parsed = readSeoPageQuery(raw);
   if (!parsed.success) {
     const scope = seoPageQuerySchema.shape.projectId.safeParse(raw.projectId);
+    const brokenLink =
+      raw.auditId !== undefined &&
+      !seoPageQuerySchema.shape.auditId.safeParse(raw.auditId).success;
     return (
       <WorkspacePageShell title={t("title")}>
         <SeoPageError
-          invalidFilters
+          invalidFilters={!brokenLink}
+          brokenLink={brokenLink}
           resetHref={seoIndexHref(scope.data ?? null)}
         />
       </WorkspacePageShell>

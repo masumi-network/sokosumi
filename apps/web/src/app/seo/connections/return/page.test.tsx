@@ -98,6 +98,44 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+vi.mock("next-intl/server", async () => {
+  const { createTranslator } = await import("next-intl");
+  return {
+    getTranslations: async (
+      namespace: "App.Metadata.Title" | "App.Seo.connections",
+    ) => createTranslator({ locale: "en", messages, namespace }),
+  };
+});
+
+describe("the return tab", () => {
+  it("names itself in the browser tab", async () => {
+    const { generateMetadata } = await import("./layout");
+    expect(await generateMetadata()).toEqual({
+      title: `Sokosumi - ${messages.App.Seo.connections.callbackTitle}`,
+    });
+  });
+
+  it("tells a visitor without a Google approval how to start one", async () => {
+    window.name = "";
+    await act(async () =>
+      render(
+        <NextIntlClientProvider
+          locale="en"
+          messages={pickMessages(messages, GLOBAL_MESSAGE_PATHS)}
+          onError={() => {}}
+        >
+          <ReturnLayout>
+            <SeoConnectionReturnPage />
+          </ReturnLayout>
+        </NextIntlClientProvider>,
+      ),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      messages.App.Seo.connections.invalidCallback,
+    );
+  });
+});
+
 describe("native SEO callback recovery", () => {
   it("completes in an ordinary tab without nonce, storage, or opener and returns only to its Audit", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
