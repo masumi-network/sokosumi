@@ -19,17 +19,19 @@ const PROJECTS = [
   { name: "desktop", width: 1440, height: 900 },
 ];
 
+// Phone: You > SEO. Wider screens: the rail's Marketing section > SEO.
 async function openSeo(page: Page) {
   const you = page.getByRole("link", { name: "You", exact: true });
-  const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-  const sidebarSeo = page.getByRole("link", { name: "SEO", exact: true });
-  await you.or(showSidebar).or(sidebarSeo).first().waitFor();
+  const marketing = page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("button", { name: "Marketing" });
+  await you.or(marketing).first().waitFor();
   if (await you.isVisible()) {
     await you.click();
     await page.getByTestId("you-seo").click();
   } else {
-    if (await showSidebar.isVisible()) await showSidebar.click();
-    await sidebarSeo.click();
+    await marketing.click();
+    await page.getByRole("link", { name: "SEO", exact: true }).click();
   }
 }
 
@@ -69,7 +71,8 @@ for (const { name: size, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      // Home redirects to Chat; a click before that lands on a page that goes away.
+      await page.waitForURL(/\/chat/);
 
       await openSeo(page);
       await page
