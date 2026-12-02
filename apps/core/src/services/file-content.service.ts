@@ -1,6 +1,6 @@
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { BlobNotFoundError } from "@vercel/blob";
+import { BlobNotFoundError, BlobPreconditionFailedError } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
 
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
@@ -360,7 +360,10 @@ export async function openStoredFileContentStream(input: {
     contentType,
     size: read.size,
     displayName: input.displayName,
-    entityTag: input.entityTag,
+    // Text is edited and saved back, so its tag is the stored object's own:
+    // the tag then always names the bytes it came with, even when storage
+    // answers with a copy from before the last save.
+    entityTag: contentType.startsWith("text/") ? read.etag : input.entityTag,
     inline: !input.download && isInlineRenderable(contentType),
     contentRange: read.contentRange,
   };
@@ -391,15 +394,6 @@ export async function saveFileText(input: {
   if (!mime.startsWith("text/")) {
     throw unprocessableEntity("Only text files can be edited");
   }
-  // ponytail: check-then-write, so two saves in the same few ms can both pass.
-  // A row lock on the resource fixes it if that ever shows up.
-  // A proxy may have weakened the tag it passed on (`W/"…"`).
-  if (
-    input.ifMatch.replace(/^W\//, "").replace(/^"|"$/g, "") !==
-    entityTagFor(row)
-  ) {
-    throw conflict("The file changed since you opened it");
-  }
   const sizeBytes = Buffer.byteLength(input.text, "utf8");
   const key = {
     workspaceId: input.workspaceId,
@@ -407,29 +401,31 @@ export async function saveFileText(input: {
     ownerId: input.ownerId,
     pathname: row.objectKey,
   };
-  // A second save that passed the check at the same moment loses the race
-  // for the next revision number: that is a conflict, not a server error.
-  const { resourceId } = await reserveDriveUploadResource({
-    key,
-    displayName: row.displayName,
-    mimeType: mime,
-    sizeBytes,
+  // The write itself is the check: storage refuses it unless the object is
+  // still the one the caller read. A proxy may have weakened the tag
+  // (`W/"…"`) and the header wraps it in quotes.
+  const put = await drivePut(row.objectKey, input.text, {
+    contentType: mime,
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    ifMatch: input.ifMatch.replace(/^W\//, "").replace(/^"|"$/g, ""),
   }).catch((error: unknown) => {
-    if ((error as { code?: string }).code === "P2002") {
+    if (error instanceof BlobPreconditionFailedError) {
       throw conflict("The file changed since you opened it");
     }
     throw error;
   });
-  await drivePut(row.objectKey, input.text, {
-    contentType: mime,
-    addRandomSuffix: false,
-    allowOverwrite: true,
+  await reserveDriveUploadResource({
+    key,
+    displayName: row.displayName,
+    mimeType: mime,
+    sizeBytes,
   });
   await activateDriveUploadResource({ key, sizeBytes, mimeType: mime });
   nudgeFileIndexing();
   const contentRevision = row.contentRevision + 1;
   return {
-    entityTag: entityTagFor({ resourceId, contentRevision }),
+    entityTag: put.etag,
     contentRevision,
     sizeBytes,
   };
