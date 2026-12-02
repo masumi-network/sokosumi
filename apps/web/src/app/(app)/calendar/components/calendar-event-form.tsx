@@ -473,36 +473,41 @@ export function CalendarEventForm({
               </p>
               {findTime ? (
                 <div className="grid gap-1" data-testid="calendar-find-a-time">
-                  <span className="text-muted-foreground">
-                    {t("form.freeTitle")}
-                  </span>
                   {slots.length > 0 ? (
-                    <div className="flex flex-wrap gap-1">
-                      {slots.map((slot) => (
-                        <button
-                          aria-pressed={
-                            slot.date === values.date &&
-                            slot.start === values.start
-                          }
-                          className="border-border hover:bg-quinary aria-pressed:border-foreground aria-pressed:bg-muted aria-pressed:font-medium h-7 rounded-full border px-2.5 text-xs tabular-nums"
-                          key={`${slot.date}T${slot.start}`}
-                          onClick={() => handlePickSlot(slot)}
-                          type="button"
-                        >
-                          {format.dateTime(new Date(`${slot.date}T12:00:00Z`), {
-                            weekday: "short",
-                            day: "numeric",
-                            month: "short",
-                            timeZone: "UTC",
-                          })}
-                          {`, ${format.dateTime(
-                            new Date(`${slot.date}T${slot.start}:00Z`),
-                            "time",
-                            { timeZone: "UTC" },
-                          )}`}
-                        </button>
-                      ))}
-                    </div>
+                    <>
+                      <span className="text-muted-foreground">
+                        {t("form.freeTitle")}
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {slots.map((slot) => (
+                          <button
+                            aria-pressed={
+                              slot.date === values.date &&
+                              slot.start === values.start
+                            }
+                            className="border-border hover:bg-quinary aria-pressed:border-foreground aria-pressed:bg-muted aria-pressed:font-medium h-7 rounded-full border px-2.5 text-xs tabular-nums"
+                            key={`${slot.date}T${slot.start}`}
+                            onClick={() => handlePickSlot(slot)}
+                            type="button"
+                          >
+                            {format.dateTime(
+                              new Date(`${slot.date}T12:00:00Z`),
+                              {
+                                weekday: "short",
+                                day: "numeric",
+                                month: "short",
+                                timeZone: "UTC",
+                              },
+                            )}
+                            {`, ${format.dateTime(
+                              new Date(`${slot.date}T${slot.start}:00Z`),
+                              "time",
+                              { timeZone: "UTC" },
+                            )}`}
+                          </button>
+                        ))}
+                      </div>
+                    </>
                   ) : (
                     <p className="text-muted-foreground leading-4">
                       {t("form.freeNone")}

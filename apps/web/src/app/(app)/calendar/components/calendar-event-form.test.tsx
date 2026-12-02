@@ -181,5 +181,8 @@ describe("CalendarEventForm find a time", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "No time without a visible conflict in this view.",
     );
+    expect(screen.getByTestId("calendar-find-a-time")).not.toHaveTextContent(
+      "No conflicts we can see",
+    );
   });
 });
