@@ -12163,37 +12163,67 @@ describe("Soko Bot project social tools", () => {
       text: "Generic advice line.",
     });
 
-    // (b) Scoped mid-month production (entryIds present): passes skipHookRule: true while still hard-refusing duplicate openings.
+    // (b) Scoped mid-month production (entryIds present): passes skipHookRule: true,
+    // loads cmo.production.snapshot only once (reused from assertItemsInCmoProductionScope),
+    // attributes opening.costUsd to EMBEDDING_MODEL, and still hard-refuses duplicate openings.
+    const { EMBEDDING_MODEL } = await import("@/lib/embeddings");
+    let snapshotLookupCount = 0;
     snapshotData = {
       versionId: "strat-v1",
       approvedAtMs: 1_795_249_520_088,
       postRevisions: { [postId]: 2 },
       entryIds: [postId],
     };
+    runtimeEventFindFirstMock.mockImplementation(
+      async (args: { where?: { type?: string } }) => {
+        if (args?.where?.type === "cmo.production.snapshot") {
+          snapshotLookupCount += 1;
+          return { data: snapshotData };
+        }
+        return null;
+      },
+    );
     social.linkedInOpening.mockResolvedValueOnce({
       problem:
         'Rewrite the post\'s first line: it opens like another LinkedIn post of the month ("Launch walkthrough").',
-      costUsd: 0,
+      costUsd: 0.000_05,
     });
-    await expect(
-      new SokoBotRuntimeService().executeTool({
-        ...SCOPE,
-        capability: "update_social_post",
-        toolCallId: "scoped-dup-opening",
-        input: {
-          projectId,
-          postId,
-          revision: 2,
-          text: "Launch walkthrough.\n\nDetails follow.",
-        },
-      }),
-    ).rejects.toThrow("opens like another LinkedIn post");
-    expect(social.linkedInOpening).toHaveBeenLastCalledWith({
-      postId,
-      workspaceId: SCOPE.workspaceId,
-      text: "Launch walkthrough.\n\nDetails follow.",
-      skipHookRule: true,
-    });
+    const appendSpy = vi
+      .spyOn(RuntimeEventLog.prototype, "append")
+      .mockResolvedValue(undefined);
+    try {
+      await expect(
+        new SokoBotRuntimeService().executeTool({
+          ...SCOPE,
+          capability: "update_social_post",
+          toolCallId: "scoped-dup-opening",
+          input: {
+            projectId,
+            postId,
+            revision: 2,
+            text: "Launch walkthrough.\n\nDetails follow.",
+          },
+        }),
+      ).rejects.toThrow("opens like another LinkedIn post");
+      expect(snapshotLookupCount).toBe(1);
+      expect(social.linkedInOpening).toHaveBeenLastCalledWith({
+        postId,
+        workspaceId: SCOPE.workspaceId,
+        text: "Launch walkthrough.\n\nDetails follow.",
+        skipHookRule: true,
+      });
+      expect(appendSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: {
+            modelId: EMBEDDING_MODEL,
+            usage: { costUsd: 0.000_05 },
+          },
+        }),
+      );
+    } finally {
+      appendSpy.mockRestore();
+    }
 
     // (c) Direct owner CHAT A/B hook edit (including shared CMO workspace member per ADR 0061):
     // succeeds with non-blocking warnings instead of hard-refusing, while still hard-refusing formatting errors.
@@ -12323,6 +12353,50 @@ describe("Soko Bot project social tools", () => {
         },
       }),
     ).rejects.toThrow("uses Markdown");
+
+    // (d) Nested background/child CHAT turn (chainDepth > 0) does NOT qualify as a
+    // direct owner CHAT edit and still hard-blocks on semantic and media-reuse checks.
+    turnFindUniqueMock.mockResolvedValue(
+      baseTurn({
+        source: "CHAT",
+        versionId: "cmo-v30",
+        chainDepth: 1,
+      }),
+    );
+    social.updateProblems.mockResolvedValueOnce([
+      'Use another picture: "hero.png" is already used.',
+    ]);
+    social.ownMessage.mockResolvedValueOnce({
+      problem:
+        'Rewrite the post: it says nearly what the post "Variant A" says.',
+      costUsd: 0,
+    });
+    social.linkedInOpening.mockResolvedValueOnce({
+      problem: null,
+      costUsd: 0,
+    });
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "nested-chat-blocked",
+        input: {
+          projectId,
+          postId,
+          revision: 3,
+          text: "Variant B copy from child turn.",
+          media: [media],
+        },
+      }),
+    ).rejects.toThrow(/Use another picture[\s\S]*says nearly what the post/);
+    expect(social.updateProblems).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ allowMonthMediaReuse: true }),
+    );
+    expect(social.linkedInOpening).toHaveBeenLastCalledWith({
+      postId,
+      workspaceId: SCOPE.workspaceId,
+      text: "Variant B copy from child turn.",
+    });
   });
 
   it("reopens rejected child soko_bot_tool_call rows in place on recoverable update_social_posts retries so zero FAILED rows remain", async () => {

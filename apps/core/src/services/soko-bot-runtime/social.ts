@@ -1,6 +1,5 @@
 import { type Prisma, type SocialPostStatus } from "@sokosumi/database";
 import {
-  CMO_PRODUCTION_TURN_PREFIX,
   getSokoBotVersion,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   type SokoBotCapability,
@@ -84,11 +83,7 @@ import {
   actsForOwner,
   requireSokoBotWorkspaceAccess,
 } from "./acting-scope";
-import {
-  assertItemsInCmoProductionScope,
-  chargeCheck,
-  loadCmoProductionTurnSnapshot,
-} from "./cmo";
+import { assertItemsInCmoProductionScope, chargeCheck } from "./cmo";
 import { type RuntimeOperations } from "./operations";
 import {
   claimAccountQuestion,
@@ -895,24 +890,14 @@ export async function executeSocialTool(
                 select: { clientTurnId: true },
               })
             : null;
-        const resolvedClientTurnId =
-          scopeTurn?.clientTurnId ?? authorized.turn.clientTurnId;
-        await assertItemsInCmoProductionScope({
+        const scopeSnapshot = await assertItemsInCmoProductionScope({
           turnId: authorized.turn.id,
-          clientTurnId: resolvedClientTurnId,
+          clientTurnId: scopeTurn?.clientTurnId ?? authorized.turn.clientTurnId,
           items: [{ id: params.postId }],
           refusalMessage:
             "This production run is scoped only to changed calendar entries; leave untouched posts alone.",
         });
-        if (
-          resolvedClientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
-          typeof loadCmoProductionTurnSnapshot === "function"
-        ) {
-          const snapshot = await loadCmoProductionTurnSnapshot(
-            authorized.turn.id,
-          );
-          isScopedCmoProductionTurn = snapshot?.entryIds !== undefined;
-        }
+        isScopedCmoProductionTurn = scopeSnapshot?.entryIds !== undefined;
       }
       // Resolved before the transaction: it reads the blob store, and a
       // serializable transaction should not wait on the network.
@@ -988,7 +973,11 @@ export async function executeSocialTool(
           ]);
           if (own) await chargeCheck(input, EMBEDDING_MODEL, own.costUsd);
           if (opening)
-            await chargeCheck(input, SOKO_BOT_JEV_MODEL, opening.costUsd);
+            await chargeCheck(
+              input,
+              skipLinkedInHookRule ? EMBEDDING_MODEL : SOKO_BOT_JEV_MODEL,
+              opening.costUsd,
+            );
           const checks = [own, opening].filter(
             (check): check is NonNullable<typeof check> => check !== null,
           );

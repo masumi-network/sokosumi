@@ -28,8 +28,13 @@ import {
 import {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
   SHORT_VIDEO_TEXT_FORMATS,
+  SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_TEXT_LIMITS,
   type SocialPostProvider,
+  socialPostFirstCommentLimit,
+  socialPostProviderLabel,
+  socialPostTextLength,
+  socialPostTextLimit,
   TALKING_VIDEO_SCRIPT_MAX_LENGTH,
   TALKING_VIDEO_SCRIPT_MIN_LENGTH,
 } from "@sokosumi/utils";
@@ -332,6 +337,7 @@ function cmoWriterDraftPreflightProblems(input: {
   draft: string;
   firstComment: string | null;
   threadTexts?: readonly string[];
+  subscriptionType?: string | null;
   offerLineRequired: boolean;
 }): string[] {
   const problems: string[] = [];
@@ -344,6 +350,33 @@ function cmoWriterDraftPreflightProblems(input: {
   }
   const normalizedProvider = input.provider.toLowerCase();
   if (isSocialPostProvider(normalizedProvider)) {
+    const textLimit = socialPostTextLimit(
+      normalizedProvider,
+      input.subscriptionType,
+    );
+    if (socialPostTextLength(normalizedProvider, input.draft) > textLimit) {
+      problems.push(
+        `Text must be at most ${textLimit.toLocaleString("en-US")} characters for ${socialPostProviderLabel(normalizedProvider)}`,
+      );
+    }
+    if (input.firstComment) {
+      const firstCommentLimit = socialPostFirstCommentLimit(
+        normalizedProvider,
+        input.subscriptionType,
+      );
+      const firstCommentCap =
+        firstCommentLimit ?? SOCIAL_POST_FIRST_COMMENT_MAX;
+      if (
+        socialPostTextLength(normalizedProvider, input.firstComment) >
+        firstCommentCap
+      ) {
+        problems.push(
+          firstCommentLimit === null
+            ? `First comment must be at most ${firstCommentCap.toLocaleString("en-US")} characters`
+            : `First comment must be at most ${firstCommentCap.toLocaleString("en-US")} characters for ${normalizedProvider}`,
+        );
+      }
+    }
     const formatting = socialPostFormattingError(normalizedProvider, {
       texts: [input.draft, input.firstComment, ...(input.threadTexts ?? [])],
       body: input.draft,
@@ -1516,22 +1549,6 @@ export async function writeCmoMonthPieces(
       if (prior?.mustChangeDraft && prior.draft && draft === prior.draft.trim())
         continue;
       const writtenFirstComment = written.firstComment?.trim() || null;
-      const preflight = cmoWriterDraftPreflightProblems({
-        provider: piece.channel,
-        format: piece.format,
-        draft,
-        firstComment: writtenFirstComment,
-        offerLineRequired: offers.has(piece.id),
-      });
-      if (preflight.length > 0) {
-        refused.set(piece.id, {
-          draft: written.draft,
-          reason: preflight.join("\n"),
-          needsEntry: false,
-          needsDraft: true,
-        });
-        continue;
-      }
       try {
         const expectedRev = expectedPostRevisions.get(piece.id);
         const post = await getSocialPost({
@@ -1561,29 +1578,23 @@ export async function writeCmoMonthPieces(
           typeof post.planning?.format === "string"
             ? post.planning.format
             : piece.format;
-        if (
-          postProvider.toLowerCase() !== piece.channel.toLowerCase() ||
-          effectiveFirstComment !== writtenFirstComment ||
-          postThreadTexts.length > 0 ||
-          postFormat !== piece.format
-        ) {
-          const postPreflight = cmoWriterDraftPreflightProblems({
-            provider: postProvider,
-            format: postFormat,
-            draft,
-            firstComment: effectiveFirstComment,
-            threadTexts: postThreadTexts,
-            offerLineRequired: false,
+        const preflight = cmoWriterDraftPreflightProblems({
+          provider: postProvider,
+          format: postFormat,
+          draft,
+          firstComment: effectiveFirstComment,
+          threadTexts: postThreadTexts,
+          subscriptionType: post.socialConnection?.subscriptionType ?? null,
+          offerLineRequired: offers.has(piece.id),
+        });
+        if (preflight.length > 0) {
+          refused.set(piece.id, {
+            draft: written.draft,
+            reason: preflight.join("\n"),
+            needsEntry: false,
+            needsDraft: true,
           });
-          if (postPreflight.length > 0) {
-            refused.set(piece.id, {
-              draft: written.draft,
-              reason: postPreflight.join("\n"),
-              needsEntry: false,
-              needsDraft: true,
-            });
-            continue;
-          }
+          continue;
         }
         const draftRevision = expectedRev ?? post.revision;
         await child(

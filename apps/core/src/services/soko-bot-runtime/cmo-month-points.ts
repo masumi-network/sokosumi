@@ -37,13 +37,17 @@ const LINK_IN_BIO = new Set(["instagram", "tiktok"]);
 const ACTION_STAGES = new Set(["action", "conversion"]);
 const OFFER_APPROACHES = ["promotional", "product-led"];
 const SCOPED_OFFER_SIGNAL_RE =
-  /\b(?:free\s+trial|(?:\d+-day\s+)?trial|sign[\s-]*up|signup|cta|call\s+to\s+action|book\s+a\s+demo|start\s+(?:a|your)\s+(?:free\s+)?(?:trial|account|plan)|(?:the|our|this|new|launch|special|pricing|limited[\s-]*time|intro(?:ductory)?)\s+offer|offer\s+(?:cta|link|page|code)|discount|promo(?:\s+code)?|waitlist|register\s+now|link\s+in\s+(?:bio|first\s+comment))\b/i;
+  /\b(?:(?:free|\d+-day)\s+trial|start\s+(?:a|your)\s+(?:free\s+)?(?:trial|account|plan)|sign[\s-]*up|signup|cta|call\s+to\s+action|(?:the|our|this|new|launch|special|pricing|limited[\s-]*time|intro(?:ductory)?)\s+offer|offer\s+(?:cta|link|page|code)|discount|promo(?:\s+code)?|waitlist|register\s+now)\b/gi;
+const VERB_NEGATION_PREFIX_RE =
+  /\b(?:don'?t|do\s+not|doesn'?t|does\s+not|never|avoid(?:ing)?|skip(?:ping)?|omit(?:ting)?|drop(?:ping)?)\b[^.!?\n;]{0,60}$/i;
+const PHRASE_NEGATION_PREFIX_RE = /\b(?:no|not|without)\b[^.!?\n;,]{0,45}$/i;
 
 type Entry = CmoCalendarEntry;
 
 /**
  * On a scoped mid-month patch, only promotional entries or entries whose own
- * brief/claim explicitly asks for an offer/trial/signup/CTA carry the offer CTA.
+ * brief/claim explicitly asks for an offer/trial/signup/CTA (and not under
+ * a negated instruction) carry the offer CTA.
  */
 export function cmoEntryRequestsOffer(
   entry: Pick<Entry, "approach" | "brief" | "claim">,
@@ -55,7 +59,18 @@ export function cmoEntryRequestsOffer(
         typeof part === "string" && part.trim().length > 0,
     )
     .join("\n");
-  return text.length > 0 && SCOPED_OFFER_SIGNAL_RE.test(text);
+  if (text.length === 0) return false;
+  for (const match of text.matchAll(SCOPED_OFFER_SIGNAL_RE)) {
+    const prefix = text.slice(0, match.index ?? 0);
+    if (
+      VERB_NEGATION_PREFIX_RE.test(prefix) ||
+      PHRASE_NEGATION_PREFIX_RE.test(prefix)
+    ) {
+      continue;
+    }
+    return true;
+  }
+  return false;
 }
 
 function live(entry: Entry): boolean {

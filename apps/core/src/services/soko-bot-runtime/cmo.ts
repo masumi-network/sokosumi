@@ -682,16 +682,16 @@ export async function assertItemsInCmoProductionScope(input: {
   clientTurnId: string | null | undefined;
   items: readonly { id: string }[];
   refusalMessage?: string;
-}): Promise<void> {
+}): Promise<CmoProductionTurnSnapshot | null> {
   if (
     input.items.length === 0 ||
     !input.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)
   ) {
-    return;
+    return null;
   }
   const snapshot = await loadCmoProductionTurnSnapshot(input.turnId);
   if (snapshot?.entryIds === undefined) {
-    return;
+    return snapshot;
   }
   if (snapshot.entryIds.length === 0) {
     throw new SokoBotRuntimeValidationError(
@@ -705,7 +705,7 @@ export async function assertItemsInCmoProductionScope(input: {
   const directMiss = input.items.some(
     (item) => !expandedScope.has(normalizeScopeId(item.id)),
   );
-  if (!directMiss) return;
+  if (!directMiss) return snapshot;
 
   const pieceEntryIds = new Map<string, string>();
   const persistedVideoOf = new Map<string, string>();
@@ -821,6 +821,7 @@ export async function assertItemsInCmoProductionScope(input: {
       input.refusalMessage ?? SCOPED_CMO_PRODUCTION_REFUSAL,
     );
   }
+  return snapshot;
 }
 
 async function loadDirectProductionTurnGuards(

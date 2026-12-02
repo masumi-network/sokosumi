@@ -93,6 +93,28 @@ describe("cmoOfferPieceIds", () => {
         brief: "Explain how teams offer faster support",
       }),
     ).toBe(false);
+    for (const nonOfferBrief of [
+      "Put the video link in first comment",
+      "Share how small teams book a demo with prospects",
+      "Lessons learned through trial and error during rollout",
+      "Share Maya's story; do not mention a 14-day trial or CTA",
+      "Keep it educational, no free trial or signup CTA",
+      "Walk through setup without a free trial or discount",
+      "Don't include a CTA or offer link in this walkthrough",
+    ]) {
+      expect(
+        cmoEntryRequestsOffer({
+          approach: "educational",
+          brief: nonOfferBrief,
+        }),
+      ).toBe(false);
+    }
+    expect(
+      cmoEntryRequestsOffer({
+        approach: "educational",
+        brief: "No monthly fee, start a 14-day trial today",
+      }),
+    ).toBe(true);
     expect(
       cmoEntryRequestsOffer({
         approach: "educational",

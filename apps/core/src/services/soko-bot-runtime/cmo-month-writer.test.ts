@@ -1604,6 +1604,116 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     ]);
   });
 
+  it("pre-validates over-length X drafts against account limits and honors existing post.firstComment on offer pieces", async () => {
+    const overLongX = piece("p-long-x", {
+      channel: "x",
+      claim: "Studio runs with zero monthly fee",
+    });
+    const premiumX = piece("p-premium-x", {
+      date: "2026-11-22",
+      channel: "x",
+      claim: "Studio supports long posts on Premium",
+    });
+    const offerWithExistingComment = piece("p-existing-comment", {
+      date: "2026-11-23",
+      channel: "x",
+      approach: "promotional",
+      claim: "Studio starts free",
+    });
+    const longDraft = "Studio keeps every workflow clear. ".repeat(10).trim();
+    expect(longDraft.length).toBeGreaterThan(280);
+
+    m.getSocialPost.mockImplementation(
+      async ({ postId }: { postId: string }) => {
+        if (postId === "p-premium-x") {
+          return {
+            revision: 3,
+            provider: "x",
+            socialConnection: { subscriptionType: "Premium" },
+          };
+        }
+        if (postId === "p-existing-comment") {
+          return {
+            revision: 3,
+            provider: "x",
+            firstComment: "https://nmkr.io/studio",
+          };
+        }
+        return { revision: 3, provider: "x", socialConnection: null };
+      },
+    );
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: {
+          ...month,
+          calendar: [overLongX, premiumX, offerWithExistingComment],
+        },
+        pending: [overLongX, premiumX, offerWithExistingComment],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: {
+          ...month,
+          calendar: [overLongX, premiumX, offerWithExistingComment],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p-long-x", {
+              draft: longDraft,
+              firstComment: "https://nmkr.io/studio",
+            }),
+            written("p-premium-x", { draft: longDraft }),
+            // Offer piece omits firstComment in output, satisfied by existing post.firstComment.
+            written("p-existing-comment", {
+              draft: "Studio starts free with zero monthly fee.",
+              firstComment: null,
+            }),
+          ],
+        },
+        usage,
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p-long-x", {
+              draft: "Studio keeps every workflow clear under 280 chars.",
+              firstComment: "https://nmkr.io/studio",
+            }),
+          ],
+        },
+        usage,
+      });
+
+    const rt = runtime();
+    const writerRuntime: Pick<RuntimeOperations, "executeTool"> = {
+      executeTool: async (call) => rt.executeTool(call),
+    };
+    const result = await writeCmoMonthPieces(writerRuntime, input, v17);
+
+    expect(result.refused).toEqual([]);
+    const prompts = m.generateText.mock.calls.map(([call]) =>
+      String(call.prompt ?? ""),
+    );
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toMatch(/p-long-x .*at most 280 characters/);
+    expect(prompts[1]).not.toContain("p-premium-x");
+    expect(prompts[1]).not.toContain("p-existing-comment");
+    const postCalls = rt.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post");
+    // Over-length p-long-x never called update_social_post before repair.
+    expect(postCalls.map((call) => call.input.postId)).toEqual([
+      "p-premium-x",
+      "p-existing-comment",
+      "p-long-x",
+    ]);
+  });
+
   it("writes as before when the points call fails, and says it went on without them", async () => {
     const warnings = expectCoreLog(
       "warn",
