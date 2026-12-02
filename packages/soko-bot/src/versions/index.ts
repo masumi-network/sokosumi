@@ -177,7 +177,7 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v41,
   v42,
 ];
-export const DEFAULT_SOKO_BOT_VERSION_ID = "v40";
+export const DEFAULT_SOKO_BOT_VERSION_ID = "v42";
 
 /**
  * Versions of other products built on Soko Bots (CMO's Cuso). Kept out of

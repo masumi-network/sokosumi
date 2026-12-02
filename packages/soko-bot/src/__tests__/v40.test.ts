@@ -83,8 +83,8 @@ describe("v40", () => {
     expect(promptA).toContain(PARALLEL_READS_GUIDANCE);
   });
 
-  it("promotes v40 as live default and keeps all frozen Soko Bot versions untouched", () => {
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v40");
+  it("keeps v40 historical while advancing default to v42 and keeping all frozen Soko Bot versions untouched", () => {
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
     expect(v34.strongModel).toBe("openai/gpt-6.1-terra");
     for (const version of SOKO_BOT_VERSIONS) {
       if (version.id === "v40" || version.id === "v41" || version.id === "v42")
