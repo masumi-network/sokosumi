@@ -51,7 +51,7 @@ function getPrismaErrorCode(error: unknown): string | null {
 }
 
 /** The driver's own SQLSTATE of a failed statement, from the adapter error. */
-function getDriverSqlState(error: unknown): string | null {
+export function getDriverSqlState(error: unknown): string | null {
   if (error === null || typeof error !== "object") {
     return null;
   }
