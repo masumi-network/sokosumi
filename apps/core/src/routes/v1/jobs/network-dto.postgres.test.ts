@@ -89,6 +89,7 @@ async function setup() {
   vi.stubEnv("DATABASE_URL", database.url);
   vi.stubEnv("DATABASE_URL_UNPOOLED", database.url);
   vi.stubEnv("BLOB_READ_WRITE_TOKEN", "fixture-storage");
+  vi.stubEnv("NETWORK_PREPROD_ENABLED", onSplitLayout ? "true" : "false");
   const { default: shared } = await import("@/lib/db/prisma");
   const { createNetworkScope } = await import("@/lib/db/network-scope");
   const { createCoreApp } = await import("@/test-fixtures/core-session");
