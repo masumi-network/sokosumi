@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.1](https://github.com/masumi-network/sokosumi/compare/cli-v2.2.0...cli-v2.2.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **cli:** publish CLI releases to npm directly again (SOKD-571) ([#8926](https://github.com/masumi-network/sokosumi/issues/8926)) ([07b14e4](https://github.com/masumi-network/sokosumi/commit/07b14e46d7035a0035c5842a90dec4cee81e53a3))
+
 ## [2.2.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.1.0...cli-v2.2.0) (2026-12-02)
 
 

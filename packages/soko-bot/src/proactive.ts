@@ -1,17 +1,18 @@
+const SILENT_SENTINEL_RE =
+  /^(?:nothing (?:new worth flagging|to add)|nichts hinzuzufügen|nichts neues|keine neuigkeiten|nada que (?:agregar|añadir)|sin novedades)\.?$/iu;
+
 /**
  * The prompt tells a bot with nothing worth saying to answer exactly
- * `Nothing to add.` — this recognises that, so silence stays silence instead
- * of becoming a message nobody wanted. Callers treat it as a successful turn
- * that posts nothing.
+ * `Nothing to add.` (or a short multilingual equivalent). This recognises
+ * exact short sentinels so silence stays silence instead of becoming a
+ * message nobody wanted. Callers treat it as a successful turn that posts
+ * nothing.
  */
 export function isSokoBotSilentAnswer(
   answer: string | null | undefined,
 ): boolean {
   const trimmed = answer?.trim() ?? "";
-  return (
-    trimmed.length === 0 ||
-    /^nothing (new worth flagging|to add)\.?$/i.test(trimmed)
-  );
+  return trimmed.length === 0 || SILENT_SENTINEL_RE.test(trimmed);
 }
 
 /**

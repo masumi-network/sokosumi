@@ -58,11 +58,13 @@ export async function copyPostgresTestDatabase(
   return {
     url: target.toString(),
     name,
-    async drop() {
+    async drop({ force = false } = {}) {
       const admin = new Client({ connectionString: maintenanceUrl(source) });
       await admin.connect();
       try {
-        await admin.query(`DROP DATABASE "${name}"`);
+        await admin.query(
+          `DROP DATABASE "${name}"${force ? " WITH (FORCE)" : ""}`,
+        );
       } finally {
         await admin.end();
       }
