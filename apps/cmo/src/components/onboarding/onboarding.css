@@ -2318,14 +2318,10 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   font-weight: 600;
 }
 
-/* The top plan stands out picked or not: the 6px shadow, and wider in a row. */
-.ob-plan-option.ob-plan-top {
-  box-shadow: var(--shadow-big);
-}
-
+/* Keep all three plan cards equal width and shadow on desktop. */
 @media (min-width: 769px) {
   .ob-checkout > .ob-plan-options:has(> :nth-child(3):last-child) {
-    grid-template-columns: 1fr 1fr 1.2fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
