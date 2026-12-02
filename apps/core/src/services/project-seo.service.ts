@@ -491,6 +491,10 @@ export async function getProjectSeoWorkspace(
   } = await readSeoCheckSnapshot(actor, {
     pageIds: scope.pageIds,
     taskIds: [
+      // A source Task shows its id only to a reader who can open it.
+      ...observations.flatMap((row) =>
+        row.sourceTaskId ? [row.sourceTaskId] : [],
+      ),
       ...observations.flatMap((row) => {
         const payload = reportObject(row.payload);
         const strategy = reportObject(payload?.strategy);
