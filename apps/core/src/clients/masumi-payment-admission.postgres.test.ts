@@ -25,6 +25,7 @@ vi.unmock("@/config/masumi-payment-writes");
 vi.hoisted(() => {
   vi.stubEnv("NODE_ENV", "development");
   vi.stubEnv("VERCEL_ENV", undefined);
+  vi.stubEnv("CI", undefined);
   vi.stubEnv("NETWORK", "Mainnet");
   vi.stubEnv(
     "NETWORK_PREPROD_ENABLED",

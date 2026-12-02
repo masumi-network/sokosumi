@@ -1,9 +1,8 @@
-import { getEnv, isProductionEnvironment } from "@/config/env";
-
 export function isProductionPaymentRuntime(): boolean {
-  if (process.env.NODE_ENV === "test") return false;
+  const { NODE_ENV, VERCEL_ENV, CI } = process.env;
   return (
-    isProductionEnvironment(getEnv()) &&
-    !/^(1|true|on|yes)$/i.test(process.env.CI?.trim() ?? "")
+    NODE_ENV === "production" &&
+    (VERCEL_ENV === undefined || VERCEL_ENV === "production") &&
+    CI === undefined
   );
 }

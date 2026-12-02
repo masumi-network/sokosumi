@@ -1,28 +1,58 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { isProductionPaymentRuntime } from "./masumi-payment-writes";
 
 vi.unmock("@/config/masumi-payment-writes");
 
 afterEach(() => vi.unstubAllEnvs());
 
-it.each([
-  ["test", undefined, undefined, false],
-  ["production", "production", "true", false],
-  ["production", "preview", undefined, false],
-  ["production", "development", undefined, false],
-  ["development", undefined, undefined, false],
-  ["production", "production", undefined, true],
-  ["production", undefined, undefined, true],
-] as const)(
-  "classifies Node %s, Vercel %s and CI %s",
-  async (node, vercel, ci, expected) => {
-    vi.resetModules();
+it("requires every runtime signal to agree on production", () => {
+  const otherValues = [
+    undefined,
+    "",
+    "Production",
+    " production ",
+    "unexpected",
+  ];
+  const nodeValues = [
+    "production",
+    "development",
+    "staging",
+    "test",
+    ...otherValues,
+  ];
+  const vercelValues = ["production", "preview", "development", ...otherValues];
+  const ciValues = [
+    undefined,
+    "",
+    " ",
+    "true",
+    "1",
+    "on",
+    "yes",
+    "TRUE",
+    "false",
+    "0",
+    "no",
+    "off",
+    "production",
+    "unexpected",
+  ];
+
+  const productionRows = [];
+  for (const node of nodeValues) {
     vi.stubEnv("NODE_ENV", node);
-    vi.stubEnv("VERCEL_ENV", vercel);
-    vi.stubEnv("CI", ci);
-    vi.stubEnv("SOKO_BOT_RUNTIME_ADAPTER", "in-process");
-    const { isProductionPaymentRuntime } = await import(
-      "./masumi-payment-writes"
-    );
-    expect(isProductionPaymentRuntime()).toBe(expected);
-  },
-);
+    for (const vercel of vercelValues) {
+      vi.stubEnv("VERCEL_ENV", vercel);
+      for (const ci of ciValues) {
+        vi.stubEnv("CI", ci);
+        if (isProductionPaymentRuntime())
+          productionRows.push([node, vercel, ci]);
+      }
+    }
+  }
+
+  expect(productionRows).toStrictEqual([
+    ["production", "production", undefined],
+    ["production", undefined, undefined],
+  ]);
+});
