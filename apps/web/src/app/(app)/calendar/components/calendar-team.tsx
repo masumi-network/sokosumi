@@ -197,7 +197,6 @@ export function CalendarTeam({
                       className={cn(
                         "group border-border hover:bg-quinary relative h-12 cursor-pointer border-b p-1.5 align-middle",
                         away && "calendar-hatched",
-                        canHandOut && "pe-8",
                       )}
                       data-day={day}
                       data-person={person.id}
@@ -207,7 +206,10 @@ export function CalendarTeam({
                       {away ? (
                         <button
                           aria-label={label ?? undefined}
-                          className="text-muted-foreground block w-full text-center text-xs font-medium"
+                          className={cn(
+                            "text-muted-foreground absolute inset-0 text-center text-xs font-medium",
+                            canHandOut && "pe-7",
+                          )}
                           onClick={(event) => {
                             event.stopPropagation();
                             onSelect(away.entry);
@@ -223,7 +225,11 @@ export function CalendarTeam({
                             name: person.name,
                             date,
                           })}
-                          className="block w-full rounded-sm"
+                          // The whole cell is the target, so a phone's narrow cell still meets 24px.
+                          className={cn(
+                            "absolute inset-0 flex flex-col justify-center p-1.5",
+                            canHandOut && "pe-8",
+                          )}
                           onClick={(event) => {
                             event.stopPropagation();
                             onOpenDay(day, person.id);
