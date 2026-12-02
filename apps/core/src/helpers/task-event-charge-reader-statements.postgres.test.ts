@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { recordStatements } from "@/test/record-statements";
+import { watchForStall } from "@/test/stall-report";
 import {
   postgres,
   readerFixture,
@@ -21,10 +22,12 @@ describe.runIf(postgres)("Task charge reader statements", () => {
   it("records every reader with its bound values", async () => {
     const directory = process.env.READER_STATEMENTS_OUT;
     if (directory) mkdirSync(directory, { recursive: true });
+    const stall = watchForStall("reader statements", 45_000);
     useReaderClock();
     try {
       for (const [name, read] of Object.entries(readers(fixture(), "agree"))) {
         const log = recordStatements();
+        stall.at(name, log.texts);
         try {
           await read();
           expect(log.texts.length).toBeGreaterThan(0);

@@ -232,6 +232,16 @@ vi.mock("@/services/turn-action-result-previews.service", () => ({
   prepareTurnActionResultPreviews: vi.fn().mockResolvedValue(undefined),
 }));
 
+const eventFindManyMock = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const eventFindFirstMock = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+
+const evaluateCustomScheduleTurnNoveltyMock = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ shouldPost: true, reason: "test_default" }),
+);
+vi.mock("@/lib/soko-bot/schedule-novelty", () => ({
+  evaluateCustomScheduleTurnNovelty: evaluateCustomScheduleTurnNoveltyMock,
+}));
+
 vi.mock("./soko-bot-delivery.service", () => ({
   enqueueSokoBotDelivery: vi.fn().mockResolvedValue(undefined),
   deliverSokoBotTurnOutbox: vi.fn().mockResolvedValue(undefined),
@@ -315,6 +325,11 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBotAccountQuestion: { findFirst: vi.fn().mockResolvedValue(null) },
     sokoBotRuntimeEvent: {
       create: runtimeEventCreateMock,
+    },
+    sokoBotEvent: {
+      findFirst: eventFindFirstMock,
+      findMany: eventFindManyMock,
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     sokoBotTurn: {
       count: turnCountMock,
@@ -508,6 +523,11 @@ function transactionClient() {
     },
     sokoBotRuntimeEvent: {
       create: runtimeEventCreateMock,
+    },
+    sokoBotEvent: {
+      findFirst: eventFindFirstMock,
+      findMany: eventFindManyMock,
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     sokoBotTurn: {
       count: turnCountMock,
@@ -1236,6 +1256,143 @@ describe("SokoBotControlPlane lifecycle", () => {
       vi.mocked(prepareTurnActionResultPreviews).mock.invocationCallOrder[0],
     ).toBeLessThan(
       vi.mocked(enqueueSokoBotDelivery).mock.invocationCallOrder[0],
+    );
+  });
+
+  it("forwards NO_NEW_INFO suppressReason to enqueueSokoBotDelivery while preserving finalAnswer on the turn", async () => {
+    const draft = "Keine neuen Marketingänderungen seit dem letzten Check.";
+    turnFindUniqueMock.mockResolvedValueOnce({
+      sokoBotId: BOT_ID,
+      requestedByUserId: "user_1",
+      eveSessionId: "session_1",
+      startedAt: new Date(),
+      costUsdMicros: 0n,
+      status: "RUNNING",
+      finalAnswer: draft,
+      capabilityNames: ["list_tasks"],
+      leaseToken: "lease_1",
+      cancellationRequestedAt: null,
+      scheduleRun: null,
+    });
+
+    await new SokoBotControlPlane()["settleTurn"]({
+      turnId: "turn_1",
+      status: "COMPLETED",
+      leaseToken: "lease_1",
+      suppressReason: "NO_NEW_INFO",
+    });
+
+    expect(turnUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "COMPLETED",
+          finalAnswer: draft,
+        }),
+      }),
+    );
+    expect(enqueueSokoBotDelivery).toHaveBeenCalledWith(
+      expect.anything(),
+      "turn_1",
+      { suppressReason: "NO_NEW_INFO" },
+    );
+  });
+
+  it("evaluates custom schedule novelty outside the settlement transaction during reconcileTurn and suppresses NO_NEW_INFO", async () => {
+    const draft =
+      "Keine neuen Marketingänderungen. Offene Frage: Budget erhöhen?";
+    const callOrder: string[] = [];
+    let activeTransactions = 0;
+    let insideTxDuringNovelty: boolean | null = null;
+    evaluateCustomScheduleTurnNoveltyMock.mockImplementationOnce(async () => {
+      callOrder.push("novelty");
+      insideTxDuringNovelty = activeTransactions > 0;
+      return { shouldPost: false, reason: "repeats prior update" };
+    });
+    const baseTx = transactionMock.getMockImplementation();
+    transactionMock.mockImplementation(async (fn) => {
+      activeTransactions += 1;
+      callOrder.push("tx");
+      try {
+        return baseTx ? await baseTx(fn) : undefined;
+      } finally {
+        activeTransactions -= 1;
+      }
+    });
+    eventFindManyMock.mockResolvedValueOnce([
+      {
+        type: "turn.completed",
+        providerAt: new Date("2026-12-02T10:00:05.000Z"),
+        payload: null,
+      },
+      {
+        type: "session.waiting",
+        providerAt: new Date("2026-12-02T10:00:06.000Z"),
+        payload: null,
+      },
+    ]);
+
+    const plane = new SokoBotControlPlane(runtimeWithReset(vi.fn()));
+    turnFindUniqueMock
+      // 1. drainTurn initial load
+      .mockResolvedValueOnce({
+        id: "turn_sched_1",
+        sokoBotId: BOT_ID,
+        requestedByUserId: "user_1",
+        workspaceId: "ws_1",
+        source: "SCHEDULE",
+        parentTurnId: null,
+        clientTurnId: "schedule:sch_1:2026-12-02T10:00:00.000Z",
+        versionId: "v36",
+        eveSessionId: "session_1",
+        eveTurnId: "eve_1",
+        eveStreamIndex: 2,
+        status: "RUNNING",
+        finalAnswer: draft,
+        responseContract: null,
+        leaseToken: "lease_1",
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        reconcilerHeartbeatAt: new Date(),
+        createdAt: new Date(),
+        errorKind: null,
+        errorDetail: null,
+      })
+      // 2. persistedSettlement tx read
+      .mockResolvedValueOnce({
+        leaseToken: "lease_1",
+        errorKind: null,
+        errorDetail: null,
+      })
+      // 3. settleTurn tx read
+      .mockResolvedValueOnce({
+        sokoBotId: BOT_ID,
+        requestedByUserId: "user_1",
+        eveSessionId: "session_1",
+        startedAt: new Date(),
+        costUsdMicros: 0n,
+        status: "RUNNING",
+        finalAnswer: draft,
+        capabilityNames: ["list_tasks"],
+        leaseToken: "lease_1",
+        cancellationRequestedAt: null,
+        scheduleRun: null,
+      });
+
+    await plane.reconcileTurn("turn_sched_1", undefined, "lease_1");
+
+    expect(insideTxDuringNovelty).toBe(false);
+    expect(callOrder).toEqual(["tx", "novelty", "tx"]);
+    expect(evaluateCustomScheduleTurnNoveltyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        turnId: "turn_sched_1",
+        source: "SCHEDULE",
+        parentTurnId: null,
+        finalAnswer: draft,
+      }),
+    );
+    expect(enqueueSokoBotDelivery).toHaveBeenCalledWith(
+      expect.anything(),
+      "turn_sched_1",
+      { suppressReason: "NO_NEW_INFO" },
     );
   });
 

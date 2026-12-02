@@ -4912,9 +4912,6 @@ model SokoBotDelegation {
   taskId String?
   task   Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
-  jobId String? @ignore
-
-
   /// Entity status the bot last reacted to; the events sync wakes the bot when it drifts.
   lastSeenStatus  String?
   lastSeenEventId String?
@@ -4938,7 +4935,6 @@ model SokoBotDelegation {
   @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@unique([turnId, toolCallId])
   @@index([taskId])
-  @@index([jobId])
   @@map("soko_bot_delegation")
 }
 
