@@ -98,7 +98,8 @@ export const seoActiveCheckSchema = z
   .object({
     analysisId: seoIdSchema,
     kind: seoAnalysisOutputKindSchema,
-    status: z.enum(["requested", "running"]),
+    /** `failed`: Core rejected the report, and the open Task still holds the slot. */
+    status: z.enum(["requested", "running", "failed"]),
     pageIds: z.array(seoIdSchema),
     createdAt: dateTimeSchema,
     /** The check's Task, where the reader can open it. Null otherwise. */

@@ -14733,7 +14733,7 @@ export type ProjectSeoAnalysisBatch = {
 export type ProjectSeoActiveCheck = {
     analysisId: string;
     kind: 'page_check' | 'rankings' | 'links' | 'audit_lite' | 'audit_full' | 'crawl_next';
-    status: 'requested' | 'running';
+    status: 'requested' | 'running' | 'failed';
     pageIds: Array<string>;
     createdAt: Date;
     taskId: string | null;

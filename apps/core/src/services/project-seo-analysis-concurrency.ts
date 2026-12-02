@@ -159,11 +159,14 @@ export function seoActiveCheck(
       {
         analysisId: row.id,
         kind: row.kind as SeoActiveCheck["kind"],
-        // A saved result does not free the slot while its Task stays open.
+        // A saved result does not free the slot while its Task stays open. A rejected report does not either: the
+        // check says it failed.
         status:
-          status === "requested"
-            ? ("requested" as const)
-            : ("running" as const),
+          status === "failed"
+            ? ("failed" as const)
+            : status === "requested"
+              ? ("requested" as const)
+              : ("running" as const),
         pageIds: row.pageIds,
         createdAt: row.createdAt.toISOString(),
         taskId: task ? row.taskId : null,

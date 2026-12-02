@@ -1297,6 +1297,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     // The open Task can still deliver a report that revives the check, so it keeps the slot and the reader is sent to it.
     expect(workspace.activeCheck).toMatchObject({
       analysisId: check.id,
+      status: "failed",
       taskId: check.taskId,
       needsAttention: true,
     });

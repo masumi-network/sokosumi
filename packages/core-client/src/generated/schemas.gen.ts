@@ -60375,7 +60375,8 @@ export const ProjectSeoActiveCheckSchema = {
             type: 'string',
             enum: [
                 'requested',
-                'running'
+                'running',
+                'failed'
             ]
         },
         pageIds: {
