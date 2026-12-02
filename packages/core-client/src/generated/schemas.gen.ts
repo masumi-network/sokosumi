@@ -3056,7 +3056,34 @@ export const AdminCmoSpendSchema = {
                     totalUsd: {
                         type: 'number'
                     },
+                    llmUsd: {
+                        type: 'number'
+                    },
                     overheadUsd: {
+                        type: 'number'
+                    },
+                    picturesCredits: {
+                        type: 'number'
+                    },
+                    picturesUsd: {
+                        type: 'number'
+                    },
+                    shortVideosCredits: {
+                        type: 'number'
+                    },
+                    shortVideosUsd: {
+                        type: 'number'
+                    },
+                    talkingVideosCredits: {
+                        type: 'number'
+                    },
+                    talkingVideosUsd: {
+                        type: 'number'
+                    },
+                    mediaCredits: {
+                        type: 'number'
+                    },
+                    mediaUsd: {
                         type: 'number'
                     },
                     imagesCredits: {
@@ -3170,7 +3197,16 @@ export const AdminCmoSpendSchema = {
                     'ownerEmail',
                     'turns',
                     'totalUsd',
+                    'llmUsd',
                     'overheadUsd',
+                    'picturesCredits',
+                    'picturesUsd',
+                    'shortVideosCredits',
+                    'shortVideosUsd',
+                    'talkingVideosCredits',
+                    'talkingVideosUsd',
+                    'mediaCredits',
+                    'mediaUsd',
                     'imagesCredits',
                     'chargedCredits',
                     'bySource',
