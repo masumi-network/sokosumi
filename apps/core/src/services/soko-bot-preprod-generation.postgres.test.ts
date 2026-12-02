@@ -1409,6 +1409,7 @@ describe.skipIf(!enabled)(
                 `${testSchemaNames().DATABASE_SCHEMA_SHARED}.sync_metadata`,
               ) &&
               entry.index < job!.index &&
+              entry.transaction !== undefined &&
               entry.transaction === job!.transaction,
           ),
         ).toBe(true);

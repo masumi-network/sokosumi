@@ -410,17 +410,16 @@ const expireLease = (id: string) =>
     data: { processingStartedAt: new Date(Date.now() - LEASE_MS - 1_000) },
   });
 
-/** Transaction control, which PostgreSQL does not plan. */
-/** The tables PostgreSQL plans a statement to write, as `schema.table`. */
+/** The inspector classifies transaction controls and PostgreSQL's physical read, write and lock relations. */
 const inspect = networkStatementInspector();
 
 /**
  * Each statement of the request that PostgreSQL plans to write a table of
  * Preprod's schema, and whether it ran inside an open transaction of its own
- * connection (from its BEGIN to its COMMIT or ROLLBACK) whose first two
- * statements bind the pause key and then the generation key.
+ * connection (from its BEGIN to its COMMIT or ROLLBACK), with the pause-key
+ * lock followed by the generation-key read before the write. Unrelated
+ * statements may intervene; only that relative fence order is required.
  */
-// Only the relative pause -> generation -> write order is required; unrelated reads may intervene.
 async function fencedWrites(recorded: ReturnType<typeof recordStatements>) {
   const schema = testSchemaNames().DATABASE_SCHEMA_PREPROD;
   const control = `${testSchemaNames().DATABASE_SCHEMA_SHARED}.sync_metadata`;
@@ -1341,8 +1340,15 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
     "keeps Mainnet's reviewed page and cursor results on split",
     async () => {
       const { id } = await pair();
+      const oldest = await pair({
+        reviewRequiredAt: new Date("2000-01-01T00:00:00Z"),
+      });
+      expect(oldest.id > id, "id order disagrees with review age").toBe(true);
       const pages = [];
-      for (const path of [`${LIST}?limit=2`, `${LIST}?limit=2&cursor=${id}`]) {
+      for (const path of [
+        `${LIST}?limit=1`,
+        `${LIST}?limit=1&cursor=${oldest.id}`,
+      ]) {
         const recorded = recordStatements();
         try {
           const response = await request(path, {
@@ -1354,16 +1360,15 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
         } finally {
           recorded.restore();
         }
-        // The page is the first statement of the list's transaction.
-        // `origin/main`'s statements: the stored network a literal, never a
-        // bind, so the cursor is $1 and the limit follows it.
-        // Historical placement is unrestricted now; PostgreSQL checks ownership instead.
+        // Mainnet's result order and cursor continuation stay fixed while PostgreSQL checks ownership.
         await inspect(recorded, "mainnet");
       }
       expect(pages[0]).toEqual([
+        expect.objectContaining({ id: oldest.id, network: "Mainnet" }),
+      ]);
+      expect(pages[1]).toEqual([
         expect.objectContaining({ id, network: "Mainnet" }),
       ]);
-      expect(pages[1]).toEqual([]);
     },
     CASE_TIMEOUT,
   );

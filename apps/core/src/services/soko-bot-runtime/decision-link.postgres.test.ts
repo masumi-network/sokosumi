@@ -1166,9 +1166,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             `${testSchemaNames().DATABASE_SCHEMA_MAINNET}.Job`,
           ),
         );
-        expect(locks.some((entry) => entry.values.includes(linked.id))).toBe(
-          true,
-        );
+        expect(locks.map((entry) => entry.values)).toEqual([[linked.id]]);
       } finally {
         trace.restore();
       }
