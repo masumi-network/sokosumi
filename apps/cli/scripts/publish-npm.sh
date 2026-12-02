@@ -1,13 +1,16 @@
 #!/bin/sh
-# Publishes a CLI release to npm: downloads the tarball that
+# Stages a CLI release on npm: downloads the tarball that
 # scripts/attach-release.sh put on the GitHub release for TAG, checks it
-# against the release's SHA256SUMS, then publishes that same file.
+# against the release's SHA256SUMS, then stages that same file with
+# `npm stage publish`. It goes live once a maintainer approves it with 2FA:
+# `npm stage approve <stage-id>`, or on npmjs.com. The npm trust for
+# cli-publish.yml allows staging only, as npm recommends.
 #
 #   cd apps/cli && scripts/publish-npm.sh cli-v2.0.0
 #
 # It reads only the package name from this checkout, so it can publish an
 # older release from a newer checkout. Safe to rerun: a version already on npm
-# is skipped, and npm itself refuses to publish over one. Needs `gh`
+# is skipped, and npm itself refuses to stage over a staged or published one. Needs `gh`
 # (GH_TOKEN) and npm (trusted publishing, or NODE_AUTH_TOKEN).
 
 set -eu
@@ -50,5 +53,8 @@ case "$version" in
   *-*) dist_tag=next ;;
   *) dist_tag=latest ;;
 esac
-npm publish "$out/$tarball" --provenance --access public --tag "$dist_tag"
-echo "Published $name@$version ($dist_tag)."
+npm stage publish "$out/$tarball" --provenance --access public --tag "$dist_tag" ||
+  fail "npm did not stage $name@$version. If an earlier run staged it, it is waiting for approval: npm stage list $name"
+echo "Staged $name@$version ($dist_tag). A maintainer publishes it with 2FA:"
+echo "  npm stage list $name"
+echo "  npm stage approve <stage-id>"
