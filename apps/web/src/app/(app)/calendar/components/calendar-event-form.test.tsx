@@ -97,9 +97,7 @@ describe("CalendarEventForm find a time", () => {
     expect(screen.getByRole("status")).toHaveTextContent("3 times found");
     const first = screen.getByRole("button", { name: "Mon, Dec 7, 10:00" });
     expect(first).toHaveAttribute("aria-pressed", "false");
-    expect(box).toHaveTextContent(
-      "Not checked: Ben Example. Their calendars are not visible here.",
-    );
+    expect(box).toHaveTextContent("Calendars we can't see: Ben Example.");
 
     fireEvent.click(first);
 
@@ -115,7 +113,7 @@ describe("CalendarEventForm find a time", () => {
   it("names the host and outside guests it cannot check", () => {
     renderForm({ guests: ["ana@example.com", "kim@outside.example"] });
     expect(screen.getByTestId("calendar-find-a-time")).toHaveTextContent(
-      "Not checked: you and kim@outside.example.",
+      "Calendars we can't see: you, kim@outside.example.",
     );
   });
 
@@ -138,6 +136,35 @@ describe("CalendarEventForm find a time", () => {
       start: "10:00",
       end: "11:00",
     });
+  });
+
+  it("keeps an End typed by hand, even 23:59", () => {
+    const { onDraftChange } = renderForm({
+      guests: ["ana@example.com"],
+      start: "22:00",
+      end: "23:00",
+    });
+    fireEvent.change(screen.getByLabelText("End"), {
+      target: { value: "23:59" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Mon, Dec 7, 10:00" }));
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      date: "2026-12-07",
+      start: "10:00",
+      end: "11:59",
+    });
+  });
+
+  it("puts the times after the guest field, which stays one group", () => {
+    renderForm({ guests: ["ana@example.com"] });
+    const input = screen.getByRole("textbox", {
+      name: "Add an e-mail address",
+    });
+    expect(
+      input.compareDocumentPosition(
+        screen.getByTestId("calendar-find-a-time"),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("says so, out loud too, when nobody has a free hour", () => {

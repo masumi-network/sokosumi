@@ -121,6 +121,8 @@ export function CalendarEventForm({
     onDraftChange?.({ date: next.date, start: next.start, end: next.end });
   const [email, setEmail] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
+  // A typed End is the length meant; the form's own late default is capped at 23:59.
+  const [endByHand, setEndByHand] = useState(false);
   // What the sentence filled last, so a changed sentence may fill again and
   // a hand-set field is kept.
   const [filled, setFilled] = useState<{
@@ -232,7 +234,7 @@ export function CalendarEventForm({
           range,
           today: input.today,
           nowHour: hourOf(new Date(), timeZone),
-          minutes: eventMinutes(values.start, values.end),
+          minutes: eventMinutes(values.start, values.end, endByHand),
           timeZone,
         })
       : [];
@@ -351,7 +353,10 @@ export function CalendarEventForm({
             <span className="text-muted-foreground">{t("form.end")}</span>
             <Input
               className="h-8"
-              onChange={(event) => set("end", event.target.value)}
+              onChange={(event) => {
+                setEndByHand(true);
+                set("end", event.target.value);
+              }}
               required
               step={900}
               type="time"
@@ -426,6 +431,39 @@ export function CalendarEventForm({
                   ))}
                 </div>
               ) : null}
+              <Input
+                aria-label={t("form.addEmail")}
+                autoComplete="off"
+                className="h-8"
+                onChange={(event) => setEmail(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    if (suggestions[0]) addGuest(suggestions[0].email!);
+                    else addEmail();
+                  }
+                }}
+                placeholder={t("form.guestSearch")}
+                value={email}
+              />
+              {email.trim() && suggestions.length > 0 ? (
+                <ul className="border-border flex flex-col rounded-lg border p-1">
+                  {suggestions.slice(0, 4).map((person) => (
+                    <li key={person.id}>
+                      <button
+                        className="hover:bg-quinary flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start"
+                        onClick={() => addGuest(person.email!)}
+                        type="button"
+                      >
+                        <span className="truncate">{person.name}</span>
+                        <span className="text-muted-foreground truncate text-xs">
+                          {person.email}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <p className="sr-only" role="status">
                 {findTime
                   ? slots.length > 0
@@ -473,44 +511,11 @@ export function CalendarEventForm({
                   {unchecked.length > 0 ? (
                     <p className="text-muted-foreground leading-4">
                       {t("form.freeUnseen", {
-                        names: format.list(unchecked, { type: "conjunction" }),
+                        names: format.list(unchecked, { type: "unit" }),
                       })}
                     </p>
                   ) : null}
                 </div>
-              ) : null}
-              <Input
-                aria-label={t("form.addEmail")}
-                autoComplete="off"
-                className="h-8"
-                onChange={(event) => setEmail(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    if (suggestions[0]) addGuest(suggestions[0].email!);
-                    else addEmail();
-                  }
-                }}
-                placeholder={t("form.guestSearch")}
-                value={email}
-              />
-              {email.trim() && suggestions.length > 0 ? (
-                <ul className="border-border flex flex-col rounded-lg border p-1">
-                  {suggestions.slice(0, 4).map((person) => (
-                    <li key={person.id}>
-                      <button
-                        className="hover:bg-quinary flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start"
-                        onClick={() => addGuest(person.email!)}
-                        type="button"
-                      >
-                        <span className="truncate">{person.name}</span>
-                        <span className="text-muted-foreground truncate text-xs">
-                          {person.email}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
               ) : null}
             </div>
             <label className="grid gap-1">

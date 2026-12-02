@@ -120,5 +120,6 @@ describe("eventMinutes", () => {
     expect(eventMinutes("10:00", "10:45")).toBe(45);
     expect(eventMinutes("23:00", "23:59")).toBe(60);
     expect(eventMinutes("12:00", "11:00")).toBe(60);
+    expect(eventMinutes("22:00", "23:59", true)).toBe(119);
   });
 });

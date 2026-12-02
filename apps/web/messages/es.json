@@ -12417,7 +12417,7 @@
         "addNotes": "Añadir notas",
         "freeTitle": "Sin conflictos visibles",
         "freeNone": "No hay un hueco sin conflictos visibles en esta vista. Prueba la siguiente.",
-        "freeUnseen": "Sin comprobar: {names}. Sus calendarios no se ven aquí.",
+        "freeUnseen": "Calendarios que no vemos: {names}.",
         "freeFound": "{count, plural, one {# hora encontrada} other {# horas encontradas}}",
         "undo": "Deshacer"
       },

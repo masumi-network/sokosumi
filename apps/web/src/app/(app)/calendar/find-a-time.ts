@@ -119,12 +119,20 @@ export function unseenPeople(
   return personIds.filter((id) => !seen.has(id));
 }
 
-/** An event's length in minutes; the form caps a late hour at 23:59, which is still an hour. */
-export function eventMinutes(start: string, end: string): number {
+/**
+ * An event's length in minutes. The form's own default caps a late hour at
+ * 23:59, which is still an hour; an End typed by hand is taken as it is.
+ */
+export function eventMinutes(
+  start: string,
+  end: string,
+  endByHand = false,
+): number {
   const minutes = (time: string) => {
     const [hours = 0, mins = 0] = time.split(":").map(Number);
     return hours * 60 + mins;
   };
-  const length = minutes(end === "23:59" ? "24:00" : end) - minutes(start);
+  const length =
+    minutes(!endByHand && end === "23:59" ? "24:00" : end) - minutes(start);
   return length > 0 ? length : 60;
 }

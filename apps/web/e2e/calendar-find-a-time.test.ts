@@ -66,7 +66,10 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await box.getByText("No conflicts we can see").waitFor();
       const slots = box.getByRole("button");
       assert.equal(await slots.count(), 3);
-      assert.match(await box.innerText(), /Not checked: you and Jonas Weber\./);
+      assert.match(
+        await box.innerText(),
+        /Calendars we can't see: you, Jonas Weber\./,
+      );
 
       const first = slots.first();
       const label = await first.innerText();

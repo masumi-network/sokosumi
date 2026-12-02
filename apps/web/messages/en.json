@@ -12417,7 +12417,7 @@
         "addNotes": "Add notes",
         "freeTitle": "No conflicts we can see",
         "freeNone": "No time without a visible conflict in this view. Try the next one.",
-        "freeUnseen": "Not checked: {names}. Their calendars are not visible here.",
+        "freeUnseen": "Calendars we can't see: {names}.",
         "freeFound": "{count, plural, one {# time found} other {# times found}}",
         "undo": "Undo"
       },
