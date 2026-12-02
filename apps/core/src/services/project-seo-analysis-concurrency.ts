@@ -189,6 +189,24 @@ export function seoActiveCheck(
   );
 }
 
+export const SEO_TASK_ENDED_WITHOUT_RESULT =
+  "The Task failed or was canceled before a result was imported";
+
+/** A reopened Task can still deliver, so its check did not end without a result. A rejected report stays failed. */
+export async function reviveSeoAnalysisOfReopenedTask(
+  tx: Prisma.TransactionClient,
+  taskId: string,
+): Promise<void> {
+  await tx.projectSeoAnalysis.updateMany({
+    where: {
+      taskId,
+      status: "failed",
+      failureReason: SEO_TASK_ENDED_WITHOUT_RESULT,
+    },
+    data: { status: "requested", failureReason: null },
+  });
+}
+
 /** Restoring or reopening a linked Task must acquire the same Audit slot as a new dispatch. */
 export async function requireSeoTaskReactivation(
   tx: Prisma.TransactionClient,

@@ -11,6 +11,7 @@ import {
   vi,
 } from "vitest";
 import { getEnv } from "@/config/env";
+import { SEO_REPORT_IMPORT_REJECTED } from "@/helpers/project-seo-public-report";
 import { applyGuardedTaskStatusUpdate } from "@/helpers/task-event-charge";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -23,6 +24,8 @@ import {
   addProjectSeoPage,
   getProjectSeoWorkspace,
 } from "./project-seo.service";
+import { SEO_TASK_ENDED_WITHOUT_RESULT } from "./project-seo-analysis-concurrency";
+import { failSeoAnalysesOfEndedTasks } from "./project-seo-import.service";
 import { createProjectSeoMonitor } from "./project-seo-monitor.service";
 import {
   requestProjectSeoAnalysis,
@@ -484,4 +487,108 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
       ).toBe("READY");
     },
   );
+  const reopenCanceled = (taskId: string) =>
+    prisma.$transaction((tx) =>
+      applyGuardedTaskStatusUpdate({
+        tx,
+        taskId,
+        expectedStatus: "CANCELED",
+        eventStatus: "READY",
+      }),
+    );
+  async function activeCheckOf(analysisId: string) {
+    const workspace = await getProjectSeoWorkspace(
+      actor,
+      {},
+      { includeActiveCheck: true },
+    );
+    return {
+      active: workspace.activeCheck,
+      row: await prisma.projectSeoAnalysis.findUniqueOrThrow({
+        where: { id: analysisId },
+      }),
+    };
+  }
+  it("reopens a check the ended-Task sweep failed before any report", async () => {
+    const check = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    expect(await failSeoAnalysesOfEndedTasks()).toBe(1);
+    expect(
+      await prisma.projectSeoAnalysis.findUniqueOrThrow({
+        where: { id: check.id },
+      }),
+    ).toMatchObject({
+      status: "failed",
+      failureReason: SEO_TASK_ENDED_WITHOUT_RESULT,
+    });
+    await reopenCanceled(check.taskId!);
+    const { active, row } = await activeCheckOf(check.id);
+    expect(row).toMatchObject({ status: "requested", failureReason: null });
+    expect(active).toMatchObject({
+      analysisId: check.id,
+      status: "requested",
+      needsAttention: false,
+    });
+  });
+  it("keeps a rejected report failed when its Task reopens", async () => {
+    const check = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    await prisma.projectSeoAnalysis.update({
+      where: { id: check.id },
+      data: { status: "failed", failureReason: SEO_REPORT_IMPORT_REJECTED },
+    });
+    await reopenCanceled(check.taskId!);
+    const { active, row } = await activeCheckOf(check.id);
+    expect(row).toMatchObject({
+      status: "failed",
+      failureReason: SEO_REPORT_IMPORT_REJECTED,
+    });
+    expect(active).toMatchObject({ status: "failed", needsAttention: true });
+  });
+  it("does not fail a check whose Task reopens while the sweep runs", async () => {
+    const check = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    let sweep: Promise<number> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await applyGuardedTaskStatusUpdate({
+          tx,
+          taskId: check.taskId!,
+          expectedStatus: "CANCELED",
+          eventStatus: "READY",
+        });
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+        let done = false;
+        sweep = failSeoAnalysesOfEndedTasks().finally(() => {
+          done = true;
+        });
+        // The sweep either waits on this reopen's Task row or finishes against the old status.
+        const until = performance.now() + 5_000;
+        let waiting = false;
+        while (!waiting && !done && performance.now() < until) {
+          const [{ blocked }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))
+            ) AS blocked
+          `;
+          waiting = blocked;
+        }
+      },
+      { timeout: 10_000 },
+    );
+    expect(await sweep).toBe(0);
+    const { row } = await activeCheckOf(check.id);
+    expect(row).toMatchObject({ status: "requested", failureReason: null });
+  });
 });

@@ -35,6 +35,7 @@ import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
+import { SEO_TASK_ENDED_WITHOUT_RESULT } from "./project-seo-analysis-concurrency";
 import { recheckSeoAuditSafely } from "./project-seo-audit-recheck-run";
 import {
   BATCH_CHECK_KINDS,
@@ -543,9 +544,6 @@ export async function reconcileProjectSeoTaskFile(
   }
 }
 
-export const SEO_TASK_ENDED_WITHOUT_RESULT =
-  "The Task failed or was canceled before a result was imported";
-
 /**
  * An analysis follows its Task: one still requested whose Task failed or was
  * canceled is failed too. Runs every minute, so it also settles rows left
@@ -558,17 +556,14 @@ export async function failSeoAnalysesOfEndedTasks(): Promise<number> {
   });
   const taskIds = open.flatMap((row) => (row.taskId ? [row.taskId] : []));
   if (taskIds.length === 0) return 0;
-  const ended = await prisma.task.findMany({
-    where: { id: { in: taskIds }, status: { in: ["FAILED", "CANCELED"] } },
-    select: { id: true },
-  });
-  if (ended.length === 0) return 0;
-  const { count } = await prisma.projectSeoAnalysis.updateMany({
-    where: {
-      status: "requested",
-      taskId: { in: ended.map((task) => task.id) },
-    },
-    data: { status: "failed", failureReason: SEO_TASK_ENDED_WITHOUT_RESULT },
-  });
-  return count;
+  // The Task row is locked and its status read again at write time: a Task reopened since does not fail its check.
+  return prisma.$executeRaw`
+    UPDATE ${sharedTable("project_seo_analysis")}
+    SET status = 'failed', "failureReason" = ${SEO_TASK_ENDED_WITHOUT_RESULT}, "updatedAt" = now()
+    WHERE status = 'requested' AND "taskId" IN (
+      SELECT id FROM ${sharedTable("task")}
+      WHERE id = ANY(${taskIds}::text[]) AND status::text IN ('FAILED', 'CANCELED')
+      FOR SHARE
+    )
+  `;
 }
