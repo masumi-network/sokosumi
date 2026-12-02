@@ -1,0 +1,9 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model SharedFixture {
+  id Int @id
+
+  @@map("shared_fixture")
+}

@@ -1,0 +1,360 @@
+import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import pg from "pg";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
+import { quote } from "../network-rehearsal/catalog.js";
+import { buildArtifact, packageRoot, targetVariable } from "./artifact.js";
+
+const base = process.env.NETWORK_DEPLOY_TEST_DATABASE_URL;
+const fixtures = join(import.meta.dirname, "__fixtures__");
+const shared = join(fixtures, "shared");
+// Slowest local PG test below 8 s; headroom includes cold CI Node and Docker startup.
+const deadline = 60_000;
+
+async function freePort() {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("no test port");
+  await new Promise<void>((done) => server.close(() => done()));
+  return address.port;
+}
+
+async function database(
+  source: string,
+  work: (witness: pg.Client, target: string) => Promise<void>,
+) {
+  const admin = new pg.Client({ connectionString: source });
+  await admin.connect();
+  const name = "canary_db_" + randomBytes(8).toString("hex");
+  try {
+    await admin.query("CREATE DATABASE " + quote(name));
+    try {
+      const url = new URL(source);
+      url.pathname = "/" + name;
+      const witness = new pg.Client({ connectionString: url.href });
+      await witness.connect();
+      try {
+        url.searchParams.set("sslmode", "verify-full");
+        await work(witness, url.href);
+      } finally {
+        await witness.end();
+      }
+    } finally {
+      await admin.query("DROP DATABASE " + quote(name) + " WITH (FORCE)");
+    }
+  } finally {
+    await admin.end();
+  }
+}
+
+function launch(
+  target: string,
+  ca: string | undefined,
+  tree = shared,
+  testClock = false,
+) {
+  const env = { ...process.env };
+  delete env.NETWORK_DEPLOY_CA_FILE;
+  if (ca) env.NETWORK_DEPLOY_CA_FILE = ca;
+  const child = spawn(
+    process.execPath,
+    ["--import", "tsx", join(fixtures, "run.mts")],
+    { cwd: packageRoot, env, stdio: ["ignore", "pipe", "pipe", "ipc"] },
+  );
+  child.send({
+    prismaUrl: target,
+    artifact: buildArtifact(tree, join(fixtures, "network")),
+    testClock,
+  });
+  let stdout = "",
+    stderr = "";
+  let retryable: boolean | undefined;
+  child.on("message", (outcome) => {
+    retryable = (outcome as { retryable: boolean }).retryable;
+  });
+  child.stdout?.on("data", (chunk) => {
+    stdout += chunk;
+  });
+  child.stderr?.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const result = once(child, "close").then(([code]) => {
+    for (const text of [stdout, stderr]) {
+      for (const token of [
+        "127.0.0.1",
+        "canary_db_",
+        "canary_user",
+        "canary_pw",
+        "postgresql://",
+        "TLS warning",
+      ])
+        expect(text).not.toContain(token);
+    }
+    return { code, output: stdout.trim(), stderr, retryable };
+  });
+  return { child, result };
+}
+
+async function waitingEngine(db: pg.Client) {
+  let engine:
+    | { pid: number; application_name: string; ssl: boolean }
+    | undefined;
+  await expect
+    .poll(
+      async () => {
+        const { rows } = await db.query(`
+      SELECT a.pid, a.application_name, s.ssl
+      FROM pg_stat_activity a JOIN pg_stat_ssl s USING(pid) JOIN pg_locks l USING(pid)
+      WHERE a.datname=current_database() AND a.datid=l.database AND l.locktype='advisory'
+        AND (l.classid,l.objid,l.objsubid,l.granted)=(0,72707369,1,true)
+        AND pg_backend_pid()=ANY(pg_blocking_pids(a.pid))`);
+        engine = rows[0];
+        return engine;
+      },
+      { timeout: 15_000, interval: 75 },
+    )
+    .toBeDefined();
+  if (!engine) throw new Error("engine not observed");
+  return engine;
+}
+
+function processes() {
+  return execFileSync("ps", ["-axo", "pid=,ppid=,pgid=,comm="], {
+    encoding: "utf8",
+  })
+    .trim()
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/, 4))
+    .map(([pid, parent, group, command]) => ({
+      pid: Number(pid),
+      parent: Number(parent),
+      group: Number(group),
+      command,
+    }));
+}
+
+describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
+  let server: ReturnType<typeof startServer>;
+  let lines: AsyncIterator<string>;
+  let tlsBase: string, ca: string, scratch: string, closed: Promise<unknown>;
+  function startServer(port: number) {
+    return spawn("bash", [join(fixtures, "postgres.sh"), String(port)], {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+  }
+  async function mode(value: "match" | "mismatch" | "plain") {
+    server.stdin.write(value + "\n");
+    expect((await lines.next()).value).toBe("READY");
+  }
+  beforeAll(async () => {
+    scratch = mkdtempSync(join(tmpdir(), "child-tls-"));
+    const port = await freePort();
+    server = startServer(port);
+    closed = once(server, "close");
+    lines = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
+    const first = await lines.next();
+    if (first.done || !first.value.startsWith("CA "))
+      throw new Error("PG17 fixture failed to initialize");
+    ca = join(scratch, "fixture-ca.pem");
+    writeFileSync(ca, Buffer.from(first.value.slice(3), "base64"));
+    tlsBase = `postgresql://canary_user:canary_pw@127.0.0.1:${port}/postgres`;
+  }, deadline);
+  afterAll(async () => {
+    server?.stdin.end();
+    await closed;
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+  }, deadline);
+
+  it(
+    "observes the tagged schema engine holding the Prisma lock over verified TLS",
+    async () => {
+      await mode("match");
+      await database(tlsBase, async (db, target) => {
+        await db.query("SELECT pg_advisory_lock(18001)");
+        const { result } = launch(target, ca);
+        try {
+          const engine = await waitingEngine(db);
+          expect(engine).toMatchObject({
+            application_name: "sokosumi-deploy:witness",
+            ssl: true,
+          });
+        } finally {
+          await db.query("SELECT pg_advisory_unlock(18001)");
+        }
+        expect(await result).toEqual({
+          code: 0,
+          output: "step=deploy role=shared exit=0",
+          stderr: "",
+          retryable: false,
+        });
+        const { rows } = await db.query(
+          "SELECT migration_name AS name, checksum FROM shared._prisma_migrations",
+        );
+        expect(rows).toEqual(
+          buildArtifact(shared, join(fixtures, "network")).roles.shared
+            .migrations,
+        );
+      });
+    },
+    deadline,
+  );
+
+  it.each(["plaintext only", "untrusted CA", "wrong host name"])(
+    "refuses %s before migration",
+    async (reason) => {
+      await mode(
+        reason === "plaintext only"
+          ? "plain"
+          : reason === "wrong host name"
+            ? "mismatch"
+            : "match",
+      );
+      await database(tlsBase, async (db, target) => {
+        const result = await launch(
+          target,
+          reason === "untrusted CA" ? undefined : ca,
+        ).result;
+        expect(result.code).toBe(1);
+        expect(result.output).toContain("P1011");
+        expect(
+          (await db.query("SELECT to_regnamespace('shared') AS ns")).rows[0].ns,
+        ).toBeNull();
+        if (reason === "plaintext only") {
+          // Prisma 7.10.1 silently allows plaintext for libpq's untranslated spelling.
+          const config = join(shared, "prisma.config.ts");
+          execFileSync(
+            join(packageRoot, "node_modules/.bin/prisma"),
+            ["migrate", "deploy", "--config", config],
+            {
+              cwd: packageRoot,
+              env: {
+                PATH: process.env.PATH,
+                HOME: process.env.HOME,
+                [targetVariable]: target + "&schema=shared",
+              },
+              stdio: "pipe",
+              timeout: 20_000,
+            },
+          );
+          expect(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM shared._prisma_migrations",
+              )
+            ).rows[0].n,
+          ).toBe(1);
+        }
+      });
+    },
+    deadline,
+  );
+
+  it.each(["SIGTERM", "timeout"])(
+    "cancels the CLI and engine group on %s and observes the backend separately",
+    async (reason) => {
+      await mode("match");
+      await database(tlsBase, async (db, target) => {
+        await db.query("SELECT pg_advisory_lock(18001)");
+        const { child, result } = launch(
+          target,
+          ca,
+          shared,
+          reason === "timeout",
+        );
+        try {
+          const { pid } = await waitingEngine(db);
+          const snapshot = processes();
+          const cli = snapshot.find(
+            (p) => p.parent === child.pid && p.pid === p.group,
+          );
+          expect(cli).toBeDefined();
+          expect(
+            snapshot.some(
+              (p) =>
+                p.group === cli?.group && p.command.includes("schema-engine"),
+            ),
+          ).toBe(true);
+          if (reason === "SIGTERM") child.kill("SIGTERM");
+          else child.send("advance");
+          await expect
+            .poll(() => processes().some((p) => p.group === cli?.group), {
+              timeout: 5000,
+            })
+            .toBe(false);
+          expect((await result).output).toContain("signal=SIGKILL cancelled");
+          const { rows } = await db.query(
+            "SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS blocked",
+            [pid],
+          );
+          expect(rows[0].blocked).toBe(true);
+          await db.query("SELECT pg_advisory_unlock(18001)");
+          await expect
+            .poll(
+              async () =>
+                (
+                  await db.query(
+                    "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid=$1",
+                    [pid],
+                  )
+                ).rowCount,
+            )
+            .toBe(0);
+        } finally {
+          await db.query("SELECT pg_advisory_unlock_all()");
+        }
+      });
+    },
+    deadline,
+  );
+
+  it(
+    "reports P3018 for SQL containing a P1001 line",
+    async () => {
+      await mode("match");
+      const dir = mkdtempSync(join(packageRoot, ".network-deploy-"));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      cpSync(shared, dir, { recursive: true });
+      writeFileSync(
+        join(dir, "migrations", "20261202000000_shared", "migration.sql"),
+        "DO $$ BEGIN RAISE EXCEPTION E'canary_pw\\nError: P1001: canary_db_'; END $$;",
+      );
+      await database(tlsBase, async (_db, target) => {
+        expect(await launch(target, ca, dir).result).toMatchObject({
+          output: "step=deploy role=shared exit=1 P3018",
+          retryable: false,
+        });
+      });
+    },
+    deadline,
+  );
+
+  it(
+    "reports a top-level P1001 for an unreachable port",
+    async () => {
+      await database(base ?? "", async (_db, target) => {
+        const url = new URL(target);
+        url.hostname = "127.0.0.1";
+        url.port = String(await freePort());
+        expect(await launch(url.href, ca).result).toMatchObject({
+          output: "step=deploy role=shared exit=1 P1001",
+          retryable: true,
+        });
+      });
+    },
+    deadline,
+  );
+});
