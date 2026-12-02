@@ -65,7 +65,7 @@ export function SeoActionDetail({
   const finding = useSeoActionFinding(action, model);
   const check = useSeoActionCheck(action, model);
   const checkNoteId = useId();
-  // The check button stays, disabled: this note says why and where to move the waiting check on.
+  // The check button stays, aria-disabled: this note says why and where to move the waiting check on.
   const checkAttention =
     check.target.ok && check.canRequest ? check.attention : null;
   const instructions = useSeoActionInstructions(action, finding);
@@ -489,28 +489,39 @@ export function SeoActionDetail({
       </div>
       {/* On a phone the buttons fill the width, the main one on top; from sm they sit at the end of one line, the
           main one last. The order in the DOM is the order on a phone, so the focus order matches what shows. */}
-      {checkAttention ? (
-        <p className="bg-senary text-muted-foreground border-t px-6 pt-4 text-sm">
-          <span id={checkNoteId}>
-            {t(seoCheckAttentionNote(checkAttention))}
-          </span>
-          {checkAttention.taskId ? (
-            <>
-              {" "}
-              <Link
-                href={taskHref({
-                  id: checkAttention.taskId,
-                  identifier: null,
-                  name: "",
-                })}
-                className="focus-visible:ring-ring hit-area text-foreground rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2"
-              >
-                {t("fixCheck.openCheckTask")}
-              </Link>
-            </>
-          ) : null}
-        </p>
-      ) : null}
+      {/* The region stays mounted, so a note that appears while the dialog is open is read out. Empty, it leaves the
+          layout and stays in the accessibility tree. */}
+      <p
+        role="status"
+        className="bg-senary text-muted-foreground border-t px-6 pt-4 text-sm empty:sr-only"
+      >
+        {checkAttention ? (
+          <>
+            <span id={checkNoteId}>
+              {t(
+                checkAttention.status === "failed"
+                  ? seoCheckAttentionNote(checkAttention)
+                  : "fixCheck.checkAttention",
+              )}
+            </span>
+            {checkAttention.taskId ? (
+              <>
+                {" "}
+                <Link
+                  href={taskHref({
+                    id: checkAttention.taskId,
+                    identifier: null,
+                    name: "",
+                  })}
+                  className="focus-visible:ring-ring hit-area text-foreground rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2"
+                >
+                  {t("fixCheck.openCheckTask")}
+                </Link>
+              </>
+            ) : null}
+          </>
+        ) : null}
+      </p>
       <div
         className={cn(
           "bg-senary flex flex-col gap-2 border-t px-6 py-4 sm:flex-row-reverse sm:justify-start",
@@ -539,9 +550,11 @@ export function SeoActionDetail({
             title={checkAttention ? undefined : t("fixCheck.help")}
             aria-describedby={checkAttention ? checkNoteId : undefined}
             loading={model.pending}
-            disabled={check.blocked}
+            // Not the disabled attribute: that drops focus from the button and skips it when tabbing.
+            aria-disabled={check.blocked || undefined}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             onClick={() => {
-              void check.request();
+              if (!check.blocked) void check.request();
             }}
           >
             <SearchCheck />
