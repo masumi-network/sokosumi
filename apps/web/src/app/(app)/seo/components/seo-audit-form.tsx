@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
@@ -58,6 +59,21 @@ export function SeoAuditForm({
           {form.error}
         </p>
       ) : null}
+      {/* A site behind bot protection refuses the audit's read; the crawler page says how to let it in. A new tab keeps the typed URL. */}
+      <p className="text-muted-foreground text-sm">
+        {t.rich("audits.crawler", {
+          link: (chunks) => (
+            <Link
+              href="/bots/seo-bot"
+              target="_blank"
+              rel="noopener"
+              className="text-foreground underline underline-offset-4"
+            >
+              {chunks}
+            </Link>
+          ),
+        })}
+      </p>
       {/* The one line of cost and consent, right above the button that creates the audit. */}
       <p className="text-muted-foreground text-sm">{t("audits.disclosure")}</p>
       {/* Outside a dialog the button sits on the edge the fields start on. */}
