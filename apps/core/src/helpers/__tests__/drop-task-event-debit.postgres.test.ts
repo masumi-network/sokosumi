@@ -60,28 +60,28 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
 
   const shared = `"${names.DATABASE_SCHEMA_SHARED}"`;
 
-  async function insertCharge(id: string) {
-    await db.query(
+  async function insertCharge(id: string, client = db) {
+    await client.query(
       `INSERT INTO ${shared}."user"(id,name,email,"updatedAt","createdAt","emailVerified") VALUES($1,$1,$2,now(),now(),false)`,
       [id, id + "@example.invalid"],
     );
-    await db.query(
+    await client.query(
       `INSERT INTO ${shared}.workspace(id,"updatedAt","userId") VALUES($1::uuid,now(),$2)`,
       [id, id],
     );
-    await db.query(
+    await client.query(
       `INSERT INTO ${shared}.task(id,"updatedAt","workspaceId",name) VALUES($1,now(),$2::uuid,$1)`,
       [id, id],
     );
-    await db.query(
+    await client.query(
       `INSERT INTO ${debit}(id,"updatedAt",amount) VALUES($1,now(),-17)`,
       [id],
     );
-    await db.query(
+    await client.query(
       `INSERT INTO ${event}(id,"updatedAt","taskId",network,cents) VALUES($1,now(),$1,'mainnet',19)`,
       [id],
     );
-    await db.query(
+    await client.query(
       `INSERT INTO ${link}("taskEventId",network,"transactionId") VALUES($1,'mainnet',$1)`,
       [id],
     );
@@ -230,7 +230,7 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
   }
 
   it.runIf(!onSplitLayout)(
-    "admits readers of both tables between attempts and retires the column after release",
+    "admits readers and a link-only charge between attempts and retires the column after release",
     async () => {
       const holder = new Client({ connectionString: copy.url });
       const reader = new Client({ connectionString: copy.url });
@@ -259,6 +259,7 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
             blockers: [],
           }),
         );
+        await insertCharge(uuidv7(), reader);
         await reader.query("SELECT pg_sleep(2); COMMIT");
         await holder.query("COMMIT");
         expect(await applying).toBeNull();
@@ -272,38 +273,78 @@ describe.runIf(enabled)("Task event debits on the current catalog", () => {
     30_000,
   );
 
-  it.runIf(!onSplitLayout)(
-    "checks a legacy value committed between lock attempts",
-    async () => {
-      const holder = new Client({ connectionString: copy.url });
-      await holder.connect();
-      try {
-        await restoreEventDebitCatalog(db);
-        const id = uuidv7();
-        await insertCharge(id);
-        await holder.query("BEGIN");
+  it
+    .runIf(!onSplitLayout)
+    .each([
+      "new value with a matching link",
+      "new value without a link",
+      "replacement value with equal counts",
+      "changed debit on the verified link",
+    ])("preserves the column after a concurrent %s", async (change) => {
+    const holder = new Client({ connectionString: copy.url });
+    await holder.connect();
+    try {
+      await restoreEventDebitCatalog(db);
+      const oldId = uuidv7();
+      const newId = uuidv7();
+      await insertCharge(oldId);
+      await insertCharge(newId);
+      if (
+        change === "new value with a matching link" ||
+        change === "new value without a link"
+      )
+        await db.query(`DELETE FROM ${event} WHERE id=$1`, [newId]);
+      await db.query(`UPDATE ${event} SET "transactionId"=id WHERE id=$1`, [
+        oldId,
+      ]);
+      await holder.query("BEGIN");
+      await holder.query(`LOCK TABLE ${event} IN ACCESS SHARE MODE`);
+      const applying = runForward();
+      await expectRetrySleep(holder, writerPid);
+      if (change === "changed debit on the verified link") {
         await holder.query(
-          `UPDATE ${event} SET "transactionId"=$1 WHERE id=$1`,
-          [id],
+          `UPDATE ${link} SET "transactionId"=$2 WHERE "taskEventId"=$1`,
+          [oldId, newId],
         );
-        await holder.query(`DELETE FROM ${link} WHERE "taskEventId"=$1`, [id]);
-        const applying = runForward();
-        await expectRetrySleep(holder, writerPid);
-        await holder.query("COMMIT");
-        expect(await applying).toMatchObject({
+      } else if (change === "replacement value with equal counts") {
+        await holder.query(
+          `UPDATE ${event} SET "transactionId"=CASE WHEN id=$2 THEN id END WHERE id IN ($1,$2)`,
+          [oldId, newId],
+        );
+      } else {
+        await holder.query(
+          `INSERT INTO ${event}(id,"updatedAt","taskId",network,cents,"transactionId")
+           VALUES($1,now(),$1,'mainnet',19,$1)`,
+          [newId],
+        );
+        if (change === "new value with a matching link")
+          await holder.query(
+            `INSERT INTO ${link} ("taskEventId",network,"transactionId") VALUES ($1,'mainnet',$1)`,
+            [newId],
+          );
+      }
+      await holder.query("COMMIT");
+      expect(await applying).toMatchObject({
+        code: "55000",
+        message: "Task event debit evidence changed after verification",
+      });
+      await expectOriginalTimeout();
+      expect(await catalog()).toEqual([{ attname: "transactionId" }]);
+      if (
+        change === "new value without a link" ||
+        change === "changed debit on the verified link"
+      )
+        await expect(db.query(forward)).rejects.toMatchObject({
           code: "55000",
           message: "A Task event debit has no matching Mainnet link",
         });
-        await expectOriginalTimeout();
-        expect(await catalog()).toEqual([{ attname: "transactionId" }]);
-        await db.query(
-          `INSERT INTO ${link} ("taskEventId", network, "transactionId") VALUES ($1,'mainnet',$1)`,
-          [id],
-        );
-        await db.query(forward);
-      } finally {
-        await holder.end();
-      }
-    },
-  );
+      await db.query(
+        `UPDATE ${event} SET "transactionId"=NULL WHERE "taskId" = ANY($1)`,
+        [[oldId, newId]],
+      );
+      await db.query(forward);
+    } finally {
+      await holder.end();
+    }
+  });
 });
