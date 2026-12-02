@@ -986,7 +986,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
 
   it("keeps the same owner's options/advice chat pending while applying an explicit change request", async () => {
     const approves = vi.fn(async () => true);
-    const previousReply = vi.fn(async () => null);
+    const previousExchange = vi.fn(async () => null);
     const emptySources = { excerpts: [], truncated: false };
     const loadSourceExcerpts = vi.fn(async () => emptySources);
 
@@ -999,7 +999,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
       {
         approves,
-        previousReply,
+        previousExchange,
         loadSourceExcerpts,
         requestsChange: vi.fn(async () => ({
           approved: false,
@@ -1041,7 +1041,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
       {
         approves,
-        previousReply,
+        previousExchange,
         loadSourceExcerpts,
         requestsChange: vi.fn(async () => ({
           approved: true,
@@ -1055,7 +1055,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     });
   });
 
-  it("loads and forwards sourceExcerpts + currentDate/timeZone in resolveOwnerApplyGate and reloads fresh sourceExcerpts in withOwnerApply", async () => {
+  it("loads and forwards previousOwnerMessage, previousAssistantReply, sourceExcerpts, and currentDate/timeZone in resolveOwnerApplyGate and withOwnerApply", async () => {
     const preGenSources = {
       excerpts: [
         {
@@ -1099,7 +1099,10 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
       {
         approves: vi.fn(async () => true),
-        previousReply: vi.fn(async () => "Which file should I use?"),
+        previousExchange: vi.fn(async () => ({
+          previousOwnerMessage: "Add a launch campaign using our brief.",
+          previousAssistantReply: "Which file should I use?",
+        })),
         loadSourceExcerpts,
         loadTimeZone,
         requestsChange,
@@ -1108,6 +1111,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
 
     expect(gate).toEqual({
       apply: true,
+      previousOwnerMessage: "Add a launch campaign using our brief.",
       previousAssistantReply: "Which file should I use?",
       costUsd: 0.00002,
     });
@@ -1116,6 +1120,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(requestsChange).toHaveBeenCalledWith({
       ownerMessage: "Update the calendar from brief.pdf for next Tuesday.",
       proposedChange: "Update entry e-1 for the 2026-12-08 launch at $25/mo",
+      previousOwnerMessage: "Add a launch campaign using our brief.",
       previousAssistantReply: "Which file should I use?",
       sourceExcerpts: preGenSources.excerpts,
       currentDate: "2026-12-03 (Thursday)",
@@ -1186,6 +1191,8 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(applyChange).toHaveBeenCalledWith(
       expect.objectContaining({
         ownerAuthorization: expect.objectContaining({
+          previousOwnerMessage: "Add a launch campaign using our brief.",
+          previousAssistantReply: "Which file should I use?",
           sourceExcerpts: postGenSources.excerpts,
           sourceExcerptsTruncated: false,
         }),
