@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { cliSelectsOptInDbFile, optInDbExclude } from "../../vitest.config";
 
@@ -74,5 +74,45 @@ describe("opt-in db vitest collect", () => {
         "src/routes/v1/projects/get.test.ts",
       ]),
     ).toBe(false);
+  });
+});
+
+const argv = process.argv;
+
+afterEach(() => {
+  process.argv = argv;
+});
+
+/** The `unit` project's configured test limit for this command line. */
+async function unitTestTimeout(args: string[]): Promise<number | undefined> {
+  process.argv = [node, vitestBin, "run", ...args];
+  vi.resetModules();
+  const { default: config } = await import("../../vitest.config");
+  const unit = config.test?.projects?.find(
+    (project) =>
+      typeof project === "object" &&
+      "test" in project &&
+      project.test?.name === "unit",
+  );
+  if (typeof unit !== "object" || !("test" in unit)) {
+    throw new Error("no unit project");
+  }
+  return unit.test?.testTimeout ?? config.test?.testTimeout;
+}
+
+describe("PostgreSQL run test limit", () => {
+  it("gives the opt-in PostgreSQL run 50 s", async () => {
+    // CI's PostgreSQL step, then a single opt-in file by its stem.
+    expect(await unitTestTimeout([".postgres.test.ts"])).toBe(50_000);
+    expect(await unitTestTimeout(["calendar-erasure"])).toBe(50_000);
+  });
+
+  it("keeps the unit run on Vitest's 5 s", async () => {
+    // Unset means Vitest's default. Not this file's own limit: a mixed
+    // PostgreSQL run collects it too and gives it 50 s.
+    expect(await unitTestTimeout([])).toBeUndefined();
+    expect(
+      await unitTestTimeout(["src/routes/v1/projects/get.test.ts"]),
+    ).toBeUndefined();
   });
 });
