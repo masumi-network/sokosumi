@@ -1031,6 +1031,28 @@ describe.skipIf(!enabled)(
           expect(recorder.statements.flat()).not.toContain(key);
 
         const preprod = await seed();
+        const small = await seedWatch(
+          preprod,
+          "preprod",
+          1,
+          new Date(Date.now() - 3_600_000),
+        );
+        await seedWatch(mainnet, "mainnet", 1, newer);
+        const baseline = recordStatements();
+        try {
+          await expect(tick()).resolves.toMatchObject({
+            checked: 2,
+            deferred: 1,
+            failed: 0,
+          });
+        } finally {
+          baseline.restore();
+        }
+        const controlTable = `${testSchemaNames().DATABASE_SCHEMA_SHARED}.sync_metadata`;
+        const baselineScans = (await inspect(baseline, "mainnet")).filter(
+          (entry) => entry.reads.includes(controlTable),
+        ).length;
+        await prisma.sokoBotWatch.deleteMany({ where: { turnId: small } });
         const ahead = await seedWatch(
           preprod,
           "preprod",
@@ -1042,7 +1064,7 @@ describe.skipIf(!enabled)(
           expectCoreLog(
             "error",
             "Could not read the Preprod pause and generation",
-            1,
+            2,
           );
         }
         const mixed = recordStatements();
@@ -1055,9 +1077,13 @@ describe.skipIf(!enabled)(
         } finally {
           mixed.restore();
         }
-        expect(
-          mixed.texts.filter((text) => text.includes("sync_metadata")),
-        ).toHaveLength(state === "off" ? 0 : 1);
+        const mixedScans = (await inspect(mixed, "mainnet")).filter((entry) =>
+          entry.reads.includes(controlTable),
+        ).length;
+        expect(mixedScans).toBe(baselineScans);
+        if (state === "off")
+          for (const key of KEYS())
+            expect(mixed.statements.flat(Infinity)).not.toContain(key);
         await expect(
           prisma.sokoBotWatch.count({
             where: { turnId: after, status: "EXPIRED" },
