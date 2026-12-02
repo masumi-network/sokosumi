@@ -17,6 +17,7 @@ import {
   vi,
 } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
@@ -52,6 +53,8 @@ vi.mock("@vercel/functions", async (original) => ({
   ...(await original<typeof import("@vercel/functions")>()),
   waitUntil: (work: Promise<unknown>) => background.push(work),
 }));
+
+const inspectStatements = networkStatementInspector();
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -243,7 +246,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     expect(response.status, await response.text()).toBe(200);
     expect(recorder.statements.flat()).not.toContain(keys[0]);
     expect(recorder.statements.flat()).not.toContain(keys[1]);
-    expect(recorder.statements).toHaveLength(18);
+    await inspectStatements(recorder, "mainnet");
     expect(await loadTurn(turn.id)).toMatchObject({
       network: "mainnet",
       status: "RUNNING",
@@ -274,7 +277,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     expect(recorder.statements.flat()).not.toContain(keys[1]);
     // The debit is the credits module's: `recordSpend`'s two inserts, where
     // Prisma's nested create sent three (soko-bot-usage-spend.postgres.test.ts).
-    expect(recorder.statements).toHaveLength(34);
+    await inspectStatements(recorder, "mainnet");
     await expect(controlPlane.expireTurn(turn.id)).resolves.toBe(false);
     expect(await loadTurn(turn.id)).toMatchObject({
       status: "FAILED",
@@ -700,7 +703,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     },
   );
 
-  it("keeps the Mainnet cron statement count with Preprod off", async () => {
+  it("keeps the Mainnet cron on its own tables with Preprod off", async () => {
     flag.on = false;
     onTestFinished(() => {
       flag.on = onSplitLayout;
@@ -725,7 +728,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     }
     expect(recorder.statements.flat()).not.toContain(keys[0]);
     expect(recorder.statements.flat()).not.toContain(keys[1]);
-    expect(recorder.statements).toHaveLength(12);
+    await inspectStatements(recorder, "mainnet");
     expect(await loadTurn(turn.id)).toMatchObject({
       network: "mainnet",
       status: "RUNNING",

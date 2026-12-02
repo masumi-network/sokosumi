@@ -1,16 +1,10 @@
 /**
- * Ticket 54, slice 14: the raw statements that name a Soko Bot schedule table
- * (S1 to S5 of the slice's brief), each driven once through the function that
- * sends it, on today's layout. With SCHEDULE_STATEMENTS_OUT set, every
- * statement the pool sends during a call is written there with its bound
- * values, one JSON file per call, so two checkouts' outputs compare with
- * `diff -r`. Ids are replaced by their order of first appearance; the clock is
- * fixed. Imports only what `origin/main` has, so the same file runs on both.
+ * Schedule updates and claims keep their row-lock fences; claim acquisition
+ * precedes the turn and settlement releases the lease. PostgreSQL plans every
+ * distinct statement to check its Network and shared relations on both layouts.
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   afterAll,
   afterEach,
@@ -25,8 +19,13 @@ import { applyJobRules } from "@/helpers/user-deletion-crossing-rules";
 import { findTransactionHistoryPage } from "@/lib/credits/history";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import {
+  expectFencedWrites,
+  expectScheduleLease,
+  networkStatementInspector,
+} from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
-import { onSplitLayout } from "@/test/split-layout";
+import { testSchemaNames } from "@/test/split-layout";
 
 vi.mock("@/services/soko-bot-proactive.service", async (original) => ({
   ...(await original<object>()),
@@ -45,13 +44,12 @@ import { SokoBotSchedulesSyncService } from "./soko-bot-schedules-sync.service";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  process.env.DATABASE_URL?.startsWith("postgres") &&
-  !onSplitLayout;
-const OUT = process.env.SCHEDULE_STATEMENTS_OUT;
+  process.env.DATABASE_URL?.startsWith("postgres");
+const inspectStatements = networkStatementInspector();
 const NOW = new Date("2030-01-07T00:30:00.000Z");
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const scheduleDb = () => createNetworkScope("mainnet").networkDb;
 
-/** Runs `run`, writing every statement it sent to OUT; returns its result. */
+/** Record the caller, then check ownership, row-lock fences and lease phases. */
 async function recorded<T>(name: string, run: () => Promise<T>): Promise<T> {
   const recorder = recordStatements();
   let result: T;
@@ -60,24 +58,23 @@ async function recorded<T>(name: string, run: () => Promise<T>): Promise<T> {
   } finally {
     recorder.restore();
   }
-  const statements = recorder.texts.map((text, index) => ({
-    text,
-    values: recorder.statements[index],
-  }));
-  if (OUT) {
-    const ids = new Map<string, string>();
-    const json = JSON.stringify(
-      statements,
-      (_, value) => (typeof value === "bigint" ? `${value}n` : value),
-      2,
-    ).replace(UUID, (id) => {
-      const key = id.toLowerCase();
-      if (!ids.has(key)) ids.set(key, `<id ${ids.size + 1}>`);
-      return ids.get(key) as string;
-    });
-    mkdirSync(OUT, { recursive: true });
-    writeFileSync(join(OUT, `${name}.json`), `${json}\n`);
+  const entries = await inspectStatements(recorder, "mainnet");
+  const schema = testSchemaNames().DATABASE_SCHEMA_MAINNET;
+  if (name === "s1-update" || name === "s1-run-change") {
+    expectFencedWrites(entries, `${schema}.soko_bot_schedule`, [
+      `${schema}.soko_bot_schedule`,
+      `${schema}.soko_bot_schedule_run_change`,
+    ]);
   }
+  if (name === "s1-stop-rule") {
+    expect(
+      entries.some((entry) =>
+        entry.locks.includes(`${schema}.soko_bot_schedule`),
+      ),
+      "Missing stop-rule row-lock fence",
+    ).toBe(true);
+  }
+  if (name === "s3-claim") expectScheduleLease(entries, schema);
   return result;
 }
 
@@ -151,7 +148,9 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     await prisma.sokoBotWatch.deleteMany({ where: { sokoBotId: botId } });
-    await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+    await scheduleDb().sokoBotSchedule.deleteMany({
+      where: { sokoBotId: botId },
+    });
     await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
     await prisma.task.deleteMany({ where: { workspaceId } });
     await prisma.sokoBot.deleteMany({ where: { id: botId } });
@@ -173,7 +172,7 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
       }),
     );
     expect(
-      await prisma.sokoBotSchedule.findUnique({
+      await scheduleDb().sokoBotSchedule.findUnique({
         where: { id: scheduleId },
         select: { name: true },
       }),
@@ -194,7 +193,9 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
       }),
     );
     expect(
-      await prisma.sokoBotScheduleRunChange.count({ where: { scheduleId } }),
+      await scheduleDb().sokoBotScheduleRunChange.count({
+        where: { scheduleId },
+      }),
     ).toBe(1);
   });
 
@@ -227,7 +228,7 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
       prompt: "Follow up.",
       nextRunAt: NOW,
     };
-    await prisma.sokoBotSchedule.create({
+    await scheduleDb().sokoBotSchedule.create({
       data: {
         ...base,
         name: "Spent reminder",
@@ -237,10 +238,10 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
         updatedAt: old,
       },
     });
-    await prisma.sokoBotSchedule.create({
+    await scheduleDb().sokoBotSchedule.create({
       data: { ...base, name: "Watched Task", taskId: task.id },
     });
-    const protectedSchedule = await prisma.sokoBotSchedule.create({
+    const protectedSchedule = await scheduleDb().sokoBotSchedule.create({
       data: { ...base, name: "Protected watch", taskId: task.id },
       select: { id: true },
     });
@@ -273,7 +274,7 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
       purgeSokoBotSchedules(createNetworkScope("mainnet"), NOW),
     );
     expect(
-      await prisma.sokoBotSchedule.findMany({
+      await scheduleDb().sokoBotSchedule.findMany({
         where: { sokoBotId: botId },
         select: { name: true, enabled: true, runOnce: true },
         orderBy: { name: "asc" },
@@ -296,7 +297,7 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
       ),
     );
     expect(
-      await prisma.sokoBotScheduleRun.findMany({
+      await scheduleDb().sokoBotScheduleRun.findMany({
         where: { scheduleId },
         select: { scheduledFor: true },
       }),

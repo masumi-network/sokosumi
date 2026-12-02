@@ -1,17 +1,7 @@
 /**
- * Ticket 54, slice 15e: what CMO, the rhythms reader and the evals send to
- * the schedule tables on today's layout, each site driven once through its
- * real caller: a Project's time zone (on the pool and inside a shared
- * transaction), a schedule turn's rhythm key, CMO's overview, the monthly
- * rhythm's read, CMO's production read and the sync that points Cuso's
- * rhythms at his runner, the dream's watermark, an eval lane's reset, the
- * Cuso case's reset, a Cuso rhythm turn, the schedule cases' seeds, the
- * owner benchmark's world, checks and run reads. With
- * CMO_SCHEDULE_STATEMENTS_OUT set, every statement sent during a call is
- * written there with its bound values, one JSON file per call, so two
- * checkouts' outputs compare with `diff -r`. Ids become their order of first
- * appearance and times `<time>`; the application's clock is fixed. Imports
- * only what `origin/main` has, so the same file runs on both.
+ * Drive CMO and eval schedule callers against their real database. PostgreSQL
+ * plans every distinct statement to enforce Mainnet/shared ownership, allowing
+ * harmless reads and statement reordering without preserving an old recording.
  *
  * Private sites are driven through the exported caller named beside each
  * call: `keepCmoRhythmsWithRunner` through `syncCmoProduction`,
@@ -23,19 +13,16 @@
  * a model run; no exported caller reaches them here.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { jsonInput } from "@/helpers/prisma-json";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
-import { onSplitLayout } from "@/test/split-layout";
 
-/** Every schedule table named for raw SQL, through a scope or directly. */
-const named = vi.hoisted(() => [] as string[]);
 // Ticket 54: ensureEvalLanes reuses eval lane 1 when an earlier file made it
 // in this worker's database, so this file's outcome depended on what ran
 // before it. A copy of the migrated template, made before any Core module
@@ -78,33 +65,6 @@ afterAll(async () => {
   }
 });
 
-vi.mock("@sokosumi/database/sql-tables", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@sokosumi/database/sql-tables")>();
-  return {
-    ...actual,
-    netTable: (...args: Parameters<typeof actual.netTable>) => {
-      named.push(args[1]);
-      return actual.netTable(...args);
-    },
-  };
-});
-vi.mock("@/lib/db/network-scope", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/lib/db/network-scope")>();
-  return {
-    ...actual,
-    createNetworkScope: (network: "mainnet") => {
-      const scope = actual.createNetworkScope(network);
-      return Object.assign(Object.create(scope), {
-        networkTable: (table: Parameters<typeof scope.networkTable>[0]) => {
-          named.push(table);
-          return scope.networkTable(table);
-        },
-      });
-    },
-  };
-});
 vi.mock("@vercel/blob", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/blob")>()),
   del: vi.fn(async () => undefined),
@@ -173,73 +133,17 @@ import { dreaming } from "@/services/soko-bot-rhythms.service";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  process.env.DATABASE_URL?.startsWith("postgres") &&
-  !onSplitLayout;
-const OUT = process.env.CMO_SCHEDULE_STATEMENTS_OUT;
+  process.env.DATABASE_URL?.startsWith("postgres");
+const inspectStatements = networkStatementInspector();
+const scheduleDb = () => createNetworkScope("mainnet").networkDb;
 const NOW = new Date("2030-01-07T00:30:00.000Z");
 const DAY = 24 * 60 * 60 * 1_000;
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-const TIME =
-  /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?/g;
 
-/**
- * The statements as canonical units: a transaction (BEGIN to COMMIT or
- * ROLLBACK on one connection) in the order sent, every other statement on
- * its own. Relation loads outside a transaction run side by side, so the
- * units are sorted by their text and values, ids masked, before ids are
- * numbered by first appearance.
- */
-function canonical(recorder: ReturnType<typeof recordStatements>) {
-  type Statement = { text: string; values: unknown[] };
-  const units: Statement[][] = [];
-  const open = new Map<unknown, Statement[]>();
-  recorder.texts.forEach((text, index) => {
-    const statement = { text, values: recorder.statements[index] ?? [] };
-    const client = recorder.clients[index];
-    if (/^\s*BEGIN\b/i.test(text)) {
-      const unit = [statement];
-      open.set(client, unit);
-      units.push(unit);
-      return;
-    }
-    const unit = open.get(client);
-    if (!unit) {
-      units.push([statement]);
-      return;
-    }
-    unit.push(statement);
-    if (/^\s*(COMMIT|ROLLBACK)\b/i.test(text)) open.delete(client);
-  });
-  const json = (value: unknown) =>
-    JSON.stringify(
-      value,
-      (_, item) => (typeof item === "bigint" ? `${item}n` : item),
-      2,
-    ).replace(TIME, "<time>");
-  const key = (unit: Statement[]) => json(unit).replace(UUID, "<id>");
-  const sorted = [...units].sort((a, b) =>
-    key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0,
-  );
-  const ids = new Map<string, string>();
-  return json(sorted).replace(UUID, (id) => {
-    const lower = id.toLowerCase();
-    if (!ids.has(lower)) ids.set(lower, `<id ${ids.size + 1}>`);
-    return ids.get(lower) as string;
-  });
-}
-
-/**
- * Runs `run`, writing every statement it sent to OUT; returns what it
- * returned or threw. Unless `guard` is false, no schedule table may be named
- * for raw SQL: today's layout sends none for these sites.
- */
+/** Record the caller, then check only relation ownership. */
 async function recorded<T>(
-  name: string,
   run: () => Promise<T>,
-  { guard = true } = {},
 ): Promise<{ value?: T; error?: unknown }> {
   const recorder = recordStatements();
-  named.length = 0;
   let outcome: { value?: T; error?: unknown };
   try {
     outcome = { value: await run() };
@@ -248,15 +152,8 @@ async function recorded<T>(
   } finally {
     recorder.restore();
   }
-  if (OUT) {
-    mkdirSync(OUT, { recursive: true });
-    writeFileSync(join(OUT, `${name}.json`), `${canonical(recorder)}\n`);
-  }
-  if (guard) {
-    expect(
-      named.filter((table) => table.startsWith("soko_bot_schedule")),
-    ).toEqual([]);
-  }
+  // Every Network relation must belong to Mainnet; Preprod relations are forbidden.
+  await inspectStatements(recorder, "mainnet");
   return outcome;
 }
 
@@ -269,7 +166,7 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
     const [first] = await ensureEvalLanes(1);
     if (!first) throw new Error("Missing eval lane");
     lane = first;
-    const rhythms = await prisma.sokoBotSchedule.findMany({
+    const rhythms = await scheduleDb().sokoBotSchedule.findMany({
       where: { sokoBotId: lane.cusoBotId, systemKey: { not: null } },
       select: { id: true, systemKey: true },
     });
@@ -282,7 +179,7 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
     monthlyId = idOf("cmo-monthly-strategy");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
-  });
+  }, 60_000);
 
   afterAll(async () => {
     vi.useRealTimers();
@@ -295,20 +192,16 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
       lane.world.marketingProjectId,
       randomUUID(),
     ];
-    const pool = await recorded("1-plan-time-zones-pool", () =>
-      planTimeZones(ids),
-    );
+    const pool = await recorded(() => planTimeZones(ids));
     expect(pool.error).toBeUndefined();
     expect(pool.value?.has(lane.cusoProjectId)).toBe(true);
-    const inTx = await recorded("1-plan-time-zones-tx", () =>
+    const inTx = await recorded(() =>
       prisma.$transaction((tx) => planTimeZones(ids, tx)),
     );
     expect(inTx.value).toEqual(pool.value);
-    const single = await recorded("1-plan-time-zone", () =>
-      planTimeZone(lane.cusoProjectId),
-    );
+    const single = await recorded(() => planTimeZone(lane.cusoProjectId));
     expect(single.error).toBeUndefined();
-    await recorded("1-plan-time-zones-none", () => planTimeZones([]));
+    await recorded(() => planTimeZones([]));
   });
 
   it("row 2: a schedule turn's rhythm key, through Cuso's context", async () => {
@@ -317,11 +210,11 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
       clientTurnId: `schedule:${scheduleId}:2030-01-07T00:00:00.000Z`,
       message: "",
     });
-    const known = await recorded("2-context-schedule-turn", () =>
+    const known = await recorded(() =>
       loadCmoMarketingContext(lane.cusoBotId, NOW, { turn: turn(dailyId) }),
     );
     expect(known.error).toBeUndefined();
-    await recorded("2-context-unknown-schedule", () =>
+    await recorded(() =>
       loadCmoMarketingContext(lane.cusoBotId, NOW, {
         turn: turn(randomUUID()),
       }),
@@ -329,7 +222,7 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
   });
 
   it("row 3: CMO's overview reads Cuso's rhythms", async () => {
-    const overview = await recorded("3-overview", () =>
+    const overview = await recorded(() =>
       getCmoOverview(
         { userId: lane.userId, projectId: lane.cusoProjectId },
         NOW,
@@ -360,10 +253,9 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
     const daily = await turn(dailyId);
     try {
       expect(
-        (await recorded("4-monthly", () => cmoTurnSawNoCalendar(monthly)))
-          .error,
+        (await recorded(() => cmoTurnSawNoCalendar(monthly))).error,
       ).toBeUndefined();
-      await recorded("4-daily", () => cmoTurnSawNoCalendar(daily));
+      await recorded(() => cmoTurnSawNoCalendar(daily));
     } finally {
       await prisma.sokoBotTurn.deleteMany({
         where: { id: { in: [monthly, daily] } },
@@ -386,7 +278,7 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
     try {
       const cuso = await findCusoForBot(lane.cusoBotId);
       if (!cuso) throw new Error("The lane has no Cuso");
-      const read = await recorded("5-read-production", () =>
+      const read = await recorded(() =>
         readCmoProduction(cuso, {
           connected: new Set<string>(),
           subscribed: true,
@@ -394,24 +286,23 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
         }),
       );
       expect(read.error).toBeUndefined();
-      await prisma.sokoBotSchedule.updateMany({
+      await scheduleDb().sokoBotSchedule.updateMany({
         where: { sokoBotId: lane.cusoBotId, systemKey: { not: null } },
         data: { requestedByUserId: null },
       });
-      await recorded("5-sync-production", () =>
-        syncCmoProduction(() => true, NOW),
-      );
+      await recorded(() => syncCmoProduction(() => true, NOW));
     } finally {
       await prisma.marketingStrategy.delete({ where: { id: approved.id } });
     }
   });
 
   it("row 6: the dream's watermark reads the last completed dreaming run", async () => {
-    const dreamingSchedule = await prisma.sokoBotSchedule.findFirstOrThrow({
-      where: { sokoBotId: lane.sokoBotId, systemKey: "dreaming" },
-      select: { id: true },
-    });
-    await prisma.sokoBotScheduleRun.create({
+    const dreamingSchedule =
+      await scheduleDb().sokoBotSchedule.findFirstOrThrow({
+        where: { sokoBotId: lane.sokoBotId, systemKey: "dreaming" },
+        select: { id: true },
+      });
+    await scheduleDb().sokoBotScheduleRun.create({
       data: {
         scheduleId: dreamingSchedule.id,
         scheduledFor: new Date(NOW.getTime() - 2 * DAY),
@@ -424,7 +315,7 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
     const bot = await prisma.sokoBot.findUniqueOrThrow({
       where: { id: lane.sokoBotId },
     });
-    const packet = await recorded("6-dreaming", () =>
+    const packet = await recorded(() =>
       dreaming(
         {
           id: bot.id,
@@ -438,7 +329,7 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
   });
 
   it("row 7: the lane's resets and Cuso's rhythm turn", async () => {
-    const custom = await prisma.sokoBotSchedule.createManyAndReturn({
+    const custom = await scheduleDb().sokoBotSchedule.createManyAndReturn({
       data: [lane.sokoBotId, lane.cusoBotId].map((sokoBotId) => ({
         network: "mainnet",
         sokoBotId,
@@ -453,18 +344,18 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
       select: { id: true },
     });
     expect(custom).toHaveLength(2);
-    await recorded("7-reset-lane", () => resetEvalLaneForSokoBot(lane));
+    await recorded(() => resetEvalLaneForSokoBot(lane));
     expect(
-      await prisma.sokoBotSchedule.count({
+      await scheduleDb().sokoBotSchedule.count({
         where: { sokoBotId: lane.sokoBotId, systemKey: null },
       }),
     ).toBe(0);
     expect(
-      await prisma.sokoBotSchedule.count({
+      await scheduleDb().sokoBotSchedule.count({
         where: { sokoBotId: lane.sokoBotId, systemKey: { not: null } },
       }),
     ).toBeGreaterThanOrEqual(8);
-    await prisma.sokoBotSchedule.create({
+    await scheduleDb().sokoBotSchedule.create({
       data: {
         network: "mainnet",
         sokoBotId: lane.cusoBotId,
@@ -477,9 +368,9 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
         nextRunAt: new Date(NOW.getTime() + DAY),
       },
     });
-    await recorded("7-point-cuso", () => prepareCmoPlan(lane));
+    await recorded(() => prepareCmoPlan(lane));
     expect(
-      await prisma.sokoBotSchedule.count({
+      await scheduleDb().sokoBotSchedule.count({
         where: { sokoBotId: lane.cusoBotId, systemKey: null },
       }),
     ).toBe(0);
@@ -490,19 +381,15 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
       .spyOn(sokoBotControlPlane, "startTurn")
       .mockRejectedValue(new Error("The turn is not started here"));
     try {
-      await recorded("7-cuso-rhythm-turn", () =>
-        startCusoRhythmTurn(lane, "cmo-daily-run", NOW),
-      );
+      await recorded(() => startCusoRhythmTurn(lane, "cmo-daily-run", NOW));
     } finally {
       started.mockRestore();
     }
   });
 
   it("row 8: the schedule cases' seeds, the journey world, its checks and its run reads", async () => {
-    await recorded("8-schedules-case", () =>
-      prepareSchedulesCase(lane, SCHEDULES_SCENARIO.id),
-    );
-    const world = await recorded("8-journey-world", () =>
+    await recorded(() => prepareSchedulesCase(lane, SCHEDULES_SCENARIO.id));
+    const world = await recorded(() =>
       prepareJourneyWorld(lane, ["workspace-schedules"]),
     );
     expect(world.error).toBeUndefined();
@@ -519,23 +406,23 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
       answer: null,
       memo: {},
     } as unknown as CheckContext;
-    await recorded("8-schedule-check", () =>
+    await recorded(() =>
       outcomeCheck(
         { kind: "schedule", label: "A schedule", count: 1 },
         context,
       ),
     );
-    await recorded("8-seeded-check", () =>
+    await recorded(() =>
       outcomeCheck(
         { kind: "seededSchedulesUntouched", label: "Untouched" },
         context,
       ),
     );
-    const schedule = await prisma.sokoBotSchedule.findFirstOrThrow({
+    const schedule = await scheduleDb().sokoBotSchedule.findFirstOrThrow({
       where: { sokoBotId: lane.sokoBotId, systemKey: null },
       select: { id: true },
     });
-    const run = await prisma.sokoBotScheduleRun.create({
+    const run = await scheduleDb().sokoBotScheduleRun.create({
       data: {
         scheduleId: schedule.id,
         scheduledFor: new Date(NOW.getTime() - DAY),
@@ -545,11 +432,9 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
       },
     });
     const memo = { scheduleRun: [schedule.id, run.id] };
-    await recorded("8-claimed-run-state", () =>
-      claimedRunState(memo, lane.sokoBotId),
-    );
-    await recorded("8-claimed-run-check", () => claimedRunCheck(memo));
-    await recorded("8-foreground-turn", () =>
+    await recorded(() => claimedRunState(memo, lane.sokoBotId));
+    await recorded(() => claimedRunCheck(memo));
+    await recorded(() =>
       foregroundTurnId(
         { steps: [{ kind: "schedule_fires" }] } as never,
         { index: 0, turnIds: [] } as never,

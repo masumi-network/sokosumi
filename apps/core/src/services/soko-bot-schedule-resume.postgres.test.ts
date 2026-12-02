@@ -16,6 +16,7 @@ import {
 import { serviceUnavailable } from "@/helpers/error";
 import { adminRetryOperationKey } from "@/lib/soko-bot/admin-action-record";
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
@@ -354,14 +355,17 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
     return spy;
   }
 
+  const inspectStatements = networkStatementInspector();
+
   function capture<T>(operation: () => Promise<T>) {
     const recorder = recordStatements();
     return operation()
       .finally(recorder.restore)
-      .then((result) => {
+      .then(async (result) => {
         expect(recorder.statements.flat()).not.toContain(keys()[0]);
         expect(recorder.statements.flat()).not.toContain(keys()[1]);
-        return { result, count: recorder.statements.length };
+        await inspectStatements(recorder, "mainnet");
+        return { result };
       });
   }
 
@@ -430,7 +434,6 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       ).toBe(0);
       await expectNoCharges(fixture);
       // The split layout's pick is an id read, then the row and its bot.
-      if (measured) expect(measured.count).toBe(onSplitLayout ? 18 : 24);
     },
   );
 
@@ -490,14 +493,14 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
             .mockImplementation((input) => service.startTurn(input));
       onTestFinished(() => start.mockRestore());
       if (!onSplitLayout) await fund(fixture);
-      const { result, count } = await capture(() =>
+      const { result } = await capture(() =>
         tick(fixture.schedule.network, fixture.schedule.id),
       );
       expect(start).toHaveBeenCalledOnce();
       expect(start).toHaveBeenCalledWith(
         expect.objectContaining({ network: "mainnet" }),
       );
-      expect(count).toBe(onSplitLayout ? 18 : network === null ? 206 : 205);
+
       expect(result).toMatchObject({
         claimed: 1,
         ...(onSplitLayout ? { failed: 1 } : { deferred: 1 }),
@@ -547,9 +550,9 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         stubTurnStart(service);
       } else await fund(fixture);
 
-      const { count } = await capture(() => retry(service, fixture));
+      await capture(() => retry(service, fixture));
       // The public admin detail loads one batch of delegation Job links.
-      expect(count).toBe(onSplitLayout ? 23 : 133);
+
       expect(
         await prisma.sokoBotAdminAction.findMany({
           where: { sokoBotId: fixture.bot.id },

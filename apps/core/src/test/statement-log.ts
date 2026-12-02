@@ -114,31 +114,39 @@ export function concurrencyOf(log: readonly Sent[]) {
  * What PostgreSQL plans for a statement: the tables it writes and reads, and
  * each write's operation.
  */
-export async function planOf(url: string, text: string) {
+export async function planOf(
+  url: string,
+  text: string,
+  { requireQualified = false } = {},
+) {
   const client = new Client({ connectionString: url });
   await client.connect();
   try {
+    if (requireQualified) await client.query("SET search_path TO ''");
     const { rows } = await client.query(
       `EXPLAIN (GENERIC_PLAN, VERBOSE, FORMAT JSON) ${text}`,
     );
     const writes: string[] = [];
     const reads: string[] = [];
     const modifies: { operation: string; table: string }[] = [];
-    const walk = (plan: Record<string, unknown>) => {
+    const locks: string[] = [];
+    const walk = (plan: Record<string, unknown>, locked = false) => {
+      locked ||= plan["Node Type"] === "LockRows";
       const relation = plan["Relation Name"];
       if (typeof relation === "string") {
         const name = `${String(plan.Schema)}.${relation}`;
+        if (locked) locks.push(name);
         if (plan["Node Type"] === "ModifyTable") {
           writes.push(name);
           modifies.push({ operation: String(plan.Operation), table: name });
         } else reads.push(name);
       }
       for (const child of (plan.Plans as Record<string, unknown>[]) ?? [])
-        walk(child);
+        walk(child, locked);
     };
     for (const entry of rows[0]["QUERY PLAN"] as { Plan: object }[])
       walk(entry.Plan as Record<string, unknown>);
-    return { writes, reads, modifies };
+    return { writes, reads, modifies, locks };
   } finally {
     await client.end();
   }

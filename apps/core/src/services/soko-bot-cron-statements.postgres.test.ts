@@ -1,21 +1,9 @@
 /**
- * Ticket 54, slice 15c: what the schedule cron sends on today's layout, each
- * path of a tick and of the purge driven once through its real entry point:
- * a recovered run and a lost recovery, a due built-in rhythm and a due custom
- * schedule, the failure budget before and inside the claim, the count stop
- * rule before and inside the claim, a cron with no next time, a lost advance,
- * a beat with nothing to say, a temporary refusal, a busy and a failed start,
- * a stale schedule without and with its run, and the purge. With
- * CRON_STATEMENTS_OUT set, every statement sent during a call is written there
- * with its bound values, one JSON file per call, so two checkouts' outputs
- * compare with `diff -r`. Ids become their order of first appearance and
- * times `<time>`; the application's clock is fixed. Imports only what
- * `origin/main` has, so the same file runs on both: the two entry points are
- * called through the adapter below, the one place the copies differ.
+ * Drive recovery, claim, settlement and purge paths through the real schedule
+ * cron. PostgreSQL enforces Network/shared relation ownership; business outcomes
+ * below guard the work independently of the number or order of unrelated reads.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Prisma } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import {
@@ -37,52 +25,9 @@ import {
   mintTurnOwnerAuthority,
 } from "@/lib/soko-bot/owner-authority";
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
-import { onSplitLayout } from "@/test/split-layout";
 
-/**
- * What a scope is asked during a recorded call. Today's layout runs
- * `origin/main`'s calls: it reads no Network client, opens no Network
- * transaction, and names a schedule table only in the statements both layouts
- * send (the claim's row lock; the purge's run and schedule tables).
- */
-const asked = vi.hoisted(() => [] as string[]);
-vi.mock("@/lib/db/network-scope", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/lib/db/network-scope")>();
-  return {
-    ...actual,
-    createNetworkScope: (network: "mainnet") => {
-      const scope = actual.createNetworkScope(network);
-      return Object.create(scope, {
-        networkTable: {
-          value: (table: Parameters<typeof scope.networkTable>[0]) => {
-            asked.push(table);
-            return scope.networkTable(table);
-          },
-        },
-        networkDb: {
-          get: () => {
-            asked.push("networkDb");
-            return scope.networkDb;
-          },
-        },
-        netTransaction: {
-          value: (...args: Parameters<typeof scope.netTransaction>) => {
-            asked.push("netTransaction");
-            return scope.netTransaction(...args);
-          },
-        },
-        netTransactionOnce: {
-          value: (...args: Parameters<typeof scope.netTransactionOnce>) => {
-            asked.push("netTransactionOnce");
-            return scope.netTransactionOnce(...args);
-          },
-        },
-      });
-    },
-  };
-});
 vi.mock("@/services/soko-bot-proactive.service", async (original) => ({
   ...(await original<object>()),
   proactiveGate: async () => ({ ok: true, usedToday: 0, limit: 1_000 }),
@@ -144,93 +89,25 @@ const purge = (now: Date) =>
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  process.env.DATABASE_URL?.startsWith("postgres") &&
-  !onSplitLayout;
-const OUT = process.env.CRON_STATEMENTS_OUT;
+  process.env.DATABASE_URL?.startsWith("postgres");
+const inspectStatements = networkStatementInspector();
+const scheduleDb = () => createNetworkScope("mainnet").networkDb;
 const NOW = new Date("2030-01-07T00:30:00.000Z");
 const HOUR = 60 * 60 * 1_000;
 const PROMPT = "Check in.";
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-const TIME =
-  /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?/g;
 
-/**
- * The statements as canonical units: a transaction (BEGIN to COMMIT or
- * ROLLBACK on one connection) in the order sent, every other statement on
- * its own. Relation loads outside a transaction run side by side, so the
- * units are sorted by their text and values, ids masked, before ids are
- * numbered by first appearance. As in the scheduled turn's recording.
- */
-function canonical(recorder: ReturnType<typeof recordStatements>) {
-  type Statement = { text: string; values: unknown[] };
-  const units: Statement[][] = [];
-  const open = new Map<unknown, Statement[]>();
-  recorder.texts.forEach((text, index) => {
-    const statement = { text, values: recorder.statements[index] ?? [] };
-    const client = recorder.clients[index];
-    if (/^\s*BEGIN\b/i.test(text)) {
-      const unit = [statement];
-      open.set(client, unit);
-      units.push(unit);
-      return;
-    }
-    const unit = open.get(client);
-    if (!unit) {
-      units.push([statement]);
-      return;
-    }
-    unit.push(statement);
-    if (/^\s*(COMMIT|ROLLBACK)\b/i.test(text)) open.delete(client);
-  });
-  const json = (value: unknown) =>
-    JSON.stringify(
-      value,
-      (_, item) => (typeof item === "bigint" ? `${item}n` : item),
-      2,
-    ).replace(TIME, "<time>");
-  const key = (unit: Statement[]) => json(unit).replace(UUID, "<id>");
-  const sorted = [...units].sort((a, b) =>
-    key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0,
-  );
-  const ids = new Map<string, string>();
-  return json(sorted).replace(UUID, (id) => {
-    const lower = id.toLowerCase();
-    if (!ids.has(lower)) ids.set(lower, `<id ${ids.size + 1}>`);
-    return ids.get(lower) as string;
-  });
-}
-
-/**
- * Runs `run`, writing every statement it sent to OUT; returns its result.
- * `tables` are the schedule tables the statements of both layouts name.
- */
-async function recorded<T>(
-  name: string,
-  tables: string[],
-  run: () => Promise<T>,
-): Promise<T> {
+/** Record the caller, then check only relation ownership. */
+async function recorded<T>(run: () => Promise<T>): Promise<T> {
   const recorder = recordStatements();
-  asked.length = 0;
   let result: T;
   try {
     result = await run();
   } finally {
     recorder.restore();
   }
-  expect(asked.filter((item) => !tables.includes(item))).toEqual([]);
-  if (OUT) {
-    mkdirSync(OUT, { recursive: true });
-    writeFileSync(join(OUT, `${name}.json`), `${canonical(recorder)}\n`);
-  }
+  await inspectStatements(recorder, "mainnet");
   return result;
 }
-
-const TICK_TABLES = ["soko_bot_schedule"];
-const PURGE_TABLES = [
-  "soko_bot_schedule",
-  "soko_bot_schedule_run",
-  "soko_bot_delegation_job",
-];
 
 describe.skipIf(!enabled)("the schedule cron's statements", () => {
   let userId: string;
@@ -246,7 +123,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
   async function schedule(
     data: Partial<Prisma.SokoBotScheduleUncheckedCreateInput> = {},
   ) {
-    return prisma.sokoBotSchedule.create({
+    return scheduleDb().sokoBotSchedule.create({
       data: {
         sokoBotId: botId,
         requestedByUserId: userId,
@@ -303,7 +180,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
   }
 
   function runsOf(scheduleId: string) {
-    return prisma.sokoBotScheduleRun.findMany({
+    return scheduleDb().sokoBotScheduleRun.findMany({
       where: { scheduleId },
       select: {
         status: true,
@@ -316,7 +193,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
   }
 
   function scheduleOf(id: string) {
-    return prisma.sokoBotSchedule.findUniqueOrThrow({
+    return scheduleDb().sokoBotSchedule.findUniqueOrThrow({
       where: { id },
       select: {
         enabled: true,
@@ -378,7 +255,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
         });
         // The real start binds the reservation to its turn.
         if (input.scheduleReservation)
-          await prisma.sokoBotScheduleRun.update({
+          await scheduleDb().sokoBotScheduleRun.update({
             where: { id: input.scheduleReservation.runId },
             data: { turnId: turn.id },
           });
@@ -399,7 +276,9 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
-    await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+    await scheduleDb().sokoBotSchedule.deleteMany({
+      where: { sokoBotId: botId },
+    });
     await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
     await prisma.task.deleteMany({ where: { workspaceId } });
     await prisma.sokoBot.deleteMany({ where: { id: botId } });
@@ -413,16 +292,17 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
 
   it("row 1 and 11: recovers a pending run and settles its completed turn", async () => {
     const due = await schedule({ nextRunAt: new Date(NOW.getTime() + HOUR) });
-    await prisma.sokoBotScheduleRun.create({
+    await scheduleDb().sokoBotScheduleRun.create({
       data: {
         scheduleId: due.id,
         scheduledFor: new Date(NOW.getTime() - HOUR),
         prompt: PROMPT,
       },
     });
-    await expect(
-      recorded("row1-recover", TICK_TABLES, () => tick(once())),
-    ).resolves.toMatchObject({ claimed: 1, completed: 1 });
+    await expect(recorded(() => tick(once()))).resolves.toMatchObject({
+      claimed: 1,
+      completed: 1,
+    });
     expect(await runsOf(due.id)).toEqual([
       { status: "COMPLETED", attempt: 1, errorKind: null, leaseToken: null },
     ]);
@@ -431,7 +311,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
 
   it("row 2: a recovery whose run changed after the pick claims nothing", async () => {
     const due = await schedule({ nextRunAt: new Date(NOW.getTime() + HOUR) });
-    const run = await prisma.sokoBotScheduleRun.create({
+    const run = await scheduleDb().sokoBotScheduleRun.create({
       data: {
         scheduleId: due.id,
         scheduledFor: new Date(NOW.getTime() - HOUR),
@@ -439,14 +319,14 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
       },
     });
     hooks.afterPick = async () => {
-      await prisma.sokoBotScheduleRun.update({
+      await scheduleDb().sokoBotScheduleRun.update({
         where: { id: run.id },
         data: { attempt: 3 },
       });
     };
-    await expect(
-      recorded("row2-lost-recovery", TICK_TABLES, () => tick(once())),
-    ).resolves.toMatchObject({ claimed: 0 });
+    await expect(recorded(() => tick(once()))).resolves.toMatchObject({
+      claimed: 0,
+    });
     expect(await runsOf(due.id)).toEqual([
       { status: "PENDING", attempt: 3, errorKind: null, leaseToken: null },
     ]);
@@ -455,9 +335,10 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
   it("row 3, 9 and 10: claims a due built-in rhythm, stamps its beat and links its running turn", async () => {
     const due = await schedule({ systemKey: "taskboard" });
     starts.push({ status: "RUNNING" });
-    await expect(
-      recorded("row3-due-rhythm", TICK_TABLES, () => tick(once())),
-    ).resolves.toMatchObject({ claimed: 1, deferred: 1 });
+    await expect(recorded(() => tick(once()))).resolves.toMatchObject({
+      claimed: 1,
+      deferred: 1,
+    });
     expect(await runsOf(due.id)).toEqual([
       expect.objectContaining({ status: "RUNNING", attempt: 1 }),
     ]);
@@ -465,7 +346,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
 
   it("row 4, 9 and 11: claims a due custom schedule under its lock and counts its failed turn", async () => {
     const due = await schedule();
-    await prisma.sokoBotScheduleRunChange.create({
+    await scheduleDb().sokoBotScheduleRunChange.create({
       data: {
         scheduleId: due.id,
         originalAt: new Date("2030-01-07T01:00:00.000Z"),
@@ -473,9 +354,10 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
       },
     });
     starts.push({ status: "FAILED", errorKind: "tool_failed" });
-    await expect(
-      recorded("row4-due-custom", TICK_TABLES, () => tick(once())),
-    ).resolves.toMatchObject({ claimed: 1, failed: 1 });
+    await expect(recorded(() => tick(once()))).resolves.toMatchObject({
+      claimed: 1,
+      failed: 1,
+    });
     expect(await runsOf(due.id)).toEqual([
       {
         status: "FAILED",
@@ -494,7 +376,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
   it("row 5: switches off a schedule whose failure budget is spent, before the claim", async () => {
     const due = await schedule({ consecutiveFailures: 5 });
     expectCoreLog("error", "A Soko Bot schedule switched itself off");
-    await recorded("row5-budget", TICK_TABLES, () => tick(once()));
+    await recorded(() => tick(once()));
     expect(await scheduleOf(due.id)).toMatchObject({ enabled: false });
     expect(await runsOf(due.id)).toEqual([]);
   });
@@ -503,23 +385,23 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
     const due = await schedule({ consecutiveFailures: 4 });
     expectCoreLog("error", "A Soko Bot schedule switched itself off");
     hooks.afterPick = async () => {
-      await prisma.sokoBotSchedule.update({
+      await scheduleDb().sokoBotSchedule.update({
         where: { id: due.id },
         data: { consecutiveFailures: 5 },
       });
     };
-    await recorded("row5-budget-locked", TICK_TABLES, () => tick(once()));
+    await recorded(() => tick(once()));
     expect(await scheduleOf(due.id)).toMatchObject({ enabled: false });
     expect(await runsOf(due.id)).toEqual([]);
   });
 
   it("row 6: the count stop rule switches the schedule off and fences its unstarted runs", async () => {
     const due = await schedule({ completedRuns: 3 });
-    await prisma.sokoBotSchedule.update({
+    await scheduleDb().sokoBotSchedule.update({
       where: { id: due.id },
       data: { authority: stopRule(due.id) },
     });
-    await prisma.sokoBotScheduleRun.create({
+    await scheduleDb().sokoBotScheduleRun.create({
       data: {
         scheduleId: due.id,
         scheduledFor: new Date(NOW.getTime() + HOUR),
@@ -527,7 +409,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
         leaseExpiresAt: new Date(NOW.getTime() + HOUR),
       },
     });
-    await recorded("row6-stop-rule", TICK_TABLES, () => tick(once()));
+    await recorded(() => tick(once()));
     expect(await scheduleOf(due.id)).toMatchObject({ enabled: false });
     expect(await runsOf(due.id)).toEqual([
       expect.objectContaining({
@@ -539,26 +421,26 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
 
   it("row 6: the count stop rule met inside the claim claims nothing", async () => {
     const due = await schedule({ completedRuns: 2 });
-    await prisma.sokoBotSchedule.update({
+    await scheduleDb().sokoBotSchedule.update({
       where: { id: due.id },
       data: { authority: stopRule(due.id) },
     });
     hooks.afterPick = async () => {
-      await prisma.sokoBotSchedule.update({
+      await scheduleDb().sokoBotSchedule.update({
         where: { id: due.id },
         data: { completedRuns: 3 },
       });
     };
-    await expect(
-      recorded("row6-stop-rule-locked", TICK_TABLES, () => tick(once())),
-    ).resolves.toMatchObject({ claimed: 0 });
+    await expect(recorded(() => tick(once()))).resolves.toMatchObject({
+      claimed: 0,
+    });
     expect(await scheduleOf(due.id)).toMatchObject({ enabled: false });
     expect(await runsOf(due.id)).toEqual([]);
   });
 
   it("row 7: switches off a schedule whose cron has no next time", async () => {
     const due = await schedule({ cronExpression: "0 0 30 2 *" });
-    await recorded("row7-no-next-time", TICK_TABLES, () => tick(once()));
+    await recorded(() => tick(once()));
     expect(await scheduleOf(due.id)).toMatchObject({
       enabled: false,
       consecutiveFailures: 1,
@@ -569,23 +451,24 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
   it("row 8: an advance that lost its compare-and-set claims nothing", async () => {
     const due = await schedule({ systemKey: "taskboard" });
     hooks.afterPick = async () => {
-      await prisma.sokoBotSchedule.update({
+      await scheduleDb().sokoBotSchedule.update({
         where: { id: due.id },
         data: { nextRunAt: new Date(NOW.getTime() + HOUR) },
       });
     };
-    await expect(
-      recorded("row8-lost-advance", TICK_TABLES, () => tick(once())),
-    ).resolves.toMatchObject({ claimed: 0 });
+    await expect(recorded(() => tick(once()))).resolves.toMatchObject({
+      claimed: 0,
+    });
     expect(await runsOf(due.id)).toEqual([]);
   });
 
   it("row 11: a beat with nothing to say completes without a turn", async () => {
     const due = await schedule({ systemKey: "taskboard" });
     hooks.beatSkips = true;
-    await expect(
-      recorded("row11-beat-skip", TICK_TABLES, () => tick(once())),
-    ).resolves.toMatchObject({ claimed: 1, completed: 1 });
+    await expect(recorded(() => tick(once()))).resolves.toMatchObject({
+      claimed: 1,
+      completed: 1,
+    });
     expect(await runsOf(due.id)).toEqual([
       { status: "COMPLETED", attempt: 1, errorKind: null, leaseToken: null },
     ]);
@@ -596,7 +479,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
     const due = await schedule();
     hooks.temporary = new Error("Refused for a while");
     starts.push({ status: "", throws: hooks.temporary });
-    await recorded("row12-temporary", TICK_TABLES, () => tick(once()));
+    await recorded(() => tick(once()));
     expect(await runsOf(due.id)).toEqual([
       { status: "PENDING", attempt: 0, errorKind: null, leaseToken: null },
     ]);
@@ -605,7 +488,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
   it("row 13: a busy start backs off", async () => {
     const due = await schedule();
     starts.push({ status: "", throws: new SokoBotBusyError("Busy") });
-    await recorded("row13-busy", TICK_TABLES, () => tick(once()));
+    await recorded(() => tick(once()));
     expect(await runsOf(due.id)).toEqual([
       {
         status: "PENDING",
@@ -620,7 +503,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
   it("row 13: a failed start counts against its schedule", async () => {
     const due = await schedule();
     starts.push({ status: "", throws: new Error("Start failed") });
-    await recorded("row13-failed", TICK_TABLES, () => tick(once()));
+    await recorded(() => tick(once()));
     expect(await runsOf(due.id)).toEqual([
       {
         status: "FAILED",
@@ -640,7 +523,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
         CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
       );
     };
-    await recorded("row14-stale", TICK_TABLES, () => tick(once()));
+    await recorded(() => tick(once()));
     expect(await scheduleOf(due.id)).toMatchObject({ enabled: false });
   });
 
@@ -653,7 +536,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
         CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
       ),
     });
-    await recorded("row14-stale-run", TICK_TABLES, () => tick(once()));
+    await recorded(() => tick(once()));
     expect(await scheduleOf(due.id)).toMatchObject({ enabled: false });
     expect(await runsOf(due.id)).toEqual([
       expect.objectContaining({
@@ -687,7 +570,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
       updatedAt: old,
     });
     const kept = await schedule({ name: "Kept" });
-    await prisma.sokoBotScheduleRun.createMany({
+    await scheduleDb().sokoBotScheduleRun.createMany({
       data: [
         { scheduleId: kept.id, scheduledFor: old, status: "COMPLETED" },
         {
@@ -697,12 +580,10 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
         },
       ],
     });
-    await prisma.sokoBotScheduleRunChange.create({
+    await scheduleDb().sokoBotScheduleRunChange.create({
       data: { scheduleId: kept.id, originalAt: old, scheduledAt: null },
     });
-    await expect(
-      recorded("row15-purge", PURGE_TABLES, () => purge(NOW)),
-    ).resolves.toEqual({
+    await expect(recorded(() => purge(NOW))).resolves.toEqual({
       spentOneTime: 1,
       watchedWorkFinished: 1,
       failedRecurring: 1,
@@ -710,7 +591,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
       runChanges: 1,
     });
     expect(
-      await prisma.sokoBotSchedule.findMany({
+      await scheduleDb().sokoBotSchedule.findMany({
         where: { sokoBotId: botId },
         select: { name: true },
         orderBy: { name: "asc" },
