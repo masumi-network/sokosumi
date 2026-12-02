@@ -557,13 +557,21 @@ export async function failSeoAnalysesOfEndedTasks(): Promise<number> {
   const taskIds = open.flatMap((row) => (row.taskId ? [row.taskId] : []));
   if (taskIds.length === 0) return 0;
   // The Task row is locked and its status read again at write time: a Task reopened since does not fail its check.
+  // Locks follow `lockTaskRows` order, as Audit archive does. The no-op write (as `touchTaskRow`) makes a
+  // Serializable reopen whose snapshot predates this sweep retry, so it revives the check this sweep failed.
   return prisma.$executeRaw`
-    UPDATE ${sharedTable("project_seo_analysis")}
-    SET status = 'failed', "failureReason" = ${SEO_TASK_ENDED_WITHOUT_RESULT}, "updatedAt" = now()
-    WHERE status = 'requested' AND "taskId" IN (
+    WITH ended AS MATERIALIZED (
       SELECT id FROM ${sharedTable("task")}
       WHERE id = ANY(${taskIds}::text[]) AND status::text IN ('FAILED', 'CANCELED')
-      FOR SHARE
+      ORDER BY id COLLATE "C"
+      FOR UPDATE
+    ), touched AS (
+      UPDATE ${sharedTable("task")} t SET "position" = t."position"
+      FROM ended WHERE t.id = ended.id
+      RETURNING t.id
     )
+    UPDATE ${sharedTable("project_seo_analysis")}
+    SET status = 'failed', "failureReason" = ${SEO_TASK_ENDED_WITHOUT_RESULT}, "updatedAt" = now()
+    WHERE status = 'requested' AND "taskId" IN (SELECT id FROM touched)
   `;
 }

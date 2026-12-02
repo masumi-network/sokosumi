@@ -11,6 +11,7 @@ import {
   vi,
 } from "vitest";
 import { getEnv } from "@/config/env";
+import { lockTaskRows } from "@/helpers/calendar-locks";
 import { SEO_REPORT_IMPORT_REJECTED } from "@/helpers/project-seo-public-report";
 import { applyGuardedTaskStatusUpdate } from "@/helpers/task-event-charge";
 import prisma from "@/lib/db/prisma";
@@ -590,5 +591,82 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
     expect(await sweep).toBe(0);
     const { row } = await activeCheckOf(check.id);
     expect(row).toMatchObject({ status: "requested", failureReason: null });
+  });
+  it("locks ended Tasks in the order Audit archive locks them", async () => {
+    // "a" sorts first in the database collation and comes first in the heap; "B" sorts first bytewise, as archive locks.
+    const ids = [`seo-sweep-a-${randomUUID()}`, `seo-sweep-B-${randomUUID()}`];
+    for (const [index, status] of (["CANCELED", "FAILED"] as const).entries()) {
+      const check = await requestProjectSeoAnalysis(actor, request());
+      await prisma.task.update({
+        where: { id: check.taskId! },
+        data: { id: ids[index], status },
+      });
+      await prisma.projectSeoAnalysis.update({
+        where: { id: check.id },
+        data: { taskId: ids[index] },
+      });
+    }
+    let sweep: Promise<number> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        // Archive holds its first Task in `lockTaskRows` order while the sweep starts.
+        await lockTaskRows(tx, [ids[1]]);
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+        let done = false;
+        sweep = failSeoAnalysesOfEndedTasks().finally(() => {
+          done = true;
+        });
+        const until = performance.now() + 5_000;
+        let waiting = false;
+        while (!waiting && !done && performance.now() < until) {
+          const [{ blocked }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))
+            ) AS blocked
+          `;
+          waiting = blocked;
+        }
+        expect(waiting).toBe(true);
+        await lockTaskRows(tx, ids);
+      },
+      { timeout: 10_000 },
+    );
+    expect(await sweep).toBe(2);
+  });
+  it("revives a check when a reopen read before the sweep failed it", async () => {
+    const check = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: check.taskId! },
+      data: { status: "CANCELED" },
+    });
+    const snapshot = barrier(),
+      swept = barrier();
+    let attempts = 0;
+    const reopen = serializableTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1`;
+      if (attempts++ === 0) {
+        snapshot.resolve();
+        await swept.promise;
+      }
+      await applyGuardedTaskStatusUpdate({
+        tx,
+        taskId: check.taskId!,
+        expectedStatus: "CANCELED",
+        eventStatus: "READY",
+      });
+    }, "Retry reopen");
+    await snapshot.promise;
+    expect(await failSeoAnalysesOfEndedTasks()).toBe(1);
+    swept.resolve();
+    await reopen;
+    expect(attempts).toBe(2);
+    const { row } = await activeCheckOf(check.id);
+    expect(row).toMatchObject({ status: "requested", failureReason: null });
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: check.taskId! } }))
+        .status,
+    ).toBe("READY");
   });
 });
