@@ -1,11 +1,11 @@
 import type {
+  Prisma,
   ProjectSeoAnalysis,
   ProjectSeoObservation,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { internalServerError } from "@/helpers/error";
-import prisma from "@/lib/db/prisma";
 import { storedSeoAnalysisBatch } from "@/lib/seo/analysis-batch";
 import type {
   ProjectSeoWorkspace,
@@ -42,14 +42,18 @@ type BatchResult = Pick<
 >;
 
 /** The newest saved result of each Task, independent of filters, without its payload. */
-async function newestResults(actor: SeoActor, taskIds: string[]) {
+async function newestResults(
+  db: Prisma.TransactionClient,
+  actor: SeoActor,
+  taskIds: string[],
+) {
   if (!taskIds.length) return new Map<string, BatchResult>();
   const owner =
     actor.owner.kind === "audit"
       ? PrismaRaw.sql`"auditId" = ${actor.owner.id}::uuid AND "projectId" IS NULL`
       : PrismaRaw.sql`"projectId" = ${actor.owner.id}::uuid AND "auditId" IS NULL`;
   // One row per Task, in the order of SEO_EVIDENCE_ORDER: a Task with many files still returns one row.
-  const rows = await prisma.$queryRaw<BatchResult[]>`
+  const rows = await db.$queryRaw<BatchResult[]>`
     SELECT DISTINCT ON ("sourceTaskId") id, kind, "sourceTaskId", "observedAt", "checkSummary"
     FROM ${sharedTable("project_seo_observation")}
     WHERE ${owner}
@@ -70,6 +74,7 @@ async function newestResults(actor: SeoActor, taskIds: string[]) {
  * other pages, is read from its payload: from the rows the workspace loaded where it can, else in one read.
  */
 async function checkSummaries(
+  db: Prisma.TransactionClient,
   checks: { result: BatchResult; scope: Set<string> }[],
   loaded: ProjectSeoObservation[],
 ) {
@@ -88,7 +93,7 @@ async function checkSummaries(
     ),
   ];
   if (missing.length)
-    for (const row of await prisma.projectSeoObservation.findMany({
+    for (const row of await db.projectSeoObservation.findMany({
       where: { id: { in: missing } },
       select: { id: true, payload: true },
     }))
@@ -106,10 +111,11 @@ async function checkSummaries(
  * Every check of each batch that has a check in `inView`, with its status and result. The page and date filters of
  * the read do not cut a batch: its siblings, their Task status and their saved results are read again here, and the
  * results the workspace already loaded are reused. `read` is the workspace's Task read: its Tasks are not read again,
- * so a check here and the active check say the same. A check names its Task only where the reader can see that Task;
+ * so a check here and the active check say the same; `db` is the snapshot both were read in. A check names its Task only where the reader can see that Task;
  * `pageCheckTaskIds` holds every page check's Task, for the runs rows that the reader sees without the Task.
  */
 export async function loadSeoAnalysisBatches(
+  db: Prisma.TransactionClient,
   actor: SeoActor,
   inView: ProjectSeoAnalysis[],
   loaded: ProjectSeoObservation[],
@@ -135,7 +141,7 @@ export async function loadSeoAnalysisBatches(
     ),
   ];
   const resultAnalyses = resultTasks.length
-    ? await prisma.projectSeoAnalysis.findMany({
+    ? await db.projectSeoAnalysis.findMany({
         where: {
           ...seoOwnerWhere(actor),
           taskId: { in: resultTasks },
@@ -155,7 +161,7 @@ export async function loadSeoAnalysisBatches(
     ),
   ];
   if (!ids.length) return { batches: [], pageCheckTaskIds: new Set() };
-  const children = await prisma.projectSeoAnalysis.findMany({
+  const children = await db.projectSeoAnalysis.findMany({
     where: {
       ...seoOwnerWhere(actor),
       OR: ids.map((id) => ({ request: { path: ["batch", "id"], equals: id } })),
@@ -166,20 +172,21 @@ export async function loadSeoAnalysisBatches(
   const auditTaskIds = children.flatMap((row) =>
     row.kind === "audit_full" && row.taskId ? [row.taskId] : [],
   );
-  const [tasks, results, privateRows] = await Promise.all([
-    unread.length
-      ? prisma.task.findMany({
-          where: {
-            id: { in: unread },
-            ...seoLinkedTaskWhere(actor, privateMetricsAllowed),
-          },
-          select: { id: true, status: true, archivedAt: true },
-        })
-      : [],
-    newestResults(actor, taskIds),
-    // The Search Console issues the runs row adds to an audit, read for every audit of the batch.
+  // One after another: the reads share the snapshot's one connection.
+  const tasks = unread.length
+    ? await db.task.findMany({
+        where: {
+          id: { in: unread },
+          ...seoLinkedTaskWhere(actor, privateMetricsAllowed),
+        },
+        select: { id: true, status: true, archivedAt: true },
+      })
+    : [];
+  const results = await newestResults(db, actor, taskIds);
+  // The Search Console issues the runs row adds to an audit, read for every audit of the batch.
+  const privateRows =
     privateMetricsAllowed && includePrivateIndexing && auditTaskIds.length
-      ? prisma.projectSeoObservation.findMany({
+      ? await db.projectSeoObservation.findMany({
           where: {
             ...seoOwnerWhere(actor),
             kind: "index_triage",
@@ -193,8 +200,7 @@ export async function loadSeoAnalysisBatches(
             { id: "desc" },
           ],
         })
-      : [],
-  ]);
+      : [];
   const taskById = new Map(
     [...read.tasks, ...tasks].map((task) => [task.id, task]),
   );
@@ -207,6 +213,7 @@ export async function loadSeoAnalysisBatches(
   const scopeOf = (row: ProjectSeoAnalysis) =>
     new Set(row.pageIds.flatMap((pageId) => urlOf.get(pageId) ?? []));
   const summaries = await checkSummaries(
+    db,
     children.flatMap((row) => {
       const result = row.taskId ? results.get(row.taskId) : undefined;
       return BATCH_CHECK_KINDS.includes(row.kind) && result

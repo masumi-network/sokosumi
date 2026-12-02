@@ -33,11 +33,8 @@ import {
 } from "@/schemas/seo-landing-outcomes.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { withSeoActionImpact } from "./project-seo-action-impact";
-import { loadSeoAnalysisBatches } from "./project-seo-analysis-batches";
-import {
-  activeSeoAnalyses,
-  seoActiveCheck,
-} from "./project-seo-analysis-concurrency";
+import { seoActiveCheck } from "./project-seo-analysis-concurrency";
+import { readSeoCheckSnapshot } from "./project-seo-check-snapshot";
 import { listProjectSeoMonitors } from "./project-seo-monitor.service";
 import { seoMonitorOfTasks } from "./project-seo-monitor-runs";
 import { projectSeoProjection } from "./project-seo-projection";
@@ -57,7 +54,6 @@ import {
   requireSeoPages,
   resolveSeoScope,
   type SeoMutationHooks,
-  seoLinkedTaskWhere,
   seoOwnerData,
   seoOwnerUnique,
   seoOwnerWhere,
@@ -446,12 +442,10 @@ export async function getProjectSeoWorkspace(
     { observations, historyLimited, evidenceLimited, diffBaselines, taskPlans },
     keywords,
     competitors,
-    analyses,
     actionTasks,
     monitors,
     rankSources,
     brandTerms,
-    slots,
   ] = await Promise.all([
     prisma.projectSeoPage.findMany({
       where: seoOwnerWhere(actor),
@@ -476,14 +470,6 @@ export async function getProjectSeoWorkspace(
       where: seoOwnerWhere(actor),
       orderBy: { url: "asc" },
     }),
-    prisma.projectSeoAnalysis.findMany({
-      where: {
-        ...seoOwnerWhere(actor),
-        pageIds: { hasSome: scope.pageIds },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    }),
     prisma.projectSeoActionTask.findMany({
       where: seoOwnerWhere(actor),
     }),
@@ -491,12 +477,20 @@ export async function getProjectSeoWorkspace(
     // Rank history has its own bound: metric syncs share the load above.
     loadSeoRankSources(actor, scope.pageIds, query),
     loadSeoBrandTerms(actor),
-    options.includeActiveCheck === false
-      ? undefined
-      : activeSeoAnalyses(prisma, actor),
   ]);
-  const taskIds = [
-    ...new Set([
+  // One snapshot for the active check, the checks and their Tasks and batches: they never disagree.
+  const {
+    slots,
+    analyses,
+    taskIds,
+    tasks: snapshot,
+    batches: {
+      batches: analysisBatches,
+      pageCheckTaskIds: batchPageCheckTasks,
+    },
+  } = await readSeoCheckSnapshot(actor, {
+    pageIds: scope.pageIds,
+    taskIds: [
       ...observations.flatMap((row) => {
         const payload = reportObject(row.payload);
         const strategy = reportObject(payload?.strategy);
@@ -512,36 +506,13 @@ export async function getProjectSeoWorkspace(
           : [];
       }),
       ...actionTasks.map((item) => item.taskId),
-      ...analyses.flatMap((item) => (item.taskId ? [item.taskId] : [])),
-    ]),
-  ];
-  // One Task read for the workspace, the active check and the check rows of its batches: they never disagree.
-  const snapshotTaskIds = [
-    ...new Set([...taskIds, ...(slots ?? []).map((slot) => slot.taskId)]),
-  ];
-  const snapshot = snapshotTaskIds.length
-    ? await prisma.task.findMany({
-        where: {
-          id: { in: snapshotTaskIds },
-          ...seoLinkedTaskWhere(actor, privateMetricsAllowed),
-        },
-        select: {
-          id: true,
-          status: true,
-          ownerId: true,
-          projectId: true,
-          assigneeId: true,
-          visibility: true,
-          archivedAt: true,
-          events: {
-            where: { status: "COMPLETED" },
-            orderBy: { createdAt: "desc" },
-            take: 1,
-            select: { createdAt: true },
-          },
-        },
-      })
-    : [];
+    ],
+    observations,
+    pages,
+    privateMetricsAllowed,
+    includeActiveCheck: options.includeActiveCheck !== false,
+    includePrivateIndexing: options.includePrivateIndexing !== false,
+  });
   const taskRows = snapshot.filter((task) => taskIds.includes(task.id));
   const activeCheck = slots && seoActiveCheck(slots, snapshot);
   const tasks = taskRows.map((task) => ({
@@ -636,16 +607,6 @@ export async function getProjectSeoWorkspace(
     options.includePrivateReviews && privateMetricsAllowed
       ? privateTopicQueries(actor, workspace.topicLaunches, observations, query)
       : undefined;
-  const { batches: analysisBatches, pageCheckTaskIds: batchPageCheckTasks } =
-    await loadSeoAnalysisBatches(
-      actor,
-      analyses,
-      observations,
-      pages,
-      privateMetricsAllowed,
-      options.includePrivateIndexing !== false,
-      { ids: new Set(snapshotTaskIds), tasks: snapshot },
-    );
   const monitored = {
     ...workspace,
     observations: workspace.observations.map((row) =>

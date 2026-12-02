@@ -42,6 +42,26 @@ vi.mock("@vercel/functions", async (original) => ({
   ...(await original<typeof import("@vercel/functions")>()),
   waitUntil: vi.fn(),
 }));
+// A hook between the slot read and every later read of the workspace.
+const slotRead = vi.hoisted(() => ({
+  after: undefined as (() => Promise<unknown>) | undefined,
+}));
+vi.mock("./project-seo-analysis-concurrency", async (original) => {
+  const actual =
+    await original<typeof import("./project-seo-analysis-concurrency")>();
+  return {
+    ...actual,
+    activeSeoAnalyses: async (
+      ...args: Parameters<typeof actual.activeSeoAnalyses>
+    ) => {
+      const rows = await actual.activeSeoAnalyses(...args);
+      const after = slotRead.after;
+      slotRead.after = undefined;
+      await after?.();
+      return rows;
+    },
+  };
+});
 // The flow publishes over Ably; the test env has no real key.
 vi.mock("@/lib/ably/client", async () =>
   (await import("@/test/ably-client")).fakeAblyClientModule(),
@@ -135,6 +155,58 @@ const analyses = () =>
     where: { auditId },
     orderBy: { createdAt: "asc" },
   });
+type FindManyCall = {
+  args: { where?: unknown; select?: { request?: boolean } } | undefined;
+  result: Promise<unknown>;
+};
+/** The `findMany` calls of a model, also those inside the workspace's snapshot transaction. */
+function spyFindMany(model: "projectSeoObservation" | "projectSeoAnalysis") {
+  const calls: FindManyCall[] = [];
+  const record =
+    (findMany: (args: FindManyCall["args"]) => Promise<unknown>) =>
+    (args: FindManyCall["args"]) => {
+      const result = findMany(args);
+      calls.push({ args, result });
+      return result;
+    };
+  const wrap = <T extends object>(client: T): T =>
+    new Proxy(client, {
+      get: (target, key) => {
+        const value = Reflect.get(target, key) as object;
+        return key === model
+          ? new Proxy(value, {
+              get: (delegate, name) =>
+                name === "findMany"
+                  ? record(Reflect.get(delegate, name).bind(delegate))
+                  : Reflect.get(delegate, name),
+            })
+          : value;
+      },
+    });
+  const transaction = prisma.$transaction.bind(prisma);
+  const inSnapshot = vi
+    .spyOn(prisma, "$transaction")
+    .mockImplementation(((callback: unknown, options: unknown) =>
+      typeof callback === "function"
+        ? transaction(
+            (tx) => callback(wrap(tx)),
+            options as Parameters<typeof transaction>[1],
+          )
+        : transaction(callback as never)) as never);
+  const delegate = prisma[model] as unknown as {
+    findMany: (args: FindManyCall["args"]) => Promise<unknown>;
+  };
+  // Bound before the spy replaces it, so the spy calls the real read.
+  const findMany = record(delegate.findMany.bind(delegate));
+  const direct = vi.spyOn(delegate, "findMany").mockImplementation(findMany);
+  return {
+    calls,
+    [Symbol.dispose]() {
+      inSnapshot.mockRestore();
+      direct.mockRestore();
+    },
+  };
+}
 const storedPageUrls = (request: unknown) =>
   (request as { pageUrls: string[] }).pageUrls;
 
@@ -676,12 +748,12 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
         where: { id: result.id },
         data: { checkSummary: seoCheckSummary(result.payload, scope)! },
       });
-    using findObservations = vi.spyOn(prisma.projectSeoObservation, "findMany");
+    using findObservations = spyFindMany("projectSeoObservation");
 
     expect(await facts(true)).toEqual(fromPayload);
     expect(await facts(false)).toEqual(fromPayloadPublic);
     const payloadReads = () =>
-      findObservations.mock.calls.filter(([args]) =>
+      findObservations.calls.filter(({ args }) =>
         reports.some(({ result }) =>
           JSON.stringify(args?.where ?? null).includes(result.id),
         ),
@@ -764,20 +836,18 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
         createdAt: new Date(newest + index + 1),
       })),
     });
-    using findAnalyses = vi.spyOn(prisma.projectSeoAnalysis, "findMany");
+    using findAnalyses = spyFindMany("projectSeoAnalysis");
 
     const workspace = await getProjectSeoWorkspace(actor, {
       pageIds: [ids.cHome],
     });
 
     expect(workspace.analysisBatches).toHaveLength(1);
-    const call = findAnalyses.mock.calls.findIndex(
-      ([args]) => args?.select?.request === true,
+    const call = findAnalyses.calls.find(
+      ({ args }) => args?.select?.request === true,
     );
-    expect(call).toBeGreaterThan(-1);
-    const read = (await findAnalyses.mock.results[call]!.value) as {
-      request: unknown;
-    }[];
+    expect(call).toBeDefined();
+    const read = (await call!.result) as { request: unknown }[];
     expect(read).toHaveLength(1);
     expect(read[0]?.request).toHaveProperty("batch");
   });
@@ -881,14 +951,15 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
 
   it("skips the report payload query when the batch has no saved results", async () => {
     expect((await request(fullAudit())).status).toBe(200);
-    using findObservations = vi.spyOn(prisma.projectSeoObservation, "findMany");
+    using findObservations = spyFindMany("projectSeoObservation");
 
     const workspace = await getProjectSeoWorkspace(actor, {
       pageIds: [ids.aHome],
     });
 
     expect(workspace.analysisBatches?.[0]?.checks).toHaveLength(3);
-    expect(findObservations).not.toHaveBeenCalledWith({
+    expect(findObservations.calls.length).toBeGreaterThan(0);
+    expect(findObservations.calls.map(({ args }) => args)).not.toContainEqual({
       where: { id: { in: [] } },
     });
   });
@@ -1140,89 +1211,63 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     });
   });
 
-  it("shows no slot holder whose Task ended between the slot read and the Task read", async () => {
-    expect((await request(fullAudit())).status).toBe(200);
-    const check = (await analyses()).find((row) => row.kind === "page_check")!;
-    await prisma.task.updateMany({
-      where: { workspaceId, id: { not: check.taskId! } },
-      data: { status: "COMPLETED" },
-    });
-    await prisma.task.update({
-      where: { id: check.taskId! },
-      data: { status: "INPUT_REQUIRED" },
-    });
-    // The Task fails after the slot read and before the read the check statuses come from.
-    const findMany = prisma.task.findMany.bind(prisma.task);
-    let ended = false;
-    const spy = vi.spyOn(prisma.task, "findMany").mockImplementation(((
-      args: Parameters<typeof findMany>[0],
-    ) => {
-      if (!ended && args?.select && "events" in args.select) {
-        ended = true;
-        return prisma.task
-          .update({ where: { id: check.taskId! }, data: { status: "FAILED" } })
-          .then(() => findMany(args));
-      }
-      return findMany(args);
-    }) as typeof prisma.task.findMany);
-    try {
+  it.each([
+    {
+      write: "a rejected report",
+      taskStatus: "RUNNING" as const,
+      change: (check: { id: string; taskId: string }) =>
+        prisma.projectSeoAnalysis.update({
+          where: { id: check.id },
+          data: { status: "failed", failureReason: "rejected" },
+        }),
+      before: { status: "running", needsAttention: false },
+    },
+    {
+      write: "a Task that ends",
+      taskStatus: "INPUT_REQUIRED" as const,
+      change: (check: { id: string; taskId: string }) =>
+        prisma.task.update({
+          where: { id: check.taskId },
+          data: { status: "FAILED" },
+        }),
+      before: { status: "requested", needsAttention: true },
+    },
+  ])(
+    "reads the slot and the batch in one snapshot around $write",
+    async ({ taskStatus, change, before }) => {
+      expect((await request(fullAudit())).status).toBe(200);
+      const row = (await analyses()).find(
+        (item) => item.kind === "page_check",
+      )!;
+      const check = { id: row.id, taskId: row.taskId! };
+      await prisma.task.updateMany({
+        where: { workspaceId, id: { not: check.taskId } },
+        data: { status: "COMPLETED" },
+      });
+      await prisma.task.update({
+        where: { id: check.taskId },
+        data: { status: taskStatus },
+      });
+      // The write commits right after the slot read, before any other read of the workspace.
+      slotRead.after = () => change(check);
       const workspace = await getProjectSeoWorkspace(actor, {
         pageIds: [ids.cHome],
       });
-      expect(ended).toBe(true);
-      expect(
-        workspace.analyses.find((row) => row.id === check.id)?.status,
-      ).toBe("failed");
-      expect(workspace.activeCheck).toBeNull();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it("shows the slot holder as its batch row does when its Task fails after the Task read", async () => {
-    expect((await request(fullAudit())).status).toBe(200);
-    const check = (await analyses()).find((row) => row.kind === "page_check")!;
-    await prisma.task.updateMany({
-      where: { workspaceId, id: { not: check.taskId! } },
-      data: { status: "COMPLETED" },
-    });
-    await prisma.task.update({
-      where: { id: check.taskId! },
-      data: { status: "INPUT_REQUIRED" },
-    });
-    // The Task fails before any Task read that follows the workspace's own.
-    const findMany = prisma.task.findMany.bind(prisma.task);
-    let read = false;
-    const spy = vi.spyOn(prisma.task, "findMany").mockImplementation(((
-      args: Parameters<typeof findMany>[0],
-    ) => {
-      if (read)
-        return prisma.task
-          .update({ where: { id: check.taskId! }, data: { status: "FAILED" } })
-          .then(() => findMany(args));
-      if (args?.select && "events" in args.select) read = true;
-      return findMany(args);
-    }) as typeof prisma.task.findMany);
-    try {
-      // The page filter leaves the check out of `analyses`: only its batch and the slot name it.
-      const workspace = await getProjectSeoWorkspace(actor, {
-        pageIds: [ids.aHome],
-      });
-      expect(read).toBe(true);
+      expect(slotRead.after).toBeUndefined();
       expect(workspace.activeCheck).toMatchObject({
         analysisId: check.id,
-        status: "requested",
-        needsAttention: true,
+        ...before,
       });
+      expect(
+        workspace.analyses.find((item) => item.id === check.id)?.status,
+      ).toBe(before.status);
       expect(
         workspace.analysisBatches
           ?.flatMap((batch) => batch.checks)
           .find((item) => item.analysisId === check.id),
-      ).toMatchObject({ status: "requested", needsAttention: true });
-    } finally {
-      spy.mockRestore();
-    }
-  });
+      ).toMatchObject(before);
+    },
+  );
 
   it("shows a failed check whose Task holds the slot as the check that blocks a new one", async () => {
     expect((await request(fullAudit())).status).toBe(200);
