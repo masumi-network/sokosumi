@@ -666,7 +666,16 @@ export type AdminCmoSpend = {
         ownerEmail: string;
         turns: number;
         totalUsd: number;
+        llmUsd: number;
         overheadUsd: number;
+        picturesCredits: number;
+        picturesUsd: number;
+        shortVideosCredits: number;
+        shortVideosUsd: number;
+        talkingVideosCredits: number;
+        talkingVideosUsd: number;
+        mediaCredits: number;
+        mediaUsd: number;
         imagesCredits: number;
         chargedCredits: number;
         bySource: Array<{
