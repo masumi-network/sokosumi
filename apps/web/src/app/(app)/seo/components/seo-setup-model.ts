@@ -139,8 +139,9 @@ const MINUTE_MS = 60_000;
 export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
   const check = seoRunningCheck(workspace);
   if (!check) return null;
-  const queued = check.status === "requested";
   const { needsAttention, taskId } = check;
+  // A Task that waits for its owner is not queued for the agent, and it is not late: it goes on when the owner answers.
+  const queued = check.status === "requested" && !needsAttention;
   // A clock that runs behind Core's gives a time before the start.
   const elapsed = Math.max(
     0,
@@ -153,7 +154,7 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
       taskId,
       share: null,
       minutesLeft: null,
-      late: elapsed >= SEO_CHECK_STALE_MS,
+      late: !needsAttention && elapsed >= SEO_CHECK_STALE_MS,
     };
   const earlier = (workspace.runs ?? [])
     .flatMap((run) =>

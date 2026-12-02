@@ -277,6 +277,16 @@ describe("SEO first-run setup", () => {
       needsAttention: true,
       running: true,
     });
+    // A Task that waits for its owner before it started is not queued: the card offers its Task at full strength.
+    workspace.activeCheck.status = "requested";
+    expect(seoRunProgress(workspace, now)).toMatchObject({
+      queued: false,
+      needsAttention: true,
+    });
+    // Nor is it late: it waits for the owner, so "longer than usual" would blame the agent.
+    expect(
+      seoRunProgress(workspace, new Date("2026-01-02T16:00:00Z")),
+    ).toMatchObject({ needsAttention: true, late: false });
   });
 
   it("estimates a full audit from its selected pages and the pages it adds, also after shorter earlier audits", () => {
