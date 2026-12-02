@@ -27,7 +27,7 @@ type Recording = Pick<
 
 /**
  * Plan each distinct SQL text once, in this file's own database, without executing it.
- * Function bodies and reads hidden inside functions need separate review.
+ * Function bodies, triggers and FK actions need review; planning evaluates immutable/stable calls.
  */
 export function networkStatementInspector() {
   const cache = new Map<string, Awaited<ReturnType<typeof planOf>>>();
@@ -160,6 +160,13 @@ export function expectScheduleLease(
     releases.length,
     `Missing completed-run lease release on ${runTable}`,
   ).toBeGreaterThan(0);
+  const turns = entries.filter((entry) =>
+    entry.writes.some((table) => table.endsWith(".soko_bot_turn")),
+  );
+  expect(
+    turns.every((turn) => claims.some((claim) => claim.index < turn.index)),
+    "Turn write precedes claim/lease acquisition",
+  ).toBe(true);
   for (const claim of claims) {
     const fence = entries.filter(
       (entry) =>
@@ -179,9 +186,5 @@ export function expectScheduleLease(
         entry.writes.some((table) => table.endsWith(".soko_bot_turn")),
     );
     expect(firstTurn, "Missing turn protected by schedule lease").toBeDefined();
-    expect(
-      claim.index,
-      "Turn write precedes claim/lease acquisition",
-    ).toBeLessThan(firstTurn!.index);
   }
 }

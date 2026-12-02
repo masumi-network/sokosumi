@@ -391,6 +391,7 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
     }
   });
 
+  // Row 8 reached 5 s with 10 ms per statement; 20 s gives the fixture headroom.
   it("row 8: the schedule cases' seeds, the journey world, its checks and its run reads", async () => {
     await recorded(() => prepareSchedulesCase(lane, SCHEDULES_SCENARIO.id));
     const world = await recorded(() =>
@@ -445,5 +446,5 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
         { memo } as never,
       ),
     );
-  });
+  }, 20_000);
 });

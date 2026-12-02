@@ -63,15 +63,39 @@ describe.skipIf(!enabled)(
       }
     });
 
-    it("accepts two claims and their turns in one tick", async () => {
-      const first = claimRecording();
-      const second = claimRecording();
-      await check({
-        texts: [...first.texts, ...second.texts],
-        statements: [...first.statements, ...second.statements],
-        clients: [...first.clients, ...second.clients],
-      });
-    });
+    it.each([2, 3])(
+      "accepts %i claims and their turns in one tick",
+      async (count) => {
+        const recordings = Array.from({ length: count }, () =>
+          claimRecording(),
+        );
+        await check({
+          texts: recordings.flatMap((recording) => recording.texts),
+          statements: recordings.flatMap((recording) => recording.statements),
+          clients: recordings.flatMap((recording) => recording.clients),
+        });
+      },
+    );
+
+    it.each([1, 2])(
+      "rejects a turn before its claim with %i claims and a later turn write",
+      async (count) => {
+        const recordings = Array.from({ length: count }, () =>
+          claimRecording(),
+        );
+        const recording = {
+          texts: recordings.flatMap((item) => item.texts),
+          statements: recordings.flatMap((item) => item.statements),
+          clients: recordings.flatMap((item) => item.clients),
+        };
+        const [early] = recording.texts.splice(5, 1);
+        recording.texts.splice(1, 0, early);
+        recording.texts.push(early);
+        await expect(check(recording)).rejects.toThrow(
+          "Turn write precedes claim/lease acquisition",
+        );
+      },
+    );
 
     it.each(["extra SELECT", "independent reorder", "redundant read removed"])(
       "accepts a harmless %s",
