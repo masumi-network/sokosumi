@@ -27,15 +27,19 @@ export function seoReportPageScope(
   const added = [...new Set([...reported, ...skipped])].filter(
     (url) => !frozen.includes(url),
   );
-  // The worker compares pages with escaped unreserved characters decoded, so /%61bout is /about.
-  const excluded = new Set(
-    (request.excludePageUrls ?? []).map(seoPageComparisonKey),
-  );
+  // The worker compares pages with escaped unreserved characters decoded and http read as https, so
+  // http://host/%61bout is https://host/about.
+  const pageKey = (url: string) => {
+    const page = new URL(url);
+    if (page.protocol === "http:") page.protocol = "https:";
+    return seoPageComparisonKey(page.href);
+  };
+  const excluded = new Set((request.excludePageUrls ?? []).map(pageKey));
   // Every frozen page is reported or named as skipped, never both.
   if (
     new Set(reported).size !== reported.length ||
     added.length > (fullAudit ? (request.autoPages ?? 0) : 0) ||
-    added.some((url) => excluded.has(seoPageComparisonKey(url))) ||
+    added.some((url) => excluded.has(pageKey(url))) ||
     frozen.some((url) => !reported.includes(url) && !skipped.includes(url)) ||
     skipped.some((url) => reported.includes(url))
   )

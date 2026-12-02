@@ -795,6 +795,10 @@ describe("public SEO report trust boundary", () => {
     expect(() => check(one, 1, ["https://shop.example.test/%61dded"])).toThrow(
       "frozen page scope",
     );
+    // The worker reads http as https: the http spelling of an excluded page is that page.
+    expect(() => check(one, 1, ["http://shop.example.test/added"])).toThrow(
+      "frozen page scope",
+    );
   });
 
   it("keeps a site audit's strategy results: page per keyword group, and only web links as targets", () => {
