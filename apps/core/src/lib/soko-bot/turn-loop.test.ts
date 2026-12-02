@@ -1499,6 +1499,84 @@ describe("finishTurn", () => {
     ]);
   });
 
+  it("includes write_strategy strategyChanges and toOwner in confirmedChanges for applied non-social updates", async () => {
+    const versionId = "0196a000-0000-7000-8000-0000000000aa";
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          written: true,
+          versionId,
+          approved: true,
+          strategyChanges: {
+            fields: ["channels", "budget"],
+            updates: {
+              channels: {
+                from: "Search Ads paused",
+                to: "Google Search Ads brief targeting $500/mo",
+              },
+            },
+            calendar: { added: 0, modified: 1, removedOrSkipped: 0 },
+          },
+          toOwner: "Updated Google Search Ad brief and $500/mo budget note.",
+          postsChanged: [],
+        },
+      },
+    ]);
+    await finish(
+      "Updated the Google Search Ad brief and $500/mo budget note in the strategy.",
+      true,
+    );
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Updated the Google Search Ad brief and $500/mo budget note in the strategy.",
+      [
+        "Saved marketing strategy",
+        "Updated strategy fields: channels, budget",
+        'Updated strategy channels: from "Search Ads paused" to "Google Search Ads brief targeting $500/mo"',
+        "Strategy calendar updates: 1 modified",
+        "Applied strategy update: Updated Google Search Ad brief and $500/mo budget note.",
+      ],
+    );
+    const narrative = buildActionResponseMock.mock.calls[0]?.[5];
+    expect(narrative.message).toBe(
+      "Updated the Google Search Ad brief and $500/mo budget note in the strategy.",
+    );
+    expect(narrative.replyCheck).toBeUndefined();
+  });
+
+  it("marks strategyChanges and toOwner as pending approval when write_strategy version is unapproved", async () => {
+    const versionId = "0196a000-0000-7000-8000-0000000000ab";
+    strategyFind.mockResolvedValue([{ id: versionId }]);
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          written: true,
+          versionId,
+          approved: false,
+          strategyChanges: {
+            fields: ["offer"],
+            updates: {
+              offer: { from: "Free 7-day trial", to: "Free 14-day trial" },
+            },
+          },
+          toOwner: "Drafted 14-day trial offer update for review.",
+          postsChanged: [],
+        },
+      },
+    ]);
+    await finish("Drafted the 14-day trial offer update.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Drafted the 14-day trial offer update.",
+      [
+        PENDING_STRATEGY_LABEL,
+        "Proposed strategy fields (pending approval): offer",
+        'Proposed strategy update for offer (pending approval): from "Free 7-day trial" to "Free 14-day trial"',
+        "Proposed strategy summary (pending approval): Drafted 14-day trial offer update for review.",
+      ],
+    );
+  });
+
   describe("when the check cannot run", () => {
     beforeEach(() => {
       expectCoreLogWhys(

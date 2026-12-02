@@ -1525,14 +1525,20 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
     if (save) {
       if (save.confirmed && !save.confirmed(call.result)) return [];
       const versionId = savedVersionId(call.result);
+      const isPending = pending.has(versionId ?? "");
       const changed =
         call.capability === "write_strategy" &&
         versionId &&
         fullWriteReceipts.has(versionId)
           ? (fullWriteReceipts.get(versionId) ?? [])
           : postsChanged(call.result);
+      const strategyChanges =
+        call.capability === "write_strategy"
+          ? strategyChangeReceipts(call.result, isPending)
+          : [];
       return [
-        pending.has(versionId ?? "") ? pendingStrategyLabel : save.label,
+        isPending ? pendingStrategyLabel : save.label,
+        ...strategyChanges,
         ...changed,
       ];
     }
@@ -1634,6 +1640,83 @@ function postsChanged(result: unknown): string[] {
   return Array.isArray(lines)
     ? lines.filter((line): line is string => typeof line === "string")
     : [];
+}
+
+const writeStrategyChangeSummarySchema = z.object({
+  toOwner: z.string().optional(),
+  strategyChanges: z
+    .object({
+      fields: z.array(z.string()).optional(),
+      updates: z
+        .record(z.string(), z.object({ from: z.string(), to: z.string() }))
+        .optional(),
+      calendar: z
+        .object({
+          added: z.number(),
+          modified: z.number(),
+          removedOrSkipped: z.number(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+/**
+ * Surfaces structured non-social strategy edits and owner summaries from a
+ * `write_strategy` result so `replyCheck` treats them as confirmed actions.
+ */
+function strategyChangeReceipts(result: unknown, isPending: boolean): string[] {
+  const parsed = writeStrategyChangeSummarySchema.safeParse(result);
+  if (!parsed.success) return [];
+  const receipts: string[] = [];
+  const { strategyChanges, toOwner } = parsed.data;
+  if (strategyChanges) {
+    const fields =
+      strategyChanges.fields?.map((field) => field.trim()).filter(Boolean) ??
+      [];
+    if (fields.length > 0) {
+      receipts.push(
+        isPending
+          ? `Proposed strategy fields (pending approval): ${fields.join(", ")}`
+          : `Updated strategy fields: ${fields.join(", ")}`,
+      );
+    }
+    if (strategyChanges.updates) {
+      for (const [field, diff] of Object.entries(strategyChanges.updates)) {
+        const name = field.trim();
+        if (!name) continue;
+        receipts.push(
+          isPending
+            ? `Proposed strategy update for ${name} (pending approval): from "${diff.from}" to "${diff.to}"`
+            : `Updated strategy ${name}: from "${diff.from}" to "${diff.to}"`,
+        );
+      }
+    }
+    if (strategyChanges.calendar) {
+      const { added, modified, removedOrSkipped } = strategyChanges.calendar;
+      const parts = [
+        added > 0 ? `${added} added` : null,
+        modified > 0 ? `${modified} modified` : null,
+        removedOrSkipped > 0 ? `${removedOrSkipped} removed or skipped` : null,
+      ].filter((part): part is string => part !== null);
+      if (parts.length > 0) {
+        receipts.push(
+          isPending
+            ? `Proposed strategy calendar changes (pending approval): ${parts.join(", ")}`
+            : `Strategy calendar updates: ${parts.join(", ")}`,
+        );
+      }
+    }
+  }
+  const ownerSummary = toOwner?.trim();
+  if (ownerSummary) {
+    receipts.push(
+      isPending
+        ? `Proposed strategy summary (pending approval): ${ownerSummary}`
+        : `Applied strategy update: ${ownerSummary}`,
+    );
+  }
+  return receipts;
 }
 
 function socialPostConfirmedLabel(result: unknown): string {

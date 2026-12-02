@@ -192,6 +192,10 @@ const JEV_RETRY_DELAY_MS = 50;
 export const CMO_HUMAN_NON_SLOP_RULE =
   "It reads like a real founder or marketer of this business wrote it without wincing: natural first-person voice, no generic textbook advice, no third-person self-citation ('Brand's page states...'), no leaked prompt labels ('Hook:', 'Slide 1:') and no unprompted compliance disclaimers.";
 
+/** Crisp factual-grounding gate asked whenever `brandFacts` are attached. */
+export const CMO_FACTUAL_GROUNDING_RULE =
+  "Any specific number, price, trial length, customer attribution or product claim is grounded in brandFacts without inventing or contradicting facts.";
+
 /** Revised writing skills Jev and rewrite runs hold pieces to (includes CMO's specific LinkedIn skill). */
 const CMO_REVIEW_WRITING_SKILLS = cmoRevisedWritingSkills(
   getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).skills,
@@ -992,6 +996,17 @@ export async function readCmoMonth(input: {
                 ] satisfies [string, JevQuestion],
               ]
             : []),
+          ...(facts
+            ? [
+                [
+                  `facts${index}`,
+                  {
+                    type: "boolean",
+                    instructions: `Is ${subject} free of fabricated or contradicted facts compared with brandFacts? General advice, stories, opinions, metaphors, and creative hooks with no specific business numbers or claims pass (answer true); only answer false when it states a concrete price, trial length, metric, customer attribution, or product capability that contradicts brandFacts or invents unverified business specifics.`,
+                  },
+                ] satisfies [string, JevQuestion],
+              ]
+            : []),
         ];
       }),
     );
@@ -1065,10 +1080,15 @@ export async function readCmoMonth(input: {
       const hasAllRules = verdicts.every((verdict) => verdict.pass !== null);
       const voicePass = voice ? passes(collected, `voice${index}`) : true;
       const hasVoice = !voice || voicePass !== null;
-      const complete = hasPillar && hasAllRules && hasVoice;
-      const missed = verdicts
-        .filter((verdict) => verdict.pass === false)
-        .map((verdict) => verdict.rule);
+      const factsPass = facts ? passes(collected, `facts${index}`) : true;
+      const hasFacts = !facts || factsPass !== null;
+      const complete = hasPillar && hasAllRules && hasVoice && hasFacts;
+      const missed = [
+        ...verdicts
+          .filter((verdict) => verdict.pass === false)
+          .map((verdict) => verdict.rule),
+        ...(factsPass === false ? [CMO_FACTUAL_GROUNDING_RULE] : []),
+      ];
       if (complete) {
         writing.push([
           piece.id,

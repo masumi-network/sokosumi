@@ -45,6 +45,7 @@ vi.mock("@/helpers/cuso-low-credit-notification", () => ({
 
 import {
   advanceCmoMonthReview,
+  CMO_FACTUAL_GROUNDING_RULE,
   CMO_HUMAN_NON_SLOP_RULE,
   CMO_MONTH_REVIEW_MAX_CONCURRENCY,
   CMO_MONTH_REVIEW_PASS_PROBABILITY,
@@ -96,7 +97,12 @@ const made = (id: string, channel = "linkedin") => ({
   problems: [],
 });
 
-type JevPiece = { pillar?: string; skill?: number; voice?: number };
+type JevPiece = {
+  pillar?: string;
+  skill?: number;
+  voice?: number;
+  facts?: number;
+};
 
 /**
  * Jev's reading of each piece, in order, three pieces per call as the review
@@ -125,7 +131,12 @@ function jevReads(...pieces: JevPiece[]) {
                     ],
                   ]
                 : [];
-            const probability = kind === "rule" ? piece.skill : piece.voice;
+            const probability =
+              kind === "rule"
+                ? piece.skill
+                : kind === "facts"
+                  ? piece.facts
+                  : piece.voice;
             return [
               [key, { type: "boolean", probability: probability ?? 0.9 }],
             ];
@@ -347,6 +358,81 @@ describe("readCmoMonth", () => {
     });
     const [call] = evaluateWithJev.mock.calls[0] ?? [];
     expect(call.state.brandFacts).toEqual(facts);
+    expect(call.questions.facts0?.instructions).toMatch(/brandFacts/i);
+  });
+
+  it("flags ungrounded factual claims against brandFacts while passing grounded pieces", async () => {
+    jevReads({ skill: 0.9, facts: 0.1 }, { skill: 0.9, facts: 0.9 });
+    const facts = {
+      summary: "Acme routes leads.",
+      products: ["Router"],
+      offers: [{ name: "Pro", what: "Routing", price: "$49 a month" }],
+      customerQuotes: ["Set up in ten minutes"],
+      proof: undefined,
+      pricing: undefined,
+      customers: undefined,
+      reputation: undefined,
+      planOffer: undefined,
+    };
+    const read = await readCmoMonth({
+      pillars: [],
+      voice: null,
+      facts,
+      pieces: [made("fabricated"), made("grounded")],
+    });
+    expect(read.writing).toEqual({
+      fabricated: {
+        followsSkill: false,
+        soundsLikeBrand: true,
+        missed: [CMO_FACTUAL_GROUNDING_RULE],
+        problems: [],
+      },
+      grounded: {
+        followsSkill: true,
+        soundsLikeBrand: true,
+        missed: [],
+        problems: [],
+      },
+    });
+    expect(
+      cmoPiecesToRewrite(
+        { pillars: [], calendar: [entry("fabricated"), entry("grounded")] },
+        review({ writing: read.writing }),
+        NOW,
+      ).map((piece) => [piece.id, piece.reasons]),
+    ).toEqual([["fabricated", [`misses "${CMO_FACTUAL_GROUNDING_RULE}"`]]]);
+  });
+
+  it("marks a piece incomplete if the factual-grounding verdict is missing", async () => {
+    evaluateWithJev.mockImplementationOnce(
+      async ({ questions }: { questions: Record<string, unknown> }) => ({
+        answers: new Map(
+          Object.keys(questions)
+            .filter((key) => !key.startsWith("facts"))
+            .map((key) => [key, { type: "boolean", probability: 0.9 }]),
+        ),
+        costUsd: 0.001,
+      }),
+    );
+    const facts = {
+      summary: "Acme routes leads.",
+      products: ["Router"],
+      offers: [],
+      customerQuotes: [],
+      proof: undefined,
+      pricing: undefined,
+      customers: undefined,
+      reputation: undefined,
+      planOffer: undefined,
+    };
+    const read = await readCmoMonth({
+      pillars: [],
+      voice: null,
+      facts,
+      pieces: [made("a")],
+    });
+    expect(read.incomplete).toEqual(["a"]);
+    expect(read.writing).toEqual({});
   });
 
   it("asks no voice question without a Brand Brain voice, and no pillar without pillars", async () => {
