@@ -148,6 +148,69 @@ export function SeoAuditBilling({
                   </>
                 )}
               </dl>
+              {row.recovery && (
+                <div className="space-y-2 text-sm">
+                  <p className="font-medium">{t("recoverySummary")}</p>
+                  <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
+                    {(
+                      [
+                        ["recoveryBrightData", row.recovery.brightData],
+                        ["recoveryArchive", row.recovery.archive],
+                      ] as const
+                    ).map(([label, counts]) => (
+                      <div key={label}>
+                        <dt className="text-muted-foreground">{t(label)}</dt>
+                        <dd className="tabular-nums">
+                          {t("recoveryCounts", {
+                            succeeded: counts.succeeded,
+                            failed: counts.failed,
+                            skipped: counts.skipped,
+                          })}
+                        </dd>
+                      </div>
+                    ))}
+                    <div>
+                      <dt className="text-muted-foreground">
+                        {t("recoveryUnresolved")}
+                      </dt>
+                      <dd className="tabular-nums">
+                        {format.number(row.recovery.unresolved)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">
+                        {t("recoveryLimitSkipped")}
+                      </dt>
+                      <dd className="tabular-nums">
+                        {format.number(row.recovery.limitSkipped)}
+                      </dd>
+                    </div>
+                  </dl>
+                  {row.recovery.failures.length > 0 && (
+                    <details>
+                      <summary className="text-muted-foreground w-fit cursor-pointer rounded-sm py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                        {t("recoveryFailureUrls", {
+                          count: row.recovery.failures.length,
+                        })}
+                      </summary>
+                      <ul className="list-disc space-y-1 ps-5 pt-1 text-xs">
+                        {row.recovery.failures.map((failure, index) => (
+                          <li
+                            key={`${failure.reason}\n${failure.url}\n${index}`}
+                          >
+                            <code className="select-all break-all">
+                              {failure.url}
+                            </code>{" "}
+                            <span className="text-muted-foreground">
+                              ({t(`recoveryReason.${failure.reason}`)})
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </div>
+              )}
               {row.cost && row.costDetail && (
                 <SeoAuditCostDetail
                   detail={row.costDetail}
