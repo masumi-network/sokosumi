@@ -395,6 +395,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
     },
   );
 
+  // Review measured 2.85 s at +10 ms per statement; 10 s gives over three times headroom.
   it("tags hire reservation, Job attachment and provision of Job input", async () => {
     const {
       userId,
@@ -490,7 +491,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       outcome: "failed",
     });
     await expect(debits()).resolves.toBe(initialDebits);
-  });
+  }, 10_000);
 
   it.each([
     ["attach", null],
@@ -633,6 +634,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
     20_000,
   );
 
+  // Review measured 2.63 s at +10 ms per statement; 10 s gives over three times headroom.
   it("tags the Task delegation and the spawned Task adopted in bulk", async () => {
     const fixture = await seedBot();
     const { bot, userId, workspaceId } = fixture;
@@ -697,7 +699,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       kind: "TASK",
       action: "follow_subtask",
     });
-  });
+  }, 10_000);
 
   it.each([
     ["archive_task", {}],

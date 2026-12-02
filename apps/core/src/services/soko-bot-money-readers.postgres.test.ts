@@ -4,6 +4,10 @@ import type { Pool } from "pg";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as env from "@/config/env";
 import { errorHandler } from "@/helpers/error-handler";
+import {
+  PREPROD_GENERATION_KEY,
+  PREPROD_PAUSE_KEY,
+} from "@/helpers/preprod-control";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createNestedOpenAPIHono } from "@/lib/hono";
@@ -51,6 +55,9 @@ const enabled =
   process.env.DATABASE_URL?.startsWith("postgres");
 const inspectStatements = networkStatementInspector();
 async function inspectQueries(log: readonly Sent[]) {
+  const values = log.flatMap((row) => row.values).flat(Infinity);
+  expect(values).not.toContain(PREPROD_PAUSE_KEY);
+  expect(values).not.toContain(PREPROD_GENERATION_KEY);
   await inspectStatements(
     {
       texts: log.map((row) => row.text),
