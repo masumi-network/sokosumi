@@ -16445,6 +16445,7 @@
         "action": "Check fix",
         "checking": "Checking this page",
         "running": "A check is running",
+        "openCheckTask": "Open check task",
         "queued": "Free page recheck requested.",
         "help": "Rechecks this page’s HTML for the reported issue. Costs 0 credits.",
         "fixed": "Fixed in the check on {day}",

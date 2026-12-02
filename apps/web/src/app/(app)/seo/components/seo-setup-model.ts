@@ -42,6 +42,16 @@ type SeoCheck = Omit<
   id: string;
 };
 
+/** Why a check waits for its owner. A rejected report leaves its Task open: only that Task's end frees the slot. */
+export function seoCheckAttentionNote(
+  check: Pick<SeoCheck, "status" | "taskId">,
+) {
+  if (check.status !== "failed") return "setup.checkAttention" as const;
+  return check.taskId
+    ? ("setup.checkRejected" as const)
+    : ("setup.checkRejectedHidden" as const);
+}
+
 /** Core supplies the owner-wide check. Older workspace responses fall back to their visible checks. */
 export function seoRunningCheck(
   workspace: ProjectSeoWorkspace,

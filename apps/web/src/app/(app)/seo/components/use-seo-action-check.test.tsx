@@ -8,8 +8,10 @@ import type { ReactNode } from "react";
 import { expect, it } from "vitest";
 import messages from "../../../../../messages/en.json";
 import { seoTestObservation, seoTestWorkspace } from "./seo-test-fixture";
-import { useSeoActionCheck } from "./use-seo-action-check";
-import type { SeoWorkspaceModel } from "./use-seo-workspace";
+import {
+  type SeoActionCheckModel,
+  useSeoActionCheck,
+} from "./use-seo-action-check";
 
 const OBSERVATION = "5b0f4c1e-4a55-4a43-9a41-0f2f4f7f2b10";
 const FINDING = `${OBSERVATION}:f1`;
@@ -62,8 +64,14 @@ function fixCheck(
     taskId: "task",
     ...activeCheck,
   };
-  const model = { data: workspace } as unknown as SeoWorkspaceModel;
-  const { target, checking, needsAttention, blocked } = renderHook(
+  const model: SeoActionCheckModel = {
+    data: workspace,
+    checkInFlight: () => false,
+    operationKey: (input) => input,
+    execute: async () => true,
+    trackFixCheck: () => {},
+  };
+  const { target, checking, attention, blocked } = renderHook(
     () => useSeoActionCheck(action, model),
     {
       wrapper: ({ children }: { children: ReactNode }) => (
@@ -73,14 +81,14 @@ function fixCheck(
       ),
     },
   ).result.current;
-  return { ok: target.ok, checking, needsAttention, blocked };
+  return { ok: target.ok, checking, attention, blocked };
 }
 
 it("does not say a failed check of the fix's page is checking it", () => {
   expect(fixCheck({ status: "running", needsAttention: false })).toEqual({
     ok: true,
     checking: true,
-    needsAttention: false,
+    attention: null,
     blocked: true,
   });
   // Core may send a failed check without the attention flag: it still waits for its owner.
@@ -88,7 +96,7 @@ it("does not say a failed check of the fix's page is checking it", () => {
     expect(fixCheck({ status: "failed", needsAttention })).toEqual({
       ok: true,
       checking: false,
-      needsAttention: true,
+      attention: { taskId: "task", status: "failed" },
       blocked: true,
     });
 });

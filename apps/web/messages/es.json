@@ -16445,6 +16445,7 @@
         "action": "Comprobar corrección",
         "checking": "Comprobando esta página",
         "running": "Hay una comprobación en curso",
+        "openCheckTask": "Abrir tarea de comprobación",
         "queued": "Se solicitó una nueva comprobación gratuita de la página.",
         "help": "Vuelve a comprobar el HTML de esta página para detectar el problema indicado. Cuesta 0 créditos.",
         "fixed": "Corregido en la comprobación del {day}",

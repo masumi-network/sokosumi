@@ -28,6 +28,7 @@ import { SeoSetupGoal } from "./seo-setup-goal";
 import {
   type SeoSetup,
   type SeoSetupState,
+  seoCheckAttentionNote,
   seoRunAction,
   seoRunningCheck,
   seoRunProgress,
@@ -80,11 +81,7 @@ export function SeoCheckRunning({
                 when: format.relativeTime(started, now),
               })}{" "}
           {/* A rejected report leaves its Task open: only that Task's end frees the slot. */}
-          {check.status !== "failed"
-            ? t("setup.checkAttention")
-            : check.taskId
-              ? t("setup.checkRejected")
-              : t("setup.checkRejectedHidden")}
+          {t(seoCheckAttentionNote(check))}
         </span>
         {check.taskId ? (
           <Link

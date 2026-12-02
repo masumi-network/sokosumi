@@ -162,6 +162,49 @@ describe("SEO action detail check", () => {
     expect(checkButton()).toHaveAccessibleName("A check is running");
   });
 
+  it.each([
+    {
+      name: "a Task that waits for its owner",
+      status: "requested" as const,
+      taskId: "check-task",
+      note: "Its Task waits for you.",
+    },
+    {
+      name: "a rejected report",
+      status: "failed" as const,
+      taskId: "check-task",
+      note: "The last report was rejected. Its Task is still open: wait for it to finish, or cancel it to run another check.",
+    },
+    {
+      name: "a rejected report of a hidden Task",
+      status: "failed" as const,
+      taskId: null,
+      note: "The last report was rejected. Its Task is still open: a new check can start when it ends.",
+    },
+  ])(
+    "says why the check waits for $name, and links its Task when the reader sees it",
+    ({ status, taskId, note }) => {
+      const data = workspace();
+      data.activeCheck = {
+        analysisId: "check",
+        kind: "page_check",
+        status,
+        pageIds: [SEO_TEST_PAGE],
+        createdAt: new Date(),
+        taskId,
+        needsAttention: true,
+      };
+      render(view(fix(), model(data)));
+      const button = screen.getByRole("button", { name: "Check fix" });
+      expect(button).toBeDisabled();
+      expect(button).not.toHaveAttribute("title");
+      expect(button).toHaveAccessibleDescription(note);
+      const link = screen.queryByRole("link", { name: "Open check task" });
+      if (taskId) expect(link).toHaveAttribute("href", `/tasks/${taskId}`);
+      else expect(link).toBeNull();
+    },
+  );
+
   it("shows what the later check read, and nothing while a check was only requested", () => {
     const current = model(workspace("O-02", { analyses: [] }));
     const { rerender } = render(view(fix(), current));

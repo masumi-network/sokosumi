@@ -12,6 +12,11 @@ import { seoPageFixCheckBody } from "./seo-first-check-model";
 import { seoRunningCheck } from "./seo-setup-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
+export type SeoActionCheckModel = Pick<
+  SeoWorkspaceModel,
+  "data" | "checkInFlight" | "operationKey" | "execute" | "trackFixCheck"
+>;
+
 /**
  * The free check of a fix's page, from the action's dialog. Core runs one check at a time, so the button waits while
  * any check runs, and a second press before the first request is acknowledged starts nothing. The request's key
@@ -22,16 +27,18 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
  */
 export function useSeoActionCheck(
   action: ProjectSeoAction,
-  model: SeoWorkspaceModel,
+  model: SeoActionCheckModel,
 ) {
   const t = useTranslations("App.Seo");
   const target = seoFixCheckTarget(action, model.data);
   const running = seoRunningCheck(model.data);
   // A check that waits for its owner is not checking the page: it blocks a new check until the owner moves it on.
-  const needsAttention = running?.needsAttention === true;
+  const attention = running?.needsAttention
+    ? { taskId: running.taskId, status: running.status }
+    : null;
   const checking = Boolean(
     target.ok &&
-      !needsAttention &&
+      !attention &&
       running?.kind === "page_check" &&
       running.pageIds.includes(target.page.id),
   );
@@ -86,7 +93,7 @@ export function useSeoActionCheck(
   return {
     target,
     checking,
-    needsAttention,
+    attention,
     blocked: Boolean(running),
     canRequest,
     request,

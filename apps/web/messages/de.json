@@ -16445,6 +16445,7 @@
         "action": "Fix prüfen",
         "checking": "Diese Seite wird geprüft",
         "running": "Eine Prüfung läuft",
+        "openCheckTask": "Prüfaufgabe öffnen",
         "queued": "Kostenlose erneute Seitenprüfung angefordert.",
         "help": "Prüft den HTML-Code dieser Seite erneut auf das gemeldete Problem. Kostet 0 Credits.",
         "fixed": "In der Prüfung am {day} behoben",
