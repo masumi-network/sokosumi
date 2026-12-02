@@ -20,8 +20,6 @@ interface DefaultErrorBoundaryProps {
    */
   context?: Record<string, unknown>;
   onError?: (error: Error, errorInfo: ErrorInfo) => void;
-  /** Runs before "Try again" renders the children again, e.g. to load a failed chunk afresh. */
-  onRetry?: () => void;
 }
 
 interface DefaultErrorBoundaryState {
@@ -68,10 +66,7 @@ class DefaultErrorBoundary extends Component<
     return this.props.children;
   }
 
-  private reset = () => {
-    this.props.onRetry?.();
-    this.setState({ hasError: false });
-  };
+  private reset = () => this.setState({ hasError: false });
 }
 
 export default DefaultErrorBoundary;

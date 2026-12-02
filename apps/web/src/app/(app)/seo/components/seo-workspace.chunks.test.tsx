@@ -192,6 +192,28 @@ describe("SEO workspace chunks", () => {
     expect(chunks.loads("actions")).toBe(3);
   });
 
+  it("loads a failed tab afresh when the reader comes back to it", async () => {
+    chunks.plan("actions", "fail", "fail");
+    expectConsole("error", "Error: [vitest]");
+    expectConsole("error", "[seo-tab-error-boundary]");
+    const user = userEvent.setup();
+    await renderWorkspace();
+
+    await user.click(screen.getByRole("tab", { name: "Actions" }));
+    expect(
+      await screen.findByText(messages.Components.DefaultErrorBoundary.error),
+    ).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Agent" }));
+    await user.click(screen.getByRole("tab", { name: "Actions" }));
+
+    expect(
+      await within(screen.getByRole("tabpanel")).findByText("Actions content"),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(messages.Components.DefaultErrorBoundary.error),
+    ).not.toBeInTheDocument();
+  });
+
   it.each([
     ["the pointer reaches", (tab: HTMLElement) => userEvent.hover(tab)],
     [

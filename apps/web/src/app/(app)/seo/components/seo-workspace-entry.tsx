@@ -1,9 +1,14 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
-import DefaultErrorBoundary from "@/components/default-error-boundary";
-import { lazyChunk, preloadChunk } from "@/components/lazy-chunk";
+import {
+  ChunkBoundary,
+  lazyChunk,
+  preloadChunk,
+} from "@/components/lazy-chunk";
+import { SeoWorkspaceSkeleton } from "./seo-workspace-skeleton";
 
 const loadWorkspace = () =>
   import("./seo-workspace").then((module) => module.SeoWorkspace);
@@ -22,15 +27,18 @@ const SeoWorkspace = workspace.Component;
 
 /**
  * The workspace on its own chunk, so the Audit list does not ship it. It still renders on the server and
- * preloads its chunk when a URL opens it. A chunk that fails to load leaves the page shell and offers a retry.
+ * preloads its chunk when a URL opens it. While the chunk loads, the page shell holds the route's loading shape;
+ * a chunk that fails leaves the shell and offers a retry.
  */
 export function LazySeoWorkspace(props: ComponentProps<typeof SeoWorkspace>) {
+  const t = useTranslations("App.Seo");
   return (
-    <DefaultErrorBoundary
+    <ChunkBoundary
       boundaryName="seo-workspace"
-      onRetry={workspace.retry}
+      chunks={[workspace]}
+      loading={<SeoWorkspaceSkeleton label={t("loading")} />}
     >
       <SeoWorkspace {...props} />
-    </DefaultErrorBoundary>
+    </ChunkBoundary>
   );
 }

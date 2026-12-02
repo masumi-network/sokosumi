@@ -18,7 +18,7 @@ import {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   seoClientReadNeedsPage,
@@ -26,8 +26,7 @@ import {
   seoLoadRecovery,
 } from "@/app/seo/seo-load-error-model";
 import { SEO_TABS, type SeoTab } from "@/app/seo/seo-query";
-import DefaultErrorBoundary from "@/components/default-error-boundary";
-import { lazyChunk } from "@/components/lazy-chunk";
+import { ChunkBoundary, lazyChunk } from "@/components/lazy-chunk";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
@@ -152,7 +151,7 @@ const SEO_TAB_CHUNKS = {
   traffic: [traffic],
   rankings: [rankings],
   actions: [actions, health],
-} satisfies Record<SeoTab, { preload: () => unknown; retry: () => void }[]>;
+} satisfies Record<SeoTab, { preload: () => unknown; reset: () => void }[]>;
 const SEO_DIALOG_CHUNKS = [
   briefDialog,
   editDialog,
@@ -164,10 +163,6 @@ const SEO_DIALOG_CHUNKS = [
 
 function preloadSeoTab(tab: SeoTab) {
   for (const chunk of SEO_TAB_CHUNKS[tab]) void chunk.preload();
-}
-
-function retrySeoTab(tab: SeoTab) {
-  for (const chunk of SEO_TAB_CHUNKS[tab]) chunk.retry();
 }
 
 /** Idle time warms the other tabs, one chunk after another, so the warm-up never crowds the reader's first tap. */
@@ -746,24 +741,22 @@ export function SeoWorkspace({
             </TabsContent>
             {/* A tab whose chunk is still on its way shows the loading shape of a tab. */}
             <TabsContent value="traffic" className="stagger">
-              <DefaultErrorBoundary
+              <ChunkBoundary
                 boundaryName="seo-tab"
-                onRetry={() => retrySeoTab("traffic")}
+                chunks={SEO_TAB_CHUNKS.traffic}
+                loading={<SeoTabSkeleton />}
               >
-                <Suspense fallback={<SeoTabSkeleton />}>
-                  <SeoTraffic model={model} />
-                </Suspense>
-              </DefaultErrorBoundary>
+                <SeoTraffic model={model} />
+              </ChunkBoundary>
             </TabsContent>
             <TabsContent value="rankings" className="stagger space-y-6">
-              <DefaultErrorBoundary
+              <ChunkBoundary
                 boundaryName="seo-tab"
-                onRetry={() => retrySeoTab("rankings")}
+                chunks={SEO_TAB_CHUNKS.rankings}
+                loading={<SeoTabSkeleton />}
               >
-                <Suspense fallback={<SeoTabSkeleton />}>
-                  <SeoRankings model={model} />
-                </Suspense>
-              </DefaultErrorBoundary>
+                <SeoRankings model={model} />
+              </ChunkBoundary>
             </TabsContent>
             {/* What to do first, then what the checks found: the health of the site stands under its fixes. */}
             <TabsContent
@@ -771,15 +764,14 @@ export function SeoWorkspace({
               value="actions"
               className="stagger focus-visible:outline-ring scroll-mt-4 space-y-6 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4"
             >
-              <DefaultErrorBoundary
+              <ChunkBoundary
                 boundaryName="seo-tab"
-                onRetry={() => retrySeoTab("actions")}
+                chunks={SEO_TAB_CHUNKS.actions}
+                loading={<SeoTabSkeleton />}
               >
-                <Suspense fallback={<SeoTabSkeleton />}>
-                  <SeoActions model={model} openPage={openPage} />
-                  <SeoHealth model={model} />
-                </Suspense>
-              </DefaultErrorBoundary>
+                <SeoActions model={model} openPage={openPage} />
+                <SeoHealth model={model} />
+              </ChunkBoundary>
             </TabsContent>
           </div>
         )}
@@ -793,45 +785,42 @@ export function SeoWorkspace({
       {!unavailable ? (
         // A dialog opens once its chunk is in; the page around it stays as it is. A dialog that fails (its chunk
         // did not load) closes with a notice, and the next open loads its chunk again.
-        <DefaultErrorBoundary
+        <ChunkBoundary
           key={model.dialog ?? ""}
           boundaryName="seo-dialog"
+          chunks={model.dialog ? [SEO_DIALOG_CHUNK[model.dialog]] : []}
+          loading={null}
           fallback={null}
           onError={() => {
-            if (model.dialog) SEO_DIALOG_CHUNK[model.dialog].retry();
             toast.error(tError("error"));
             model.setDialog(null);
           }}
         >
-          <Suspense fallback={null}>
-            {model.dialog === "brief" ? (
-              <SeoBriefDialog key={model.viewerKey} model={model} />
-            ) : null}
-            {editDialog ? (
-              <SeoEditDialog key={dialogKey} model={model} />
-            ) : null}
-            {model.dialog === "analysis" || model.dialog === "monitor" ? (
-              <SeoAnalysisDialog
-                key={`${dialogKey}:${model.setupScopeKey}`}
-                model={model}
-                monitor={model.dialog === "monitor"}
-              />
-            ) : null}
-            {model.dialog === "page_change" ? (
-              <SeoPageChangeDialog key={dialogKey} model={model} />
-            ) : null}
-            {model.dialog === "statistics" ? (
-              <SeoStatisticsDialog
-                key={dialogKey}
-                model={model}
-                source={model.statisticsSource}
-              />
-            ) : null}
-            {model.dialog === "improve" ? (
-              <SeoImproveDialog key={dialogKey} model={model} />
-            ) : null}
-          </Suspense>
-        </DefaultErrorBoundary>
+          {model.dialog === "brief" ? (
+            <SeoBriefDialog key={model.viewerKey} model={model} />
+          ) : null}
+          {editDialog ? <SeoEditDialog key={dialogKey} model={model} /> : null}
+          {model.dialog === "analysis" || model.dialog === "monitor" ? (
+            <SeoAnalysisDialog
+              key={`${dialogKey}:${model.setupScopeKey}`}
+              model={model}
+              monitor={model.dialog === "monitor"}
+            />
+          ) : null}
+          {model.dialog === "page_change" ? (
+            <SeoPageChangeDialog key={dialogKey} model={model} />
+          ) : null}
+          {model.dialog === "statistics" ? (
+            <SeoStatisticsDialog
+              key={dialogKey}
+              model={model}
+              source={model.statisticsSource}
+            />
+          ) : null}
+          {model.dialog === "improve" ? (
+            <SeoImproveDialog key={dialogKey} model={model} />
+          ) : null}
+        </ChunkBoundary>
       ) : null}
     </div>
   );
