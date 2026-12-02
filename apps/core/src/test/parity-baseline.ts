@@ -245,9 +245,17 @@ export function recordedStatementContract(
 ): "lock" | "write" | "boundary" | null {
   const sql = text.trim().replace(/\s+/g, " ").toUpperCase();
   if (
-    ["FOR UPDATE", "FOR NO KEY UPDATE", "FOR SHARE", "FOR KEY SHARE"].some(
-      (marker) => sql.includes(marker),
-    ) ||
+    [
+      "FOR UPDATE",
+      "FOR NO KEY UPDATE",
+      "FOR SHARE",
+      "FOR KEY SHARE",
+      "PG_ADVISORY_LOCK",
+      "PG_ADVISORY_XACT_LOCK",
+      "PG_TRY_ADVISORY_LOCK",
+      "PG_TRY_ADVISORY_XACT_LOCK",
+      "PG_ADVISORY_UNLOCK",
+    ].some((marker) => sql.includes(marker)) ||
     sql.startsWith("LOCK ")
   )
     return "lock";
@@ -414,7 +422,10 @@ function concurrencyProjection(value: unknown): Record<string, unknown> {
           true,
         );
       } else if (key === "writeSkeleton") result[next] = child;
-      else if (key === "sha256") result[next] = fields;
+      else if (key === "statementPrefixes") {
+        // shortcut: prefixes omit write identity and bindings; refuse every recorded prefix/count change until a full capture is available.
+        result[next] = { prefixes: child, count: fields.statementCount };
+      } else if (key === "sha256") result[next] = fields;
       else if (key === "statementDigests") result[next] = child;
       else if (
         ["ordered", "parallel", "statementsOrdered", "statements"].includes(

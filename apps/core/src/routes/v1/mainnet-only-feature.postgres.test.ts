@@ -1244,7 +1244,7 @@ describe.runIf(enabled && !onSplitLayout)(
               status: record.status,
               statementCount: record.statements.length,
               providers: record.providers.map((provider) => provider.provider),
-              statements: originMainStatementsByFamily[name]
+              statementPrefixes: originMainStatementsByFamily[name]
                 ? record.statements.map((statement) =>
                     describeSqlStatement(statement.text),
                   )
@@ -1254,14 +1254,14 @@ describe.runIf(enabled && !onSplitLayout)(
               status: expected.status,
               statementCount: expected.statementCount,
               providers: expected.providers,
-              statements: originMainStatementsByFamily[name],
+              statementPrefixes: originMainStatementsByFamily[name],
             },
             {
               caseName: `${name} ${modeLabel}`,
               business: (value) =>
                 withoutRecordedFields(value, [
                   "statementCount",
-                  "statements",
+                  "statementPrefixes",
                   "concurrentReads",
                 ]),
             },

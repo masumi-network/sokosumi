@@ -699,6 +699,38 @@ it("reports a new case before calling a historical business adapter", () => {
 });
 
 it.each([
+  "pg_advisory_xact_lock",
+  "pg_try_advisory_lock_shared",
+  "pg_advisory_unlock_all",
+])("protects advisory lock operation %s", (name) => {
+  expect(() =>
+    expectRecordedParity(
+      { sql: [{ text: `SELECT ${name}(1)` }] },
+      { sql: [] },
+      { business: () => ({}) },
+    ),
+  ).toThrow("transaction grouping / concurrency / locking differs");
+});
+
+it.each([
+  { statementPrefixes: ["SELECT other"], statementCount: 1 },
+  { statementPrefixes: undefined, statementCount: 2 },
+])(
+  "keeps prefix-only and count-only SQL captures conservative %#",
+  (actual) => {
+    const expected = {
+      statementPrefixes: actual.statementPrefixes
+        ? ["SELECT original"]
+        : undefined,
+      statementCount: 1,
+    };
+    expect(() =>
+      expectRecordedParity(actual, expected, { business: () => ({}) }),
+    ).toThrow("transaction grouping / concurrency / locking differs");
+  },
+);
+
+it.each([
   "UPDATE x SET y = 1",
   "LOCK TABLE x IN SHARE MODE",
   "SELECT 1 FOR UPDATE",
