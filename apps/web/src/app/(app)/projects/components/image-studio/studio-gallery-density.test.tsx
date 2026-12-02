@@ -528,7 +528,7 @@ describe("a gallery with work in it", () => {
     );
   });
 
-  it("searches the assistant in a narrow window and restores gallery search after closing it", () => {
+  it("searches the assistant in a narrow window and restores gallery search after closing it", async () => {
     const nativeMatch = window.matchMedia.bind(window);
     vi.spyOn(window, "matchMedia").mockImplementation((query) => {
       const media = nativeMatch(query);
@@ -561,6 +561,11 @@ describe("a gallery with work in it", () => {
       name: "Assistant.title",
     });
     expect(panel).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("textbox", { name: "placeholder" }),
+      ).toBeEnabled(),
+    );
     expect(field).toHaveAccessibleName("find");
     expect(mocks.loadOlder).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: "close" }));
@@ -569,7 +574,7 @@ describe("a gallery with work in it", () => {
     expect(mocks.loadOlder).toHaveBeenCalledOnce();
   });
 
-  it("hands the selected ad to the assistant and keeps the generation draft", () => {
+  it("hands the selected ad to the assistant and keeps the generation draft", async () => {
     const product = { id: "mug", name: "Stoneware mug" };
     mount([{ ...ASSET, projectId: "p", product }]);
     const draft = screen.getByRole("textbox", { name: "promptPlaceholder" });
@@ -585,6 +590,11 @@ describe("a gallery with work in it", () => {
     const panel = screen.getByRole("complementary", {
       name: "Assistant.title",
     });
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("textbox", { name: "placeholder" }),
+      ).toBeEnabled(),
+    );
     expect(
       within(panel).getByText(/editingProduct.*Stoneware mug/),
     ).toBeVisible();
