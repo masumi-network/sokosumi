@@ -364,123 +364,121 @@ export function CreateTaskModal({
         }
       }}
     >
+      {notice}
       {isLoadingOptions ? (
         <NewTaskWizardLoading />
       ) : (
-        <>
-          {notice}
-          <TaskForm
-            key={`${formInstanceKey}-${resetKey}`}
-            mode="create"
-            showCancel={false}
-            labels={{
-              details: t("details"),
-              detailsDescription: t("detailsDescription"),
-              name: t("name"),
-              namePlaceholder: t("namePlaceholder"),
-              descriptionPlaceholder: t("descriptionPlaceholder"),
-              projectLabel: t("projectLabel"),
-              projectNone: t("projectNone"),
-              projectPlaceholder: t("projectPlaceholder"),
-              projectRequired: t("projectRequired"),
-              projectSearchPlaceholder: t("projectSearchPlaceholder"),
-              projectEmptyResults: t("projectEmptyResults"),
-              projectCreate: t("projectCreate"),
-              projectCreateNamed: t.raw("projectCreateNamed") as string,
-              coworker: t("coworker"),
-              unassigned: t("unassigned"),
-              unavailableAssignee: t("unavailableAssignee"),
-              changeCoworker: t("changeCoworker"),
-              noCoworkerMatches: t("noCoworkerMatches"),
-              status: t("status"),
-              statusDescription: t("statusDescription"),
-              statusDraft: t("statusDraft"),
-              changeStatus: t("changeStatus"),
-              noStatusMatches: t("noStatusMatches"),
-              statusQueued: t("statusQueued"),
-              statusReady: t("statusReady"),
-              untitledTask: t("untitledTask"),
-              saveError: t("saveError"),
-              uploadFile: t("uploadFile"),
-              uploadFileError: t("uploadFileError"),
-              uploadingFile: getTaskAttachmentUploadLabelTemplate(
-                t,
-                "uploadingFile",
-              ),
-              uploadingFiles: getTaskAttachmentUploadLabelTemplate(
-                t,
-                "uploadingFiles",
-              ),
-              removeAttachment: t("removeAttachment"),
-              submit: t("createTask"),
-              createTask: t("createTask"),
-              scheduleTask: t("scheduleTask"),
-              openRunAt: t("openRunAt"),
-              cancel: t("cancel"),
-              ctrl: t("ctrl"),
-              taskCreated: t("taskCreated"),
-              taskCreatedHint: {
-                DRAFT: t("taskCreatedHint", { status: "DRAFT" }),
-                QUEUED: t("taskCreatedHint", { status: "QUEUED" }),
-                READY: t("taskCreatedHint", { status: "READY" }),
-              },
-              goToTask: t("goToTask"),
-              createAnother: t("createAnother"),
-              privateLabel: t("privateLabel"),
-              privateDescription: t("privateDescription"),
-              privateOtherPeopleHint: t("privateOtherPeopleHint"),
-            }}
-            coworkerOptions={coworkerOptions}
-            projectOptions={resolvedProjectOptions}
-            lockProjectSelection={lockProjectSelection}
-            agentNameById={agentNameById}
-            initialDesignMdAttachment={initialDesignMdAttachment}
-            initialValues={{
-              ...(assigneeOverrideId ? { assigneeId: assigneeOverrideId } : {}),
-              ...handOutValues,
-              ...(promptOverride ? { description: promptOverride } : {}),
-              ...(copyOverride
-                ? {
-                    tags: copyOverride.tags,
-                    workspaceTags: copyOverride.workspaceTags,
-                    copyOfTaskId: copyOverride.taskId,
-                    name: copyOverride.name,
-                    visibility: copyOverride.visibility,
-                    status: TaskStatus.DRAFT,
-                    assigneeId: copyOverride.assigneeId,
-                    assigneeSokoBotId: copyOverride.assigneeSokoBotId,
-                    assigneeUserId: copyOverride.assigneeUserId,
-                  }
-                : {}),
-              projectId: selectedProjectId,
-              runAt: runAtPrefillToIso(runAtOverride),
-            }}
-            onCreateTask={onCreateTask}
-            onCancel={handleDismiss}
-            onSubmittingChange={setIsDismissDisabled}
-            onDirtyChange={(dirty) => {
-              hasTypedTextRef.current = dirty;
-            }}
-            onCreatedChange={setIsCreated}
-            // No router.refresh() here: `createTask` calls revalidatePath, so its
-            // response already carries the current page. A refresh on top holds
-            // that render back until a second full page render ends. A custom
-            // `onCreateTask` must revalidate too, or the page never updates.
-            onCreated={onTaskCreated}
-            onSuccess={(task) => {
-              storeTasksReturnPath();
-              setIsCreated(false);
-              handleClose();
-              router.push(taskHref(task));
-            }}
-            onCreateAnother={() => {
-              hasTypedTextRef.current = false;
-              clearPromptOverride();
-              setIsCreated(false);
-              setResetKey((key) => key + 1);
-            }}
-          />
-        </>
+        <TaskForm
+          key={`${formInstanceKey}-${resetKey}`}
+          mode="create"
+          showCancel={false}
+          labels={{
+            details: t("details"),
+            detailsDescription: t("detailsDescription"),
+            name: t("name"),
+            namePlaceholder: t("namePlaceholder"),
+            descriptionPlaceholder: t("descriptionPlaceholder"),
+            projectLabel: t("projectLabel"),
+            projectNone: t("projectNone"),
+            projectPlaceholder: t("projectPlaceholder"),
+            projectRequired: t("projectRequired"),
+            projectSearchPlaceholder: t("projectSearchPlaceholder"),
+            projectEmptyResults: t("projectEmptyResults"),
+            projectCreate: t("projectCreate"),
+            projectCreateNamed: t.raw("projectCreateNamed") as string,
+            coworker: t("coworker"),
+            unassigned: t("unassigned"),
+            unavailableAssignee: t("unavailableAssignee"),
+            changeCoworker: t("changeCoworker"),
+            noCoworkerMatches: t("noCoworkerMatches"),
+            status: t("status"),
+            statusDescription: t("statusDescription"),
+            statusDraft: t("statusDraft"),
+            changeStatus: t("changeStatus"),
+            noStatusMatches: t("noStatusMatches"),
+            statusQueued: t("statusQueued"),
+            statusReady: t("statusReady"),
+            untitledTask: t("untitledTask"),
+            saveError: t("saveError"),
+            uploadFile: t("uploadFile"),
+            uploadFileError: t("uploadFileError"),
+            uploadingFile: getTaskAttachmentUploadLabelTemplate(
+              t,
+              "uploadingFile",
+            ),
+            uploadingFiles: getTaskAttachmentUploadLabelTemplate(
+              t,
+              "uploadingFiles",
+            ),
+            removeAttachment: t("removeAttachment"),
+            submit: t("createTask"),
+            createTask: t("createTask"),
+            scheduleTask: t("scheduleTask"),
+            openRunAt: t("openRunAt"),
+            cancel: t("cancel"),
+            ctrl: t("ctrl"),
+            taskCreated: t("taskCreated"),
+            taskCreatedHint: {
+              DRAFT: t("taskCreatedHint", { status: "DRAFT" }),
+              QUEUED: t("taskCreatedHint", { status: "QUEUED" }),
+              READY: t("taskCreatedHint", { status: "READY" }),
+            },
+            goToTask: t("goToTask"),
+            createAnother: t("createAnother"),
+            privateLabel: t("privateLabel"),
+            privateDescription: t("privateDescription"),
+            privateOtherPeopleHint: t("privateOtherPeopleHint"),
+          }}
+          coworkerOptions={coworkerOptions}
+          projectOptions={resolvedProjectOptions}
+          lockProjectSelection={lockProjectSelection}
+          agentNameById={agentNameById}
+          initialDesignMdAttachment={initialDesignMdAttachment}
+          initialValues={{
+            ...(assigneeOverrideId ? { assigneeId: assigneeOverrideId } : {}),
+            ...handOutValues,
+            ...(promptOverride ? { description: promptOverride } : {}),
+            ...(copyOverride
+              ? {
+                  tags: copyOverride.tags,
+                  workspaceTags: copyOverride.workspaceTags,
+                  copyOfTaskId: copyOverride.taskId,
+                  name: copyOverride.name,
+                  visibility: copyOverride.visibility,
+                  status: TaskStatus.DRAFT,
+                  assigneeId: copyOverride.assigneeId,
+                  assigneeSokoBotId: copyOverride.assigneeSokoBotId,
+                  assigneeUserId: copyOverride.assigneeUserId,
+                }
+              : {}),
+            projectId: selectedProjectId,
+            runAt: runAtPrefillToIso(runAtOverride),
+          }}
+          onCreateTask={onCreateTask}
+          onCancel={handleDismiss}
+          onSubmittingChange={setIsDismissDisabled}
+          onDirtyChange={(dirty) => {
+            hasTypedTextRef.current = dirty;
+          }}
+          onCreatedChange={setIsCreated}
+          // No router.refresh() here: `createTask` calls revalidatePath, so its
+          // response already carries the current page. A refresh on top holds
+          // that render back until a second full page render ends. A custom
+          // `onCreateTask` must revalidate too, or the page never updates.
+          onCreated={onTaskCreated}
+          onSuccess={(task) => {
+            storeTasksReturnPath();
+            setIsCreated(false);
+            handleClose();
+            router.push(taskHref(task));
+          }}
+          onCreateAnother={() => {
+            hasTypedTextRef.current = false;
+            clearPromptOverride();
+            setIsCreated(false);
+            setResetKey((key) => key + 1);
+          }}
+        />
       )}
     </TaskFormModal>
   );
