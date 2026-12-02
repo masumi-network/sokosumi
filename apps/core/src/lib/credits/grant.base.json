@@ -5515,7 +5515,7 @@
               "<id 1>",
               "<time>",
               "<time>",
-              "100000000000000",
+              "500000000000000",
               null,
               "<Tester Organization>"
             ]
@@ -5526,7 +5526,7 @@
               "<id 2>",
               "<time>",
               "<time>",
-              "100000000000000",
+              "500000000000000",
               null,
               "org:<Tester Organization>:free:<id 3>",
               "CMO_TESTER_CREDITS",
@@ -5607,7 +5607,7 @@
           "id": "<id 1>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "userId": null,
           "organizationId": "<Tester Organization>"
         }
@@ -5618,7 +5618,7 @@
           "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "expiresAt": null,
           "activatesAt": null,
           "referenceId": "org:<Tester Organization>:free:<id 3>",
@@ -5776,7 +5776,7 @@
           "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "userId": null,
           "organizationId": "<repeated Tester Organization>"
         }
@@ -5787,7 +5787,7 @@
           "id": "<id 1>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "expiresAt": null,
           "activatesAt": null,
           "referenceId": "org:<repeated Tester Organization>:free:<id 3>",
@@ -5941,7 +5941,7 @@
               "<id 1>",
               "<time>",
               "<time>",
-              "100000000000000",
+              "500000000000000",
               null,
               "<doubled Tester Organization>"
             ]
@@ -5952,7 +5952,7 @@
               "<id 2>",
               "<time>",
               "<time>",
-              "100000000000000",
+              "500000000000000",
               null,
               "org:<doubled Tester Organization>:free:<id 3>",
               "CMO_TESTER_CREDITS",
@@ -6163,7 +6163,7 @@
           "id": "<id 1>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "userId": null,
           "organizationId": "<doubled Tester Organization>"
         }
@@ -6174,7 +6174,7 @@
           "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "expiresAt": null,
           "activatesAt": null,
           "referenceId": "org:<doubled Tester Organization>:free:<id 3>",
@@ -6437,7 +6437,7 @@
               "<id 1>",
               "<time>",
               "<time>",
-              "100000000000000",
+              "500000000000000",
               null,
               "<unlucky Tester Organization>"
             ]
@@ -6448,7 +6448,7 @@
               "<id 2>",
               "<time>",
               "<time>",
-              "100000000000000",
+              "500000000000000",
               null,
               "org:<unlucky Tester Organization>:free:<id 3>",
               "CMO_TESTER_CREDITS",
@@ -13023,7 +13023,7 @@
               "<id 2>",
               "<time>",
               "<time>",
-              "100000000000000",
+              "500000000000000",
               null,
               null,
               "org:<Tester Organization>:free:<id 1>",
@@ -13098,7 +13098,7 @@
           "id": "<id 3>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "userId": null,
           "organizationId": "<Tester Organization>"
         }
@@ -13109,7 +13109,7 @@
           "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "expiresAt": null,
           "activatesAt": null,
           "referenceId": "org:<Tester Organization>:free:<id 1>",
@@ -13262,7 +13262,7 @@
           "id": "<id 1>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "userId": null,
           "organizationId": "<repeated Tester Organization>"
         }
@@ -13273,7 +13273,7 @@
           "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "expiresAt": null,
           "activatesAt": null,
           "referenceId": "org:<repeated Tester Organization>:free:<id 3>",
@@ -13432,7 +13432,7 @@
               "<id 2>",
               "<time>",
               "<time>",
-              "100000000000000",
+              "500000000000000",
               null,
               null,
               "org:<doubled Tester Organization>:free:<id 1>",
@@ -13632,7 +13632,7 @@
           "id": "<id 3>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "userId": null,
           "organizationId": "<doubled Tester Organization>"
         }
@@ -13643,7 +13643,7 @@
           "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
-          "amount": "100000000000000",
+          "amount": "500000000000000",
           "expiresAt": null,
           "activatesAt": null,
           "referenceId": "org:<doubled Tester Organization>:free:<id 1>",
@@ -13911,7 +13911,7 @@
               "<id 2>",
               "<time>",
               "<time>",
-              "100000000000000",
+              "500000000000000",
               null,
               null,
               "org:<unlucky Tester Organization>:free:<id 1>",

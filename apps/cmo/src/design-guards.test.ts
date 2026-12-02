@@ -807,3 +807,25 @@ describe("Onboarding action bar", () => {
     expect(css).not.toMatch(/\.ob-bar[^{]*\{[^}]*--shadow-(?:on-strip|iris)/);
   });
 });
+
+describe("Banner contrast", () => {
+  const css = FILES.find((file) => file.rel === STYLESHEET)?.text ?? "";
+
+  it("keeps muted copy, legal links and ghost buttons in the strip ink inside .banner", () => {
+    const stripOverrides = rulesOf(css)
+      .filter(
+        ({ selector, body }) =>
+          selector.startsWith(".banner ") &&
+          /color:\s*var\(--strip-foreground\)/.test(body),
+      )
+      .map(({ selector }) => selector)
+      .join(" ");
+
+    expect(stripOverrides).toContain(".muted");
+    expect(stripOverrides).toContain(".note");
+    expect(stripOverrides).toContain(".legal-notice");
+    expect(stripOverrides).toContain(".legal-notice a");
+    expect(stripOverrides).toContain(".button-ghost");
+    expect(stripOverrides).toContain(".button-ghost:hover");
+  });
+});
