@@ -12247,7 +12247,8 @@
         "moreAria": "{count, plural, one {# more entry} other {# more entries}}"
       },
       "team": {
-        "person": "Person"
+        "person": "Person",
+        "newTask": "New task for {name} on {date}"
       },
       "detail": {
         "label": "Entry details",

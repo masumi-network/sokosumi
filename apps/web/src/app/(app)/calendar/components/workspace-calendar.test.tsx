@@ -19,7 +19,9 @@ const {
   postEventMock,
   deleteEventMock,
   patchEventMock,
+  openWithDefaultsMock,
 } = vi.hoisted(() => ({
+  openWithDefaultsMock: vi.fn(),
   isMobileMock: vi.fn(() => false),
   urlUpdates: [] as URLSearchParams[],
   refreshMock: vi.fn(),
@@ -53,7 +55,7 @@ vi.mock("@/lib/ably/calendar-realtime-bridge", () => ({
   CalendarRealtimeBridge: () => null,
 }));
 vi.mock("@/app/tasks/components/create-task-modal", () => ({
-  useCreateTaskModal: () => ({ handleOpenWithDefaults: vi.fn() }),
+  useCreateTaskModal: () => ({ handleOpenWithDefaults: openWithDefaultsMock }),
 }));
 vi.mock("@/lib/clients/core.browser.client", () => ({
   getBrowserCoreClient: () => ({}),
@@ -691,6 +693,28 @@ describe("WorkspaceCalendar", () => {
     );
     await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("day"));
     expect(urlUpdates.at(-1)?.get("people")).toBe("user-2");
+  });
+
+  it("hands out a Task from a Team cell: that person, due that day", () => {
+    renderCalendar("?view=team&timezone=UTC&date=2026-12-01", {
+      prefs: prefs([], ["user-2"]),
+    });
+    const team = screen.getByTestId("calendar-team");
+    const cell = team.querySelector(
+      '[data-day="2026-12-03"][data-person="user-2"]',
+    )!;
+    fireEvent.click(
+      within(cell as HTMLElement).getByRole("button", {
+        name: 'team.newTask {"name":"Albina","date":"Thu, Dec 3"}',
+      }),
+    );
+    expect(openWithDefaultsMock).toHaveBeenCalledWith({
+      projectId: undefined,
+      assigneeUserId: "user-2",
+      dueOn: "2026-12-03",
+    });
+    // The click hands out work; it does not also open the person's Day.
+    expect(urlUpdates.at(-1)?.get("view")).not.toBe("day");
   });
 
   it("lists plans and meetings in Agenda, never loops or busy rows, with a Join button", () => {

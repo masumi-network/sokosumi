@@ -1162,6 +1162,13 @@ function WorkspaceCalendarView({
         currentUserId={currentUserId}
         days={days}
         entries={visible}
+        onNewTask={(dayKey, userId) =>
+          handleOpenWithDefaults({
+            projectId: projectId ?? undefined,
+            assigneeUserId: userId,
+            dueOn: dayKey,
+          })
+        }
         onOpenDay={(dayKey, personId) =>
           go({ view: "day", date: dayKey, people: [personId] })
         }

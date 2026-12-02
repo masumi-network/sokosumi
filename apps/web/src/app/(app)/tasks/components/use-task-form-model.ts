@@ -109,7 +109,9 @@ export function useTaskFormModel(
   const initialName = initialValues?.name ?? "";
   const [name, setNameState] = useState(initialName);
   const [priority, setPriority] = useState<TaskPriority>(TaskPriority.NONE);
-  const [dueOn, setDueOn] = useState<string | null>(null);
+  const [dueOn, setDueOn] = useState<string | null>(
+    initialValues?.dueOn ?? null,
+  );
   const [createMore, setCreateMore] = useState(false);
   const [isPrivate, setIsPrivate] = useState(
     initialValues?.visibility === "PRIVATE",
