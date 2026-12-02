@@ -212,6 +212,9 @@ export default function SocialButtons({
                     : "bg-senary! hover:bg-quinary! border-transparent!",
                 )}
                 align="center"
+                iconColor={
+                  socialButton.key === "twitter" ? "currentColor" : undefined
+                }
                 text={t("continueWith", { provider: socialButton.name })}
               />
               {isPending && (
