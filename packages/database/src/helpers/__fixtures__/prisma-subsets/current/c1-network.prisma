@@ -27,8 +27,6 @@ model TaskEvent {
   workspaceId   String           @db.Uuid
   workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   network       String?
-  transactionId String?
-  transaction   Transaction?     @relation("TransactionTaskEvent", fields: [transactionId], references: [id], onDelete: SetNull)
   charge        TaskEventCharge?
 
   @@unique([id, network], map: "taskEvent_id_network_key")
@@ -86,7 +84,6 @@ model Transaction {
   amountCents      BigInt
   job              Job?              @relation("TransactionJob")
   taskEventCharges TaskEventCharge[]
-  taskEvents       TaskEvent[]       @relation("TransactionTaskEvent") @ignore
   competitorCheck  CompetitorCheck?  @relation("TransactionCompetitorCheck") @ignore
 
   @@map("Transaction")

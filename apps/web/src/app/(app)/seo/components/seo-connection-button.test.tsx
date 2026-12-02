@@ -144,7 +144,7 @@ async function connectButton() {
 }
 
 describe("native SEO connection consent", () => {
-  it("names each pending provider's recovery actions", async () => {
+  it("offers each pending provider one recovery action: its retry", async () => {
     m.status = "pending";
     m.resumable = true;
     show(vi.fn(), true);
@@ -155,11 +155,187 @@ describe("native SEO connection consent", () => {
         }),
       ).toBeVisible();
       expect(
-        screen.getByRole("button", {
+        screen.queryByRole("button", {
           name: `Start a new ${provider} connection`,
         }),
-      ).toBeVisible();
+      ).toBeNull();
     }
+  });
+
+  it("swaps the retry for a new connection once Google ends the approval", async () => {
+    m.status = "pending";
+    m.resumable = true;
+    // Core closes the failed attempt, so the next status read has no approval left.
+    m.finalize.mockImplementation(async () => {
+      m.status = "not_connected";
+      m.resumable = false;
+      return { ok: false, error: { code: "UNPROCESSABLE", status: 422 } };
+    });
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Retry Search Console verification",
+      }),
+    );
+    const restart = await screen.findByRole("button", {
+      name: "Connect Search Console",
+    });
+    expect(
+      screen.queryByRole("button", {
+        name: "Retry Search Console verification",
+      }),
+    ).toBeNull();
+    // The new button alone does not say why the retry left.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This Google approval can no longer finish. Start a new connection.",
+    );
+    await waitFor(() => expect(restart).toHaveFocus());
+  });
+
+  it("offers a new connection after Google ends the approval, also when the status read fails", async () => {
+    m.status = "pending";
+    m.resumable = true;
+    m.finalize.mockImplementation(async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response("", { status: 500 }));
+      return { ok: false, error: { code: "UNPROCESSABLE", status: 422 } };
+    });
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Retry Search Console verification",
+      }),
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: "Start a new Search Console connection",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", {
+        name: "Retry Search Console verification",
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps the account when a status read from an earlier retry returns late", async () => {
+    m.status = "pending";
+    m.resumable = true;
+    let release = (_: Response) => {};
+    m.finalize.mockImplementationOnce(async () => {
+      vi.mocked(fetch).mockImplementationOnce(
+        () => new Promise<Response>((resolve) => (release = resolve)),
+      );
+      return { ok: false, error: { code: "CONFLICT", status: 409 } };
+    });
+    show();
+    const retry = await screen.findByRole("button", {
+      name: "Retry Search Console verification",
+    });
+    await userEvent.click(retry);
+    await screen.findByRole("alert");
+    await waitFor(() => expect(retry).toBeEnabled());
+    await userEvent.click(retry);
+    expect(await screen.findByText("Search Console connected")).toBeVisible();
+    await act(async () => {
+      release(
+        new Response(
+          JSON.stringify({
+            provider: "search_console",
+            name: "Search Console",
+            status: "pending",
+            source: "none",
+            canResume: true,
+            pendingConnectionId: "ca-search",
+          }),
+          { status: 200 },
+        ),
+      );
+      // Let the late read settle: a read that was not cancelled lands here.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByText("Search Console connected")).toBeVisible();
+    expect(
+      screen.queryByRole("button", {
+        name: "Retry Search Console verification",
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps the retry while Google still activates the approval", async () => {
+    m.status = "pending";
+    m.resumable = true;
+    m.finalize.mockResolvedValue({
+      ok: false,
+      error: { code: "CONFLICT", status: 409 },
+    });
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Retry Search Console verification",
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Google is still finishing the approval. Retry in a moment.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Retry Search Console verification" }),
+    ).toBeVisible();
+  });
+
+  it("drops the wait message once the attempt can no longer resume", async () => {
+    m.status = "pending";
+    m.resumable = true;
+    // The attempt timed out while Google still activated it.
+    m.finalize.mockImplementation(async () => {
+      m.status = "not_connected";
+      m.resumable = false;
+      return { ok: false, error: { code: "CONFLICT", status: 409 } };
+    });
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Retry Search Console verification",
+      }),
+    );
+    await screen.findByRole("button", { name: "Connect Search Console" });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("shows the account once another window finished the approval", async () => {
+    m.status = "pending";
+    m.resumable = true;
+    m.finalize.mockImplementation(async () => {
+      m.status = "connected";
+      m.resumable = false;
+      return { ok: false, error: { code: "CONFLICT", status: 409 } };
+    });
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Retry Search Console verification",
+      }),
+    );
+    expect(await screen.findByText("Search Console connected")).toBeVisible();
+    // The account is there: the retry's "not ready" error no longer applies.
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("keeps the retry and shows the error when the retry fails for another reason", async () => {
+    m.status = "pending";
+    m.resumable = true;
+    m.finalize.mockResolvedValue({
+      ok: false,
+      error: { code: "UNAVAILABLE", status: 503 },
+    });
+    show();
+    const retry = await screen.findByRole("button", {
+      name: "Retry Search Console verification",
+    });
+    await userEvent.click(retry);
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Retry Search Console verification" }),
+    ).toBeVisible();
   });
 
   it("tells a screen reader that the connection is being checked, where it draws a bone", async () => {

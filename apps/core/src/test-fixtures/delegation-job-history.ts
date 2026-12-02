@@ -11,7 +11,10 @@ export const historicalDelegationJob = [
 ];
 
 // Some release comparisons require a physical column that the current reader never sees.
-export async function useDelegationTestCopy() {
+export async function useDelegationTestCopy(
+  createCopy = (source: string) =>
+    copyPostgresTestDatabase(source, "delegation_job_test"),
+) {
   const source =
     process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
   if (
@@ -19,7 +22,7 @@ export async function useDelegationTestCopy() {
     !source?.startsWith("postgres")
   )
     return;
-  const copy = await copyPostgresTestDatabase(source, "delegation_job_test");
+  const copy = await createCopy(source);
   vi.stubEnv("DATABASE_URL", copy.url);
   vi.stubEnv("DATABASE_URL_UNPOOLED", copy.url);
   afterAll(() => copy.drop({ force: true }));

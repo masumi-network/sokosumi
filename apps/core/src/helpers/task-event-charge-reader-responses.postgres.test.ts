@@ -3,6 +3,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { watchForStall } from "@/test/stall-report";
+
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  if (!process.env.READER_FIXTURE_FILE) await useHistoricalTaskEventDatabase();
+});
+
 import {
   comparedStates,
   postgres,

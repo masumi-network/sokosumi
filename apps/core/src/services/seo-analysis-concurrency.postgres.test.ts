@@ -814,8 +814,8 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
           `,
           ]);
           await prisma.$executeRaw`
-          INSERT INTO "taskEvent" (id, "updatedAt", "taskId", cents, "transactionId", network)
-          VALUES (${eventId}, now(), ${taskId}, 1, ${debitId}, 'mainnet')
+          INSERT INTO "taskEvent" (id, "updatedAt", "taskId", cents, network)
+          VALUES (${eventId}, now(), ${taskId}, 1, 'mainnet')
         `;
           await prisma.$executeRaw`
           INSERT INTO task_event_charge ("taskEventId", network, "transactionId") VALUES (${eventId}, 'mainnet', ${debitId})

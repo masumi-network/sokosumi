@@ -87,7 +87,8 @@ export function SeoAgentStatistics({
         className={cn(
           "flex shrink-0 items-center justify-center",
           notice
-            ? "bg-semantic-warning text-semantic-warning-foreground size-8 rounded-full"
+            ? // Centred on the title and its line (40px): the mark stays with them when actions wrap below.
+              "bg-semantic-warning text-semantic-warning-foreground mt-1 size-8 rounded-full"
             : "text-muted-foreground",
         )}
       >
