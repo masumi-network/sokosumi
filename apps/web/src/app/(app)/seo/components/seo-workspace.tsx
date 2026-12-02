@@ -19,12 +19,15 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Suspense, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   seoClientReadNeedsPage,
   seoLoadErrorStatus,
   seoLoadRecovery,
 } from "@/app/seo/seo-load-error-model";
 import { SEO_TABS, type SeoTab } from "@/app/seo/seo-query";
+import DefaultErrorBoundary from "@/components/default-error-boundary";
+import { lazyChunk } from "@/components/lazy-chunk";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
@@ -64,71 +67,150 @@ import { SeoEmpty, SeoPageLink } from "./seo-shared";
 import { savedSeoStatistics } from "./seo-statistics-model";
 import { seoChannelLabel } from "./seo-traffic-model";
 import { SeoWorkspaceMenu } from "./seo-workspace-menu";
-import { useSeoWorkspace } from "./use-seo-workspace";
+import { type SeoDialog, useSeoWorkspace } from "./use-seo-workspace";
 
 // The Agent tab is the default view and stays in this chunk. The other tabs and every dialog load on their own
 // chunks: a tab named in the URL still renders on the server and preloads its chunk, the rest warm once the page
 // is idle, or when the reader points at a tab.
 // Each `dynamic` keeps its `import()` inline, where Next reads it to preload a server-rendered view's chunk.
-const SeoTraffic = dynamic(() =>
-  import("./seo-traffic").then((module) => module.SeoTraffic),
+const traffic = lazyChunk(
+  dynamic(() => import("./seo-traffic").then((module) => module.SeoTraffic)),
+  () => import("./seo-traffic").then((module) => module.SeoTraffic),
 );
-const SeoRankings = dynamic(() =>
-  import("./seo-rankings").then((module) => module.SeoRankings),
+const rankings = lazyChunk(
+  dynamic(() => import("./seo-rankings").then((module) => module.SeoRankings)),
+  () => import("./seo-rankings").then((module) => module.SeoRankings),
 );
-const SeoActions = dynamic(() =>
-  import("./seo-actions").then((module) => module.SeoActions),
+const actions = lazyChunk(
+  dynamic(() => import("./seo-actions").then((module) => module.SeoActions)),
+  () => import("./seo-actions").then((module) => module.SeoActions),
 );
-const SeoHealth = dynamic(() =>
-  import("./seo-overview").then((module) => module.SeoHealth),
+const health = lazyChunk(
+  dynamic(() => import("./seo-overview").then((module) => module.SeoHealth)),
+  () => import("./seo-overview").then((module) => module.SeoHealth),
 );
-const SeoBriefDialog = dynamic(() =>
-  import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
-);
-const SeoEditDialog = dynamic(() =>
-  import("./seo-edit-dialog").then((module) => module.SeoEditDialog),
-);
-const SeoAnalysisDialog = dynamic(() =>
-  import("./seo-analysis-dialog").then((module) => module.SeoAnalysisDialog),
-);
-const SeoPageChangeDialog = dynamic(() =>
-  import("./seo-page-change-dialog").then(
-    (module) => module.SeoPageChangeDialog,
+const briefDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
   ),
+  () => import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
 );
-const SeoStatisticsDialog = dynamic(() =>
-  import("./seo-statistics-dialog").then(
-    (module) => module.SeoStatisticsDialog,
+const editDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-edit-dialog").then((module) => module.SeoEditDialog),
   ),
+  () => import("./seo-edit-dialog").then((module) => module.SeoEditDialog),
 );
-const SeoImproveDialog = dynamic(() =>
-  import("./seo-improve").then((module) => module.SeoImproveDialog),
+const analysisDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-analysis-dialog").then((module) => module.SeoAnalysisDialog),
+  ),
+  () =>
+    import("./seo-analysis-dialog").then((module) => module.SeoAnalysisDialog),
 );
+const pageChangeDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-page-change-dialog").then(
+      (module) => module.SeoPageChangeDialog,
+    ),
+  ),
+  () =>
+    import("./seo-page-change-dialog").then(
+      (module) => module.SeoPageChangeDialog,
+    ),
+);
+const statisticsDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-statistics-dialog").then(
+      (module) => module.SeoStatisticsDialog,
+    ),
+  ),
+  () =>
+    import("./seo-statistics-dialog").then(
+      (module) => module.SeoStatisticsDialog,
+    ),
+);
+const improveDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-improve").then((module) => module.SeoImproveDialog),
+  ),
+  () => import("./seo-improve").then((module) => module.SeoImproveDialog),
+);
+const SeoTraffic = traffic.Component;
+const SeoRankings = rankings.Component;
+const SeoActions = actions.Component;
+const SeoHealth = health.Component;
+const SeoBriefDialog = briefDialog.Component;
+const SeoEditDialog = editDialog.Component;
+const SeoAnalysisDialog = analysisDialog.Component;
+const SeoPageChangeDialog = pageChangeDialog.Component;
+const SeoStatisticsDialog = statisticsDialog.Component;
+const SeoImproveDialog = improveDialog.Component;
 
-const SEO_TAB_LOADERS: Record<
-  Exclude<SeoTab, "agent">,
-  () => Promise<unknown>
-> = {
-  traffic: () => import("./seo-traffic"),
-  rankings: () => import("./seo-rankings"),
-  actions: () =>
-    Promise.all([import("./seo-actions"), import("./seo-overview")]),
-};
+const SEO_TAB_CHUNKS = {
+  agent: [],
+  traffic: [traffic],
+  rankings: [rankings],
+  actions: [actions, health],
+} satisfies Record<SeoTab, { preload: () => unknown; retry: () => void }[]>;
+const SEO_DIALOG_CHUNKS = [
+  briefDialog,
+  editDialog,
+  analysisDialog,
+  pageChangeDialog,
+  statisticsDialog,
+  improveDialog,
+];
 
 function preloadSeoTab(tab: SeoTab) {
-  if (tab !== "agent") void SEO_TAB_LOADERS[tab]();
+  for (const chunk of SEO_TAB_CHUNKS[tab]) void chunk.preload();
 }
 
-function preloadSeoWorkspaceParts() {
-  return Promise.all([
-    ...Object.values(SEO_TAB_LOADERS).map((load) => load()),
-    import("./seo-brief-dialog"),
-    import("./seo-edit-dialog"),
-    import("./seo-analysis-dialog"),
-    import("./seo-page-change-dialog"),
-    import("./seo-statistics-dialog"),
-    import("./seo-improve"),
-  ]);
+function retrySeoTab(tab: SeoTab) {
+  for (const chunk of SEO_TAB_CHUNKS[tab]) chunk.retry();
+}
+
+/** Idle time warms the other tabs, one chunk after another, so the warm-up never crowds the reader's first tap. */
+async function preloadSeoTabsInTurn() {
+  for (const tab of SEO_TABS)
+    for (const chunk of SEO_TAB_CHUNKS[tab]) await chunk.preload();
+}
+
+const SEO_DIALOG_CHUNK: Record<
+  NonNullable<SeoDialog>,
+  (typeof SEO_DIALOG_CHUNKS)[number]
+> = {
+  brief: briefDialog,
+  page: editDialog,
+  scope: editDialog,
+  edit_scope: editDialog,
+  keyword: editDialog,
+  edit_keyword: editDialog,
+  competitor: editDialog,
+  analysis: analysisDialog,
+  monitor: analysisDialog,
+  page_change: pageChangeDialog,
+  statistics: statisticsDialog,
+  improve: improveDialog,
+};
+
+let seoDialogsPreloaded = false;
+/** A reader reaching for a control may open a dialog: its chunks load then, one after another, once a page. */
+async function preloadSeoDialogs() {
+  if (seoDialogsPreloaded) return;
+  seoDialogsPreloaded = true;
+  for (const chunk of SEO_DIALOG_CHUNKS) await chunk.preload();
+}
+
+const SEO_CONTROL_SELECTOR = "button, a, [role=menuitem], [role=tab]";
+
+/** Pointer, touch or focus on any control of the workspace (its menus too: React events cross portals). */
+function preloadOnControlIntent(event: { target: EventTarget }) {
+  if (
+    event.target instanceof Element &&
+    event.target.closest(SEO_CONTROL_SELECTOR)
+  )
+    void preloadSeoDialogs();
 }
 
 /** A load faster than this shows no skeleton at all. */
@@ -193,8 +275,9 @@ export function SeoWorkspace({
   workspace: ProjectSeoWorkspace;
 }) {
   const t = useTranslations("App.Seo");
+  const tError = useTranslations("Components.DefaultErrorBoundary");
   const model = useSeoWorkspace(workspace);
-  usePreloadWhenIdle(preloadSeoWorkspaceParts);
+  usePreloadWhenIdle(preloadSeoTabsInTurn);
   const setup = model.setup;
   // Phones show the agent first; pages and filters open on demand (always open from md up).
   // With only the date filter left, its own button is enough and needs no fold.
@@ -351,7 +434,13 @@ export function SeoWorkspace({
   return (
     // Phone buttons and fields are at least 40 px tall; the tab row keeps its 36 px bar.
     // The space under the last row keeps it clear of the floating button.
-    <div className="space-y-6 pb-16 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10">
+    // Reaching for any control warms the dialog chunks.
+    <div
+      onPointerOver={preloadOnControlIntent}
+      onTouchStart={preloadOnControlIntent}
+      onFocus={preloadOnControlIntent}
+      className="space-y-6 pb-16 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10"
+    >
       {/* The actions sit on the title row, centred to it, and the pages line has its own row under both: the
           header is as tall on every tab, on every screen. */}
       {/* The checks card stands as far under the header as the tabs stand under the card: 20 px, 16 px on a phone,
@@ -548,6 +637,7 @@ export function SeoWorkspace({
                 value={tab}
                 // Warm the tab's chunk on the way to a click or a key press.
                 onPointerEnter={() => preloadSeoTab(tab)}
+                onTouchStart={() => preloadSeoTab(tab)}
                 onFocus={() => preloadSeoTab(tab)}
                 className={cn(
                   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
@@ -656,14 +746,24 @@ export function SeoWorkspace({
             </TabsContent>
             {/* A tab whose chunk is still on its way shows the loading shape of a tab. */}
             <TabsContent value="traffic" className="stagger">
-              <Suspense fallback={<SeoTabSkeleton />}>
-                <SeoTraffic model={model} />
-              </Suspense>
+              <DefaultErrorBoundary
+                boundaryName="seo-tab"
+                onRetry={() => retrySeoTab("traffic")}
+              >
+                <Suspense fallback={<SeoTabSkeleton />}>
+                  <SeoTraffic model={model} />
+                </Suspense>
+              </DefaultErrorBoundary>
             </TabsContent>
             <TabsContent value="rankings" className="stagger space-y-6">
-              <Suspense fallback={<SeoTabSkeleton />}>
-                <SeoRankings model={model} />
-              </Suspense>
+              <DefaultErrorBoundary
+                boundaryName="seo-tab"
+                onRetry={() => retrySeoTab("rankings")}
+              >
+                <Suspense fallback={<SeoTabSkeleton />}>
+                  <SeoRankings model={model} />
+                </Suspense>
+              </DefaultErrorBoundary>
             </TabsContent>
             {/* What to do first, then what the checks found: the health of the site stands under its fixes. */}
             <TabsContent
@@ -671,10 +771,15 @@ export function SeoWorkspace({
               value="actions"
               className="stagger focus-visible:outline-ring scroll-mt-4 space-y-6 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4"
             >
-              <Suspense fallback={<SeoTabSkeleton />}>
-                <SeoActions model={model} openPage={openPage} />
-                <SeoHealth model={model} />
-              </Suspense>
+              <DefaultErrorBoundary
+                boundaryName="seo-tab"
+                onRetry={() => retrySeoTab("actions")}
+              >
+                <Suspense fallback={<SeoTabSkeleton />}>
+                  <SeoActions model={model} openPage={openPage} />
+                  <SeoHealth model={model} />
+                </Suspense>
+              </DefaultErrorBoundary>
             </TabsContent>
           </div>
         )}
@@ -686,33 +791,47 @@ export function SeoWorkspace({
         </>
       ) : null}
       {!unavailable ? (
-        // A dialog opens once its chunk is in; the page around it stays as it is.
-        <Suspense fallback={null}>
-          {model.dialog === "brief" ? (
-            <SeoBriefDialog key={model.viewerKey} model={model} />
-          ) : null}
-          {editDialog ? <SeoEditDialog key={dialogKey} model={model} /> : null}
-          {model.dialog === "analysis" || model.dialog === "monitor" ? (
-            <SeoAnalysisDialog
-              key={`${dialogKey}:${model.setupScopeKey}`}
-              model={model}
-              monitor={model.dialog === "monitor"}
-            />
-          ) : null}
-          {model.dialog === "page_change" ? (
-            <SeoPageChangeDialog key={dialogKey} model={model} />
-          ) : null}
-          {model.dialog === "statistics" ? (
-            <SeoStatisticsDialog
-              key={dialogKey}
-              model={model}
-              source={model.statisticsSource}
-            />
-          ) : null}
-          {model.dialog === "improve" ? (
-            <SeoImproveDialog key={dialogKey} model={model} />
-          ) : null}
-        </Suspense>
+        // A dialog opens once its chunk is in; the page around it stays as it is. A dialog that fails (its chunk
+        // did not load) closes with a notice, and the next open loads its chunk again.
+        <DefaultErrorBoundary
+          key={model.dialog ?? ""}
+          boundaryName="seo-dialog"
+          fallback={null}
+          onError={() => {
+            if (model.dialog) SEO_DIALOG_CHUNK[model.dialog].retry();
+            toast.error(tError("error"));
+            model.setDialog(null);
+          }}
+        >
+          <Suspense fallback={null}>
+            {model.dialog === "brief" ? (
+              <SeoBriefDialog key={model.viewerKey} model={model} />
+            ) : null}
+            {editDialog ? (
+              <SeoEditDialog key={dialogKey} model={model} />
+            ) : null}
+            {model.dialog === "analysis" || model.dialog === "monitor" ? (
+              <SeoAnalysisDialog
+                key={`${dialogKey}:${model.setupScopeKey}`}
+                model={model}
+                monitor={model.dialog === "monitor"}
+              />
+            ) : null}
+            {model.dialog === "page_change" ? (
+              <SeoPageChangeDialog key={dialogKey} model={model} />
+            ) : null}
+            {model.dialog === "statistics" ? (
+              <SeoStatisticsDialog
+                key={dialogKey}
+                model={model}
+                source={model.statisticsSource}
+              />
+            ) : null}
+            {model.dialog === "improve" ? (
+              <SeoImproveDialog key={dialogKey} model={model} />
+            ) : null}
+          </Suspense>
+        </DefaultErrorBoundary>
       ) : null}
     </div>
   );

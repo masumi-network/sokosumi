@@ -53,6 +53,13 @@ import { useSeoAuditList } from "./use-seo-audit-list";
 const SAVED_AUDITS_TITLE_ID = "seo-saved-audits";
 const AUDIT_ROW_CLASS = "flex min-w-0 items-center gap-3 p-4";
 
+/** A link into a workspace warms its chunk on the way to a click, a tap or Enter. */
+const SEO_WORKSPACE_INTENT = {
+  onPointerEnter: loadSeoWorkspace,
+  onTouchStart: loadSeoWorkspace,
+  onFocus: loadSeoWorkspace,
+};
+
 export function SeoAuditIndex({
   audits: serverAudits,
   nextCursor: serverNextCursor,
@@ -143,7 +150,10 @@ export function SeoAuditIndex({
             <>
               {projectId ? (
                 <Button variant="outline" asChild>
-                  <Link href={seoProjectHref(projectId)}>
+                  <Link
+                    href={seoProjectHref(projectId)}
+                    {...SEO_WORKSPACE_INTENT}
+                  >
                     {t("audits.projectWorkspace")}
                   </Link>
                 </Button>
@@ -251,6 +261,7 @@ export function SeoAuditIndex({
                   ) : (
                     <Link
                       href={seoAuditHref(audit.id, projectId)}
+                      {...SEO_WORKSPACE_INTENT}
                       className={cn(
                         HOLDER_ITEM_CLASS,
                         HOLDER_ITEM_HOVER_CLASS,
