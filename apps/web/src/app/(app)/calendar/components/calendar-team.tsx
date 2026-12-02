@@ -191,6 +191,7 @@ export function CalendarTeam({
                       className={cn(
                         "group border-border hover:bg-quinary relative h-12 cursor-pointer border-b p-1.5 align-middle",
                         away && "calendar-hatched",
+                        canHandOut && "pe-8",
                       )}
                       data-day={day}
                       data-person={person.id}
@@ -242,7 +243,7 @@ export function CalendarTeam({
                               },
                             ),
                           })}
-                          className="bg-background border-border text-muted-foreground hover:text-foreground absolute end-1 bottom-1 grid size-6 place-items-center rounded-md border opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                          className="bg-background border-border text-muted-foreground hover:text-foreground absolute end-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md border opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:border-transparent pointer-coarse:bg-transparent pointer-coarse:opacity-100"
                           onClick={(event) => {
                             event.stopPropagation();
                             onNewTask(day, person.id);
