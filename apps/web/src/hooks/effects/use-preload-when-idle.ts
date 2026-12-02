@@ -11,11 +11,16 @@ import { preloadChunk } from "@/components/lazy-chunk";
  */
 export function usePreloadWhenIdle(load: () => unknown): void {
   useEffect(() => {
-    if (typeof window.requestIdleCallback === "function") {
-      const handle = window.requestIdleCallback(() => void preloadChunk(load), {
+    // Both read now: fake timers or a stub may swap the globals before unmount.
+    const { requestIdleCallback, cancelIdleCallback } = window;
+    if (
+      typeof requestIdleCallback === "function" &&
+      typeof cancelIdleCallback === "function"
+    ) {
+      const handle = requestIdleCallback(() => void preloadChunk(load), {
         timeout: 2000,
       });
-      return () => window.cancelIdleCallback(handle);
+      return () => cancelIdleCallback(handle);
     }
     const timeout = window.setTimeout(() => void preloadChunk(load), 2000);
     return () => window.clearTimeout(timeout);
