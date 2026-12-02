@@ -1456,13 +1456,17 @@ export async function saveCmoRecord(
       }
     }
   };
-  const { targetId, result } = await run().catch((error: unknown) => {
+  const { targetId, result } = await run().catch(async (error: unknown) => {
     const isValidationRejection =
       error instanceof SokoBotRuntimeValidationError ||
       error instanceof CmoNotFoundError ||
       (error instanceof HTTPException && error.status === 422) ||
       error instanceof ZodError;
     if (input.capability === "save_strategy" && isValidationRejection) {
+      if (!saveStrategyProjectId) {
+        saveStrategyProjectId =
+          (await requireCuso(where).catch(() => null))?.projectId ?? null;
+      }
       recordCoreWarning(
         {
           operation: "cmo_save_strategy_rejected",
@@ -1477,8 +1481,6 @@ export async function saveCmoRecord(
           fix: "Inspect part and reason to see which strategy validation rule rejected the save.",
         },
         {
-          projectId: saveStrategyProjectId,
-          turnId: authorized.turn.id,
           part: saveStrategyPart ?? "unknown",
           reason: safeSaveStrategyRejectionReason(error),
         },

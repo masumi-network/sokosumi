@@ -18421,19 +18421,20 @@ describe("CMO record saves", () => {
       channels: [{ channel: "linkedin", cadence: "3 a week" }],
       calendar: [],
     };
+    const cusoBot = {
+      id: SCOPE.sokoBotId,
+      createdAt: new Date("2026-10-01T09:00:00Z"),
+      project: {
+        id: PROJECT,
+        workspaceId: SCOPE.workspaceId,
+        websiteUrl: "https://acme.io",
+        workspace: { organizationId: "org-1" },
+        brandBrain: null,
+      },
+    };
     const tx = {
       sokoBot: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: SCOPE.sokoBotId,
-          createdAt: new Date("2026-10-01T09:00:00Z"),
-          project: {
-            id: PROJECT,
-            workspaceId: SCOPE.workspaceId,
-            websiteUrl: "https://acme.io",
-            workspace: { organizationId: "org-1" },
-            brandBrain: null,
-          },
-        }),
+        findFirst: vi.fn().mockResolvedValue(cusoBot),
       },
       marketingStrategy: {
         findFirst: vi.fn().mockResolvedValue(null),
@@ -18441,6 +18442,7 @@ describe("CMO record saves", () => {
         update: vi.fn(),
       },
     };
+    botFindFirstMock.mockResolvedValueOnce(cusoBot);
     transactionMock.mockImplementationOnce(
       async (operation: (client: typeof tx) => unknown) => operation(tx),
     );
@@ -18457,31 +18459,25 @@ describe("CMO record saves", () => {
     );
 
     await expect(
-      service["saveCmoRecord"](
-        {
-          ...owner,
-          turn: { ...owner.turn, botProjectId: PROJECT },
-        } as never,
-        {
-          ...SCOPE,
-          capability: "save_strategy",
-          toolCallId: "strategy",
-          input: { part: "plan", strategy: plan },
-        },
-      ),
+      service["saveCmoRecord"](owner as never, {
+        ...SCOPE,
+        capability: "save_strategy",
+        toolCallId: "strategy",
+        input: { part: "plan", strategy: plan },
+      }),
     ).rejects.toThrow(/Rule "20-word summary": the summary has 21 words/);
     expect(tx.marketingStrategy.create).not.toHaveBeenCalled();
     expect(rejectedWarnings[0]?.event).toMatchObject({
       operation: "cmo_save_strategy_rejected",
       project: { id: PROJECT },
       turn: { id: SCOPE.turnId },
-      projectId: PROJECT,
-      turnId: SCOPE.turnId,
       part: "plan",
       reason: expect.stringContaining(
         'Rule "20-word summary": the summary has 21 words',
       ),
     });
+    expect(rejectedWarnings[0]?.event).not.toHaveProperty("projectId");
+    expect(rejectedWarnings[0]?.event).not.toHaveProperty("turnId");
   });
 
   it("asks for New: on a network without a profile after a patch save too", async () => {
@@ -19327,12 +19323,15 @@ describe("CMO record saves", () => {
       });
       expect(scopeWarnings[0]?.event).toMatchObject({
         operation: "cmo_save_strategy_rejected",
-        turnId: SCOPE.turnId,
+        project: { id: PROJECT },
+        turn: { id: SCOPE.turnId },
         part: "pieces",
         reason: expect.stringContaining(
           "This production run is scoped only to changed calendar entries",
         ),
       });
+      expect(scopeWarnings[0]?.event).not.toHaveProperty("projectId");
+      expect(scopeWarnings[0]?.event).not.toHaveProperty("turnId");
 
       // 6. Persisted videoOf entry (omitting videoOf in model input), direct entry ID, and mapped SocialPost UUID succeed
       await expect(

@@ -3712,4 +3712,111 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
       clock.mockRestore();
     }
   });
+
+  it("emits cmo_month_writer with failure and rethrows unchanged when post-cuso work throws", async () => {
+    const two = [piece("e1"), piece("e2")];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: two,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: { pieces: [written("e1"), written("e2")] },
+    });
+    const boom = new Error("startCmoProduction boom");
+    m.startCmoProduction.mockRejectedValueOnce(boom);
+
+    await expect(
+      writeCmoMonthPieces(runtime() as never, input, authorized),
+    ).rejects.toBe(boom);
+
+    const events = coreLogEvents().filter(
+      (event) => event.operation === "cmo_month_writer",
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      operation: "cmo_month_writer",
+      project: { id: "project-1" },
+      turn: { id: "turn-1" },
+      batch: 2,
+      chunks: 1,
+      chunkErrors: 0,
+      written: 0,
+      refused: 0,
+      left: 2,
+      failure: {
+        errorName: "Error",
+      },
+    });
+    expect(typeof events[0]?.durationMs).toBe("number");
+  });
+
+  it("lets sibling style prefetches finish cleanly when one rejects, then rethrows with failure telemetry", async () => {
+    const styledPieces = [
+      piece("s1", { date: "2026-11-10", format: "image" }),
+      piece("s2", { date: "2026-11-12", format: "image" }),
+    ];
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar: styledPieces },
+      pending: styledPieces,
+      failedMedia: new Set(),
+    });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: styledPieces.map((each) =>
+          written(each.id, {
+            visual: `Visual for ${each.id}`,
+            styleLook: `Look for ${each.id}`,
+            headline: `Headline ${each.id}`,
+          }),
+        ),
+      },
+    });
+
+    const styleBoom = new Error("style lookup failed");
+    let siblingSettled = false;
+    let releaseSibling!: () => void;
+    const siblingGate = new Promise<void>((resolve) => {
+      releaseSibling = resolve;
+    });
+    m.findStyleReferences.mockImplementation(
+      async ({ about }: { about: string }) => {
+        if (about.includes("s1")) {
+          releaseSibling();
+          throw styleBoom;
+        }
+        await siblingGate;
+        await Promise.resolve();
+        siblingSettled = true;
+        return [{ id: "ref-s2", kind: "poster" }];
+      },
+    );
+
+    await expect(
+      writeCmoMonthPieces(runtime() as never, input, authorized),
+    ).rejects.toBe(styleBoom);
+
+    expect(siblingSettled).toBe(true);
+    expect(m.findStyleReferences).toHaveBeenCalledTimes(2);
+    const events = coreLogEvents().filter(
+      (event) => event.operation === "cmo_month_writer",
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      operation: "cmo_month_writer",
+      project: { id: "project-1" },
+      turn: { id: "turn-1" },
+      batch: 2,
+      chunks: 1,
+      failure: {
+        errorName: "Error",
+      },
+    });
+  });
 });
