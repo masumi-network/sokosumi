@@ -7,7 +7,6 @@ import { createError } from "evlog";
 import { v4 as uuidv4, v7 as uuidv7 } from "uuid";
 
 import { masumiClients } from "@/clients/masumi";
-import { getEnv } from "@/config/env";
 import { conflict } from "@/helpers/error";
 import { networkStamp, readPreprodControl } from "@/helpers/preprod-control";
 import { chargesCredits } from "@/lib/credits/policy";
@@ -55,8 +54,6 @@ const taskPurchasePayloadSchema = z.object({
 interface CreateTaskPaymentClaimInput {
   /** The Network of the payment: the claim is written in its schema. */
   scope: NetworkScope;
-  /** The deployment's `NETWORK`, as the route reads it: the claim's tag on today's layout only. */
-  deploymentNetwork: "Preprod" | "Mainnet";
   blockchainIdentifier: string;
   purchasePayload: MasumiTaskPurchaseInput;
   taskEventId: string;
@@ -76,27 +73,14 @@ function claimDb(scope: NetworkScope): NetworkDb {
 }
 
 /**
- * The `network` a claim stores on the split layout: the scope's own Network.
- * Never the deployment's `NETWORK` there: on the one deployment it says
+ * The `network` a claim stores on either layout: the scope's own Network.
+ * Never the deployment's `NETWORK`: on the one deployment it says
  * nothing about the request's Network, and it defaults to "Preprod".
  */
 const CLAIM_NETWORK = {
   mainnet: "Mainnet",
   preprod: "Preprod",
 } as const satisfies Record<Network, "Preprod" | "Mainnet">;
-
-/**
- * Today's layout keeps `origin/main`'s tag, the deployment's `NETWORK` (the
- * old Preprod deployment writes "Preprod" into its own tables); the route
- * passes the value it reads, as before.
- */
-function claimNetwork(
-  scope: NetworkScope,
-  deployment?: "Preprod" | "Mainnet",
-): "Preprod" | "Mainnet" {
-  if (!networkUsesSharedSchema()) return CLAIM_NETWORK[scope.network];
-  return deployment ?? getEnv().NETWORK;
-}
 
 /**
  * What a Preprod claim's writes take first: the Preprod generation the
@@ -378,7 +362,7 @@ export async function createTaskPaymentClaim(
   if (networkUsesSharedSchema()) {
     const claim = await tx.taskPaymentClaim.create({
       data: {
-        network: claimNetwork(scope, input.deploymentNetwork),
+        network: CLAIM_NETWORK[scope.network],
         blockchainIdentifier: input.blockchainIdentifier,
         purchasePayload: serializePurchasePayload(input.purchasePayload),
         taskEventId: input.taskEventId,
@@ -397,7 +381,7 @@ export async function createTaskPaymentClaim(
     INSERT INTO ${scope.networkTable("task_payment_claim")}
       (id, "createdAt", "updatedAt", "network", "blockchainIdentifier",
        "purchasePayload", "nextAttemptAt", "taskEventId", "transactionId")
-    VALUES (${id}, ${now}, ${now}, ${claimNetwork(scope, input.deploymentNetwork)},
+    VALUES (${id}, ${now}, ${now}, ${CLAIM_NETWORK[scope.network]},
       ${input.blockchainIdentifier},
       ${JSON.stringify(serializePurchasePayload(input.purchasePayload))}::jsonb,
       ${now}, ${input.taskEventId}, ${input.transactionId})
@@ -655,7 +639,7 @@ async function acquireTaskPaymentClaim(
     const acquired = await db.taskPaymentClaim.updateMany({
       where: {
         id: claimId,
-        network: claimNetwork(scope),
+        network: CLAIM_NETWORK[scope.network],
         status: TaskPaymentClaimStatus.PENDING,
         ...(options.ignoreSchedule ? {} : { nextAttemptAt: { lte: now } }),
         ...(options.requireReview
@@ -1011,7 +995,7 @@ export async function retryReviewedTaskPaymentClaim(
       const updated = await db.taskPaymentClaim.updateMany({
         where: {
           id: claimId,
-          network: claimNetwork(scope),
+          network: CLAIM_NETWORK[scope.network],
           status: TaskPaymentClaimStatus.PENDING,
           reviewRequiredAt: { not: null },
           OR: [
@@ -1307,7 +1291,7 @@ export async function syncPendingTaskPaymentClaims(
   const now = new Date();
   const leaseExpiredAt = new Date(now.getTime() - PROCESSING_LEASE_MS);
   const eligibleWhere: Prisma.TaskPaymentClaimWhereInput = {
-    network: claimNetwork(scope),
+    network: CLAIM_NETWORK[scope.network],
     status: TaskPaymentClaimStatus.PENDING,
     reviewRequiredAt: null,
     nextAttemptAt: { lte: now },
@@ -1326,7 +1310,7 @@ export async function syncPendingTaskPaymentClaims(
     db.taskPaymentClaim.count({ where: eligibleWhere }),
     db.taskPaymentClaim.count({
       where: {
-        network: claimNetwork(scope),
+        network: CLAIM_NETWORK[scope.network],
         status: TaskPaymentClaimStatus.PENDING,
         reviewRequiredAt: { not: null },
       },
