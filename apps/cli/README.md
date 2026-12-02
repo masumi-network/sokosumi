@@ -345,13 +345,13 @@ Configuration precedence is flags, process environment, home preferences, local 
 Releases go through Release Please, like the Mac app. Never bump `package.json`, write `CHANGELOG.md` or push a `cli-v*` tag by hand.
 
 1. Merge Conventional Commits that touch `apps/cli`. On each push to `main`, [`release.yml`](../../.github/workflows/release.yml) keeps one CLI Release PR open ([`release-please-config.json`](release-please-config.json), component `cli`). It bumps `package.json` and writes the `CHANGELOG.md` section: `fix` is a patch, `feat` a minor, `feat!` or a `BREAKING CHANGE:` footer a major. To force a version, set `release-as` in the config, and remove it after that release.
-2. Merging the Release PR publishes: it creates the `cli-v<version>` tag and GitHub release, and `install.sh` and `sokosumi update` move to it. Get the release owner's yes on the exact version first.
-3. The tag push runs [`cli-publish.yml`](../../.github/workflows/cli-publish.yml). It tests and builds the CLI, then [`scripts/attach-release.sh`](scripts/attach-release.sh) attaches `masumi_network-sokosumi-<version>.tgz` and `SHA256SUMS` to the release.
-4. Check: the release has both files and is marked Latest, and `curl -fsSL https://www.sokosumi.com/cli/install.sh | sh` installs it.
+2. Merging the Release PR publishes: it creates the `cli-v<version>` tag and GitHub release, and `install.sh` and `sokosumi update` move to it. Get the release owner's yes on the exact version first; an npm version can't be published twice.
+3. The tag push runs [`cli-publish.yml`](../../.github/workflows/cli-publish.yml). It tests and builds the CLI, then [`scripts/attach-release.sh`](scripts/attach-release.sh) attaches `masumi_network-sokosumi-<version>.tgz` and `SHA256SUMS` to the release. Then [`scripts/publish-npm.sh`](scripts/publish-npm.sh) downloads that tarball, checks it against `SHA256SUMS` and publishes it to npm with provenance (a prerelease goes to the `next` tag).
+4. Check: the release has both files and is marked Latest, `npm view @masumi_network/sokosumi dist-tags` shows the version, and `curl -fsSL https://www.sokosumi.com/cli/install.sh | sh` installs it.
 
-If the run fails, rerun the failed job, or run CLI publish by hand with the tag. A rerun keeps a tarball the release already has.
+If the run fails, rerun the failed job, or run CLI publish by hand from `main` with the tag. A rerun keeps a tarball the release already has and skips a version npm already has. Run by hand from `main`, it also publishes a release made before npm publishing was set up. That run's npm provenance names the `main` commit it ran from, not the tag.
 
-CI doesn't publish to npm yet, so the npm package stays on its last version until that is set up.
+npm accepts the publish through trusted publishing: on npmjs.com, `@masumi_network/sokosumi` → Settings → Trusted publishing trusts GitHub Actions `masumi-network/sokosumi`, workflow `cli-publish.yml`. Without it, the workflow falls back to an `NPM_TOKEN` repository secret.
 
 ## Build from source
 

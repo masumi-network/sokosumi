@@ -1,7 +1,14 @@
 import "@hono/zod-openapi";
 import { ssrfSafeFetch } from "@sokosumi/net";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { createNetworkScope, type NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import {
+  preprodClaimFence,
+  processTaskPaymentClaim,
+} from "@/services/task-payment-claim.service";
+import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
+import { onSplitLayout } from "@/test/split-layout";
 import {
   createApiKey,
   createCoreApp,
@@ -12,11 +19,14 @@ import {
   client,
   coworkerOf,
   creditCosts,
+  keepControl,
   made,
   owner,
   payment,
   removeMade,
+  rows,
   send,
+  setControl,
   task,
   world,
 } from "@/test-fixtures/preprod-task-payment";
@@ -39,6 +49,18 @@ vi.mock("@sokosumi/net", async (original) => ({
   }),
 }));
 
+function seedPendingClaim(scope: NetworkScope, userId: string) {
+  const payload = payment("lovelace");
+  return scope.networkDb.taskPaymentClaim.create({
+    data: {
+      network: scope.network === "mainnet" ? "Mainnet" : "Preprod",
+      blockchainIdentifier: payload.blockchainIdentifier,
+      purchasePayload: payload,
+      transaction: { create: { userId, amount: -1n } },
+    },
+  });
+}
+
 describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
   "Mainnet payment admission in development",
   () => {
@@ -47,6 +69,77 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       vi.unstubAllEnvs();
       await prisma.$disconnect();
     });
+
+    it("holds Mainnet claims until the runtime permits their purchase", async () => {
+      const record = made();
+      const http = stubMasumiSyncHttp();
+      try {
+        const payer = await owner(record, 0);
+        const scope = createNetworkScope("mainnet");
+        const claim = await seedPendingClaim(scope, payer.id);
+        const before = await rows("mainnet", payer.id);
+        expect(claim).toMatchObject({
+          status: "PENDING",
+          attemptCount: 0,
+          refundTransactionId: null,
+        });
+        const direct = await processTaskPaymentClaim(scope, claim.id);
+        expect(await rows("mainnet", payer.id)).toEqual(before);
+        expect(direct.status).toBe("skipped");
+        expect(http.requests).toEqual([]);
+
+        vi.stubEnv("NODE_ENV", "production");
+        const resumed = await processTaskPaymentClaim(scope, claim.id);
+        expect(resumed).toEqual({
+          status: "purchased",
+          purchaseId: "fixture-purchase",
+        });
+        const purchased = await rows("mainnet", payer.id);
+        expect(purchased.claims).toMatchObject([
+          { status: "PURCHASED", attemptCount: 1, refundTransactionId: null },
+        ]);
+        expect(purchased.transactions).toEqual(before.transactions);
+        expect(http.requests.map(({ credential }) => credential)).toEqual([
+          "mainnet payment",
+        ]);
+      } finally {
+        vi.stubEnv("NODE_ENV", "development");
+        await removeMade(record);
+      }
+    }, 60_000);
+
+    it.runIf(onSplitLayout)(
+      "purchases pending Preprod claims in development",
+      async () => {
+        const record = made();
+        const http = stubMasumiSyncHttp();
+        try {
+          await keepControl(record);
+          await setControl("open", "1");
+          const payer = await owner(record, 0);
+          const scope = createNetworkScope("preprod");
+          const claim = await seedPendingClaim(scope, payer.id);
+          await processTaskPaymentClaim(scope, claim.id, {
+            fence: preprodClaimFence(1),
+          });
+          expect(
+            await scope.networkDb.taskPaymentClaim.findUniqueOrThrow({
+              where: { id: claim.id },
+            }),
+          ).toMatchObject({
+            status: "PURCHASED",
+            attemptCount: 1,
+            externalPurchaseId: "fixture-purchase",
+          });
+          expect(http.requests.map(({ credential }) => credential)).toEqual([
+            "preprod payment",
+          ]);
+        } finally {
+          await removeMade(record);
+        }
+      },
+      60_000,
+    );
 
     it("refuses paid Agent and Task hires, bot hire decisions and Task payments before their reservation or debit", async () => {
       const db = await client();

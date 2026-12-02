@@ -33,10 +33,14 @@ export function mainnetPaymentRefusal() {
     signals.platformEnvAbsentOrProduction &&
     !signals.ciAbsent
   ) {
-    emitCoreError(
-      { operation: "masumi_mainnet_payment_refused", ...signals },
-      { message },
-    );
+    try {
+      emitCoreError(
+        { operation: "masumi_mainnet_payment_refused", ...signals },
+        { message },
+      );
+    } catch {
+      // The refusal also applies when logging is unavailable.
+    }
   }
   return message;
 }

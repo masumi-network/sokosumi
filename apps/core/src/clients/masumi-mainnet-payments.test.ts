@@ -136,6 +136,29 @@ it.each([
   },
 );
 
+it("preserves admission and client refusals when the error logger throws", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("VERCEL_ENV", "production");
+  vi.stubEnv("CI", "1");
+  const logger = await import("@/lib/evlog");
+  const { requireMasumiPaymentWrites } = await import(
+    "@/helpers/mainnet-masumi-payment"
+  );
+  const { masumiClients } = await import("./masumi");
+  const emit = vi.spyOn(logger, "emitCoreError").mockImplementation(() => {
+    throw new Error("Logger unavailable");
+  });
+  const message = "Mainnet payment writes require production";
+  expect(() => requireMasumiPaymentWrites({ network: "mainnet" })).toThrow(
+    expect.objectContaining({ status: 422, message }),
+  );
+  const result = await masumiClients("mainnet").payment.requestRefund("unused");
+  expect(result.isErr() && result.error).toBe(message);
+  expect(emit).toHaveBeenCalledTimes(2);
+  expect(sdkWrite).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it("accounts for each SDK payment method and each fresh readiness method", async () => {
   const sdk = await vi.importActual<typeof import("@sokosumi/masumi/clients")>(
     "@sokosumi/masumi/clients",
