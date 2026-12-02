@@ -1,15 +1,21 @@
 import { z } from "@hono/zod-openapi";
+import { hideSeoAuditRequest } from "@sokosumi/utils";
 import { conflict, unprocessableEntity } from "@/helpers/error";
+import { seoAuditTextUnchanged } from "@/helpers/seo-task-execution";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import {
   requestSeoAnalysisSchema,
-  SEO_MAX_MONITOR_RUNS,
   seoIdSchema,
 } from "@/schemas/project-seo.schema";
 import {
+  SEO_MAX_MONITOR_RUNS,
   type SeoMonitorRule,
   seoMonitorRuleSchema,
 } from "@/schemas/project-seo-monitor.schema";
+import {
+  type SeoLightAuditPrice,
+  seoLightAuditPriceSchema,
+} from "@/schemas/seo-audit-price.schema";
 import type { UpdateTaskScheduleRequest } from "@/schemas/task-schedule.schema";
 import { requireSeoFullAuditPriceApproval } from "./analysis-price";
 import { seoMonitorRepeat } from "./monitor-cron";
@@ -21,8 +27,10 @@ const LEGACY_SEO_MONITOR_CRON = {
   weekly: "0 9 * * 1",
 } as const;
 const planFields = {
+  requiresApprovalRecord: z.literal(true).optional(),
   scopeVersion: z.number().int().nonnegative(),
   analysis: requestSeoAnalysisSchema,
+  lightAuditPrice: seoLightAuditPriceSchema.optional(),
 };
 const legacyRuleFields = {
   cadence: z.enum(["daily", "weekly"]),
@@ -40,16 +48,22 @@ function ownerVersions<T extends z.ZodRawShape>(fields: T) {
 }
 const seoMonitorPacketSchema = z.union([
   ownerVersions({ ...planFields, rule: seoMonitorRuleSchema }),
-  ownerVersions({ ...planFields, ...legacyRuleFields }),
+  ownerVersions({
+    ...planFields,
+    lightAuditPrice: z.never().optional(),
+    ...legacyRuleFields,
+  }),
 ]);
 
 export type SeoMonitorPlan = (
   | { version: 1 }
   | { version: 2; auditId: string }
 ) & {
+  requiresApprovalRecord?: true;
   rule: SeoMonitorRule;
   scopeVersion: number;
   analysis: z.infer<typeof requestSeoAnalysisSchema>;
+  lightAuditPrice?: SeoLightAuditPrice;
 };
 
 /** The approved plan, with the rule of an older packet read as it ran. */
@@ -66,7 +80,16 @@ export function parseSeoMonitorPlan(
   const parsed = seoMonitorPacketSchema.safeParse(raw);
   if (
     !parsed.success ||
+    Boolean(parsed.data.analysis.lightAudit) !==
+      Boolean(parsed.data.lightAuditPrice) ||
     parsed.data.analysis.scopeId ||
+    parsed.data.analysis.setupGoal ||
+    parsed.data.analysis.sharedBrief ||
+    parsed.data.analysis.searchConsolePropertyId !== undefined ||
+    parsed.data.analysis.allowLimitedAudit !== undefined ||
+    parsed.data.analysis.includeSitemaps !== undefined ||
+    parsed.data.analysis.includePropertyTotals !== undefined ||
+    parsed.data.analysis.includePageDiscovery !== undefined ||
     !parsed.data.analysis.pageIds?.length ||
     !parsed.data.analysis.coworkerId
   )
@@ -89,15 +112,54 @@ export function parseSeoMonitorPlan(
         };
   return {
     ...owner,
+    ...(data.requiresApprovalRecord && {
+      requiresApprovalRecord: true as const,
+    }),
     rule,
     scopeVersion: data.scopeVersion,
     analysis: data.analysis,
+    ...(data.lightAuditPrice && { lightAuditPrice: data.lightAuditPrice }),
   };
+}
+
+/** Only a readable v2 packet can start a Run for a saved audit. UUID spelling does not change its owner. */
+export function seoMonitorAuditId(description: string | null): string | null {
+  try {
+    const plan = parseSeoMonitorPlan(description);
+    return plan?.version === 2 ? plan.auditId.toLowerCase() : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The schedule description that stores an approved plan. */
 export function seoMonitorDescription(plan: SeoMonitorPlan): string {
   return `${SEO_MONITOR_MARKER}${JSON.stringify(seoMonitorPacketSchema.parse(plan))}`;
+}
+
+/** A saved card's summary: its 4,000-character cut can end inside a request line that holds price terms. */
+export function savedScheduleSummaryForUser(
+  summary: string | null,
+): string | null {
+  const at = summary?.search(/^seo_(?:audit|crawl_next):/m) ?? -1;
+  return seoMonitorDescriptionForUser(
+    summary && at >= 0 ? summary.slice(0, at).trimEnd() || null : summary,
+  );
+}
+
+/**
+ * The description a schedule edit writes. An SEO monitor keeps its plan, and a full audit's hidden request line
+ * stays when the edit sends back the text a person saw.
+ */
+export function taskScheduleDescriptionForWrite(
+  stored: string | null,
+  input: UpdateTaskScheduleRequest,
+): string | null | undefined {
+  if (isSeoMonitorDescription(stored))
+    return seoMonitorDescriptionWithRule(stored, input);
+  return seoAuditTextUnchanged(stored, input.description)
+    ? undefined
+    : input.description;
 }
 
 /**
@@ -159,13 +221,19 @@ export function isSeoMonitorDescription(description: string | null): boolean {
 /** The check and page count a client needs to write the plan sentence. Null for another schedule or a broken plan. */
 export function seoMonitorSummary(
   description: string | null,
-): { kind: SeoMonitorPlan["analysis"]["kind"]; pageCount: number } | null {
+  readerIsOwner: boolean,
+) {
   try {
     const plan = parseSeoMonitorPlan(description);
     return plan
       ? {
           kind: plan.analysis.kind,
           pageCount: plan.analysis.pageIds?.length ?? 0,
+          ...(readerIsOwner &&
+            plan.version === 2 &&
+            plan.analysis.kind === "audit_full" && {
+              auditId: plan.auditId,
+            }),
         }
       : null;
   } catch {
@@ -177,7 +245,8 @@ export function seoMonitorSummary(
 export function seoMonitorDescriptionForUser(
   description: string | null,
 ): string | null {
-  if (!isSeoMonitorDescription(description)) return description;
+  if (!isSeoMonitorDescription(description))
+    return hideSeoAuditRequest(description);
   try {
     const plan = parseSeoMonitorPlan(description)!;
     const checks = {
@@ -194,22 +263,26 @@ export function seoMonitorDescriptionForUser(
         ? `${repeat[0]!.toUpperCase()}${repeat.slice(1)}`
         : "Scheduled";
     const count = plan.analysis.pageIds?.length ?? 0;
+    const check = plan.analysis.lightAudit
+      ? "Light audits"
+      : checks[plan.analysis.kind];
     const ends =
       plan.rule.targetRunCount !== null
         ? `Ends after ${plan.rule.targetRunCount} scheduled runs.`
         : plan.rule.endsOn
           ? `Ends on ${toLocalDateKey(new Date(plan.rule.endsOn), plan.rule.timezone)}.`
           : "Runs until someone stops it.";
-    return `${cadence} ${checks[plan.analysis.kind]} for ${count} saved ${count === 1 ? "page" : "pages"}. ${ends} Time zone: ${plan.rule.timezone}.`;
+    return `${cadence} ${check} for ${count} saved ${count === 1 ? "page" : "pages"}. ${ends} Time zone: ${plan.rule.timezone}.`;
   } catch {
     return "SEO monitor. Review its saved plan before the next scheduled run.";
   }
 }
 
 /** New generic schedule writes must approve current pricing too; stored legacy plans keep their terms. */
-export function requireSeoMonitorPriceForWrite(
+export function requireSeoMonitorApprovalForWrite(
   description: string | null | undefined,
   previous?: string | null,
+  approvedMonitor?: "interactive" | "cmo-subscription",
 ): void {
   if (
     !isSeoMonitorDescription(description ?? null) ||
@@ -222,5 +295,17 @@ export function requireSeoMonitorPriceForWrite(
   } catch {
     throw unprocessableEntity("The SEO monitor blueprint is not valid");
   }
-  if (plan) requireSeoFullAuditPriceApproval(plan.analysis);
+  if (plan)
+    requireSeoFullAuditPriceApproval(
+      plan.analysis,
+      approvedMonitor === "cmo-subscription",
+    );
+  if (plan?.analysis.lightAudit && approvedMonitor !== "interactive")
+    throw conflict(
+      "Start the recurring Light audit from SEO to approve its price.",
+    );
+  if (plan?.analysis.kind === "audit_full" && !approvedMonitor)
+    throw conflict(
+      "Start the recurring full audit from SEO to approve its Search Console coverage.",
+    );
 }

@@ -24,6 +24,9 @@ import type { StudioAsset } from "./types";
  * only that the list exists.
  */
 
+// happy-dom has no layout for next/image to measure a `fill` parent by.
+vi.mock("next/image", () => import("@/test/next-image"));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
   usePathname: () => "/studio",
@@ -43,6 +46,8 @@ vi.mock("@/lib/actions/image-studio/action", () => ({
 
 const mocks = vi.hoisted(() => ({
   assets: [] as unknown[],
+  uploadFile: vi.fn(),
+  updateBrandAssets: vi.fn(),
   loadBrandKit: vi.fn(),
   saveBrandCopy: vi.fn(),
   saveBrandLook: vi.fn(),
@@ -67,7 +72,23 @@ vi.mock("@/lib/actions/image-studio/brand-kit", () => ({
   saveStudioBrandLook: mocks.saveBrandLook,
   saveStudioLogoPosition: mocks.saveLogoPosition,
   saveStudioWebsiteLogo: mocks.saveWebsiteLogo,
+  updateStudioBrandAssets: mocks.updateBrandAssets,
   uploadStudioProjectLogo: mocks.uploadLogo,
+}));
+
+vi.mock("@/lib/auth/auth.client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/auth/auth.client")>()),
+  authClient: {
+    getSession: async () => ({
+      data: { session: { activeOrganizationId: null } },
+    }),
+  },
+}));
+vi.mock("@/lib/utils/drive-file-upload.client", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/utils/drive-file-upload.client")
+  >()),
+  uploadDriveFile: mocks.uploadFile,
 }));
 
 vi.mock("@/lib/actions/design-md/action", () => ({
@@ -163,10 +184,12 @@ describe("starting from a template", () => {
     expect(rendered).toEqual(names);
   });
 
-  it("opens the brand kit and links to the current project's design in a separate tab", () => {
+  it("opens the brand kit and links to the current project's design in a separate tab", async () => {
     mocks.loadBrandKit.mockRejectedValueOnce(new Error("Unavailable"));
     mount();
-    fireEvent.click(screen.getByRole("button", { name: "brandKit" }));
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "brandKit" })),
+    );
     const kit = screen.getByRole("link", { name: "brandKitNewTab" });
     expect(kit).toHaveAttribute("href", "/projects/p/design-md");
     expect(kit).toHaveAttribute("target", "_blank");
@@ -496,9 +519,12 @@ describe("starting from a template", () => {
     const brandReview = await screen.findByRole("button", {
       name: "WebsiteDraft.reviewCopy",
     });
-    expect(mocks.prepareWebsiteDraft).toHaveBeenCalledExactlyOnceWith({
-      projectId: "p",
-    });
+    // The review button shows while the draft is still being asked for.
+    await waitFor(() =>
+      expect(mocks.prepareWebsiteDraft).toHaveBeenCalledExactlyOnceWith({
+        projectId: "p",
+      }),
+    );
     await waitFor(() => expect(brandReview).toBeEnabled());
     fireEvent.click(brandReview);
     expect(
@@ -519,24 +545,22 @@ describe("starting from a template", () => {
     await waitFor(() => expect(close).toBeEnabled());
     fireEvent.click(close);
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "reviewImportedProducts" }),
-    );
-    expect(await screen.findByLabelText("name")).toHaveValue("Travel mug");
-    expect(mocks.saveProducts).not.toHaveBeenCalled();
-    const save = screen.getByRole("button", { name: "save" });
-    await waitFor(() => expect(save).toBeEnabled());
-    fireEvent.click(save);
-    await waitFor(() =>
-      expect(mocks.saveProducts).toHaveBeenCalledExactlyOnceWith({
-        projectId: "p",
-        catalog: { revision: 4, products: [product, secondProduct] },
-      }),
-    );
-    const stage = await screen.findByRole("button", {
-      name: "addImportedToBatch",
+    const reviewProducts = screen.getByRole("button", {
+      name: "reviewImportedProducts",
     });
-    await waitFor(() => expect(stage).toBeEnabled());
+    await act(async () => fireEvent.click(reviewProducts));
+    expect(screen.getByLabelText("name")).toHaveValue("Travel mug");
+    expect(mocks.saveProducts).not.toHaveBeenCalled();
+
+    const save = screen.getByRole("button", { name: "save", busy: false });
+    expect(save).toBeEnabled();
+    await act(async () => fireEvent.click(save));
+    expect(mocks.saveProducts).toHaveBeenCalledExactlyOnceWith({
+      projectId: "p",
+      catalog: { revision: 4, products: [product, secondProduct] },
+    });
+    const stage = screen.getByRole("button", { name: "addImportedToBatch" });
+    expect(stage).toBeEnabled();
     fireEvent.click(stage);
     fireEvent.click(screen.getByRole("button", { name: "useBatch" }));
     expect(screen.getByText("Travel mug")).toBeInTheDocument();
@@ -678,6 +702,55 @@ describe("starting from a template", () => {
     expect(mocks.saveBrandCopy).not.toHaveBeenCalled();
   });
 
+  it("adds a mascot alongside another brand image and removes just the mascot", async () => {
+    const other = { id: "other", name: "packaging.jpg" };
+    const mascot = { id: "mascot", name: "mascot.png" };
+    mocks.loadBrandKit.mockResolvedValueOnce({
+      assets: [other],
+      logo: null,
+      colors: [],
+      fonts: [],
+      summary: "",
+      tone: "",
+      audience: [],
+      approvedLines: [],
+      version: null,
+    });
+    mocks.uploadFile.mockResolvedValueOnce({ resourceId: mascot.id });
+    mocks.updateBrandAssets
+      .mockResolvedValueOnce([other, mascot])
+      .mockResolvedValueOnce([other]);
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "brandKit" }));
+    const picker = await screen.findByLabelText("BrandKit.addAsset", {
+      selector: "input",
+    });
+    await waitFor(() => expect(picker).toBeEnabled());
+    fireEvent.change(picker, {
+      target: {
+        files: [new File(["PNG"], mascot.name, { type: "image/png" })],
+      },
+    });
+    await screen.findByText(mascot.name);
+    expect(mocks.updateBrandAssets).toHaveBeenCalledWith({
+      projectId: "p",
+      change: { add: mascot },
+    });
+    const row = screen.getByText(mascot.name).closest("li");
+    if (!row) throw new Error("Missing mascot row");
+    const remove = within(row).getByRole("button");
+    await waitFor(() => expect(remove).toBeEnabled());
+    fireEvent.click(remove);
+    await waitFor(() =>
+      expect(screen.queryByText(mascot.name)).not.toBeInTheDocument(),
+    );
+    expect(mocks.updateBrandAssets).toHaveBeenCalledWith({
+      projectId: "p",
+      change: { remove: mascot.id },
+    });
+    expect(screen.getByText(other.name)).toBeInTheDocument();
+  });
+
   it("uploads an approved logo while preserving an unsaved brand copy edit", async () => {
     mocks.loadBrandKit.mockResolvedValueOnce({
       logo: null,
@@ -725,13 +798,14 @@ describe("starting from a template", () => {
 
     // The default target is 1:1 (see `defaultModel` and the initial settings),
     // and only one selected model supports the story frame of 9:16.
+    // Auto now picks that one model, so the result keeps one consistent frame.
     expect(screen.getByText("1:1 · 1K · png")).toBeInTheDocument();
 
     pickTemplate("story-ad");
 
     const prompt = screen.getByRole("textbox", { name: "promptPlaceholder" });
     expect(prompt).toHaveValue(STORY_AD.prompt);
-    expect(screen.getByText("mixedSettings")).toBeInTheDocument();
+    expect(screen.getByText("9:16 · 1K · png")).toBeInTheDocument();
   });
 
   it("does not submit, and leaves the caret in the prompt", () => {

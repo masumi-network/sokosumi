@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { test } from "vitest";
 import { isDirectEntrypoint, main } from "../../bin/sokosumi.js";
 import packageJson from "../../package.json" with { type: "json" };
 import {
@@ -12,7 +12,6 @@ import {
   type OAuthCredentials,
 } from "../../src/auth/auth-manager.js";
 import type { BrowserLoginOptions } from "../../src/auth/oauth.js";
-import { formatUnknownCommandUsage } from "../../src/cli/commands/discover.js";
 
 const binPath = fileURLToPath(
   new URL("../../bin/sokosumi.ts", import.meta.url),
@@ -37,6 +36,7 @@ test("no-argument source run opens the TUI directly", async () => {
   let launched = false;
   const result = await main([], {
     authManager: createTestAuthManager(),
+    interactive: true,
     tuiFn: async () => {
       launched = true;
       return { tui: true };
@@ -56,6 +56,7 @@ test("no-argument JSON errors emit one redacted document", async () => {
       main(["--json"], {
         env: { SOKOSUMI_AUTH_TOKEN: secret },
         stdout: { write: (value: string) => output.push(value) },
+        interactive: true,
         tuiFn: async () => {
           throw new Error(`Authorization Bearer ${secret}`);
         },
@@ -136,10 +137,8 @@ test("direct JSON headless errors do not add a stderr copy", () => {
   );
 
   assert.equal(result.status, 1);
-  const error = formatUnknownCommandUsage();
-  assert.match(error, /\bskills\b/);
-  assert.match(error, /\bruntime run\b/);
-  assert.match(error, /\bcoworkers list\b/);
+  const error =
+    "Unknown command: sokosumi not-a-command.\nRun sokosumi help for the command groups.";
   assert.deepEqual(JSON.parse(result.stdout), {
     error,
     code: "UNKNOWN",

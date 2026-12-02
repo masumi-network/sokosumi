@@ -28,10 +28,10 @@
       "footer": "If you didn't request this invitation, you can safely ignore this email."
     },
     "emailCode": {
-      "subject": "Your Sokosumi code: {code}",
-      "title": "Your Sokosumi code",
+      "subject": "Your {product} code: {code}",
+      "title": "Your {product} code",
       "greeting": "Hello",
-      "message": "Enter this code in Sokosumi to continue. It expires in {minutes} minutes.",
+      "message": "Enter this code in {product} to continue. It expires in {minutes} minutes.",
       "footer": "If you didn't ask for this code, you can ignore this email. Never share the code with anyone."
     }
   },
@@ -49,6 +49,7 @@
   "jobs": {
     "failureNotification": {
       "subject": "Sokosumi - Job {jobId} failed",
+      "preprodSubject": "[Preprod] Sokosumi - Job {jobId} failed",
       "preview": "Job {jobId} has failed",
       "title": "Your job failed",
       "description": "Here is what the job reported.",
@@ -136,6 +137,7 @@
           }
         },
         "completed": {
+          "seoButton": "Open SEO results",
           "subject": "Sokosumi - {coworkerName} completed {taskName}",
           "title": "Task completed",
           "body": "{coworkerName} completed {taskName}."
@@ -150,6 +152,14 @@
             "canceled": {
               "subject": "Sokosumi - {taskName} was canceled",
               "body": "{taskName} was canceled."
+            },
+            "seoMonitorWorse": {
+              "subject": "Sokosumi - SEO results for {site} got worse",
+              "body": "The newest scheduled check of {site} ({taskName}) is worse than the one before. New failing checks: {newFailures}. Ranking drops: {drops}. Lost AI Overview citations: {lostCitations}."
+            },
+            "seoMonitorClicksDrop": {
+              "subject": "Sokosumi - Search Console clicks for {site} fell",
+              "body": "Search Console clicks for {site} fell from {clicksFrom} to {clicksTo} against the period before. Seen with the newest scheduled check ({taskName})."
             },
             "updated": {
               "subject": "Sokosumi - {taskName} changed",

@@ -5,7 +5,7 @@ import { getBuzzConnectionResponseTransformer } from "@sokosumi/core-client/tran
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Download, Link2, UserPlus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 
 import {
   BUZZ_ACTION_STYLE,
@@ -22,7 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useClipboard } from "@/hooks/use-clipboard";
+import { useClipboard } from "@/hooks/effects/use-clipboard";
 import { buzzAppJoined, linkBuzzApp } from "@/lib/actions/buzz/action";
 import { cn } from "@/lib/utils";
 
@@ -106,7 +106,9 @@ function BuzzConnectFlow({
   const label = (chunks: ReactNode) => (
     <strong className="text-foreground font-semibold">{chunks}</strong>
   );
-  const [step, setStep] = useState<Step>(resume ? "authorize" : "choose");
+  const [requestedStep, setStep] = useState<Step>(
+    resume ? "authorize" : "choose",
+  );
   const [isNew, setIsNew] = useState(false);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [proof, setProof] = useState("");
@@ -114,7 +116,6 @@ function BuzzConnectFlow({
   const [authorizing, setAuthorizing] = useState(false);
 
   const path = isNew ? NEW_PATH : HAVE_PATH;
-  const index = path.indexOf(step);
 
   const connection = useQuery({
     queryKey: BUZZ_CONNECTION_QUERY_KEY,
@@ -152,9 +153,6 @@ function BuzzConnectFlow({
     onClose();
   }
 
-  const back = () => setStep(path[Math.max(0, index - 1)] ?? "choose");
-  const next = () => setStep(path[index + 1] ?? "done");
-
   // Moves on by itself once Buzz shows the app joined; "I've joined" stays
   // for when Sokosumi cannot tell.
   const inviteCodes = invites.flatMap((invite) => {
@@ -163,17 +161,21 @@ function BuzzConnectFlow({
   });
   const joined = useQuery({
     queryKey: ["buzz-app-joined", inviteCodes],
-    enabled: step === "link-join" && inviteCodes.length > 0,
-    refetchInterval: 3_000,
+    enabled: requestedStep === "link-join" && inviteCodes.length > 0,
+    refetchInterval: (query) => (query.state.data === true ? false : 3_000),
+    staleTime: (query) => (query.state.data === true ? Infinity : 0),
     queryFn: async () => {
       const result = await buzzAppJoined({ codes: inviteCodes });
       return result.ok ? result.value.joined : null;
     },
   });
-  const joinedNow = step === "link-join" && joined.data === true;
-  useEffect(() => {
-    if (joinedNow) setStep("done");
-  }, [joinedNow]);
+  const step =
+    requestedStep === "link-join" && joined.data === true
+      ? "done"
+      : requestedStep;
+  const index = path.indexOf(step);
+  const back = () => setStep(path[Math.max(0, index - 1)] ?? "choose");
+  const next = () => setStep(path[index + 1] ?? "done");
 
   return (
     <DialogContent className="bg-background top-0 left-0 grid h-dvh w-screen max-w-none! translate-x-0 translate-y-0 grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[50%] sm:left-[50%] sm:h-[600px] sm:max-h-[92dvh] sm:w-[calc(100vw-4rem)] sm:max-w-xl! sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl sm:border [&>button]:top-5 [&>button]:right-5 sm:[&>button]:top-6 sm:[&>button]:right-6">

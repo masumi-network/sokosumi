@@ -22,6 +22,7 @@ const setCookie = vi.fn((name: string, value: string) => {
 /** The …ForProject operations a Cuso action calls, by name. */
 const forProject = Object.fromEntries(
   [
+    "addCmoTrendSourceForProject",
     "answerCmoBrandBrainQuestionForProject",
     "answerCmoMarketingStrategyQuestionForProject",
     "applyCmoPlanAnswersForProject",
@@ -30,15 +31,22 @@ const forProject = Object.fromEntries(
     "confirmCmoBrandBrainForProject",
     "connectCmoAdsForProject",
     "connectCmoMeasurementForProject",
+    "disconnectCmoSocialConnectionForProject",
     "finalizeCmoAdsForProject",
     "finalizeCmoMeasurementForProject",
     "finalizeCmoSocialConnectionForProject",
+    "fixCmoBrandSectionForProject",
     "getCmoCalendarEntryTextForProject",
+    "getCmoTrendPostForProject",
+    "getCmoTrendWatchlistForProject",
     "initiateCmoSocialConnectionForProject",
     "launchCmoSearchAdForProject",
     "listCmoAdCampaignsForProject",
     "listCmoAdChoicesForProject",
+    "listCmoTrendBreakoutsForProject",
     "pauseCmoCalendarEntryForProject",
+    "refreshCmoTrendsForProject",
+    "removeCmoTrendSourceForProject",
     "requestCmoStrategyForProject",
     "retryCmoOnboardingForProject",
     "revertCmoUpdateForProject",
@@ -95,6 +103,7 @@ vi.mock("@sokosumi/core-client", () => ({
 
 const {
   addMailingList,
+  addTrendSource,
   answerBrandQuestion,
   answerPlanQuestion,
   applyPlanAnswers,
@@ -111,7 +120,12 @@ const {
   loadMessages,
   loadPieceText,
   loadState,
+  loadTrendBreakouts,
+  loadTrendPost,
+  loadTrendWatchlist,
   pauseEntry,
+  refreshTrends,
+  removeTrendSource,
   requestStrategy,
   retryLearning,
   revertUpdate,
@@ -121,8 +135,10 @@ const {
   setAdCampaignStatus,
   connectChannel,
   connectSetupChannel,
+  disconnectChannel,
   finalizeChannel,
   finishAccounts,
+  fixBrandSection,
   loadCusos,
   loadOverview,
   onboard,
@@ -164,6 +180,21 @@ describe("onboard", () => {
     expect(startCmoOnboarding).toHaveBeenCalledWith(
       expect.objectContaining({
         body: { websiteUrl: "https://acme.io/" },
+      }),
+    );
+  });
+
+  it("hires a test copy of the Cuso the hire form names", async () => {
+    const data = form("acme.io");
+    data.set("testCopyOf", "project-source");
+    await expect(onboard(EMPTY, data)).rejects.toThrow("redirect");
+
+    expect(startCmoOnboarding).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: {
+          websiteUrl: "https://acme.io/",
+          testCopyOfProjectId: "project-source",
+        },
       }),
     );
   });
@@ -229,6 +260,10 @@ describe("onboard", () => {
     ["organization_seat_required", "Seat"],
     ["organization_limit_reached", "organization limit"],
     ["organization_membership_required", "no longer a member"],
+    ["cmo_test_copy_source_not_hired", "no Cuso to copy at this link"],
+    ["cmo_test_copy_other_organization", "same organization"],
+    ["cmo_test_copy_of_test_copy", "already a test copy"],
+    ["cmo_test_copy_not_allowed", "owner or admin"],
   ])("names the reason when Core refuses with %s", async (kind, words) => {
     startCmoOnboarding.mockResolvedValue({
       error: { message: "Forbidden", kind },
@@ -328,12 +363,89 @@ describe("social accounts", () => {
     );
   });
 
-  it("finishes the connection on Cuso's Project", async () => {
-    forProject.finalizeCmoSocialConnectionForProject.mockResolvedValue({
-      data: {},
+  it("disconnects a social account on Cuso's Project and refreshes the overview", async () => {
+    const refreshed = cmoOverview({
+      projectId: "project-1",
+      channels: [
+        {
+          id: "conn-1",
+          provider: "x",
+          handle: "@acme",
+          displayName: null,
+          status: "DISCONNECTED",
+          personalProfile: false,
+        },
+      ],
+    });
+    forProject.disconnectCmoSocialConnectionForProject.mockResolvedValue({
+      data: {
+        data: {
+          id: "conn-1",
+          provider: "X",
+          status: "DISCONNECTED",
+        },
+      },
+    });
+    getCmoOverviewForProject.mockResolvedValue({
+      data: { data: refreshed },
+      response: { status: 200 },
     });
 
-    expect(await finalizeChannel("project-1", "ca_1")).toBe(true);
+    const result = await disconnectChannel("project-1", "conn-1");
+    expect(
+      forProject.disconnectCmoSocialConnectionForProject,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: { projectId: "project-1", connectionId: "conn-1" },
+      }),
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/");
+    expect(result).toEqual({ overview: refreshed, error: null });
+  });
+
+  it("returns Core's refusal when disconnecting a social account fails", async () => {
+    forProject.disconnectCmoSocialConnectionForProject.mockResolvedValue({
+      data: undefined,
+      error: { message: "Social connection not found" },
+    });
+
+    expect(await disconnectChannel("project-1", "conn-missing")).toEqual({
+      overview: null,
+      error: "Social connection not found",
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a clear error when the post-disconnect overview refresh fails", async () => {
+    forProject.disconnectCmoSocialConnectionForProject.mockResolvedValue({
+      data: {
+        data: {
+          id: "conn-1",
+          provider: "X",
+          status: "DISCONNECTED",
+        },
+      },
+    });
+    getCmoOverviewForProject.mockResolvedValue({
+      data: undefined,
+      response: { status: 500 },
+    });
+
+    expect(await disconnectChannel("project-1", "conn-1")).toEqual({
+      overview: null,
+      error: "Could not refresh your accounts. Reload to check the status.",
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/");
+  });
+
+  it("finishes the connection on Cuso's Project", async () => {
+    forProject.finalizeCmoSocialConnectionForProject.mockResolvedValue({
+      data: { data: { state: "connected", choices: [] } },
+    });
+
+    expect(
+      await finalizeChannel("project-1", { connectionId: "ca_1" }),
+    ).toEqual({ state: "connected" });
     expect(
       forProject.finalizeCmoSocialConnectionForProject,
     ).toHaveBeenCalledWith(
@@ -342,6 +454,53 @@ describe("social accounts", () => {
         body: { connectionId: "ca_1" },
       }),
     );
+  });
+
+  it("hands back the accounts to pick from, then sends the pick with the sign-in", async () => {
+    const choices = [
+      {
+        id: "choice-page",
+        name: "Acme",
+        handle: "acme",
+        kind: "page",
+      },
+    ];
+    forProject.finalizeCmoSocialConnectionForProject.mockResolvedValue({
+      data: { data: { state: "choose", choices } },
+    });
+    const signIn = {
+      connectionId: "zernio:profile",
+      callbackProof: "proof",
+      pendingDataToken: "pending",
+      connectToken: "connect",
+    };
+    expect(await finalizeChannel("project-1", signIn)).toEqual({
+      state: "choose",
+      choices,
+    });
+    await finalizeChannel("project-1", signIn, "choice-page");
+    expect(
+      forProject.finalizeCmoSocialConnectionForProject,
+    ).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: { ...signIn, accountChoiceId: "choice-page" },
+      }),
+    );
+  });
+
+  it("names why a connection kept no account", async () => {
+    forProject.finalizeCmoSocialConnectionForProject.mockResolvedValue({
+      error: { kind: "social_facebook_page_required", message: "No Page" },
+    });
+    expect(
+      await finalizeChannel("project-1", { connectionId: "ca_1" }),
+    ).toEqual({ state: "failed", reason: "no_page" });
+    forProject.finalizeCmoSocialConnectionForProject.mockResolvedValue({
+      error: { message: "Nope" },
+    });
+    expect(
+      await finalizeChannel("project-1", { connectionId: "ca_1" }),
+    ).toEqual({ state: "failed", reason: "failed" });
   });
 });
 
@@ -410,6 +569,30 @@ describe("addMailingList", () => {
       overview: null,
       error: "No email addresses found in that text",
     });
+  });
+});
+
+describe("brand fixes", () => {
+  it("sends a fix to its section", async () => {
+    forProject.fixCmoBrandSectionForProject?.mockResolvedValue({
+      error: undefined,
+    });
+    expect(await fixBrandSection("project-2", "offer", "From $19")).toBeNull();
+    expect(forProject.fixCmoBrandSectionForProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: { projectId: "project-2" },
+        body: { section: "offer", note: "From $19" },
+      }),
+    );
+  });
+
+  it("passes Core's refusal on", async () => {
+    forProject.fixCmoBrandSectionForProject?.mockResolvedValue({
+      error: { message: "You're out of credits." },
+    });
+    expect(await fixBrandSection("project-2", "offer", "From $19")).toBe(
+      "You're out of credits.",
+    );
   });
 });
 
@@ -727,10 +910,15 @@ describe("the Cuso on screen", () => {
       data: { data: { redirectUrl: "https://connect.example/x" } },
     });
     forProject.finalizeCmoSocialConnectionForProject.mockResolvedValue({
-      data: {},
+      data: { data: { state: "connected", choices: [] } },
     });
     await connectChannel("project-2", "x");
-    expect(await finalizeChannel("project-2", "ca_1", "s_1")).toBe(true);
+    expect(
+      await finalizeChannel("project-2", {
+        connectionId: "ca_1",
+        sessionUri: "s_1",
+      }),
+    ).toEqual({ state: "connected" });
     expect(
       forProject.initiateCmoSocialConnectionForProject,
     ).toHaveBeenCalledWith(
@@ -847,6 +1035,193 @@ describe("the Cuso on screen", () => {
     expect(await startTopUp("project-2")).toEqual({
       url: null,
       error: "A top-up needs an active CMO subscription",
+    });
+  });
+
+  describe("Trend Radar actions", () => {
+    const authHeader = {
+      headers: { authorization: "Bearer t" },
+    };
+
+    it("loads watchlist, breakouts and post detail through dedicated CMO routes", async () => {
+      forProject.getCmoTrendWatchlistForProject.mockResolvedValue({
+        data: { data: { sources: [], maxSources: 15, remainingSlots: 15 } },
+        response: { status: 200 },
+      });
+      forProject.listCmoTrendBreakoutsForProject.mockResolvedValue({
+        data: { data: { breakouts: [], risingFormats: [] } },
+        response: { status: 200 },
+      });
+      forProject.getCmoTrendPostForProject.mockResolvedValue({
+        data: { data: { id: "post-1", transcript: "hello" } },
+        response: { status: 200 },
+      });
+
+      const watchlist = await loadTrendWatchlist("project-2");
+      expect(watchlist).toEqual({
+        watchlist: { sources: [], maxSources: 15, remainingSlots: 15 },
+        error: null,
+      });
+      expect(forProject.getCmoTrendWatchlistForProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2" },
+        }),
+      );
+
+      const breakouts = await loadTrendBreakouts("project-2", {
+        platform: "tiktok",
+        windowDays: 7,
+      });
+      expect(breakouts).toEqual({
+        data: { breakouts: [], risingFormats: [] },
+        error: null,
+      });
+      expect(forProject.listCmoTrendBreakoutsForProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2" },
+          query: {
+            platform: "tiktok",
+            windowDays: 7,
+            limit: 30,
+            includeNichePeers: "true",
+          },
+        }),
+      );
+
+      const post = await loadTrendPost("project-2", "post-1");
+      expect(post).toEqual({
+        post: { id: "post-1", transcript: "hello" },
+        error: null,
+      });
+      expect(forProject.getCmoTrendPostForProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2", postId: "post-1" },
+        }),
+      );
+      expect(getCmoOverviewForProject).not.toHaveBeenCalled();
+    });
+
+    it("adds, removes and refreshes trend sources via CMO routes and maps 409, 422, 404 and network errors", async () => {
+      forProject.addCmoTrendSourceForProject.mockResolvedValueOnce({
+        data: { data: { id: "src-1" } },
+        response: { status: 201 },
+      });
+
+      const added = await addTrendSource("project-2", {
+        platform: "tiktok",
+        handle: "@creator",
+        role: "CATEGORY_CREATOR",
+      });
+      expect(added).toEqual({
+        source: { id: "src-1" },
+        error: null,
+      });
+      expect(forProject.addCmoTrendSourceForProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2" },
+          body: {
+            platform: "tiktok",
+            handle: "@creator",
+            role: "CATEGORY_CREATOR",
+          },
+        }),
+      );
+      expect(forProject.getCmoTrendWatchlistForProject).not.toHaveBeenCalled();
+
+      // 409 cap reached
+      forProject.addCmoTrendSourceForProject.mockResolvedValueOnce({
+        data: undefined,
+        error: {
+          kind: "trend_source_limit_reached",
+          message: "Watchlist cap of 15 reached",
+        },
+        response: { status: 409 },
+      });
+      const capped = await addTrendSource("project-2", {
+        platform: "tiktok",
+        handle: "@overflow",
+      });
+      expect(capped.error).toContain("15 accounts");
+
+      // 422 invalid handle
+      forProject.addCmoTrendSourceForProject.mockResolvedValueOnce({
+        data: undefined,
+        error: { message: "Invalid handle for x" },
+        response: { status: 422 },
+      });
+      const invalid = await addTrendSource("project-2", {
+        platform: "x",
+        handle: "not valid",
+      });
+      expect(invalid.error).toContain("valid handle or profile link");
+
+      // 422 Preprod mainnet-only refusal
+      forProject.listCmoTrendBreakoutsForProject.mockResolvedValueOnce({
+        data: undefined,
+        error: {
+          kind: "mainnet_only_feature",
+          message: "Only available on Mainnet",
+        },
+        response: { status: 422 },
+      });
+      const preprod = await loadTrendBreakouts("project-2");
+      expect(preprod.error).toContain("Preprod");
+
+      // Remove 200 and 404
+      forProject.removeCmoTrendSourceForProject.mockResolvedValueOnce({
+        data: { data: { id: "src-1", trendAccountId: "acc-1" } },
+        response: { status: 200 },
+      });
+      expect(await removeTrendSource("project-2", "src-1")).toEqual({
+        removedId: "src-1",
+        error: null,
+      });
+      expect(forProject.removeCmoTrendSourceForProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2", sourceId: "src-1" },
+        }),
+      );
+
+      forProject.removeCmoTrendSourceForProject.mockResolvedValueOnce({
+        data: undefined,
+        error: { message: "Not found" },
+        response: { status: 404 },
+      });
+      expect(await removeTrendSource("project-2", "missing")).toEqual({
+        removedId: null,
+        error: "That account is already off your watchlist.",
+      });
+
+      // Refresh success and network error
+      forProject.refreshCmoTrendsForProject.mockResolvedValueOnce({
+        data: { data: { polled: 2, skippedCooldown: 1 } },
+        response: { status: 200 },
+      });
+      const refreshed = await refreshTrends("project-2");
+      expect(refreshed).toEqual({
+        summary: { polled: 2, skippedCooldown: 1 },
+        error: null,
+      });
+      expect(forProject.refreshCmoTrendsForProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...authHeader,
+          path: { projectId: "project-2" },
+        }),
+      );
+
+      forProject.refreshCmoTrendsForProject.mockRejectedValueOnce(
+        new Error("ECONNRESET"),
+      );
+      const offline = await refreshTrends("project-2");
+      expect(offline).toEqual({
+        summary: null,
+        error: "Could not refresh your watchlist right now. Try again.",
+      });
     });
   });
 });

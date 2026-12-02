@@ -1,7 +1,18 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  render as rtlRender,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TestQueryProvider } from "@/test/query-provider";
+
+function render(ui: ReactElement) {
+  return rtlRender(ui, { wrapper: TestQueryProvider });
+}
 
 import { TaskFormModal } from "@/app/tasks/components/task-form-modal";
 import { createAdCampaign, editAdCampaign } from "@/lib/actions/ads/action";
@@ -19,6 +30,9 @@ const { toastSuccessMock, uploadMock, sizes } = vi.hoisted(() => ({
   /** Natural sizes by file name; the browser reads them from the pixels. */
   sizes: new Map<string, { width: number; height: number }>(),
 }));
+
+// happy-dom has no layout for next/image to measure a `fill` parent by.
+vi.mock("next/image", () => import("@/test/next-image"));
 
 vi.mock("sonner", () => ({
   toast: {

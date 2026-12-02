@@ -1,8 +1,11 @@
 import { createRoute } from "@hono/zod-openapi";
-
 import { conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import {
+  createNetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireAdminAuthContext } from "@/middleware/auth";
 import {
@@ -40,8 +43,13 @@ const route = createRoute({
     ),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
-    409: jsonErrorResponse("Conflict - claim is not available for review"),
+    409: jsonErrorResponse(
+      "Conflict - claim is not available for review; or, on Preprod, Preprod's generation changed during the request (kind soko_bot_network_stale)",
+    ),
     422: jsonErrorResponse("Unprocessable Entity - validation failed"),
+    503: jsonErrorResponse(
+      "Service Unavailable - Preprod's state could not be read (kind preprod_control_unavailable); try again later",
+    ),
   },
 });
 
@@ -50,8 +58,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { id } = c.req.valid("param");
     const { reason } = c.req.valid("json");
     const operator = requireAdminAuthContext(c.var.authContext);
+    // Today's deployment also handles a Preprod header while the switch is
+    // off. Only the split layout passes the request's scope to the service.
+    const scope = networkUsesSharedSchema()
+      ? createNetworkScope("mainnet")
+      : c.var.networkScope;
     if (
-      !(await retryReviewedTaskPaymentClaim({
+      !(await retryReviewedTaskPaymentClaim(scope, {
         claimId: id,
         operatorId: operator.userId,
         reason,

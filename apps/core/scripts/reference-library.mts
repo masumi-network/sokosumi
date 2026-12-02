@@ -23,15 +23,16 @@ import { appendFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { put } from "@vercel/blob";
 import { gateway, generateText, Output } from "ai";
 import pLimit from "p-limit";
 import sharp from "sharp";
-import {
-  embedContactTexts,
-  vectorLiteral,
-} from "../src/lib/contacts/embeddings";
+import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import { vectorLiteral } from "../src/lib/contacts/embeddings";
 import prisma from "../src/lib/db/prisma";
+import { embedTexts } from "../src/lib/embeddings";
+import { localChatGptPlanEnabled } from "../src/lib/local-chatgpt-plan";
 import type { ReferenceDescription } from "../src/lib/reference-library/description";
 import {
   clipDescription,
@@ -175,7 +176,7 @@ async function describe(root: string): Promise<void> {
                 ],
               },
             ],
-          });
+          }).catch(rethrowAiGatewayFailure);
           const usage = gatewayCallUsage(result);
           costUsd +=
             gatewayCostUsd(result.providerMetadata) ||
@@ -281,6 +282,12 @@ function searchText(row: Described): string {
  * described image; rows already there are left alone.
  */
 async function load(root: string): Promise<void> {
+  // Stored vectors must come from the Gateway model; a plan run's local
+  // vectors are another method (and size), so nothing is written.
+  if (localChatGptPlanEnabled())
+    throw new Error(
+      "Loading references stores Gateway embeddings; run it without the ChatGPT plan.",
+    );
   const manifest = new Map(readManifests(root).map((row) => [row.path, row]));
   const uploaded = new Map(
     (
@@ -298,18 +305,21 @@ async function load(root: string): Promise<void> {
     await readJsonl<Described>(path.join(root, "_meta", "descriptions.jsonl"))
   ).filter((row) => uploaded.has(row.path) && !existing.has(row.path));
   console.log(`${existing.size} loaded, ${rows.length} to go`);
-  const BATCH = 100;
+  // The embedding model takes at most 20,000 input tokens and 20 seconds a
+  // request; 100 descriptions ran over the first, 25 sometimes the second.
+  const BATCH = 10;
   let costUsd = 0;
   for (let at = 0; at < rows.length; at += BATCH) {
     const batch = rows.slice(at, at + BATCH);
-    const { embeddings, costUsd: cost } = await embedContactTexts(
+    const { embeddings, costUsd: cost } = await embedTexts(
       batch.map(searchText),
     );
     costUsd += cost;
-    for (const [index, row] of batch.entries()) {
-      const source = manifest.get(row.path);
-      const created = await prisma.referenceImage.create({
-        data: {
+    // One insert and one update a batch: a round trip per row took hours.
+    const created = await prisma.referenceImage.createManyAndReturn({
+      data: batch.map((row) => {
+        const source = manifest.get(row.path);
+        return {
           libraryPath: row.path,
           pathname: uploaded.get(row.path) ?? blobPathname(row.path),
           width: row.width,
@@ -331,15 +341,26 @@ async function load(root: string): Promise<void> {
           suits: row.suits,
           textAmount: row.textAmount,
           usable: row.usable,
-        },
-        select: { id: true },
-      });
+        };
+      }),
+      select: { id: true, libraryPath: true },
+    });
+    const idByPath = new Map(created.map((row) => [row.libraryPath, row.id]));
+    const ids: string[] = [];
+    const vectors: string[] = [];
+    for (const [index, row] of batch.entries()) {
+      const id = idByPath.get(row.path);
       const embedding = embeddings[index];
-      if (embedding) {
-        await prisma.$executeRaw`
-          UPDATE "reference_image" SET "embedding" = ${vectorLiteral(embedding)}::vector
-          WHERE "id" = ${created.id}::uuid`;
+      if (id && embedding) {
+        ids.push(id);
+        vectors.push(vectorLiteral(embedding));
       }
+    }
+    if (ids.length > 0) {
+      await prisma.$executeRaw`
+        UPDATE ${sharedTable("reference_image")} AS image SET "embedding" = given.embedding::vector
+        FROM unnest(${ids}::uuid[], ${vectors}::text[]) AS given(id, embedding)
+        WHERE image."id" = given.id`;
     }
     console.log(
       `${Math.min(at + BATCH, rows.length)}/${rows.length} · $${costUsd.toFixed(2)}`,

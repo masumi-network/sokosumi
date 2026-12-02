@@ -1,3 +1,4 @@
+import { PrismaRaw } from "@sokosumi/database/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   taskFindMany: vi.fn(),
   taskUpdate: vi.fn(),
   eventCreate: vi.fn(),
+  queryRaw: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -19,6 +21,7 @@ vi.mock("@/lib/db/prisma", () => ({
     fileResource: { findUnique: mocks.fileFindUnique },
     task: { findMany: mocks.taskFindMany, update: mocks.taskUpdate },
     adEvent: { create: mocks.eventCreate },
+    $queryRaw: mocks.queryRaw,
   },
 }));
 vi.mock("@/services/image-studio-assets.service", () => ({
@@ -47,8 +50,9 @@ import {
   moveLegacyStudioFolderTasks,
   publishStudioAssetToFiles,
   studioAssetFileName,
+  studioVideoOfMedia,
 } from "@/services/image-studio-drive.service";
-import { expectConsole } from "@/test/console";
+import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 
 const INPUT = {
   projectId: "project-1",
@@ -86,6 +90,17 @@ describe("ensureStudioAssetDriveFile", () => {
       mimeType: "image/png",
       size: 3,
     });
+    expect(mocks.assetFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          NOT: {
+            hiddenAt: { not: null },
+            model: "fal-ai/recraft/v4.1/text-to-vector",
+            job: { letteringQuoteCents: { not: null } },
+          },
+        }),
+      }),
+    );
     expect(mocks.put).toHaveBeenCalledWith(
       "drive/organizations/org-1/Content Studio/a-purple-robot-logo-00000001.png",
       expect.any(Buffer),
@@ -184,8 +199,15 @@ describe("publishStudioAssetToFiles", () => {
   });
 
   it("never fails settlement when Files is unavailable", async () => {
-    expectConsole("warn", "[image-studio] could not add the asset to Files");
-    mocks.reserve.mockRejectedValue(new Error("down"));
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "Could not add a generated image to Files",
+      ["Writing the image into the Content Studio folder failed"],
+    );
+    // The file name comes from the prompt, and an error can quote it.
+    mocks.reserve.mockRejectedValue(
+      new Error("down: a-SECRET-PROMPT-SENTINEL-3f2a9c1d.png"),
+    );
     await expect(
       publishStudioAssetToFiles({
         assetId: INPUT.assetId,
@@ -198,6 +220,14 @@ describe("publishStudioAssetToFiles", () => {
         contentType: "image/png",
       }),
     ).resolves.toBeUndefined();
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "image_job_settle",
+      imageJobs: [{ failure: { errorName: "Error" } }],
+    });
+    expect(warnings[0]?.cause).toBeUndefined();
+    expect(JSON.stringify(coreLogEvents())).not.toContain(
+      "SECRET-PROMPT-SENTINEL",
+    );
   });
 });
 
@@ -280,9 +310,10 @@ describe("moveLegacyStudioFolderTasks", () => {
   });
 
   it("keeps the Task when a file cannot be copied", async () => {
-    expectConsole(
+    const warnings = expectCoreLogWhys(
       "warn",
-      "[image-studio] could not move a folder Task to Files",
+      "Could not move an old studio folder Task to Files",
+      ["Copying its files into the Content Studio folder failed"],
     );
     mocks.taskFindMany.mockResolvedValueOnce([folderTask]);
     vi.stubGlobal(
@@ -296,6 +327,10 @@ describe("moveLegacyStudioFolderTasks", () => {
     expect(mocks.taskUpdate).not.toHaveBeenCalledWith(
       expect.objectContaining({ data: { archivedAt: expect.any(Date) } }),
     );
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "image_studio_legacy_folder_move",
+      tasks: [{ id: "task-1", failure: expect.any(Object) }],
+    });
   });
 
   it("stops looking once no folder Task is left", async () => {
@@ -303,5 +338,55 @@ describe("moveLegacyStudioFolderTasks", () => {
     await moveLegacyStudioFolderTasks(5);
     await moveLegacyStudioFolderTasks(5);
     expect(mocks.taskFindMany).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("studioVideoOfMedia", () => {
+  const video = {
+    pathname: "workspace/Content Studio/booking-link-9cc6c00f.mp4",
+    name: "booking-link-9cc6c00f.mp4",
+    kind: "video",
+  };
+
+  it("asks the database only for studio videos, by their job suffix", async () => {
+    mocks.queryRaw.mockResolvedValueOnce([
+      { talking: true, vertical: true, seconds: 22 },
+    ]);
+    await expect(studioVideoOfMedia("project-1", [video])).resolves.toEqual({
+      talking: true,
+      reel: true,
+    });
+    const [strings, ...values] = mocks.queryRaw.mock.calls[0];
+    const query = PrismaRaw.sql(strings, ...values);
+    expect(query.sql).toContain('from "public"."project_image_job" job');
+    expect(query.values).toEqual(["project-1", ["9cc6c00f"]]);
+
+    mocks.queryRaw.mockClear();
+    await expect(
+      studioVideoOfMedia("project-1", [
+        { ...video, kind: "image" },
+        { ...video, pathname: "workspace/Uploads/booking-link-9cc6c00f.mp4" },
+      ]),
+    ).resolves.toEqual({ talking: false, reel: false });
+    expect(mocks.queryRaw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a wide video", { talking: false, vertical: false, seconds: 10 }],
+    [
+      "one longer than a Reel",
+      { talking: false, vertical: true, seconds: 120 },
+    ],
+    ["one shorter than a Reel", { talking: false, vertical: true, seconds: 2 }],
+    [
+      "one of unknown length",
+      { talking: false, vertical: true, seconds: null },
+    ],
+  ])("does not call %s a Reel", async (_name, row) => {
+    mocks.queryRaw.mockResolvedValueOnce([row]);
+    await expect(studioVideoOfMedia("project-1", [video])).resolves.toEqual({
+      talking: false,
+      reel: false,
+    });
   });
 });

@@ -14,6 +14,7 @@ import { emitChatRoomMessageCreatedEffects } from "@/helpers/chat-room-message-c
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { badRequest, conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
+import { networkStamp } from "@/helpers/preprod-control";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { created } from "@/helpers/response";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
@@ -22,6 +23,7 @@ import {
   mayUseClientMessageId,
 } from "@/lib/buzz/bridge-replay";
 import prisma from "@/lib/db/prisma";
+import { runAsBackgroundWork } from "@/lib/evlog";
 import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
@@ -41,6 +43,7 @@ import {
   skillMetadata,
 } from "@/services/chat-message-skills.service";
 import { dispatchChatRoomMention } from "@/services/chat-room-coworker-dispatch.service";
+import type { NewChatRoomMention } from "@/services/chat-room-mention-state";
 import { scheduleChatRoomMessageUnfurls } from "@/services/chat-room-message-unfurl.service";
 
 import {
@@ -235,16 +238,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       if (mentionedUserIds.length > 0) {
         waitUntil(
-          emitChatHumanMentionNotifications({
-            messageId: message.id,
-            mentionedUserIds,
-          }),
+          runAsBackgroundWork(() =>
+            emitChatHumanMentionNotifications({
+              messageId: message.id,
+              mentionedUserIds,
+            }),
+          ),
         );
       }
 
       await publishChatRoomMessageRealtime(message, "create");
 
-      waitUntil(scheduleChatRoomMessageUnfurls(message.id));
+      waitUntil(
+        runAsBackgroundWork(() => scheduleChatRoomMessageUnfurls(message.id)),
+      );
 
       // Only a direct room needs the roster here, to count the humans in it.
       // A channel leaves the read to the emitter, which runs after the
@@ -277,38 +284,42 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         const recipientUserIds = memberUserIds;
         if (recipientUserIds.length > 0) {
           waitUntil(
-            emitChatDirectMessageNotifications({
-              roomId: room.id,
-              roomName: room.name,
-              organizationId: room.organizationId,
-              messageId: message.id,
-              parentMessageId: message.parentMessageId,
-              content: message.content,
-              authorUserId: null,
-              authorName,
-              recipientUserIds,
-              mentionedUserIds,
-            }),
+            runAsBackgroundWork(() =>
+              emitChatDirectMessageNotifications({
+                roomId: room.id,
+                roomName: room.name,
+                organizationId: room.organizationId,
+                messageId: message.id,
+                parentMessageId: message.parentMessageId,
+                content: message.content,
+                authorUserId: null,
+                authorName,
+                recipientUserIds,
+                mentionedUserIds,
+              }),
+            ),
           );
         }
       }
 
       waitUntil(
-        emitChatRoomMessageCreatedEffects({
-          roomId: room.id,
-          roomName: room.name,
-          roomKind: room.kind,
-          organizationId: room.organizationId,
-          messageId: message.id,
-          parentMessageId: message.parentMessageId,
-          content: message.content,
-          authorUserId: null,
-          authorName,
-          // Already read for the direct-message decision, so the emitter is
-          // not asked to read the same roster again.
-          memberUserIds,
-          mentionedUserIds,
-        }),
+        runAsBackgroundWork(() =>
+          emitChatRoomMessageCreatedEffects({
+            roomId: room.id,
+            roomName: room.name,
+            roomKind: room.kind,
+            organizationId: room.organizationId,
+            messageId: message.id,
+            parentMessageId: message.parentMessageId,
+            content: message.content,
+            authorUserId: null,
+            authorName,
+            // Already read for the direct-message decision, so the emitter is
+            // not asked to read the same roster again.
+            memberUserIds,
+            mentionedUserIds,
+          }),
+        ),
       );
 
       return created(
@@ -463,6 +474,24 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           excludeUserId: userContext.userId,
         });
 
+        // Read only for a message that mentions someone: a Preprod post
+        // without mentions writes no Network row.
+        let mentions: NewChatRoomMention[] = [];
+        if (mentionedCoworkerIds.length + mentionedSokoBotIds.length > 0) {
+          const stamp = await networkStamp(c.var.networkScope.network, tx);
+          mentions = [
+            ...mentionedCoworkerIds.map((coworkerId) => ({
+              ...stamp,
+              coworkerId,
+              sokoBotId: null,
+            })),
+            ...mentionedSokoBotIds.map((sokoBotId) => ({
+              ...stamp,
+              coworkerId: null,
+              sokoBotId,
+            })),
+          ];
+        }
         const message = await tx.chatRoomMessage.create({
           data: {
             roomId: room.id,
@@ -472,16 +501,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             ...(clientId ? { clientMessageId: clientId } : {}),
             ...(metadata ? { metadata } : {}),
             mentionsAsSource: {
-              create: [
-                ...mentionedCoworkerIds.map((coworkerId) => ({
-                  coworkerId,
-                  sokoBotId: null,
-                })),
-                ...mentionedSokoBotIds.map((sokoBotId) => ({
-                  coworkerId: null,
-                  sokoBotId: sokoBotId,
-                })),
-              ],
+              create: mentions,
             },
             userMentionsAsSource: {
               create: mentionedUserIds.map((mentionedUserId) => ({
@@ -584,26 +604,31 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     if (didCreate) {
       for (const mentionId of mentionIds) {
-        waitUntil(dispatchChatRoomMention(mentionId));
+        // Background work: its events never land on this request's event.
+        waitUntil(
+          runAsBackgroundWork(() => dispatchChatRoomMention(mentionId)),
+        );
       }
 
       if (mentionedUserIds.length > 0) {
         waitUntil(
-          emitChatMentionNotifications({
-            roomId: room.id,
-            roomName: room.name,
-            roomShape: chatMentionRoomShape({
-              kind: room.kind,
-              memberUserIds: room.memberUserIds,
-              nonHumanMemberCount: room.nonHumanMemberCount,
+          runAsBackgroundWork(() =>
+            emitChatMentionNotifications({
+              roomId: room.id,
+              roomName: room.name,
+              roomShape: chatMentionRoomShape({
+                kind: room.kind,
+                memberUserIds: room.memberUserIds,
+                nonHumanMemberCount: room.nonHumanMemberCount,
+              }),
+              organizationId: room.organizationId,
+              messageId: message.id,
+              content: message.content,
+              authorUserId: userContext.userId,
+              authorName: message.senderUser?.name ?? "Someone",
+              mentionedUserIds,
             }),
-            organizationId: room.organizationId,
-            messageId: message.id,
-            content: message.content,
-            authorUserId: userContext.userId,
-            authorName: message.senderUser?.name ?? "Someone",
-            mentionedUserIds,
-          }),
+          ),
         );
       }
 

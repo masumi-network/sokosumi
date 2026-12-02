@@ -46,7 +46,10 @@ const clients: QueryClient[] = [];
 
 function page(content: React.ReactNode, searchParams = "") {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   clients.push(client);
   return (
@@ -88,8 +91,8 @@ async function renderWorkspace(
 }
 
 /** The setup card alone, for a state change the page gets from a new read. */
-function setupCard(workspace: ProjectSeoWorkspace) {
-  const setup = seoSetup(workspace, undefined, true);
+function setupCard(workspace: ProjectSeoWorkspace, googleReady = true) {
+  const setup = seoSetup(workspace, undefined, googleReady);
   if (!setup) throw new Error("This workspace has no setup");
   const model = { data: workspace, setDialog: vi.fn() };
   return (
@@ -103,6 +106,7 @@ function network(
   workspace: ProjectSeoWorkspace,
   routes: {
     connection?: (provider: string) => object;
+    properties?: { id: string; name: string }[] | (() => Reply);
     chat?: (init?: RequestInit) => Reply;
     unfiltered?: ProjectSeoWorkspace | (() => Reply);
   } = {},
@@ -121,13 +125,15 @@ function network(
             source: "personal_assistant",
           },
         );
-      if (pathname.endsWith("statistics/properties"))
+      if (pathname.endsWith("statistics/properties")) {
+        if (typeof routes.properties === "function") return routes.properties();
         return Response.json({
           provider: "search_console",
           status: "available",
           reason: null,
-          properties: [],
+          properties: routes.properties ?? [],
         });
+      }
       if (pathname.endsWith("/chat"))
         return (
           routes.chat?.(init) ??
@@ -180,6 +186,130 @@ afterEach(() => {
 });
 
 describe("SEO audit first run", () => {
+  it("starts once with the displayed matching property when both a domain and URL prefix cover the page", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.searchConsolePropertyId = null;
+    const domain = "sc-domain:example.com";
+    let finishDiscovery!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      finishDiscovery = resolve;
+    });
+    network(workspace, {
+      properties: async () => {
+        await waiting;
+        return Response.json({
+          status: "available",
+          properties: [
+            { id: "https://example.com/", name: "Site prefix" },
+            { id: domain, name: "Whole domain" },
+          ],
+        });
+      },
+    });
+    const action = vi.mocked(mutateSeo);
+    action.mockReset().mockResolvedValue({ ok: true, value: null });
+    await renderWorkspace(workspace);
+    await user.click(
+      await screen.findByRole("button", { name: "Run full audit" }),
+    );
+    const start = await screen.findByRole("button", {
+      name: "Run full audit",
+    });
+    expect(start).toHaveAttribute("aria-busy", "true");
+    await user.click(start);
+    expect(action).not.toHaveBeenCalled();
+    finishDiscovery();
+    await waitFor(() => expect(start).not.toHaveAttribute("aria-busy"));
+    await user.click(start);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(action.mock.calls[0][0].command).toMatchObject({
+      kind: "request_analysis",
+      body: { searchConsolePropertyId: domain },
+    });
+  });
+
+  it("keeps shared property hints out of the request and retries the repaired choice once", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const previous = "https://example.com/old/";
+    const replacement = "sc-domain:example.com";
+    workspace.sharing = "organization";
+    workspace.metrics = [{ ...seoTestMetric(), propertyId: previous }];
+    network(workspace, {
+      properties: [{ id: replacement, name: "Authorized domain" }],
+    });
+    const action = vi.mocked(mutateSeo);
+    action.mockReset().mockResolvedValue({ ok: true, value: null });
+    const refused = {
+      ok: false,
+      error: { code: "BAD_INPUT", kind: "seo_gsc_property", status: 409 },
+    } as const;
+    action.mockResolvedValueOnce(refused).mockResolvedValueOnce(refused);
+    await renderWorkspace(workspace);
+    async function start() {
+      await user.click(
+        await screen.findByRole("button", { name: "Run full audit" }),
+      );
+      await user.click(
+        await screen.findByRole("button", { name: "Run full audit" }),
+      );
+      return screen.findByRole("dialog", { name: "Search Console coverage" });
+    }
+    const first = await start();
+    expect(
+      within(first).getByRole("heading", { name: "Without Search Console" }),
+    ).toBeVisible();
+    expect(
+      within(first).getByText(
+        /skip Search Console clicks, impressions and indexing data/,
+      ),
+    ).toBeVisible();
+    expect(
+      within(first).queryByRole("button", { name: "Retry and start audit" }),
+    ).toBeNull();
+    expect(within(first).getByRole("alert")).toHaveTextContent(
+      "every selected page",
+    );
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(action).toHaveBeenCalledTimes(1);
+
+    const warning = await start();
+    await user.click(
+      within(warning).getByRole("button", { name: "Google connections" }),
+    );
+    const settings = await screen.findByRole("dialog", {
+      name: "Google connections",
+    });
+    const section = within(settings).getByRole("region", {
+      name: "Search Console",
+    });
+    await user.click(
+      within(section).getByRole("combobox", { name: "Property" }),
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Authorized domain" }),
+    );
+    await user.keyboard("{Escape}");
+    expect(action).toHaveBeenCalledTimes(2);
+    await user.click(
+      within(warning).getByRole("button", { name: "Retry and start audit" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const bodies = action.mock.calls.map(([{ command }]) =>
+      command.kind === "request_analysis" ? command.body : undefined,
+    );
+    expect(bodies).toHaveLength(3);
+    expect(bodies[1]).not.toHaveProperty("searchConsolePropertyId");
+    expect(bodies[2]).toMatchObject({
+      searchConsolePropertyId: replacement,
+      idempotencyKey: bodies[1]?.idempotencyKey,
+    });
+    expect(bodies[2]).not.toHaveProperty("allowLimitedAudit");
+  });
+
   it("asks for Google before offering the first audit, then permits an explicit skip", async () => {
     const workspace = seoTestWorkspace();
     network(workspace, {
@@ -195,9 +325,18 @@ describe("SEO audit first run", () => {
     expect(
       await within(setup).findByRole("button", { name: "Connect Google" }),
     ).toBeVisible();
+    // The step names its benefit; only the button says "Connect Google".
+    expect(
+      within(setup).getByRole("heading", { name: copy.setup.googleTitle }),
+    ).toBeVisible();
+    expect(within(setup).getAllByText("Connect Google")).toHaveLength(1);
+    expect(within(setup).getByText(copy.setup.googleBody)).toBeVisible();
     expect(
       within(setup).queryByRole("button", { name: "Run full audit" }),
     ).toBeNull();
+    expect(
+      within(setup).getByRole("button", { name: "1 page in this audit" }),
+    ).toHaveAttribute("aria-expanded", "false");
     expect(within(setup).getAllByRole("listitem")).toHaveLength(2);
     await userEvent
       .setup()
@@ -207,6 +346,12 @@ describe("SEO audit first run", () => {
     expect(
       await within(setup).findByRole("button", { name: "Run full audit" }),
     ).toBeVisible();
+    expect(
+      within(setup).getByRole("heading", {
+        name: `${copy.statistics.title} (${copy.setup.done})`,
+      }),
+    ).toBeVisible();
+    expect(within(setup).queryByText(copy.setup.googleBody)).toBeNull();
   });
 
   it("does not expose a header run on another tab while Google setup waits", async () => {
@@ -399,6 +544,57 @@ describe("SEO audit first run", () => {
     expect(screen.queryByTestId("seo-statistics-banner")).toBeNull();
   });
 
+  it("keeps the Google step current while the free first check waits to start", async () => {
+    const workspace = seoTestWorkspace();
+    workspace.analyses = [
+      {
+        id: "queued",
+        kind: "page_check",
+        status: "requested",
+        taskId: null,
+        pageIds: workspace.scope.pageIds,
+        scopeVersion: 2,
+        createdAt: new Date(),
+      },
+    ];
+    network(workspace, {
+      connection: (provider) => ({
+        provider,
+        name: provider,
+        status: "not_connected",
+        source: "none",
+      }),
+    });
+    await renderWorkspace(workspace);
+    const current = await screen.findAllByRole("listitem", { current: "step" });
+    expect(current).toHaveLength(1);
+    expect(
+      within(current[0]).getByRole("button", { name: "Connect Google" }),
+    ).toBeVisible();
+  });
+
+  it("marks only the check as the current step while it waits for its owner and Google is not set up", () => {
+    const workspace = seoTestWorkspace();
+    workspace.activeCheck = {
+      analysisId: "a1",
+      kind: "audit_full",
+      status: "requested",
+      pageIds: workspace.scope.pageIds,
+      createdAt: new Date(),
+      taskId: "task-1",
+      needsAttention: true,
+    };
+    network(workspace);
+    render(page(setupCard(workspace, false)));
+    const steps = within(screen.getByTestId("seo-setup")).getAllByRole(
+      "listitem",
+    );
+    const current = steps.filter(
+      (step) => step.getAttribute("aria-current") === "step",
+    );
+    expect(current).toEqual([steps[2]]);
+  });
+
   it("has three steps, and a connected account unlocks the first audit", async () => {
     const workspace = seoTestWorkspace();
     network(workspace);
@@ -500,9 +696,21 @@ describe("SEO audit first run", () => {
       await user.keyboard("{Enter}");
     }
     expect(screen.queryByRole("dialog")).toBeNull();
-    await user.click(screen.getByRole("button", { name: copy.monitor.create }));
+    await user.click(screen.getByRole("button", { name: copy.runMenu.label }));
     expect(
-      await screen.findByRole("menuitem", { name: copy.monitor.create }),
+      screen.getByRole("menuitem", { name: /^Light audit/ }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("menuitem", { name: /^Custom check/ }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.click(
+      screen.getByRole("menuitem", { name: copy.monitor.create }),
+    );
+    // A schedule opens on the Light audit: the full audit stays the default of a one-off run.
+    expect(
+      await screen.findByRole("dialog", {
+        name: copy.monitor.schedule.audit_light,
+      }),
     ).toBeVisible();
     await user.keyboard("{Escape}");
   });
@@ -510,6 +718,7 @@ describe("SEO audit first run", () => {
   it("explains automatic collection on Traffic once the account is connected", async () => {
     const workspace = seoTestWorkspace();
     network(workspace, {
+      properties: [{ id: "sc-domain:example.com", name: "Example" }],
       connection: (provider) => ({
         provider,
         name: provider,
@@ -572,7 +781,7 @@ describe("SEO audit first run", () => {
     );
     if (!row) throw new Error("no statistics banner");
     expect(
-      within(row).getByRole("heading", { name: copy.agent.statisticsMissing }),
+      within(row).getByRole("heading", { name: copy.agent.connectedSearch }),
     ).toBeVisible();
     // The banner is the first thing on the tab: it stands over the result.
     expect(
@@ -644,7 +853,7 @@ describe("SEO audit first run", () => {
     // stays in the secondary look. Its arrow, which schedules the follow-up, is part of the same control.
     expect(setUp[0]).toHaveClass("bg-quinary");
     expect(
-      screen.queryByRole("button", { name: copy.monitor.create }),
+      screen.queryByRole("button", { name: copy.runMenu.label }),
     ).toBeNull();
     expect(document.querySelectorAll("button.bg-primary")).toHaveLength(0);
     expect(
@@ -652,7 +861,8 @@ describe("SEO audit first run", () => {
     ).toBeNull();
   });
 
-  it("puts a failed check on its own step, with the button that runs it again", async () => {
+  it("offers the full audit and a free retry after the first page check fails", async () => {
+    const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     workspace.analyses = [
       {
@@ -670,7 +880,20 @@ describe("SEO audit first run", () => {
     const setup = screen.getByTestId("seo-setup");
     const steps = within(setup).getAllByRole("listitem");
     expect(within(steps[2]).getByText(copy.setup.checkFailed)).toBeVisible();
+    // A failed free first check offers the free check again, also for a paid workspace.
     expect(primaryButtons(setup)).toEqual(["Run full audit"]);
+    await user.click(
+      within(steps[2]).getByRole("button", { name: copy.retryPageCheck }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: copy.analysis.page_check,
+    });
+    expect(
+      within(dialog).getByRole("button", {
+        name: copy.analysis.start.page_check,
+      }),
+    ).toBeEnabled();
+    expect(mutateSeo).not.toHaveBeenCalled();
     expect(steps[2]).toHaveAttribute("aria-current", "step");
   });
 
@@ -696,10 +919,11 @@ describe("SEO audit first run", () => {
     expect(document.activeElement).toBe(button);
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Check running" })).toBeVisible();
-    // Core gives a start time and no progress. A first full audit of one page has the default time limit
-    // (16 minutes) and the steps after it (5 minutes): the card says the time left, as an estimate.
+    // Core gives a start time and no progress. A full audit of one page has the time of that page and of the
+    // four pages it adds (30 minutes) and the steps after them (20 minutes): the card says the time left, as an
+    // estimate.
     expect(
-      screen.getByText("Started just now. About 21 minutes left (estimate)."),
+      screen.getByText("Started just now. About 50 minutes left (estimate)."),
     ).toBeVisible();
     expect(
       screen.getByRole("progressbar", {
@@ -720,17 +944,17 @@ describe("SEO audit first run", () => {
     at(12, "audit_full");
     expect(
       screen.getByText(
-        "Started 12 minutes ago. About 9 minutes left (estimate).",
+        "Started 12 minutes ago. About 38 minutes left (estimate).",
       ),
     ).toBeVisible();
     expect(screen.getByRole("progressbar")).toHaveAttribute(
       "aria-valuenow",
-      "57",
+      "24",
     );
     // Past the usual time the bar does not fill and the words promise no time.
-    at(30, "audit_full");
+    at(55, "audit_full");
     expect(
-      screen.getByText("Started 30 minutes ago. It takes longer than usual."),
+      screen.getByText("Started 55 minutes ago. It takes longer than usual."),
     ).toBeVisible();
     expect(screen.getByRole("progressbar")).toHaveAttribute(
       "aria-valuenow",
@@ -796,20 +1020,33 @@ describe("SEO audit first run", () => {
       await screen.findByRole("button", { name: copy.runFullAudit }),
     ).toBeVisible();
     expect(screen.queryByTestId("seo-setup")).toBeNull();
-    await user.click(screen.getByRole("button", { name: copy.monitor.create }));
+    await user.click(screen.getByRole("button", { name: copy.runMenu.label }));
+    await user.click(
+      screen.getByRole("menuitem", { name: copy.monitor.create }),
+    );
     expect(
-      await screen.findByRole("menuitem", { name: copy.monitor.create }),
+      await screen.findByRole("dialog", {
+        name: copy.monitor.schedule.audit_light,
+      }),
     ).toBeVisible();
     await user.keyboard("{Escape}");
     view.unmount();
     workspace.runs.push(run("2026-11-10T09:00:00Z", 6));
-    render(page(<SeoWorkspace workspace={workspace} />));
+    const latestView = render(page(<SeoWorkspace workspace={workspace} />));
     const runs = within(screen.getByRole("group", { name: "Checks" }));
-    const newest = runs.getByRole("button", { name: "Nov 12 5 issues" });
-    const older = runs.getByRole("button", { name: "Nov 10 6 issues" });
+    const newest = runs.getByRole("button", {
+      name: "Nov 12 5 issues in this check",
+    });
+    const older = runs.getByRole("button", {
+      name: "Nov 10 6 issues in this check",
+    });
     expect(newest).toHaveAttribute("aria-pressed", "true");
     expect(older).toHaveAttribute("aria-pressed", "false");
     await user.click(older);
+    expect(older).toHaveAttribute("aria-pressed", "false");
+    await user.click(
+      screen.getByRole("button", { name: "Show the check from Nov 10" }),
+    );
     await waitFor(() => expect(older).toHaveAttribute("aria-pressed", "true"));
     expect(newest).toHaveAttribute("aria-pressed", "false");
     // The row shows the pick: the date fields stay closed.
@@ -823,9 +1060,75 @@ describe("SEO audit first run", () => {
     expect(newest).toHaveFocus();
     // A press on an entry picks it too.
     await user.click(older);
+    expect(older).toHaveAttribute("aria-pressed", "false");
+    await user.click(
+      screen.getByRole("button", { name: "Show the check from Nov 10" }),
+    );
     await waitFor(() => expect(older).toHaveAttribute("aria-pressed", "true"));
     await user.click(newest);
+    await user.click(
+      screen.getByRole("button", { name: "Show the check from Nov 12" }),
+    );
     await waitFor(() => expect(newest).toHaveAttribute("aria-pressed", "true"));
+    latestView.unmount();
+    await renderWorkspace(workspace, "?to=2026-11-11");
+    await user.click(
+      screen.getByRole("button", { name: /Nov 10 6 issues/, pressed: true }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Show the check from Nov 10" }),
+    );
+    expect(await screen.findByText(/Earlier check \(Nov 10\)/)).toBeVisible();
+  });
+
+  it("opens the added page count with the keyboard and lists only the current audit URLs in scope order", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const home = workspace.pages[0];
+    const pricing = {
+      ...home,
+      id: crypto.randomUUID(),
+      label: "Pricing",
+      url: "https://example.com/products/upgrade?plan=annual",
+    };
+    const outside = {
+      ...home,
+      id: crypto.randomUUID(),
+      label: "Support",
+      url: "https://example.com/help",
+    };
+    workspace.pages = [outside, home, pricing];
+    workspace.scope.pageIds = [pricing.id, home.id];
+    network(workspace);
+    await renderWorkspace(workspace);
+    const setup = within(screen.getByTestId("seo-setup"));
+    const heading = setup.getByRole("heading", {
+      level: 4,
+      name: /2 pages in this audit/,
+    });
+    const toggle = within(heading).getByRole("button", {
+      name: "2 pages in this audit",
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(setup.queryByRole("link", { name: pricing.url })).toBeNull();
+    const requests = vi.mocked(fetch).mock.calls.length;
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const links = setup.getAllByRole("link", { name: /^https:\/\// });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      pricing.url,
+      home.url,
+    ]);
+    expect(links.map((link) => link.textContent)).toEqual([
+      pricing.url,
+      home.url,
+    ]);
+    expect(setup.getByRole("button", { name: copy.addPage })).toBeVisible();
+    await user.keyboard(" ");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
+    expect(fetch).toHaveBeenCalledTimes(requests);
   });
 
   it("shows only the page step before a page is added", async () => {
@@ -843,6 +1146,9 @@ describe("SEO audit first run", () => {
     });
     await renderWorkspace(workspace);
     const setup = within(screen.getByTestId("seo-setup"));
+    expect(
+      setup.queryByRole("button", { name: /pages? in this audit/ }),
+    ).toBeNull();
     expect(setup.getAllByRole("listitem")).toHaveLength(1);
     expect(setup.getByRole("button", { name: copy.addPage })).toBeVisible();
     expect(
@@ -875,7 +1181,16 @@ describe("SEO audit first run", () => {
     await user.click(
       screen.getByRole("button", { name: copy.setup.skipGoogle }),
     );
-    expect(screen.getByText(copy.dispatchPaused)).toBeVisible();
+    const start = within(screen.getByTestId("seo-setup")).getByRole("button", {
+      name: copy.setup.pausedStart,
+    });
+    expect(start).toBeVisible();
+    expect(start).toHaveAttribute("aria-disabled", "true");
+    expect(start).toHaveAccessibleDescription(copy.setup.pausedReason);
+    // The reason is the line right above the button it blocks.
+    expect(start.previousElementSibling).toHaveTextContent(
+      copy.setup.pausedReason,
+    );
     expect(
       screen.queryByRole("button", { name: copy.runFullAudit }),
     ).toBeNull();
@@ -917,9 +1232,12 @@ describe("SEO audit first run", () => {
     await user.click(screen.getByRole("button", { name: copy.runFullAudit }));
     const submit = within(await screen.findByRole("dialog")).getByRole(
       "button",
-      { name: copy.analysis.submit },
+      { name: "Run full audit" },
     );
     await user.click(submit);
+    expect(vi.mocked(mutateSeo).mock.calls[0][0]).toMatchObject({
+      command: { kind: "request_analysis", body: { includeSitemaps: true } },
+    });
     expect(submit).toHaveAttribute("aria-busy", "true");
     workspace.analyses = [
       {
@@ -934,11 +1252,17 @@ describe("SEO audit first run", () => {
     ];
     finish({ ok: true, value: null });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Core accepted the check and its Task has not started: it waits, and no word says that it runs.
     expect(
-      screen.getByText((text) => text.startsWith(copy.setup.checkStartedNow)),
+      screen.getByText((text) => text.startsWith(copy.setup.checkRequestedNow)),
     ).toBeVisible();
+    expect(screen.queryByText(copy.setup.checkStartedNow)).toBeNull();
+    expect(screen.getByText(copy.setup.checkQueued)).toBeVisible();
+    // Neither the step, a badge, nor the status region says that it runs.
+    expect(screen.queryByText(copy.setup.checkRunning)).toBeNull();
+    expect(screen.queryByText(copy.setup.checkRunningBadge)).toBeNull();
     for (const button of screen.getAllByRole("button", {
-      name: copy.setup.checkRunningBadge,
+      name: copy.runs.queued,
     }))
       expect(button).toHaveAttribute("aria-disabled", "true");
   });
@@ -1063,7 +1387,8 @@ describe("SEO audit first run", () => {
     expect(screen.getByTestId("seo-agent-verdict")).toHaveTextContent(
       /^No check yet\. Run one to find issues\.$/,
     );
-    await user.click(screen.getByRole("button", { name: "Run a check" }));
+    expect(screen.queryByRole("button", { name: copy.runAnalysis })).toBeNull();
+    await user.click(screen.getByRole("button", { name: copy.runFullAudit }));
     expect(await screen.findByRole("dialog")).toBeVisible();
   });
 });
@@ -1150,6 +1475,8 @@ describe("SEO agent chat", () => {
     expect(
       await within(sheet).findByText(/The <title> is 82 characters\./),
     ).toBeVisible();
+    // A scope that names no pages shows no "0 pages".
+    expect(within(sheet).queryByText(/0 pages/)).toBeNull();
     expect(document.querySelector("img[src*='outside.example']")).toBeNull();
   });
 

@@ -7,6 +7,10 @@ const inputSchema = z
   .object({
     question: z.string(),
     idempotencyKey: z.string(),
+    plan: z
+      .object({ observationId: z.uuid(), audience: z.enum(["public", "task"]) })
+      .strict()
+      .optional(),
     scope: seoFilterQuerySchema.optional(),
   })
   .strict();

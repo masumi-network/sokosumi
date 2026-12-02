@@ -15,6 +15,9 @@ const {
   workspaceFindUniqueMock,
   socialPostGroupByMock,
   newsletterIssueGroupByMock,
+  userFindUniqueMock,
+  memberFindManyMock,
+  companyPersonFindManyMock,
 } = vi.hoisted(() => ({
   coworkerFindFirstMock: vi.fn(),
   hasAssignedOrganizationSeatMock: vi.fn(),
@@ -26,6 +29,9 @@ const {
   workspaceFindUniqueMock: vi.fn(),
   socialPostGroupByMock: vi.fn(),
   newsletterIssueGroupByMock: vi.fn(),
+  userFindUniqueMock: vi.fn(),
+  memberFindManyMock: vi.fn(),
+  companyPersonFindManyMock: vi.fn(),
 }));
 
 vi.mock("@sokosumi/database/helpers", async (importOriginal) => {
@@ -53,7 +59,9 @@ vi.mock("@sokosumi/database/repositories", async (importOriginal) => {
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     coworker: { findFirst: coworkerFindFirstMock },
-    member: { findFirst: memberFindFirstMock },
+    member: { findFirst: memberFindFirstMock, findMany: memberFindManyMock },
+    companyPerson: { findMany: companyPersonFindManyMock },
+    user: { findUnique: userFindUniqueMock },
     project: { findMany: projectFindManyMock },
     task: { findFirst: taskFindFirstMock },
     vendorGrant: { findUnique: vendorGrantFindUniqueMock },
@@ -70,6 +78,12 @@ vi.mock("@/middleware/auth", async (importOriginal) => ({
 }));
 
 const WORKSPACE_ID = "11111111-1111-7111-8111-111111111111";
+const ME = {
+  id: "user_123",
+  name: "Ada Lovelace",
+  image: null,
+  email: "ada@example.com",
+};
 const USER_AUTH_CONTEXT: AuthenticationContext = {
   actor: "user",
   userId: "user_123",
@@ -132,6 +146,9 @@ describe("GET /workspaces/calendar/sources", () => {
     vendorGrantFindUniqueMock.mockResolvedValue({ status: "GRANTED" });
     socialPostGroupByMock.mockResolvedValue([]);
     newsletterIssueGroupByMock.mockResolvedValue([]);
+    userFindUniqueMock.mockResolvedValue(ME);
+    memberFindManyMock.mockResolvedValue([]);
+    companyPersonFindManyMock.mockResolvedValue([]);
   });
 
   it("lists workspace and Project sources with their scheduling availability", async () => {
@@ -185,7 +202,17 @@ describe("GET /workspaces/calendar/sources", () => {
             isSchedulable: false,
           },
         ],
-        features: ["tasks", "social", "contacts", "marketing", "sokoBot"],
+        features: [
+          "tasks",
+          "social",
+          "contacts",
+          "marketing",
+          "sokoBot",
+          "leave",
+          "meetings",
+        ],
+        people: [ME],
+        canViewAs: false,
       },
       meta: expect.objectContaining({ requestId: "req_calendar_sources" }),
     });
@@ -270,6 +297,8 @@ describe("GET /workspaces/calendar/sources", () => {
       "contacts",
       "marketing",
       "sokoBot",
+      "leave",
+      "meetings",
     ]);
   });
 
@@ -497,11 +526,33 @@ describe("GET /workspaces/calendar/sources", () => {
     expect(socialPostGroupByMock).not.toHaveBeenCalled();
   });
 
-  it("rejects API-key access to Social post dates", async () => {
-    const response = await createApp({
-      ...USER_AUTH_CONTEXT,
-      authenticationMethod: "api_key",
-    }).request("http://localhost/calendar/sources?includeSocialPosts=true");
+  it.each(["api_key", "oauth"] as const)(
+    "gives a person's %s token Social post dates and every feature",
+    async (authenticationMethod) => {
+      const response = await createApp({
+        ...USER_AUTH_CONTEXT,
+        authenticationMethod,
+      }).request("http://localhost/calendar/sources?includeSocialPosts=true");
+
+      expect(response.status).toBe(200);
+      expect(socialPostGroupByMock).toHaveBeenCalled();
+      const body = await response.json();
+      expect(body.data.features).toEqual([
+        "tasks",
+        "social",
+        "contacts",
+        "marketing",
+        "sokoBot",
+        "leave",
+        "meetings",
+      ]);
+    },
+  );
+
+  it("rejects a Coworker's request for Social post dates", async () => {
+    const response = await createApp(COWORKER_AUTH_CONTEXT).request(
+      "http://localhost/calendar/sources?includeSocialPosts=true",
+    );
     expect(response.status).toBe(403);
     expect(socialPostGroupByMock).not.toHaveBeenCalled();
   });

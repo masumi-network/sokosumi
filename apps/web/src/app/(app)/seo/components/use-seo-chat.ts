@@ -6,7 +6,8 @@ import type {
 } from "@sokosumi/core-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useSeoChatLifecycle } from "@/hooks/effects/use-seo-chat-lifecycle";
 import { useSession } from "@/lib/auth/auth.client";
 import { seoViewerHeaders } from "@/lib/seo/owner";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -62,14 +63,7 @@ export function useSeoChat(model: SeoWorkspaceModel) {
   const pendingAttempt = useRef<{ fingerprint: string; key: string } | null>(
     null,
   );
-  useLayoutEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      controller.current?.abort();
-      pendingAttempt.current = null;
-    };
-  }, []);
+  useSeoChatLifecycle(alive, controller, pendingAttempt);
   const auditId = model.data.auditId;
   const key = seoChatKey(
     session?.session.activeOrganizationId,
@@ -132,7 +126,9 @@ export function useSeoChat(model: SeoWorkspaceModel) {
         ([name, value]) => name !== "tab" && value !== null,
       ),
     );
-    const fingerprint = JSON.stringify([auditId, scope, text]);
+    const draft = prompt === undefined ? model.chatDraft : null;
+    const plan = draft?.plan;
+    const fingerprint = JSON.stringify([auditId, scope, text, plan]);
     if (pendingAttempt.current?.fingerprint !== fingerprint)
       pendingAttempt.current = { fingerprint, key: crypto.randomUUID() };
     const idempotencyKey = pendingAttempt.current.key;
@@ -150,7 +146,7 @@ export function useSeoChat(model: SeoWorkspaceModel) {
           ),
         },
         signal: requestController.signal,
-        body: JSON.stringify({ question: text, idempotencyKey, scope }),
+        body: JSON.stringify({ question: text, idempotencyKey, scope, plan }),
       });
       if (!alive.current) return;
       if (response.status === 429) {
@@ -182,6 +178,10 @@ export function useSeoChat(model: SeoWorkspaceModel) {
       if (turn.status === "failed") {
         setError(t("chat.failed"));
         restore();
+      } else if (draft) {
+        model.setChatDraft((current) =>
+          current?.id === draft.id ? null : current,
+        );
       }
       await history.refetch();
     } catch {

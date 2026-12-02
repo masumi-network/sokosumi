@@ -5,6 +5,12 @@ export type CoworkerOffer = NonNullable<
   NonNullable<Coworker["metadata"]>["offers"]
 >[number];
 
+/** A member's time away from the Company tab, `YYYY-MM-DD` both ends. */
+export interface AwayStretch {
+  from: string;
+  to: string;
+}
+
 interface CoworkerProfile {
   llm?: string[];
   hosting?: string;
@@ -31,6 +37,8 @@ export interface CoworkerOption {
   /** Sort/recommend weight — higher surfaces first. From `Coworker.priority`. */
   priority?: number;
   profile?: CoworkerProfile;
+  /** Members only: their Company leave covering today. */
+  away?: AwayStretch;
   /** Curated ready-to-run task offers shown in the New Task picker. */
   offers?: CoworkerOffer[];
 }

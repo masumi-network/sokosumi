@@ -62,7 +62,7 @@ export async function renderAuthEntry(
         </>
       }
     >
-      <TermsNotice />
+      <TermsNotice mode={mode} brand={oauthRequest?.client?.brand} />
     </AuthFlow>
   );
 }

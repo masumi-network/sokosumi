@@ -1,5 +1,59 @@
-import { seoDeviceSchema } from "@/schemas/project-seo.schema";
-import type { LegacySeoReport, PublicSeoPayload } from "./project-seo-report";
+import { z } from "@hono/zod-openapi";
+import {
+  SEO_AUDIT_IDEA_LIMIT,
+  seoConversionSchema,
+  seoDeviceSchema,
+} from "@/schemas/project-seo.schema";
+import {
+  seoEstimateReasonFields,
+  seoFitSchema,
+  seoIntentClassSchema,
+} from "@/schemas/project-seo-keyword-estimate.schema";
+import type { LegacySeoReport } from "./project-seo-legacy-report";
+import { omitUndefinedProperties } from "./project-seo-public-report";
+import type { PublicSeoPayload } from "./project-seo-report";
+
+export const FEATURE_CHARS = 200;
+// DataForSEO keyword_difficulty: 0 to 100. A value Core cannot read is dropped: it must not fail the import.
+export const difficulty = z
+  .number()
+  .finite()
+  .min(0)
+  .max(100)
+  .nullable()
+  .optional()
+  .catch(undefined);
+
+// A page Report's estimate for a keyword. A value Core cannot read is dropped: it must not fail the import.
+export const estimate = {
+  conversion: seoConversionSchema.optional().catch(undefined),
+  feature: z
+    .string()
+    .trim()
+    .min(1)
+    .max(FEATURE_CHARS)
+    .optional()
+    .catch(undefined),
+  intentClass: seoIntentClassSchema.optional().catch(undefined),
+  fit: seoFitSchema.optional().catch(undefined),
+};
+// The estimate as a stored check holds it.
+export const storedEstimate = {
+  conversion: seoConversionSchema.nullable().optional(),
+  feature: z.string().max(FEATURE_CHARS).nullable().optional(),
+  ...seoEstimateReasonFields,
+};
+/** The estimate fields, for a result that carries no estimate. */
+export const ESTIMATE_KEYS = {
+  conversion: true,
+  feature: true,
+  intentClass: true,
+  fit: true,
+} as const;
+type Estimate = z.infer<z.ZodObject<typeof estimate>>;
+/** The estimate fields a Report row has. A field the row does not have stays absent. */
+const estimateOf = ({ conversion, feature, intentClass, fit }: Estimate) =>
+  omitUndefinedProperties({ conversion, feature, intentClass, fit });
 
 const keywordKey = (keyword: string) => keyword.normalize("NFKC").toLowerCase();
 
@@ -50,8 +104,7 @@ export function legacyReportKeywords(
           volume: row.volume,
           difficulty: difficultyOf(row.keyword),
           intent: row.intent,
-          conversion: row.conversion,
-          feature: row.feature,
+          ...estimateOf(row),
           source: "focus",
           sourceRef: result.snapshotId,
           observedAt: at,
@@ -74,6 +127,7 @@ export function legacyReportKeywords(
         sourceRef: result.snapshotId,
         observedAt: at,
       });
+  const broad = !!result.keywordOpportunities?.editorialResearch;
   for (const row of result.rankingData?.gaps ?? [])
     keywords.push({
       keyword: row.keyword,
@@ -85,11 +139,16 @@ export function legacyReportKeywords(
       volume: row.bestVolume,
       difficulty: difficultyOf(row.keyword),
       intent: null,
+      // The SEO bot labels a gap since its combined rank call; an older Report's gap has no estimate.
+      ...estimateOf(row),
       source: "gap",
+      ...(broad && { ideaRank: null }),
       sourceRef: result.snapshotId,
       observedAt: at,
     });
-  for (const row of result.keywordOpportunities?.list ?? [])
+  const ideas = result.keywordOpportunities?.list ?? [];
+  const eligible = broad ? ideas.slice(0, SEO_AUDIT_IDEA_LIMIT) : ideas;
+  for (const [index, row] of eligible.entries())
     keywords.push({
       keyword: row.keyword,
       pageUrl,
@@ -100,9 +159,10 @@ export function legacyReportKeywords(
       volume: row.volume,
       difficulty: row.difficulty ?? null,
       intent: row.intent,
-      conversion: row.conversion,
-      feature: row.feature,
+      ...estimateOf(row),
+      ...(row.editorial && { editorial: row.editorial }),
       source: "opportunity",
+      ...(broad && { ideaRank: index + 1 }),
       sourceRef: result.snapshotId,
       observedAt: at,
     });

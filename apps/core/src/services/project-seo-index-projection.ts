@@ -8,6 +8,7 @@ import {
   type SeoWorkspaceQuery,
 } from "@/schemas/project-seo.schema";
 import { seoTaskIndexingResultSchema } from "@/schemas/seo-task-indexing.schema";
+import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
 import { matchesSeoPeriod, normalizeSeoUrl } from "./project-seo-store";
 
 const INDEXING_ROW_ID = "AC-20";
@@ -18,7 +19,9 @@ export function newestIndexStatus(
   selectedUrls: Set<string>,
 ): ProjectSeoWorkspace["indexStatus"] {
   const pages = new Map<string, SeoIndexedPage & { checkedAt: string }>();
-  for (const source of sources)
+  for (const source of sources.toSorted(
+    (a, b) => b.at.getTime() - a.at.getTime(),
+  ))
     for (const page of source.pages) {
       const url = normalizeSeoUrl(page.pageUrl);
       if (selectedUrls.has(url) && !pages.has(url))
@@ -40,6 +43,74 @@ function assessmentParent(
   return auditedUrls.has(parent) && new URL(url).host === new URL(parent).host
     ? parent
     : null;
+}
+
+/** The pages whose public report already names a Google indexing issue: the private issue there counts once. */
+export function indexingIssuePages(
+  findings: { rowId: string; severity: string; pageUrl: string }[],
+) {
+  return new Set(
+    findings.flatMap((finding) =>
+      finding.rowId === INDEXING_ROW_ID &&
+      SEO_ISSUE_SEVERITIES.has(finding.severity)
+        ? [normalizeSeoUrl(finding.pageUrl)]
+        : [],
+    ),
+  );
+}
+
+/** This viewer's readable Search Console result of one audit Task, or null. */
+function taskIndexing(privateRows: ProjectSeoObservation[], taskId: string) {
+  const source = privateRows.find(
+    (row) =>
+      row.kind === "index_triage" &&
+      row.source === "seo_worker" &&
+      row.visibility === "PRIVATE" &&
+      row.ownerId &&
+      row.sourceTaskId === taskId,
+  );
+  const triage =
+    source && seoTaskIndexingResultSchema.safeParse(source.payload);
+  return triage?.success && triage.data.taskId === taskId ? triage.data : null;
+}
+
+/** The Search Console issues of one audited page and its related URLs that the public report does not name. */
+function pageIndexIssues(
+  valid: ReturnType<typeof taskIndexing>,
+  audited: ReadonlySet<string>,
+  normalized: string,
+  named: boolean,
+) {
+  const assessments = new Map(
+    (valid?.assessments ?? [])
+      .filter(
+        (page) =>
+          assessmentParent(page.pageUrl, valid?.auditPageUrl, audited) ===
+          normalized,
+      )
+      .map((page) => [normalizeSeoUrl(page.pageUrl), page]),
+  );
+  return [...assessments].filter(
+    ([url, page]) =>
+      page.report && page.status === "issue" && !(named && url === normalized),
+  );
+}
+
+/** The Search Console issues one audit Task adds on `scope`, as indexAuditFindings counts them, without its payload. */
+export function auditIndexIssueCount(
+  privateRows: ProjectSeoObservation[],
+  taskId: string,
+  audited: ReadonlySet<string>,
+  scope: ReadonlySet<string>,
+  named: ReadonlySet<string>,
+) {
+  const valid = taskIndexing(privateRows, taskId);
+  if (!valid) return 0;
+  let count = 0;
+  for (const url of audited)
+    if (scope.has(url))
+      count += pageIndexIssues(valid, audited, url, named.has(url)).length;
+  return count;
 }
 
 /** Only the requesting viewer's private rows are loaded by the workspace service. */
@@ -84,7 +155,7 @@ export function newestIndexTriage(
         ...page,
         ...(parent !== url ? { auditPageUrl: parent } : {}),
         taskId: parsed.data.taskId,
-        checkedAt: parsed.data.checkedAt,
+        checkedAt: page.checkedAt ?? parsed.data.checkedAt,
       });
     }
   }
@@ -110,43 +181,16 @@ export function indexAuditFindings(
     if (!payload.success) continue;
     const audited = new Set(payload.data.pageUrls.map(normalizeSeoUrl));
     auditedPagesForTask.set(audit.sourceTaskId, audited);
-    const source = privateRows.find(
-      (row) =>
-        row.kind === "index_triage" &&
-        row.source === "seo_worker" &&
-        row.visibility === "PRIVATE" &&
-        row.ownerId &&
-        row.sourceTaskId === audit.sourceTaskId,
-    );
-    const triage =
-      source && seoTaskIndexingResultSchema.safeParse(source.payload);
-    const valid =
-      triage?.success && triage.data.taskId === audit.sourceTaskId
-        ? triage.data
-        : null;
+    const valid = taskIndexing(privateRows, audit.sourceTaskId);
+    const named = indexingIssuePages(payload.data.findings);
     const visibleDate = matchesSeoPeriod(audit.observedAt, query);
-    for (const pageUrl of payload.data.pageUrls) {
-      const normalized = normalizeSeoUrl(pageUrl);
+    for (const normalized of audited) {
       if (!selectedUrls.has(normalized)) continue;
-      const duplicate = payload.data.findings.some(
-        (finding) =>
-          finding.rowId === INDEXING_ROW_ID &&
-          normalizeSeoUrl(finding.pageUrl) === normalized,
-      );
-      const assessments = new Map(
-        (valid?.assessments ?? [])
-          .filter(
-            (page) =>
-              assessmentParent(page.pageUrl, valid?.auditPageUrl, audited) ===
-              normalized,
-          )
-          .map((page) => [normalizeSeoUrl(page.pageUrl), page]),
-      );
-      const issues = [...assessments].filter(
-        ([url, page]) =>
-          page.report &&
-          page.status === "issue" &&
-          !(duplicate && url === normalized),
+      const issues = pageIndexIssues(
+        valid,
+        audited,
+        normalized,
+        named.has(normalized),
       );
       if (issues.length)
         counts.set(audit.id, (counts.get(audit.id) ?? 0) + issues.length);
@@ -158,7 +202,7 @@ export function indexAuditFindings(
         findings.push({
           id: `${audit.id}:google-index:${url}`,
           observationId: audit.id,
-          pageUrl,
+          pageUrl: normalized,
           ...(url !== normalized ? { relatedPageUrl: assessment.pageUrl } : {}),
           device: null,
           rowId: INDEXING_ROW_ID,
@@ -167,12 +211,12 @@ export function indexAuditFindings(
           evidence: [
             assessment.reason,
             ...assessment.evidence,
-            `Google indexing status checked at ${valid.checkedAt}.`,
+            `Google indexing status checked at ${assessment.checkedAt ?? valid.checkedAt}.`,
           ],
           suggestedFix: assessment.suggestedFix,
           visibility: "PRIVATE",
           sourceRef: valid.receiptHash,
-          observedAt: valid.checkedAt,
+          observedAt: assessment.checkedAt ?? valid.checkedAt,
         });
     }
   }

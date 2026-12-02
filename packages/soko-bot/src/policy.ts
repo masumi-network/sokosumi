@@ -1,3 +1,4 @@
+import type { DecisionReceipt } from "./decision-receipts.js";
 import {
   SOKO_BOT_SEO_CAPABILITIES,
   SOKO_BOT_SEO_READ_CAPABILITIES,
@@ -18,6 +19,7 @@ export type SokoBotRoute = (typeof SOKO_BOT_ROUTES)[number];
 export const SOKO_BOT_CAPABILITIES = [
   ...SOKO_BOT_SEO_CAPABILITIES,
   "refresh_context",
+  "read_context",
   "find_coworkers",
   "create_task",
   "update_task",
@@ -29,6 +31,9 @@ export const SOKO_BOT_CAPABILITIES = [
   "reply_to_task",
   "update_assigned_task",
   "link_tasks",
+  "set_task_parent",
+  "list_followed_tasks",
+  "stop_following_task",
   "find_agents",
   "get_agent_input_schema",
   "hire_agent",
@@ -41,11 +46,15 @@ export const SOKO_BOT_CAPABILITIES = [
   "update_schedule",
   "manage_reminder",
   "delete_schedule",
+  "save_task_schedule",
+  "delete_task_schedule",
   "list_chats",
   "read_chat",
   "post_chat",
   "open_direct_chat",
   "ask_coworker",
+  "send_message",
+  "list_recipients",
   "list_files",
   "read_file",
   "list_tables",
@@ -61,6 +70,7 @@ export const SOKO_BOT_CAPABILITIES = [
   "get_image",
   "generate_video",
   "get_video",
+  "generate_talking_video",
   "generate_voiceover",
   "list_skills",
   "install_skill",
@@ -85,6 +95,9 @@ export const SOKO_BOT_CAPABILITIES = [
   "export_contacts_to_table",
   "find_people",
   "enrich_contact",
+  "fundraising_pipeline",
+  "investor_warm_paths",
+  "find_investors",
   "create_project",
   "update_project",
   "list_integrations",
@@ -96,6 +109,9 @@ export const SOKO_BOT_CAPABILITIES = [
   "list_integration_tools",
   "read_integration_tool",
   "run_integration_tool",
+  "list_mcp_tools",
+  "read_mcp_tool",
+  "run_mcp_tool",
   "list_project_social_accounts",
   "get_posting_instructions",
   "list_ad_accounts",
@@ -133,6 +149,7 @@ export const SOKO_BOT_CAPABILITIES = [
   "update_newsletter_subscriber",
   "remove_newsletter_subscriber",
   "update_social_post",
+  "update_social_posts",
   "schedule_social_post",
   "cancel_social_post",
   "publish_social_post",
@@ -151,9 +168,26 @@ export const SOKO_BOT_CAPABILITIES = [
   "search_exa",
   "read_social_profile",
   "read_writing_skill",
+  "read_skill",
   "find_style_references",
+  "write_month_pieces",
+  "write_strategy",
+  "read_calendar",
+  "read_strategy",
+  "read_brand_brain",
+  "read_report",
+  "read_competitor_moves",
+  "read_trend_breakouts",
+  "read_trend_post",
   "list_social_comments",
   "handle_social_comment",
+  "read_seo",
+  "research_keywords",
+  "research_competitor_keywords",
+  "check_search_rankings",
+  "save_seo_suggestions",
+  "check_competitors",
+  "save_competitor_feed",
   "start_background_run",
   "list_background_runs",
   "stop_background_run",
@@ -188,6 +222,39 @@ export function isSokoBotAnnouncementCapability(
 }
 
 /**
+ * Cuso's reads of what his organized context leaves out (cmo-v23): the
+ * calendar, the strategy's parts, the Brand Brain's sections, the reports and
+ * the competitor moves. Read-only, capped, and only his own Project's.
+ */
+export const SOKO_BOT_CMO_READ_CAPABILITIES = [
+  "read_calendar",
+  "read_strategy",
+  "read_brand_brain",
+  "read_report",
+  "read_competitor_moves",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotCmoReadCapability(value: string): boolean {
+  return (SOKO_BOT_CMO_READ_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
+ * Opt-in CMO Trend Radar read tools. Offered only on CMO versions with
+ * `trendRadar: true`, keeping frozen `cmo-v1..cmo-v29` and all non-CMO
+ * versions untouched.
+ */
+export const SOKO_BOT_CMO_TREND_CAPABILITIES = [
+  "read_trend_breakouts",
+  "read_trend_post",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotCmoTrendCapability(
+  value: string,
+): value is (typeof SOKO_BOT_CMO_TREND_CAPABILITIES)[number] {
+  return (SOKO_BOT_CMO_TREND_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
  * Tools only CMO (Cuso) bots carry. They write the bot's own marketing
  * workspace (Brand Brain, strategy), so a CMO bot has them on every turn and
  * no other bot ever does; `applyVersionCapabilities` enforces both.
@@ -202,13 +269,46 @@ export const SOKO_BOT_CMO_CAPABILITIES = [
   "read_writing_skill",
   // Old ads, posters and labels a picture can take its look from.
   "find_style_references",
+  // Core writes the month's pieces at once (cmo-v6's production run).
+  "write_month_pieces",
+  // Core writes, checks and saves the strategy in one step (cmo-v25).
+  "write_strategy",
+  // What an organized context leaves out, read when a turn needs it (cmo-v23).
+  ...SOKO_BOT_CMO_READ_CAPABILITIES,
   // The daily reply round: comments on the Project's own posts.
   "list_social_comments",
   "handle_social_comment",
+  // The SEO tab: the weekly audit, Search Console, keyword research, the
+  // searches that name a competitor, the SEO specialist's position checks,
+  // and the articles and page changes.
+  "read_seo",
+  "research_keywords",
+  "research_competitor_keywords",
+  "check_search_rankings",
+  "save_seo_suggestions",
 ] as const satisfies readonly SokoBotCapability[];
 
 export function isSokoBotCmoCapability(value: string): boolean {
   return (SOKO_BOT_CMO_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
+ * A Project's competitor monitoring: what Core's weekly check found, and
+ * the week's feed. Core offers them to a bot only while the weekly check is
+ * on for a Project it works in, and checks the Project again on each call.
+ * A CMO bot always carries them: its check runs while it is paid for.
+ */
+export const SOKO_BOT_COMPETITOR_CAPABILITIES = [
+  "check_competitors",
+  "save_competitor_feed",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotCompetitorCapability(
+  value: string,
+): value is (typeof SOKO_BOT_COMPETITOR_CAPABILITIES)[number] {
+  return (SOKO_BOT_COMPETITOR_CAPABILITIES as readonly string[]).includes(
+    value,
+  );
 }
 
 /**
@@ -271,123 +371,23 @@ export function isSokoBotSandboxCapability(
   return (SOKO_BOT_SANDBOX_CAPABILITIES as readonly string[]).includes(value);
 }
 
-/**
- * Tools whose effect leaves Sokosumi, reaches another person, or runs later
- * without the taint. Once a turn has read the open web or run a shell command,
- * Core refuses these and the bot has to ask the owner first: a fetched page
- * must not be able to send mail, brief a Coworker, or queue either for a
- * later, clean turn.
- */
-export const SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES = [
-  "request_seo_analysis",
-  "hire_agent",
-  // Mail leaves the owner's mailbox; a page the bot read must not send it.
-  "send_email_draft",
-  "update_emails",
-  // A skill is instructions the bot follows from then on; a page it read
-  // must not be able to install one.
-  "install_skill",
-  "provide_job_input",
-  "run_integration_tool",
-  "upload_file",
-  // Deleting is for good; a page the bot read must not pick what goes.
-  "delete_file",
-  // Spends credits, and its prompt is the kind of thing a page can inject.
-  "generate_image",
-  "newsletter_draft_issue",
-  "create_newsletter_issue",
-  "update_newsletter_issue",
-  "delete_newsletter_issue",
-  "submit_newsletter_issue",
-  "update_newsletter_settings",
-  // Subscribing emails people a confirmation; a page must not pick who.
-  "add_newsletter_subscriber",
-  "import_newsletter_subscribers",
-  "add_newsletter_subscribers_from_contacts",
-  "update_newsletter_subscriber",
-  "remove_newsletter_subscriber",
-  "generate_video",
-  // Spends the owner's money on words a page could have written.
-  "generate_voiceover",
-  "post_chat",
-  "open_direct_chat",
-  // The question is a prompt for a Coworker; a page must not write it.
-  "ask_coworker",
-  "reply_to_task",
-  "assign_task",
-  "update_assigned_task",
-  "create_schedule",
-  "update_schedule",
-  "manage_reminder",
-  "create_social_post",
-  "update_social_post",
-  "schedule_social_post",
-  "cancel_social_post",
-  "publish_social_post",
-  "create_ad_campaign",
-  "update_ad_campaign",
-  "edit_ad_campaign",
-  "delete_ad_campaign",
-  // A brief is a prompt for a turn with this one's tools; a page must not write it.
-  "start_background_run",
-  "wait_for",
-  // Words every Sokosumi user will read; a page must not write or show them.
-  "save_announcement",
-  "publish_announcement",
-] as const satisfies readonly SokoBotCapability[];
+export * from "./policy-taint.js";
 
-/**
- * The tainted tools that stay refused even on work the owner asked for: they
- * reach people or systems beyond the owner's own workspace. The rest — briefing
- * a Coworker, hiring, saving to Files — is what a chained job the owner set
- * out ("research, build the site, have it reviewed") is made of. Social posts
- * are neither: see SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES.
- */
-/**
- * The one Social tool a tainted turn may still use on work the owner asked
- * for: "research the launch, cut a video and schedule it" is one piece of
- * work, done as one new post carrying its words, media and time. The post
- * waits for a person's approval. Changing, rescheduling, cancelling or
- * publishing a post stay refused (see the outward list): a script in the
- * turn can call these tools too, and an approved post must not change
- * under it.
- */
-export const SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES = [
-  "create_social_post",
-] as const satisfies readonly (typeof SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES)[number][];
-
-export const SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES = [
-  "run_integration_tool",
-  "post_chat",
-  "open_direct_chat",
-  "update_social_post",
-  "schedule_social_post",
-  "cancel_social_post",
-  "publish_social_post",
-  // Other people's newsletter subscriptions, and the emails that confirm them.
-  "add_newsletter_subscriber",
-  "import_newsletter_subscribers",
-  "add_newsletter_subscribers_from_contacts",
-  "update_newsletter_subscriber",
-  "remove_newsletter_subscriber",
-  "create_ad_campaign",
-  "update_ad_campaign",
-  "edit_ad_campaign",
-  "delete_ad_campaign",
-  "publish_announcement",
-] as const satisfies readonly (typeof SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES)[number][];
-
-const DIRECT_READ_CAPABILITIES = [
+export const SOKO_BOT_DIRECT_READ_CAPABILITIES = [
   ...SOKO_BOT_SEO_READ_CAPABILITIES,
   "refresh_context",
+  // What a small packet (v38) lists in its map but does not show.
+  "read_context",
   "get_task_status",
   "preview_result",
   "list_tasks",
+  "list_followed_tasks",
   "get_job_status",
   "read_memory",
   "list_schedules",
   "list_chats",
   "read_chat",
+  "list_recipients",
   "list_files",
   "read_file",
   "get_image",
@@ -403,6 +403,8 @@ const DIRECT_READ_CAPABILITIES = [
   "search_companies",
   "get_company",
   "find_contact_duplicates",
+  "fundraising_pipeline",
+  "investor_warm_paths",
   "list_integrations",
   "find_integrations",
   "search_inbox",
@@ -413,6 +415,9 @@ const DIRECT_READ_CAPABILITIES = [
   "list_integration_tools",
   // Only tools Composio marks read-only; Core refuses the rest.
   "read_integration_tool",
+  // The owner's MCP servers; only tools the owner labelled as reading.
+  "list_mcp_tools",
+  "read_mcp_tool",
   "list_project_social_accounts",
   "get_posting_instructions",
   "list_ad_accounts",
@@ -441,10 +446,13 @@ const DIRECT_READ_CAPABILITIES = [
   "find_agents",
 ] as const satisfies readonly SokoBotCapability[];
 
+const DIRECT_READ_CAPABILITIES = SOKO_BOT_DIRECT_READ_CAPABILITIES;
+
 /** Social posts can publish externally, including edits to already queued content. */
 const SOCIAL_WRITE_CAPABILITIES = [
   "create_social_post",
   "update_social_post",
+  "update_social_posts",
   "schedule_social_post",
   "cancel_social_post",
   "publish_social_post",
@@ -464,13 +472,19 @@ const BACKGROUND_RUN_CAPABILITIES = [
   "stop_background_run",
 ] as const satisfies readonly SokoBotCapability[];
 
-/** Follow-ups the bot sets up for itself; never need owner approval. */
+/**
+ * Follow-ups the bot sets up for itself, and the workspace's Task Schedules
+ * it keeps for the owner. Core asks the owner's own chat for a change to a
+ * Task Schedule someone else made.
+ */
 const SCHEDULE_CAPABILITIES = [
   "wait_for",
   "create_schedule",
   "update_schedule",
   "manage_reminder",
   "delete_schedule",
+  "save_task_schedule",
+  "delete_task_schedule",
 ] as const satisfies readonly SokoBotCapability[];
 
 /**
@@ -499,6 +513,7 @@ const CONTACT_WRITE_CAPABILITIES = [
   "export_contacts_to_table",
   "find_people",
   "enrich_contact",
+  "find_investors",
 ] as const satisfies readonly SokoBotCapability[];
 
 /** Writes into chat and the owner's Drive; not available on read-only routes. */
@@ -524,6 +539,8 @@ const CHAT_FILE_WRITE_CAPABILITIES = [
   // Opens a private channel of the owner, the bot and Coworkers and asks them
   // something. Nobody else is in it, so it is not an outward post.
   "ask_coworker",
+  // Writes to whoever the bot names, in a room Core picks with a person in it.
+  "send_message",
   "upload_file",
   "move_file",
   "delete_file",
@@ -534,6 +551,7 @@ const CHAT_FILE_WRITE_CAPABILITIES = [
   "save_email_attachment",
   "generate_image",
   "generate_video",
+  "generate_talking_video",
   "generate_voiceover",
   "create_table",
   "write_table_rows",
@@ -545,6 +563,8 @@ const CHAT_FILE_WRITE_CAPABILITIES = [
   // Runs a real tool on a connected account (send, create, update). It is a
   // write in every sense, so it belongs with the writes rather than the reads.
   "run_integration_tool",
+  // The same for a tool of the owner's MCP servers (ADR 0074).
+  "run_mcp_tool",
   // A draft nobody sees; publishing it is Core-checked on the owner's word.
   "save_announcement",
   "publish_announcement",
@@ -570,6 +590,38 @@ export const SOKO_BOT_BOT_TO_BOT_CAPABILITIES = [
   "list_tasks",
   "get_job_status",
 ] as const satisfies readonly SokoBotCapability[];
+
+/**
+ * Everything a Preprod turn may use (owner decision of 2026-11-28): talk,
+ * reads that change nothing, and hiring an Agent with its status and input.
+ * Every other tool writes something shared or Mainnet-only that a rebuild of
+ * Preprod could not remove.
+ */
+export const SOKO_BOT_PREPROD_CAPABILITIES = [
+  "refresh_context",
+  "get_task_status",
+  "list_tasks",
+  "list_followed_tasks",
+  "preview_result",
+  "read_memory",
+  "list_schedules",
+  "list_chats",
+  "read_chat",
+  "list_files",
+  "read_file",
+  "list_tables",
+  "read_table",
+  "list_skills",
+  "find_agents",
+  "get_agent_input_schema",
+  "hire_agent",
+  "get_job_status",
+  "provide_job_input",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotPreprodCapability(value: string): boolean {
+  return (SOKO_BOT_PREPROD_CAPABILITIES as readonly string[]).includes(value);
+}
 
 /**
  * Whether a hire exceeds what a turn nobody asked for may commit.
@@ -635,6 +687,8 @@ export const SOKO_BOT_ROUTE_CAPABILITIES = {
     "reply_to_task",
     "update_assigned_task",
     "link_tasks",
+    "set_task_parent",
+    "stop_following_task",
   ],
   HIRE_AGENT: [
     ...OWNER_BASE_CAPABILITIES,
@@ -663,6 +717,8 @@ export const SOKO_BOT_ROUTE_CAPABILITIES = {
     "reply_to_task",
     "update_assigned_task",
     "link_tasks",
+    "set_task_parent",
+    "stop_following_task",
     "find_coworkers",
     "create_task",
   ],
@@ -705,7 +761,13 @@ export function capabilitiesForClassification(
   > = {
     MEMORY: ["update_memory", ...SKILL_CAPABILITIES],
     SCHEDULE: SCHEDULE_CAPABILITIES,
-    CHAT: ["post_chat", "open_direct_chat", "ask_coworker", "wait_for"],
+    CHAT: [
+      "post_chat",
+      "open_direct_chat",
+      "ask_coworker",
+      "send_message",
+      "wait_for",
+    ],
     // A table the owner asks for is a Files table, not a markdown file.
     FILE: [
       "upload_file",
@@ -714,6 +776,7 @@ export function capabilitiesForClassification(
       "save_email_attachment",
       "generate_image",
       "generate_video",
+      "generate_talking_video",
       "generate_voiceover",
       "wait_for",
       "create_table",
@@ -723,6 +786,7 @@ export function capabilitiesForClassification(
     ],
     INTEGRATION: [
       "run_integration_tool",
+      "run_mcp_tool",
       "update_emails",
       "draft_email",
       "send_email_draft",
@@ -764,6 +828,24 @@ export interface TurnClassification {
   unsureRoute?: SokoBotRoute;
   /** Jev's soft reads of a typed message: hints for context, never gates. */
   signals?: SokoBotTurnSignals;
+  /** How much work Jev reads in a typed message; picks the turn's model. */
+  complexity?: SokoBotTurnComplexity;
+  /** Route decision receipt persisted when `version.decisionReceipts` is on. */
+  decisionReceipt?: DecisionReceipt;
+}
+
+export const SOKO_BOT_TURN_COMPLEXITIES = [
+  "SIMPLE",
+  "NORMAL",
+  "COMPLEX",
+] as const;
+
+/** Jev's label and the probability it gave each option. */
+export interface SokoBotTurnComplexity {
+  label: (typeof SOKO_BOT_TURN_COMPLEXITIES)[number];
+  probabilities: Partial<
+    Record<(typeof SOKO_BOT_TURN_COMPLEXITIES)[number], number>
+  >;
 }
 
 /** Probabilities, 0–1, that a typed message does each of these. */

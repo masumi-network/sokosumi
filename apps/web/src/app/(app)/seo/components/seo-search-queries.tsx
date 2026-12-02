@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Plug, RefreshCw, Settings2 } from "lucide-react";
+import { Plug, RefreshCw, Settings2 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -15,7 +16,7 @@ import {
 } from "@/components/ui/table";
 import { type SeoBrandView, seoBrandRows } from "./seo-brand-model";
 import { SeoBrandSplit } from "./seo-brand-terms";
-import { SeoCsvButton } from "./seo-csv-button";
+import { SeoExportMenu } from "./seo-export-menu";
 import { seoQueriesExport } from "./seo-export-model";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import {
@@ -25,7 +26,6 @@ import {
   positionBuckets,
   SEO_DEFAULT_QUERY_SORT,
   SEO_POSITION_BUCKETS,
-  type SeoQuerySort,
   type SeoQuerySortKey,
   sortQueryRows,
 } from "./seo-search-model";
@@ -37,9 +37,10 @@ import {
   SeoPeriod,
   SeoSection,
 } from "./seo-shared";
+import { SeoSortHead } from "./seo-sort-head";
 import { savedSeoStatistics, seoQueryPeriod } from "./seo-statistics-model";
 import { seoSearchTypeHasQueries } from "./seo-traffic-model";
-import { useSearchConsoleConnected } from "./use-seo-connection";
+import { useSeoConnectionStatus } from "./use-seo-connection";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /** Fewer queries than this read faster as rows than as position buckets. */
@@ -51,37 +52,6 @@ const SORT_COLUMNS: { key: SeoQuerySortKey; label: string }[] = [
   { key: "ctr", label: "queries.ctr" },
   { key: "averagePosition", label: "queries.position" },
 ];
-
-function SortHead({
-  column,
-  sort,
-  onSort,
-}: {
-  column: (typeof SORT_COLUMNS)[number];
-  sort: SeoQuerySort;
-  onSort: (key: SeoQuerySortKey) => void;
-}) {
-  const t = useTranslations("App.Seo");
-  const active = sort.key === column.key;
-  const Arrow = sort.ascending ? ArrowUp : ArrowDown;
-  return (
-    <TableHead
-      className="text-right"
-      aria-sort={
-        active ? (sort.ascending ? "ascending" : "descending") : undefined
-      }
-    >
-      <button
-        type="button"
-        className="hover:text-foreground inline-flex items-center gap-1 font-medium"
-        onClick={() => onSort(column.key)}
-      >
-        {t(column.label)}
-        {active ? <Arrow className="size-3" aria-hidden /> : null}
-      </button>
-    </TableHead>
-  );
-}
 
 /** Measured Search Console rows. Not search volume and not a live rank. */
 export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
@@ -106,8 +76,20 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
   const canSync = model.data.availableActions.canSyncMetrics;
   // Only the empty card asks: a connected account with nothing synced is not "not connected".
   const hasQueries = seoSearchTypeHasQueries(model.filters.searchType);
-  const connected = useSearchConsoleConnected(hasQueries && !source && !saved);
-  const empty = saved ? "notLoaded" : connected ? "notSynced" : "notConnected";
+  const connection = useSeoConnectionStatus(
+    "search_console",
+    hasQueries && !source && !saved,
+  ).status;
+  const status = connection.isError ? undefined : connection.data?.status;
+  const empty = saved
+    ? "notLoaded"
+    : status === "connected"
+      ? "notSynced"
+      : status === "not_connected"
+        ? "notConnected"
+        : null;
+  const checkFailed = connection.isError || status === "unavailable";
+
   const [brandView, setBrandView] = useState<SeoBrandView>("all");
   const rows = sortQueryRows(
     seoBrandRows(model.filteredQueries, model.data.brandTerms ?? [], brandView),
@@ -122,15 +104,25 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
       .filter((keyword) => keyword.saved)
       .map((keyword) => normalizeQuery(keyword.keyword)),
   );
+  if (!source && !hasQueries)
+    return (
+      <p className="text-muted-foreground px-2 text-sm">
+        {t("traffic.noQueryData")}
+      </p>
+    );
   return (
     <SeoSection
       title={t("queries.title")}
-      foot={
-        rows.length ? (
-          <SeoCsvButton
+      description={t("queries.purpose")}
+      actions={
+        // The unfiltered list: a search or brand view that leaves nothing keeps the menu, so a failed copy can finish.
+        source?.rows.length ? (
+          <SeoExportMenu
             name="search-queries"
-            title={t("queries.title")}
-            table={() => seoQueriesExport(rows, t)}
+            titleKey="queries.title"
+            workspace={model.data}
+            table={(report) => seoQueriesExport(rows, report)}
+            empty={!rows.length}
           />
         ) : undefined
       }
@@ -156,12 +148,56 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
           onView={setBrandView}
         />
       ) : null}
-      {!source && !hasQueries ? (
+      {/* While the connection is read, a card titled "Search Console" over "Loading" read as a setup prompt. The
+          rows come as bones; the status text is for a screen reader. */}
+      {!source && !empty && connection.isLoading ? (
+        <div
+          role="status"
+          data-testid="seo-queries-loading"
+          className={HOLDER_ITEM_CLASS}
+        >
+          <p className="sr-only">{t("queries.loading")}</p>
+          <div className="space-y-2 p-3">
+            {[0, 1, 2, 3].map((row) => (
+              <Skeleton key={row} className="h-8 w-full" />
+            ))}
+          </div>
+        </div>
+      ) : !source && !empty ? (
         <SeoEmpty
-          title={t("traffic.noQueryData")}
-          body={t("traffic.noQueryDataBody")}
-        />
-      ) : !source ? (
+          title={t("statistics.search_console")}
+          body={
+            checkFailed
+              ? t("connections.loadFailed")
+              : status === "needs_reconnect"
+                ? t("connections.needsReconnect", {
+                    provider: t("statistics.search_console"),
+                  })
+                : status === "pending"
+                  ? t("connections.pending")
+                  : t("loading")
+          }
+        >
+          {checkFailed ? (
+            // With a sync allowed, the Traffic report above retries this same connection read.
+            canSync ? null : (
+              <Button
+                variant="outline"
+                onClick={() => void connection.refetch()}
+              >
+                {t("retry")}
+              </Button>
+            )
+          ) : canSync && status ? (
+            <Button
+              variant="outline"
+              onClick={() => model.openStatistics("search_console")}
+            >
+              {t("manageStatistics")}
+            </Button>
+          ) : null}
+        </SeoEmpty>
+      ) : !source && empty ? (
         <SeoEmpty
           title={t(`queries.${empty}`)}
           body={t(`queries.${empty}Body`)}
@@ -176,8 +212,12 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
               variant="outline"
               onClick={() => model.openStatistics("search_console")}
             >
-              {connected ? <Settings2 /> : <Plug />}
-              {t(connected ? "manageStatistics" : "queries.connect")}
+              {empty === "notConnected" ? <Plug /> : <Settings2 />}
+              {t(
+                empty === "notConnected"
+                  ? "queries.connect"
+                  : "manageStatistics",
+              )}
             </Button>
           ) : null}
         </SeoEmpty>
@@ -243,11 +283,13 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
                 <TableRow>
                   <TableHead>{t("queries.query")}</TableHead>
                   {SORT_COLUMNS.map((column) => (
-                    <SortHead
+                    <SeoSortHead
                       key={column.key}
-                      column={column}
-                      sort={sort}
-                      onSort={(key) => setSort(nextQuerySort(sort, key))}
+                      className="text-right"
+                      label={t(column.label)}
+                      active={sort.key === column.key}
+                      ascending={sort.ascending}
+                      onSort={() => setSort(nextQuerySort(sort, column.key))}
                     />
                   ))}
                   <TableHead>

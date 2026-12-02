@@ -2,6 +2,7 @@ import "server-only";
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { SEO_AUDIT_LIST_PAGE_MAX } from "@/app/seo/components/seo-audit-status";
 import { canImportSeoTask } from "@/app/seo/seo-import-model";
 import { seoFilterQuerySchema } from "@/app/seo/seo-query";
 import {
@@ -19,6 +20,7 @@ import {
   seoViewerHeaders,
 } from "@/lib/seo/owner";
 import { seoServiceNoRedirect } from "@/lib/services/seo.service";
+import { seoBriefService } from "@/lib/services/seo-brief.service";
 
 const CANDIDATE_PAGE_SIZE = 30;
 const importsQuerySchema = z.object({
@@ -44,7 +46,8 @@ export function requireMatchingSeoViewer(
 
 export async function readSeoResponse(
   request: Request,
-  owner: SeoOwner,
+  /** `null` for a read that no single Audit or Project owns, such as the Audit list. */
+  owner: SeoOwner | null,
   read: (userId: string) => Promise<unknown>,
 ) {
   const session = await readRouteSession();
@@ -52,7 +55,7 @@ export async function readSeoResponse(
     return coreSessionUnavailableJson("SEO unavailable", session);
   if (session.status === "signedOut")
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!z.uuid().safeParse(owner.id).success)
+  if (owner && !z.uuid().safeParse(owner.id).success)
     return NextResponse.json(
       { error: "Invalid SEO identifier" },
       { status: 400 },
@@ -89,12 +92,48 @@ export function readSeoWorkspaceResponse(request: Request, owner: SeoOwner) {
   });
 }
 
+/** A UUID and its comma. */
+const SEO_AUDIT_ID_LIST_ITEM_LENGTH = 37;
+
+const auditListQuerySchema = z.object({
+  projectId: z.uuid().optional(),
+  status: z.enum(["active", "archived"]).optional(),
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(SEO_AUDIT_LIST_PAGE_MAX).optional(),
+  // Core checks each id and the count; this bounds what the proxy forwards.
+  ids: z
+    .string()
+    .max(SEO_AUDIT_LIST_PAGE_MAX * SEO_AUDIT_ID_LIST_ITEM_LENGTH)
+    .optional(),
+});
+
+export function readSeoAuditListResponse(request: Request) {
+  return readSeoResponse(request, null, async () => {
+    const query = auditListQuerySchema.parse(
+      Object.fromEntries(new URL(request.url).searchParams),
+    );
+    return seoServiceNoRedirect.listAudits(query);
+  });
+}
+
 export function readSeoStatisticsResponse(request: Request, owner: SeoOwner) {
   return readSeoResponse(request, owner, async () => {
     const provider = z
       .enum(["ga4", "search_console"])
       .parse(new URL(request.url).searchParams.get("provider"));
     return seoServiceNoRedirect.statisticsProperties(owner, provider);
+  });
+}
+
+export function readSeoBriefSuggestionResponse(
+  request: Request,
+  owner: SeoOwner,
+) {
+  return readSeoResponse(request, owner, () => {
+    const pageId = z
+      .uuid()
+      .parse(new URL(request.url).searchParams.get("pageId"));
+    return seoBriefService.suggestAction(owner, pageId);
   });
 }
 

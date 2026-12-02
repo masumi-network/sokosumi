@@ -1,19 +1,33 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectedSocialIdentity } from "@/clients/composio.client";
 import {
   PROJECT_SOCIAL_PROVIDERS,
   type ProjectSocialProvider,
 } from "@/config/social-providers";
-import { expectConsole } from "@/test/console";
+import {
+  type SocialAccountPick,
+  socialAccountChoiceId,
+} from "@/helpers/social-account-choice";
+import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 
-const { getEnvMock, logSetMock, ssrfSafeFetchMock } = vi.hoisted(() => ({
-  getEnvMock: vi.fn(),
-  logSetMock: vi.fn(),
-  ssrfSafeFetchMock: vi.fn(),
+const { getEnvMock, liveLoggerMock, logSetMock, ssrfSafeFetchMock } =
+  vi.hoisted(() => {
+    const logSetMock = vi.fn();
+    return {
+      getEnvMock: vi.fn(),
+      liveLoggerMock: vi.fn((): { set: typeof logSetMock } | null => ({
+        set: logSetMock,
+      })),
+      logSetMock,
+      ssrfSafeFetchMock: vi.fn(),
+    };
+  });
+
+// The real recorders keep their events at the drain seam.
+vi.mock("@/lib/evlog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/evlog")>()),
+  tryUseLiveLogger: liveLoggerMock,
 }));
-
-vi.mock("@/lib/evlog", () => ({ tryUseLogger: () => ({ set: logSetMock }) }));
 vi.mock("@sokosumi/net", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@sokosumi/net")>()),
   ssrfSafeFetch: ssrfSafeFetchMock,
@@ -422,6 +436,84 @@ describe("X image upload failures", () => {
       message:
         "X could not upload the image: The image type was rejected. Try a JPEG or PNG image.",
     });
+  });
+});
+
+describe("projectComposioResponse", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  it("keeps Composio's sanitized error text for lastError and out of the log", async () => {
+    const { projectComposioResponse } = await import("./composio.client");
+    const { classifyPublishError } = await import(
+      "@/helpers/social-post-publish-errors"
+    );
+    const failure = await projectComposioResponse(
+      Response.json(
+        {
+          error: {
+            message:
+              "Connected account is not active (status: EXPIRED). Bearer private-bearer-token",
+          },
+        },
+        { status: 400 },
+      ),
+      "publish X post",
+    ).catch((error: unknown) => error);
+    expect(failure).toMatchObject({
+      httpStatus: 400,
+      message: "publish X post failed (400)",
+      providerMessage:
+        "Connected account is not active (status: EXPIRED). Bearer [redacted]",
+    });
+    expect(classifyPublishError(failure, "x")).toEqual({
+      kind: "rejected",
+      transient: false,
+      summary:
+        "publish X post failed (400): Connected account is not active (status: EXPIRED). Bearer [redacted]",
+    });
+    expect(logSetMock).toHaveBeenCalledWith({
+      composio: {
+        operation: "publish X post",
+        failure: "http_error",
+        upstreamStatus: 400,
+        fields: [],
+        reasons: ["expired"],
+      },
+    });
+    expect(JSON.stringify(logSetMock.mock.calls)).not.toContain("Connected");
+  });
+
+  it("logs the failure on its own event once the request's event has emitted", async () => {
+    liveLoggerMock.mockReturnValueOnce(null);
+    const { projectComposioResponse } = await import("./composio.client");
+    await expect(
+      projectComposioResponse(
+        Response.json(
+          { error: { message: "Tool not found" } },
+          { status: 400 },
+        ),
+        "publish X post",
+      ),
+    ).rejects.toMatchObject({
+      httpStatus: 400,
+      providerMessage: "Tool not found",
+    });
+    expect(logSetMock).not.toHaveBeenCalled();
+    expect(coreLogEvents()).toEqual([
+      expect.objectContaining({
+        operation: "composio",
+        composio: {
+          operation: "publish X post",
+          failure: "http_error",
+          upstreamStatus: 400,
+          fields: [],
+          reasons: ["not_found"],
+        },
+      }),
+    ]);
   });
 });
 
@@ -867,7 +959,7 @@ describe("getConnectedSocialIdentity", () => {
     {
       provider: "facebook",
       slug: "FACEBOOK_LIST_MANAGED_PAGES",
-      args: { fields: "id,name,picture", limit: 2 },
+      args: { fields: "id,name,picture", limit: 25 },
       payload: {
         data: [
           {
@@ -1006,13 +1098,6 @@ describe("getConnectedSocialIdentity", () => {
       provider: "facebook",
       payload: { data: [{ id: "", name: "Alice" }] },
     },
-    {
-      provider: "facebook",
-      payload: {
-        data: [{ id: "page_one", name: "One" }],
-        paging: { next: "https://backend.composio.dev/next" },
-      },
-    },
     { provider: "youtube", payload: { items: [] } },
     {
       provider: "youtube",
@@ -1040,11 +1125,66 @@ describe("getConnectedSocialIdentity", () => {
               name: "ComposioIdentityError",
               kind: "social_facebook_page_required",
             }
-          : { name: "ComposioApiError" },
+          : provider === "youtube" &&
+              (payload as { items: unknown[] }).items.length !== 1
+            ? {
+                name: "ComposioIdentityError",
+                kind: "social_youtube_channel_required",
+              }
+            : { name: "ComposioApiError" },
       );
       expect(fetchMock).toHaveBeenCalledTimes(3);
     },
   );
+
+  describe("a Facebook login that manages several Pages", () => {
+    const pages = {
+      data: [
+        { id: "page_one", name: "One" },
+        { id: "page_two", name: "Two" },
+      ],
+    };
+    const choiceOf = (pageId: string) =>
+      socialAccountChoiceId("ca_selected", pageId);
+    const lookUp = async (pick: SocialAccountPick) => {
+      stubIdentity({ data: { data: pages } });
+      const { getConnectedSocialIdentity } = await import("./composio.client");
+      return getConnectedSocialIdentity({
+        provider: "facebook",
+        connectedAccountId: "ca_selected",
+        executorUserId: input.executorUserId,
+        pick,
+      });
+    };
+
+    it("offers the Pages to pick from, named by ids of this sign-in", async () => {
+      await expect(lookUp({ offerChoice: true })).rejects.toMatchObject({
+        name: "SocialAccountChoiceRequiredError",
+        choices: [
+          { id: choiceOf("page_one"), name: "One", handle: null, kind: "page" },
+          { id: choiceOf("page_two"), name: "Two", handle: null, kind: "page" },
+        ],
+      });
+    });
+
+    it("connects the picked Page", async () => {
+      await expect(
+        lookUp({ choiceId: choiceOf("page_two"), offerChoice: true }),
+      ).resolves.toMatchObject({ id: "page_two", handle: "Two" });
+    });
+
+    it("keeps the Page a reconnect holds without asking", async () => {
+      await expect(
+        lookUp({ externalAccountId: "page_one", offerChoice: true }),
+      ).resolves.toMatchObject({ id: "page_one" });
+    });
+
+    it("refuses a pick the login does not manage", async () => {
+      await expect(
+        lookUp({ choiceId: choiceOf("page_three"), offerChoice: true }),
+      ).rejects.toMatchObject({ kind: "social_facebook_page_required" });
+    });
+  });
 
   it.each([
     null,
@@ -1159,6 +1299,14 @@ describe("getConnectedSocialIdentity", () => {
   );
 
   describe("LinkedIn photo", () => {
+    // The account sync reads the photo after its request ended.
+    beforeEach(() => {
+      liveLoggerMock.mockReturnValue(null);
+    });
+    afterEach(() => {
+      liveLoggerMock.mockReset();
+    });
+
     const meProfile = {
       id: "li_123",
       vanityName: "alice",
@@ -1261,7 +1409,6 @@ describe("getConnectedSocialIdentity", () => {
     });
 
     it("keeps the identity without a photo when userinfo is refused", async () => {
-      const info = vi.spyOn(console, "info");
       stubLinkedIn(
         meProfile,
         Response.json({ data: null, error: "forbidden", successful: false }),
@@ -1279,11 +1426,78 @@ describe("getConnectedSocialIdentity", () => {
         displayName: "Alice Doe",
         avatarUrl: null,
       });
-      expect(info).toHaveBeenCalledWith(
-        "[composio] LinkedIn identity has no photo",
-        expect.objectContaining({ profileKeys: expect.any(Array) }),
+      expect(coreLogEvents()).toEqual([
+        expect.objectContaining({
+          level: "info",
+          operation: "composio_linkedin_userinfo",
+          linkedInPhoto: expect.objectContaining({
+            found: false,
+            profile: {
+              keyPaths: expect.arrayContaining(["id", "profilePicture"]),
+              otherKeys: 0,
+            },
+          }),
+        }),
+      ]);
+      expect(JSON.stringify(coreLogEvents())).not.toContain("licdn");
+    });
+
+    it("counts profile and userinfo keys it does not know instead of naming them", async () => {
+      stubLinkedIn(
+        { ...meProfile, "Ada private launch plan": true },
+        Response.json({
+          data: { data: { sub: "li_123", "Ada private note": "x" } },
+          successful: true,
+        }),
       );
-      expect(JSON.stringify(info.mock.calls)).not.toContain("licdn");
+      const { getConnectedSocialIdentity } = await import("./composio.client");
+
+      await getConnectedSocialIdentity({
+        provider: "linkedin",
+        connectedAccountId: "ca_selected",
+        executorUserId: input.executorUserId,
+      });
+
+      expect(coreLogEvents()).toEqual([
+        expect.objectContaining({
+          linkedInPhoto: expect.objectContaining({
+            profile: expect.objectContaining({ otherKeys: 1 }),
+            userInfo: expect.objectContaining({ otherKeys: 1 }),
+          }),
+        }),
+      ]);
+      expect(JSON.stringify(coreLogEvents())).not.toContain("Ada private");
+    });
+
+    it("keeps a failed userinfo lookup's answer out of the log", async () => {
+      const warnings = expectCoreLogWhys(
+        "warn",
+        "Composio could not look up a LinkedIn member's userinfo",
+        ["The LinkedIn userinfo tool call through Composio failed"],
+      );
+      const fetchMock = stubLinkedIn(meProfile, Response.json({}));
+      fetchMock.mockReset();
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ session_id: "sess_identity" }))
+        .mockResolvedValueOnce(
+          Response.json({ data: { data: meProfile }, successful: true }),
+        )
+        .mockRejectedValueOnce(
+          new Error("Alice Doe <alice.private@example.com> is not allowed"),
+        )
+        .mockResolvedValueOnce(Response.json({}));
+      const { getConnectedSocialIdentity } = await import("./composio.client");
+
+      await expect(
+        getConnectedSocialIdentity({
+          provider: "linkedin",
+          connectedAccountId: "ca_selected",
+          executorUserId: input.executorUserId,
+        }),
+      ).resolves.toMatchObject({ id: "li_123", avatarUrl: null });
+      expect(warnings[0]?.cause).toBeUndefined();
+      expect(JSON.stringify(coreLogEvents())).not.toContain("alice.private");
+      expect(JSON.stringify(coreLogEvents())).not.toContain("not allowed");
     });
 
     it("ignores a non-https photo value", async () => {
@@ -1323,9 +1537,10 @@ describe("getConnectedSocialIdentity", () => {
         Response.json({ data: { data: [{ id: "page_123", name: "Alice" }] } }),
       )
       .mockRejectedValueOnce(new Error("private-token private-session-url"));
-    const warn = expectConsole(
+    const warnings = expectCoreLogWhys(
       "warn",
-      "[composio] delete Project Facebook identity session failed",
+      "Composio could not delete a tool session",
+      ["The Composio tool session delete request failed"],
     );
     const { getConnectedSocialIdentity } = await import("./composio.client");
     await expect(
@@ -1335,9 +1550,13 @@ describe("getConnectedSocialIdentity", () => {
         executorUserId: input.executorUserId,
       }),
     ).resolves.toMatchObject({ id: "page_123", handle: "Alice" });
-    expect(warn).toContainEqual([
-      "[composio] delete Project Facebook identity session failed",
-    ]);
+    expect(warnings[0]?.event).toMatchObject({
+      provider: "composio",
+      composioOperation: "delete Project Facebook identity session",
+      failure: { errorName: "ComposioApiError" },
+    });
+    expect(warnings[0]?.cause).toBeUndefined();
+    expect(JSON.stringify(coreLogEvents())).not.toContain("private-");
   });
 
   it("sanitizes execute transport failures and deletes the identity session", async () => {
@@ -1361,5 +1580,24 @@ describe("getConnectedSocialIdentity", () => {
       body: undefined,
     });
     expect(fetchMock.mock.calls[2][1].method).toBe("DELETE");
+  });
+});
+
+describe("getComposio", () => {
+  it("never asks npm for the SDK's latest version", async () => {
+    vi.resetModules();
+    getEnvMock.mockReturnValue({ COMPOSIO_API_KEY: "test-composio-key" });
+    const fetchSpy = vi.fn(async (_input: unknown) =>
+      Response.json({ version: "0.0.1" }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const { getComposio } = await import("@/clients/composio.client");
+      expect(getComposio()).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

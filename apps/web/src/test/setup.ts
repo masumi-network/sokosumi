@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { TextDecoder, TextEncoder } from "node:util";
-
+import { installConsoleGuard } from "@sokosumi/utils/test-console";
 import { createElement } from "react";
 import { afterAll, vi } from "vitest";
 
@@ -31,7 +31,6 @@ afterAll(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
   vi.restoreAllMocks();
-  console.error = originalConsoleError;
   restoreGlobals();
 });
 
@@ -61,20 +60,7 @@ if (typeof globalThis.TextDecoder === "undefined") {
   globalThis.TextDecoder = TextDecoder as typeof globalThis.TextDecoder;
 }
 
-const originalConsoleError = console.error;
-
-console.error = (...args: unknown[]) => {
-  const [firstArg] = args;
-
-  if (
-    typeof firstArg === "string" &&
-    firstArg.includes("ReactDOMTestUtils.act")
-  ) {
-    return;
-  }
-
-  originalConsoleError(...args);
-};
+installConsoleGuard();
 
 if (typeof globalThis.__dirname === "undefined") {
   globalThis.__dirname = process.cwd();
@@ -82,7 +68,7 @@ if (typeof globalThis.__dirname === "undefined") {
 
 // `@lobehub/icons` does ESM directory-imports of `@lobehub/fluent-emoji` that
 // Node's native ESM loader can't resolve under vitest, breaking collection of
-// any test whose graph reaches it (e.g. via AgentSpotlight). Brand marks are
+// any test whose graph reaches it (e.g. via the offer cards). Brand marks are
 // presentational, so stub them globally.
 vi.mock("@lobehub/icons", () => {
   const brands = [

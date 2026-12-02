@@ -4,21 +4,15 @@ import type { CmoOverview } from "@sokosumi/core-client";
 import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
-import {
-  BRAND_SECTIONS,
-  brandProfile,
-  sourceHost,
-} from "../../lib/brand-sections";
+import { BRAND_SECTIONS } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { hostOf } from "../brand-profile";
 import { CusoAvatar } from "../cuso";
 import { SubmitButton } from "../submit-button";
 import type { SkipSubscription, StartTopUp } from "../top-up";
-import { brandTiles, tileSource } from "./brand-step";
 import {
   Checklist,
   RESEARCH_PHASES,
-  SkeletonTile,
   useElapsed,
   workChecklist,
   workNow,
@@ -32,9 +26,6 @@ import {
 } from "./questions";
 import { Refusal } from "./refusal";
 import type { SitePhase } from "./step";
-
-/** Found items (or skeletons for sections to come) shown at most. */
-const MAX_FOUND = 3;
 
 interface SiteStepProps {
   overview: CmoOverview;
@@ -103,12 +94,16 @@ export function SiteStep({
   const [questions, answer] = useAnswers(brain?.questions ?? [], onAnswer);
   const answered = questions.map((question) => question.answer !== undefined);
   const firstOpen = answered.indexOf(false);
-  // Where the founder is in the questions; "Change answers" starts again.
-  const [at, setAt] = useState<number | null>(null);
+  // The question the founder is on, by id: the list can change while Cuso
+  // still reads, and a place in it would then show a question twice.
+  // "Change answers" starts again.
+  const [at, setAt] = useState<string | null>(null);
+  const atIndex = questions.findIndex((question) => question.id === at);
   // Skipping shows its result at once; the cookie write takes a moment.
   const [skipping, setSkipping] = useState(false);
-  const asking = !skipping && (at !== null || (firstOpen !== -1 && !skipped));
-  const index = at ?? Math.max(firstOpen, 0);
+  const asking =
+    !skipping && (atIndex !== -1 || (firstOpen !== -1 && !skipped));
+  const index = atIndex !== -1 ? atIndex : Math.max(firstOpen, 0);
   const question = questions[index];
 
   const title = failed
@@ -127,7 +122,6 @@ export function SiteStep({
     ? {
         saved: work.sectionsSaved,
         total: work.sectionsTotal,
-        sections: work.sections,
       }
     : null;
   // Every section is saved and Cuso is writing the summary and his questions
@@ -138,18 +132,30 @@ export function SiteStep({
       : null;
   const rivals =
     (brain?.competitors.length ?? 0) + (brain?.alternatives?.length ?? 0);
+  // Once any Brand Brain section is saved, writing has definitely started
+  // (even if more than 60 tool calls ran or a retry resumed saved sections).
+  const brainStarted = Boolean(found && found.saved > 0);
   const checklist = workChecklist(
     work?.steps ?? [],
     RESEARCH_PHASES,
     running,
-  ).map((item, at) => ({
+  ).map((item, at, items) => ({
     ...item,
     // The count, once the data gives one.
     label:
       at === 1 && rivals > 0
         ? `Comparing ${rivals} ${rivals === 1 ? "competitor" : "competitors"}`
         : item.label,
-    state: brain && !running ? ("done" as const) : item.state,
+    state:
+      brain && !running
+        ? ("done" as const)
+        : brainStarted
+          ? at === items.length - 1
+            ? running
+              ? ("working" as const)
+              : ("next" as const)
+            : ("done" as const)
+          : item.state,
   }));
   const elapsed = useElapsed(work?.startedAt, running);
 
@@ -208,11 +214,11 @@ export function SiteStep({
           answered={answered}
           onAnswer={async (value, note) => {
             // The next question shows at once; a failed save comes back to this one.
-            setAt(index + 1 < questions.length ? index + 1 : null);
+            setAt(questions[index + 1]?.id ?? null);
             try {
               await answer(question.id, value, note);
             } catch (error) {
-              setAt(index);
+              setAt(question.id);
               throw error;
             }
           }}
@@ -238,7 +244,7 @@ export function SiteStep({
             {skipping
               ? "Skipping…"
               : next === "plan"
-                ? "Write my plan"
+                ? "Write my strategy"
                 : "See your brand"}
             {skipping ? null : <ArrowRight size={16} aria-hidden="true" />}
           </button>
@@ -246,7 +252,7 @@ export function SiteStep({
             <button
               type="button"
               className="button button-ghost button-small"
-              onClick={() => setAt(0)}
+              onClick={() => setAt(questions[0]?.id ?? null)}
             >
               Change answers
             </button>
@@ -261,80 +267,6 @@ export function SiteStep({
               : "My questions come when the read lands."}
         </p>
       )}
-
-      {found || brain ? (
-        // Open while the read is the only thing on screen; folded once a
-        // question or the next step asks for attention.
-        <details
-          className="ob-fold ob-found"
-          open={running && !(asking && question)}
-        >
-          <summary>
-            <h2>What I found so far</h2>
-            {found ? (
-              <span className="ob-small num">
-                {found.saved} of {found.total} sections
-              </span>
-            ) : null}
-          </summary>
-          {brain ? (
-            <ul className="ob-found-list">
-              {brandTiles(brain, async () => {})
-                .slice(0, MAX_FOUND)
-                .map((tile) => (
-                  <li key={tile.id}>
-                    <span className="ob-small muted">{tile.label}</span>
-                    <b>{tile.value}</b>
-                    <span className="ob-tile-source">
-                      Source:{" "}
-                      {sourceHost(
-                        tileSource(
-                          tile,
-                          brandProfile(brain),
-                          overview.websiteUrl,
-                        ),
-                      )}
-                    </span>
-                  </li>
-                ))}
-            </ul>
-          ) : found ? (
-            <>
-              {found.sections.length > 0 ? (
-                // The latest sections Cuso saved, as he saves them.
-                <ul className="ob-found-list">
-                  {found.sections.slice(-MAX_FOUND).map((section) => (
-                    <li key={section.key}>
-                      <span className="ob-small muted">
-                        {BRAND_SECTIONS[section.key].title}
-                      </span>
-                      <b>{section.headline}</b>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {composing !== null ? (
-                <p className="muted">All {composing} sections are in.</p>
-              ) : (
-                <div className="ob-skeletons">
-                  {Array.from(
-                    {
-                      length: Math.min(
-                        Math.max(found.total - found.saved, 0),
-                        MAX_FOUND,
-                      ),
-                    },
-                    (_, skeleton) => (
-                      // Placeholders have no identity beyond their place.
-                      <SkeletonTile key={skeleton} />
-                    ),
-                  )}
-                </div>
-              )}
-            </>
-          ) : null}
-        </details>
-      ) : null}
     </section>
   );
 }

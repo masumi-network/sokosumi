@@ -1,6 +1,7 @@
 import { Channel, TaskStatus, TaskVisibility } from "@sokosumi/database";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectConsole } from "@/test/console";
+import { incrementRedisRateLimit } from "@/lib/redis-rate-limit";
+import { expectCoreLog, expectCoreLogWhys } from "@/test/core-log";
 import { PROJECT_LATEST_UPDATE_SYSTEM_PROMPT } from "./project-latest-update";
 import {
   projectMemoryService,
@@ -29,7 +30,8 @@ const {
   uploadProjectContextMdFileMock: vi.fn(),
 }));
 
-vi.mock("ai", () => ({
+vi.mock("ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("ai")>()),
   createGateway: ({ apiKey }: { apiKey: string }) => ({
     languageModel: (id: string) => `keyed:${apiKey}:${id}`,
   }),
@@ -43,6 +45,10 @@ vi.mock("@sentry/node", () => ({
 
 vi.mock("@/config/env", () => ({
   getEnv: getEnvMock,
+}));
+
+vi.mock("@/lib/redis-rate-limit", () => ({
+  incrementRedisRateLimit: vi.fn(),
 }));
 
 vi.mock("@/lib/project-files-blob", () => ({
@@ -189,6 +195,46 @@ describe("projectMemoryService", () => {
       expect(options.model).toBe(`keyed:memory_key:${MODEL_ID}`);
   });
 
+  it("classifies budget refusals and alerts once per key per hour", async () => {
+    const alerts = expectCoreLog("error", "AI Gateway budget exhausted", 2);
+    const repeats = expectCoreLog("warn", "AI Gateway budget exhausted");
+    const increment = vi.mocked(incrementRedisRateLimit);
+    increment
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(1);
+    generateTextMock.mockRejectedValue(
+      Object.assign(new Error("API key budget exceeded for private-key-name"), {
+        name: "GatewayInternalServerError",
+      }),
+    );
+
+    const refresh = () =>
+      projectMemoryService.refreshAfterTaskCompleted({
+        projectId: PROJECT_ID,
+        taskId: TASK_ID,
+      });
+    const skipped = { status: "skipped", reason: "ai_budget_exceeded" };
+    await expect(refresh()).resolves.toEqual(skipped);
+    await expect(refresh()).resolves.toEqual(skipped);
+    expect(alerts).toHaveLength(1);
+
+    await expect(refresh()).resolves.toEqual(skipped);
+    expect(increment.mock.calls).toEqual(
+      Array.from({ length: 3 }, () => [
+        expect.stringMatching(/^ai-gateway:budget-alert:key:[a-f0-9]{64}$/),
+        3600,
+      ]),
+    );
+    for (const { event } of [...alerts, ...repeats]) {
+      expect(event).toMatchObject({
+        operation: "ai_budget_exceeded",
+        aiGatewayBudget: { scope: "key", purpose: "project-memory" },
+      });
+      expect(JSON.stringify(event)).not.toContain("private-key-name");
+    }
+  });
+
   it("is a no-op without an AI Gateway key", async () => {
     getEnvMock.mockReturnValue({
       AI_GATEWAY_API_KEY: undefined,
@@ -293,9 +339,10 @@ describe("projectMemoryService", () => {
   });
 
   it("keeps the previous URL when the winner cannot upload the blob", async () => {
-    const warnCalls = expectConsole(
+    const warnings = expectCoreLogWhys(
       "warn",
-      "Project memory updated without replacing its CONTEXT.md blob",
+      "Updated a project's memory without replacing its CONTEXT.md file",
+      ["The project has no files token, or the Blob upload returned no URL"],
     );
     uploadProjectContextMdFileMock.mockResolvedValueOnce(null);
 
@@ -315,10 +362,12 @@ describe("projectMemoryService", () => {
         data: expect.objectContaining({ contextMdUrl: expect.anything() }),
       }),
     );
-    expect(warnCalls).toContainEqual([
-      "Project memory updated without replacing its CONTEXT.md blob",
-      { projectId: PROJECT_ID, version: 4 },
-    ]);
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "project_memory_refresh",
+      // evlog masks all-digit UUID segments until ticket 14 lands.
+      project: { id: expect.any(String) },
+      projectMemory: { version: 4 },
+    });
   });
 
   it("is a no-op without Blob storage configuration", async () => {
@@ -481,9 +530,10 @@ describe("projectMemoryService", () => {
   });
 
   it("keeps old memory when model output is empty and releases the lock", async () => {
-    expectConsole(
+    const warnings = expectCoreLogWhys(
       "warn",
-      "Project memory refresh skipped: invalid model output",
+      "Skipped a project memory refresh",
+      ["The model's CONTEXT.md is not valid"],
     );
     generateTextMock.mockResolvedValueOnce({
       text: "  \n ",
@@ -496,6 +546,9 @@ describe("projectMemoryService", () => {
         taskId: TASK_ID,
       }),
     ).resolves.toEqual({ status: "skipped", reason: "empty_output" });
+    expect(warnings[0]?.event).toMatchObject({
+      projectMemory: { invalidReason: "empty_output" },
+    });
     expect(uploadProjectContextMdFileMock).not.toHaveBeenCalled();
     expect(projectUpdateManyMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -611,10 +664,9 @@ Shipped the launch report.`,
   });
 
   it("keeps memory and leaves the previous report when TL;DR is missing", async () => {
-    expectConsole(
-      "warn",
-      "Project latest update skipped: missing TL;DR or empty output",
-    );
+    expectCoreLogWhys("warn", "Skipped a project's latest update", [
+      "The model's update has no leading TL;DR heading",
+    ]);
     generateTextMock
       .mockResolvedValueOnce({ text: VALID_CONTEXT, finishReason: "stop" })
       .mockResolvedValueOnce({ text: "# Weekly Activity Report\n\nNo tldr" });
@@ -635,6 +687,35 @@ Shipped the launch report.`,
         ([args]) => args.data?.latestUpdateMd !== undefined,
       ),
     ).toBe(false);
+  });
+
+  it("logs a failed latest update without the project content it read", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "Skipped a project's latest update",
+      ["Generating the update failed"],
+    );
+    generateTextMock
+      .mockResolvedValueOnce({ text: VALID_CONTEXT, finishReason: "stop" })
+      // A model error can quote the prompt: the project's tasks and memory.
+      .mockRejectedValueOnce(
+        new Error('prompt "Confidential merger with Acme" sk_live_abc123'),
+      );
+
+    await expect(
+      projectMemoryService.refreshAfterTaskCompleted({
+        projectId: PROJECT_ID,
+        taskId: TASK_ID,
+      }),
+    ).resolves.toMatchObject({ status: "updated" });
+
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "project_latest_update",
+      failure: { errorName: "Error" },
+    });
+    const drained = JSON.stringify(warnings[0]?.event);
+    expect(drained).not.toContain("Confidential merger");
+    expect(drained).not.toContain("sk_live");
   });
 
   function expectNoMemoryPublication() {
@@ -709,10 +790,9 @@ Shipped the launch report.`,
   ])(
     "retains all prior memory state on %s",
     async (_label, text, finishReason, reason) => {
-      expectConsole(
-        "warn",
-        "Project memory refresh skipped: invalid model output",
-      );
+      expectCoreLogWhys("warn", "Skipped a project memory refresh", [
+        "The model's CONTEXT.md is not valid",
+      ]);
       generateTextMock.mockResolvedValueOnce({ text, finishReason });
       expect(
         await projectMemoryService.refreshAfterTaskCompleted({
@@ -738,10 +818,9 @@ Shipped the launch report.`,
   ])(
     "retains even oversized prior memory when compaction is %s",
     async (_label, text, finishReason, reason) => {
-      expectConsole(
-        "warn",
-        "Project memory refresh skipped: invalid model output",
-      );
+      expectCoreLogWhys("warn", "Skipped a project memory refresh", [
+        "The model's CONTEXT.md is not valid",
+      ]);
       projectFindUniqueMock.mockResolvedValue({
         ...project,
         contextMd: "legacy ".repeat(2000),

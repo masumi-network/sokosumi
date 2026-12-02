@@ -8,6 +8,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import type { KanbanColumnId } from "@/app/tasks/types/task-board";
 import { useGlobalModalsContext } from "@/components/modals/global-modals-context";
 import { setTaskStatusFromDrag } from "@/lib/actions/task/action";
 
@@ -20,15 +21,10 @@ export interface TaskMetadataStatusFieldLabels {
   /** Field name, prefixed to the trigger's accessible name: "Status: Running". */
   status: string;
   statusLabels: Record<TaskStatus, string>;
+  columnLabels: Record<KanbanColumnId, string>;
   changeStatus: string;
   noStatusMatches: string;
-  reopenToReadyTitle: string;
-  reopenToReadyDescription: string;
-  reopenToReadyCommentLabel: string;
-  reopenToReadyCommentPlaceholder: string;
   reopenToReadyCommentRequired: string;
-  reopenToReadyConfirm: string;
-  cancel: string;
   updateStatusSuccess: string;
   updateStatusError: string;
 }
@@ -40,6 +36,8 @@ interface TaskMetadataStatusFieldProps {
   selectableStatuses: readonly TaskStatus[];
   /** ISO time the saved status began. */
   statusSince?: string;
+  /** The Coworker or Soko Bot assigned, or null for a person's Task. */
+  agentAssigneeName: string | null;
   labels: TaskMetadataStatusFieldLabels;
 }
 
@@ -48,6 +46,7 @@ export function TaskMetadataStatusField({
   status,
   selectableStatuses,
   statusSince,
+  agentAssigneeName,
   labels,
 }: TaskMetadataStatusFieldProps) {
   const router = useRouter();
@@ -92,7 +91,13 @@ export function TaskMetadataStatusField({
   function handleStatusSelect(nextStatus: TaskStatus) {
     if (nextStatus === currentStatus) return;
 
-    if (userTaskStatusTransitionRequiresComment(currentStatus, nextStatus)) {
+    if (
+      userTaskStatusTransitionRequiresComment(
+        currentStatus,
+        nextStatus,
+        agentAssigneeName !== null,
+      )
+    ) {
       setReopenComment("");
       setIsReopenDialogOpen(true);
       return;
@@ -113,6 +118,12 @@ export function TaskMetadataStatusField({
     setReopenComment("");
   }
 
+  function handleReopenAsDraft() {
+    setIsReopenDialogOpen(false);
+    applyStatusChange(TaskStatus.DRAFT);
+    setReopenComment("");
+  }
+
   return (
     <>
       <TaskStatusPicker
@@ -120,6 +131,7 @@ export function TaskMetadataStatusField({
         options={selectableStatuses}
         labels={{
           statusLabels: labels.statusLabels,
+          columnLabels: labels.columnLabels,
           ariaLabel: `${labels.status}: ${labels.statusLabels[currentStatus]}`,
           searchPlaceholder: labels.changeStatus,
           noResults: labels.noStatusMatches,
@@ -151,17 +163,17 @@ export function TaskMetadataStatusField({
             setReopenComment("");
           }
         }}
-        labels={{
-          title: labels.reopenToReadyTitle,
-          description: labels.reopenToReadyDescription,
-          commentLabel: labels.reopenToReadyCommentLabel,
-          commentPlaceholder: labels.reopenToReadyCommentPlaceholder,
-          confirm: labels.reopenToReadyConfirm,
-          cancel: labels.cancel,
-        }}
+        assigneeName={agentAssigneeName ?? ""}
         comment={reopenComment}
         onCommentChange={setReopenComment}
         onConfirm={handleReopenConfirm}
+        // Only a finished Task reopens; an Input Required one is still running.
+        onReopenAsDraft={
+          currentStatus === TaskStatus.COMPLETED ||
+          currentStatus === TaskStatus.CANCELED
+            ? handleReopenAsDraft
+            : undefined
+        }
         isPending={isPending && currentStatus === TaskStatus.READY}
       />
     </>

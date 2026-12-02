@@ -281,6 +281,7 @@ describe("GET /workspaces/calendar", () => {
         {
           id: "00000000-0000-7000-8000-000000000001",
           kind: "RUN",
+          automation: true,
           scheduleId: SCHEDULE_ID,
           scheduleRevision: 4,
           canChangeRun: true,
@@ -297,6 +298,7 @@ describe("GET /workspaces/calendar", () => {
           sourceWorkspaceId: WORKSPACE_ID,
           sourceType: "PROJECT",
           sourceProjectId: PROJECT_ID,
+          person: null,
         },
       ],
       meta: expect.objectContaining({
@@ -807,6 +809,7 @@ describe("GET /workspaces/calendar", () => {
         sourceWorkspaceId: WORKSPACE_ID,
         sourceType: "WORKSPACE",
         sourceProjectId: null,
+        person: null,
       },
     ]);
     expect(body.meta.pagination.total).toBe(1);
@@ -1004,8 +1007,13 @@ describe("GET /workspaces/calendar", () => {
       expect(taskScheduleOccurrenceFindManyMock).toHaveBeenCalled();
     },
   );
-  it("rejects automation opt-in to Social post calendar data", async () => {
-    const response = await createApp(USER_AUTH_CONTEXT).request(
+  it("rejects a Coworker's opt-in to Social post calendar data", async () => {
+    vendorGrantFindUniqueMock.mockResolvedValue({
+      id: "grant_123",
+      status: VendorGrantStatus.GRANTED,
+      permission: "workspace",
+    });
+    const response = await createApp(COWORKER_AUTH_CONTEXT).request(
       `/calendar?from=${FROM}&to=${TO}&includeSocialPosts=true`,
     );
     expect(response.status).toBe(403);

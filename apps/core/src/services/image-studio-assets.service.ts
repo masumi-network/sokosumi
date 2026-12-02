@@ -1,25 +1,41 @@
 import {
   type Prisma,
+  type ProjectImageJobKind,
   ProjectImageJobStatus,
   ProjectImageMediaType,
 } from "@sokosumi/database";
 import {
   convertCentsToCredits,
   MAX_STUDIO_BATCH_IMAGES,
+  type ShortVideoFormat,
+  type VideoShape,
 } from "@sokosumi/utils";
-import { get } from "@vercel/blob";
-
-import { internalServerError, notFound } from "@/helpers/error";
+import {
+  internalServerError,
+  notFound,
+  unprocessableEntity,
+} from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import {
   requireProjectAccess,
   requireWorkspaceAccess,
 } from "@/lib/image-studio/access";
-import { requireStudioBlobToken } from "@/lib/image-studio/blob-store";
+import {
+  requireStudioBlobToken,
+  studioGet,
+} from "@/lib/image-studio/blob-store";
 import {
   type ImageJobFailureReason,
   readImageJobFailureReason,
 } from "@/lib/image-studio/failure-reason";
+import {
+  assetSelect,
+  downloadableAssetWhere,
+  jobSelect,
+  olderStudioRows,
+  type StudioPageCursor,
+} from "@/lib/image-studio/list-query";
+import { readTalkingVideoSettings } from "@/lib/image-studio/talking-video";
 import type {
   StudioAdHeadline,
   StudioAssetRating,
@@ -66,39 +82,10 @@ export interface AssetView extends StudioAssetRating {
   mediaType: "IMAGE" | "VIDEO";
   durationSeconds: number | null;
   video: VideoSettingsView | null;
+  aiGenerated?: boolean;
   createdAt: Date;
   jobId: string;
 }
-
-const assetSelect = {
-  id: true,
-  projectId: true,
-  project: { select: { name: true } },
-  settings: true,
-  rootId: true,
-  parentId: true,
-  version: true,
-  prompt: true,
-  model: true,
-  width: true,
-  height: true,
-  bytes: true,
-  contentType: true,
-  mediaType: true,
-  durationSeconds: true,
-  createdAt: true,
-  jobId: true,
-  headline: { select: { text: true, revision: true } },
-  job: {
-    select: {
-      lettering: true,
-      productId: true,
-      productName: true,
-      batchId: true,
-      batchSlot: { select: { batchId: true } },
-    },
-  },
-} as const;
 
 function productView(job: {
   productId?: string | null;
@@ -113,6 +100,7 @@ function toAssetView({
   headline,
   job,
   project,
+  aiGenerated,
   ...asset
 }: Prisma.ProjectImageAssetGetPayload<{
   select: typeof assetSelect;
@@ -124,6 +112,7 @@ function toAssetView({
     lettering: job.lettering === "ideogram" ? "ideogram" : "overlay",
     ...(batchId ? { batchId } : {}),
     ...(headline ? { headline } : {}),
+    ...(aiGenerated ? { aiGenerated } : {}),
     ...splitVideoSettings(asset.mediaType === "VIDEO", asset.settings),
     projectName: project.name,
     ...emptyStudioAssetRating(),
@@ -182,7 +171,7 @@ interface ListScope {
 interface ListAssetOptions extends ListScope {
   limit: number;
   /** Return versions older than this cursor instead of the newest page. */
-  before?: { createdAt: Date; id: string };
+  before?: StudioPageCursor;
   /** Always include this version, whatever its age. */
   pinnedAssetId?: string;
   sort?: "newest" | "best";
@@ -306,17 +295,7 @@ export async function listAssets(options: ListAssetOptions): Promise<{
   const page = await prisma.projectImageAsset.findMany({
     where: {
       ...where,
-      ...(options.before
-        ? {
-            OR: [
-              { createdAt: { lt: options.before.createdAt } },
-              {
-                createdAt: options.before.createdAt,
-                id: { lt: options.before.id },
-              },
-            ],
-          }
-        : {}),
+      ...olderStudioRows(options.before),
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: options.limit + 1,
@@ -363,6 +342,7 @@ export async function listRecentStudioProjects(options: {
   const where = {
     workspaceId: options.workspaceId,
     mediaType: ProjectImageMediaType.IMAGE,
+    hiddenAt: null,
     project: {
       closedAt: null,
       hides: { none: { userId: options.userId } },
@@ -471,7 +451,11 @@ export async function getAsset(options: {
 }): Promise<AssetView> {
   await requireProjectAccess(options);
   const asset = await prisma.projectImageAsset.findFirst({
-    where: { id: options.assetId, projectId: options.projectId },
+    where: {
+      id: options.assetId,
+      projectId: options.projectId,
+      ...downloadableAssetWhere,
+    },
     select: assetSelect,
   });
   if (!asset) throw notFound("Image not found");
@@ -505,7 +489,11 @@ export async function openAssetStream(options: {
 }> {
   await requireProjectAccess(options);
   const asset = await prisma.projectImageAsset.findFirst({
-    where: { id: options.assetId, projectId: options.projectId },
+    where: {
+      id: options.assetId,
+      projectId: options.projectId,
+      ...downloadableAssetWhere,
+    },
     select: {
       blobPathname: true,
       contentType: true,
@@ -520,7 +508,7 @@ export async function openAssetStream(options: {
   // on the studio's own store is what stops everyone who never comes through
   // this route at all: a private object is not served without the token, and
   // the token is server-side only.
-  const result = await get(asset.blobPathname, {
+  const result = await studioGet(asset.blobPathname, {
     access: "private",
     token: requireStudioBlobToken(),
     // Uncompressed, so `result.blob.size` is the real length (see driveRead).
@@ -548,8 +536,9 @@ export async function openAssetStream(options: {
 /** Server-internal read used when building a provider reference. */
 export async function readAssetBytes(
   blobPathname: string,
+  maxBytes = Number.POSITIVE_INFINITY,
 ): Promise<Uint8Array> {
-  const result = await get(blobPathname, {
+  const result = await studioGet(blobPathname, {
     access: "private",
     token: requireStudioBlobToken(),
   });
@@ -562,8 +551,12 @@ export async function readAssetBytes(
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
     total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw unprocessableEntity("The studio asset exceeds the allowed size.");
+    }
+    chunks.push(value);
   }
   const bytes = new Uint8Array(total);
   let offset = 0;
@@ -588,9 +581,21 @@ export interface JobView {
   settings: unknown;
   /** A video job's own settings. Null for an image job. */
   video: VideoSettingsView | null;
+  talkingVideo?: {
+    voice: string;
+    presenterId: string | null;
+    languageCode: string;
+    siteShots: boolean;
+    broll: boolean;
+    music: boolean;
+    format: ShortVideoFormat | null;
+    shape: VideoShape;
+    sourceJobId: string | null;
+  };
   /** The versions this job referenced, so a retry keeps all of them. */
   referenceAssetIds: string[];
   referenceFileIds?: string[];
+  brandReferenceCount?: number;
   useProductCutout?: boolean;
   lettering?: "overlay" | "ideogram";
   exportHeadline?: string;
@@ -636,78 +641,69 @@ export async function getJob(options: {
   await requireProjectAccess(options);
   const job = await prisma.projectImageJob.findFirst({
     where: { id: options.jobId, projectId: options.projectId },
-    select: {
-      id: true,
-      projectId: true,
-      status: true,
-      kind: true,
-      model: true,
-      prompt: true,
-      settings: true,
-      referenceAssetIds: true,
-      referenceFileIds: true,
-      useProductCutout: true,
-      lettering: true,
-      exportHeadline: true,
-      productId: true,
-      productName: true,
-      error: true,
-      failureReason: true,
-      parentAssetId: true,
-      createdAt: true,
-      submittedAt: true,
-      settledAt: true,
-      cancelRequestedAt: true,
-      chargedCents: true,
-      transactionId: true,
-      asset: { select: { id: true } },
-      templateId: true,
-      creativeDirection: true,
-      variationIndex: true,
-    },
+    select: jobSelect,
   });
   return job ? toJobView(job) : null;
 }
 
+/** The delivered videos of these jobs, newest first. */
+export async function listAssetsOfJobs(
+  jobIds: string[],
+  userId: string,
+): Promise<AssetView[]> {
+  if (jobIds.length === 0) return [];
+  const assets = await prisma.projectImageAsset.findMany({
+    where: { jobId: { in: jobIds }, hiddenAt: null },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: assetSelect,
+  });
+  return await applyRatings(assets.map(toAssetView), userId);
+}
+
 export async function listJobs(
-  options: ListScope & { limit: number },
+  options: ListScope & {
+    limit: number;
+    kind?: ProjectImageJobKind;
+    before?: StudioPageCursor;
+  },
 ): Promise<JobView[]> {
-  const where = await scopeWhere(options);
+  const where = {
+    ...(await scopeWhere(options)),
+    ...olderStudioRows(options.before),
+    ...(options.kind !== undefined ? { kind: options.kind } : {}),
+  };
   const jobs = await prisma.projectImageJob.findMany({
     where,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: options.limit,
-    select: {
-      id: true,
-      projectId: true,
-      status: true,
-      kind: true,
-      model: true,
-      prompt: true,
-      settings: true,
-      referenceAssetIds: true,
-      referenceFileIds: true,
-      useProductCutout: true,
-      lettering: true,
-      exportHeadline: true,
-      productId: true,
-      productName: true,
-      error: true,
-      failureReason: true,
-      parentAssetId: true,
-      createdAt: true,
-      submittedAt: true,
-      settledAt: true,
-      cancelRequestedAt: true,
-      chargedCents: true,
-      transactionId: true,
-      asset: { select: { id: true } },
-      templateId: true,
-      creativeDirection: true,
-      variationIndex: true,
-    },
+    select: jobSelect,
   });
   return jobs.map(toJobView);
+}
+
+function talkingVideoView(settings: unknown): JobView["talkingVideo"] {
+  const {
+    voice,
+    presenterId,
+    languageCode,
+    siteShots,
+    broll,
+    music,
+    format,
+    shape,
+    sourceJobId,
+  } = readTalkingVideoSettings(settings);
+  return {
+    voice,
+    presenterId,
+    languageCode,
+    siteShots,
+    broll,
+    music,
+    format,
+    shape,
+    sourceJobId,
+  };
 }
 
 export function toJobView(job: {
@@ -723,6 +719,7 @@ export function toJobView(job: {
   settings: unknown;
   referenceAssetIds: string[];
   referenceFileIds?: string[];
+  brandReferenceCount?: number;
   useProductCutout?: boolean;
   lettering?: string;
   exportHeadline?: string | null;
@@ -756,10 +753,18 @@ export function toJobView(job: {
     ...productView(job),
     lettering: job.lettering === "ideogram" ? "ideogram" : "overlay",
     ...splitVideoSettings(
-      job.kind === "TEXT_TO_VIDEO" || job.kind === "IMAGE_TO_VIDEO",
+      job.kind === "TEXT_TO_VIDEO" ||
+        job.kind === "IMAGE_TO_VIDEO" ||
+        job.kind === "TALKING_VIDEO",
       job.settings,
     ),
+    ...(job.kind === "TALKING_VIDEO"
+      ? { talkingVideo: talkingVideoView(job.settings) }
+      : {}),
     referenceAssetIds: job.referenceAssetIds,
+    ...(job.brandReferenceCount
+      ? { brandReferenceCount: job.brandReferenceCount }
+      : {}),
     ...(job.referenceFileIds?.length
       ? { referenceFileIds: job.referenceFileIds }
       : {}),

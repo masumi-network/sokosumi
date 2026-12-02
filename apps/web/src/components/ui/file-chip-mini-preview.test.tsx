@@ -15,7 +15,6 @@ vi.mock("next/image", () => ({
     alt: string;
     src: string;
   }) => (
-    // eslint-disable-next-line @next/next/no-img-element
     <img alt={alt} src={src} />
   ),
 }));
@@ -184,7 +183,7 @@ describe("FileChipMiniPreviewFrame", () => {
       />,
     );
 
-    const link = screen.getByRole("link");
+    const link = screen.getByRole("link", { name: "archive.zip" });
     expect(link).toHaveClass("cursor-pointer");
     expect(link).toHaveAttribute(
       "href",

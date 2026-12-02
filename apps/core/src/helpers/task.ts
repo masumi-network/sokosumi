@@ -5,15 +5,17 @@ import {
   countSetAssignees,
   formatTaskIdentifier,
   hasAssigneeValue,
+  hideSeoAuditRequest,
   isAgentOnlyTaskStatus,
 } from "@sokosumi/utils";
 import { getSelectableTaskStatuses } from "@/helpers/task-selectable-statuses";
 import { mapTaskTags } from "@/helpers/task-tags";
+import { taskEventCountsOn } from "@/lib/credits/policy";
 import {
   type AuthenticationContext,
   isCoworkerAuthContext,
 } from "@/middleware/auth";
-import { flattenJob } from "@/types/job";
+import { flattenJob, type JobWithNetwork } from "@/types/job";
 import {
   type TaskDetailPayload,
   type TaskListItemWithIncludes,
@@ -27,9 +29,11 @@ import {
   sokoBotSummaryFromLoadedRelation,
   userSummaryFromLoadedRelation,
 } from "./loaded-relation-summaries";
+import { mapTaskFollowerRows } from "./task-follower-rows";
 import { mapTaskLinksForTask } from "./task-link";
 import { mapOwnerSummary, mapWorkCreator } from "./work-creator";
 import { mapWorkspaceSummary } from "./workspace";
+import { workspaceLabelTopicId } from "./workspace-label";
 
 type TaskFileForMapping = TaskWithIncludes["files"][number];
 
@@ -108,16 +112,17 @@ export function mapTaskFile(file: TaskFileForMapping) {
   };
 }
 
-type TaskEventWithOptionalTransaction = Omit<
+type TaskEventWithOptionalCharge = Omit<
   TaskWithIncludes["events"][number],
-  "transaction"
+  "charge"
 > & {
+  charge?: { transactionId: string } | null;
   transaction?: {
     amount: bigint;
   } | null;
 };
 
-type TaskEventForMapping = TaskEventWithOptionalTransaction & {
+type TaskEventForMapping = TaskEventWithOptionalCharge & {
   user?: { id: string; name: string; image: string | null } | null;
   coworker?: {
     id: string;
@@ -287,6 +292,7 @@ export function mapTaskEvent(
 ) {
   const {
     cents,
+    charge,
     channel,
     user: _user,
     coworker: _coworker,
@@ -302,6 +308,7 @@ export function mapTaskEvent(
 
   return {
     ...rest,
+    transactionId: charge?.transactionId ?? null,
     ...(onBehalfOfUserId ? { userId: onBehalfOfUserId } : {}),
     sokoBotId: sokoBotId ?? null,
     channel,
@@ -380,7 +387,21 @@ function mapTaskAssignee(task: TaskListItemWithIncludes | TaskWithIncludes) {
   return null;
 }
 
-function mapTaskSummary(task: TaskListItemWithIncludes | TaskWithIncludes) {
+// Fixtures and narrow selects may omit the relation; that reads as none.
+function mapSubtaskProgress(
+  subtasks: readonly { status: TaskStatus }[] | undefined,
+) {
+  const rows = subtasks ?? [];
+  return {
+    completed: rows.filter((row) => row.status === TaskStatus.COMPLETED).length,
+    total: rows.length,
+  };
+}
+
+function mapTaskSummary(
+  task: TaskListItemWithIncludes | TaskWithIncludes,
+  authContext: AuthenticationContext,
+) {
   const taskOrganizationSummary = organizationSummaryFromLoadedRelation(
     `Task ${task.id}`,
     task.organizationId,
@@ -424,8 +445,24 @@ function mapTaskSummary(task: TaskListItemWithIncludes | TaskWithIncludes) {
     number: task.number,
     identifier: formatTaskIdentifier(task.project?.identifier, task.number),
     name: task.name,
-    description: task.description,
+    // Only the assigned Coworker, the SEO worker, reads a full audit's request line.
+    description:
+      isCoworkerAuthContext(authContext) &&
+      authContext.coworkerId === task.assigneeId
+        ? task.description
+        : hideSeoAuditRequest(task.description),
     tags: mapTaskTags(task),
+    workspaceTags: task.workspaceTags?.map(({ label, state }) => ({
+      id: label.id,
+      displayName: label.displayName,
+      color: label.color,
+      customColor: label.customColor,
+      taskTopicId: workspaceLabelTopicId(label),
+      source: state === "JEV_ADDED" ? ("jev" as const) : ("manual" as const),
+    })),
+    workspaceTagSuggestions: task.workspaceTagDecisions?.map(
+      ({ label }) => label,
+    ),
     status: task.status,
     priority: task.priority,
     // DB default is PUBLIC; coalesce for incomplete test fixtures / selects.
@@ -443,6 +480,9 @@ function mapTaskSummary(task: TaskListItemWithIncludes | TaskWithIncludes) {
     runAt: task.runAt ?? null,
     // A `@db.Date` reads back as UTC midnight, so its ISO day is the stored day.
     dueOn: task.dueOn ? task.dueOn.toISOString().slice(0, 10) : null,
+    parentTaskId: task.parentTaskId ?? null,
+    position: task.position ?? null,
+    subtaskProgress: mapSubtaskProgress(task.subtasks),
     scheduleId: task.scheduleId ?? null,
     workspace: mapWorkspaceSummary(task.workspace),
     participants: mapTaskParticipants(task),
@@ -465,10 +505,14 @@ function mapTaskParticipants(
 
 function mapTaskBase(
   task: TaskWithIncludes,
-  options?: { onBehalfOfOwner?: boolean },
+  authContext: AuthenticationContext,
 ) {
   const credits = task.events.reduce((total, event) => {
-    const amount = event.transaction?.amount;
+    // A Preprod payment does not count towards a Task's amount: its relation reads Mainnet's transaction of an equal id.
+    if (!taskEventCountsOn(event.network, "mainnet")) {
+      return total;
+    }
+    const amount = event.charge?.transaction?.amount;
     if (amount === undefined || amount === null) {
       return total;
     }
@@ -481,9 +525,13 @@ function mapTaskBase(
   }, 0);
 
   return {
-    ...mapTaskSummary(task),
-    events: task.events.map((event) => mapTaskEvent(event, options)),
-    jobs: task.jobs.map(flattenJob),
+    ...mapTaskSummary(task, authContext),
+    events: task.events.map((event) =>
+      mapTaskEvent(event, {
+        onBehalfOfOwner: isCoworkerAuthContext(authContext),
+      }),
+    ),
+    jobs: task.jobs.map((job) => flattenJob(job as JobWithNetwork)),
     credits,
   };
 }
@@ -496,21 +544,40 @@ export function mapTask(
   const files = "files" in task && Array.isArray(task.files) ? task.files : [];
 
   return {
-    ...mapTaskBase(task, {
-      onBehalfOfOwner: isCoworkerAuthContext(authContext),
-    }),
+    ...mapTaskBase(task, authContext),
     share: task.share,
     links,
     files: files.map(mapTaskFile),
+    followers: mapTaskFollowerRows(task, task.followers ?? []),
     selectableStatuses: getSelectableTaskStatuses(task, authContext),
   };
 }
 
-export function mapTaskListItem(task: TaskListItemWithIncludes) {
+/** How many open sub-tasks a list item names; the counter covers the rest. */
+export const OPEN_SUBTASKS_LIMIT = 3;
+
+export function mapTaskListItem(
+  task: TaskListItemWithIncludes,
+  authContext: AuthenticationContext,
+) {
   return {
-    ...mapTaskSummary(task),
+    ...mapTaskSummary(task, authContext),
     jobsCount: task._count.jobs,
     commentsCount: task._count.events,
     statusSince: task.events[0]?.createdAt ?? task.createdAt,
+    // Open means not COMPLETED, the same rule as `subtaskProgress`.
+    openSubtasks: (task.subtasks ?? [])
+      .filter((subtask) => subtask.status !== TaskStatus.COMPLETED)
+      .slice(0, OPEN_SUBTASKS_LIMIT)
+      .map((subtask) => ({
+        id: subtask.id,
+        // A sub-task always shares its parent's Project.
+        identifier: formatTaskIdentifier(
+          task.project?.identifier,
+          subtask.number,
+        ),
+        name: subtask.name,
+        status: subtask.status,
+      })),
   };
 }

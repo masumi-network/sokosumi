@@ -1,5 +1,10 @@
 "use server";
 
+import type {
+  ProjectSeoWorkspace,
+  RequestProjectSeoAnalysisRequest,
+} from "@sokosumi/core-client";
+import { seoCrawlNextPrice, seoFullAuditPrice } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -9,15 +14,39 @@ import {
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
-import type { SeoCommand } from "@/lib/actions/seo/types";
-import { toCoreApiActionError } from "@/lib/clients/core.client";
+import { type SeoCommand, seoReviewIdentity } from "@/lib/actions/seo/types";
+import {
+  CoreApiRequestError,
+  toCoreApiActionError,
+} from "@/lib/clients/core.client";
 import type { SeoOwner } from "@/lib/seo/owner";
+import {
+  type SeoSearchConsolePropertyChoice,
+  seoSearchConsolePropertyChoice,
+} from "@/lib/seo/search-console-warning";
 import { seoServiceNoRedirect } from "@/lib/services/seo.service";
 import { taskScheduleService } from "@/lib/services/task-schedule.service";
 import {
   type AuthenticatedRequest,
   withSession,
 } from "@/middleware/auth-middleware";
+
+/** The price terms never pass through the browser: a new full audit approves them here. A cap the browser sends goes on, so Core refuses it as a stale price. */
+function withFullAuditPrice(
+  analysis: RequestProjectSeoAnalysisRequest,
+): RequestProjectSeoAnalysisRequest {
+  return analysis.kind === "audit_full"
+    ? {
+        ...analysis,
+        fullAuditPrice: seoFullAuditPrice(analysis.fullAuditPrice?.maxCredits),
+      }
+    : analysis;
+}
+
+/** A batch audit refusal can name the focus page that needs its own Search Console property. */
+export type SeoActionError = ActionError & {
+  propertyChoice?: SeoSearchConsolePropertyChoice;
+};
 
 const scheduleRevision = z.number().int().nonnegative();
 /** Monitor commands go straight to the Task Schedule routes: check their shape before the id goes into a path. */
@@ -34,6 +63,8 @@ const monitorCommandSchema = z.discriminatedUnion("kind", [
       kind: z.literal("monitor_run_now"),
       monitorId: z.uuid(),
       expectedRevision: scheduleRevision,
+      allowLimitedAudit: z.literal(true).optional(),
+      searchConsolePropertyId: z.string().min(1).max(500).optional(),
     })
     .strict(),
   z
@@ -48,9 +79,17 @@ const monitorCommandSchema = z.discriminatedUnion("kind", [
 ]);
 
 export const mutateSeo = withSession<
-  AuthenticatedRequest & { owner: SeoOwner; command: SeoCommand },
-  ActionResultDto<null, ActionError>
->(async ({ owner, command }) => {
+  AuthenticatedRequest & {
+    owner: SeoOwner;
+    command: SeoCommand;
+    briefViewer?: {
+      userId: string;
+      organizationId: string | null;
+      sessionId?: string;
+    };
+  },
+  ActionResultDto<ProjectSeoWorkspace["analyses"] | null, SeoActionError>
+>(async ({ owner, command, briefViewer, session }) => {
   if (
     !z
       .object({ kind: z.enum(["audit", "project"]), id: z.uuid() })
@@ -62,7 +101,27 @@ export const mutateSeo = withSession<
   ) {
     return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
   }
+  const reviewIdentity = seoReviewIdentity(command);
+  if (
+    reviewIdentity &&
+    (!briefViewer ||
+      briefViewer.userId !== session.user.id ||
+      (reviewIdentity === "session" && !briefViewer.sessionId) ||
+      (briefViewer.sessionId !== undefined &&
+        briefViewer.sessionId !== session.session.id) ||
+      briefViewer.organizationId !==
+        (session.session.activeOrganizationId ?? null))
+  ) {
+    return toActionResult(
+      err({
+        code: CommonErrorCode.UNAUTHORIZED,
+        status: 409,
+        kind: "seo_viewer_changed",
+      }),
+    );
+  }
   try {
+    let analyses: ProjectSeoWorkspace["analyses"] | null = null;
     switch (command.kind) {
       case "add_page":
         await seoServiceNoRedirect.addPage(owner, command.body);
@@ -87,7 +146,10 @@ export const mutateSeo = withSession<
         await seoServiceNoRedirect.saveBrandTerms(owner, command.body);
         break;
       case "create_monitor":
-        await seoServiceNoRedirect.createMonitor(owner, command.body);
+        await seoServiceNoRedirect.createMonitor(owner, {
+          ...command.body,
+          analysis: withFullAuditPrice(command.body.analysis),
+        });
         break;
       // A monitor is a Task Schedule: Core checks the same access and revision as on the schedule page.
       case "monitor_state":
@@ -99,6 +161,10 @@ export const mutateSeo = withSession<
       case "monitor_run_now":
         await taskScheduleService.runNow(command.monitorId, {
           expectedRevision: command.expectedRevision,
+          ...(command.allowLimitedAudit && { allowLimitedAudit: true }),
+          ...(command.searchConsolePropertyId && {
+            searchConsolePropertyId: command.searchConsolePropertyId,
+          }),
         });
         break;
       case "monitor_update":
@@ -107,14 +173,40 @@ export const mutateSeo = withSession<
           rule: command.rule,
         });
         break;
-      case "request_analysis":
-        await seoServiceNoRedirect.requestAnalysis(owner, command.body);
+      case "request_analysis": {
+        const workspace = await seoServiceNoRedirect.requestAnalysis(
+          owner,
+          withFullAuditPrice(command.body),
+        );
+        if (command.body.kind === "page_check") analyses = workspace.analyses;
+        break;
+      }
+      case "continue_crawl":
+        await seoServiceNoRedirect.continueCrawl(owner, {
+          continues: command.continues,
+          price: seoCrawlNextPrice(),
+          idempotencyKey: command.idempotencyKey,
+        });
         break;
       case "save_keyword":
         await seoServiceNoRedirect.saveKeyword(owner, command.body);
         break;
       case "save_competitor":
         await seoServiceNoRedirect.saveCompetitor(owner, command.body);
+        break;
+      case "acknowledge_review":
+        await seoServiceNoRedirect.acknowledgeReview(owner, command.body);
+        break;
+      case "set_review_dismissed":
+        await seoServiceNoRedirect.setReviewDismissed(owner, command.body);
+        break;
+      case "set_action_dismissed":
+        await seoServiceNoRedirect.setActionDismissed(owner, {
+          actionId: command.actionId,
+          observationId: command.observationId,
+          dismissed: command.dismissed,
+          reason: command.reason,
+        });
         break;
       case "create_action_task":
         await seoServiceNoRedirect.createActionTask(owner, command.body);
@@ -129,12 +221,36 @@ export const mutateSeo = withSession<
     if (
       command.kind === "create_action_task" ||
       command.kind === "request_analysis" ||
+      command.kind === "continue_crawl" ||
       command.kind === "monitor_run_now"
     )
       revalidatePath("/tasks");
     if (command.kind.includes("monitor")) revalidatePath("/schedules");
-    return toActionResult(ok(null));
+    return toActionResult(ok(analyses));
   } catch (error) {
-    return toActionResult(err(toCoreApiActionError(error)));
+    const refusal = toCoreApiActionError(error);
+    if (
+      command.kind === "request_analysis" ||
+      command.kind === "continue_crawl" ||
+      command.kind === "create_monitor" ||
+      command.kind === "monitor_run_now" ||
+      command.kind === "set_action_dismissed" ||
+      command.kind === "set_review_dismissed"
+    ) {
+      const propertyChoice =
+        command.kind === "request_analysis" &&
+        error instanceof CoreApiRequestError
+          ? seoSearchConsolePropertyChoice(refusal.kind, error.details)
+          : undefined;
+      return toActionResult(
+        err({
+          code: refusal.code,
+          kind: refusal.kind,
+          ...(error instanceof CoreApiRequestError && { status: error.status }),
+          ...(propertyChoice && { propertyChoice }),
+        }),
+      );
+    }
+    return toActionResult(err(refusal));
   }
 });

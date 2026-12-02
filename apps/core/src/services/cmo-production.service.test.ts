@@ -2,14 +2,26 @@ import type {
   CmoCalendarEntry,
   MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { waitUntil } from "@vercel/functions";
+import { Hono } from "hono";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { coreEvlogMiddleware, recordCoreWarning } from "@/lib/evlog";
+import { findCusoForBot } from "@/services/cmo-cuso.service";
+
+import { cmoVisualKey } from "@/services/cmo-media-maker.service";
 import type { MarketingStrategyPost } from "@/services/marketing-strategy.service";
+import {
+  coreLogEvents,
+  expectCoreLog,
+  expectCoreLogWhys,
+} from "@/test/core-log";
 
 const {
   turnFindMany,
   turnFindFirst,
   botFindUniqueOrThrow,
+  botFindUnique,
   startTurn,
   isCmoSubscribed,
   listCmoChannels,
@@ -24,7 +36,23 @@ const {
   listMediaJobs,
   advanceMedia,
   turnCount,
+  subscriptionFindFirst,
+  toolCallFindMany,
+  readCmoSitePages,
+  readCmoIndustry,
 } = vi.hoisted(() => ({
+  readCmoSitePages: vi.fn(
+    async (): Promise<{
+      complete: boolean;
+      pages: { url: string; title: string; facts: string[] }[];
+    } | null> => null,
+  ),
+  readCmoIndustry: vi.fn(
+    async (): Promise<{
+      items: { id: string; point: string; sourceTitle: string }[];
+    } | null> => null,
+  ),
+  toolCallFindMany: vi.fn(async () => []),
   listMediaJobs: vi.fn(),
   advanceMedia: vi.fn(),
   turnCount: vi.fn(),
@@ -39,11 +67,18 @@ const {
   turnFindMany: vi.fn(),
   turnFindFirst: vi.fn(),
   botFindUniqueOrThrow: vi.fn(),
+  botFindUnique: vi.fn(),
   startTurn: vi.fn(),
   isCmoSubscribed: vi.fn(),
   listCmoChannels: vi.fn(),
+  subscriptionFindFirst: vi.fn(),
 }));
 
+// PostgreSQL's clock: the test clock, or the time a test sets.
+const pgClock = vi.hoisted(() => ({ now: null as Date | null }));
+vi.mock("@/lib/db/database-now", () => ({
+  databaseNow: async () => pgClock.now ?? new Date(),
+}));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBotSchedule: { updateMany: scheduleUpdateMany },
@@ -52,9 +87,20 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: turnFindFirst,
       count: turnCount,
     },
-    sokoBot: { findUniqueOrThrow: botFindUniqueOrThrow },
+    sokoBotToolCall: { findMany: toolCallFindMany },
+    sokoBot: {
+      findUniqueOrThrow: botFindUniqueOrThrow,
+      findUnique: botFindUnique,
+    },
+    polarSubscription: { findFirst: subscriptionFindFirst },
+    $transaction: async (work: (tx: unknown) => Promise<unknown>) =>
+      work({
+        $queryRaw: async () => [{ locked: productionLock.free }],
+        sokoBotTurn: { count: turnCount },
+      }),
   },
 }));
+const productionLock = vi.hoisted(() => ({ free: true }));
 
 vi.mock("@/services/cmo-cuso.service", () => ({
   findCusoForBot: vi.fn(),
@@ -62,7 +108,18 @@ vi.mock("@/services/cmo-cuso.service", () => ({
   cmoRunnerUserId,
   listCmoChannels,
 }));
-vi.mock("@/services/cmo-billing.service", () => ({ isCmoSubscribed }));
+vi.mock("@/services/cmo-billing.service", async () => {
+  const { cmoVolumeLevelForTier } = await import("@sokosumi/utils");
+  return {
+    isCmoSubscribed,
+    cmoPlanLevel: async () =>
+      cmoVolumeLevelForTier((await subscriptionFindFirst())?.tier ?? null),
+  };
+});
+const keepCusoFirstCompetitorCheck = vi.hoisted(() => vi.fn());
+vi.mock("@/services/cmo-competitors.service", () => ({
+  keepCusoFirstCompetitorCheck,
+}));
 vi.mock("@/services/marketing-strategy.service", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/services/marketing-strategy.service")
@@ -94,17 +151,49 @@ vi.mock("@/services/brand-brain.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/brand-brain.service")>()),
   getBrandBrain,
 }));
+// The sync's steps before its Cusos; each has its own tests.
+vi.mock("@/services/cmo-strategy.service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/cmo-strategy.service")>()),
+  resumeCmoMonthFinishes: vi.fn(async () => undefined),
+}));
+vi.mock("@/services/cmo-apply-changes.service", () => ({
+  recoverStaleCmoApplies: vi.fn(async () => 0),
+}));
+vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-brand-media.service")
+  >()),
+  scheduleMissingCmoBrandIndex: vi.fn(async () => false),
+}));
+vi.mock("@/services/cmo-site-pages.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-site-pages.service")
+  >()),
+  readCmoSitePages,
+  scheduleCmoSitePages: vi.fn(async () => undefined),
+}));
+vi.mock("@/services/cmo-industry.service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/cmo-industry.service")>()),
+  readCmoIndustry,
+  scheduleCmoIndustry: vi.fn(async () => undefined),
+}));
 
 import {
   advanceCmoProduction,
   type CmoPiece,
   cmoHiredAt,
   cmoMixLedger,
+  cmoPieceLine,
+  cmoPieceNeedsProductionRun,
   cmoPieceReady,
+  cmoPraiseOnly,
   cmoProductionMessage,
+  cmoProductionPieces,
   cmoProductionSteps,
+  cmoProofPoints,
   cmoReadyPieceIds,
   cmoSyncOrder,
+  kickCmoProduction,
   readCmoProduction,
   syncCmoProduction,
 } from "./cmo-production.service";
@@ -143,6 +232,7 @@ function post(
   return {
     entry: { ...made, socialPostId: made.id },
     entryId: made.id,
+    revision: 1,
     media: media.map((pathname) => ({
       pathname,
       fileUrl: `https://blob.example/${pathname}`,
@@ -258,6 +348,15 @@ describe("cmoPieceReady", () => {
     ).toBe(true);
   });
 
+  it("counts a TikTok video as made once it has its words and video: it waits for the owner, not for Cuso", () => {
+    const tiktok = { channel: "tiktok", format: "video", draft: "Words" };
+    const withTikTok = new Set(["tiktok"]);
+    expect(cmoPieceReady(piece(tiktok), withTikTok)).toBe(false);
+    expect(cmoPieceReady(piece(tiktok, ["drive/a.mp4"]), withTikTok)).toBe(
+      true,
+    );
+  });
+
   it("counts published and skipped pieces as done", () => {
     expect(cmoPieceReady(piece({ status: "published" }), connected)).toBe(true);
     expect(cmoPieceReady(piece({ status: "skipped" }), connected)).toBe(true);
@@ -326,6 +425,59 @@ describe("cmoReadyPieceIds", () => {
     expect([...ready]).toEqual(["a", "c", "d"]);
   });
 
+  it("finishes every post of one talking video, which share its file", () => {
+    const talking = { format: "talking_video", draft: "Caption" };
+    const pieces = [
+      piece({ ...talking, id: "reel", channel: "instagram" }, ["drive/v.mp4"]),
+      piece({ ...talking, id: "short", channel: "youtube", videoOf: "tv" }, [
+        "drive/v.mp4",
+      ]),
+    ];
+    expect([...cmoReadyPieceIds(pieces, new Set())]).toEqual(["reel", "short"]);
+    expect(cmoProductionSteps(pieces)).toMatchObject({
+      pictured: 2,
+      needPictures: 2,
+    });
+  });
+
+  it("finishes a short's Reel and TikTok, which show its file", () => {
+    // entry.fyi, 2026-11-22: 46 shared Shorts never counted as made.
+    const pieces = [
+      piece({ id: "yt", channel: "youtube", format: "short", draft: "A" }, [
+        "drive/s.mp4",
+      ]),
+      piece(
+        {
+          id: "yt@tiktok",
+          channel: "tiktok",
+          format: "video",
+          draft: "B",
+          videoOf: "yt",
+        },
+        ["drive/s.mp4"],
+      ),
+      piece(
+        {
+          id: "yt@instagram",
+          channel: "instagram",
+          format: "reel",
+          draft: "C",
+          videoOf: "yt",
+        },
+        ["drive/s.mp4"],
+      ),
+    ];
+    expect([...cmoReadyPieceIds(pieces, new Set())]).toEqual([
+      "yt",
+      "yt@tiktok",
+      "yt@instagram",
+    ]);
+    expect(cmoProductionSteps(pieces)).toMatchObject({
+      pictured: 3,
+      needPictures: 3,
+    });
+  });
+
   it("finishes a carousel only with its slides, none shared with another piece", () => {
     const carousel = {
       channel: "instagram",
@@ -370,11 +522,99 @@ describe("cmoProductionMessage", () => {
     expect(message).toContain("- a · 2026-11-05 09:00 · linkedin/text");
     expect(message).toContain("Connected networks: x");
     expect(message).toContain("update_social_post");
-    expect(message).toContain("educational 1 of 2 (plan 60%)");
+    expect(message).toContain("educational 1 of 2 (planned 60%)");
     expect(message).toContain("report_update kind production");
     expect(message).toContain("DONE:");
     expect(cmoMixLedger(strategy(calendar))).toBe(
-      "educational 1 of 2 (plan 60%), promotional 1 of 2 (plan 40%)",
+      "educational 1 of 2 (planned 60%), promotional 1 of 2 (planned 40%)",
+    );
+  });
+
+  it("names the writing skills by id on a small-context version (cmo-v26)", () => {
+    const calendar = [entry({ id: "a" })];
+    const input = {
+      businessName: "Acme",
+      strategy: strategy(calendar),
+      pending: calendar.map((item) => piece(item)),
+      connected: new Set<string>(),
+      attempt: 1,
+      topUp: false,
+    };
+    const full = cmoProductionMessage(input);
+    const byId = cmoProductionMessage({ ...input, skillsById: true });
+    expect(full).toContain('<skill id="linkedin">');
+    expect(byId).not.toContain("<skill id=");
+    expect(byId).toMatch(/Writing skills for this month's pieces: .*linkedin/);
+    expect(byId).toContain("read_skill");
+    expect(byId.length).toBeLessThan(full.length / 2);
+  });
+
+  it("asks for a style on every picture, slides included, only where the reference library is set up", () => {
+    const withPicture = [entry({ id: "a", format: "image" })];
+    const input = {
+      businessName: "Acme",
+      strategy: strategy(withPicture),
+      pending: withPicture.map((item) => piece(item)),
+      connected: new Set<string>(),
+      attempt: 1,
+      topUp: false,
+    };
+    const brief = cmoProductionMessage({ ...input, styles: true });
+    expect(brief).toContain("every piece with a picture takes the look");
+    expect(brief).toContain("send visualFileIds as an empty list");
+    expect(cmoProductionMessage(input)).not.toContain("find_style_references");
+    const carousel = [
+      entry({ id: "c", channel: "instagram", format: "carousel" }),
+    ];
+    expect(
+      cmoProductionMessage({
+        ...input,
+        strategy: strategy(carousel),
+        pending: carousel.map((item) => piece(item)),
+        styles: true,
+      }),
+    ).toContain("slideHeadlines: one entry per slide");
+    // Text has no picture, and a video is animated from a plain still.
+    for (const patch of [
+      { id: "b" },
+      { id: "v", channel: "tiktok", format: "video" },
+    ]) {
+      const other = [entry(patch)];
+      expect(
+        cmoProductionMessage({
+          ...input,
+          strategy: strategy(other),
+          pending: other.map((item) => piece(item)),
+          styles: true,
+        }),
+      ).not.toContain("find_style_references");
+    }
+  });
+
+  it("makes the whole month from a short plan: titled weeks like week one", () => {
+    // The first plan writes week one in full and weeks two to four as titles.
+    const calendar = Array.from({ length: 16 }, (_, index) =>
+      entry({
+        id: `e${index + 1}`,
+        date: `2026-11-${String(5 + index).padStart(2, "0")}`,
+        title: `Piece ${index + 1}`,
+        ...(index < 4 ? { brief: `What piece ${index + 1} shows.` } : {}),
+      }),
+    );
+    const message = cmoProductionMessage({
+      businessName: "Acme",
+      strategy: strategy(calendar),
+      pending: calendar.map((item) => piece(item)),
+      connected: new Set(),
+      attempt: 1,
+      topUp: false,
+    });
+
+    expect(message).toContain("Pieces (16):");
+    for (const item of calendar) expect(message).toContain(`- ${item.id} ·`);
+    expect(message).toContain("brief: What piece 1 shows.");
+    expect(message).toContain(
+      '"Piece 16" · (no brief: write it from its title, approach and pillar)',
     );
   });
 
@@ -389,6 +629,37 @@ describe("cmoProductionMessage", () => {
     });
     expect(message).toContain("The month is made.");
     expect(message).toContain("Connected networks: none yet");
+  });
+
+  it("asks a talking video for its script, and its posts on other networks for a caption only", () => {
+    const talking = { channel: "instagram", format: "talking_video" };
+    const message = cmoProductionMessage({
+      businessName: "Acme",
+      strategy: strategy([]),
+      pending: [
+        piece({ ...talking, id: "tv" }),
+        piece({
+          ...talking,
+          id: "written",
+          script: "Stop emailing back and forth.",
+        }),
+        piece({
+          ...talking,
+          id: "yt",
+          channel: "youtube",
+          videoOf: "tv",
+          script: "Book a demo in one click.",
+        }),
+      ],
+      connected: new Set(),
+      attempt: 1,
+      topUp: false,
+    });
+    expect(message).toContain("(write its script)");
+    expect(message).toContain(
+      "(the talking video of tv on youtube: the same file, so write only this post's own caption, in youtube's own format, about what the video says: \"Book a demo in one click.\"; its script stays on tv)",
+    );
+    expect(message).not.toContain("(write its visual)");
   });
 
   it("asks for a visual and names the proof, and leaves the media to Core", () => {
@@ -481,20 +752,108 @@ describe("cmoProductionMessage", () => {
       message.indexOf('<skill id="linkedin">'),
     );
   });
+
+  it("frames scoped mid-month production runs around changed pieces and states when no non-social pieces exist for Cuso", () => {
+    const socialOnly = [entry({ id: "post-new", channel: "linkedin" })];
+    const noCusoWork = cmoProductionMessage({
+      businessName: "Acme",
+      strategy: strategy(socialOnly),
+      pending: socialOnly.map((item) => piece(item)),
+      connected: new Set(["linkedin"]),
+      attempt: 1,
+      topUp: true,
+      coreWrites: true,
+      scoped: true,
+    });
+    expect(noCusoWork).toContain(
+      "Background run: make the changed pieces for Acme",
+    );
+    expect(
+      noCusoWork.split(
+        "There are no non-social pieces for you in this run; leave all other calendar entries untouched.",
+      ),
+    ).toHaveLength(2);
+    expect(noCusoWork).not.toContain("Background run: make Acme's month");
+
+    const filePiece = [
+      entry({
+        id: "ad-new",
+        channel: "google_ads",
+        format: "search",
+        title: "Search launch ad",
+      }),
+    ];
+    const withCusoWork = cmoProductionMessage({
+      businessName: "Acme",
+      strategy: strategy([...socialOnly, ...filePiece]),
+      pending: [...socialOnly, ...filePiece].map((item) => piece(item)),
+      connected: new Set(["linkedin"]),
+      attempt: 1,
+      topUp: true,
+      coreWrites: true,
+      scoped: true,
+    });
+    expect(withCusoWork).toContain(
+      "Background run: make the changed pieces for Acme",
+    );
+    expect(withCusoWork).toContain(
+      "Leave all other calendar entries untouched.",
+    );
+    expect(withCusoWork).toContain("Search launch ad");
+  });
 });
 
 describe("advanceCmoProduction", () => {
   beforeEach(() => {
+    pgClock.now = null;
     vi.clearAllMocks();
     isCmoSubscribed.mockResolvedValue(true);
     listCmoChannels.mockResolvedValue([]);
     turnFindFirst.mockResolvedValue({ id: "turn-0" });
     botFindUniqueOrThrow.mockResolvedValue({ sharedRoomId: "room-1" });
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v5" });
     cmoRunnerUserId.mockResolvedValue("user-1");
     startTurn.mockResolvedValue({ turnId: "run-1", status: "QUEUED" });
     listMediaJobs.mockResolvedValue([]);
     advanceMedia.mockResolvedValue(undefined);
     turnCount.mockResolvedValue(0);
+  });
+
+  it("does not promote a customer complaint in the production brief after a negative cmoPraiseOnly verdict", async () => {
+    const point = "The handoff was delayed by three full weeks.";
+    const verdict = await cmoPraiseOnly(
+      [point],
+      async () =>
+        ({
+          answers: new Map([["p0", { type: "boolean", probability: 0 }]]),
+          costUsd: 0,
+        }) as never,
+    );
+    expect(verdict.points).toEqual([]);
+    const setup = cuso([post({ id: "post-a" })]);
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+    getBrandBrain.mockResolvedValueOnce({
+      body: {
+        summary: "Independent studio",
+        voice: { tone: "Plain", do: [], dont: [], examples: [] },
+        audience: [],
+        products: [],
+        competitors: [],
+        channels: [],
+        questions: [],
+        profile: {
+          customers: {
+            answer: "Delivery history",
+            findings: [{ point, evidence: "fact", confidence: "high" }],
+            openQuestions: [],
+          },
+        },
+      },
+    });
+    await advanceCmoProduction(setup, NOW);
+    const message = startTurn.mock.calls[0]?.[0].message;
+    expect(message).toBeTypeOf("string");
+    expect(message).not.toContain(point);
   });
 
   it("waits until the plan is approved and paid for", async () => {
@@ -528,6 +887,63 @@ describe("advanceCmoProduction", () => {
       background: { parentTurnId: "turn-0", destinationRoomId: "room-1" },
       presetRoute: { sandbox: false },
     });
+  });
+
+  it("passes the initial cmo.production.snapshot event into startTurn before runtime dispatch and propagates snapshot persistence failure", async () => {
+    startTurn.mockResolvedValueOnce({
+      turnId: "run-snap",
+      sessionId: "sess-snap",
+      status: "QUEUED",
+    });
+    const pA = { ...post({ id: "post-a" }), entryId: "entry-a", revision: 2 };
+    const pB = { ...post({ id: "post-b" }), entryId: "entry-b", revision: 5 };
+    await advanceCmoProduction(cuso([pA, pB]), NOW);
+    expect(startTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initialRuntimeEvents: [
+          {
+            type: "cmo.production.snapshot",
+            data: {
+              versionId: "strategy-1",
+              approvedAtMs: APPROVED,
+              postRevisions: {
+                "post-a": 2,
+                "entry-a": 2,
+                "post-b": 5,
+                "entry-b": 5,
+              },
+            },
+          },
+        ],
+      }),
+    );
+
+    // If startTurn fails (e.g. DB error persisting initialRuntimeEvents),
+    // advanceCmoProduction MUST reject instead of returning "running".
+    startTurn.mockRejectedValueOnce(
+      new Error("simulated runtime event persistence failure"),
+    );
+    await expect(advanceCmoProduction(cuso([pA]), NOW)).rejects.toThrow(
+      /simulated runtime event persistence failure/,
+    );
+  });
+
+  it("evaluates production eligibility against the project's local day instead of UTC", () => {
+    // 2026-11-30T02:00:00Z is 18:00 on 2026-11-29 in America/Los_Angeles,
+    // while UTC is already 2026-11-30. A 20:00 local draft on 2026-11-29 must
+    // stay eligible in America/Los_Angeles.
+    const laEvening = new Date("2026-11-30T02:00:00Z");
+    const eveningPost = post({
+      id: "la-evening",
+      date: "2026-11-29",
+      time: "20:00",
+    });
+    expect(cmoProductionPieces([eveningPost], laEvening, [], "UTC")).toEqual(
+      [],
+    );
+    expect(
+      cmoProductionPieces([eveningPost], laEvening, [], "America/Los_Angeles"),
+    ).toHaveLength(1);
   });
 
   it("is not finished while an article has no file, and is once it has one", async () => {
@@ -579,12 +995,25 @@ describe("advanceCmoProduction", () => {
   });
 
   it("says starting, not running, while no run works yet", async () => {
+    pgClock.now = new Date(APPROVED + 10 * 60 * 1_000);
     const read = await readCmoProduction(cuso([post({})]), {
       connected: new Set(),
       subscribed: true,
       now: NOW,
     });
     expect(read.status).toMatchObject({ state: "starting", written: 0 });
+  });
+
+  it("says blocked when no run started for half an hour, and still tries", async () => {
+    pgClock.now = new Date(APPROVED + 31 * 60 * 1_000);
+    const read = await readCmoProduction(cuso([post({})]), {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(read.status.state).toBe("blocked");
+    await advanceCmoProduction(cuso([post({})]), NOW);
+    expect(startTurn).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a working run alone", async () => {
@@ -641,6 +1070,7 @@ describe("advanceCmoProduction", () => {
     );
     const [input] = advanceCmoMonthReview.mock.calls[0] ?? [];
     expect(input).toMatchObject({
+      projectId: "project-1",
       version: { id: "strategy-1" },
       voice: null,
       runIdPrefix: `${RUN}:`,
@@ -653,10 +1083,129 @@ describe("advanceCmoProduction", () => {
         clientTurnId: `${RUN}:review:1`,
         message: "Rewrite these",
         background: expect.objectContaining({
-          title: "Rewrite pieces that miss the plan for Acme",
+          title: "Rewrite pieces that miss the strategy for Acme",
         }),
       }),
     );
+  });
+
+  it("wires site-page and industry research into brandFacts for ready month reviews", async () => {
+    getBrandBrain.mockResolvedValueOnce({
+      body: {
+        summary: "Acme routes inbound leads.",
+        voice: { tone: "Clear", do: [], dont: [], examples: [] },
+        audience: [],
+        products: [],
+        competitors: [],
+        channels: [],
+        questions: [],
+        profile: {},
+      },
+    });
+    readCmoSitePages.mockResolvedValueOnce({
+      complete: true,
+      pages: [
+        {
+          url: "https://acme.example/pricing",
+          title: "Pricing",
+          facts: ["Starter plan costs $29/mo with a 14-day free trial"],
+        },
+      ],
+    });
+    readCmoIndustry.mockResolvedValueOnce({
+      items: [
+        {
+          id: "ind-1",
+          point: "Buyers expect routing setup under ten minutes",
+          sourceTitle: "Industry Benchmark",
+        },
+      ],
+    });
+
+    await advanceCmoProduction(
+      cuso(
+        [post({ draft: "Done." })],
+        [
+          {
+            clientTurnId: `${RUN}:1:0`,
+            status: "COMPLETED",
+            createdAt: hoursAgo(2),
+          },
+        ],
+      ),
+      NOW,
+    );
+
+    const [input] = advanceCmoMonthReview.mock.calls[0] ?? [];
+    expect(readCmoSitePages).toHaveBeenCalledWith("project-1");
+    expect(readCmoIndustry).toHaveBeenCalledWith("project-1");
+    expect(input.facts).toMatchObject({
+      summary: "Acme routes inbound leads.",
+      sitePages: [
+        {
+          url: "https://acme.example/pricing",
+          title: "Pricing",
+          facts: ["Starter plan costs $29/mo with a 14-day free trial"],
+        },
+      ],
+      industryResearch: [
+        {
+          id: "ind-1",
+          point: "Buyers expect routing setup under ten minutes",
+          sourceTitle: "Industry Benchmark",
+        },
+      ],
+    });
+  });
+
+  it("skips eager site-page and industry reads when monthReview does not need facts (round 2 or running rewrite)", async () => {
+    getBrandBrain.mockResolvedValue({
+      body: {
+        summary: "Acme routes inbound leads.",
+        voice: { tone: "Clear", do: [], dont: [], examples: [] },
+        audience: [],
+        products: [],
+        competitors: [],
+        channels: [],
+        questions: [],
+        profile: {},
+      },
+    });
+    const completedRun = [
+      {
+        clientTurnId: `${RUN}:1:0`,
+        status: "COMPLETED",
+        createdAt: hoursAgo(2),
+      },
+    ];
+    const baseCus = cuso([post({ draft: "Done." })], completedRun);
+    const baseStrategy = await approvedStrategy();
+
+    // Case 1: round 2 already complete.
+    approvedStrategy.mockResolvedValueOnce({
+      ...baseStrategy,
+      monthReview: {
+        round: 2,
+        checkedAt: hoursAgo(1).toISOString(),
+        pieces: { e1: "Recipes" },
+      },
+    });
+    await advanceCmoProduction(baseCus, NOW);
+    expect(readCmoSitePages).not.toHaveBeenCalled();
+    expect(readCmoIndustry).not.toHaveBeenCalled();
+
+    // Case 2: round 1 completed review with no rewriteRunId (nothing to rewrite).
+    approvedStrategy.mockResolvedValueOnce({
+      ...baseStrategy,
+      monthReview: {
+        round: 1,
+        checkedAt: hoursAgo(1).toISOString(),
+        pieces: { e1: "Recipes" },
+      },
+    });
+    await advanceCmoProduction(baseCus, NOW);
+    expect(readCmoSitePages).not.toHaveBeenCalled();
+    expect(readCmoIndustry).not.toHaveBeenCalled();
   });
 
   it("shows the pillars Jev read beside the plan's", async () => {
@@ -687,6 +1236,72 @@ describe("advanceCmoProduction", () => {
     expect(advanceCmoMonthReview).not.toHaveBeenCalled();
   });
 
+  it("parses chunked review readyAtStart before chunk suffix and gates queued rewriting on an existing rewrite run", async () => {
+    pgClock.now = NOW;
+    const owner = cuso(
+      [
+        post({ id: "e1", draft: "Done." }),
+        post({ id: "e2", draft: "Also done." }),
+        post({ id: "e3" }),
+      ],
+      [
+        {
+          clientTurnId: `${RUN}:review:2:1`,
+          status: "COMPLETED",
+          createdAt: hoursAgo(1),
+          completedAt: hoursAgo(0.5),
+        },
+      ],
+    );
+    approvedStrategy.mockResolvedValue({
+      ...(await approvedStrategy()),
+      monthReview: {
+        round: 1,
+        checkedAt: hoursAgo(2).toISOString(),
+        pieces: { e1: "Recipes", e2: "Recipes" },
+        rewriteRunId: `${RUN}:review:2:1`,
+        rewriteQueue: [["e3"]],
+      },
+    });
+    // ready === 2 <= readyAtStart(:review:2:1 -> 2, NOT chunk index 1), so stall detection sees no progress and waits.
+    const stalledRead = await readCmoProduction(owner, {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(stalledRead.status.ready).toBe(2);
+    expect(stalledRead.status.state).toBe("stuck");
+    expect(stalledRead.status.retryAt).not.toBeNull();
+    expect(stalledRead.status.pillars?.rewriting).toBe(true);
+
+    // Conversely, :review:1:5 has readyAtStart === 1 (NOT chunk index 5), so ready === 2 > 1 counts as progress.
+    turnFindMany.mockResolvedValue([
+      {
+        clientTurnId: `${RUN}:review:1:5`,
+        status: "COMPLETED",
+        createdAt: hoursAgo(0.4),
+        completedAt: hoursAgo(0.2),
+      },
+    ]);
+    const progressedRead = await readCmoProduction(owner, {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(progressedRead.status.ready).toBe(2);
+    expect(progressedRead.status.state).toBe("starting");
+    expect(progressedRead.status.retryAt).toBeNull();
+
+    // If rewriteRunId points to a turn that was never created, rewriting does not stay stuck true.
+    turnFindMany.mockResolvedValue([]);
+    const orphaned = await readCmoProduction(owner, {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(orphaned.status.pillars?.rewriting).toBe(false);
+  });
+
   it("makes what the daily watch adds after the month is made", async () => {
     await advanceCmoProduction(
       cuso(
@@ -708,21 +1323,164 @@ describe("advanceCmoProduction", () => {
     expect(started.message).not.toContain("- e1 ·");
   });
 
-  it("stops after four runs in a day and tries again the next", async () => {
+  it("still starts the run when the pictures fail, logging no prompt", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "CMO pictures did not move on this round",
+      ["Advancing the month's pictures threw"],
+    );
+    advanceMedia.mockRejectedValue(
+      new Error("Image job failed for SENTINEL-PROMPT a sunlit bookshop"),
+    );
+    await advanceCmoProduction(
+      cuso(
+        [post({ draft: "Done." }), post({ id: "news" })],
+        [
+          {
+            clientTurnId: `${RUN}:1:0`,
+            status: "COMPLETED",
+            createdAt: hoursAgo(48),
+          },
+        ],
+      ),
+      NOW,
+    );
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "cmo_media",
+      sokoBot: { id: "bot-1" },
+      failure: { errorName: "Error" },
+    });
+    expect(JSON.stringify(coreLogEvents())).not.toContain("SENTINEL-PROMPT");
+  });
+
+  it("logs a kicked run's warnings on their own event, not the request's", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "CMO pictures did not move on this round",
+      ["Advancing the month's pictures threw"],
+    );
+    advanceMedia.mockRejectedValue(new Error("image studio down"));
+    vi.mocked(findCusoForBot).mockResolvedValue(
+      cuso([post({ draft: "Done." })], []) as never,
+    );
+    const app = new Hono();
+    app.use(coreEvlogMiddleware());
+    app.post("/kick", async (c) => {
+      kickCmoProduction("bot-1");
+      // waitUntil work can log while the request's event is still live.
+      await vi.mocked(waitUntil).mock.calls[0]?.[0];
+      return c.json({ ok: true });
+    });
+    await app.request("http://localhost/kick", { method: "POST" });
+    expect(warnings[0]?.event).toMatchObject({ operation: "cmo_media" });
+    expect(warnings[0]?.event.method).toBeUndefined();
+    expect(warnings[0]?.event.path).toBeUndefined();
+  });
+
+  it("keeps a kicked run's turn-start warnings off the live request", async () => {
+    const warnings = expectCoreLog("warn", "Turn start cleanup stand-in");
+    // Stands in for the control plane's own cleanup warning while a turn
+    // starts: mixed-context code, so it follows the background marker.
+    startTurn.mockImplementation(async () => {
+      recordCoreWarning(
+        { operation: "soko_bot_turn_start" },
+        { message: "Turn start cleanup stand-in", why: "A test stand-in" },
+      );
+      return { turnId: "run-1", status: "QUEUED" };
+    });
+    // The kick reads the clock; the fixtures are dated against NOW.
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.mocked(findCusoForBot).mockResolvedValue(
+      cuso([post({ id: "a" }), post({ id: "b" })]) as never,
+    );
+    const app = new Hono();
+    app.use(coreEvlogMiddleware());
+    app.post("/approve", async (c) => {
+      kickCmoProduction("bot-1");
+      // The work logs while the request's event is still live.
+      await vi.mocked(waitUntil).mock.calls[0]?.[0];
+      return c.json({ ok: true });
+    });
+    await app.request("http://localhost/approve", { method: "POST" });
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "soko_bot_turn_start",
+    });
+    expect(warnings[0]?.event.method).toBeUndefined();
+    expect(warnings[0]?.event.path).toBeUndefined();
+  });
+
+  it("waits three hours after four runs that made nothing, not a day", async () => {
+    // CodePat's test copy, 2026-11-21: three writer timeouts, then the cap
+    // held the retry past the copy's 10-hour life at 67 of 171.
+    pgClock.now = NOW;
     const runs = [1, 2, 3, 4].map((n) => ({
       clientTurnId: `${RUN}:${5 - n}:0`,
       status: "FAILED",
-      createdAt: hoursAgo(n),
+      createdAt: hoursAgo(n / 4),
     }));
     const stuck = await advanceCmoProduction(cuso([post({})], runs), NOW);
     expect(stuck.state).toBe("stuck");
+    expect(stuck.retryAt).toBe(hoursAgo(0.25 - 3).toISOString());
     expect(startTurn).not.toHaveBeenCalled();
-    const nextDay = new Date(NOW.getTime() + 24 * 60 * 60 * 1_000);
-    await advanceCmoProduction(cuso([post({})], runs), nextDay);
+    const alerts = expectCoreLog(
+      "error",
+      "A CMO month stopped and Core restarted it",
+    );
+    const later = hoursAgo(0.25 - 3);
+    pgClock.now = later;
+    await advanceCmoProduction(cuso([post({})], runs), later);
     expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(alerts).toHaveLength(1);
   });
 
-  it("waits a day when the last run made nothing ready", async () => {
+  it("keeps making the month after four runs in a day that each made pieces", async () => {
+    // NMKR's test copy, 2026-11-21: four runs in 11 minutes made 67 of 171
+    // pieces, and the cap then held the rest for a day.
+    pgClock.now = NOW;
+    const posts = [
+      post({ id: "a", date: "2026-11-05", draft: "Done." }),
+      post({ id: "b", date: "2026-11-06", draft: "Done." }),
+      post({ id: "c", date: "2026-11-07", draft: "Done." }),
+      post({ id: "d", date: "2026-11-08" }),
+    ];
+    const runs = [
+      [4, 2],
+      [3, 2],
+      [2, 1],
+      [1, 0],
+    ].map(([attempt, ready], index) => ({
+      clientTurnId: `${RUN}:${attempt}:${ready}`,
+      status: "COMPLETED",
+      createdAt: new Date(NOW.getTime() - (index + 1) * 60_000),
+    }));
+    const status = await advanceCmoProduction(cuso(posts, runs), NOW);
+    expect(status.state).toBe("running");
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:5:3`);
+  });
+
+  it("starts an attempt once when a run's end and the sync race", async () => {
+    // NMKR's test copy, 2026-11-21: attempt 3 started twice, 0.6 s apart.
+    turnCount.mockImplementation(
+      async (args: { where: { clientTurnId?: { startsWith?: string } } }) =>
+        args.where.clientTurnId?.startsWith === `${RUN}:1:` ? 1 : 0,
+    );
+    const status = await advanceCmoProduction(cuso([post({})]), NOW);
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(status.state).not.toBe("running");
+    turnCount.mockResolvedValue(0);
+    productionLock.free = false;
+    await advanceCmoProduction(cuso([post({})]), NOW);
+    productionLock.free = true;
+    expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("waits three hours, not a day, when the last run made nothing ready, then restarts and alerts us", async () => {
+    pgClock.now = NOW;
     const posts = [
       post({ draft: "Done." }),
       post({ id: "img", format: "image", draft: "Words" }),
@@ -733,7 +1491,25 @@ describe("advanceCmoProduction", () => {
     ];
     const stalled = await advanceCmoProduction(cuso(posts, runs), NOW);
     expect(stalled.state).toBe("stuck");
+    expect(stalled.retryAt).toBe(hoursAgo(-3).toISOString());
     expect(startTurn).not.toHaveBeenCalled();
+    const alerts = expectCoreLog(
+      "error",
+      "A CMO month stopped and Core restarted it",
+    );
+    const later = hoursAgo(-3);
+    pgClock.now = later;
+    await advanceCmoProduction(cuso(posts, runs), later);
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:2:1`);
+    expect(alerts[0]?.event).toMatchObject({
+      alert: "cmo_month_unfinished",
+      attempt: 2,
+      ready: 1,
+      total: 2,
+    });
+    startTurn.mockClear();
+    pgClock.now = NOW;
     // A run that crashed is tried again at once.
     await advanceCmoProduction(
       cuso(posts, [{ ...runs[0]!, status: "FAILED" }]),
@@ -759,6 +1535,41 @@ describe("advanceCmoProduction", () => {
     expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0`);
   });
 
+  it("starts a newly approved version even when the version before used today's runs", async () => {
+    // NMKR, 2026-11-19: three runs for the morning's version and a top-up a
+    // minute before the new approval left the new month stuck until morning.
+    pgClock.now = NOW;
+    const earlier = [1, 2, 3, 4].map((n) => ({
+      clientTurnId: `cmo:production:bot-1:1759309200000:${5 - n}:0`,
+      status: "COMPLETED",
+      createdAt: hoursAgo(n),
+    }));
+    const status = await advanceCmoProduction(cuso([post({})], earlier), NOW);
+    expect(status.state).toBe("running");
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0`);
+  });
+
+  it("has Core write the social pieces on cmo-v6 and lists only Cuso's own", async () => {
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v6" });
+    await advanceCmoProduction(
+      cuso([post({ id: "post-a" }), post({ id: "post-b" })]),
+      NOW,
+    );
+    const message = startTurn.mock.calls[0]?.[0].message as string;
+    expect(message).toContain(
+      "Core writes 2 social pieces of the month for you: call write_month_pieces first, and again until left is 0.",
+    );
+    expect(message).not.toContain("- post-a");
+    expect(message).not.toContain("Pieces (");
+  });
+
+  it("keeps cmo-v5's brief: every piece listed, no month writer", async () => {
+    await advanceCmoProduction(cuso([post({ id: "post-a" })]), NOW);
+    const message = startTurn.mock.calls[0]?.[0].message as string;
+    expect(message).not.toContain("write_month_pieces");
+    expect(message).toContain("- post-a");
+  });
+
   it("waits for a run still working on the version approved before", async () => {
     const status = await advanceCmoProduction(
       cuso(
@@ -775,6 +1586,326 @@ describe("advanceCmoProduction", () => {
     );
     expect(status.state).toBe("running");
     expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("does not start a production or month-review run while a foreground CHAT turn is active", async () => {
+    turnCount.mockImplementation(
+      async (args: {
+        where: {
+          OR?: Array<{ source?: string; parentTurnId?: null }>;
+          source?: string;
+          parentTurnId?: null;
+        };
+      }) =>
+        args.where.OR?.some(
+          (clause) => clause.source === "CHAT" && clause.parentTurnId === null,
+        ) ||
+        (args.where.source === "CHAT" && args.where.parentTurnId === null)
+          ? 1
+          : 0,
+    );
+    const pendingStatus = await advanceCmoProduction(cuso([post({})]), NOW);
+    expect(pendingStatus.state).toBe("running");
+    expect(startTurn).not.toHaveBeenCalled();
+
+    const readyStatus = await advanceCmoProduction(
+      cuso([post({ draft: "Already drafted." })]),
+      NOW,
+    );
+    expect(readyStatus.state).toBe("ready");
+    expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+    expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("re-checks active foreground CHAT turns under the advisory lock in onlyOnce", async () => {
+    turnCount.mockImplementation(
+      async (args: { where: { source?: string; parentTurnId?: null } }) =>
+        args.where.source === "CHAT" && args.where.parentTurnId === null
+          ? 1
+          : 0,
+    );
+    const status = await advanceCmoProduction(cuso([post({})]), NOW);
+    expect(status.state).not.toBe("running");
+    expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("with onlyIfPending skips production and month review when zero undrafted pieces remain, and runs once CHAT settles with pending pieces", async () => {
+    // 1. All pieces already drafted (e.g. applyCmoChange only moved/canceled
+    //    posts or CHAT drafted every edited post): zero EVENT turns spawned.
+    const readyStatus = await advanceCmoProduction(
+      cuso([post({ draft: "Drafted during chat." })]),
+      NOW,
+      { onlyIfPending: true },
+    );
+    expect(readyStatus.state).toBe("ready");
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+    expect(advanceMedia).not.toHaveBeenCalled();
+
+    // 2. Undrafted pieces still remain after CHAT settles: starts production cleanly.
+    const pendingStatus = await advanceCmoProduction(cuso([post({})]), NOW, {
+      onlyIfPending: true,
+    });
+    expect(pendingStatus.state).toBe("running");
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0`);
+  });
+
+  it("with onlyForEntryIds ignores untouched pre-existing unmaterialized entries, scopes new runs strictly to patch entries, and keeps first-time approval unscoped", async () => {
+    const untouchedSearchAd = entry({
+      id: "ad-untouched",
+      channel: "google_ads",
+      format: "search_ad",
+      title: "Pre-existing search ad",
+    });
+    const untouchedSocialPost: MarketingStrategyPost = {
+      ...post({
+        id: "post-untouched-row",
+        title: "Pre-existing undrafted post",
+      }),
+      entryId: "entry-untouched-social",
+    };
+    const draftedEditedPost: MarketingStrategyPost = {
+      ...post({
+        id: "post-edited-row",
+        title: "Edited post drafted in chat",
+        draft: "Updated caption written during owner chat.",
+      }),
+      entryId: "entry-edited",
+    };
+
+    // 1. Mid-month patch edited entry-edited (already drafted in chat) while
+    //    untouched pre-existing search ad & undrafted social post remain:
+    //    zero EVENT turns, zero media kicks, zero month review.
+    await advanceCmoProduction(
+      cuso([draftedEditedPost, untouchedSocialPost], [], {
+        calendar: [untouchedSearchAd],
+      }),
+      NOW,
+      { onlyIfPending: true, onlyForEntryIds: ["entry-edited"] },
+    );
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(advanceMedia).not.toHaveBeenCalled();
+    expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+
+    // 2. Mid-month patch added entry-new (not yet drafted) while untouched
+    //    pre-existing search ad & social post remain: starts production strictly
+    //    scoped to entry-new (never listing or rewriting untouched entries).
+    const addedPost: MarketingStrategyPost = {
+      ...post({ id: "post-new-row", title: "Brand-new launch post" }),
+      entryId: "entry-new",
+    };
+    const scopedStatus = await advanceCmoProduction(
+      cuso([draftedEditedPost, untouchedSocialPost, addedPost], [], {
+        calendar: [untouchedSearchAd],
+      }),
+      NOW,
+      { onlyIfPending: true, onlyForEntryIds: ["entry-new"] },
+    );
+    expect(scopedStatus.state).toBe("running");
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    const scopedTurnInput = startTurn.mock.calls[0]?.[0];
+    expect(scopedTurnInput.message).toContain(
+      "Background run: make the changed pieces for",
+    );
+    expect(scopedTurnInput.message).toContain("Brand-new launch post");
+    expect(scopedTurnInput.message).not.toContain("Pre-existing search ad");
+    expect(scopedTurnInput.message).not.toContain(
+      "Pre-existing undrafted post",
+    );
+    expect(scopedTurnInput.initialRuntimeEvents).toEqual([
+      expect.objectContaining({
+        type: "cmo.production.snapshot",
+        data: expect.objectContaining({
+          entryIds: ["entry-new"],
+        }),
+      }),
+    ]);
+
+    // 3. First-time strategy approval (unscoped advanceCmoProduction): still
+    //    includes every unmaterialized piece (social posts + search ads) with
+    //    no entryIds restriction on the snapshot.
+    startTurn.mockClear();
+    const initialStatus = await advanceCmoProduction(
+      cuso([untouchedSocialPost, addedPost], [], {
+        calendar: [untouchedSearchAd],
+      }),
+      NOW,
+    );
+    expect(initialStatus.state).toBe("running");
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    const initialTurnInput = startTurn.mock.calls[0]?.[0];
+    expect(initialTurnInput.message).toContain("Pre-existing search ad");
+    expect(initialTurnInput.message).toContain("Pre-existing undrafted post");
+    expect(initialTurnInput.message).toContain("Brand-new launch post");
+    expect(
+      initialTurnInput.initialRuntimeEvents?.[0]?.data?.entryIds,
+    ).toBeUndefined();
+  });
+
+  it("with onlyForEntryIds lets Core schedule or start media for already-drafted edited posts without spawning an LLM EVENT turn", async () => {
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+    listCmoChannels.mockResolvedValue([
+      { provider: "LINKEDIN", status: "ACTIVE" },
+    ]);
+    const untouchedSearchAd = entry({
+      id: "ad-untouched",
+      channel: "google_ads",
+      format: "search_ad",
+      title: "Pre-existing search ad",
+    });
+    const untouchedSocialPost: MarketingStrategyPost = {
+      ...post({
+        id: "post-untouched-row",
+        title: "Pre-existing undrafted post",
+      }),
+      entryId: "entry-untouched-social",
+    };
+    const draftedConnectedPost: MarketingStrategyPost = {
+      ...post({
+        id: "post-edited-connected",
+        channel: "linkedin",
+        format: "post",
+        status: "draft",
+        title: "Rewritten connected LinkedIn post",
+        draft: "Complete updated draft written in chat.",
+      }),
+      entryId: "entry-edited-connected",
+    };
+    const draftedImagePost: MarketingStrategyPost = {
+      ...post({
+        id: "post-edited-image",
+        channel: "instagram",
+        format: "image",
+        status: "draft",
+        title: "Rewritten Instagram image post",
+        draft: "Complete Instagram caption written in chat.",
+        visual: "Minimal studio product flatlay on warm linen",
+      }),
+      entryId: "entry-edited-image",
+    };
+
+    await advanceCmoProduction(
+      cuso([draftedConnectedPost, draftedImagePost, untouchedSocialPost], [], {
+        calendar: [untouchedSearchAd],
+      }),
+      NOW,
+      {
+        onlyIfPending: true,
+        onlyForEntryIds: ["entry-edited-connected", "entry-edited-image"],
+      },
+    );
+
+    expect(advanceMedia).toHaveBeenCalledTimes(1);
+    const mediaPieces = advanceMedia.mock.calls[0]?.[1] as Array<{
+      id: string;
+    }>;
+    expect(mediaPieces.map((item) => item.id)).toEqual([
+      "post-edited-connected",
+      "post-edited-image",
+    ]);
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+  });
+
+  it("evaluates visual and failed-media requirements on file pieces in cmoPieceNeedsProductionRun and scoped advanceCmoProduction", async () => {
+    const metaAdMissingVisual = piece({
+      id: "meta-ad-no-visual",
+      channel: "meta_ads",
+      format: "image_ad",
+      title: "Meta image ad missing visual",
+      fileId: "file-meta-1",
+    });
+    const metaAdFailedMedia = piece({
+      id: "meta-ad-failed",
+      channel: "meta_ads",
+      format: "image_ad",
+      title: "Meta image ad with failed media",
+      fileId: "file-meta-2",
+      visual: "Clean product shot on light backdrop",
+    });
+    const searchAdFiled = piece({
+      id: "search-ad-filed",
+      channel: "google_ads",
+      format: "search_ad",
+      title: "Filed Google search ad",
+      fileId: "file-search-1",
+    });
+
+    // (a) meta_ads/image_ad with fileId + missing visual -> needs production run
+    expect(
+      cmoPieceNeedsProductionRun(metaAdMissingVisual, {
+        connected: new Set(),
+        failedMedia: new Set(),
+        schedulesEveryPost: true,
+      }),
+    ).toBe(true);
+
+    // (b) meta_ads/image_ad with fileId + failedMedia -> needs production run
+    expect(
+      cmoPieceNeedsProductionRun(metaAdFailedMedia, {
+        connected: new Set(),
+        failedMedia: new Set(["meta-ad-failed"]),
+        schedulesEveryPost: true,
+      }),
+    ).toBe(true);
+
+    // meta_ads/image_ad with fileId + visual and no failedMedia -> Core handles media
+    expect(
+      cmoPieceNeedsProductionRun(metaAdFailedMedia, {
+        connected: new Set(),
+        failedMedia: new Set(),
+        schedulesEveryPost: true,
+      }),
+    ).toBe(false);
+
+    // (c) google_ads/search_ad with fileId -> does not need production run (even on legacy pre-cmo-v6 bots)
+    expect(
+      cmoPieceNeedsProductionRun(searchAdFiled, {
+        connected: new Set(["google_ads"]),
+        failedMedia: new Set(),
+        schedulesEveryPost: false,
+      }),
+    ).toBe(false);
+
+    // End-to-end scoped advanceCmoProduction: visual file piece missing visual
+    // starts a scoped run rather than being stranded once fileId exists.
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+    const status = await advanceCmoProduction(
+      cuso([], [], {
+        calendar: [
+          entry({
+            id: "meta-ad-no-visual",
+            channel: "meta_ads",
+            format: "image_ad",
+            title: "Meta image ad missing visual",
+          }),
+          entry({
+            id: "search-ad-filed",
+            channel: "google_ads",
+            format: "search_ad",
+            title: "Filed Google search ad",
+          }),
+        ],
+        files: new Map([
+          ["meta-ad-no-visual", { fileId: "file-meta-1", media: [] }],
+          ["search-ad-filed", { fileId: "file-search-1", media: [] }],
+        ]),
+      }),
+      NOW,
+      {
+        onlyIfPending: true,
+        onlyForEntryIds: ["meta-ad-no-visual", "search-ad-filed"],
+      },
+    );
+    expect(status.state).toBe("running");
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(startTurn.mock.calls[0]?.[0].message).toContain(
+      "Meta image ad missing visual",
+    );
+    expect(startTurn.mock.calls[0]?.[0].message).not.toContain(
+      "Filed Google search ad",
+    );
   });
 });
 
@@ -815,5 +1946,382 @@ describe("syncCmoProduction", () => {
       }),
       data: { requestedByUserId: "owner-2" },
     });
+  });
+
+  it("keeps each Cuso's first competitor check, beside his month", async () => {
+    const cuso = {
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "ws-1",
+      websiteUrl: "https://acme.io",
+      businessName: "acme.io",
+    };
+    listCusos.mockResolvedValue([cuso]);
+    cmoRunnerUserId.mockResolvedValue("owner-1");
+    scheduleUpdateMany.mockResolvedValue({ count: 0 });
+    const now = new Date("2026-11-18T21:00:00Z");
+    await expect(syncCmoProduction(() => true, now)).resolves.toEqual({
+      checked: 1,
+      skipped: 0,
+    });
+    expect(keepCusoFirstCompetitorCheck).toHaveBeenCalledWith(cuso, now);
+  });
+
+  it("logs each Cuso it skipped as its own event, without the error text", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "CMO production sync skipped a Cuso",
+      [
+        "Advancing this Cuso's production threw",
+        "Advancing this Cuso's production threw",
+      ],
+    );
+    const hire = (sokoBotId: string) => ({
+      sokoBotId,
+      projectId: `project-${sokoBotId}`,
+      workspaceId: "ws-1",
+      websiteUrl: "https://acme.io",
+      businessName: "acme.io",
+    });
+    listCusos.mockResolvedValue([hire("bot-1"), hire("bot-2")]);
+    cmoRunnerUserId.mockRejectedValue(
+      new Error("Plan SENTINEL-PLAN launch week could not be read"),
+    );
+    // Skipped Cusos are the run's failed work, never its idleness.
+    await expect(syncCmoProduction()).resolves.toEqual({
+      checked: 0,
+      skipped: 2,
+    });
+    expect(warnings.map((warning) => warning.event.sokoBot)).toEqual(
+      expect.arrayContaining([{ id: "bot-1" }, { id: "bot-2" }]),
+    );
+    expect(JSON.stringify(coreLogEvents())).not.toContain("SENTINEL-PLAN");
+  });
+});
+
+describe("a picture that fails on every visual", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    pgClock.now = NOW;
+    isCmoSubscribed.mockResolvedValue(true);
+    listCmoChannels.mockResolvedValue([]);
+    turnCount.mockResolvedValue(0);
+    advanceMedia.mockResolvedValue(undefined);
+  });
+
+  const words = post({ id: "words", draft: "Done." });
+  const picture = post({
+    id: "pic",
+    format: "image",
+    draft: "Words",
+    visual: "A card on a desk",
+  });
+  const failedJobs = (visuals: string[]) =>
+    visuals.flatMap((visualKey) =>
+      ["1", "2"].map((attempt) => ({
+        id: `${visualKey}-${attempt}`,
+        pieceId: "pic",
+        slot: 0,
+        step: "image",
+        visualKey,
+        status: "FAILED",
+        assetId: null,
+        prompt: "",
+        rejected: false,
+        attempt,
+        createdAt: NOW,
+      })),
+    );
+
+  it("leaves it a draft without one after three visuals, and the month is made", async () => {
+    // entry.fyi, 2026-11-22: one X post failed the brand check on four
+    // visuals and the month read "stopped" for a day.
+    listMediaJobs.mockResolvedValue(
+      failedJobs(["old-1", "old-2", cmoVisualKey(picture.entry)]),
+    );
+    const { status, pending } = await readCmoProduction(
+      cuso([words, picture]),
+      { connected: new Set(), subscribed: true, now: NOW },
+    );
+    expect(status).toMatchObject({
+      state: "ready",
+      withoutPicture: ["pic"],
+    });
+    expect(pending).toEqual([]);
+  });
+
+  it("asks a run for another visual while it failed on fewer", async () => {
+    listMediaJobs.mockResolvedValue(
+      failedJobs(["old-1", cmoVisualKey(picture.entry)]),
+    );
+    const { status, pending } = await readCmoProduction(
+      cuso([words, picture]),
+      { connected: new Set(), subscribed: true, now: NOW },
+    );
+    expect(status.state).not.toBe("ready");
+    expect(status.withoutPicture).toEqual([]);
+    expect(pending.map((piece) => piece.id)).toEqual(["pic"]);
+  });
+});
+
+describe("the month the plan bought", () => {
+  /** Four X posts a day for two days, and a talking video shown on YouTube too. */
+  const month = [
+    ...["2026-11-10", "2026-11-11"].flatMap((date) =>
+      ["a", "b", "c", "d"].map((slot) =>
+        post({ id: `x-${date}-${slot}`, date, channel: "x", format: "post" }),
+      ),
+    ),
+    post({
+      id: "v1",
+      date: "2026-11-12",
+      channel: "instagram",
+      format: "talking_video",
+    }),
+    post({
+      id: "v1@youtube",
+      date: "2026-11-12",
+      channel: "youtube",
+      format: "talking_video",
+      videoOf: "v1",
+    }),
+  ];
+  const read = async (tier: string | null) => {
+    subscriptionFindFirst.mockResolvedValueOnce(tier ? { tier } : null);
+    return readCmoProduction(cuso(month), {
+      connected: new Set(),
+      subscribed: true,
+      now: NOW,
+    });
+  };
+
+  it("makes three X posts a day on Starter, and the rest waits for a bigger plan", async () => {
+    const { status, pieces } = await read("starter");
+    expect(status.level).toBe("steady");
+    expect(pieces.map((piece) => piece.id)).toEqual([
+      "x-2026-11-10-a",
+      "x-2026-11-10-b",
+      "x-2026-11-10-c",
+      "x-2026-11-11-a",
+      "x-2026-11-11-b",
+      "x-2026-11-11-c",
+      "v1",
+      "v1@youtube",
+    ]);
+    expect(status.total).toBe(8);
+    expect(status.beyondPlan).toEqual(["x-2026-11-10-d", "x-2026-11-11-d"]);
+  });
+
+  it("makes more of the same month on Growth, and all of it on Scale", async () => {
+    expect((await read("growth")).status).toMatchObject({
+      level: "active",
+      total: 10,
+    });
+    expect((await read("scale")).status).toMatchObject({
+      level: "all_in",
+      total: 10,
+      beyondPlan: [],
+    });
+  });
+
+  it("makes all of it on Tester credits, with no plan bought", async () => {
+    expect((await read(null)).status).toMatchObject({
+      level: "all_in",
+      total: 10,
+    });
+  });
+});
+
+// cmo-v8: NMKR's month opened two posts on "One G2 review, rated 4.0/5"
+// whose reviewer found the fees "somewhat high".
+describe("cmoPraiseOnly", () => {
+  const lukewarm =
+    "One G2 review rates NMKR Studio 4.0/5 and says its percentage fees feel somewhat high.";
+  const praise = "TURF says NMKR's API saved countless development hours.";
+  const fact = "Book.io sold over 130,000 NFTs with NMKR.";
+
+  it("keeps clear praise and facts and leaves out a lukewarm review", async () => {
+    const evaluate = vi.fn(
+      async ({ state }: { state: { points: { point: string }[] } }) => ({
+        answers: new Map(
+          state.points.map(({ point }, index) => [
+            `p${index}`,
+            { type: "boolean", probability: point === lukewarm ? 0.1 : 0.9 },
+          ]),
+        ),
+        costUsd: 0.000_1,
+      }),
+    );
+    const kept = await cmoPraiseOnly(
+      [praise, lukewarm, fact],
+      evaluate as never,
+    );
+    expect(kept.points).toEqual([praise, fact]);
+    // Read once: the same points ask Jev nothing again.
+    const again = await cmoPraiseOnly(
+      [praise, lukewarm, fact],
+      evaluate as never,
+    );
+    expect(again).toEqual({ points: [praise, fact], costUsd: 0 });
+    expect(evaluate).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed when Jev throws or omits a verdict, and retries once Jev answers", async () => {
+    const fact = "Acme Studio lists an independent mint audit at 150 ADA.";
+    const germanComplaint =
+      "Ein Nutzer klagt auf Trustpilot über 2 Sterne und langsamen Support.";
+    const failing = vi.fn(async () => {
+      throw new Error("timeout");
+    });
+    expect(
+      (await cmoPraiseOnly([fact, germanComplaint], failing as never)).points,
+    ).toEqual([]);
+
+    const omitted = vi.fn(async () => ({
+      answers: new Map(),
+      costUsd: 0.000_1,
+    }));
+    expect(
+      (await cmoPraiseOnly([fact, germanComplaint], omitted as never)).points,
+    ).toEqual([]);
+
+    // Neither failed nor omitted calls are cached: a healthy Jev call answers next.
+    const healthy = vi.fn(
+      async ({ state }: { state: { points: { point: string }[] } }) => ({
+        answers: new Map(
+          state.points.map(({ point }, index) => [
+            `p${index}`,
+            { type: "boolean", probability: point === fact ? 0.92 : 0.08 },
+          ]),
+        ),
+        costUsd: 0.000_1,
+      }),
+    );
+    expect(
+      (await cmoPraiseOnly([fact, germanComplaint], healthy as never)).points,
+    ).toEqual([fact]);
+  });
+});
+
+describe("cmoPieceLine", () => {
+  it("passes stage and why to the writer alongside title and claim", () => {
+    const line = cmoPieceLine(
+      piece({
+        id: "x-stage-1",
+        channel: "linkedin",
+        format: "text",
+        title: "Fee comparison",
+        stage: "desire",
+        why: "Buyers compare per-mint fees before committing to a launch tool.",
+        claim: "Studio charges 3% per mint with no monthly subscription.",
+      }),
+      false,
+    );
+    expect(line).toContain("stage: desire");
+    expect(line).toContain(
+      "why: Buyers compare per-mint fees before committing to a launch tool.",
+    );
+    expect(line).toContain(
+      "claim: Studio charges 3% per mint with no monthly subscription.",
+    );
+  });
+
+  it("shows hydrated parent script and visual on a short-video videoOf child", () => {
+    const line = cmoPieceLine(
+      piece({
+        id: "s1@tiktok",
+        channel: "tiktok",
+        format: "video",
+        title: "Walkthrough",
+        videoOf: "s1",
+        script: "Three screens from upload to minted token.",
+        visual: "Phone screen recording of Studio upload flow.",
+      }),
+      false,
+    );
+    expect(line).toContain(
+      'about what the video says: "Three screens from upload to minted token."; shows: Phone screen recording of Studio upload flow.; its visual stays on s1)',
+    );
+  });
+});
+
+describe("cmoProofPoints", () => {
+  it("keeps proof and customer facts while quarantining reputation and pain/objection quotes", () => {
+    const points = cmoProofPoints({
+      profile: {
+        proof: {
+          answer: "Customer milestones.",
+          findings: [
+            {
+              point: "Book.io sold over 130,000 NFT books with NMKR.",
+              evidence: "fact",
+              confidence: "high",
+            },
+            {
+              point:
+                "Buyers worry the 3% mint fee adds up on high-volume drops.",
+              evidence: "claim",
+              confidence: "high",
+            },
+            {
+              point: "Probably converts 20% of visitors.",
+              evidence: "inference",
+              confidence: "low",
+            },
+          ],
+          openQuestions: [],
+        },
+        customers: {
+          answer: "Who uses it.",
+          findings: [
+            {
+              point: "TURF saved weeks of custom minting code using the API.",
+              evidence: "claim",
+              confidence: "high",
+            },
+            {
+              point: "Setup docs felt confusing on first launch.",
+              evidence: "claim",
+              confidence: "high",
+            },
+          ],
+          openQuestions: [],
+        },
+        reputation: {
+          answer: "Third-party reviews.",
+          findings: [
+            {
+              point:
+                "A Trustpilot review gave 1 star and called support unresponsive.",
+              evidence: "claim",
+              confidence: "high",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+      voiceOfCustomer: [
+        {
+          quote: "Buyers worry the 3% mint fee adds up on high-volume drops.",
+          kind: "objection",
+          source: "G2",
+        },
+        {
+          quote: "Setup docs felt confusing on first launch.",
+          kind: "pain",
+          source: "Reddit",
+        },
+        {
+          quote: "TURF saved weeks of custom minting code using the API.",
+          kind: "outcome",
+          source: "Case study",
+        },
+      ],
+    } as never);
+
+    expect(points).toEqual([
+      "Book.io sold over 130,000 NFT books with NMKR.",
+      "TURF saved weeks of custom minting code using the API.",
+    ]);
   });
 });

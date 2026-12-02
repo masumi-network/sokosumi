@@ -1,10 +1,11 @@
 "use client";
 
-import type { ProjectListItem } from "@sokosumi/core-client";
+import type { ProjectListItem, SokosumiNetwork } from "@sokosumi/core-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebounce } from "use-debounce";
 import { orderSidebarProjects } from "@/app/components/sidebar/components/order-sidebar-projects";
 import { getEnvPublicConfig } from "@/config/env.public";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import {
   pinnedProjectsQueryOptions,
   usePinnedProjects,
@@ -14,6 +15,7 @@ import {
   useRecentProjectIds,
 } from "@/hooks/use-recent-projects";
 import { useSession } from "@/lib/auth/auth.client";
+import { networkQueryKey } from "@/lib/network/network-query-key";
 import { fetchScopeList } from "@/lib/project-scope-list.client";
 
 /** One switcher row. Closed and Hidden projects never become one. */
@@ -46,7 +48,7 @@ function toSelected(project: MaybeClosed): SelectedScopeProject {
   return { ...toRow(project), closed: !isOpen(project) };
 }
 
-function useWorkspaceScope(): RecentProjectsScope | null {
+export function useWorkspaceScope(): RecentProjectsScope | null {
   const { data: session, isPending, error } = useSession();
   if (!session || isPending || error) return null;
   return {
@@ -58,13 +60,17 @@ function useWorkspaceScope(): RecentProjectsScope | null {
 /** Root of the switcher list's cache key, for a refresh after a Hide. */
 export const SCOPE_PAGE_QUERY_KEY = "project-scope-page";
 
-function pageQueryKey(scope: RecentProjectsScope | null, query: string) {
-  return [
+function pageQueryKey(
+  scope: RecentProjectsScope | null,
+  query: string,
+  network: SokosumiNetwork,
+) {
+  return networkQueryKey(network, [
     SCOPE_PAGE_QUERY_KEY,
     scope?.userId ?? null,
     scope?.organizationId ?? null,
     query,
-  ] as const;
+  ] as const);
 }
 
 interface ScopePage {
@@ -73,9 +79,13 @@ interface ScopePage {
   nextCursor: string | null;
 }
 
-function pageQueryOptions(scope: RecentProjectsScope | null, query: string) {
+function pageQueryOptions(
+  scope: RecentProjectsScope | null,
+  query: string,
+  network: SokosumiNetwork,
+) {
   return {
-    queryKey: pageQueryKey(scope, query),
+    queryKey: pageQueryKey(scope, query, network),
     queryFn: ({ signal }: { signal: AbortSignal }) => {
       if (!scope) throw new Error("No workspace scope");
       const search = query ? `?q=${encodeURIComponent(query)}` : "";
@@ -83,6 +93,7 @@ function pageQueryOptions(scope: RecentProjectsScope | null, query: string) {
         `/api/project-scope${search}`,
         scope,
         signal,
+        network,
       );
     },
     enabled: scope != null,
@@ -93,7 +104,8 @@ function pageQueryOptions(scope: RecentProjectsScope | null, query: string) {
 
 export function useHasAnyScopeProject() {
   const scope = useWorkspaceScope();
-  const firstPage = useQuery(pageQueryOptions(scope, ""));
+  const network = useCoreNetwork();
+  const firstPage = useQuery(pageQueryOptions(scope, "", network));
   const pinned = usePinnedProjects(scope);
   const hasProjects =
     (firstPage.data?.projects ?? []).some(isOpen) ||
@@ -111,9 +123,10 @@ export function useHasAnyScopeProject() {
 export function usePrefetchScopeProjects(): () => void {
   const queryClient = useQueryClient();
   const scope = useWorkspaceScope();
+  const network = useCoreNetwork();
   return () => {
     if (!scope) return;
-    void queryClient.prefetchQuery(pageQueryOptions(scope, ""));
+    void queryClient.prefetchQuery(pageQueryOptions(scope, "", network));
     void queryClient.prefetchQuery(pinnedProjectsQueryOptions(scope));
   };
 }
@@ -127,7 +140,10 @@ function isSameScope(
   previous: readonly unknown[],
   next: ReturnType<typeof pageQueryKey>,
 ): boolean {
-  return previous[1] === next[1] && previous[2] === next[2];
+  return (
+    previous.length === next.length &&
+    next.slice(0, -1).every((part, index) => previous[index] === part)
+  );
 }
 
 /** Root of the scoped project's cache key, for a refresh after navigation. */
@@ -156,9 +172,10 @@ function useSelectedProjectQuery(
   loaded: ScopeProject[],
 ) {
   const scope = useWorkspaceScope();
+  const network = useCoreNetwork();
   // Rows an open menu already loaded; never a fetch of its own.
   const cachedPage = useQueryClient().getQueryData<ScopePage>(
-    pageQueryKey(scope, ""),
+    pageQueryKey(scope, "", network),
   );
   const listed =
     selectedProjectId == null
@@ -233,6 +250,7 @@ export function useScopeProjects({
   selectedProjectId: string | null;
 }) {
   const scope = useWorkspaceScope();
+  const network = useCoreNetwork();
   const pinned = usePinnedProjects(scope);
   const visitedIds = useRecentProjectIds(scope);
   // One Core search per pause in typing, not one per keystroke.
@@ -242,19 +260,22 @@ export function useScopeProjects({
     getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME,
   );
 
-  const firstPage = useQuery(pageQueryOptions(scope, ""));
+  const firstPage = useQuery(pageQueryOptions(scope, "", network));
   // A workspace whose projects all fit on the first page never asks Core to
   // search: the rows already here are every possible match.
   const complete = firstPage.data?.nextCursor === null;
   const coreQuery = complete ? "" : query;
   const searchPage = useQuery({
-    ...pageQueryOptions(scope, coreQuery),
+    ...pageQueryOptions(scope, coreQuery, network),
     enabled: scope != null && coreQuery.length > 0,
     // Keep rows while a search refines, never across a workspace switch: an
     // old workspace's project would still be clickable.
     placeholderData: (previous, previousQuery) =>
       previousQuery &&
-      isSameScope(previousQuery.queryKey, pageQueryKey(scope, coreQuery))
+      isSameScope(
+        previousQuery.queryKey,
+        pageQueryKey(scope, coreQuery, network),
+      )
         ? previous
         : undefined,
   });

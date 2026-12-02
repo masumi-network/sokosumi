@@ -76,11 +76,73 @@ describe("onboardingStep", () => {
     ).toEqual({ step: "site", phase: "failed" });
   });
 
-  it("keeps reading while research runs after the Brand Brain is saved", () => {
+  it("keeps reading while research runs before the reveal lands", () => {
     expect(onboardingStep(saved({ work: running("research") }))).toEqual({
       step: "site",
       phase: "reading",
     });
+  });
+
+  it("unlocks asking or Brand once reveal and questions land (or questions are skipped), even while research still runs", () => {
+    const reveal = {
+      positioning: "Rockets for founders",
+      insights: [],
+      buyers: [],
+    };
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [question()] },
+          work: running("research"),
+        }),
+      ),
+    ).toEqual({ step: "site", phase: "asking" });
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [question("yes")] },
+          work: running("research"),
+        }),
+      ),
+    ).toEqual({ step: "brand", phase: "review" });
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [question()] },
+          work: running("research"),
+        }),
+        ["questions"],
+      ),
+    ).toEqual({ step: "brand", phase: "review" });
+    // Reveal saved before questions land: stay reading while research runs so
+    // Brand never bounces back to Site/asking once questions arrive.
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [] },
+          work: running("research"),
+        }),
+      ),
+    ).toEqual({ step: "site", phase: "reading" });
+    // Skipping questions unlocks Brand immediately even if none landed yet.
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [] },
+          work: running("research"),
+        }),
+        ["questions"],
+      ),
+    ).toEqual({ step: "brand", phase: "review" });
+    // A 0-question Brand Brain unlocks as soon as research finishes.
+    expect(
+      onboardingStep(
+        saved({
+          brandBrain: { ...brain, reveal, questions: [] },
+          work: running("research", "done"),
+        }),
+      ),
+    ).toEqual({ step: "brand", phase: "review" });
   });
 
   it("asks the unanswered questions before the Brand step", () => {
@@ -146,7 +208,12 @@ describe("onboardingStep", () => {
     ).toEqual({ step: "plan", phase: "planning" });
     // A stopped planning run keeps the screen, where Cuso offers a retry.
     expect(
-      onboardingStep(saved({ work: running("strategy", "failed") })).phase,
+      onboardingStep(
+        saved({
+          brandBrainConfirmedAt: confirmed,
+          work: running("strategy", "failed"),
+        }),
+      ).phase,
     ).toBe("planning");
     expect(onboardingStep(draft({ work: running("strategy") }))).toEqual({
       step: "plan",
@@ -157,6 +224,35 @@ describe("onboardingStep", () => {
         draft({ strategy: { ...cmoStrategy, changes: [], calendar: [] } }),
       ).phase,
     ).toBe("planning");
+  });
+
+  it("keeps Site and Brand while the plan Cuso started after the research is written", () => {
+    // The plan starts when the research ends, before the founder confirms.
+    expect(onboardingStep(saved({ work: running("strategy") }))).toEqual({
+      step: "brand",
+      phase: "review",
+    });
+    expect(
+      onboardingStep(
+        saved({
+          work: running("strategy"),
+          brandBrain: { ...brain, questions: [question()] },
+        }),
+      ),
+    ).toEqual({ step: "site", phase: "asking" });
+    // A finished plan waits for the founder's "Looks like us" too.
+    expect(onboardingStep(draft({ brandBrainConfirmedAt: null }))).toEqual({
+      step: "brand",
+      phase: "review",
+    });
+  });
+
+  it("keeps the first plan on screen while Cuso patches it or fixes the brand", () => {
+    for (const change of ["fix", "patch"] as const) {
+      expect(
+        onboardingStep(draft({ work: { ...running("strategy"), change } })),
+      ).toEqual({ step: "plan", phase: "review" });
+    }
   });
 
   it("reviews a whole plan, and keeps it on screen while Cuso changes it", () => {
@@ -195,7 +291,7 @@ describe("onboardingStep", () => {
         },
       }),
     ).toBe(false);
-    // A later no after a revision clears changes in Core, so Update plan
+    // A later no after a revision clears changes in Core, so Update strategy
     // shows again instead of Approve.
     expect(
       planUnfitted({

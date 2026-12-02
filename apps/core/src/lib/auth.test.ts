@@ -3,7 +3,8 @@ import { inspect } from "node:util";
 import { MemberRole } from "@sokosumi/database";
 import { ENTERPRISE_SUBSCRIPTION_EXCLUSIVITY_MESSAGE } from "@sokosumi/database/helpers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectConsole } from "@/test/console";
+import { CMO_MCP_API_KEY_CONFIG_ID } from "@/lib/cmo-mcp/token-prefix";
+import { expectCoreLog } from "@/test/core-log";
 
 interface AuthorizeReferenceConfig {
   subscription: {
@@ -86,10 +87,14 @@ const {
   const prismaTaskX402PaymentFindFirstMock = vi.fn();
   const prismaSubscriptionFindFirstMock = vi.fn();
   const prismaEnterpriseContractFindFirstMock = vi.fn();
+  const prismaApikeyUpdateManyMock = vi.fn();
   const prismaMock = {
     __prisma: true,
     $transaction: (callback: (tx: unknown) => unknown) =>
       prismaTransactionMock(callback),
+    apikey: {
+      updateMany: prismaApikeyUpdateManyMock,
+    },
     user: {
       updateMany: prismaUserUpdateManyMock,
       findUnique: prismaUserFindUniqueMock,
@@ -279,7 +284,7 @@ vi.mock("@sentry/node", () => ({
 }));
 
 vi.mock("@vercel/functions", () => ({
-  waitUntil: (promise: Promise<unknown>) => waitUntilMock(promise),
+  waitUntil: vi.fn((promise: Promise<unknown>) => waitUntilMock(promise)),
 }));
 
 vi.mock("@sokosumi/database/helpers", async (importOriginal) => {
@@ -466,6 +471,7 @@ describe("core auth config", () => {
     prismaMock.taskX402Payment.findFirst.mockResolvedValue(null);
     prismaMock.subscription.findFirst.mockResolvedValue(null);
     prismaMock.enterpriseContract.findFirst.mockResolvedValue(null);
+    prismaMock.apikey.updateMany.mockResolvedValue({ count: 0 });
     deleteStripeCustomerBestEffortMock.mockResolvedValue(undefined);
     prismaTransactionMock.mockImplementation(async (callback) =>
       callback({
@@ -993,7 +999,8 @@ describe("core auth config", () => {
     >;
 
     expect(config.basePath).toBe("/auth");
-    expect(prismaAdapterMock).toHaveBeenCalledWith(expect.anything(), {
+    // The default export of `@/lib/db/prisma` is the `shared` client.
+    expect(prismaAdapterMock).toHaveBeenCalledWith(prismaMock, {
       provider: "postgresql",
       transaction: true,
     });
@@ -1051,6 +1058,28 @@ describe("core auth config", () => {
       maxRequests: 100,
     });
   });
+
+  it.each(["Mainnet", "Preprod", undefined] as const)(
+    "configures the Mainnet User key default with NETWORK=%s",
+    async (deployment) => {
+      vi.stubEnv("NETWORK", deployment);
+      getEnvMock.mockReturnValue({
+        ...getDefaultEnv(),
+        NETWORK: deployment ?? "Preprod",
+      });
+      try {
+        await import("./auth");
+        expect(apiKeyPluginMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            defaultPrefix: "soko_mainnet_",
+            startingCharactersConfig: { charactersLength: 19 },
+          }),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("keeps branch previews out of production trustedOrigins", async () => {
     getEnvMock.mockReturnValue({
@@ -1141,7 +1170,7 @@ describe("core auth config", () => {
     );
   });
 
-  it("uses uuid database ids and database-backed rate limits", async () => {
+  it("uses UUID database IDs and joins and keeps sessions and verification in PostgreSQL", async () => {
     await import("./auth");
 
     const [[config]] = betterAuthMock.mock.calls as Array<
@@ -1156,9 +1185,9 @@ describe("core auth config", () => {
           experimental?: {
             joins: boolean;
           };
-          rateLimit: {
-            storage: string;
-          };
+          rateLimit: { storage: string };
+          session: { storeSessionInDatabase: boolean };
+          verification: { storeInDatabase: boolean };
         },
       ]
     >;
@@ -1166,7 +1195,9 @@ describe("core auth config", () => {
     expect(config.advanced.database.generateId).toBe("uuid");
     expect(config.advanced.database.joins).toBe(true);
     expect(config.experimental).toBeUndefined();
-    expect(config.rateLimit.storage).toBe("database");
+    expect(config.rateLimit.storage).toBe("secondary-storage");
+    expect(config.session.storeSessionInDatabase).toBe(true);
+    expect(config.verification.storeInDatabase).toBe(true);
   });
 
   it("defines user additional fields for auth parity", async () => {
@@ -1280,6 +1311,17 @@ describe("core auth config", () => {
     expect(config.disabledPaths).toContain("/sign-up/email");
   });
 
+  // It deletes the User row without Core's blockers, sweeps or Stripe clean-up.
+  it("closes the admin user removal", async () => {
+    await import("./auth");
+
+    const [[config]] = betterAuthMock.mock.calls as Array<
+      [{ disabledPaths: string[] }]
+    >;
+
+    expect(config.disabledPaths).toContain("/admin/remove-user");
+  });
+
   it("uses the canonical production URL for the OAuth proxy", async () => {
     getBetterAuthProductionUrlMock.mockReturnValue(
       "https://canonical.example.com",
@@ -1357,6 +1399,17 @@ describe("core auth config", () => {
         model: "oauthRefreshToken",
         where,
         update: { revoked: now },
+      });
+      expect(prismaMock.apikey.updateMany).toHaveBeenCalledWith({
+        where: {
+          referenceId: userId,
+          configId: CMO_MCP_API_KEY_CONFIG_ID,
+          enabled: true,
+        },
+        data: {
+          enabled: false,
+          updatedAt: now,
+        },
       });
     }
 
@@ -1477,6 +1530,7 @@ describe("core auth config", () => {
       await runAfterHook({ path: "/sign-out", returned: { success: true } });
 
       expect(updateMany).not.toHaveBeenCalled();
+      expect(prismaMock.apikey.updateMany).not.toHaveBeenCalled();
     });
 
     it("keeps app tokens when the current password is wrong", async () => {
@@ -1489,6 +1543,7 @@ describe("core auth config", () => {
       });
 
       expect(updateMany).not.toHaveBeenCalled();
+      expect(prismaMock.apikey.updateMany).not.toHaveBeenCalled();
     });
   });
 
@@ -1753,21 +1808,22 @@ describe("core auth config", () => {
         statusCode: null,
       });
       sendEmailMock.mockRejectedValueOnce(failure);
-      const warn = expectConsole(
+      const warn = expectCoreLog(
         "warn",
-        "[email_code_email] suppressed external failure",
+        "Kept a transient external failure out of Sentry",
       );
 
       await expectCodeLine(true);
       await expect(flushWaitUntil()).resolves.toBeUndefined();
-      expect(warn).toContainEqual([
-        "[email_code_email] suppressed external failure",
-        {
-          error: "Email code delivery failed",
-        },
-      ]);
-      expect(JSON.stringify(warn)).not.toContain("042917");
-      expect(JSON.stringify(warn)).not.toContain("andreas@example.com");
+      expect(warn[0]?.event).toMatchObject({
+        suppressedFailure: { label: "email_code_email" },
+        failure: { errorName: "Error" },
+      });
+      expect(warn[0]?.cause).toBeUndefined();
+      expect(JSON.stringify(warn[0]?.event)).not.toContain("042917");
+      expect(JSON.stringify(warn[0]?.event)).not.toContain(
+        "andreas@example.com",
+      );
     });
 
     it.each(["production", "staging"])(
@@ -1815,9 +1871,9 @@ describe("core auth config", () => {
       // Only a 503 counts as transient and is suppressed with a warning.
       const warn =
         statusCode === 503
-          ? expectConsole(
+          ? expectCoreLog(
               "warn",
-              "[email_code_email] suppressed external failure",
+              "Kept a transient external failure out of Sentry",
             )
           : [];
       await import("./auth");
@@ -1849,13 +1905,15 @@ describe("core auth config", () => {
         [
           sentryCaptureExceptionMock.mock.calls,
           sentrySetExtrasMock.mock.calls,
-          warn,
+          warn.map((entry) => entry.event),
         ],
         { depth: null },
       );
       expect(reported).not.toContain("andreas@example.com");
       expect(reported).not.toContain("042917");
-      expect(reported).toContain("Email code delivery failed");
+      expect(reported).toContain(
+        statusCode === 503 ? "email_code_email" : "Email code delivery failed",
+      );
     },
   );
 

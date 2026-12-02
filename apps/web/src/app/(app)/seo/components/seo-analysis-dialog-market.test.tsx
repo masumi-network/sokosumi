@@ -5,6 +5,7 @@ import type {
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -14,10 +15,13 @@ import {
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
 import { SeoAnalysisDialog } from "./seo-analysis-dialog";
+import type { SeoCheckKind } from "./seo-form-model";
+import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
 import { openCheckOptions, seoTestWorkspace } from "./seo-test-fixture";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
@@ -83,17 +87,36 @@ function workspace() {
 function DialogHarness({
   workspace,
   monitor,
+  kind,
+  ui,
 }: {
   workspace: ProjectSeoWorkspace;
   monitor?: boolean;
+  /** The check an opener named: the form opens on it and does not change it. */
+  kind?: SeoCheckKind;
+  /** Renders this in place of the dialog. */
+  ui?: (model: ReturnType<typeof useSeoWorkspace>) => ReactNode;
 }) {
+  const model = useSeoWorkspace(workspace);
+  if (ui) return ui(model);
   return (
-    <SeoAnalysisDialog model={useSeoWorkspace(workspace)} monitor={monitor} />
+    <SeoAnalysisDialog
+      model={kind ? { ...model, analysisKind: kind } : model}
+      monitor={monitor}
+    />
   );
 }
-function showDialog(data: ProjectSeoWorkspace, monitor = false) {
+function showDialog(
+  data: ProjectSeoWorkspace,
+  monitor = false,
+  kind?: SeoCheckKind,
+  ui?: (model: ReturnType<typeof useSeoWorkspace>) => ReactNode,
+) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   clients.push(client);
   vi.stubGlobal(
@@ -109,12 +132,20 @@ function showDialog(data: ProjectSeoWorkspace, monitor = false) {
         messages={messages}
       >
         <NuqsTestingAdapter hasMemory>
-          <DialogHarness workspace={data} monitor={monitor} />
+          <DialogHarness
+            workspace={data}
+            monitor={monitor}
+            kind={kind}
+            ui={ui}
+          />
         </NuqsTestingAdapter>
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );
   return screen.getByRole("dialog");
+}
+function optionsOf(dialog: HTMLElement) {
+  return within(dialog).getByRole("button", { name: "Change options" });
 }
 async function selectCountry(
   user: ReturnType<typeof userEvent.setup>,
@@ -133,73 +164,346 @@ afterEach(() => {
 });
 
 describe("SEO check defaults", () => {
-  it("opens on a summary of its defaults and starts the full audit with the fields closed", async () => {
+  it("reviews a full audit on its pages and its price, keeps the Google data in by default, and starts it with nothing else to set", async () => {
+    const data = workspace();
+    data.pages.push({
+      ...data.pages[0],
+      id: "outside-scope",
+      url: "https://other.example/",
+    });
     const user = userEvent.setup(),
-      dialog = showDialog(workspace());
+      dialog = showDialog(data);
     const summary = within(dialog).getByTestId("seo-analysis-summary");
-    expect(within(summary).getByText("Full audit")).toBeVisible();
-    // One line: the market of the saved keyword, by name, and the one keyword a full audit takes. Both
-    // devices are the default and go unsaid.
-    expect(summary).toHaveTextContent(
-      "Full audit · All pages · Germany · German · Akku Zustand",
-    );
-    // A one-page full audit shows the 50-credit ceiling Core checks before it starts.
-    expect(within(dialog).getByText("750 credits")).toBeVisible();
-    // No field asks for a choice until the reader wants one.
     expect(
-      within(dialog).getByRole("button", { name: "Change options" }),
-    ).toHaveAttribute("aria-expanded", "false");
+      within(dialog).getByRole("heading", { name: "Run full audit" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        messages.App.Seo.analysis.publicLinkScope.replaceAll("{limit}", "10"),
+      ),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText("1 full audit · approximately 750 credits"),
+    ).toBeVisible();
+    // The line says the pages: no device and no typed keyword are defaults, and the market sits under the fold.
+    expect(summary).toHaveTextContent(/^All pages/);
+    expect(summary).not.toHaveTextContent("Mobile");
+    // No Google account is connected here, so no line says who sees its data.
+    expect(
+      within(dialog).queryByText(messages.App.Seo.analysis.googleShared),
+    ).toBeNull();
+    // Under the fold: the sitemap, the market, and one choice for the Google data. No check type, device or keyword.
+    const options = within(dialog).getByRole("button", {
+      name: "Change options",
+    });
+    expect(options).toHaveAttribute("aria-expanded", "false");
+    await user.click(options);
+    expect(
+      within(dialog).getByLabelText("Public sitemap URL (optional)"),
+    ).toBeVisible();
     expect(
       within(dialog).queryByRole("combobox", { name: "Check type" }),
     ).toBeNull();
+    expect(within(dialog).getByLabelText("Search country")).toBeVisible();
+    expect(within(dialog).getByLabelText("Search language")).toHaveValue("de");
+    expect(within(dialog).queryByRole("group", { name: "Devices" })).toBeNull();
+    expect(
+      within(dialog).queryByLabelText("Keywords, one per line"),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole("checkbox", {
+        name: messages.App.Seo.analysis.includeGoogle,
+      }),
+    ).toBeChecked();
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", { name: "Run full audit" }),
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
+    // Core still requires a market and both devices: the form sends the defaults, and no keyword.
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
       kind: "audit_full",
       countryCode: "DE",
       languageCode: "de",
-      keywords: ["Akku Zustand"],
+      keywords: [],
       devices: ["mobile", "desktop"],
     });
   });
 
-  it("keeps the summary true to a changed field, and shows the fields when a value is refused", async () => {
+  it("starts with a public sitemap and only the public page hints reviewed from a local XML file", async () => {
+    const user = userEvent.setup();
+    const dialog = within(showDialog(workspace()));
+    await user.click(dialog.getByRole("button", { name: "Change options" }));
+    const base = "https://example.com/";
+    const sitemapUrl = base + "public-map.xml";
+    await user.type(
+      dialog.getByLabelText("Public sitemap URL (optional)"),
+      sitemapUrl,
+    );
+    const xml =
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+      [base + "guide", base + "profile/person", "https://away.example/x"]
+        .map((url) => `<url><loc>${url}</loc></url>`)
+        .join("") +
+      "</urlset>";
+    await user.upload(
+      dialog.getByLabelText("Import a sitemap XML file (optional)"),
+      new File([xml], "pages.xml", { type: "application/xml" }),
+    );
+    expect(await dialog.findByText(base + "guide")).toBeVisible();
+    expect(dialog.queryByText(base + "profile/person")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Run full audit" }));
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      kind: "audit_full",
+      publicSitemapUrl: sitemapUrl,
+      sitemapPageHints: [base + "guide"],
+    });
+  });
+
+  it("keeps the summary true to a changed field of a focused check, and sends nothing while a keyword is missing", async () => {
     const data = workspace();
     data.keywords = [];
     const user = userEvent.setup(),
-      dialog = showDialog(data);
+      dialog = showDialog(data, false, "rankings");
     const summary = within(dialog).getByTestId("seo-analysis-summary");
     // No saved keyword and a .com page: the market falls back to US English.
     expect(summary).toHaveTextContent("United States · English");
+    // Both devices are the default and go unsaid.
     expect(summary).not.toHaveTextContent("Mobile");
-    const options = within(dialog).getByRole("button", {
-      name: "Change options",
-    });
-    await user.click(options);
-    await user.click(within(dialog).getByLabelText("Mobile"));
     await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
+      within(dialog).getByRole("button", { name: "Change options" }),
     );
-    await user.click(screen.getByRole("option", { name: "Keyword positions" }));
-    await user.click(options);
-    expect(options).toHaveAttribute("aria-expanded", "false");
-    expect(within(summary).getByText("Keyword positions")).toBeVisible();
+    await user.click(within(dialog).getByLabelText("Mobile"));
+    expect(optionsOf(dialog)).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(dialog).getByRole("heading", { name: "Keyword positions" }),
+    ).toBeVisible();
     // One device is a choice, so the line says it.
     expect(summary).toHaveTextContent("United States · English · Desktop");
-    // No limit shows, and no keyword means no paid request yet, so no price in credits.
-    expect(within(dialog).queryByText(/data requests/)).toBeNull();
+    // No keyword means no paid request yet, so no price in credits.
     expect(within(dialog).queryByText(/credits/)).toBeNull();
-    // Keyword positions need a keyword: the request is not sent, and the fields open on the message.
+    // Keyword positions need a keyword: the request is not sent.
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", {
+        name: "Start keyword positions check",
+      }),
     );
-    await waitFor(() =>
-      expect(options).toHaveAttribute("aria-expanded", "true"),
-    );
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastError).toHaveBeenCalledWith(messages.App.Seo.analysis.invalid);
     expect(mutate).not.toHaveBeenCalled();
   });
+});
+
+describe("Search Console audit launch", () => {
+  it.each([false, true])(
+    "requires explicit limited consent after Core refuses the launch (monitor %s)",
+    async (monitor) => {
+      mutate.mockResolvedValueOnce({
+        ok: false,
+        error: {
+          kind: "seo_gsc_not_connected",
+          status: 409,
+          message: "private account diagnostic",
+        },
+      });
+      const user = userEvent.setup();
+      // A schedule opens on the Light audit: the full audit is the reader's choice here.
+      const dialog = showDialog(
+        workspace(),
+        monitor,
+        monitor ? "audit_full" : undefined,
+      );
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: monitor
+            ? messages.App.Seo.monitor.schedule.audit_full
+            : "Run full audit",
+        }),
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Connect Search Console",
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Search Console coverage" }),
+      ).toHaveAccessibleDescription(
+        monitor
+          ? /Approximately 750 credits per run/
+          : /1 full audit · approximately 750 credits/,
+      );
+      expect(screen.queryByText(/private account diagnostic/)).toBeNull();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+      expect(mutate).toHaveBeenCalledTimes(1);
+      await user.dblClick(
+        screen.getByRole("button", {
+          name: monitor ? "Schedule limited audits" : "Start limited audit",
+        }),
+      );
+      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+      const [initial, limited] = mutate.mock.calls.map(
+        ([{ command }]) => command.body,
+      );
+      const first = monitor ? initial.analysis : initial;
+      const next = monitor ? limited.analysis : limited;
+      expect(first.includePropertyTotals).toBe(true);
+      expect(next.includePropertyTotals).toBeUndefined();
+      expect(first.includeSitemaps).toBe(true);
+      expect(next.includeSitemaps).toBeUndefined();
+      expect(first.allowLimitedAudit).toBeUndefined();
+      expect(next).toMatchObject({
+        idempotencyKey: first.idempotencyKey,
+        allowLimitedAudit: true,
+      });
+      if (monitor) expect(limited.operationId).toBe(initial.operationId);
+    },
+  );
+});
+
+describe("uncertain audit launches", () => {
+  it("resolves the original request without authorizing an edited audit", async () => {
+    let finish!: () => void;
+    mutate.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      throw new Error("Response lost");
+    });
+    mutate.mockResolvedValueOnce({
+      ok: false,
+      error: { kind: "seo_gsc_property", status: 409 },
+    });
+    const user = userEvent.setup();
+    const dialog = showDialog(workspace());
+    const start = within(dialog).getByRole("button", {
+      name: "Run full audit",
+    });
+    await user.click(start);
+    await act(async () => finish());
+    await openCheckOptions(user);
+    const sitemap = "https://example.com/edited-map.xml";
+    await user.type(
+      within(dialog).getByLabelText("Public sitemap URL (optional)"),
+      sitemap,
+    );
+    await user.click(start);
+    expect(mutate).toHaveBeenCalledTimes(1);
+    const retry = toastError.mock.lastCall?.[1]?.action;
+    expect(retry?.label).toBe(messages.App.Seo.analysis.retryPrevious);
+    await act(async () => retry.onClick());
+    expect(mutate).toHaveBeenCalledTimes(2);
+    expect(mutate.mock.calls[1][0]).toEqual(mutate.mock.calls[0][0]);
+    expect(
+      screen.queryByRole("button", { name: "Start limited audit" }),
+    ).toBeNull();
+    expect(toastError).toHaveBeenCalledWith(
+      messages.App.Seo.analysis.coverage.property,
+    );
+    await act(async () => retry.onClick());
+    expect(mutate).toHaveBeenCalledTimes(2);
+    await user.click(start);
+    expect(mutate.mock.calls[2][0].command.body.publicSitemapUrl).toBe(sitemap);
+    expect(
+      mutate.mock.calls[2][0].command.body.allowLimitedAudit,
+    ).toBeUndefined();
+  });
+
+  it.each([false, true])(
+    "keeps a changed Google data choice separate from an uncertain request (monitor %s)",
+    async (monitor) => {
+      mutate.mockRejectedValueOnce(new Error("Response lost after commit"));
+      const user = userEvent.setup();
+      const dialog = showDialog(
+        workspace(),
+        monitor,
+        monitor ? "audit_full" : undefined,
+      );
+      await openCheckOptions(user);
+      const choice = within(dialog).getByRole("checkbox", {
+        name: messages.App.Seo.analysis.includeGoogle,
+      });
+      const start = within(dialog).getByRole("button", {
+        name: monitor
+          ? messages.App.Seo.monitor.schedule.audit_full
+          : "Run full audit",
+      });
+      expect(choice).toBeChecked();
+      await user.click(start);
+      await waitFor(() => expect(toastError).toHaveBeenCalled());
+      await user.click(choice);
+      await user.click(start);
+      expect(mutate).toHaveBeenCalledTimes(1);
+      const retry = toastError.mock.lastCall?.[1]?.action;
+      mutate.mockResolvedValueOnce({
+        ok: false,
+        error: { kind: "seo_gsc_property", status: 409 },
+      });
+      await act(async () => retry.onClick());
+      expect(mutate.mock.calls[1][0]).toEqual(mutate.mock.calls[0][0]);
+      await user.click(start);
+      const first = mutate.mock.calls[0][0].command.body;
+      const changed = mutate.mock.calls[2][0].command.body;
+      expect((monitor ? first.analysis : first).includePageDiscovery).toBe(
+        true,
+      );
+      // One choice covers all three flags: the changed request carries none of them.
+      expect(
+        (monitor ? changed.analysis : changed).includePageDiscovery,
+      ).toBeUndefined();
+      for (const flag of [
+        "includePropertyTotals",
+        "includeSitemaps",
+      ] as const) {
+        expect((monitor ? first.analysis : first)[flag]).toBe(true);
+        expect((monitor ? changed.analysis : changed)[flag]).toBeUndefined();
+      }
+      expect((monitor ? changed.analysis : changed).idempotencyKey).not.toBe(
+        (monitor ? first.analysis : first).idempotencyKey,
+      );
+    },
+  );
+
+  it.each([false, true])(
+    "replays the exact limited request after an uncertain acknowledgement (monitor %s)",
+    async (monitor) => {
+      mutate.mockResolvedValueOnce({
+        ok: false,
+        error: { kind: "seo_gsc_not_connected", status: 409 },
+      });
+      let finish!: () => void;
+      mutate.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        if (!monitor) throw new Error("Response lost after commit");
+        return {
+          ok: false,
+          error: { code: "INTERNAL_SERVER_ERROR", status: 503 },
+        };
+      });
+      const user = userEvent.setup();
+      const dialog = showDialog(
+        workspace(),
+        monitor,
+        monitor ? "audit_full" : undefined,
+      );
+      const start = within(dialog).getByRole("button", {
+        name: monitor
+          ? messages.App.Seo.monitor.schedule.audit_full
+          : "Run full audit",
+      });
+      await user.click(start);
+      await user.click(
+        await screen.findByRole("button", {
+          name: monitor ? "Schedule limited audits" : "Start limited audit",
+        }),
+      );
+      expect(mutate).toHaveBeenCalledTimes(2);
+      finish();
+      await waitFor(() => expect(start).not.toHaveAttribute("aria-busy"));
+      await user.click(start);
+      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(3));
+      expect(mutate.mock.calls[2][0]).toEqual(mutate.mock.calls[1][0]);
+    },
+  );
 });
 
 describe("SEO check credits", () => {
@@ -214,7 +518,7 @@ describe("SEO check credits", () => {
     const user = userEvent.setup(),
       dialog = showDialog(workspace());
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", { name: "Run full audit" }),
     );
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith(
@@ -224,56 +528,144 @@ describe("SEO check credits", () => {
   });
 });
 
+describe("full-audit price terms", () => {
+  it("shows one price estimate and sends no price terms from the browser", async () => {
+    const user = userEvent.setup(),
+      dialog = showDialog(workspace());
+    expect(
+      within(dialog).getByText("1 full audit · approximately 750 credits"),
+    ).toBeVisible();
+    expect(dialog).not.toHaveTextContent(
+      /api costs|there is no maximum|for example, usd/i,
+    );
+    // A full audit has a minimum and no maximum: the line never says "up to".
+    expect(within(dialog).queryByText(/Up to/)).toBeNull();
+    expect(within(dialog).queryByRole("spinbutton")).toBeNull();
+    expect(
+      within(dialog).queryByRole("checkbox", { name: /price|credits/i }),
+    ).toBeNull();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Run full audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    const body = mutate.mock.calls[0][0].command.body;
+    expect(body).not.toHaveProperty("fullAuditPrice");
+    expect(body).not.toHaveProperty("fullAuditCredits");
+  });
+
+  it("shows only the per-run estimate for a schedule of full audits, with its runs", async () => {
+    const user = userEvent.setup(),
+      dialog = showDialog(workspace(), true, "audit_full");
+    // The runs and the estimate of one run are the one line; the footer adds no price.
+    expect(
+      within(dialog).getByTestId("seo-schedule-commitment"),
+    ).toHaveTextContent("4 scheduled runs · Approximately 750 credits per run");
+    expect(
+      within(dialog).getAllByText(/Approximately 750 credits/),
+    ).toHaveLength(1);
+    expect(dialog).not.toHaveTextContent(
+      /api costs|50 ?%|there is no maximum|for example, usd|AI Gateway/i,
+    );
+    expect(within(dialog).queryByText(/Up to/)).toBeNull();
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: messages.App.Seo.monitor.schedule.audit_full,
+      }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    const body = mutate.mock.calls[0][0].command.body;
+    expect(body.analysis).not.toHaveProperty("fullAuditPrice");
+    expect(body.analysis).not.toHaveProperty("fullAuditCredits");
+  });
+
+  it("schedules the full audit with its timing once the reader chooses it", async () => {
+    const user = userEvent.setup(),
+      dialog = showDialog(workspace(), true, "audit_full");
+    expect(
+      within(dialog).getByRole("heading", { name: "Schedule full audit" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByTestId("seo-analysis-summary"),
+    ).toHaveTextContent(/^All pages/);
+    expect(within(dialog).getByRole("radio", { name: "Weekly" })).toBeChecked();
+    // The check is the reader's choice, and the end of the schedule sits under "Change options".
+    expect(
+      within(dialog).queryByRole("combobox", {
+        name: messages.App.Seo.monitor.check,
+      }),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole("combobox", { name: "Check type" }),
+    ).toBeNull();
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: messages.App.Seo.monitor.schedule.audit_full,
+      }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(mutate.mock.calls[0][0].command.body.analysis).toMatchObject({
+      kind: "audit_full",
+      keywords: [],
+      devices: ["mobile", "desktop"],
+    });
+  });
+});
+
 describe("SEO monitor credits", () => {
   it("says the ceiling is per run, and prices only the requests one run makes", async () => {
-    const user = userEvent.setup(),
-      dialog = showDialog(workspace(), true);
-    // A schedule repeats the full audit unless the reader picks another check.
+    const dialog = showDialog(workspace(), true, "rankings");
     expect(
-      within(within(dialog).getByTestId("seo-analysis-summary")).getByText(
-        "Full audit",
-      ),
+      within(dialog).getByRole("heading", {
+        name: "Schedule keyword positions check",
+      }),
     ).toBeVisible();
-    await user.click(
-      within(dialog).getByRole("button", { name: "Change options" }),
-    );
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
-    );
-    await user.click(screen.getByRole("option", { name: "Keyword positions" }));
-    // The price once, per run, by the button: no label and no fine print.
-    expect(within(dialog).getByText("Up to 15 credits per run")).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", {
+        name: "Schedule keyword positions check",
+      }),
+    ).toBeEnabled();
+    // The runs and the price of one, once: no label and no fine print.
+    expect(
+      within(dialog).getByTestId("seo-schedule-commitment"),
+    ).toHaveTextContent("4 scheduled runs · Up to 15 credits per run");
     expect(within(dialog).queryByText(/costs nothing/)).toBeNull();
+    // A focused check keeps its own ceiling and shows no full-audit terms.
+    expect(within(dialog).queryByText(/Vercel AI Gateway/)).toBeNull();
   });
 });
 
 describe("SEO check closed fields", () => {
   it("shows the fields when the browser refuses a value in a closed field", () => {
     const dialog = showDialog(workspace());
-    const options = within(dialog).getByRole("button", {
-      name: "Change options",
-    });
+    const options = optionsOf(dialog);
     expect(options).toHaveAttribute("aria-expanded", "false");
     // A closed field cannot take focus, so the browser could not show its message.
-    fireEvent.invalid(within(dialog).getByLabelText("Search language"));
+    fireEvent.invalid(
+      within(dialog).getByLabelText("Public sitemap URL (optional)"),
+    );
     expect(options).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("says why the check cannot start with more than ten pages, with the fields closed", () => {
+  it("says why the check cannot start with more than ten pages, and offers no sitemap there", async () => {
     const data = workspace();
-    data.scope = {
-      ...data.scope,
-      pageIds: Array.from({ length: 11 }, (_, index) => `page-${index}`),
-    };
-    const dialog = showDialog(data);
+    data.pages = Array.from({ length: 11 }, (_, index) => ({
+      ...data.pages[0],
+      id: `page-${index}`,
+      url: `https://example.com/page-${index}`,
+    }));
+    data.scope = { ...data.scope, pageIds: data.pages.map((page) => page.id) };
+    const user = userEvent.setup(),
+      dialog = showDialog(data);
+    // The audit adds no page from a sitemap once the selection fills the limit.
+    await openCheckOptions(user);
     expect(
-      within(dialog).getByRole("button", { name: "Change options" }),
-    ).toHaveAttribute("aria-expanded", "false");
+      within(dialog).queryByLabelText("Public sitemap URL (optional)"),
+    ).toBeNull();
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
       "Choose a single page or a group with up to 10 pages for this check.",
     );
     expect(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", { name: "Run full audit" }),
     ).toBeDisabled();
   });
 });
@@ -281,21 +673,20 @@ describe("SEO check closed fields", () => {
 describe("SEO check market selection", () => {
   it("submits only saved keywords for the selected market instead of mixing DE/de with US/en", async () => {
     const user = userEvent.setup(),
-      dialog = showDialog(workspace());
+      dialog = showDialog(workspace(), false, "rankings");
     await openCheckOptions(user);
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
-    );
-    await user.click(screen.getByRole("option", { name: "Keyword positions" }));
     expect(within(dialog).getByLabelText("Search language")).toHaveValue("de");
     expect(within(dialog).getByLabelText("Keywords, one per line")).toHaveValue(
       "Akku Zustand",
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", {
+        name: "Start keyword positions check",
+      }),
     );
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      kind: "rankings",
       countryCode: "DE",
       languageCode: "de",
       keywords: ["Akku Zustand"],
@@ -304,12 +695,8 @@ describe("SEO check market selection", () => {
 
   it("restores edited and empty keyword drafts for each country and language", async () => {
     const user = userEvent.setup(),
-      dialog = showDialog(workspace());
+      dialog = showDialog(workspace(), false, "rankings");
     await openCheckOptions(user);
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Check type" }),
-    );
-    await user.click(screen.getByRole("option", { name: "Keyword positions" }));
     const keywords = within(dialog).getByLabelText("Keywords, one per line");
     await user.clear(keywords);
     await user.type(keywords, "Mein Entwurf");
@@ -338,25 +725,887 @@ describe("SEO check market selection", () => {
     expect(keywords).toHaveValue("");
   });
 
-  it("keeps HTML-only checks independent of keyword drafts and paid calls", async () => {
+  it("opens on the full audit where the pages use different hosts: one audit per focus page, the rest checked for free", async () => {
     const data = workspace();
-    data.availableActions.canUsePaidSearchData = false;
+    const otherPage = {
+      ...data.pages[0],
+      id: "other-host-page",
+      url: "https://blog.example.com/",
+      label: "Blog",
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+    };
+    data.pages.push(otherPage);
+    data.scope.pageIds.push(otherPage.id);
+    const user = userEvent.setup();
+    const dialog = within(showDialog(data));
+    expect(
+      dialog.getByRole("heading", { name: "Run full audit" }),
+    ).toBeVisible();
+    expect(
+      dialog.queryByText(messages.App.Seo.analysis.fullNeedsOneHost),
+    ).toBeNull();
+    // The default focus is the first page that stands alone; the other site goes to the free page check.
+    expect(dialog.getByText("+ 1 page in the free page check")).toBeVisible();
+    expect(
+      dialog.getByText("1 full audit · approximately 750 credits"),
+    ).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
+    await user.click(await screen.findByRole("option", { name: "Blog" }));
+    expect(
+      dialog.getByRole("heading", { name: "Run 2 full audits" }),
+    ).toBeVisible();
+    expect(
+      dialog.getByText("2 full audits · approximately 1,500 credits"),
+    ).toBeVisible();
+    expect(dialog.queryByText(/in the free page check/)).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Run 2 full audits" }));
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      kind: "audit_full",
+      primaryPageIds: [data.pages[0].id, otherPage.id],
+    });
+  });
+
+  it("starts no full audit and names no count when no selected page is left to focus on", async () => {
+    const data = workspace();
+    data.scope.pageIds = ["removed-page"];
+    const user = userEvent.setup();
+    const element = showDialog(data);
+    const dialog = within(element);
+    expect(
+      dialog.getByRole("heading", { name: "Run full audit" }),
+    ).toBeVisible();
+    // No price line: neither a count of audits nor the price of one.
+    expect(dialog.queryByText(/approximately/i)).toBeNull();
+    // No focus page to name.
+    expect(dialog.queryByText(/^Focus pages:/)).toBeNull();
+    const submit = dialog.getByRole("button", { name: "Run full audit" });
+    expect(submit).toBeDisabled();
+    await user.click(submit);
+    // Enter in a field submits the form past the disabled button.
+    const form = element.querySelector("form");
+    if (!form) throw new Error("No form");
+    fireEvent.submit(form);
+    await act(async () => {});
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("asks for the Search Console property of the focus page Core names, and retries the same request with it", async () => {
+    const data = workspace();
+    const otherPage = {
+      ...data.pages[0],
+      id: "other-host-page",
+      url: "https://blog.example.com/",
+      label: "Blog",
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+    };
+    data.pages.push(otherPage);
+    data.scope.pageIds.push(otherPage.id);
+    mutate.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "CONFLICT",
+        kind: "seo_gsc_property",
+        status: 409,
+        propertyChoice: {
+          focusPageId: otherPage.id,
+          propertyIds: ["sc-domain:example.com", "https://blog.example.com/"],
+        },
+      },
+    });
+    const user = userEvent.setup();
+    const dialog = within(showDialog(data));
+    await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
+    await user.click(await screen.findByRole("option", { name: "Blog" }));
+    await user.click(dialog.getByRole("button", { name: "Run 2 full audits" }));
+    const choice = await screen.findByRole("radiogroup", {
+      name: /Search Console site for the audit of blog\.example\.com/,
+    });
+    const retry = screen.getByRole("button", { name: "Retry and start audit" });
+    expect(retry).toBeDisabled();
+    await user.click(
+      within(choice).getByRole("radio", { name: "https://blog.example.com/" }),
+    );
+    await user.click(retry);
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = mutate.mock.calls.map(
+      ([call]) => call.command.body,
+    );
+    expect(first.focusSearchConsoleProperties).toBeUndefined();
+    expect(second).toEqual({
+      ...first,
+      focusSearchConsoleProperties: [
+        { pageId: otherPage.id, propertyId: "https://blog.example.com/" },
+      ],
+    });
+  });
+
+  it("opens the focus list in the dialog, says the focus pages, and keeps the place when a chip goes", async () => {
+    const data = workspace();
+    const page = (id: string, url: string, label: string, day: number) => ({
+      ...data.pages[0],
+      id,
+      url,
+      label,
+      createdAt: new Date(`2026-01-0${day}T12:00:00Z`),
+    });
+    data.pages.push(
+      page("page-blog", "https://blog.example.com/", "Home", 2),
+      page("page-shop", "https://shop.example.com/", "Shop", 3),
+    );
+    data.scope.pageIds.push("page-blog", "page-shop");
+    const user = userEvent.setup();
+    const element = showDialog(data);
+    const dialog = within(element);
+    const trigger = dialog.getByRole("button", { name: /Focus pages/ });
+    // The search field in the list is the combobox: the trigger is a button.
+    expect(dialog.queryByRole("combobox", { name: /Focus pages/ })).toBeNull();
+    await user.click(trigger);
+    // The list opens inside the dialog, where it can scroll.
+    expect(element).toContainElement(await screen.findByRole("listbox"));
+    // A page is found by its name or address, not by its id.
+    await user.type(screen.getByPlaceholderText("Search pages"), "page-shop");
+    expect(screen.getByText("No page found.")).toBeVisible();
+    await user.clear(screen.getByPlaceholderText("Search pages"));
+    await user.click(
+      screen.getByRole("option", { name: /Home/, checked: false }),
+    );
+    await user.click(screen.getByRole("option", { name: "Shop" }));
+    await user.keyboard("{Escape}");
+    // Two focus pages named Home say their site.
+    const status = dialog.getByText(/^Focus pages:/);
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveTextContent(
+      "Focus pages: Home · example.com, Home · blog.example.com, and Shop",
+    );
+    dialog.getByRole("button", { name: "Remove Home · example.com" }).focus();
+    await user.keyboard("{Enter}");
+    expect(dialog.getByRole("button", { name: "Remove Home" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    // The last focus page cannot go: the menu keeps the place.
+    expect(trigger).toHaveFocus();
+    expect(status).toHaveTextContent("Focus pages: Shop");
+  });
+
+  it("names the focus list by its label, and two focus pages of one name and site by their path", async () => {
+    const data = workspace();
+    data.pages.push({
+      ...data.pages[0],
+      id: "page-de",
+      url: "https://example.com/de",
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+    });
+    data.scope.pageIds.push("page-de");
+    const user = userEvent.setup();
+    const dialog = within(showDialog(data));
+    // The name holds the label and the visible text.
+    await user.click(
+      dialog.getByRole("button", { name: "Focus pages Choose focus pages" }),
+    );
+    expect(
+      await screen.findByRole("combobox", { name: "Search pages" }),
+    ).toBeVisible();
+    // The list names two pages of one name and site by their path, as the chips do.
+    expect(
+      screen.getByRole("option", { name: "Home · example.com/de" }),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("option", { name: /Home/, checked: false }),
+    );
+    await user.keyboard("{Escape}");
+    expect(dialog.getByText(/^Focus pages:/)).toHaveTextContent(
+      "Focus pages: Home · example.com/ and Home · example.com/de",
+    );
+  });
+
+  it("keeps a schedule of pages on different hosts off the full audit, and says why", () => {
+    const data = workspace();
+    const otherPage = {
+      ...data.pages[0],
+      id: "other-host-page",
+      url: "https://blog.example.com/",
+    };
+    data.pages.push(otherPage);
+    data.scope.pageIds.push(otherPage.id);
+    const dialog = within(showDialog(data, true));
+    expect(
+      dialog.getByRole("heading", { name: "Schedule light audit" }),
+    ).toBeVisible();
+    expect(
+      dialog.getByText(messages.App.Seo.analysis.fullNeedsOneHost),
+    ).toBeVisible();
+  });
+
+  it.each([false, true])(
+    "starts the page check with the market and devices Core requires and the reader never sets (monitor %s)",
+    async (monitor) => {
+      const user = userEvent.setup();
+      const dialog = within(showDialog(workspace(), monitor, "page_check"));
+      expect(
+        dialog.getByRole("heading", {
+          name: monitor ? "Schedule page check" : "Page check",
+        }),
+      ).toBeVisible();
+      // A one-off page check has no field; a schedule keeps the end of its runs under the fold.
+      expect(
+        Boolean(dialog.queryByRole("button", { name: "Change options" })),
+      ).toBe(monitor);
+      expect(dialog.queryByLabelText("Search country")).toBeNull();
+      expect(dialog.queryByLabelText("Search language")).toBeNull();
+      expect(dialog.queryByRole("group", { name: "Devices" })).toBeNull();
+      expect(
+        dialog.getByText(
+          monitor
+            ? "4 scheduled runs · Free, 0 credits per run"
+            : "Free, 0 credits",
+        ),
+      ).toBeVisible();
+      await user.click(
+        dialog.getByRole("button", {
+          name: monitor ? "Schedule page check" : "Start page check",
+        }),
+      );
+      await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+      const body = mutate.mock.calls[0][0].command.body;
+      expect(monitor ? body.analysis : body).toMatchObject({
+        kind: "page_check",
+        devices: ["mobile", "desktop"],
+        languageCode: expect.stringMatching(/^[a-z]{2}$/),
+        maxProviderCalls: 0,
+      });
+    },
+  );
+
+  it.each([false, true])(
+    "keeps HTML-only checks independent of keyword drafts and paid calls (monitor %s)",
+    async (monitor) => {
+      const data = workspace();
+      data.availableActions.canUsePaidSearchData = false;
+      const user = userEvent.setup(),
+        dialog = showDialog(data, monitor);
+      expect(
+        within(dialog).getByRole("heading", {
+          name: monitor ? "Schedule page check" : "Page check",
+        }),
+      ).toBeVisible();
+      expect(
+        within(dialog).getByTestId("seo-analysis-summary"),
+      ).toHaveTextContent(/^All pages/);
+      expect(
+        within(dialog).getByText(
+          monitor
+            ? "4 scheduled runs · Free, 0 credits per run"
+            : "Free, 0 credits",
+        ),
+      ).toBeVisible();
+      expect(
+        within(dialog).getByText(messages.App.Seo.analysis.htmlOnly),
+      ).toBeVisible();
+      expect(
+        Boolean(
+          within(dialog).queryByRole("button", { name: "Change options" }),
+        ),
+      ).toBe(monitor);
+      expect(within(dialog).queryByLabelText("Search country")).toBeNull();
+      expect(within(dialog).queryByLabelText("Search language")).toBeNull();
+      expect(
+        within(dialog).queryByRole("group", { name: "Devices" }),
+      ).toBeNull();
+      expect(
+        within(dialog).queryByLabelText("Keywords, one per line"),
+      ).toBeNull();
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: monitor ? "Schedule page check" : "Start page check",
+        }),
+      );
+      await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+      const body = mutate.mock.calls[0][0].command.body;
+      expect(monitor ? body.analysis : body).toMatchObject({
+        kind: "page_check",
+        keywords: [],
+        countryCode: "DE",
+        languageCode: "de",
+        maxProviderCalls: 0,
+      });
+    },
+  );
+});
+
+describe("SEO custom check", () => {
+  const moduleBox = (dialog: HTMLElement, name: string) =>
+    within(dialog).getByRole("checkbox", { name });
+
+  it("opens on the page inspection alone, free, with its choice in the open and no market or device to set", async () => {
     const user = userEvent.setup(),
-      dialog = showDialog(data);
+      dialog = showDialog(workspace(), false, "audit_lite");
+    expect(
+      within(dialog).getByRole("heading", { name: "Custom check" }),
+    ).toBeVisible();
+    // The checks are the custom check: they show outright, not under a fold.
+    expect(
+      within(dialog).queryByRole("button", { name: "Change options" }),
+    ).toBeNull();
+    expect(moduleBox(dialog, "Page inspection")).toBeChecked();
+    expect(moduleBox(dialog, "Keyword positions")).not.toBeChecked();
+    expect(moduleBox(dialog, "Backlink overview")).not.toBeChecked();
     expect(
       within(dialog).queryByLabelText("Keywords, one per line"),
     ).toBeNull();
-    expect(within(dialog).queryByLabelText("Maximum data requests")).toBeNull();
+    expect(
+      within(dialog).queryByLabelText("Competitor URLs, one per line"),
+    ).toBeNull();
+    expect(within(dialog).queryByLabelText("Search country")).toBeNull();
+    expect(within(dialog).queryByLabelText("Search language")).toBeNull();
+    expect(within(dialog).queryByRole("group", { name: "Devices" })).toBeNull();
+    expect(within(dialog).getByText("Free, 0 credits")).toBeVisible();
     await user.click(
-      within(dialog).getByRole("button", { name: "Start check" }),
+      within(dialog).getByRole("button", { name: "Start custom check" }),
     );
-    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
-      kind: "page_check",
+      kind: "audit_lite",
+      analyses: ["page.inspect"],
       keywords: [],
+      competitorUrls: [],
       countryCode: "DE",
       languageCode: "de",
+      devices: ["mobile", "desktop"],
       maxProviderCalls: 0,
     });
+  });
+
+  it("reads the saved keywords and the confirmed competitors of the checks the reader adds, and prices their requests", async () => {
+    const data = workspace();
+    data.competitors.push({
+      id: "competitor-1",
+      url: "https://rival.example/",
+      confirmed: true,
+      version: 1,
+    } as (typeof data.competitors)[number]);
+    const user = userEvent.setup(),
+      dialog = showDialog(data, false, "audit_lite");
+    await user.click(moduleBox(dialog, "Keyword positions"));
+    expect(within(dialog).getByLabelText("Keywords, one per line")).toHaveValue(
+      "Akku Zustand",
+    );
+    // One keyword on two devices: two requests.
+    expect(within(dialog).getByText("Up to 15 credits")).toBeVisible();
+    await user.click(moduleBox(dialog, "Backlink overview"));
+    expect(
+      within(dialog).getByLabelText("Competitor URLs, one per line"),
+    ).toHaveValue("https://rival.example/");
+    // Two keyword requests, one for the page and one for the competitor.
+    expect(within(dialog).getByText("Up to 30 credits")).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Start custom check" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      kind: "audit_lite",
+      analyses: ["page.inspect", "keyword.refresh", "links.refresh"],
+      keywords: ["Akku Zustand"],
+      competitorUrls: ["https://rival.example/"],
+      maxProviderCalls: 4,
+    });
+  });
+
+  it("sends nothing while a chosen keyword check has no keyword, and says what to check", async () => {
+    const data = workspace();
+    data.keywords = [];
+    const user = userEvent.setup(),
+      dialog = showDialog(data, false, "audit_lite");
+    await user.click(moduleBox(dialog, "Keyword positions"));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Start custom check" }),
+    );
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastError).toHaveBeenCalledWith(messages.App.Seo.analysis.invalid);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+});
+
+describe("SEO Light audit", () => {
+  const lightBody = {
+    kind: "audit_lite",
+    analyses: ["page.inspect", "links.refresh"],
+    keywords: [],
+    competitorUrls: [],
+    lightAudit: true,
+  };
+
+  it.each([false, true])(
+    "offers exact replay after losing the Light audit response (schedule %s)",
+    async (monitor) => {
+      mutate.mockRejectedValueOnce(new Error("Response lost after commit"));
+      const user = userEvent.setup();
+      const dialog = within(showDialog(workspace(), monitor, "audit_light"));
+      await user.click(
+        dialog.getByRole("button", {
+          name: monitor ? /schedule light audit/i : /start light audit/i,
+        }),
+      );
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          messages.App.Seo.analysis.unconfirmed,
+          expect.objectContaining({ action: expect.any(Object) }),
+        ),
+      );
+      const retry = toastError.mock.calls.find(
+        ([message]) => message === messages.App.Seo.analysis.unconfirmed,
+      )![1].action;
+      await act(async () => {
+        retry.onClick();
+      });
+      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+      expect(mutate.mock.calls[1][0]).toEqual(mutate.mock.calls[0][0]);
+    },
+  );
+
+  it("runs on paid pages of several hosts from the menu: page inspection and backlinks of the selected pages, at its floor price", async () => {
+    const data = workspace();
+    const otherPage = {
+      ...data.pages[0],
+      id: "other-host-page",
+      url: "https://blog.example.com/",
+    };
+    data.pages.push(otherPage);
+    data.scope.pageIds.push(otherPage.id);
+    // A confirmed competitor is not a page of the Light audit.
+    data.competitors.push({
+      id: "competitor-1",
+      url: "https://rival.example/",
+      confirmed: true,
+      version: 1,
+    } as (typeof data.competitors)[number]);
+    const user = userEvent.setup();
+    const dialog = within(showDialog(data, false, "audit_light"));
+    expect(dialog.getByRole("heading", { name: "Light audit" })).toBeVisible();
+    expect(dialog.getByText(messages.App.Seo.analysis.lightOnly)).toBeVisible();
+    expect(dialog.getByText("From 150 credits")).toBeVisible();
+    expect(dialog.queryByText(/Free/)).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Change options" })).toBeNull();
+    expect(dialog.queryByLabelText("Competitor URLs, one per line")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Start light audit" }));
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      ...lightBody,
+      maxProviderCalls: 2,
+    });
+  });
+
+  it("is the schedule's default, and says its runs and its price per run once", async () => {
+    const user = userEvent.setup();
+    const dialog = within(showDialog(workspace(), true));
+    expect(
+      dialog.getByRole("heading", { name: "Schedule light audit" }),
+    ).toBeVisible();
+    expect(dialog.getByTestId("seo-schedule-commitment")).toHaveTextContent(
+      "4 scheduled runs · From 150 credits per run",
+    );
+    expect(dialog.getAllByText(/From 150 credits/)).toHaveLength(1);
+    await user.click(
+      dialog.getByRole("button", { name: "Schedule light audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body.analysis).toMatchObject(
+      lightBody,
+    );
+  });
+
+  it("gives way to the full audit as an explicit schedule choice with its price", async () => {
+    const user = userEvent.setup();
+    const dialog = within(showDialog(workspace(), true));
+    await openCheckOptions(user);
+    await user.click(
+      dialog.getByRole("combobox", { name: messages.App.Seo.monitor.check }),
+    );
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(
+      expect.arrayContaining(["Full audit", "Light audit", "Custom check"]),
+    );
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+    await user.click(screen.getByRole("option", { name: "Full audit" }));
+    expect(
+      dialog.getByRole("heading", { name: "Schedule full audit" }),
+    ).toBeVisible();
+    expect(dialog.getByTestId("seo-schedule-commitment")).toHaveTextContent(
+      "4 scheduled runs · Approximately 750 credits per run",
+    );
+    await user.click(
+      dialog.getByRole("button", { name: "Schedule full audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    const body = mutate.mock.calls[0][0].command.body.analysis;
+    expect(body.kind).toBe("audit_full");
+    expect(body).not.toHaveProperty("lightAudit");
+  });
+
+  it("is refused, never swapped for the free page check, when paid search data is gone", () => {
+    const data = workspace();
+    data.availableActions.canUsePaidSearchData = false;
+    const dialog = within(showDialog(data, false, "audit_light"));
+    expect(dialog.getByRole("heading", { name: "Light audit" })).toBeVisible();
+    expect(dialog.getByRole("alert")).toHaveTextContent(
+      messages.App.Seo.analysis.paidUnavailable,
+    );
+    expect(
+      dialog.getByRole("button", { name: "Start light audit" }),
+    ).toBeDisabled();
+    expect(dialog.queryByText("Free, 0 credits")).toBeNull();
+    expect(dialog.queryByText(messages.App.Seo.analysis.htmlOnly)).toBeNull();
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("leaves the custom check a custom check when the reader picks the same checks", async () => {
+    const user = userEvent.setup();
+    const dialog = showDialog(workspace(), false, "audit_lite");
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: "Backlink overview" }),
+    );
+    expect(within(dialog).queryByText(/From 150 credits/)).toBeNull();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Start custom check" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
+    expect(mutate.mock.calls[0][0].command.body).toMatchObject({
+      kind: "audit_lite",
+      analyses: ["page.inspect", "links.refresh"],
+    });
+    expect(mutate.mock.calls[0][0].command.body).not.toHaveProperty(
+      "lightAudit",
+    );
+  });
+});
+
+describe("Search Console property of a focus page", () => {
+  const BLOG = ["sc-domain:example.com", "https://blog.example.com/"];
+  function sites() {
+    const data = workspace();
+    const page = (id: string, url: string, label: string, day: number) => ({
+      ...data.pages[0],
+      id,
+      url,
+      label,
+      createdAt: new Date(`2026-01-0${day}T12:00:00Z`),
+    });
+    data.pages.push(
+      page("page-blog", "https://blog.example.com/", "Blog", 2),
+      page("page-shop", "https://shop.example.com/", "Shop", 3),
+      page("page-pricing", "https://example.com/pricing", "Pricing", 4),
+    );
+    data.scope.pageIds.push("page-blog", "page-shop", "page-pricing");
+    return data;
+  }
+  function refusal(
+    focusPageId: string,
+    propertyIds: string[],
+    kind: string = CORE_API_ERROR_KINDS.SEO_GSC_PROPERTY,
+  ) {
+    return {
+      ok: false,
+      error: {
+        code: "CONFLICT",
+        kind,
+        status: 409,
+        propertyChoice: { focusPageId, propertyIds },
+      },
+    };
+  }
+  const bodies = () => mutate.mock.calls.map(([call]) => call.command.body);
+  async function run(
+    user: ReturnType<typeof userEvent.setup>,
+    focus: string[],
+  ) {
+    const dialog = within(showDialog(sites()));
+    await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
+    for (const name of focus)
+      await user.click(await screen.findByRole("option", { name }));
+    await user.keyboard("{Escape}");
+    await user.click(
+      dialog.getByRole("button", { name: /^Run \d full audits$/ }),
+    );
+  }
+  async function choose(
+    user: ReturnType<typeof userEvent.setup>,
+    site: RegExp,
+    propertyId: string,
+  ) {
+    const choice = await screen.findByRole("radiogroup", { name: site });
+    await user.click(within(choice).getByRole("radio", { name: propertyId }));
+    await user.click(
+      screen.getByRole("button", { name: "Retry and start audit" }),
+    );
+  }
+  async function reviewConnections(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(
+      await screen.findByRole("button", { name: "Google connections" }),
+    );
+    await user.keyboard("{Escape}");
+  }
+
+  it("asks afresh for a second focus page, and sends the properties of both", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockResolvedValueOnce(
+        refusal("page-shop", [BLOG[0], "https://shop.example.com/"]),
+      );
+    const user = userEvent.setup();
+    await run(user, ["Blog", "Shop"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[0]);
+    const choice = await screen.findByRole("radiogroup", {
+      name: /audit of shop\.example\.com\./,
+    });
+    // The site chosen for the blog is no answer for the shop.
+    expect(
+      within(choice).getByRole("radio", { name: BLOG[0] }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Retry and start audit" }),
+    ).toBeDisabled();
+    await choose(
+      user,
+      /audit of shop\.example\.com\./,
+      "https://shop.example.com/",
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(3));
+    const [first, , third] = bodies();
+    expect(third).toEqual({
+      ...first,
+      focusSearchConsoleProperties: [
+        { pageId: "page-blog", propertyId: BLOG[0] },
+        { pageId: "page-shop", propertyId: "https://shop.example.com/" },
+      ],
+    });
+  });
+
+  it("forgets a chosen property that Core no longer offers for the same focus page", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockResolvedValueOnce(refusal("page-blog", [BLOG[0]]));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await waitFor(() => expect(screen.getAllByRole("radio")).toHaveLength(1));
+    expect(screen.getByRole("radio", { name: BLOG[0] })).not.toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Retry and start audit" }),
+    ).toBeDisabled();
+  });
+
+  it("names the site when no property covers it, and retries the same request once the reader reviews the connections", async () => {
+    mutate.mockResolvedValueOnce(refusal("page-blog", []));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    expect(
+      await screen.findByText(/audit of blog\.example\.com\./),
+    ).toBeVisible();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Retry and start audit" }),
+    ).toBeNull();
+    await reviewConnections(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Retry and start audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = bodies();
+    expect(second).toEqual(first);
+  });
+
+  it("asks afresh when Core refuses the same focus page again with properties to pick", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", []))
+      .mockResolvedValueOnce(refusal("page-blog", BLOG));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await reviewConnections(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Retry and start audit" }),
+    );
+    const choice = await screen.findByRole("radiogroup");
+    for (const radio of within(choice).getAllByRole("radio"))
+      expect(radio).not.toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Retry and start audit" }),
+    ).toBeDisabled();
+  });
+
+  it("drops a chosen property once the reader reviews the connections", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockResolvedValueOnce(refusal("page-shop", []));
+    const user = userEvent.setup();
+    await run(user, ["Blog", "Shop"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await reviewConnections(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Retry and start audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(3));
+    const [first, , third] = bodies();
+    expect(third).toEqual(first);
+  });
+
+  it("clears a picked property once the reader reviews the connections", async () => {
+    mutate.mockResolvedValueOnce(refusal("page-blog", BLOG));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    const choice = await screen.findByRole("radiogroup");
+    await user.click(within(choice).getByRole("radio", { name: BLOG[1] }));
+    await reviewConnections(user);
+    expect(screen.getByRole("radio", { name: BLOG[1] })).not.toBeChecked();
+    await user.click(
+      screen.getByRole("button", { name: "Retry and start audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = bodies();
+    expect(second).toEqual(first);
+  });
+
+  it("drops a chosen property when Core refuses the access, not the property", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "CONFLICT",
+          kind: CORE_API_ERROR_KINDS.SEO_GSC_UNAVAILABLE,
+          status: 409,
+        },
+      });
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await user.click(
+      await screen.findByRole("button", { name: "Retry and start audit" }),
+    );
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(3));
+    const [first, , third] = bodies();
+    expect(third).toEqual(first);
+  });
+
+  it("retries the request Core refused, not the form as the reader changed it since", async () => {
+    mutate.mockResolvedValueOnce(refusal("page-blog", BLOG));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await screen.findByRole("radiogroup");
+    const google = document.getElementById("seo-include-google");
+    if (!google) throw new Error("No Google data choice");
+    fireEvent.click(google);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = bodies();
+    expect(second).toEqual({
+      ...first,
+      focusSearchConsoleProperties: [
+        { pageId: "page-blog", propertyId: BLOG[1] },
+      ],
+    });
+  });
+
+  it("keeps the choice open while the retry runs", async () => {
+    let finish: (value: unknown) => void = () => {};
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("radiogroup")).toBeVisible();
+    await act(async () => finish({ ok: true, value: null }));
+    await waitFor(() => expect(screen.queryByRole("radiogroup")).toBeNull());
+  });
+
+  it("keeps the choice open when Core refuses the retry for credits", async () => {
+    mutate
+      .mockResolvedValueOnce(refusal("page-blog", BLOG))
+      .mockResolvedValueOnce({
+        ok: false,
+        error: {
+          kind: CORE_API_ERROR_KINDS.INSUFFICIENT_BALANCE,
+          message: "Not enough credits.",
+        },
+      });
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        messages.App.Seo.notEnoughCredits,
+      ),
+    );
+    expect(screen.getByRole("radiogroup")).toBeVisible();
+  });
+
+  it("prices the audits of the refused request, not the focus pages the reader changed since", async () => {
+    let refuse: (value: unknown) => void = () => {};
+    mutate.mockReturnValueOnce(
+      new Promise((resolve) => {
+        refuse = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    await run(user, ["Blog", "Shop"]);
+    await user.click(screen.getByRole("button", { name: "Remove Shop" }));
+    expect(screen.getByText(/^2 full audits ·/)).toBeVisible();
+    await act(async () => refuse(refusal("page-blog", BLOG)));
+    const warning = await screen.findByRole("radiogroup");
+    expect(
+      within(
+        warning.closest("[role=alertdialog],[role=dialog]") as HTMLElement,
+      ).getByText(/^3 full audits ·/),
+    ).toBeVisible();
+  });
+
+  it("names a focus page by its path where another focus page shares its host", async () => {
+    mutate.mockResolvedValueOnce(refusal("page-pricing", BLOG));
+    const user = userEvent.setup();
+    await run(user, ["Pricing"]);
+    expect(
+      await screen.findByRole("radiogroup", {
+        name: /audit of example\.com\/pricing\./,
+      }),
+    ).toBeVisible();
+  });
+
+  it("asks no property for a page that the refused request did not focus on", async () => {
+    mutate.mockResolvedValueOnce(refusal("page-shop", BLOG));
+    const user = userEvent.setup();
+    await run(user, ["Blog"]);
+    expect(
+      await screen.findByText(messages.App.Seo.analysis.coverage.property),
+    ).toBeVisible();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+  });
+
+  it("waits for the property selection before a retry", async () => {
+    const retry = vi.fn();
+    const user = userEvent.setup();
+    showDialog(sites(), false, undefined, (model) => (
+      <SeoSearchConsoleWarning
+        reason="property"
+        mode="audit"
+        model={model}
+        selectingProperty
+        propertyChoice={{ site: "blog.example.com", propertyIds: BLOG }}
+        onClose={() => {}}
+        onRetry={retry}
+        onLimited={() => {}}
+      />
+    ));
+    await user.click(screen.getByRole("radio", { name: BLOG[1] }));
+    const button = screen.getByRole("button", {
+      name: "Retry and start audit",
+    });
+    expect(button).toHaveAttribute("aria-busy", "true");
+    await user.click(button);
+    expect(retry).not.toHaveBeenCalled();
   });
 });

@@ -48,6 +48,19 @@ const nextConfig: NextConfig = {
         destination: "/share/:token",
         permanent: true,
       },
+      // Tables left Files for a tab of their own: old links, notifications,
+      // chat cards and Soko Bot answers still resolve.
+      {
+        source: "/drive/tables/:id",
+        destination: "/tables/:id",
+        permanent: true,
+      },
+      {
+        source: "/drive",
+        has: [{ type: "query", key: "view", value: "tables" }],
+        destination: "/tables",
+        permanent: true,
+      },
       // Task Schedules moved out of Tasks and Calendar to /schedules.
       // Query strings pass through, so projectId and scheduleState survive.
       {
@@ -75,6 +88,8 @@ const nextConfig: NextConfig = {
       },
       // Older names for Log in and Register. The query passes through, so a
       // returnUrl or an OAuth request survives.
+      // Soko Bots are made and managed on Agents; each console stays.
+      { source: "/soko-bots", destination: "/agents", permanent: false },
       { source: "/login", destination: "/signin", permanent: false },
       { source: "/register", destination: "/signup", permanent: false },
     ];

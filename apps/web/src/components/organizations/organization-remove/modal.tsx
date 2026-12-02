@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+import { OrganizationRemoveBlocked } from "./blocked";
 import OrganizationRemoveForm from "./form";
 
 interface OrganizationRemoveModalProps {
@@ -22,6 +23,8 @@ interface OrganizationRemoveModalProps {
   organization: OrganizationRecord;
   blockers?: OrganizationDeletionEvaluation["blockers"];
   preflightFailed?: boolean;
+  otherMemberCount?: number;
+  isActiveOrganization?: boolean;
 }
 
 export default function OrganizationRemoveModal({
@@ -30,6 +33,8 @@ export default function OrganizationRemoveModal({
   organization,
   blockers = [],
   preflightFailed = false,
+  otherMemberCount = 0,
+  isActiveOrganization = false,
 }: OrganizationRemoveModalProps) {
   const t = useTranslations("Components.Organizations.RemoveModal");
   const [isLoading, setIsLoading] = useState(false);
@@ -44,21 +49,31 @@ export default function OrganizationRemoveModal({
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent className="w-md">
-        <AlertDialogHeader>
-          <AlertDialogTitle className="text-center text-lg font-medium">
-            {t("title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription className="text-muted-foreground text-center text-base">
-            {t("description", { organization: organization.name })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <OrganizationRemoveForm
-          organization={organization}
-          setIsLoading={setIsLoading}
-          onOpenChange={onOpenChange}
-          blockers={blockers}
-          preflightFailed={preflightFailed}
-        />
+        {blockers.length > 0 && !preflightFailed ? (
+          <OrganizationRemoveBlocked
+            organization={organization}
+            blockers={blockers}
+            otherMemberCount={otherMemberCount}
+            isActiveOrganization={isActiveOrganization}
+          />
+        ) : (
+          <>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="text-center text-lg font-medium">
+                {t("title")}
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-muted-foreground text-center text-base">
+                {t("description", { organization: organization.name })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <OrganizationRemoveForm
+              organization={organization}
+              setIsLoading={setIsLoading}
+              onOpenChange={onOpenChange}
+              preflightFailed={preflightFailed}
+            />
+          </>
+        )}
       </AlertDialogContent>
     </AlertDialog>
   );

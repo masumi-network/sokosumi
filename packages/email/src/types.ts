@@ -17,9 +17,14 @@ export interface ResetPasswordEmailProps extends LocalizedEmailProps {
   resetLink: string;
 }
 
+/** A product that signs people in through Sokosumi and mails under its own name. */
+export type EmailBrand = "cmo";
+
 export interface EmailCodeEmailProps extends LocalizedEmailProps {
   code: string;
   expiresInMinutes: number;
+  /** The product the code was asked for from, when it is not Sokosumi. */
+  brand?: EmailBrand | undefined;
 }
 
 export interface OrganizationInvitationEmailProps extends LocalizedEmailProps {
@@ -59,6 +64,7 @@ export interface JobFailureNotificationEmailProps extends LocalizedEmailProps {
   agentId: string;
   agentName: string;
   agentStatus: null | string;
+  isPreprodJob?: boolean;
   jobBlockchainIdentifier: null | string;
   jobId: string;
   network: string;
@@ -114,11 +120,24 @@ export interface TaskAttentionEmailProps extends TaskEmailProps {
 }
 
 /** Catalog keys for task updates, plus `updated` as the fallback for unknown keys. */
-export type TaskUpdateReason = "failed" | "canceled" | "updated";
+export type TaskUpdateReason =
+  | "failed"
+  | "canceled"
+  | "seoMonitorWorse"
+  | "seoMonitorClicksDrop"
+  | "updated";
 
 /** A task changed without asking anything of the reader (SOK-1090, SOK-1142). */
 export interface TaskUpdateEmailProps extends TaskEmailProps {
   reason: TaskUpdateReason;
+  /** `seoMonitorWorse`: the host the monitor checks, and what got worse since the Run before. */
+  site?: null | string;
+  newFailures?: null | number;
+  drops?: null | number;
+  lostCitations?: null | number;
+  /** `seoMonitorClicksDrop`: Search Console clicks in the earlier and in the current period. */
+  clicksFrom?: null | number;
+  clicksTo?: null | number;
 }
 
 export interface ProjectUpdateEmailProps extends NotificationEmailProps {
@@ -127,7 +146,9 @@ export interface ProjectUpdateEmailProps extends NotificationEmailProps {
 }
 
 /** A task that finished (SOK-1090). */
-export type TaskCompletedEmailProps = TaskEmailProps;
+export interface TaskCompletedEmailProps extends TaskEmailProps {
+  seoResult?: boolean;
+}
 
 /**
  * Unread messages wait in a room the reader is in (SOK-1142).

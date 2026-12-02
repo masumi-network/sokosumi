@@ -1,12 +1,27 @@
-import { SOKO_BOT_CAPABILITIES } from "@sokosumi/soko-bot";
+import {
+  CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+  CMO_MARKETING_COUNCIL_CASE_ID,
+  CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
+  CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
+  CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+  SAVES_FILE_TOOLS,
+  SOKO_BOT_CAPABILITIES,
+} from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
-import { EVAL_CASES, selectEvalCases } from "./eval-cases";
+import {
+  EVAL_CASES,
+  isJudgedEvalCase,
+  OWNER_BENCH_CASE_IDS,
+  selectEvalCases,
+} from "./eval-cases";
 
 /** The tools a case checks the bot calls, or does not call. */
 function toolsCaseChecks(): Set<string> {
   const tools = new Set<string>();
   for (const evalCase of EVAL_CASES) {
     if (evalCase.kind === "cmo-research") tools.add("save_brand_brain");
+    // A month on cmo-v6 checks that Core wrote it (write_month_pieces).
+    if (evalCase.kind === "cmo-month") tools.add("write_month_pieces");
     if (evalCase.kind === "cmo-strategy") tools.add("save_strategy");
     if (evalCase.kind !== "scenario") continue;
     const { expect: wanted } = evalCase.scenario;
@@ -14,6 +29,7 @@ function toolsCaseChecks(): Set<string> {
       ...(wanted.tools ?? []),
       ...(wanted.anyTools ?? []),
       ...(wanted.forbiddenTools ?? []),
+      ...(wanted.savesFile ? SAVES_FILE_TOOLS : []),
     ])
       tools.add(tool);
   }
@@ -25,19 +41,15 @@ function toolsCaseChecks(): Set<string> {
  * case before it ships, and a tool that gains one leaves the list.
  */
 const NOT_YET_COVERED = new Set([
-  "ask_coworker",
   "create_ad_campaign",
   "create_project",
   "delete_ad_campaign",
   "edit_ad_campaign",
   "enrich_contact",
-  "find_people",
   "log_contact_interaction",
-  "manage_contact_lists",
   "merge_contacts",
   "update_ad_campaign",
   "update_assigned_task",
-  "update_contact",
   "update_project",
   "update_task",
   "bulk_update_contacts",
@@ -48,10 +60,7 @@ const NOT_YET_COVERED = new Set([
   "export_contacts_to_table",
   "find_ad_targeting",
   "find_contact_duplicates",
-  "find_style_references",
   "find_integrations",
-  "generate_image",
-  "generate_video",
   "generate_voiceover",
   "get_ad_campaign",
   "get_agent_input_schema",
@@ -63,7 +72,6 @@ const NOT_YET_COVERED = new Set([
   "get_newsletter_analytics",
   "get_newsletter_issue",
   "get_posting_instructions",
-  "get_social_post",
   "get_video",
   "install_skill",
   "list_ad_accounts",
@@ -71,23 +79,19 @@ const NOT_YET_COVERED = new Set([
   "list_background_runs",
   "list_contact_lists",
   "list_integration_tools",
-  "list_integrations",
   "list_newsletter_issues",
   "list_newsletter_subscribers",
   "list_skills",
   "list_social_account_statistics",
-  "list_social_post_statistics",
   "list_tables",
   "manage_reminder",
   "move_file",
-  "open_direct_chat",
   "preview_newsletter_issue",
   "preview_newsletter_signup_form",
   "preview_result",
   "provide_job_input",
   "read_email",
   "read_integration_tool",
-  "read_memory",
   "read_social_profile",
   "read_table",
   "read_writing_skill",
@@ -95,7 +99,6 @@ const NOT_YET_COVERED = new Set([
   "refresh_social_post_statistics",
   "remove_newsletter_subscriber",
   "remove_skill",
-  "report_update",
   "save_email_attachment",
   "search_companies",
   "search_exa",
@@ -109,7 +112,6 @@ const NOT_YET_COVERED = new Set([
   "update_table_columns",
   "workspace_import_file",
   "workspace_list",
-  "workspace_read",
   "workspace_search",
   "write_table_rows",
   // Provider-backed SEO tools have isolated integration tests, not model cases.
@@ -201,5 +203,107 @@ describe("eval cases", () => {
         (evalCase) => evalCase.id,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("CMO chat setup", () => {
+  it("seeds the change request's plan and the comment case's post", () => {
+    const prepared = (id: string) => {
+      const found = EVAL_CASES.find((evalCase) => evalCase.id === id);
+      return found?.kind === "scenario" ? found.prepare : undefined;
+    };
+    expect(prepared("cmo-change-request")).toBe("cmo-plan");
+    expect(prepared("cmo-change-reply-plain")).toBe("cmo-plan");
+    expect(prepared("cmo-funnel-aida")).toBe("cmo-plan");
+    expect(prepared("cmo-video-shapes-alsoon")).toBe("cmo-plan");
+    expect(prepared("cmo-ads-yes")).toBe("cmo-plan-ads");
+    expect(prepared("cmo-comment-replies")).toBe("cmo-comments");
+    expect(prepared("cmo-brand-fit")).toBe("cmo-brand");
+    expect(prepared(CMO_TREND_BREAKOUT_ADAPT_CASE_ID)).toBe("cmo-trends");
+    expect(prepared(CMO_TREND_POST_TRANSCRIPT_CASE_ID)).toBe("cmo-trends");
+    expect(prepared(CMO_MARKETING_COUNCIL_CASE_ID)).toBe("cmo-plan");
+    expect(prepared(CMO_AB_LINKEDIN_OPENINGS_CASE_ID)).toBe("cmo-ab-linkedin");
+    expect(prepared(CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID)).toBe("cmo-plan");
+  });
+
+  it("covers Trend Radar, Marketing Council, A/B openings, and scoped move without altering the 18 public OwnerBench DEV journeys", () => {
+    const trendAdapt = EVAL_CASES.find(
+      (entry) => entry.id === CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
+    );
+    const trendTranscript = EVAL_CASES.find(
+      (entry) => entry.id === CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+    );
+    const council = EVAL_CASES.find(
+      (entry) => entry.id === CMO_MARKETING_COUNCIL_CASE_ID,
+    );
+    const ab = EVAL_CASES.find(
+      (entry) => entry.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+    );
+    const quietMove = EVAL_CASES.find(
+      (entry) => entry.id === CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
+    );
+
+    expect(trendAdapt).toMatchObject({
+      kind: "scenario",
+      suite: "cmo",
+      area: "Trends",
+      prepare: "cmo-trends",
+    });
+    expect(trendTranscript).toMatchObject({
+      kind: "scenario",
+      suite: "cmo",
+      area: "Trends",
+      prepare: "cmo-trends",
+    });
+    expect(council).toMatchObject({
+      kind: "scenario",
+      suite: "cmo",
+      area: "Chat",
+      prepare: "cmo-plan",
+    });
+    expect(ab).toMatchObject({
+      kind: "scenario",
+      suite: "cmo",
+      area: "Chat",
+      prepare: "cmo-ab-linkedin",
+    });
+    expect(quietMove).toMatchObject({
+      kind: "scenario",
+      suite: "cmo",
+      area: "Chat",
+      prepare: "cmo-plan",
+    });
+
+    // Preserve the 18 public DEV journeys (11 Soko Bot + 7 CMO) for apples-to-apples comparisons.
+    const publicJourneys = EVAL_CASES.filter(
+      (entry) => entry.kind === "journey" && entry.area === "Owner bench",
+    );
+    expect(OWNER_BENCH_CASE_IDS).toHaveLength(18);
+    expect(publicJourneys).toHaveLength(18);
+    expect(
+      publicJourneys.filter((entry) => entry.suite === "soko-bot"),
+    ).toHaveLength(11);
+    expect(
+      publicJourneys.filter((entry) => entry.suite === "cmo"),
+    ).toHaveLength(7);
+  });
+});
+
+describe("judged cases", () => {
+  it("are the scenario cases a judge grades, not the check-only ones", () => {
+    const byId = (id: string) => {
+      const found = EVAL_CASES.find((item) => item.id === id);
+      if (!found) throw new Error(`Missing case ${id}`);
+      return found;
+    };
+    expect(isJudgedEvalCase(byId("ambiguous-request"))).toBe(true);
+    const month = EVAL_CASES.find((item) => item.kind === "cmo-month");
+    if (!month) throw new Error("Missing month case");
+    expect(isJudgedEvalCase(month)).toBe(false);
+    expect(
+      EVAL_CASES.filter((item) => item.kind === "standup").every(
+        (item) => !isJudgedEvalCase(item),
+      ),
+    ).toBe(true);
   });
 });

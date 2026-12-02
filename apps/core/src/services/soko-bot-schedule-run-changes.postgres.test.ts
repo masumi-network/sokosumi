@@ -18,6 +18,7 @@ import {
   vi,
 } from "vitest";
 
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { readSokoBot } from "@/routes/v1/workspaces/calendar/read-soko-bot";
 
@@ -41,6 +42,8 @@ const enabled =
   process.env.DATABASE_URL?.startsWith("postgres");
 
 const at = (iso: string) => new Date(iso);
+
+const mainnetDb = () => createNetworkScope("mainnet").networkDb;
 
 describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
   let userId: string;
@@ -71,6 +74,7 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
     ).id;
     scheduleId = (
       await createSokoBotSchedule({
+        network: "mainnet",
         userId,
         workspaceId,
         name: "Hourly check",
@@ -111,7 +115,9 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
-    await prisma.sokoBotSchedule.deleteMany({ where: { sokoBotId: botId } });
+    await mainnetDb().sokoBotSchedule.deleteMany({
+      where: { sokoBotId: botId },
+    });
     await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
     await prisma.sokoBot.deleteMany({ where: { id: botId } });
     await prisma.workspace.deleteMany({ where: { id: workspaceId } });
@@ -129,11 +135,13 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
       scheduledAt?: string;
     },
     id = scheduleId,
-  ) => updateSokoBotSchedule({ userId, scheduleId: id, run });
+  ) =>
+    updateSokoBotSchedule({ network: "mainnet", userId, scheduleId: id, run });
 
   const oneTime = async (name: string, runAt: string) =>
     (
       await createSokoBotSchedule({
+        network: "mainnet",
         userId,
         workspaceId,
         name,
@@ -147,14 +155,17 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
   async function tick(iso: string) {
     vi.setSystemTime(at(iso));
     let budget = 3;
-    await new SokoBotSchedulesSyncService().syncDueSchedules({
-      shouldContinue: () => budget-- > 0,
-    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      createNetworkScope("mainnet"),
+      {
+        shouldContinue: () => budget-- > 0,
+      },
+    );
   }
 
   const firedAt = async (id = scheduleId) =>
     (
-      await prisma.sokoBotScheduleRun.findMany({
+      await mainnetDb().sokoBotScheduleRun.findMany({
         where: { scheduleId: id },
         orderBy: { scheduledFor: "asc" },
         select: { scheduledFor: true },
@@ -191,7 +202,7 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
       "2030-01-07T03:30:00.000Z",
       "2030-01-07T04:00:00.000Z",
     ]);
-    const schedule = await prisma.sokoBotSchedule.findUniqueOrThrow({
+    const schedule = await mainnetDb().sokoBotSchedule.findUniqueOrThrow({
       where: { id: scheduleId },
     });
     expect(schedule.cronExpression).toBe("0 * * * *");
@@ -215,7 +226,9 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
       status: 409,
     });
     expect(
-      await prisma.sokoBotScheduleRunChange.count({ where: { scheduleId } }),
+      await mainnetDb().sokoBotScheduleRunChange.count({
+        where: { scheduleId },
+      }),
     ).toBe(1);
   });
 
@@ -223,9 +236,12 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
     vi.setSystemTime(at("2030-01-07T01:00:05.000Z"));
     let budget = 1;
     await Promise.all([
-      new SokoBotSchedulesSyncService().syncDueSchedules({
-        shouldContinue: () => budget-- > 0,
-      }),
+      new SokoBotSchedulesSyncService().syncDueSchedules(
+        createNetworkScope("mainnet"),
+        {
+          shouldContinue: () => budget-- > 0,
+        },
+      ),
       change({
         originalAt: "2030-01-07T02:00:00.000Z",
         expectedAt: "2030-01-07T02:00:00.000Z",
@@ -235,7 +251,7 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
     // Whichever took the lock first, the claim walks past the skipped run.
     expect(
       (
-        await prisma.sokoBotSchedule.findUniqueOrThrow({
+        await mainnetDb().sokoBotSchedule.findUniqueOrThrow({
           where: { id: scheduleId },
         })
       ).nextRunAt,
@@ -300,13 +316,13 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
       "Morning reminder",
       "2030-01-07T00:45:00.000Z",
     );
-    await prisma.sokoBotSchedule.update({
+    await mainnetDb().sokoBotSchedule.update({
       where: { id: scheduleId },
       data: { enabled: false },
     });
     await tick("2030-01-07T00:45:05.000Z");
     expect(
-      await prisma.sokoBotScheduleRun.findMany({
+      await mainnetDb().sokoBotScheduleRun.findMany({
         where: { scheduleId: reminder },
         select: { status: true },
       }),
@@ -335,18 +351,25 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
 
     // Hours later, past the old one-hour cleanup: still there, done.
     const later = new Date(Date.now() + 3 * 60 * 60 * 1_000);
-    await purgeSokoBotSchedules(later);
+    await purgeSokoBotSchedules(createNetworkScope("mainnet"), later);
     expect(await shown()).toEqual(["done"]);
 
     // Just inside the week: still there.
     const weekLater = new Date(Date.now() + SOKO_BOT_SCHEDULE_RETENTION_MS);
-    await purgeSokoBotSchedules(new Date(weekLater.getTime() - 60_000));
+    await purgeSokoBotSchedules(
+      createNetworkScope("mainnet"),
+      new Date(weekLater.getTime() - 60_000),
+    );
     expect(await shown()).toEqual(["done"]);
 
     // Past the week: gone with its run.
     expect(
-      (await purgeSokoBotSchedules(new Date(weekLater.getTime() + 60_000)))
-        .spentOneTime,
+      (
+        await purgeSokoBotSchedules(
+          createNetworkScope("mainnet"),
+          new Date(weekLater.getTime() + 60_000),
+        )
+      ).spentOneTime,
     ).toBe(1);
     expect(await shown()).toEqual([]);
   });
@@ -355,6 +378,7 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
     // The hourly schedule and eight more are active; A and B are skipped.
     for (let i = 0; i < MAX_ACTIVE_SOKO_BOT_SCHEDULES - 2; i++) {
       await createSokoBotSchedule({
+        network: "mainnet",
         userId,
         workspaceId,
         name: `Filler ${i}`,
@@ -371,7 +395,7 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
       ids.push(id);
     }
     const active = () =>
-      prisma.sokoBotSchedule.count({
+      mainnetDb().sokoBotSchedule.count({
         where: { sokoBotId: botId, enabled: true, systemKey: null },
       });
     expect(await active()).toBe(MAX_ACTIVE_SOKO_BOT_SCHEDULES - 1);
@@ -383,6 +407,17 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
     const bothCounted = new Promise<void>((resolve) => {
       release = resolve;
     });
+    // Today's layout counts through the model, the split layout through raw SQL.
+    const afterCount = async <T>(n: T) => {
+      if (++counted === 2) release();
+      if (counted <= 2) {
+        await Promise.race([
+          bothCounted,
+          new Promise((r) => setTimeout(r, 2_000)),
+        ]);
+      }
+      return n;
+    };
     const transaction = prisma.$transaction.bind(prisma);
     vi.spyOn(prisma, "$transaction").mockImplementation(((
       callback: (tx: unknown) => Promise<unknown>,
@@ -392,25 +427,28 @@ describe.skipIf(!enabled)("Soko Bot schedule run changes", () => {
         (tx) =>
           callback(
             new Proxy(tx, {
-              get: (target, key) =>
-                key === "sokoBotSchedule"
+              get: (target, key) => {
+                if (key === "$queryRaw") {
+                  return async (
+                    strings: TemplateStringsArray,
+                    ...rest: never[]
+                  ) => {
+                    const rows = await target.$queryRaw(strings, ...rest);
+                    return strings.join("?").includes("count(*)")
+                      ? afterCount(rows)
+                      : rows;
+                  };
+                }
+                return key === "sokoBotSchedule"
                   ? new Proxy(target.sokoBotSchedule, {
                       get: (model, method) =>
                         method === "count"
-                          ? async (args: never) => {
-                              const n = await model.count(args);
-                              if (++counted === 2) release();
-                              if (counted <= 2) {
-                                await Promise.race([
-                                  bothCounted,
-                                  new Promise((r) => setTimeout(r, 2_000)),
-                                ]);
-                              }
-                              return n;
-                            }
+                          ? async (args: never) =>
+                              afterCount(await model.count(args))
                           : Reflect.get(model, method),
                     })
-                  : Reflect.get(target, key),
+                  : Reflect.get(target, key);
+              },
             }),
           ),
         options as never,

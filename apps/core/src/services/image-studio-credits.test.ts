@@ -61,7 +61,7 @@ vi.mock("@/config/env", () => ({
 }));
 
 vi.mock("@sokosumi/database/repositories", () => ({
-  creditBucketRepository: { getBalance: getBalanceMock },
+  creditBucketRepository: { getNetworkBalance: getBalanceMock },
 }));
 
 vi.mock("@/lib/db/prisma", () => {
@@ -131,8 +131,8 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 }));
 
 import { CORE_API_ERROR_KINDS, convertCreditsToCents } from "@sokosumi/utils";
-
 import { unprocessableEntity } from "@/helpers/error";
+import type { MainnetScope } from "@/lib/db/network-scope";
 import { imageModel } from "@/lib/image-studio/catalog";
 import { creditsPerImage } from "@/lib/image-studio/image-model";
 import {
@@ -140,8 +140,11 @@ import {
   failImageJob,
   settleWithMedia,
 } from "@/services/image-studio-jobs.service";
-import { expectConsole } from "@/test/console";
+import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 import { pngBytes } from "@/test/image-bytes";
+
+/** The charge's Network, handed down as the entry point would. */
+const scope = { network: "mainnet" } as MainnetScope;
 
 const BASE_INPUT = {
   modelId: "gemini-flash",
@@ -259,6 +262,7 @@ describe("submitting quotes, and takes nothing", () => {
     await createImageJob(BASE_INPUT);
 
     expect(getBalanceMock).toHaveBeenCalledWith(
+      "mainnet",
       "user-1",
       null,
       expect.anything(),
@@ -278,6 +282,7 @@ describe("submitting quotes, and takes nothing", () => {
 
     // The same Project the delivery charges with.
     expect(getBalanceMock).toHaveBeenCalledWith(
+      "mainnet",
       "user-1",
       "org-1",
       expect.anything(),
@@ -361,7 +366,7 @@ describe("delivering an image is when the money moves", () => {
   it("debits exactly the quote, once", async () => {
     jobFindUniqueMock.mockResolvedValue(settleableJob());
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(createTaskEventTransactionMock).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
@@ -369,6 +374,8 @@ describe("delivering an image is when the money moves", () => {
         organizationId: null,
         projectId: "project-1",
         cents: FLASH_1K_CENTS,
+        // The caller's scope itself, not one the service made.
+        scope,
       }),
     );
     // Recorded on the row beside the asset, in the same transaction.
@@ -383,10 +390,10 @@ describe("delivering an image is when the money moves", () => {
     // A webhook and a poll arriving together. The second settler finds the asset
     // this job already has and returns before any money moves.
     jobFindUniqueMock.mockResolvedValue(settleableJob());
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     assetFindUniqueMock.mockResolvedValue({ id: "asset-1" });
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(createTaskEventTransactionMock).toHaveBeenCalledOnce();
     expect(assetCreateMock).toHaveBeenCalledOnce();
@@ -397,15 +404,16 @@ describe("delivering an image is when the money moves", () => {
       settleableJob({ asset: { id: "asset-1" } }),
     );
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
   });
 
   it("keeps the image and charges nothing when the balance no longer covers it", async () => {
-    expectConsole(
+    const errors = expectCoreLogWhys(
       "error",
-      "[image-studio] delivered an image free: the balance no longer covered the quote",
+      "Delivered a generated image without charging for it",
+      ["The balance no longer covered the quote when the image was stored"],
     );
     // Money must never cost somebody an image the platform has already paid fal
     // for. `prepareConsumption` cannot overdraw, so a balance that fell between
@@ -418,7 +426,7 @@ describe("delivering an image is when the money moves", () => {
       }),
     );
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     // The image is stored and the job succeeds.
     expect(assetCreateMock).toHaveBeenCalledOnce();
@@ -428,6 +436,10 @@ describe("delivering an image is when the money moves", () => {
     // make the History trigger report a charge no transaction backs.
     expect(settled.chargedCents).toBe(0n);
     expect(settled.transactionId).toBeNull();
+    expect(errors[0]?.event).toMatchObject({
+      operation: "image_job_settle",
+      imageJobs: [expect.objectContaining({ id: "job-1" })],
+    });
   });
 
   it("retries rather than giving an image away on a transient failure", async () => {
@@ -439,7 +451,7 @@ describe("delivering an image is when the money moves", () => {
     );
 
     await expect(
-      settleWithMedia("job-1", "https://v3b.fal.media/files/a.png"),
+      settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png"),
     ).rejects.toThrow("connection terminated");
     expect(assetCreateMock).not.toHaveBeenCalled();
   });
@@ -447,7 +459,7 @@ describe("delivering an image is when the money moves", () => {
   it("stores a free image without inventing a transaction", async () => {
     jobFindUniqueMock.mockResolvedValue(settleableJob({ chargedCents: 0n }));
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
     expect(assetCreateMock).toHaveBeenCalledOnce();
@@ -456,7 +468,9 @@ describe("delivering an image is when the money moves", () => {
 
 describe("a failed generation moves no money", () => {
   it("takes nothing when the provider refuses the submission", async () => {
-    expectConsole("warn", "[image-studio] provider refused a submission");
+    expectCoreLogWhys("warn", "The image provider refused a generation", [
+      "fal answered the submission with a rejection",
+    ]);
     submitToQueueMock.mockResolvedValue({
       kind: "rejected",
       status: 422,
@@ -472,13 +486,25 @@ describe("a failed generation moves no money", () => {
   });
 
   it("takes nothing when fal's runner reports an error", async () => {
-    expectConsole("warn", "[image-studio] provider failed a generation");
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "The image provider failed a generation",
+      ["fal reported the generation as failed"],
+    );
     await failImageJob(
+      scope,
       "job-1",
       "provider_error",
-      "Unexpected status code: 422",
+      "Unexpected status code: 422 for SECRET-PROMPT-SENTINEL",
     );
 
+    // The provider's text can quote the prompt, so it is not logged.
+    expect(warnings[0]?.event).toMatchObject({
+      imageJobs: [{ id: "job-1", failureReason: "provider_error" }],
+    });
+    expect(JSON.stringify(coreLogEvents())).not.toContain(
+      "SECRET-PROMPT-SENTINEL",
+    );
     const written = jobUpdateManyMock.mock.calls[0]![0].data;
     expect(written.status).toBe("FAILED");
     expect(written.failureReason).toBe("provider_error");
@@ -486,7 +512,9 @@ describe("a failed generation moves no money", () => {
   });
 
   it("takes nothing when the request could not be prepared", async () => {
-    expectConsole("warn", "[image-studio] a generation could not be prepared");
+    expectCoreLogWhys("warn", "An image generation failed before it was sent", [
+      "Preparing the request for the image provider threw",
+    ]);
     // A model fal withdrew between submit and send.
     const withdrawn = jobRow({ model: "fal-ai/withdrawn-last-year" });
     jobCreateMock.mockResolvedValue(withdrawn);
@@ -508,7 +536,7 @@ describe("a failed generation moves no money", () => {
       Object.assign(new Error("Project not found"), { status: 404 }),
     );
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     const orphaned = jobUpdateManyMock.mock.calls.at(-1)![0].data;
     expect(orphaned.status).toBe("ORPHANED");

@@ -7,14 +7,16 @@ import {
   Film,
   Image,
   Images,
+  Info,
+  PenLine,
   Repeat,
-  Sparkles,
   Sun,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
-import { formatDay, planWeeks } from "../../lib/calendar";
+import { foldCopies, formatDay, planWeeks } from "../../lib/calendar";
 import { formatMedia } from "../../lib/channels";
+import { calendarIsExamples } from "../../lib/strategy";
 import { brandStyle, Section } from "../brand-profile";
 import { businessDisplayName } from "../business-mark";
 import { ChannelIcon } from "../channel-icon";
@@ -25,19 +27,20 @@ import {
   BeforeAfter,
   FunnelPlan,
   Improvements,
-  MeasureFunnel,
   OfferLadder,
+  stageLabel,
 } from "../strategy-core";
 import {
   APPROACHES,
   ChannelPlan,
   Mix,
   outcomeLine,
-  Pillars,
+  Topics,
 } from "../strategy-reveal";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Entry = Strategy["calendar"][number];
+type Card = ReturnType<typeof foldCopies<Entry>>[number];
 type Measure = NonNullable<Strategy["funnel"]>[number]["measure"];
 
 export type ConnectMeasurement = (
@@ -52,9 +55,20 @@ export const TABS: { id: PlanTab; label: string }[] = [
   { id: "results", label: "How we know it works" },
 ];
 
+/** Tabs shown for a strategy: hide "Your month" while it only holds example posts. */
+export function planTabs(
+  strategy: Pick<Strategy, "monthWriter">,
+): readonly { id: PlanTab; label: string }[] {
+  return calendarIsExamples(strategy)
+    ? TABS.filter((tab) => tab.id !== "month")
+    : TABS;
+}
+
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** How many entries "Up first" lists. */
 const UP_FIRST = 3;
+/** How many cards a day shows before "+N more". */
+const DAY_CARDS = 3;
 
 interface PlanPanelProps {
   overview: CmoOverview;
@@ -71,6 +85,8 @@ interface PlanPanelProps {
  */
 export function PlanPanel({ overview, strategy, onAsk }: PlanPanelProps) {
   const stages = strategy.funnel ?? [];
+  // A few example posts say nothing about the month's shares yet.
+  const examples = calendarIsExamples(strategy);
   const mix = strategy.mix ?? [];
   const alternatives = strategy.alternatives ?? [];
   const [comparing, setComparing] = useState(false);
@@ -84,11 +100,11 @@ export function PlanPanel({ overview, strategy, onAsk }: PlanPanelProps) {
       {stages.length > 0 ? (
         <Section title="Your funnel" wide>
           <p className="note">
-            How strangers become customers, and what I do at each step.
+            How strangers become customers. Every network helps at every step.
           </p>
           <FunnelPlan
             stages={stages}
-            improvements={strategy.improvements ?? []}
+            calendar={examples ? [] : strategy.calendar}
           />
         </Section>
       ) : null}
@@ -116,15 +132,17 @@ export function PlanPanel({ overview, strategy, onAsk }: PlanPanelProps) {
           <Mix
             mix={mix}
             calendar={strategy.calendar}
+            planned={examples}
             business={businessDisplayName(overview)}
           />
+          <Topics pillars={strategy.pillars} />
         </Section>
       ) : null}
       {alternatives.length > 0 ? (
         <div className="ob-alts">
           <p>
             I also looked at {alternatives.length} other{" "}
-            {alternatives.length === 1 ? "plan" : "plans"}.{" "}
+            {alternatives.length === 1 ? "strategy" : "strategies"}.{" "}
             <button
               type="button"
               className="button button-ghost button-small"
@@ -139,25 +157,16 @@ export function PlanPanel({ overview, strategy, onAsk }: PlanPanelProps) {
           ) : null}
         </div>
       ) : null}
-      {strategy.pillars.length > 0 ? (
-        <Section title="What the posts are about">
-          <Pillars
-            pillars={strategy.pillars}
-            calendar={strategy.calendar}
-            made={overview.production.pillars}
-          />
-        </Section>
-      ) : null}
       <Section title={`Where ${AGENT_NAME} works`} wide>
         <ChannelPlan strategy={strategy} />
       </Section>
-      <Everything overview={overview} strategy={strategy} />
+      <Everything strategy={strategy} />
     </div>
   );
 }
 
 /** The rest of the plan, closed until the founder wants it. */
-function Everything({ overview, strategy }: PlanPanelProps) {
+function Everything({ strategy }: Pick<PlanPanelProps, "strategy">) {
   const improvements = strategy.improvements ?? [];
   const beforeAfter = strategy.beforeAfter ?? [];
   if (
@@ -170,9 +179,9 @@ function Everything({ overview, strategy }: PlanPanelProps) {
   }
   return (
     <details className="ob-more">
-      <summary>Everything in the plan</summary>
+      <summary>Everything in the strategy</summary>
       {strategy.why ? (
-        <Section title="Why this plan">
+        <Section title="Why this strategy">
           <p>{strategy.why}</p>
         </Section>
       ) : null}
@@ -212,14 +221,17 @@ const MEDIA = {
   image: { icon: Image, label: "Image" },
 } as const;
 
-/** One piece on the calendar: channel, time, its media, title and pillar. */
+/** One piece on the calendar: its networks, time, media and title. */
 function EntryButton({
   entry,
+  channels,
   day,
   pending,
   onOpen,
 }: {
   entry: Entry;
+  /** Every network the piece goes out on; a short video's copies fold in. */
+  channels: string[];
   /** Shows the date too (Up first). */
   day?: boolean;
   pending: boolean;
@@ -236,7 +248,9 @@ function EntryButton({
       onClick={() => onOpen(entry)}
     >
       <span className="ob-entry-meta">
-        <ChannelIcon channel={entry.channel} size={12} />
+        {channels.map((channel) => (
+          <ChannelIcon key={channel} channel={channel} size={12} />
+        ))}
         {day
           ? `${formatDay(entry.date, { weekday: "short", day: "numeric", month: "short" })}${entry.time ? ` ${entry.time}` : ""}`
           : (entry.time ?? "")}
@@ -251,9 +265,6 @@ function EntryButton({
       <span className="ob-entry-title">
         {withoutLabel(entry.hook ?? entry.title)}
       </span>
-      {entry.pillar ? (
-        <span className="ob-entry-pillar">{entry.pillar}</span>
-      ) : null}
     </button>
   );
 }
@@ -268,55 +279,50 @@ export function MonthPanel({
     () => planWeeks(strategy.calendar),
     [strategy.calendar],
   );
-  const byDay = useMemo(() => {
-    const map = new Map<string, Entry[]>();
-    for (const entry of [...strategy.calendar].sort((a, b) =>
-      (a.time ?? "").localeCompare(b.time ?? ""),
-    )) {
-      map.set(entry.date, [...(map.get(entry.date) ?? []), entry]);
-    }
-    return map;
-  }, [strategy.calendar]);
-  const first = useMemo(
+  // A short video on three networks is one card, not three.
+  const cards = useMemo(
     () =>
-      [...strategy.calendar]
-        .sort((a, b) =>
-          `${a.date} ${a.time ?? ""}`.localeCompare(
-            `${b.date} ${b.time ?? ""}`,
-          ),
-        )
-        .slice(0, UP_FIRST),
+      foldCopies(strategy.calendar).sort((a, b) =>
+        `${a.entry.date} ${a.entry.time ?? ""}`.localeCompare(
+          `${b.entry.date} ${b.entry.time ?? ""}`,
+        ),
+      ),
     [strategy.calendar],
   );
-  const counts = useMemo(() => {
-    const media = strategy.calendar.map((entry) =>
-      formatMedia(entry.channel, entry.format),
-    );
-    return {
-      pictures: media.filter((kind) => kind === "image" || kind === "images")
-        .length,
-      videos: media.filter((kind) => kind === "video").length,
-    };
-  }, [strategy.calendar]);
+  const byDay = useMemo(() => {
+    const map = new Map<string, Card[]>();
+    for (const card of cards) {
+      map.set(card.entry.date, [...(map.get(card.entry.date) ?? []), card]);
+    }
+    return map;
+  }, [cards]);
+  const first = cards.slice(0, UP_FIRST);
+  const examples = calendarIsExamples(strategy);
+  const [openDays, setOpenDays] = useState<ReadonlySet<string>>(new Set());
+  const toggleDay = (day: string) =>
+    setOpenDays((current) => {
+      const next = new Set(current);
+      if (!next.delete(day)) next.add(day);
+      return next;
+    });
   return (
     <div className="ob-month">
-      {pending ? (
+      {examples ? (
         <div className="ob-month-pending">
-          <Sparkles size={16} aria-hidden="true" />
+          <Info size={16} aria-hidden="true" />
           <p>
-            <b>These are the topics.</b> Once you approve, I write every piece
-            and make its pictures and videos.
+            <b>These are example posts.</b>{" "}
+            {pending
+              ? "Once you subscribe, I plan every post your plan makes, topic by topic, and keep these in it."
+              : "I'm planning every post your plan makes, topic by topic. These stay in it."}
           </p>
-          <p className="ob-month-counts num">
-            {[
-              `${strategy.calendar.length} pieces`,
-              counts.pictures > 0 ? `${counts.pictures} with pictures` : "",
-              counts.videos > 0
-                ? `${counts.videos} ${counts.videos === 1 ? "video" : "videos"}`
-                : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+        </div>
+      ) : pending ? (
+        <div className="ob-month-pending">
+          <Info size={16} aria-hidden="true" />
+          <p>
+            <b>These are the topics.</b> Once you approve, I write every post
+            and make its pictures and videos.
           </p>
         </div>
       ) : null}
@@ -324,10 +330,11 @@ export function MonthPanel({
         <div className="ob-upfirst">
           <h2>Up first</h2>
           <ul>
-            {first.map((entry) => (
+            {first.map(({ entry, channels }) => (
               <li key={entry.id}>
                 <EntryButton
                   entry={entry}
+                  channels={channels}
                   day
                   pending={pending}
                   onOpen={onOpen}
@@ -349,6 +356,8 @@ export function MonthPanel({
             <div className="ob-days">
               {week.days.map((day) => {
                 const entries = byDay.get(day) ?? [];
+                const open = openDays.has(day);
+                const hidden = entries.length - DAY_CARDS;
                 const dayNumber = formatDay(day, { day: "numeric" });
                 return (
                   <div
@@ -372,14 +381,27 @@ export function MonthPanel({
                         })}
                       </span>
                     </span>
-                    {entries.map((entry) => (
-                      <EntryButton
-                        key={entry.id}
-                        entry={entry}
-                        pending={pending}
-                        onOpen={onOpen}
-                      />
-                    ))}
+                    {(open ? entries : entries.slice(0, DAY_CARDS)).map(
+                      ({ entry, channels }) => (
+                        <EntryButton
+                          key={entry.id}
+                          entry={entry}
+                          channels={channels}
+                          pending={pending}
+                          onOpen={onOpen}
+                        />
+                      ),
+                    )}
+                    {hidden > 0 ? (
+                      <button
+                        type="button"
+                        className="ob-day-more"
+                        aria-expanded={open}
+                        onClick={() => toggleDay(day)}
+                      >
+                        {open ? "Show less" : `+${hidden} more`}
+                      </button>
+                    ) : null}
                   </div>
                 );
               })}
@@ -402,13 +424,13 @@ function measureLine(measure: Measure): string {
       ? measure.value
       : `${measure.value} (my estimate)`;
   }
-  return "Not measured yet";
+  return "Not counted yet";
 }
 
 /** What Cuso does on his own schedule; it matches his daily, weekly and monthly runs. */
 const RHYTHM = [
   {
-    icon: Sparkles,
+    icon: PenLine,
     when: "Once you approve",
     does: "I make the whole month",
     detail:
@@ -452,7 +474,7 @@ function HowItWorks() {
         ))}
       </ol>
       <p className="note">
-        You stay in control: change, pause or undo any piece by telling me.
+        You stay in control: change, pause or undo any post by telling me.
         Complaints and anything sensitive come to you.
       </p>
     </div>
@@ -464,20 +486,29 @@ function HowItWorks() {
  * stage, what he does every day, week and month, and when he changes course.
  */
 interface ResultsPanelProps {
-  overview: CmoOverview;
   strategy: Strategy;
-  onConnectMeasurement: ConnectMeasurement;
+  /** The plan is approved: the numbers are connected on Results. */
+  approved: boolean;
 }
 
-export function ResultsPanel({
-  overview,
-  strategy,
-  onConnectMeasurement,
-}: ResultsPanelProps) {
+export function ResultsPanel({ strategy, approved }: ResultsPanelProps) {
   const { objective, measurement } = strategy;
   const stages = strategy.funnel ?? [];
   const rules = measurement?.rules ?? [];
   const tracking = measurement?.tracking ?? [];
+  const experiments: NonNullable<
+    NonNullable<Strategy["measurement"]>["experiment"]
+  >[] = [];
+  const seenExperiments = new Set<string>();
+  for (const item of [
+    ...(measurement?.experiment ? [measurement.experiment] : []),
+    ...(measurement?.experiments ?? []),
+  ]) {
+    const key = `${item.change.trim().toLowerCase()}|${item.expect.trim().toLowerCase()}|${item.judge.trim().toLowerCase()}`;
+    if (seenExperiments.has(key)) continue;
+    seenExperiments.add(key);
+    experiments.push(item);
+  }
   return (
     <div className="bb">
       <Section title="How it works" wide>
@@ -503,7 +534,7 @@ export function ResultsPanel({
           <ol className="ob-metrics">
             {stages.map((stage) => (
               <li key={stage.stage}>
-                <span className="note">{stage.name}</span>
+                <span className="note">{stageLabel(stage.stage)}</span>
                 <b>{stage.metric}</b>
                 {stage.target ? (
                   <span className="note">{stage.target}</span>
@@ -512,19 +543,14 @@ export function ResultsPanel({
               </li>
             ))}
           </ol>
+          {/* Connecting comes after approval, on Launch and Results. */}
+          <p className="note">
+            {approved
+              ? "Connect Google Analytics, Search Console or Shopify on Results, and I count these from real numbers."
+              : "After you approve, connect Google Analytics, Search Console or Shopify, and I count these from real numbers."}
+          </p>
         </Section>
       ) : null}
-
-      <Section title="Connect your numbers">
-        <p className="note">
-          I read real visits, searches and orders from these. Where none of them
-          reaches, I estimate and ask you for the number.
-        </p>
-        <MeasureFunnel
-          sources={overview.measurement}
-          onConnect={onConnectMeasurement}
-        />
-      </Section>
 
       {rules.length > 0 ? (
         <Section title="When I change course">
@@ -546,22 +572,38 @@ export function ResultsPanel({
         </Section>
       ) : null}
 
-      {measurement?.experiment ? (
-        <Section title="This month's test">
-          <ul className="bb-list">
-            <li>
-              <b>Change</b>
-              <span>{measurement.experiment.change}</span>
-            </li>
-            <li>
-              <b>Should move</b>
-              <span>{measurement.experiment.expect}</span>
-            </li>
-            <li>
-              <b>Judged by</b>
-              <span>{measurement.experiment.judge}</span>
-            </li>
-          </ul>
+      {experiments.length > 0 ? (
+        <Section
+          title={
+            experiments.length === 1
+              ? "This month's test"
+              : "This month's tests"
+          }
+        >
+          {experiments.map((experiment, index) => (
+            <ul
+              key={`${experiment.change}|${experiment.expect}|${experiment.judge}`}
+              className="bb-list"
+            >
+              {experiments.length > 1 ? (
+                <li>
+                  <span className="note">Test {index + 1}</span>
+                </li>
+              ) : null}
+              <li>
+                <b>Change</b>
+                <span>{experiment.change}</span>
+              </li>
+              <li>
+                <b>Should move</b>
+                <span>{experiment.expect}</span>
+              </li>
+              <li>
+                <b>Judged by</b>
+                <span>{experiment.judge}</span>
+              </li>
+            </ul>
+          ))}
         </Section>
       ) : null}
 

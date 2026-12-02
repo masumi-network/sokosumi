@@ -12,6 +12,7 @@ import {
 } from "@sokosumi/utils";
 
 import { isPrismaTransactionConflict } from "@/helpers/prisma";
+import type { NetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 
 type PrismaClientOrTx = typeof prisma | Prisma.TransactionClient;
@@ -88,6 +89,7 @@ export const sourceImportService = {
   async enqueueFromMarkdown(
     jobEventId: string,
     markdown: string,
+    db: NetworkDb,
   ): Promise<void> {
     const fileLinks = keepIndexableUrls(
       extractFileLikeLinks(markdown).filter(isHttpUrl),
@@ -101,12 +103,15 @@ export const sourceImportService = {
     if (fileLinks.length > 0) {
       try {
         await blobRepository.createOutputBlobs(
-          fileLinks.map((url) => ({
-            eventId: jobEventId,
-            sourceUrl: url,
-            name: getUrlBasename(url) ?? undefined,
-          })),
-          prisma,
+          fileLinks.map((url) => {
+            const name = getUrlBasename(url);
+            return {
+              eventId: jobEventId,
+              sourceUrl: url,
+              ...(name ? { name } : {}),
+            };
+          }),
+          db,
         );
       } catch (error) {
         Sentry.captureException(error, {
@@ -119,7 +124,7 @@ export const sourceImportService = {
       try {
         await linkRepository.createLinks(
           httpLinks.map((url) => ({ eventId: jobEventId, url })),
-          prisma,
+          db,
         );
       } catch (error) {
         Sentry.captureException(error, {

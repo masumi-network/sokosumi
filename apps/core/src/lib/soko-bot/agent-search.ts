@@ -1,8 +1,5 @@
-import type { CreditCost, Prisma } from "@sokosumi/database";
-import { convertCentsToCredits } from "@sokosumi/utils";
-import { AGENT_PRICING_READ_TRANSACTION_OPTIONS } from "@/helpers/agent";
-import { calculateCentsFromMasumiAmountStrings } from "@/helpers/agent-cost";
-import prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { askJev } from "./jev";
 
 export interface AgentSearchCandidate {
@@ -107,121 +104,16 @@ export async function rateAgentFit(
     });
     return ratings;
   } catch (error) {
-    console.warn("Soko Bot agent fit rating failed", {
-      error: error instanceof Error ? error.name : "unknown",
-    });
+    // Only safe fields: a model error can quote the text it was sent.
+    recordCoreWarning(
+      { operation: "soko_bot_agent_fit" },
+      {
+        message: "Could not rate how well marketplace agents fit a request",
+        why: "Jev, the judging model, failed or timed out",
+        fix: "Nothing: the search returns its agents unrated.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
     return null;
   }
-}
-
-export interface AgentPricingRow {
-  pricingType: string;
-  fixedPricing: {
-    amounts: readonly { amount: bigint; unit: string }[];
-  } | null;
-}
-
-/** What hiring an Agent costs, as the bot reads it before `hire_agent`. */
-export function agentPriceHint(
-  pricing: AgentPricingRow,
-  creditCosts: readonly CreditCost[],
-) {
-  if (pricing.pricingType === "FREE") {
-    return {
-      pricingType: pricing.pricingType,
-      credits: 0,
-      maxCreditsRequired: false,
-      minimumMaxCredits: null,
-    };
-  }
-
-  if (
-    pricing.pricingType !== "FIXED" ||
-    !pricing.fixedPricing ||
-    pricing.fixedPricing.amounts.length === 0
-  ) {
-    return {
-      pricingType: pricing.pricingType,
-      credits: null,
-      maxCreditsRequired: pricing.pricingType === "FIXED",
-      minimumMaxCredits: null,
-    };
-  }
-
-  try {
-    const price = calculateCentsFromMasumiAmountStrings(
-      pricing.fixedPricing.amounts.map((amount) => ({
-        amount: amount.amount.toString(),
-        unit: amount.unit,
-      })),
-      [...creditCosts],
-    );
-    return {
-      pricingType: pricing.pricingType,
-      credits: convertCentsToCredits(price),
-      maxCreditsRequired: true,
-      minimumMaxCredits: convertCentsToCredits(price),
-    };
-  } catch {
-    return {
-      pricingType: pricing.pricingType,
-      credits: null,
-      maxCreditsRequired: true,
-      minimumMaxCredits: null,
-    };
-  }
-}
-
-/**
- * Agents the bot can hire: listed, online, and reachable at their own or an
- * overridden endpoint — the one `toMasumiAgent` resolves, so an Agent
- * reachable only through its override is findable as well as hireable.
- */
-export const SOKO_BOT_HIREABLE_AGENT_WHERE: Prisma.AgentWhereInput = {
-  isShown: true,
-  status: "ONLINE",
-  OR: [
-    { apiBaseUrl: { not: null } },
-    { metadataOverride: { apiBaseUrl: { not: null } } },
-  ],
-};
-
-/** Hireable Agents, most used first, with what each costs and their count. */
-export async function listHireableAgents(take: number) {
-  const [agents, count, creditCosts] = await prisma.$transaction(
-    [
-      prisma.agent.findMany({
-        where: SOKO_BOT_HIREABLE_AGENT_WHERE,
-        orderBy: [{ jobCount: "desc" }, { id: "desc" }],
-        take,
-        select: {
-          id: true,
-          name: true,
-          summary: true,
-          description: true,
-          capabilityName: true,
-          paymentType: true,
-          riskClassification: true,
-          pricing: {
-            select: {
-              pricingType: true,
-              fixedPricing: {
-                select: { amounts: { select: { amount: true, unit: true } } },
-              },
-            },
-          },
-        },
-      }),
-      prisma.agent.count({ where: SOKO_BOT_HIREABLE_AGENT_WHERE }),
-      prisma.creditCost.findMany(),
-    ],
-    AGENT_PRICING_READ_TRANSACTION_OPTIONS,
-  );
-  return {
-    count,
-    agents: agents.map((agent) => ({
-      ...agent,
-      price: agentPriceHint(agent.pricing, creditCosts),
-    })),
-  };
 }

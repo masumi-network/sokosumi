@@ -15,17 +15,82 @@ import { getEnv } from "@/config/env";
 import { getAgentApiBaseUrl, toMasumiAgent } from "@/helpers/agent";
 import { digestJob } from "@/helpers/job-digest";
 import { buildSokoBotReaderJobWhere } from "@/helpers/task-visibility";
-import prisma from "@/lib/db/prisma";
+import { forBotTool } from "@/lib/agent-catalog/bot";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
+import { isEvalWorkspace } from "@/lib/evals/eval-guard";
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
+import {
+  EVAL_AGENT_INPUT_SCHEMA,
+  isEvalAgentBaseUrl,
+} from "@/lib/evals/fake-agent";
 import { parseHireAgentInput } from "@/lib/soko-bot/decision-proposal";
+import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import { unattendedChaseRefusal } from "@/lib/soko-bot/unattended-comment";
 import { unattendedHireRefusal } from "@/lib/soko-bot/unattended-hire";
+import { readSplitBotJob } from "@/services/chat-result-preview.service";
+import { resolveSokoBotVersion } from "@/services/soko-bot-version.service";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 import { findHireableAgents } from "./agents";
+import { latestEventAt, repeatedPollRefusal } from "./delegated-poll";
 import { type RuntimeOperations } from "./operations";
+import { setTaskParent } from "./task-parent";
+
+export interface CoworkerFailureTask {
+  status: string;
+  assigneeCoworkerId: string | null;
+  events: readonly {
+    status: string | null;
+    comment: string | null;
+    author: { coworkerId: string | null };
+  }[];
+}
+
+/**
+ * Checks whether an unattended `reply_to_task` comment chases people and, on
+ * `declineOptions` / `declineOptionsV2` versions (E13), reads the Task through
+ * Core's Task scope (workspace, reader, archive rules) to quote the Coworker's
+ * latest `FAILED` reason instead of returning a generic status-chase refusal.
+ */
+export async function checkReplyToTaskChaseRefusal(
+  readTask: (taskId: string) => Promise<CoworkerFailureTask | null>,
+  input: {
+    turn: {
+      versionId: string | null;
+      source: string | null;
+      chainDepth: number;
+    };
+    taskId: string;
+    comment: string;
+    shared: boolean;
+  },
+): Promise<string | null> {
+  return unattendedChaseRefusal({
+    turn: input.turn,
+    comment: input.comment,
+    shared: input.shared,
+    coworkerFailure: async () => {
+      const version = await resolveSokoBotVersion(input.turn.versionId);
+      if (!version.declineOptions && !version.declineOptionsV2) {
+        return null;
+      }
+      const task = await readTask(input.taskId);
+      if (task?.status !== "FAILED" || !task.assigneeCoworkerId) return null;
+      const failed = task.events.findLast((event) => event.status === "FAILED");
+      return failed?.author.coworkerId === task.assigneeCoworkerId
+        ? {
+            reason: failed.comment ?? "",
+            ...(version.declineOptionsV2
+              ? { deferScheduleToOwner: true }
+              : undefined),
+          }
+        : null;
+    },
+  });
+}
 
 export async function dispatchTasksTools(
   runtime: RuntimeOperations,
@@ -71,6 +136,11 @@ export async function dispatchTasksTools(
 
     case "get_task_status": {
       const { taskId } = taskIdInputSchema.parse(input.input);
+      const polling = await repeatedPollRefusal(authorized.turn.id, {
+        kind: "TASK",
+        taskId,
+      });
+      if (polling) throw new SokoBotRuntimeValidationError(polling);
       return runtime.readTask(authorized, taskId);
     }
 
@@ -86,11 +156,15 @@ export async function dispatchTasksTools(
 
     case "reply_to_task": {
       const { fileIds, ...reply } = replyToTaskInputSchema.parse(input.input);
-      const chaseRefusal = await unattendedChaseRefusal({
-        turn: authorized.turn,
-        comment: reply.comment,
-        shared: !!authorized.reader.sharedScope,
-      });
+      const chaseRefusal = await checkReplyToTaskChaseRefusal(
+        (taskId) => runtime.readTask(authorized, taskId),
+        {
+          turn: authorized.turn,
+          taskId: reply.taskId,
+          comment: reply.comment,
+          shared: !!authorized.reader.sharedScope,
+        },
+      );
       if (chaseRefusal) throw new SokoBotRuntimeValidationError(chaseRefusal);
       const replied = await runtime.replyToTask(
         authorized,
@@ -119,9 +193,12 @@ export async function dispatchTasksTools(
     case "link_tasks":
       return runtime.linkTasks(authorized, input.input, input.toolCallId);
 
+    case "set_task_parent":
+      return setTaskParent(runtime, authorized, input.input, input.toolCallId);
+
     case "find_agents": {
       const { query } = searchInputSchema.parse(input.input);
-      return findHireableAgents(query);
+      return findHireableAgents(authorized.scope, query);
     }
 
     case "get_agent_input_schema": {
@@ -132,17 +209,7 @@ export async function dispatchTasksTools(
       // id it already had right. `isShown` stays in the lookup, though —
       // an unlisted Agent must read as absent, or a bot holding a stray
       // UUID could enumerate rows `find_agents` deliberately hides.
-      const agent = await prisma.agent.findFirst({
-        where: { id: agentId, isShown: true },
-        select: {
-          id: true,
-          name: true,
-          status: true,
-          blockchainIdentifier: true,
-          apiBaseUrl: true,
-          metadataOverride: { select: { apiBaseUrl: true } },
-        },
-      });
+      const agent = await forBotTool(authorized.scope, agentId);
       if (!agent) throw new SokoBotRuntimeValidationError("Agent not found");
       // The same endpoint `toMasumiAgent` will use: an Agent reachable only
       // through its metadata override is hireable, and reporting it as
@@ -152,6 +219,20 @@ export async function dispatchTasksTools(
           `This Agent is not available to hire right now (${agent.status.toLowerCase()}). Pick another from find_agents.`,
         );
       }
+      const standIn = isEvalAgentBaseUrl(getAgentApiBaseUrl(agent));
+      // An eval lane's turn (the eval-world mark, set after the registered
+      // lane check) hires only its own stand-in agent: a real one's API is
+      // never called, not even to read its input schema.
+      if (evalWorldWorkspace() && !standIn)
+        throw new SokoBotRuntimeValidationError(
+          "This Agent is not available in this workspace. Pick the one find_agents lists as available here.",
+        );
+      if (
+        standIn &&
+        (evalWorldWorkspace() ||
+          (await isEvalWorkspace(authorized.turn.workspaceId)))
+      )
+        return inputSchemaSchema.parse(EVAL_AGENT_INPUT_SCHEMA);
       const result = await createAgentClient().fetchAgentInputSchema(
         toMasumiAgent(agent),
       );
@@ -179,17 +260,38 @@ export async function dispatchTasksTools(
 
     case "get_job_status": {
       const { jobId } = jobIdInputSchema.parse(input.input);
-      const row = await prisma.job.findFirst({
-        where: {
-          AND: [
-            { id: jobId, workspaceId: authorized.turn.workspaceId },
-            buildSokoBotReaderJobWhere(authorized.reader),
-          ],
-        },
-        include: jobInclude,
-      });
+      const {
+        scope,
+        reader,
+        turn: { workspaceId },
+      } = authorized;
+      const row = networkUsesSharedSchema()
+        ? await scope.networkDb.job.findFirst({
+            where: {
+              AND: [
+                { id: jobId, workspaceId },
+                buildSokoBotReaderJobWhere(reader),
+              ],
+            },
+            include: jobInclude,
+          })
+        : await readSplitBotJob(
+            scope,
+            scope.networkDb,
+            jobId,
+            workspaceId,
+            buildSokoBotReaderJobVisibilitySql(reader, scope.network),
+          );
       if (!row) return null;
       const job = mapJobWithStatus(row);
+      const polling = await repeatedPollRefusal(authorized.turn.id, {
+        kind: "JOB",
+        scope,
+        jobId,
+        status: job.status,
+        changedAt: latestEventAt(row.events),
+      });
+      if (polling) throw new SokoBotRuntimeValidationError(polling);
       return {
         id: job.id,
         name: job.name ?? job.agent.name,

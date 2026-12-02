@@ -1,18 +1,48 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-
 import { TaskStatus } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { marketingStrategyPlanSchema } from "@sokosumi/soko-bot";
 import { socialProviderUnavailableMessage } from "@sokosumi/utils";
+import JSZip from "jszip";
 import sharp from "sharp";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { badRequest } from "@/helpers/error";
+import { DisallowedMovedQuoteStatusError } from "@/helpers/social-post-quote";
+import { createNetworkScope } from "@/lib/db/network-scope";
+import * as exaAgent from "@/lib/exa-agent";
+import { buildPdfFixture } from "@/lib/files/pdf-fixture";
+import {
+  decodeSearchCursor,
+  encodeSearchCursor,
+} from "@/lib/files/search-session";
+import {
+  actionInputHash,
+  actionOperationKey,
+} from "@/lib/soko-bot/action-receipts";
+import { TOOL_RESULT_MAX_BYTES } from "@/lib/soko-bot/persisted-value";
+import { fitToolResult } from "@/lib/soko-bot/tool-result-fit";
+import * as composioTools from "@/services/composio-integration-tools.service";
+import { websiteOnlyBrain } from "@/services/evals/eval-cmo-cases";
+import cmoBrandBrains from "@/services/evals/fixtures/cmo-brand-brains.json";
+import * as portfolio from "@/services/fundraising-paths.service";
+import * as integrations from "@/services/soko-bot-integrations.service";
+import { dispatchFilesTools } from "./dispatch-files";
 
 const {
   botFindFirstMock,
   botFindUniqueMock,
+  brandBrainFindUniqueMock,
   marketingStrategyFindFirstMock,
+  projectFindManyMock,
   chatRoomFindFirstMock,
   chatRoomDeleteManyMock,
   chatRoomUserMemberFindFirstMock,
@@ -39,7 +69,7 @@ const {
   jobInputCreateMock,
   jobInputFindManyMock,
   jobInputFindUniqueMock,
-  localJobDelegationUpdateManyMock,
+  hireAttachExecuteRawMock,
   provideJobInputMock,
   requireTaskAssignableCoworkerMock,
   agentFindFirstMock,
@@ -54,18 +84,25 @@ const {
   toolCallCreateMock,
   toolCallFindUniqueMock,
   toolCallUpdateManyMock,
+  toolCallFindManyMock,
   toolCallUpdateMock,
   transactionTaskFindFirstMock,
   transactionTaskCountMock,
   transactionJobCountMock,
   coworkerFindManyMock,
   userFindManyMock,
+  evalLaneFindUniqueMock,
+  sokoBotFindManyMock,
   integrationListMock,
+  mcpServerListMock,
   transactionBotFindUniqueOrThrowMock,
   transactionBotFindUniqueMock,
   transactionBotUpdateMock,
   transactionMemoryRevisionCreateMock,
   transactionMemoryRevisionFindUniqueMock,
+  transactionSnapshotFindUniqueMock,
+  transactionToolCallFindManyMock,
+  memoryRevisionFindFirstMock,
   transactionProjectFindFirstMock,
   transactionDecisionCreateMock,
   transactionDecisionFindFirstMock,
@@ -87,6 +124,8 @@ const {
   transactionWorkspaceFindFirstMock,
   transactionMock,
   turnFindUniqueMock,
+  scheduleFindFirstMock,
+  scheduleRunOriginMock,
   transactionChatMessageCreateMock,
   transactionChatMessageFindFirstMock,
   transactionChatMentionCreateManyMock,
@@ -113,17 +152,21 @@ const {
   publishTaskEventDataMock,
   publishChatRoomMessageRealtimeByIdMock,
   seoReadMock,
+  socialPostFindManyMock,
   runtimeEventCreateMock,
 } = vi.hoisted(() => ({
   botFindFirstMock: vi.fn(),
   botFindUniqueMock: vi.fn(),
+  brandBrainFindUniqueMock: vi.fn(),
   marketingStrategyFindFirstMock: vi.fn(),
   chatRoomFindFirstMock: vi.fn(),
   chatRoomDeleteManyMock: vi.fn(),
   chatRoomUserMemberFindFirstMock: vi.fn(),
   chatRoomUserMemberFindManyMock: vi.fn(),
   workspaceFindUniqueMock: vi.fn(),
+  projectFindManyMock: vi.fn().mockResolvedValue([]),
   runtimeEventFindFirstMock: vi.fn(),
+  socialPostFindManyMock: vi.fn().mockResolvedValue([]),
   uploadGrantMock: vi.fn(),
   speakMock: vi.fn(),
   chatRoomFindManyMock: vi.fn(),
@@ -144,7 +187,7 @@ const {
   jobInputCreateMock: vi.fn(),
   jobInputFindManyMock: vi.fn(),
   jobInputFindUniqueMock: vi.fn(),
-  localJobDelegationUpdateManyMock: vi.fn(),
+  hireAttachExecuteRawMock: vi.fn(),
   provideJobInputMock: vi.fn(),
   requireTaskAssignableCoworkerMock: vi.fn(),
   agentFindFirstMock: vi.fn(),
@@ -157,14 +200,24 @@ const {
     access: vi.fn(),
     create: vi.fn(),
     createVideo: vi.fn(),
+    createTalkingVideo: vi.fn(),
     getJob: vi.fn(),
     reconcile: vi.fn(),
     credits: vi.fn(),
     readBytes: vi.fn(),
     assetFindFirst: vi.fn(),
+    jobFindUnique: vi.fn(),
+    referenceFindUnique: vi.fn(),
+    toolCallFindFirst: vi.fn(),
+    libraryAvailable: vi.fn(() => false),
+    findCuso: vi.fn(),
+    startCmoProduction: vi.fn(),
+    finishChatPicture: vi.fn(),
   },
   files: {
     taskFileUpsert: vi.fn(),
+    taskFileFindFirst: vi.fn(),
+    blobFindFirst: vi.fn(),
     resourceFindUnique: vi.fn(),
     resourceFindFirst: vi.fn(),
     del: vi.fn(),
@@ -188,18 +241,25 @@ const {
   toolCallCreateMock: vi.fn(),
   toolCallFindUniqueMock: vi.fn(),
   toolCallUpdateManyMock: vi.fn(),
+  toolCallFindManyMock: vi.fn(),
   toolCallUpdateMock: vi.fn(),
   transactionTaskFindFirstMock: vi.fn(),
   transactionTaskCountMock: vi.fn(),
   transactionJobCountMock: vi.fn(),
   coworkerFindManyMock: vi.fn(),
   userFindManyMock: vi.fn(),
+  evalLaneFindUniqueMock: vi.fn(),
+  sokoBotFindManyMock: vi.fn(),
   integrationListMock: vi.fn(),
+  mcpServerListMock: vi.fn(async () => [] as unknown[]),
   transactionBotFindUniqueOrThrowMock: vi.fn(),
   transactionBotFindUniqueMock: vi.fn(),
   transactionBotUpdateMock: vi.fn(),
   transactionMemoryRevisionCreateMock: vi.fn(),
   transactionMemoryRevisionFindUniqueMock: vi.fn(),
+  transactionSnapshotFindUniqueMock: vi.fn(),
+  transactionToolCallFindManyMock: vi.fn(),
+  memoryRevisionFindFirstMock: vi.fn(),
   transactionProjectFindFirstMock: vi.fn(),
   transactionDecisionCreateMock: vi.fn(),
   transactionDecisionFindFirstMock: vi.fn(),
@@ -221,6 +281,8 @@ const {
   transactionWorkspaceFindFirstMock: vi.fn(),
   transactionMock: vi.fn(),
   turnFindUniqueMock: vi.fn(),
+  scheduleFindFirstMock: vi.fn(),
+  scheduleRunOriginMock: vi.fn(),
   transactionChatMessageCreateMock: vi.fn(),
   transactionChatMessageFindFirstMock: vi.fn(),
   transactionChatMentionCreateManyMock: vi.fn(),
@@ -250,7 +312,28 @@ const {
   runtimeEventCreateMock: vi.fn(),
 }));
 
+// These Task charge fixtures model the shared layout's Prisma result.
+vi.mock("@/lib/db/network-scope", async (load) => ({
+  ...(await load<typeof import("@/lib/db/network-scope")>()),
+  networkUsesSharedSchema: () => true,
+}));
+
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
+// The repeats check embeds titles through the AI Gateway: a vector per text
+// keeps it offline, the same text the same vector.
+vi.mock("@/lib/embeddings", () => ({
+  EMBEDDING_MODEL: "test-embedding",
+  embedTexts: async (values: readonly string[]) => ({
+    embeddings: values.map((value) => {
+      const vector = Array.from({ length: 256 }, () => 0);
+      let hash = 0;
+      for (const char of value) hash = (hash * 31 + char.charCodeAt(0)) % 256;
+      vector[hash] = 1;
+      return vector;
+    }),
+    costUsd: 0,
+  }),
+}));
 vi.mock("@/lib/soko-bot/seo-tools", () => ({ runSeoTool: seoReadMock }));
 vi.mock("@/lib/soko-bot/voiceover", () => ({
   speakVoiceover: speakMock,
@@ -273,6 +356,47 @@ vi.mock("@/helpers/data-table", () => ({
 }));
 
 const social = vi.hoisted(() => ({
+  updateProblems: vi.fn(
+    async (_input?: {
+      onWarning?: (warning: string) => void;
+    }): Promise<string[]> => [],
+  ),
+  ownMessage: vi.fn(
+    async (_post: {
+      postId: string;
+      workspaceId: string;
+      text: string;
+    }): Promise<{
+      problem: string | null;
+      costUsd: number;
+      waitsForBatch?: true;
+    }> => ({
+      problem: null,
+      costUsd: 0,
+    }),
+  ),
+  linkedInOpening: vi.fn(
+    async (_post: {
+      postId: string;
+      workspaceId: string;
+      text: string;
+      skipHookRule?: boolean;
+    }): Promise<{
+      problem: string | null;
+      costUsd: number;
+      waitsForBatch?: true;
+    }> => ({
+      problem: null,
+      costUsd: 0,
+    }),
+  ),
+  variedMonth: vi.fn(() => false),
+  stamp: vi.fn(
+    async (_post: {
+      postId: string;
+      workspaceId: string;
+    }): Promise<string | null> => null,
+  ),
   listAccounts: vi.fn(),
   project: vi.fn(),
   listStatistics: vi.fn(),
@@ -290,6 +414,24 @@ const social = vi.hoisted(() => ({
   seat: vi.fn(),
   owner: vi.fn(),
   postingInstructions: vi.fn(),
+}));
+/** What moveTask reads and writes beyond the shared transaction mock. */
+const subtaskMove = vi.hoisted(() => ({
+  executeRaw: vi.fn(),
+  taskFindUnique: vi.fn(),
+  taskFindMany: vi.fn(),
+  deliverCalendarInvalidations: vi.fn(),
+}));
+/** An event wake's inbox and the action claims its turn takes. */
+const eventClaims = vi.hoisted(() => ({
+  inbox: vi.fn(),
+  findUnique: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+}));
+vi.mock("@/helpers/calendar-invalidation", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  deliverCalendarInvalidationsNow: subtaskMove.deliverCalendarInvalidations,
 }));
 const ads = vi.hoisted(() => ({
   accounts: vi.fn(),
@@ -340,6 +482,22 @@ vi.mock("@/services/social-posts.service", () => ({
   scheduleSocialPost: social.schedule,
   cancelSocialPost: social.cancel,
   requireMonthPostPicture: vi.fn(),
+  botSocialPostUpdateProblems: social.updateProblems,
+  ownMessageProblem: social.ownMessage,
+  linkedInOpeningProblem: social.linkedInOpening,
+  monthSiblingsStamp: social.stamp,
+  MonthPostsChangedError: class extends Error {
+    constructor() {
+      super("Another post of this month changed while this edit was checked.");
+    }
+  },
+  OverdueScheduledPostResetError: class extends Error {
+    constructor() {
+      super("Scheduled post is already due or awaiting retry.");
+    }
+  },
+  withSocialPostBatch: (_unsaved: ReadonlySet<string>, run: () => unknown) =>
+    run(),
 }));
 vi.mock("@/services/social-post-publisher.service", () => ({
   publishSocialPostNow: social.publish,
@@ -359,9 +517,12 @@ vi.mock("@vercel/blob", () => ({
   put: files.put,
   BlobNotFoundError: files.BlobNotFoundError,
 }));
+vi.mock("@/lib/agent-catalog/bot", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agent-catalog/bot")>()),
+  searchForBot: marketplace.list,
+}));
 vi.mock("@/lib/soko-bot/agent-search", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/soko-bot/agent-search")>()),
-  listHireableAgents: marketplace.list,
   rateAgentFit: marketplace.rate,
 }));
 vi.mock("@/lib/image-studio/catalog", () => ({
@@ -377,15 +538,101 @@ vi.mock("@/lib/image-studio/image-model", () => ({
 }));
 vi.mock("@/lib/image-studio/access", () => ({
   requireProjectAccess: images.access,
+  requireWorkspaceAccess: vi.fn(async () => ({})),
 }));
 vi.mock("@/services/image-studio-assets.service", () => ({
   getJob: images.getJob,
   readAssetBytes: images.readBytes,
 }));
+vi.mock("@/services/reference-library.service", () => ({
+  referenceLibraryAvailable: images.libraryAvailable,
+  readStyleTraits: async () => null,
+}));
+vi.mock("@/services/cmo-picture-style.service", () => ({
+  cmoPictureStyle: async () => ({ text: "Flat brand look.", costUsd: 0 }),
+  referenceComposition: async () => ({
+    text: "Headline band on top.",
+    costUsd: 0,
+  }),
+}));
+vi.mock("@/services/cmo-presenter.service", () => ({
+  talkingVideoPresenter: async ({ presenter }: { presenter: string }) => ({
+    kind: "stock",
+    id: presenter,
+  }),
+}));
+vi.mock("@/services/soko-bot-billing.service", () => ({
+  recordSokoBotCheckUsage: vi.fn(),
+}));
+vi.mock("@/services/cmo-media-maker.service", () => ({
+  cmoMakesVariedMonth: () => social.variedMonth(),
+  cmoWritesSceneVisuals: () => false,
+  MAX_STYLE_BRAND_PICTURES: 2,
+  REFERENCE_STYLE_MODELS: [
+    "gpt-image-2-6",
+    "nano-banana-2-1",
+    "seedream-5-pro",
+  ],
+  cmoLayoutPrompt: (input: {
+    piece: { visual: string; headline?: string };
+    brandPictures?: number;
+  }) =>
+    `layout: ${input.piece.visual} / ${input.piece.headline ?? "no words"}${input.brandPictures ? ` / ${input.brandPictures} brand` : ""}`,
+  withStyleRetryFeedback: (prompt: string, problems?: string | null) =>
+    problems
+      ? `${prompt.split(" Previous attempt failed QA for: ")[0]} Previous attempt failed QA for: ${problems}. Fix those issues while keeping every rule above.`
+      : prompt,
+  cmoRetryFeedback: (reasons: readonly (string | null | undefined)[]) => {
+    const parts = [
+      ...new Set(
+        reasons
+          .flatMap((reason) => (reason ?? "").split(/\s*;\s*/))
+          .map((part) => part.replace(/\s+/g, " ").trim())
+          .filter(
+            (part) => part.length > 0 && part.toLowerCase() !== "did not pass",
+          ),
+      ),
+    ];
+    return parts.length > 0 ? parts.join("; ").slice(0, 240) : null;
+  },
+  loadStyleBrand: async () => ({
+    colours: [],
+    logo: null,
+    darkLogo: null,
+    logoFileId: null,
+    darkSurface: false,
+  }),
+  finishCmoChatPicture: images.finishChatPicture,
+}));
+vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@/services/cmo-cuso.service")>();
+  return {
+    ...original,
+    // The real lookup unless a test names the Cuso it wants.
+    findCusoForBot: (sokoBotId: string) =>
+      images.findCuso.getMockImplementation()
+        ? images.findCuso(sokoBotId)
+        : original.findCusoForBot(sokoBotId),
+    startCmoProduction: (
+      sokoBotId: string,
+      options?: {
+        onlyIfPending?: boolean;
+        onlyForEntryIds?: readonly string[];
+      },
+    ) =>
+      images.startCmoProduction.getMockImplementation()
+        ? images.startCmoProduction(sokoBotId, options)
+        : original.startCmoProduction(sokoBotId, options),
+  };
+});
 vi.mock("@/services/image-studio-jobs.service", () => ({
+  CMO_MONTH_JOB_KEY_PREFIX: "cmo-media",
   createImageJob: images.create,
   createVideoJob: images.createVideo,
+  createTalkingVideoJob: images.createTalkingVideo,
   reconcileProjectJobs: images.reconcile,
+  talkingVideoShowsSite: async () => false,
   DEFAULT_SETTINGS: {
     aspectRatio: "1:1",
     resolution: "1K",
@@ -424,25 +671,53 @@ const { taskChargeEventsMock } = vi.hoisted(() => ({
   taskChargeEventsMock: vi.fn().mockResolvedValue([]),
 }));
 
+// PostgreSQL's clock is the test clock here.
+vi.mock("@/lib/db/database-now", () => ({
+  databaseNow: async () => new Date(),
+}));
 vi.mock("@/lib/db/prisma", () => ({
+  networkPrisma: () => ({
+    agent: { findFirst: agentFindFirstMock },
+    blob: { findFirst: files.blobFindFirst },
+    job: { findFirst: jobFindFirstMock },
+  }),
   default: {
+    // The search for text only a full audit's hidden line holds finds none.
+    $queryRaw: () => Promise.resolve([]),
+    // No account to choose between: the destination rule has nothing to ask
+    // (its own cases are in social-destination.test.ts).
+    projectSocialConnection: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    sokoBotMemoryRevision: { findFirst: memoryRevisionFindFirstMock },
     taskEvent: { findMany: taskChargeEventsMock },
     fileChunk: { findMany: files.chunks },
+    evalLane: { findUnique: evalLaneFindUniqueMock },
     fileResource: {
       findUnique: files.resourceFindUnique,
       findFirst: files.resourceFindFirst,
     },
-    taskFile: { upsert: files.taskFileUpsert },
+    taskFile: {
+      upsert: files.taskFileUpsert,
+      findFirst: files.taskFileFindFirst,
+    },
     dataRoom: { findMany: files.rooms },
     contact: { findUniqueOrThrow: research.contactName },
     projectImageAsset: { findFirst: images.assetFindFirst },
-    project: { findFirst: social.postingInstructions },
+    project: {
+      findFirst: social.postingInstructions,
+      findMany: projectFindManyMock,
+    },
     $transaction: transactionMock,
+    $executeRaw: hireAttachExecuteRawMock,
     user: { findUnique: social.owner, findMany: userFindManyMock },
     marketingStrategy: { findFirst: marketingStrategyFindFirstMock },
+    brandBrain: { findUnique: brandBrainFindUniqueMock },
     sokoBot: {
       findFirst: botFindFirstMock,
       findUnique: botFindUniqueMock,
+      findMany: sokoBotFindManyMock,
       updateMany: botUpdateManyMock,
     },
     chatRoom: {
@@ -464,33 +739,55 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: chatSokoBotMemberFindManyMock,
     },
     sokoBotContextSnapshot: { findFirst: contextSnapshotFindFirstMock },
+    sokoBotEventInbox: { findMany: eventClaims.inbox },
     sokoBotDelegation: {
       create: delegationCreateMock,
       findUnique: delegationFindUniqueMock,
+      // No follow-up waits on the work these tests read.
+      findFirst: async () => null,
       update: delegationUpdateMock,
       updateMany: delegationUpdateManyMock,
     },
     sokoBotPendingDecision: {
-      findFirst: decisionFindFirstMock,
+      findFirst: async (...args: unknown[]) => {
+        const row = await decisionFindFirstMock(...args);
+        return (
+          row && {
+            ...row,
+            turn: { network: "mainnet", preprodGeneration: null, ...row.turn },
+          }
+        );
+      },
       update: decisionUpdateMock,
       updateMany: decisionUpdateManyMock,
       findUniqueOrThrow: vi.fn(async () => ({ status: "REJECTED" })),
     },
+    sokoBotSchedule: {
+      findFirst: scheduleFindFirstMock,
+      findMany: async () => [],
+    },
+    sokoBotScheduleRun: { findFirst: scheduleRunOriginMock },
     sokoBotTurn: {
-      findUnique: turnFindUniqueMock,
+      findUnique: async (...args: unknown[]) => {
+        const row = await turnFindUniqueMock(...args);
+        return row && { network: "mainnet", preprodGeneration: null, ...row };
+      },
       update: turnUpdateMock,
       updateMany: turnUpdateManyMock,
     },
     sokoBotRuntimeEvent: { findFirst: runtimeEventFindFirstMock },
+    projectImageJob: { findUnique: images.jobFindUnique },
+    referenceImage: { findUnique: images.referenceFindUnique },
     sokoBotToolCall: {
       count: toolCallCountMock,
       create: toolCallCreateMock,
       upsert: toolCallCreateMock,
+      findFirst: images.toolCallFindFirst,
       findUnique: toolCallFindUniqueMock,
       update: toolCallUpdateMock,
       updateMany: toolCallUpdateManyMock,
+      findMany: toolCallFindManyMock,
     },
-    agent: { findFirst: agentFindFirstMock },
     coworker: { findMany: coworkerFindManyMock },
     task: {
       findFirst: taskFindFirstMock,
@@ -511,6 +808,8 @@ vi.mock("@/lib/db/prisma", () => ({
       findUniqueOrThrow: workspaceFindUniqueMock,
     },
     member: { findFirst: memberFindFirstMock, findMany: memberFindManyMock },
+    socialPost: { findMany: socialPostFindManyMock },
+    marketingStrategyFile: { findMany: async () => [] },
   },
 }));
 vi.mock("@/lib/soko-bot/jev-tool", () => ({
@@ -519,12 +818,23 @@ vi.mock("@/lib/soko-bot/jev-tool", () => ({
 vi.mock("@/services/soko-bot-integration-list.service", () => ({
   listSokoBotIntegrationsForBot: integrationListMock,
 }));
+vi.mock("@/services/soko-bot-mcp.service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/soko-bot-mcp.service")>()),
+  listMcpServersForBot: mcpServerListMock,
+}));
 vi.mock("@/lib/db/transaction", () => ({
   serializableTransaction: serializableTransactionMock.mockImplementation(
     async (operation) =>
       operation({
         projectSeoAnalysis: { findUnique: async () => null },
         $queryRaw: transactionTurnLockMock,
+        $executeRaw: subtaskMove.executeRaw,
+        sokoBotEventInbox: { findMany: eventClaims.inbox },
+        sokoBotTaskActionClaim: {
+          findUnique: eventClaims.findUnique,
+          create: eventClaims.create,
+          update: eventClaims.update,
+        },
         sokoBot: {
           findFirst: transactionBotFindFirstMock,
           findUnique: transactionBotFindUniqueMock,
@@ -536,7 +846,15 @@ vi.mock("@/lib/db/transaction", () => ({
           create: transactionMemoryRevisionCreateMock,
           findUnique: transactionMemoryRevisionFindUniqueMock,
         },
+        sokoBotContextSnapshot: {
+          findUnique: transactionSnapshotFindUniqueMock,
+        },
+        sokoBotRuntimeEvent: {
+          findFirst: runtimeEventFindFirstMock,
+          findMany: vi.fn().mockResolvedValue([]),
+        },
         sokoBotDelegation: {
+          findUnique: delegationFindUniqueMock,
           create: delegationCreateMock,
           update: delegationUpdateMock,
           updateMany: transactionDelegationUpdateManyMock,
@@ -545,17 +863,20 @@ vi.mock("@/lib/db/transaction", () => ({
           create: transactionDecisionCreateMock,
           findFirst: transactionDecisionFindFirstMock,
         },
+        sokoBotEffectOutbox: { upsert: vi.fn().mockResolvedValue({}) },
         sokoBotToolCall: {
           count: transactionToolCallCountMock,
           create: transactionToolCallCreateMock,
           findUnique: transactionToolCallFindUniqueMock,
+          findMany: transactionToolCallFindManyMock,
           update: transactionToolCallUpdateMock,
+          updateMany: toolCallUpdateManyMock,
           upsert: vi.fn().mockResolvedValue({}),
         },
         project: { findFirst: transactionProjectFindFirstMock },
         workspace: { findFirst: transactionWorkspaceFindFirstMock },
         sokoBotTurn: {
-          findUnique: vi.fn().mockResolvedValue(null),
+          findUnique: turnFindUniqueMock,
           findFirst: transactionTurnFindFirstMock,
           updateMany: transactionTurnUpdateManyMock,
         },
@@ -563,6 +884,8 @@ vi.mock("@/lib/db/transaction", () => ({
           count: transactionTaskCountMock,
           create: transactionTaskCreateMock,
           findFirst: transactionTaskFindFirstMock,
+          findUnique: subtaskMove.taskFindUnique,
+          findMany: subtaskMove.taskFindMany,
           update: transactionTaskUpdateMock,
         },
         job: { count: transactionJobCountMock },
@@ -581,9 +904,9 @@ vi.mock("@/lib/db/transaction", () => ({
   ),
 }));
 vi.mock("@vercel/functions", () => ({
-  waitUntil: (promise: Promise<unknown>) => {
+  waitUntil: vi.fn((promise: Promise<unknown>) => {
     void promise;
-  },
+  }),
 }));
 vi.mock("@/services/chat-room-coworker-dispatch.service", () => ({
   dispatchChatRoomMention: dispatchChatRoomMentionMock,
@@ -607,10 +930,35 @@ vi.mock("@/lib/soko-bot/coworker-question-room", async (importOriginal) => ({
 const { unreadCountsMock } = vi.hoisted(() => ({
   unreadCountsMock: vi.fn().mockResolvedValue(new Map()),
 }));
+const {
+  scheduleCmoBrandMediaMock,
+  syncTrackedCompetitorsFromBrandBrainMock,
+  trySeedProjectTrendWatchlistMock,
+} = vi.hoisted(() => ({
+  scheduleCmoBrandMediaMock: vi.fn(),
+  syncTrackedCompetitorsFromBrandBrainMock: vi
+    .fn()
+    .mockResolvedValue(undefined),
+  trySeedProjectTrendWatchlistMock: vi.fn().mockResolvedValue(null),
+}));
+vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  scheduleCmoBrandMedia: scheduleCmoBrandMediaMock,
+}));
+vi.mock("@/services/cmo-competitors.service", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  syncTrackedCompetitorsFromBrandBrain:
+    syncTrackedCompetitorsFromBrandBrainMock,
+}));
+vi.mock("@/services/trend-watchlist.service", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  trySeedProjectTrendWatchlist: trySeedProjectTrendWatchlistMock,
+}));
 vi.mock("@/routes/v1/chats/rooms/room-unread", () => ({
   getChatRoomUnreadCounts: unreadCountsMock,
 }));
 vi.mock("@/helpers/access-control", () => ({
+  requireJobRead: vi.fn().mockResolvedValue(undefined),
   requireTaskReadForWorkspace: taskFindFirstMock,
   requireTaskAssignableCoworker: requireTaskAssignableCoworkerMock,
   buildTaskWriteAccessWhere: (userId: string) => ({
@@ -638,7 +986,13 @@ vi.mock("@/helpers/vendor-grants", () => ({
 vi.mock("@/helpers/job", () => ({
   createAgentJobForUser: createAgentJobForUserMock,
 }));
-vi.mock("@/helpers/agent", () => ({ toMasumiAgent: vi.fn() }));
+vi.mock("@/helpers/agent", () => ({
+  toMasumiAgent: vi.fn(),
+  getAgentApiBaseUrl: (agent: {
+    apiBaseUrl: string | null;
+    metadataOverride?: { apiBaseUrl?: string | null } | null;
+  }) => agent.metadataOverride?.apiBaseUrl ?? agent.apiBaseUrl,
+}));
 vi.mock("@/helpers/task-event-charge", () => ({
   applyGuardedTaskStatusUpdate: applyGuardedTaskStatusUpdateMock,
 }));
@@ -687,7 +1041,9 @@ import {
   WEB_TAINT_EVENT,
 } from "@/lib/soko-bot/turn-loop";
 import { VoiceoverRefusedError } from "@/lib/soko-bot/voiceover";
+import { claimTaskEventAction } from "@/services/soko-bot-event-action.service";
 import {
+  type AuthorizedSokoBotRuntime,
   isSokoBotDecisionTargetAllowed,
   personAssignee,
   pinToBotProject,
@@ -699,8 +1055,9 @@ import {
   sokoBotToolCallLimit,
 } from "@/services/soko-bot-runtime.service";
 import * as scheduleService from "@/services/soko-bot-schedule.service";
-import { expectConsole } from "@/test/console";
+import { expectCoreLog } from "@/test/core-log";
 import { publicWorkMadeBy, WORK_MAKERS } from "@/test-fixtures/work-made-by";
+import * as fundraising from "./fundraising";
 
 const SCOPE = {
   userId: "user_1",
@@ -887,6 +1244,361 @@ describe("SokoBotRuntimeService authorization", () => {
     });
   });
 
+  describe("Core tool dispatch", () => {
+    function serviceForDispatch() {
+      toolCallFindUniqueMock.mockResolvedValue(null);
+      toolCallUpdateManyMock.mockResolvedValue({ count: 1 });
+      const service = new SokoBotRuntimeService();
+      service["requireMutationAuthority"] = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      service.authorize = vi.fn().mockResolvedValue({
+        askedByKind: "OWNER",
+        turn: { ...SCOPE, id: SCOPE.turnId, actingUserId: SCOPE.userId },
+        reader: { userId: SCOPE.userId, audience: "OWNER", sharedScope: null },
+        toolCallLimit: 10,
+      });
+      return service;
+    }
+
+    it("continues a replayed Gmail search with the provider's original page token", async () => {
+      const service = serviceForDispatch();
+      const token = "pm_abcdefghijkl";
+      const gmail = {
+        id: "integration",
+        sokoBotId: SCOPE.sokoBotId,
+        composioAccountId: "mailbox",
+        connectorUserId: null,
+        cursor: null,
+        provider: integrations.resolveProvider("gmail"),
+      };
+      const accounts = vi
+        .spyOn(integrations, "activeIntegrationsForBot")
+        .mockResolvedValue([gmail]);
+      const provider = vi
+        .spyOn(composioTools, "executeIntegrationTool")
+        .mockResolvedValueOnce({
+          messages: [{ messageId: "first", subject: token }],
+          nextPageToken: token,
+        })
+        .mockResolvedValueOnce({ messages: [{ messageId: "second" }] });
+      onTestFinished(() => {
+        accounts.mockRestore();
+        provider.mockRestore();
+      });
+      const call = {
+        ...SCOPE,
+        capability: "search_inbox",
+        toolCallId: "search-first",
+        input: { provider: "gmail", query: "in:inbox", nextPageToken: token },
+      } as const;
+      await service.executeTool(call);
+      const inputRow = transactionToolCallCreateMock.mock.lastCall?.[0].data;
+      expect(inputRow.input.nextPageToken).toBe("[Sensitive value removed]");
+      toolCallFindUniqueMock.mockResolvedValueOnce({
+        ...inputRow,
+        status: "COMPLETED",
+        result: toolCallUpdateManyMock.mock.lastCall?.[0].data.result,
+      });
+      const replay = (await service.executeTool(call)) as {
+        nextPageToken: string;
+      };
+      expect(replay).toMatchObject({
+        messages: [{ id: "first", subject: "[Sensitive value removed]" }],
+        nextPageToken: token,
+      });
+      expect(provider).toHaveBeenCalledTimes(1);
+      await expect(
+        service.executeTool({
+          ...call,
+          toolCallId: "search-second",
+          input: {
+            provider: "gmail",
+            query: call.input.query,
+            pageToken: replay.nextPageToken,
+          },
+        }),
+      ).resolves.toMatchObject({
+        messages: [{ id: "second" }],
+        nextPageToken: null,
+      });
+      expect(provider).toHaveBeenLastCalledWith(
+        gmail,
+        gmail.provider.tools.listMessages,
+        expect.objectContaining({
+          query: call.input.query,
+          page_token: token,
+        }),
+      );
+      expect(
+        toolCallUpdateManyMock.mock.lastCall?.[0].data.result.nextPageToken,
+      ).toBeNull();
+    });
+
+    it("replays both large Drive pages and continues from the stored signed cursor", async () => {
+      const service = serviceForDispatch();
+      const secret = "test-search-secret";
+      const windowId = "01960001-0001-7001-8001-0000000000fe";
+      const query = "launch";
+      const items = Array.from({ length: 39 }, (_, i) => ({
+        id: `file-${i}`,
+        displayName:
+          i === 0
+            ? "password: private-filename"
+            : `launch-${i}-${"界".repeat(120)}`,
+        tags: [{ displayName: "資料".repeat(200) }],
+        snippet: { text: '章"'.repeat(150) },
+      }));
+      workspaceFindUniqueMock.mockResolvedValue({
+        id: SCOPE.workspaceId,
+        organizationId: null,
+      });
+      files.adopt.mockResolvedValue({ ran: false });
+      files.search.mockImplementation(async (request) => {
+        expect(request).toMatchObject({
+          workspaceId: SCOPE.workspaceId,
+          actor: { userId: SCOPE.userId, kind: "soko_bot", sokoBotScope: null },
+          query,
+          sortBy: "relevance",
+          filters: {},
+        });
+        const cursor =
+          request.cursor && decodeSearchCursor(request.cursor, secret);
+        if (cursor) expect(cursor.w).toBe(windowId);
+        const start = cursor?.p ?? 0;
+        const end = start + request.limit;
+        const hasMore = end < items.length;
+        return {
+          items: items.slice(start, end),
+          search: {
+            hasMore,
+            nextCursor: hasMore
+              ? encodeSearchCursor({ v: 1, w: windowId, p: end }, secret)
+              : null,
+          },
+        };
+      });
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (const page of [1, 2]) {
+        const input: { query: string; cursor?: string } = {
+          query,
+          ...(cursor ? { cursor } : {}),
+        };
+        const call = {
+          ...SCOPE,
+          capability: "list_files" as const,
+          input,
+          toolCallId: `drive-${page}`,
+        };
+        toolCallFindUniqueMock.mockResolvedValue(null);
+        const live = await service.executeTool(call);
+        const data = toolCallUpdateManyMock.mock.lastCall?.[0].data;
+        expect(data.status).toBe("COMPLETED");
+        const stored = JSON.stringify(data.result);
+        expect(stored).not.toContain("private-filename");
+        expect(Buffer.byteLength(stored)).toBeLessThanOrEqual(
+          TOOL_RESULT_MAX_BYTES,
+        );
+        toolCallFindUniqueMock.mockResolvedValue({
+          ...data,
+          capability: call.capability,
+          inputHash: actionInputHash(input),
+          result: JSON.parse(stored),
+        });
+        const replay = (await service.executeTool(call)) as {
+          files: { id: string; name: string }[];
+          hasMore: boolean;
+          nextCursor: string | null;
+        };
+        expect(replay.files.map((file) => file.id)).toEqual(
+          items.slice(seen.length, seen.length + 20).map((file) => file.id),
+        );
+        expect(fitToolResult(call.capability, live)).toBe(live);
+        expect(fitToolResult(call.capability, replay)).toBe(replay);
+        if (page === 1)
+          expect(replay.files[0].name).toBe("[Sensitive value removed]");
+        expect(replay.hasMore).toBe(page === 1);
+        cursor = replay.nextCursor;
+        seen.push(...replay.files.map((file) => file.id));
+      }
+      expect(cursor).toBeNull();
+      expect(seen).toEqual(items.map((file) => file.id));
+      expect(files.search).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(fundraising.FUNDRAISING_CAPABILITIES)(
+      "returns and records the %s handler result",
+      async (capability) => {
+        const service = serviceForDispatch();
+        const result = { found: 10 };
+        const handler = vi.fn().mockResolvedValue(result);
+        service["executeFundraisingTool"] = handler;
+        const call = {
+          ...SCOPE,
+          capability,
+          toolCallId: "research",
+          input: {},
+        };
+
+        await expect(service.executeTool(call)).resolves.toEqual(result);
+        expect(handler).toHaveBeenCalledWith(call, expect.anything());
+        expect(toolCallUpdateManyMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ status: "COMPLETED", result }),
+          }),
+        );
+      },
+    );
+
+    it.each([
+      { capability: "find_investors", input: {}, paid: true },
+      {
+        capability: "investor_warm_paths",
+        input: { contactId: SCOPE.sokoBotId, research: true },
+        paid: true,
+      },
+      {
+        capability: "investor_warm_paths",
+        input: { contactId: SCOPE.sokoBotId },
+        paid: false,
+      },
+    ] as const)(
+      "handles an interrupted $capability call according to its cost (paid=$paid)",
+      async ({ capability, input, paid }) => {
+        const service = serviceForDispatch();
+        const call = { ...SCOPE, capability, toolCallId: "interrupted", input };
+        toolCallFindUniqueMock.mockResolvedValue({
+          id: "receipt",
+          ...call,
+          inputHash: actionInputHash(input),
+          status: "PENDING",
+        });
+        const handler = vi.fn().mockResolvedValue({ paths: [] });
+        service["executeFundraisingTool"] = handler;
+        if (paid) {
+          await expect(service.executeTool(call)).rejects.toThrow(
+            SokoBotRuntimeConflictError,
+          );
+          expect(handler).not.toHaveBeenCalled();
+        } else {
+          await expect(service.executeTool(call)).resolves.toEqual({
+            paths: [],
+          });
+          expect(handler).toHaveBeenCalledOnce();
+        }
+      },
+    );
+
+    it.each([false, true])(
+      "retains the paid operation if a refusal follows dispatch (dispatched=%s)",
+      async (dispatched) => {
+        const service = serviceForDispatch();
+        workspaceFindUniqueMock.mockResolvedValueOnce({
+          organizationId: "org_1",
+        });
+        getEnvMock.mockReturnValue({
+          ...getEnvMock(),
+          FUNDRAISING_ORGANIZATION_IDS: ["org_1"],
+        });
+        const provider = vi.spyOn(exaAgent, "runExaAgent").mockResolvedValue({
+          runId: "research",
+          costUsd: 0.01,
+          structured: {},
+          text: null,
+          citations: [],
+        });
+        const research = vi
+          .spyOn(portfolio, "researchPortfolio")
+          .mockImplementation(async (_actor, _contact, deps) => {
+            if (dispatched)
+              await deps?.run({
+                query: "portfolio",
+                effort: "medium",
+                outputSchema: {},
+              });
+            throw badRequest("Contact left the investor list");
+          });
+        try {
+          await expect(
+            service.executeTool({
+              ...SCOPE,
+              capability: "investor_warm_paths",
+              input: { contactId: SCOPE.sokoBotId, research: true },
+              toolCallId: "warm",
+            }),
+          ).rejects.toThrow("Contact left the investor list");
+          expect(provider).toHaveBeenCalledTimes(dispatched ? 1 : 0);
+          const data = toolCallUpdateManyMock.mock.lastCall?.[0].data;
+          expect(data.disposition).toBe(dispatched ? "UNKNOWN" : "REJECTED");
+          if (dispatched) expect(data).not.toHaveProperty("operationKey");
+          else expect(data.operationKey).toBeNull();
+        } finally {
+          research.mockRestore();
+          provider.mockRestore();
+        }
+      },
+    );
+
+    it("checks current fundraising access before returning a completed search receipt", async () => {
+      const service = serviceForDispatch();
+      const call = {
+        ...SCOPE,
+        capability: "find_investors",
+        toolCallId: "search",
+        input: {},
+      } as const;
+      const result = { found: 10 };
+      const handler = vi.fn().mockResolvedValue(result);
+      service["executeFundraisingTool"] = handler;
+      await expect(service.executeTool(call)).resolves.toEqual(result);
+      toolCallFindUniqueMock.mockResolvedValue({
+        ...call,
+        id: "receipt",
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        inputHash: actionInputHash(call.input),
+        result,
+      });
+      const policy = vi
+        .spyOn(fundraising, "fundraisingActor")
+        .mockResolvedValueOnce({
+          workspaceId: SCOPE.workspaceId,
+          userId: SCOPE.userId,
+          sokoBotId: SCOPE.sokoBotId,
+          organizationId: "org",
+        })
+        .mockRejectedValueOnce(new Error("Fundraising disabled"));
+      try {
+        await expect(service.executeTool(call)).resolves.toEqual(result);
+        await expect(service.executeTool(call)).rejects.toThrow(
+          "Fundraising disabled",
+        );
+        expect(policy).toHaveBeenCalledTimes(2);
+        expect(handler).toHaveBeenCalledOnce();
+      } finally {
+        policy.mockRestore();
+      }
+    });
+
+    it("fails a tool without a Core handler instead of recording an empty success", async () => {
+      const service = serviceForDispatch();
+      await expect(
+        service.executeTool({
+          ...SCOPE,
+          capability: "workspace_read",
+          toolCallId: "misrouted",
+          input: { path: "brief.md" },
+        }),
+      ).rejects.toThrow(SokoBotRuntimeValidationError);
+      expect(toolCallUpdateManyMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: "FAILED" }),
+        }),
+      );
+    });
+  });
+
   it("marks SEO workspace reads and replays as untrusted before another unapproved paid request", async () => {
     const projectId = "01960001-0001-7001-8001-000000000099";
     const input = { projectId };
@@ -1030,6 +1742,122 @@ describe("SokoBotRuntimeService authorization", () => {
       }
     },
   );
+
+  it("rejects non-UUID preview_result references before Prisma queries while keeping text task ids", async () => {
+    turnFindUniqueMock.mockResolvedValue({
+      userMessage: "Show the project chooser",
+      id: SCOPE.turnId,
+      sokoBotId: SCOPE.sokoBotId,
+      requestedByUserId: SCOPE.userId,
+      workspaceId: SCOPE.workspaceId,
+      capabilityNames: ["preview_result"],
+      contextSnapshot: {
+        id: "01960001-0001-7001-8001-000000000004",
+        packet: {
+          trigger: { askedBy: { kind: "OWNER" } },
+          memory: { version: 1 },
+        },
+      },
+      eveSessionId: SCOPE.sessionId,
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: { archivedAt: null, status: "RUNNING" },
+    });
+    toolCallFindUniqueMock.mockResolvedValue(null);
+
+    const runtime = new SokoBotRuntimeService();
+    await expect(
+      runtime.executeTool({
+        ...SCOPE,
+        capability: "preview_result",
+        toolCallId: "call_preview_bad_project_selection",
+        input: {
+          reference: {
+            kind: "project_selection",
+            projectIds: ["Acme Marketing"],
+          },
+        },
+      }),
+    ).rejects.toThrow("not a valid Project UUID");
+
+    await expect(
+      runtime.executeTool({
+        ...SCOPE,
+        capability: "preview_result",
+        toolCallId: "call_preview_bad_social_post",
+        input: {
+          reference: {
+            kind: "social_post",
+            id: "01960001-0001-7001-8001-000000000009",
+            projectId: "acme-slug",
+          },
+        },
+      }),
+    ).rejects.toThrow("not a valid Project UUID");
+
+    await expect(
+      runtime.executeTool({
+        ...SCOPE,
+        capability: "preview_result",
+        toolCallId: "call_preview_bad_file",
+        input: {
+          reference: { kind: "file", id: "notes.md" },
+        },
+      }),
+    ).rejects.toThrow("not a valid file UUID");
+  });
+
+  it.each([
+    "cjd9pxjb80001fz3fp1l6oade",
+    "01960001-0001-7001-8001-000000000009",
+  ])("opens an authorized job preview for stored ID %s", async (id) => {
+    turnFindUniqueMock.mockResolvedValue({
+      userMessage: "Show the finished job",
+      id: SCOPE.turnId,
+      sokoBotId: SCOPE.sokoBotId,
+      requestedByUserId: SCOPE.userId,
+      workspaceId: SCOPE.workspaceId,
+      capabilityNames: ["preview_result"],
+      contextSnapshot: {
+        id: "01960001-0001-7001-8001-000000000004",
+        packet: {
+          trigger: { askedBy: { kind: "OWNER" } },
+          memory: { version: 1 },
+        },
+      },
+      eveSessionId: SCOPE.sessionId,
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: { archivedAt: null, status: "RUNNING" },
+    });
+    toolCallFindUniqueMock.mockResolvedValue(null);
+    jobFindFirstMock.mockResolvedValue({
+      id,
+      name: "Completed work",
+      jobType: "FREE",
+      agentId: "agent",
+      agent: { name: "Researcher", icon: null },
+      input: null,
+      inputSchema: null,
+      result: "Finished.",
+      events: [],
+    });
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "preview_result",
+        toolCallId: "call_preview_saved_job",
+        input: { reference: { kind: "job", id } },
+      }),
+    ).resolves.toMatchObject({
+      reference: { kind: "job", id },
+      data: { title: "Completed work" },
+    });
+  });
   it("stops a turn already running when the administrator switch is thrown", async () => {
     // The switch has to reach work that started before it was thrown, not only
     // new turns; authorize runs before every tool call, so it stops there.
@@ -1071,6 +1899,69 @@ describe("SokoBotRuntimeService authorization", () => {
       ).rejects.toThrow("Capability is not granted for this turn");
       expect(transactionTaskCreateMock).not.toHaveBeenCalled();
       expect(transactionTaskUpdateMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["SCHEDULE", false],
+    ["ADMIN_RETRY", false],
+    ["SCHEDULE", true],
+    ["ADMIN_RETRY", true],
+  ] as const)(
+    "guards context and reads for %s meeting packets (rebuilt: %s)",
+    async (source, rebuilt) => {
+      scheduleRunOriginMock.mockResolvedValue({
+        scheduledFor: new Date("2026-11-19T13:30:00.000Z"),
+        schedule: { systemKey: "meeting-prep" },
+      });
+      turnFindUniqueMock.mockResolvedValue({
+        id: SCOPE.turnId,
+        sokoBotId: SCOPE.sokoBotId,
+        requestedByUserId: SCOPE.userId,
+        workspaceId: SCOPE.workspaceId,
+        eveSessionId: SCOPE.sessionId,
+        status: "RUNNING",
+        source,
+        clientTurnId:
+          "admin-schedule-retry:01960001-0001-7001-8001-000000000045:operation",
+        classifierVersion: "soko-bot-system-route-v1",
+        classification: rebuilt
+          ? {
+              systemKey: "meeting-prep",
+              ...(source === "ADMIN_RETRY"
+                ? { meetingPrepSlot: "2026-11-19T13:30:00.000Z" }
+                : {}),
+            }
+          : {
+              rationaleSummary:
+                source === "SCHEDULE"
+                  ? "Meeting prep: brief the owner, change nothing."
+                  : "Operator retry on the failed turn's route.",
+            },
+        capabilityNames: ["search_inbox"],
+        contextSnapshot: { id: "snapshot", packet: {} },
+        createdAt: new Date(),
+        deadlineAt: new Date(Date.now() + 60_000),
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        sokoBot: { userId: SCOPE.userId, archivedAt: null, status: "RUNNING" },
+      });
+      const service = new SokoBotRuntimeService();
+      if (rebuilt) {
+        await expect(service.authorize(SCOPE)).resolves.toMatchObject({
+          meetingPrep: true,
+          grant: { capabilities: [] },
+        });
+        await expect(
+          service.authorize({ ...SCOPE, capability: "search_inbox" }),
+        ).rejects.toThrow("Capability is not granted for this turn");
+        return;
+      }
+      await expect(
+        service.authorize({ ...SCOPE, capability: "search_inbox" }),
+      ).rejects.toThrow("rebuild meeting evidence");
+      await expect(service.authorize(SCOPE)).rejects.toThrow(
+        "rebuild meeting evidence",
+      );
     },
   );
 
@@ -1217,7 +2108,7 @@ describe("SokoBotRuntimeService authorization", () => {
       });
     });
 
-    it("introduces a shared bot in its system prompt with no owner", async () => {
+    it("introduces a shared bot in its turn preamble with no owner", async () => {
       turnFindUniqueMock.mockResolvedValue(ownerPacketTurn(null));
       contextSnapshotFindFirstMock.mockResolvedValue({
         packet: {},
@@ -1233,7 +2124,7 @@ describe("SokoBotRuntimeService authorization", () => {
       const context = await new SokoBotRuntimeService().getContext({
         ...SCOPE,
       });
-      const persona = context.version.systemPrompt.split("\n\n")[0];
+      const persona = (context.version.turnPreamble ?? "").split("\n\n")[0];
       expect(persona).toContain(
         "Your name is Scout. You are a shared team assistant",
       );
@@ -1257,7 +2148,7 @@ describe("SokoBotRuntimeService authorization", () => {
       const context = await new SokoBotRuntimeService().getContext({
         ...SCOPE,
       });
-      expect(context.version.systemPrompt).toContain(
+      expect(context.version.turnPreamble).toContain(
         "Your name is Jarvis. You are Ana's personal assistant",
       );
     });
@@ -1724,6 +2615,7 @@ describe("SokoBotRuntimeService authorization", () => {
       files: [],
       linksFrom: [],
       linksTo: [],
+      _count: { subtasks: 0 },
     });
 
     const service = new SokoBotRuntimeService();
@@ -1757,6 +2649,7 @@ describe("SokoBotRuntimeService authorization", () => {
       files: [],
       linksFrom: [],
       linksTo: [],
+      _count: { subtasks: 0 },
     });
     const read = await service["readTask"](
       {
@@ -1805,6 +2698,7 @@ describe("SokoBotRuntimeService authorization", () => {
       files: [],
       linksFrom: [],
       linksTo: [],
+      _count: { subtasks: 0 },
     });
     const teammateRead = await service["readTask"](
       {
@@ -1841,6 +2735,7 @@ describe("SokoBotRuntimeService authorization", () => {
       files: [],
       linksFrom: [],
       linksTo: [],
+      _count: { subtasks: 0 },
     });
     const sharedRead = await service["readTask"](
       {
@@ -1859,6 +2754,38 @@ describe("SokoBotRuntimeService authorization", () => {
         data: expect.objectContaining({ status: "COMPLETED" }),
       }),
     );
+  });
+
+  it("counts every sub-task the turn can read, also past the ones it lists", async () => {
+    const subtasks = Array.from({ length: 25 }, (_, index) => ({
+      id: `step_${index}`,
+      name: `Step ${index}`,
+      status: "DRAFT",
+    }));
+    taskFindFirstMock.mockResolvedValue({
+      id: "task_1",
+      name: "Launch",
+      status: "READY",
+      parentTaskId: null,
+      events: [],
+      files: [],
+      subtasks,
+      linksFrom: [],
+      linksTo: [],
+      _count: { subtasks: 40 },
+    });
+    const read = await new SokoBotRuntimeService()["readTask"](
+      {
+        turn: { ...SCOPE, id: SCOPE.turnId, actingUserId: SCOPE.userId },
+        askedByKind: "OWNER",
+        reader: { userId: SCOPE.userId, audience: "OWNER", sharedScope: null },
+      } as never,
+      "task_1",
+    );
+    expect(read).toMatchObject({ subtasks, subtaskCount: 40 });
+    // The count reads with the same filter as the listed sub-tasks.
+    const select = taskFindFirstMock.mock.calls.at(-1)?.[0]?.select;
+    expect(select._count.select.subtasks.where).toEqual(select.subtasks.where);
   });
 
   it("opens archive history only on work the person it acts for owns", async () => {
@@ -2031,6 +2958,7 @@ describe("SokoBotRuntimeService authorization", () => {
                   { type: "RELATED", note: null, toTask: secretPeer },
                 ],
             linksTo: [],
+            _count: { subtasks: 0 },
           };
         },
       );
@@ -2120,20 +3048,30 @@ describe("SokoBotRuntimeService authorization", () => {
         name: "Launch announcement copy",
         status: "DRAFT",
         updatedAt,
+        dueOn: new Date("2026-11-20T00:00:00.000Z"),
+        number: 7,
         ownerId: "user_2",
         owner: { name: "Patrick" },
         assignee: null,
         assigneeUser: null,
         assigneeSokoBot: null,
-        project: null,
+        project: { id: "proj-1", name: "Launch", identifier: "LCH" },
         events: [],
       },
     ]);
     taskCountMock.mockResolvedValue(1);
     // Two debits and a refund: only what was billed counts.
     taskChargeEventsMock.mockResolvedValueOnce([
-      { taskId: "task-1", transaction: { amount: -4_000_000_000_000n } },
-      { taskId: "task-1", transaction: { amount: -213_100_000_000n } },
+      {
+        taskId: "task-1",
+        charge: { transaction: { amount: -4_000_000_000_000n } },
+      },
+      {
+        taskId: "task-1",
+        charge: { transaction: { amount: -213_100_000_000n } },
+      },
+      // A charge from before the link: its column alone is no charge.
+      { taskId: "task-1", transactionId: "txn_old", charge: null },
     ]);
 
     const result = await new SokoBotRuntimeService().executeTool({
@@ -2147,11 +3085,13 @@ describe("SokoBotRuntimeService authorization", () => {
       tasks: [
         {
           id: "task-1",
+          identifier: "LCH-7",
           name: "Launch announcement copy",
           status: "DRAFT",
+          dueOn: "2026-11-20",
           owner: "Patrick, a teammate (not your owner)",
           assignee: null,
-          project: null,
+          project: { id: "proj-1", name: "Launch" },
           idleDays: 5,
           updatedAt: updatedAt.toISOString(),
           creditsCharged: 421.31,
@@ -2161,7 +3101,29 @@ describe("SokoBotRuntimeService authorization", () => {
       total: 1,
       byStatus: {},
     });
-    const { where } = taskFindManyMock.mock.calls[0][0];
+    const { where } = taskCountMock.mock.calls[0][0];
+    // The description a reader sees: a hit only in the hidden `seo_audit` line is no hit.
+    // The same rule applies to the continuation's `seo_crawl_next` line.
+    // `seo_job` rows need a visible-text check for Light audits.
+    const visibleDescription = (word: string) => ({
+      OR: [
+        {
+          description: { contains: word, mode: "insensitive", not: null },
+          NOT: {
+            OR: [
+              { description: { contains: "seo\\_audit", mode: "insensitive" } },
+              {
+                description: {
+                  contains: "seo\\_crawl\\_next",
+                  mode: "insensitive",
+                },
+              },
+              { description: { contains: "seo\\_job", mode: "insensitive" } },
+            ],
+          },
+        },
+      ],
+    });
     expect(where.AND).toEqual(
       expect.arrayContaining([
         { workspaceId: SCOPE.workspaceId, archivedAt: null },
@@ -2170,19 +3132,87 @@ describe("SokoBotRuntimeService authorization", () => {
         {
           OR: [
             { name: { contains: "launch", mode: "insensitive" } },
-            { description: { contains: "launch", mode: "insensitive" } },
+            visibleDescription("launch"),
           ],
         },
         {
           OR: [
             { name: { contains: "copy", mode: "insensitive" } },
-            { description: { contains: "copy", mode: "insensitive" } },
+            visibleDescription("copy"),
           ],
         },
         { assigneeId: null, assigneeUserId: null, assigneeSokoBotId: null },
       ]),
     );
     expect(taskCountMock).toHaveBeenCalledWith({ where });
+  });
+
+  it("lists one Task's sub-tasks in checklist order and marks them (SOKD-279)", async () => {
+    const parentTaskId = "01960001-0001-7001-8001-0000000000aa";
+    turnFindUniqueMock.mockResolvedValue({
+      userMessage: "What are the steps of the offsite Task?",
+      id: SCOPE.turnId,
+      sokoBotId: SCOPE.sokoBotId,
+      requestedByUserId: SCOPE.userId,
+      workspaceId: SCOPE.workspaceId,
+      capabilityNames: ["list_tasks"],
+      contextSnapshot: {
+        id: "01960001-0001-7001-8001-000000000004",
+        packet: { memory: { version: 1 } },
+      },
+      eveSessionId: SCOPE.sessionId,
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: { archivedAt: null, status: "RUNNING" },
+    });
+    // No state: a checklist shows its done steps too.
+    const input = { parentTaskId };
+    toolCallFindUniqueMock.mockResolvedValue({
+      id: "01960001-0001-7001-8001-000000000011",
+      status: "PENDING",
+      capability: "list_tasks",
+      inputHash: createHash("sha256")
+        .update(JSON.stringify(input))
+        .digest("hex"),
+      updatedAt: new Date(0),
+    });
+    toolCallUpdateManyMock.mockResolvedValue({ count: 1 });
+    taskFindManyMock.mockResolvedValue([
+      {
+        id: "task-step",
+        name: "Book the venue",
+        status: "DRAFT",
+        updatedAt: new Date(),
+        dueOn: null,
+        number: null,
+        parentTaskId,
+        ownerId: SCOPE.userId,
+        owner: { name: "Owner" },
+        assignee: null,
+        assigneeUser: null,
+        assigneeSokoBot: null,
+        project: null,
+        events: [],
+      },
+    ]);
+    taskCountMock.mockResolvedValue(1);
+
+    const result = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "list_tasks",
+      toolCallId: "call_list_subtasks",
+      input,
+    });
+
+    expect(result).toMatchObject({
+      tasks: [{ id: "task-step", parentTaskId }],
+    });
+    const { where, orderBy } = taskFindManyMock.mock.calls[0][0];
+    expect(where.AND).toContainEqual({ parentTaskId });
+    expect(JSON.stringify(where)).not.toContain("notIn");
+    expect(orderBy).toEqual([{ position: "asc" }, { id: "asc" }]);
   });
 
   it("filters by exact status and counts every match by status", async () => {
@@ -2632,6 +3662,7 @@ describe("SokoBotRuntimeService authorization", () => {
       files: [],
       linksFrom: [],
       linksTo: [],
+      _count: { subtasks: 0 },
     };
     taskFindFirstMock.mockResolvedValue(rawResult);
 
@@ -2713,7 +3744,10 @@ describe("SokoBotRuntimeService authorization", () => {
     [
       "update_schedule",
       "updateSokoBotSchedule",
-      { scheduleId: "01960001-0001-7001-8001-0000000000cc", prompt: "New" },
+      {
+        scheduleId: "01960001-0001-7001-8001-0000000000cc",
+        prompt: "New",
+      },
     ],
   ] as const)(
     "runs %s on the turn's own bot, member and workspace",
@@ -2756,6 +3790,11 @@ describe("SokoBotRuntimeService authorization", () => {
           }),
           expect.anything(),
         );
+        if (capability === "update_schedule") {
+          const [updateInput] = spy.mock.calls[0] ?? [];
+          expect(updateInput).not.toHaveProperty("capabilityNames");
+          expect(updateInput).not.toHaveProperty("explicitCapabilities");
+        }
       } finally {
         spy.mockRestore();
       }
@@ -2827,6 +3866,2159 @@ describe("SokoBotRuntimeService authorization", () => {
         taskId: "task_created",
       }),
     });
+  });
+
+  it("deduplicates EVENT create_task retries across omitted and explicit triggeringTaskId in both directions while keeping single-claim protection during cutover", async () => {
+    const TRIGGER_TASK_ID = "01960001-0001-7001-8001-000000000099";
+    const TRIGGER_EVENT_ID = "evt_trigger_done";
+    turnFindUniqueMock.mockResolvedValue({
+      userMessage: "Follow up on the finished task",
+      id: SCOPE.turnId,
+      sokoBotId: SCOPE.sokoBotId,
+      requestedByUserId: SCOPE.userId,
+      workspaceId: SCOPE.workspaceId,
+      source: "EVENT",
+      capabilityNames: ["create_task"],
+      contextSnapshot: {
+        id: "01960001-0001-7001-8001-000000000004",
+        packet: { memory: { version: 1 } },
+      },
+      eveSessionId: SCOPE.sessionId,
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: {
+        archivedAt: null,
+        status: "RUNNING",
+      },
+    });
+    eventClaims.inbox.mockResolvedValue([
+      {
+        entityId: TRIGGER_TASK_ID,
+        eventId: TRIGGER_EVENT_ID,
+        designatedHandlerBotId: SCOPE.sokoBotId,
+      },
+    ]);
+    transactionTaskFindFirstMock.mockResolvedValue({
+      assigneeSokoBotId: null,
+      events: [{ id: TRIGGER_EVENT_ID, sokoBotId: null }],
+    });
+
+    type StoredToolCall = {
+      id: string;
+      turnId: string;
+      toolCallId: string;
+      capability: string;
+      operationKey: string | null;
+      inputHash: string;
+      input?: unknown;
+      status: string;
+      disposition: string | null;
+      result: unknown;
+    };
+    const callsByToolCallId = new Map<string, StoredToolCall>();
+    const callsByOperationKey = new Map<string, StoredToolCall>();
+    const claimsByKey = new Map<
+      string,
+      {
+        id: string;
+        turnId: string;
+        handlerBotId: string;
+        receiptId: string | null;
+      }
+    >();
+    const createdTasks: Array<{ id: string; name: string }> = [];
+
+    const lookupCall = (where: {
+      turnId_toolCallId?: { turnId: string; toolCallId: string };
+      operationKey?: string;
+    }) => {
+      if (where.turnId_toolCallId) {
+        return (
+          callsByToolCallId.get(
+            `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`,
+          ) ?? null
+        );
+      }
+      if (where.operationKey) {
+        return callsByOperationKey.get(where.operationKey) ?? null;
+      }
+      return null;
+    };
+
+    toolCallFindUniqueMock.mockImplementation(async ({ where }) =>
+      lookupCall(where),
+    );
+    transactionToolCallFindUniqueMock.mockImplementation(async ({ where }) =>
+      lookupCall(where),
+    );
+    transactionToolCallFindManyMock.mockImplementation(
+      async ({
+        where,
+      }: {
+        where?: {
+          turnId?: string;
+          capability?: string;
+          operationKey?: { not: null };
+        };
+      }) =>
+        Array.from(callsByToolCallId.values()).filter(
+          (row) =>
+            (!where?.turnId || row.turnId === where.turnId) &&
+            (!where?.capability || row.capability === where.capability) &&
+            (!where?.operationKey?.not || row.operationKey !== null),
+        ),
+    );
+    transactionToolCallCreateMock.mockImplementation(
+      async ({
+        data,
+      }: {
+        data: {
+          turnId: string;
+          toolCallId: string;
+          capability: string;
+          operationKey: string | null;
+          inputHash: string;
+          input?: unknown;
+        };
+      }) => {
+        const row: StoredToolCall = {
+          id: `receipt_${data.toolCallId}`,
+          turnId: data.turnId,
+          toolCallId: data.toolCallId,
+          capability: data.capability,
+          operationKey: data.operationKey,
+          inputHash: data.inputHash,
+          input: data.input ?? null,
+          status: "PENDING",
+          disposition: null,
+          result: null,
+        };
+        callsByToolCallId.set(`${row.turnId}:${row.toolCallId}`, row);
+        if (row.operationKey) callsByOperationKey.set(row.operationKey, row);
+        return row;
+      },
+    );
+    transactionToolCallUpdateMock.mockImplementation(
+      async ({
+        where,
+        data,
+      }: {
+        where: { turnId_toolCallId: { turnId: string; toolCallId: string } };
+        data: {
+          status?: string;
+          disposition?: string;
+          result?: unknown;
+        };
+      }) => {
+        const key = `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`;
+        const row = callsByToolCallId.get(key);
+        if (!row) throw new Error(`Missing tool call ${key}`);
+        if (data.status !== undefined) row.status = data.status;
+        if (data.disposition !== undefined) row.disposition = data.disposition;
+        if (data.result !== undefined) row.result = data.result;
+        return row;
+      },
+    );
+    eventClaims.findUnique.mockImplementation(
+      async ({
+        where,
+      }: {
+        where: {
+          taskId_triggeringEventId_actionKind: {
+            taskId: string;
+            triggeringEventId: string;
+            actionKind: string;
+          };
+        };
+      }) => {
+        const k = where.taskId_triggeringEventId_actionKind;
+        return (
+          claimsByKey.get(
+            `${k.taskId}:${k.triggeringEventId}:${k.actionKind}`,
+          ) ?? null
+        );
+      },
+    );
+    eventClaims.create.mockImplementation(
+      async ({
+        data,
+      }: {
+        data: {
+          taskId: string;
+          triggeringEventId: string;
+          actionKind: string;
+          handlerBotId: string;
+          turnId: string;
+        };
+      }) => {
+        const key = `${data.taskId}:${data.triggeringEventId}:${data.actionKind}`;
+        const row = {
+          id: `claim_${claimsByKey.size + 1}`,
+          turnId: data.turnId,
+          handlerBotId: data.handlerBotId,
+          receiptId: null,
+        };
+        claimsByKey.set(key, row);
+        return { id: row.id };
+      },
+    );
+    eventClaims.update.mockImplementation(
+      async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { receiptId: string };
+      }) => {
+        for (const claim of claimsByKey.values()) {
+          if (claim.id === where.id) claim.receiptId = data.receiptId;
+        }
+        return {};
+      },
+    );
+    transactionTaskCreateMock.mockImplementation(
+      async ({ data }: { data: { name: string; status: TaskStatus } }) => {
+        const id = `task_followup_${createdTasks.length + 1}`;
+        createdTasks.push({ id, name: data.name });
+        return {
+          id,
+          name: data.name,
+          status: data.status,
+          assigneeId: null,
+        };
+      },
+    );
+
+    const service = new SokoBotRuntimeService();
+    try {
+      // 1. Omitting triggeringTaskId creates the follow-up Task.
+      const first = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_followup_1_omitted",
+        input: { name: "Draft follow-up brief", status: "DRAFT" },
+      });
+      expect(first).toMatchObject({
+        id: "task_followup_1",
+        name: "Draft follow-up brief",
+      });
+
+      // 2. Retrying with a new toolCallId and explicit triggeringTaskId replays the same Task.
+      const retryExplicit = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_followup_1_explicit",
+        input: {
+          name: "Draft follow-up brief",
+          status: "DRAFT",
+          triggeringTaskId: TRIGGER_TASK_ID,
+        },
+      });
+      expect(retryExplicit).toEqual(first);
+      expect(createdTasks).toHaveLength(1);
+      expect(callsByOperationKey.size).toBe(1);
+
+      // 3. A distinct second create_task in the same EVENT turn succeeds
+      //    (Deploy 2: same-turn multi-CREATE_TASK after Deploy 1's dual-key
+      //    reader is live) and its omitted-trigger retry replays it too.
+      const second = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_followup_2_distinct",
+        input: {
+          name: "Prepare follow-up deck",
+          status: "DRAFT",
+          triggeringTaskId: TRIGGER_TASK_ID,
+        },
+      });
+      expect(second).toMatchObject({
+        id: "task_followup_2",
+        name: "Prepare follow-up deck",
+      });
+      const retrySecondOmitted = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_followup_2_omitted",
+        input: { name: "Prepare follow-up deck", status: "DRAFT" },
+      });
+      expect(retrySecondOmitted).toEqual(second);
+      expect(createdTasks).toHaveLength(2);
+      expect(callsByOperationKey.size).toBe(2);
+
+      // 4. Reverse direction (explicit first, omitted retry) on a fresh store
+      //    also reuses one reservation and creates one Task.
+      callsByToolCallId.clear();
+      callsByOperationKey.clear();
+      claimsByKey.clear();
+      createdTasks.length = 0;
+
+      const firstExplicit = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_followup_rev_explicit",
+        input: {
+          name: "Prepare follow-up deck",
+          status: "DRAFT",
+          triggeringTaskId: TRIGGER_TASK_ID,
+        },
+      });
+      const retryOmitted = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_followup_rev_omitted",
+        input: { name: "Prepare follow-up deck", status: "DRAFT" },
+      });
+      expect(retryOmitted).toEqual(firstExplicit);
+      expect(createdTasks).toHaveLength(1);
+      expect(callsByOperationKey.size).toBe(1);
+    } finally {
+      eventClaims.inbox.mockReset();
+      eventClaims.findUnique.mockReset();
+      eventClaims.create.mockReset();
+      eventClaims.update.mockReset();
+      transactionTaskFindFirstMock.mockReset();
+      transactionTaskCreateMock.mockReset();
+      toolCallFindUniqueMock.mockReset();
+      transactionToolCallFindUniqueMock.mockReset();
+      transactionToolCallFindManyMock.mockReset();
+      transactionToolCallCreateMock.mockReset();
+      transactionToolCallUpdateMock.mockReset();
+    }
+  });
+
+  it("keeps 1 reservation and 1 Task across all 12 Deploy 1 <-> Deploy 2 mixed-version writer/trigger cells and interleaved PENDING retries", async () => {
+    const TRIGGER_TASK_ID = "01960001-0001-7001-8001-000000000097";
+    const TRIGGER_EVENT_ID = "evt_trigger_matrix";
+    const omittedInput = { name: "Send summary", status: "DRAFT" };
+    const explicitInput = {
+      name: "Send summary",
+      status: "DRAFT",
+      triggeringTaskId: TRIGGER_TASK_ID,
+    };
+
+    const formInput = (form: "omitted" | "explicit") =>
+      form === "omitted" ? omittedInput : explicitInput;
+
+    const opKeyFor = (raw: Record<string, unknown>) =>
+      actionOperationKey({
+        workspaceId: SCOPE.workspaceId,
+        principalId: SCOPE.userId,
+        intentRevision: SCOPE.turnId,
+        capability: "create_task",
+        inputHash: actionInputHash(raw),
+      });
+
+    type MatrixCell = {
+      firstWriter: "deploy1" | "deploy2";
+      retryWriter: "deploy1" | "deploy2";
+      firstForm: "omitted" | "explicit";
+      retryForm: "omitted" | "explicit";
+    };
+    const cells: MatrixCell[] = [];
+    for (const [firstWriter, retryWriter] of [
+      ["deploy1", "deploy2"],
+      ["deploy2", "deploy1"],
+      ["deploy2", "deploy2"],
+    ] as const) {
+      for (const firstForm of ["omitted", "explicit"] as const) {
+        for (const retryForm of ["omitted", "explicit"] as const) {
+          cells.push({ firstWriter, retryWriter, firstForm, retryForm });
+        }
+      }
+    }
+
+    const service = new SokoBotRuntimeService();
+    try {
+      for (const cell of cells) {
+        turnFindUniqueMock.mockResolvedValue({
+          userMessage: "Follow up on the finished task",
+          id: SCOPE.turnId,
+          sokoBotId: SCOPE.sokoBotId,
+          requestedByUserId: SCOPE.userId,
+          workspaceId: SCOPE.workspaceId,
+          source: "EVENT",
+          capabilityNames: ["create_task"],
+          contextSnapshot: {
+            id: "01960001-0001-7001-8001-000000000004",
+            packet: { memory: { version: 1 } },
+          },
+          eveSessionId: SCOPE.sessionId,
+          status: "RUNNING",
+          createdAt: new Date(),
+          deadlineAt: new Date(Date.now() + 60_000),
+          leaseExpiresAt: new Date(Date.now() + 60_000),
+          sokoBot: { archivedAt: null, status: "RUNNING" },
+        });
+        eventClaims.inbox.mockResolvedValue([
+          {
+            entityId: TRIGGER_TASK_ID,
+            eventId: TRIGGER_EVENT_ID,
+            designatedHandlerBotId: SCOPE.sokoBotId,
+          },
+        ]);
+        transactionTaskFindFirstMock.mockResolvedValue({
+          assigneeSokoBotId: null,
+          events: [{ id: TRIGGER_EVENT_ID, sokoBotId: null }],
+        });
+
+        type Row = {
+          id: string;
+          turnId: string;
+          toolCallId: string;
+          capability: string;
+          operationKey: string | null;
+          inputHash: string;
+          status: string;
+          disposition: string | null;
+          result: unknown;
+        };
+        const rowsByCallId = new Map<string, Row>();
+        const rowsByOpKey = new Map<string, Row>();
+        const claims = new Map<
+          string,
+          {
+            id: string;
+            turnId: string;
+            handlerBotId: string;
+            receiptId: string | null;
+          }
+        >();
+        const createdTasks: Array<{ id: string; name: string }> = [];
+
+        const lookup = (where: {
+          turnId_toolCallId?: { turnId: string; toolCallId: string };
+          operationKey?: string;
+        }) => {
+          if (where.turnId_toolCallId) {
+            return (
+              rowsByCallId.get(
+                `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`,
+              ) ?? null
+            );
+          }
+          if (where.operationKey) {
+            return rowsByOpKey.get(where.operationKey) ?? null;
+          }
+          return null;
+        };
+
+        toolCallFindUniqueMock.mockImplementation(async ({ where }) =>
+          lookup(where),
+        );
+        transactionToolCallFindUniqueMock.mockImplementation(
+          async ({ where }) => lookup(where),
+        );
+        transactionToolCallCreateMock.mockImplementation(
+          async ({
+            data,
+          }: {
+            data: {
+              turnId: string;
+              toolCallId: string;
+              capability: string;
+              operationKey: string | null;
+              inputHash: string;
+            };
+          }) => {
+            const row: Row = {
+              id: `receipt_${data.toolCallId}`,
+              turnId: data.turnId,
+              toolCallId: data.toolCallId,
+              capability: data.capability,
+              operationKey: data.operationKey,
+              inputHash: data.inputHash,
+              status: "PENDING",
+              disposition: null,
+              result: null,
+            };
+            rowsByCallId.set(`${row.turnId}:${row.toolCallId}`, row);
+            if (row.operationKey) rowsByOpKey.set(row.operationKey, row);
+            return row;
+          },
+        );
+        transactionToolCallUpdateMock.mockImplementation(
+          async ({
+            where,
+            data,
+          }: {
+            where: {
+              turnId_toolCallId: { turnId: string; toolCallId: string };
+            };
+            data: { status?: string; disposition?: string; result?: unknown };
+          }) => {
+            const row = rowsByCallId.get(
+              `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`,
+            );
+            if (!row) throw new Error("missing tool call");
+            if (data.status !== undefined) row.status = data.status;
+            if (data.disposition !== undefined)
+              row.disposition = data.disposition;
+            if (data.result !== undefined) row.result = data.result;
+            return row;
+          },
+        );
+        eventClaims.findUnique.mockImplementation(
+          async ({
+            where,
+          }: {
+            where: {
+              taskId_triggeringEventId_actionKind: {
+                taskId: string;
+                triggeringEventId: string;
+                actionKind: string;
+              };
+            };
+          }) => {
+            const k = where.taskId_triggeringEventId_actionKind;
+            return (
+              claims.get(
+                `${k.taskId}:${k.triggeringEventId}:${k.actionKind}`,
+              ) ?? null
+            );
+          },
+        );
+        eventClaims.create.mockImplementation(
+          async ({
+            data,
+          }: {
+            data: {
+              taskId: string;
+              triggeringEventId: string;
+              actionKind: string;
+              handlerBotId: string;
+              turnId: string;
+            };
+          }) => {
+            const key = `${data.taskId}:${data.triggeringEventId}:${data.actionKind}`;
+            const claim = {
+              id: `claim_${claims.size + 1}`,
+              turnId: data.turnId,
+              handlerBotId: data.handlerBotId,
+              receiptId: null,
+            };
+            claims.set(key, claim);
+            return { id: claim.id };
+          },
+        );
+        eventClaims.update.mockImplementation(
+          async ({
+            where,
+            data,
+          }: {
+            where: { id: string };
+            data: { receiptId: string };
+          }) => {
+            for (const claim of claims.values()) {
+              if (claim.id === where.id) claim.receiptId = data.receiptId;
+            }
+            return {};
+          },
+        );
+        transactionTaskCreateMock.mockImplementation(
+          async ({ data }: { data: { name: string; status: TaskStatus } }) => {
+            const id = `task_${createdTasks.length + 1}`;
+            createdTasks.push({ id, name: data.name });
+            return {
+              id,
+              name: data.name,
+              status: data.status,
+              assigneeId: null,
+            };
+          },
+        );
+
+        // Deploy 1 (#8294) worker semantics already live on mainnet: dual-key
+        // lookup across omitted/explicit trigger spellings + single-claim.
+        const runDeploy1Worker = (
+          toolCallId: string,
+          raw: Record<string, unknown>,
+        ) => {
+          const alt =
+            raw.triggeringTaskId === TRIGGER_TASK_ID
+              ? omittedInput
+              : explicitInput;
+          const inputHash = actionInputHash(raw);
+          const altHash = actionInputHash(alt);
+          const opKey = opKeyFor(raw);
+          const altOpKey = opKeyFor(alt);
+          const existing =
+            rowsByCallId.get(`${SCOPE.turnId}:${toolCallId}`) ??
+            rowsByOpKey.get(opKey) ??
+            rowsByOpKey.get(altOpKey) ??
+            null;
+          if (existing) {
+            if (
+              existing.inputHash !== inputHash &&
+              existing.inputHash !== altHash
+            ) {
+              throw new Error("Tool call id was reused with different input");
+            }
+            return existing.result;
+          }
+          const row: Row = {
+            id: `receipt_${toolCallId}`,
+            turnId: SCOPE.turnId,
+            toolCallId,
+            capability: "create_task",
+            operationKey: opKey,
+            inputHash,
+            status: "PENDING",
+            disposition: null,
+            result: null,
+          };
+          rowsByCallId.set(`${row.turnId}:${row.toolCallId}`, row);
+          rowsByOpKey.set(opKey, row);
+          const claimKey = `${TRIGGER_TASK_ID}:${TRIGGER_EVENT_ID}:CREATE_TASK`;
+          const claim = claims.get(claimKey);
+          if (claim?.receiptId) {
+            row.status = "FAILED";
+            row.disposition = "REJECTED";
+            row.operationKey = null;
+            rowsByOpKey.delete(opKey);
+            return null;
+          }
+          const id = `task_${createdTasks.length + 1}`;
+          const task = {
+            id,
+            name: String(raw.name),
+            status: TaskStatus.DRAFT,
+            assigneeId: null,
+          };
+          createdTasks.push({ id, name: task.name });
+          claims.set(claimKey, {
+            id: claim?.id ?? `claim_${claims.size + 1}`,
+            turnId: SCOPE.turnId,
+            handlerBotId: SCOPE.sokoBotId,
+            receiptId: row.id,
+          });
+          row.status = "COMPLETED";
+          row.disposition = "APPLIED";
+          row.result = task;
+          return task;
+        };
+
+        const firstInput = formInput(cell.firstForm);
+        const retryInput = formInput(cell.retryForm);
+
+        if (cell.firstWriter === "deploy1") {
+          runDeploy1Worker("call_1", firstInput);
+        } else {
+          await service.executeTool({
+            ...SCOPE,
+            capability: "create_task",
+            toolCallId: "call_1",
+            input: firstInput,
+          });
+        }
+
+        if (cell.retryWriter === "deploy1") {
+          runDeploy1Worker("call_2", retryInput);
+        } else {
+          await service.executeTool({
+            ...SCOPE,
+            capability: "create_task",
+            toolCallId: "call_2",
+            input: retryInput,
+          });
+        }
+
+        // Across ALL 12 Deploy 1 <-> Deploy 2 cells: exactly 1 reservation,
+        // 1 operationKey, and 1 committed Task.
+        expect(createdTasks).toHaveLength(1);
+        expect(rowsByOpKey.size).toBe(1);
+        expect(rowsByCallId.size).toBe(1);
+      }
+
+      // Interleaved PENDING race for both changed-form pairs: a PENDING
+      // reservation under one trigger spelling blocks a retry under the
+      // opposite spelling at dual-key lookup before creating a second row.
+      for (const [firstForm, retryForm] of [
+        ["omitted", "explicit"],
+        ["explicit", "omitted"],
+      ] as const) {
+        const firstInput = formInput(firstForm);
+        const retryInput = formInput(retryForm);
+        const firstOpKey = opKeyFor(firstInput);
+        const pendingRow = {
+          id: `receipt_pending_${firstForm}`,
+          turnId: SCOPE.turnId,
+          toolCallId: `call_pending_${firstForm}`,
+          capability: "create_task",
+          operationKey: firstOpKey,
+          inputHash: actionInputHash(firstInput),
+          status: "PENDING",
+          disposition: null,
+          result: null,
+        };
+        const rowsByCallId = new Map([
+          [`${SCOPE.turnId}:${pendingRow.toolCallId}`, pendingRow],
+        ]);
+        const rowsByOpKey = new Map([[firstOpKey, pendingRow]]);
+        const createdTasks: Array<{ id: string; name: string }> = [];
+        toolCallFindUniqueMock.mockImplementation(
+          async ({
+            where,
+          }: {
+            where: {
+              turnId_toolCallId?: { turnId: string; toolCallId: string };
+              operationKey?: string;
+            };
+          }) => {
+            if (where.turnId_toolCallId) {
+              return (
+                rowsByCallId.get(
+                  `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`,
+                ) ?? null
+              );
+            }
+            return where.operationKey
+              ? (rowsByOpKey.get(where.operationKey) ?? null)
+              : null;
+          },
+        );
+        transactionToolCallFindUniqueMock.mockImplementation(
+          async ({
+            where,
+          }: {
+            where: {
+              turnId_toolCallId?: { turnId: string; toolCallId: string };
+              operationKey?: string;
+            };
+          }) => {
+            if (where.turnId_toolCallId) {
+              return (
+                rowsByCallId.get(
+                  `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`,
+                ) ?? null
+              );
+            }
+            return where.operationKey
+              ? (rowsByOpKey.get(where.operationKey) ?? null)
+              : null;
+          },
+        );
+        transactionTaskCreateMock.mockImplementation(async () => {
+          createdTasks.push({ id: "unexpected", name: "unexpected" });
+          return {
+            id: "unexpected",
+            name: "unexpected",
+            status: TaskStatus.DRAFT,
+            assigneeId: null,
+          };
+        });
+
+        await expect(
+          service.executeTool({
+            ...SCOPE,
+            capability: "create_task",
+            toolCallId: `call_retry_${retryForm}`,
+            input: retryInput,
+          }),
+        ).rejects.toThrow("Tool call is already executing");
+        expect(rowsByCallId.size).toBe(1);
+        expect(rowsByOpKey.size).toBe(1);
+        expect(createdTasks).toHaveLength(0);
+      }
+    } finally {
+      eventClaims.inbox.mockReset();
+      eventClaims.findUnique.mockReset();
+      eventClaims.create.mockReset();
+      eventClaims.update.mockReset();
+      transactionTaskFindFirstMock.mockReset();
+      transactionTaskCreateMock.mockReset();
+      toolCallFindUniqueMock.mockReset();
+      transactionToolCallFindUniqueMock.mockReset();
+      transactionToolCallCreateMock.mockReset();
+      transactionToolCallUpdateMock.mockReset();
+    }
+  });
+
+  it("replays a seeded pre-upgrade implicit-trigger EVENT create_task receipt for both the original and a new toolCallId", async () => {
+    const TRIGGER_TASK_ID = "01960001-0001-7001-8001-000000000098";
+    const TRIGGER_EVENT_ID = "evt_trigger_rollout";
+    turnFindUniqueMock.mockResolvedValue({
+      userMessage: "Follow up on the finished task across deploy",
+      id: SCOPE.turnId,
+      sokoBotId: SCOPE.sokoBotId,
+      requestedByUserId: SCOPE.userId,
+      workspaceId: SCOPE.workspaceId,
+      source: "EVENT",
+      capabilityNames: ["create_task"],
+      contextSnapshot: {
+        id: "01960001-0001-7001-8001-000000000004",
+        packet: { memory: { version: 1 } },
+      },
+      eveSessionId: SCOPE.sessionId,
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: {
+        archivedAt: null,
+        status: "RUNNING",
+      },
+    });
+    eventClaims.inbox.mockResolvedValue([
+      {
+        entityId: TRIGGER_TASK_ID,
+        eventId: TRIGGER_EVENT_ID,
+        designatedHandlerBotId: SCOPE.sokoBotId,
+      },
+    ]);
+    transactionTaskFindFirstMock.mockResolvedValue({
+      assigneeSokoBotId: null,
+      events: [{ id: TRIGGER_EVENT_ID, sokoBotId: null }],
+    });
+
+    const preUpgradeInput = {
+      name: "Ship rollout summary",
+      status: "DRAFT",
+    };
+    const preUpgradeHash = actionInputHash(preUpgradeInput);
+    const preUpgradeOperationKey = actionOperationKey({
+      workspaceId: SCOPE.workspaceId,
+      principalId: SCOPE.userId,
+      intentRevision: SCOPE.turnId,
+      capability: "create_task",
+      inputHash: preUpgradeHash,
+    });
+    const preUpgradeTask = {
+      id: "task_pre_upgrade_1",
+      name: "Ship rollout summary",
+      status: TaskStatus.DRAFT,
+      assigneeId: null,
+    };
+    const seededReceipt = {
+      id: "receipt_pre_upgrade",
+      turnId: SCOPE.turnId,
+      toolCallId: "call_pre_upgrade",
+      capability: "create_task",
+      operationKey: preUpgradeOperationKey,
+      inputHash: preUpgradeHash,
+      status: "COMPLETED",
+      disposition: "COMMITTED",
+      result: preUpgradeTask,
+    };
+    const callsByToolCallId = new Map([
+      [`${SCOPE.turnId}:call_pre_upgrade`, seededReceipt],
+    ]);
+    const callsByOperationKey = new Map([
+      [preUpgradeOperationKey, seededReceipt],
+    ]);
+    const createdTasks: Array<{ id: string; name: string }> = [];
+
+    const lookupCall = (where: {
+      turnId_toolCallId?: { turnId: string; toolCallId: string };
+      operationKey?: string;
+    }) => {
+      if (where.turnId_toolCallId) {
+        return (
+          callsByToolCallId.get(
+            `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`,
+          ) ?? null
+        );
+      }
+      if (where.operationKey) {
+        return callsByOperationKey.get(where.operationKey) ?? null;
+      }
+      return null;
+    };
+
+    toolCallFindUniqueMock.mockImplementation(async ({ where }) =>
+      lookupCall(where),
+    );
+    transactionToolCallFindUniqueMock.mockImplementation(async ({ where }) =>
+      lookupCall(where),
+    );
+    transactionTaskCreateMock.mockImplementation(
+      async ({ data }: { data: { name: string; status: TaskStatus } }) => {
+        const id = `task_unexpected_${createdTasks.length + 1}`;
+        createdTasks.push({ id, name: data.name });
+        return {
+          id,
+          name: data.name,
+          status: data.status,
+          assigneeId: null,
+        };
+      },
+    );
+
+    const service = new SokoBotRuntimeService();
+    try {
+      // 1. Same call ID + omitted triggeringTaskId replays without input-mismatch error.
+      const replaySameCallOmitted = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_pre_upgrade",
+        input: { name: "Ship rollout summary", status: "DRAFT" },
+      });
+      expect(replaySameCallOmitted).toEqual(preUpgradeTask);
+
+      // 2. Same call ID + explicit triggeringTaskId replays the same Task.
+      const replaySameCallExplicit = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_pre_upgrade",
+        input: {
+          name: "Ship rollout summary",
+          status: "DRAFT",
+          triggeringTaskId: TRIGGER_TASK_ID,
+        },
+      });
+      expect(replaySameCallExplicit).toEqual(preUpgradeTask);
+
+      // 3. New call ID + omitted triggeringTaskId finds the pre-upgrade receipt under lock.
+      const replayNewCallOmitted = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_post_upgrade_omitted",
+        input: { name: "Ship rollout summary", status: "DRAFT" },
+      });
+      expect(replayNewCallOmitted).toEqual(preUpgradeTask);
+
+      // 4. New call ID + explicit triggeringTaskId also finds the pre-upgrade receipt under lock.
+      const replayNewCallExplicit = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_post_upgrade_explicit",
+        input: {
+          name: "Ship rollout summary",
+          status: "DRAFT",
+          triggeringTaskId: TRIGGER_TASK_ID,
+        },
+      });
+      expect(replayNewCallExplicit).toEqual(preUpgradeTask);
+
+      // 5. Reusing the original call ID with genuinely different input still throws input-mismatch.
+      await expect(
+        service.executeTool({
+          ...SCOPE,
+          capability: "create_task",
+          toolCallId: "call_pre_upgrade",
+          input: { name: "Different follow-up task", status: "DRAFT" },
+        }),
+      ).rejects.toThrow("Tool call id was reused with different input");
+
+      // Only the pre-existing Task exists; zero duplicate Tasks were created.
+      expect(createdTasks).toHaveLength(0);
+    } finally {
+      eventClaims.inbox.mockReset();
+      eventClaims.findUnique.mockReset();
+      eventClaims.create.mockReset();
+      eventClaims.update.mockReset();
+      transactionTaskFindFirstMock.mockReset();
+      transactionTaskCreateMock.mockReset();
+      toolCallFindUniqueMock.mockReset();
+      transactionToolCallFindUniqueMock.mockReset();
+      transactionToolCallCreateMock.mockReset();
+      transactionToolCallUpdateMock.mockReset();
+    }
+  });
+
+  it("deduplicates domain-default equivalent create_task retries while preserving distinct follow-ups and legacy receipts", async () => {
+    const TRIGGER_TASK_ID = "01960001-0001-7001-8001-000000000095";
+    const TRIGGER_EVENT_ID = "evt_trigger_defaults";
+    turnFindUniqueMock.mockResolvedValue({
+      userMessage: "Follow up on the finished task with equivalent defaults",
+      id: SCOPE.turnId,
+      sokoBotId: SCOPE.sokoBotId,
+      requestedByUserId: SCOPE.userId,
+      workspaceId: SCOPE.workspaceId,
+      source: "EVENT",
+      capabilityNames: ["create_task"],
+      contextSnapshot: {
+        id: "01960001-0001-7001-8001-000000000004",
+        packet: { memory: { version: 1 } },
+      },
+      eveSessionId: SCOPE.sessionId,
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: { archivedAt: null, status: "RUNNING" },
+    });
+    eventClaims.inbox.mockResolvedValue([
+      {
+        entityId: TRIGGER_TASK_ID,
+        eventId: TRIGGER_EVENT_ID,
+        designatedHandlerBotId: SCOPE.sokoBotId,
+      },
+    ]);
+    transactionTaskFindFirstMock.mockResolvedValue({
+      assigneeSokoBotId: null,
+      events: [{ id: TRIGGER_EVENT_ID, sokoBotId: null }],
+    });
+
+    type StoredCall = {
+      id: string;
+      turnId: string;
+      toolCallId: string;
+      capability: string;
+      operationKey: string | null;
+      inputHash: string;
+      input: unknown;
+      status: string;
+      disposition: string | null;
+      verification: string | null;
+      committedAt: Date | null;
+      result: unknown;
+    };
+    const callsByCallId = new Map<string, StoredCall>();
+    const callsByOpKey = new Map<string, StoredCall>();
+    const claimsByKey = new Map<
+      string,
+      {
+        id: string;
+        turnId: string;
+        handlerBotId: string;
+        receiptId: string | null;
+      }
+    >();
+    const createdTasks: Array<{ id: string; name: string }> = [];
+
+    const lookupCall = (where: {
+      turnId_toolCallId?: { turnId: string; toolCallId: string };
+      operationKey?: string;
+    }) => {
+      if (where.turnId_toolCallId) {
+        return (
+          callsByCallId.get(
+            `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`,
+          ) ?? null
+        );
+      }
+      if (where.operationKey) {
+        return callsByOpKey.get(where.operationKey) ?? null;
+      }
+      return null;
+    };
+
+    // Seed two pre-upgrade raw-hashed receipts (Deploy 1 format: one with
+    // explicit description: null and no status, one omitting status).
+    const legacyNullDescInput = {
+      name: "Legacy null-description follow-up",
+      description: null,
+    };
+    const legacyNullDescHash = actionInputHash(legacyNullDescInput);
+    const legacyNullDescOpKey = actionOperationKey({
+      workspaceId: SCOPE.workspaceId,
+      principalId: SCOPE.userId,
+      intentRevision: SCOPE.turnId,
+      capability: "create_task",
+      inputHash: legacyNullDescHash,
+    });
+    const legacyNullDescTask = {
+      id: "task_legacy_null_desc",
+      name: "Legacy null-description follow-up",
+      status: TaskStatus.DRAFT,
+      assigneeId: null,
+    };
+    const legacyNullDescRow: StoredCall = {
+      id: "receipt_legacy_null_desc",
+      turnId: SCOPE.turnId,
+      toolCallId: "call_legacy_null_desc",
+      capability: "create_task",
+      operationKey: legacyNullDescOpKey,
+      inputHash: legacyNullDescHash,
+      input: legacyNullDescInput,
+      status: "COMPLETED",
+      disposition: "APPLIED",
+      verification: "LOCAL_TRANSACTION",
+      committedAt: new Date(),
+      result: legacyNullDescTask,
+    };
+    callsByCallId.set(
+      `${SCOPE.turnId}:${legacyNullDescRow.toolCallId}`,
+      legacyNullDescRow,
+    );
+    callsByOpKey.set(legacyNullDescOpKey, legacyNullDescRow);
+
+    const legacyNoStatusInput = { name: "Legacy omitted-status follow-up" };
+    const legacyNoStatusHash = actionInputHash(legacyNoStatusInput);
+    const legacyNoStatusOpKey = actionOperationKey({
+      workspaceId: SCOPE.workspaceId,
+      principalId: SCOPE.userId,
+      intentRevision: SCOPE.turnId,
+      capability: "create_task",
+      inputHash: legacyNoStatusHash,
+    });
+    const legacyNoStatusTask = {
+      id: "task_legacy_no_status",
+      name: "Legacy omitted-status follow-up",
+      status: TaskStatus.DRAFT,
+      assigneeId: null,
+    };
+    const legacyNoStatusRow: StoredCall = {
+      id: "receipt_legacy_no_status",
+      turnId: SCOPE.turnId,
+      toolCallId: "call_legacy_no_status",
+      capability: "create_task",
+      operationKey: legacyNoStatusOpKey,
+      inputHash: legacyNoStatusHash,
+      input: legacyNoStatusInput,
+      status: "COMPLETED",
+      disposition: "APPLIED",
+      verification: "LOCAL_TRANSACTION",
+      committedAt: new Date(),
+      result: legacyNoStatusTask,
+    };
+    callsByCallId.set(
+      `${SCOPE.turnId}:${legacyNoStatusRow.toolCallId}`,
+      legacyNoStatusRow,
+    );
+    callsByOpKey.set(legacyNoStatusOpKey, legacyNoStatusRow);
+
+    toolCallFindUniqueMock.mockImplementation(async ({ where }) =>
+      lookupCall(where),
+    );
+    transactionToolCallFindUniqueMock.mockImplementation(async ({ where }) =>
+      lookupCall(where),
+    );
+    transactionToolCallFindManyMock.mockImplementation(
+      async ({
+        where,
+      }: {
+        where?: {
+          turnId?: string;
+          capability?: string;
+          operationKey?: { not: null };
+        };
+      }) =>
+        Array.from(callsByCallId.values()).filter(
+          (row) =>
+            (!where?.turnId || row.turnId === where.turnId) &&
+            (!where?.capability || row.capability === where.capability) &&
+            (where?.operationKey?.not === null
+              ? row.operationKey !== null
+              : true),
+        ),
+    );
+    transactionToolCallCreateMock.mockImplementation(
+      async ({
+        data,
+      }: {
+        data: {
+          turnId: string;
+          toolCallId: string;
+          capability: string;
+          operationKey: string | null;
+          inputHash: string;
+          input?: unknown;
+        };
+      }) => {
+        if (data.operationKey && callsByOpKey.has(data.operationKey)) {
+          throw new Error(
+            `Unique constraint failed on operationKey: ${data.operationKey}`,
+          );
+        }
+        const row: StoredCall = {
+          id: `receipt_${data.toolCallId}`,
+          turnId: data.turnId,
+          toolCallId: data.toolCallId,
+          capability: data.capability,
+          operationKey: data.operationKey,
+          inputHash: data.inputHash,
+          input: data.input ?? null,
+          status: "PENDING",
+          disposition: null,
+          verification: "NONE",
+          committedAt: null,
+          result: null,
+        };
+        callsByCallId.set(`${row.turnId}:${row.toolCallId}`, row);
+        if (row.operationKey) callsByOpKey.set(row.operationKey, row);
+        return row;
+      },
+    );
+    transactionToolCallUpdateMock.mockImplementation(
+      async ({
+        where,
+        data,
+      }: {
+        where: { turnId_toolCallId: { turnId: string; toolCallId: string } };
+        data: { status?: string; disposition?: string; result?: unknown };
+      }) => {
+        const key = `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`;
+        const row = callsByCallId.get(key);
+        if (!row) throw new Error(`Missing tool call ${key}`);
+        if (data.status !== undefined) row.status = data.status;
+        if (data.disposition !== undefined) row.disposition = data.disposition;
+        if (data.result !== undefined) row.result = data.result;
+        if (data.status === "COMPLETED") row.committedAt = new Date();
+        return row;
+      },
+    );
+    eventClaims.findUnique.mockImplementation(
+      async ({
+        where,
+      }: {
+        where: {
+          taskId_triggeringEventId_actionKind: {
+            taskId: string;
+            triggeringEventId: string;
+            actionKind: string;
+          };
+        };
+      }) => {
+        const k = where.taskId_triggeringEventId_actionKind;
+        return (
+          claimsByKey.get(
+            `${k.taskId}:${k.triggeringEventId}:${k.actionKind}`,
+          ) ?? null
+        );
+      },
+    );
+    eventClaims.create.mockImplementation(
+      async ({
+        data,
+      }: {
+        data: {
+          taskId: string;
+          triggeringEventId: string;
+          actionKind: string;
+          handlerBotId: string;
+          turnId: string;
+        };
+      }) => {
+        const key = `${data.taskId}:${data.triggeringEventId}:${data.actionKind}`;
+        const row = {
+          id: `claim_${claimsByKey.size + 1}`,
+          turnId: data.turnId,
+          handlerBotId: data.handlerBotId,
+          receiptId: null,
+        };
+        claimsByKey.set(key, row);
+        return { id: row.id };
+      },
+    );
+    eventClaims.update.mockImplementation(
+      async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { receiptId: string };
+      }) => {
+        for (const claim of claimsByKey.values()) {
+          if (claim.id === where.id) claim.receiptId = data.receiptId;
+        }
+        return {};
+      },
+    );
+    transactionTaskCreateMock.mockImplementation(
+      async ({ data }: { data: { name: string; status: TaskStatus } }) => {
+        const id = `task_followup_${createdTasks.length + 1}`;
+        createdTasks.push({ id, name: data.name });
+        return {
+          id,
+          name: data.name,
+          status: data.status,
+          assigneeId: null,
+        };
+      },
+    );
+
+    const service = new SokoBotRuntimeService();
+    try {
+      // 1. First call omits description.
+      const first = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_default_omitted",
+        input: { name: "Draft follow-up brief", status: "DRAFT" },
+      });
+      expect(first).toMatchObject({
+        id: "task_followup_1",
+        name: "Draft follow-up brief",
+      });
+
+      // 2. Retry supplies description: null -> replays task_followup_1 (no duplicate).
+      const retryNullDesc = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_default_null_desc",
+        input: {
+          name: "Draft follow-up brief",
+          description: null,
+          status: "DRAFT",
+        },
+      });
+      expect(retryNullDesc).toEqual(first);
+
+      // 3. Retry omits status, passes whitespace description, null optional
+      //    fields, empty fileIds, and explicit triggeringTaskId -> still replays task_followup_1.
+      const retryAllDefaults = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_default_all",
+        input: {
+          name: "  Draft follow-up brief  ",
+          description: "   ",
+          projectId: null,
+          coworkerId: null,
+          fileIds: [],
+          triggeringTaskId: TRIGGER_TASK_ID,
+        },
+      });
+      expect(retryAllDefaults).toEqual(first);
+      expect(createdTasks).toHaveLength(1);
+
+      // 4. Genuinely distinct description creates a second Task.
+      const distinct = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_distinct_desc",
+        input: {
+          name: "Draft follow-up brief",
+          description: "Include Q3 revenue numbers",
+          status: "DRAFT",
+        },
+      });
+      expect(distinct).toMatchObject({
+        id: "task_followup_2",
+        name: "Draft follow-up brief",
+      });
+      expect(createdTasks).toHaveLength(2);
+
+      // 5. Legacy pre-upgrade receipts (raw null description / omitted status)
+      //    still replay without creating duplicates.
+      const replayLegacyNullSameCall = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_legacy_null_desc",
+        input: {
+          name: "Legacy null-description follow-up",
+          status: "DRAFT",
+        },
+      });
+      expect(replayLegacyNullSameCall).toEqual(legacyNullDescTask);
+
+      const replayLegacyNullNewCall = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_legacy_null_desc_retry",
+        input: {
+          name: "Legacy null-description follow-up",
+          description: null,
+          triggeringTaskId: TRIGGER_TASK_ID,
+        },
+      });
+      expect(replayLegacyNullNewCall).toEqual(legacyNullDescTask);
+
+      // Fresh call ID omitting description against the seeded historical
+      // description: null receipt must also replay (same-scope canonical match).
+      const replayLegacyNullOmittedNewCall = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_legacy_null_desc_omitted_retry",
+        input: {
+          name: "Legacy null-description follow-up",
+          triggeringTaskId: TRIGGER_TASK_ID,
+        },
+      });
+      expect(replayLegacyNullOmittedNewCall).toEqual(legacyNullDescTask);
+
+      const replayLegacyNoStatus = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_legacy_no_status_retry",
+        input: {
+          name: "Legacy omitted-status follow-up",
+          description: null,
+          status: "DRAFT",
+          triggeringTaskId: TRIGGER_TASK_ID,
+        },
+      });
+      expect(replayLegacyNoStatus).toEqual(legacyNoStatusTask);
+      expect(createdTasks).toHaveLength(2);
+
+      // 6. Ordinary CHAT turn: preserve raw operationKey for reverse rollout
+      //    (new worker writes explicit description: null -> old chat worker
+      //    replays by raw key, and new chat worker replays omitted description).
+      turnFindUniqueMock.mockResolvedValue({
+        userMessage: "Create a chat task",
+        id: SCOPE.turnId,
+        sokoBotId: SCOPE.sokoBotId,
+        requestedByUserId: SCOPE.userId,
+        workspaceId: SCOPE.workspaceId,
+        source: "CHAT",
+        capabilityNames: ["create_task"],
+        contextSnapshot: {
+          id: "01960001-0001-7001-8001-000000000004",
+          packet: { memory: { version: 1 } },
+        },
+        eveSessionId: SCOPE.sessionId,
+        status: "RUNNING",
+        createdAt: new Date(),
+        deadlineAt: new Date(Date.now() + 60_000),
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        sokoBot: { archivedAt: null, status: "RUNNING" },
+      });
+      const chatRawInput = {
+        name: "Chat task with explicit null",
+        description: null,
+      };
+      const chatFirst = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_chat_null_first",
+        input: chatRawInput,
+      });
+      expect(chatFirst).toMatchObject({
+        id: "task_followup_3",
+        name: "Chat task with explicit null",
+      });
+      // Old CHAT worker looks up the exact raw operationKey and hits.
+      const expectedOldChatOpKey = actionOperationKey({
+        workspaceId: SCOPE.workspaceId,
+        principalId: SCOPE.userId,
+        intentRevision: SCOPE.turnId,
+        capability: "create_task",
+        inputHash: actionInputHash(chatRawInput),
+      });
+      expect(callsByOpKey.get(expectedOldChatOpKey)?.result).toEqual(chatFirst);
+      // New CHAT worker retrying without description replays via same-scope match.
+      const chatRetryOmitted = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_chat_omitted_retry",
+        input: { name: "Chat task with explicit null" },
+      });
+      expect(chatRetryOmitted).toEqual(chatFirst);
+      expect(createdTasks).toHaveLength(3);
+
+      // 7. Long brief (>16 KB, within the 20,000-char Task contract): audit
+      //    receipt is clipped to <= 16 KB, yet preserves canonicalInputHash so
+      //    omitting coworkerId: null under a fresh call ID still replays the
+      //    same Task (while a genuinely different >16 KB brief creates a new one).
+      const longBrief = "Detailed launch specification. ".repeat(600);
+      expect(Buffer.byteLength(longBrief, "utf8")).toBeGreaterThan(16_384);
+      expect(longBrief.length).toBeLessThanOrEqual(20_000);
+      const longRawInput = {
+        name: "Long launch brief",
+        description: longBrief,
+        coworkerId: null,
+      };
+      const longFirst = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_long_coworker_null",
+        input: longRawInput,
+      });
+      expect(longFirst).toMatchObject({
+        id: "task_followup_4",
+        name: "Long launch brief",
+      });
+      const storedLongRow = callsByCallId.get(
+        `${SCOPE.turnId}:call_long_coworker_null`,
+      );
+      expect(storedLongRow?.input).toMatchObject({
+        truncated: true,
+        name: "Long launch brief",
+        canonicalInputHash: expect.any(String),
+      });
+      expect(
+        Buffer.byteLength(JSON.stringify(storedLongRow?.input), "utf8"),
+      ).toBeLessThanOrEqual(16_384);
+      // Old worker reverse rollout still finds raw operationKey.
+      const expectedOldLongOpKey = actionOperationKey({
+        workspaceId: SCOPE.workspaceId,
+        principalId: SCOPE.userId,
+        intentRevision: SCOPE.turnId,
+        capability: "create_task",
+        inputHash: actionInputHash(longRawInput),
+      });
+      expect(callsByOpKey.get(expectedOldLongOpKey)?.result).toEqual(longFirst);
+      // Fresh call ID omitting coworkerId replays task_followup_4.
+      const longRetryOmitted = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_long_coworker_omitted",
+        input: { name: "Long launch brief", description: longBrief },
+      });
+      expect(longRetryOmitted).toEqual(longFirst);
+      expect(createdTasks).toHaveLength(4);
+      // Distinct >16 KB description with the same name creates a new Task.
+      const longDistinct = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_long_distinct_desc",
+        input: {
+          name: "Long launch brief",
+          description: `${longBrief} Addendum.`,
+        },
+      });
+      expect(longDistinct).toMatchObject({
+        id: "task_followup_5",
+        name: "Long launch brief",
+      });
+      expect(createdTasks).toHaveLength(5);
+
+      // 8. Historical clipped receipt (>16 KB, stored BEFORE canonicalInputHash):
+      //    (a) default-spelling variant (coworkerId: null -> omitted) matches by
+      //        raw hash reconstruction and replays;
+      //    (b) distinct Task name still succeeds;
+      //    (c) unreconstructible same-name clipped row raises conflict instead
+      //        of silently creating a duplicate Task.
+      const historicalLongBrief = "Historical launch plan. ".repeat(750);
+      const historicalRawInput = {
+        name: "Historical long brief",
+        description: historicalLongBrief,
+        coworkerId: null,
+      };
+      const historicalRawHash = actionInputHash(historicalRawInput);
+      const historicalOpKey = actionOperationKey({
+        workspaceId: SCOPE.workspaceId,
+        principalId: SCOPE.userId,
+        intentRevision: SCOPE.turnId,
+        capability: "create_task",
+        inputHash: historicalRawHash,
+      });
+      const historicalTask = {
+        id: "task_historical_long",
+        name: "Historical long brief",
+        status: TaskStatus.DRAFT,
+        assigneeId: null,
+      };
+      const historicalClippedRow: StoredCall = {
+        id: "receipt_historical_long",
+        turnId: SCOPE.turnId,
+        toolCallId: "call_historical_long",
+        capability: "create_task",
+        operationKey: historicalOpKey,
+        inputHash: historicalRawHash,
+        input: {
+          truncated: true,
+          name: "Historical long brief",
+          preview: JSON.stringify(historicalRawInput).slice(0, 500),
+        },
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        verification: "LOCAL_TRANSACTION",
+        committedAt: new Date(),
+        result: historicalTask,
+      };
+      callsByCallId.set(
+        `${SCOPE.turnId}:${historicalClippedRow.toolCallId}`,
+        historicalClippedRow,
+      );
+      callsByOpKey.set(historicalOpKey, historicalClippedRow);
+
+      // (a) Omitting coworkerId replays the historical clipped Task.
+      const historicalReplay = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_historical_long_retry",
+        input: {
+          name: "Historical long brief",
+          description: historicalLongBrief,
+        },
+      });
+      expect(historicalReplay).toEqual(historicalTask);
+      expect(createdTasks).toHaveLength(5);
+
+      // (b) Different Task name is proven distinct and creates a new Task.
+      const distinctFromHistorical = await service.executeTool({
+        ...SCOPE,
+        capability: "create_task",
+        toolCallId: "call_distinct_from_historical",
+        input: {
+          name: "Separate follow-up task",
+          description: historicalLongBrief,
+        },
+      });
+      expect(distinctFromHistorical).toMatchObject({
+        id: "task_followup_6",
+        name: "Separate follow-up task",
+      });
+      expect(createdTasks).toHaveLength(6);
+
+      // (c) Same-name retry against a historical clipped row whose pre-clip
+      //     raw hash cannot be verified reconciles via conflict instead of duplicating.
+      const ambiguousRawHash = actionInputHash({
+        name: "  Ambiguous historical brief  ",
+        description: historicalLongBrief,
+      });
+      const ambiguousOpKey = actionOperationKey({
+        workspaceId: SCOPE.workspaceId,
+        principalId: SCOPE.userId,
+        intentRevision: SCOPE.turnId,
+        capability: "create_task",
+        inputHash: ambiguousRawHash,
+      });
+      const ambiguousRow: StoredCall = {
+        id: "receipt_ambiguous_long",
+        turnId: SCOPE.turnId,
+        toolCallId: "call_ambiguous_long",
+        capability: "create_task",
+        operationKey: ambiguousOpKey,
+        inputHash: ambiguousRawHash,
+        input: {
+          truncated: true,
+          name: "  Ambiguous historical brief  ",
+          preview: '{"truncated":true}',
+        },
+        status: "COMPLETED",
+        disposition: "APPLIED",
+        verification: "LOCAL_TRANSACTION",
+        committedAt: new Date(),
+        result: {
+          id: "task_ambiguous_long",
+          name: "Ambiguous historical brief",
+          status: TaskStatus.DRAFT,
+          assigneeId: null,
+        },
+      };
+      callsByCallId.set(
+        `${SCOPE.turnId}:${ambiguousRow.toolCallId}`,
+        ambiguousRow,
+      );
+      callsByOpKey.set(ambiguousOpKey, ambiguousRow);
+
+      await expect(
+        service.executeTool({
+          ...SCOPE,
+          capability: "create_task",
+          toolCallId: "call_ambiguous_long_retry",
+          input: {
+            name: "Ambiguous historical brief",
+            description: historicalLongBrief,
+          },
+        }),
+      ).rejects.toThrow(SokoBotRuntimeConflictError);
+      expect(createdTasks).toHaveLength(6);
+    } finally {
+      eventClaims.inbox.mockReset();
+      eventClaims.findUnique.mockReset();
+      eventClaims.create.mockReset();
+      eventClaims.update.mockReset();
+      transactionTaskFindFirstMock.mockReset();
+      transactionTaskCreateMock.mockReset();
+      toolCallFindUniqueMock.mockReset();
+      transactionToolCallFindUniqueMock.mockReset();
+      transactionToolCallFindManyMock.mockReset();
+      transactionToolCallCreateMock.mockReset();
+      transactionToolCallUpdateMock.mockReset();
+    }
+  });
+
+  it("checks all candidate operation keys under lock before reopening a rejected receipt after an equivalent fresh call succeeds", async () => {
+    const TRIGGER_TASK_ID = "01960001-0001-7001-8001-000000000094";
+    const TRIGGER_EVENT_ID = "evt_trigger_reopen";
+    const service = new SokoBotRuntimeService();
+
+    const makeScenario = () => {
+      turnFindUniqueMock.mockResolvedValue({
+        userMessage: "Follow up across Deploy 1 rejection and Deploy 2 retry",
+        id: SCOPE.turnId,
+        sokoBotId: SCOPE.sokoBotId,
+        requestedByUserId: SCOPE.userId,
+        workspaceId: SCOPE.workspaceId,
+        source: "EVENT",
+        capabilityNames: ["create_task"],
+        contextSnapshot: {
+          id: "01960001-0001-7001-8001-000000000004",
+          packet: { memory: { version: 1 } },
+        },
+        eveSessionId: SCOPE.sessionId,
+        status: "RUNNING",
+        createdAt: new Date(),
+        deadlineAt: new Date(Date.now() + 60_000),
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        sokoBot: { archivedAt: null, status: "RUNNING" },
+      });
+      eventClaims.inbox.mockResolvedValue([
+        {
+          entityId: TRIGGER_TASK_ID,
+          eventId: TRIGGER_EVENT_ID,
+          designatedHandlerBotId: SCOPE.sokoBotId,
+        },
+      ]);
+      transactionTaskFindFirstMock.mockResolvedValue({
+        assigneeSokoBotId: null,
+        events: [{ id: TRIGGER_EVENT_ID, sokoBotId: null }],
+      });
+
+      type Row = {
+        id: string;
+        turnId: string;
+        toolCallId: string;
+        capability: string;
+        operationKey: string | null;
+        inputHash: string;
+        input: unknown;
+        status: string;
+        disposition: string | null;
+        verification: string | null;
+        committedAt: Date | null;
+        updatedAt: Date;
+        result: unknown;
+      };
+      const rowsByCallId = new Map<string, Row>();
+      const rowsById = new Map<string, Row>();
+      const rowsByOpKey = new Map<string, Row>();
+      const claims = new Map<
+        string,
+        {
+          id: string;
+          turnId: string;
+          handlerBotId: string;
+          receiptId: string | null;
+        }
+      >();
+      const createdTasks: Array<{ id: string; name: string }> = [];
+
+      const lookup = (where: {
+        turnId_toolCallId?: { turnId: string; toolCallId: string };
+        operationKey?: string;
+      }) => {
+        if (where.turnId_toolCallId) {
+          return (
+            rowsByCallId.get(
+              `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`,
+            ) ?? null
+          );
+        }
+        if (where.operationKey) {
+          return rowsByOpKey.get(where.operationKey) ?? null;
+        }
+        return null;
+      };
+
+      toolCallFindUniqueMock.mockImplementation(async ({ where }) =>
+        lookup(where),
+      );
+      transactionToolCallFindUniqueMock.mockImplementation(async ({ where }) =>
+        lookup(where),
+      );
+      transactionToolCallFindManyMock.mockImplementation(
+        async ({
+          where,
+        }: {
+          where?: {
+            turnId?: string;
+            capability?: string;
+            operationKey?: { not: null };
+          };
+        }) =>
+          Array.from(rowsByOpKey.values()).filter(
+            (row) =>
+              (!where?.turnId || row.turnId === where.turnId) &&
+              (!where?.capability || row.capability === where.capability) &&
+              (where?.operationKey?.not === null
+                ? row.operationKey !== null
+                : true),
+          ),
+      );
+      transactionToolCallCreateMock.mockImplementation(
+        async ({
+          data,
+        }: {
+          data: {
+            turnId: string;
+            toolCallId: string;
+            capability: string;
+            operationKey: string | null;
+            inputHash: string;
+            input?: unknown;
+          };
+        }) => {
+          if (data.operationKey && rowsByOpKey.has(data.operationKey)) {
+            throw new Error(
+              `Unique constraint failed on operationKey: ${data.operationKey}`,
+            );
+          }
+          const row: Row = {
+            id: `receipt_${data.toolCallId}`,
+            turnId: data.turnId,
+            toolCallId: data.toolCallId,
+            capability: data.capability,
+            operationKey: data.operationKey,
+            inputHash: data.inputHash,
+            input: data.input ?? null,
+            status: "PENDING",
+            disposition: null,
+            verification: "NONE",
+            committedAt: null,
+            updatedAt: new Date(),
+            result: null,
+          };
+          rowsByCallId.set(`${row.turnId}:${row.toolCallId}`, row);
+          rowsById.set(row.id, row);
+          if (row.operationKey) rowsByOpKey.set(row.operationKey, row);
+          return row;
+        },
+      );
+      transactionToolCallUpdateMock.mockImplementation(
+        async ({
+          where,
+          data,
+        }: {
+          where: { turnId_toolCallId: { turnId: string; toolCallId: string } };
+          data: { status?: string; disposition?: string; result?: unknown };
+        }) => {
+          const row = rowsByCallId.get(
+            `${where.turnId_toolCallId.turnId}:${where.turnId_toolCallId.toolCallId}`,
+          );
+          if (!row) throw new Error("missing tool call");
+          if (data.status !== undefined) row.status = data.status;
+          if (data.disposition !== undefined)
+            row.disposition = data.disposition;
+          if (data.result !== undefined) row.result = data.result;
+          if (data.status === "COMPLETED") row.committedAt = new Date();
+          return row;
+        },
+      );
+      toolCallUpdateManyMock.mockImplementation(
+        async ({
+          where,
+          data,
+        }: {
+          where: {
+            id?: string;
+            turnId?: string;
+            toolCallId?: string;
+            status?: string;
+            disposition?: string;
+            verification?: string;
+            committedAt?: null;
+            updatedAt?: { lt: Date };
+          };
+          data: {
+            status?: string;
+            disposition?: string | null;
+            operationKey?: string | null;
+            inputHash?: string;
+            result?: unknown;
+          };
+        }) => {
+          const row = where.id
+            ? rowsById.get(where.id)
+            : where.turnId && where.toolCallId
+              ? rowsByCallId.get(`${where.turnId}:${where.toolCallId}`)
+              : undefined;
+          if (!row) return { count: 0 };
+          if (where.status && row.status !== where.status) return { count: 0 };
+          if (where.disposition && row.disposition !== where.disposition)
+            return { count: 0 };
+          if (where.verification && row.verification !== where.verification)
+            return { count: 0 };
+          if (where.committedAt === null && row.committedAt !== null)
+            return { count: 0 };
+          if (where.updatedAt?.lt && !(row.updatedAt < where.updatedAt.lt))
+            return { count: 0 };
+
+          if (data.operationKey !== undefined) {
+            if (row.operationKey) rowsByOpKey.delete(row.operationKey);
+            if (data.operationKey !== null) {
+              const conflict = rowsByOpKey.get(data.operationKey);
+              if (conflict && conflict.id !== row.id) {
+                throw new Error(
+                  `Unique constraint failed on operationKey: ${data.operationKey}`,
+                );
+              }
+              rowsByOpKey.set(data.operationKey, row);
+            }
+            row.operationKey = data.operationKey;
+          }
+          if (data.status !== undefined) row.status = data.status;
+          if (data.disposition !== undefined)
+            row.disposition = data.disposition;
+          if (data.inputHash !== undefined) row.inputHash = data.inputHash;
+          if (data.result !== undefined) row.result = data.result;
+          return { count: 1 };
+        },
+      );
+      eventClaims.findUnique.mockImplementation(
+        async ({
+          where,
+        }: {
+          where: {
+            taskId_triggeringEventId_actionKind: {
+              taskId: string;
+              triggeringEventId: string;
+              actionKind: string;
+            };
+          };
+        }) => {
+          const k = where.taskId_triggeringEventId_actionKind;
+          return (
+            claims.get(`${k.taskId}:${k.triggeringEventId}:${k.actionKind}`) ??
+            null
+          );
+        },
+      );
+      eventClaims.create.mockImplementation(
+        async ({
+          data,
+        }: {
+          data: {
+            taskId: string;
+            triggeringEventId: string;
+            actionKind: string;
+            handlerBotId: string;
+            turnId: string;
+          };
+        }) => {
+          const key = `${data.taskId}:${data.triggeringEventId}:${data.actionKind}`;
+          const claim = {
+            id: `claim_${claims.size + 1}`,
+            turnId: data.turnId,
+            handlerBotId: data.handlerBotId,
+            receiptId: null,
+          };
+          claims.set(key, claim);
+          return { id: claim.id };
+        },
+      );
+      eventClaims.update.mockImplementation(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id: string };
+          data: { receiptId: string };
+        }) => {
+          for (const claim of claims.values()) {
+            if (claim.id === where.id) claim.receiptId = data.receiptId;
+          }
+          return {};
+        },
+      );
+      transactionTaskCreateMock.mockImplementation(
+        async ({ data }: { data: { name: string; status: TaskStatus } }) => {
+          const id = `task_${createdTasks.length + 1}`;
+          createdTasks.push({ id, name: data.name });
+          return {
+            id,
+            name: data.name,
+            status: data.status,
+            assigneeId: null,
+          };
+        },
+      );
+
+      // Seed Deploy 1's committed Task A holding the event claim, plus a
+      // Deploy 1-rejected receipt for Task B (operationKey cleared to null).
+      const claimKey = `${TRIGGER_TASK_ID}:${TRIGGER_EVENT_ID}:CREATE_TASK`;
+      claims.set(claimKey, {
+        id: "claim_task_a",
+        turnId: SCOPE.turnId,
+        handlerBotId: SCOPE.sokoBotId,
+        receiptId: "receipt_task_a",
+      });
+
+      const seedRejectedCall = (
+        toolCallId: string,
+        rawInput: Record<string, unknown>,
+      ) => {
+        const row: Row = {
+          id: `receipt_${toolCallId}`,
+          turnId: SCOPE.turnId,
+          toolCallId,
+          capability: "create_task",
+          operationKey: null,
+          inputHash: actionInputHash(rawInput),
+          input: rawInput,
+          status: "FAILED",
+          disposition: "REJECTED",
+          verification: "NONE",
+          committedAt: null,
+          updatedAt: new Date(),
+          result: null,
+        };
+        rowsByCallId.set(`${row.turnId}:${row.toolCallId}`, row);
+        rowsById.set(row.id, row);
+        return row;
+      };
+
+      return { rowsByCallId, rowsByOpKey, createdTasks, seedRejectedCall };
+    };
+
+    try {
+      const variants: Array<{
+        label: string;
+        rejectedInput: Record<string, unknown>;
+        freshInput: Record<string, unknown>;
+        retryInput: Record<string, unknown>;
+      }> = [
+        {
+          label: "same trigger spelling (omitted -> omitted -> omitted)",
+          rejectedInput: { name: "Task B", status: "DRAFT" },
+          freshInput: { name: "Task B", status: "DRAFT" },
+          retryInput: { name: "Task B", status: "DRAFT" },
+        },
+        {
+          label: "opposite trigger spelling (omitted -> explicit -> omitted)",
+          rejectedInput: { name: "Task B", status: "DRAFT" },
+          freshInput: {
+            name: "Task B",
+            status: "DRAFT",
+            triggeringTaskId: TRIGGER_TASK_ID,
+          },
+          retryInput: { name: "Task B", status: "DRAFT" },
+        },
+        {
+          label: "opposite trigger spelling (explicit -> omitted -> explicit)",
+          rejectedInput: {
+            name: "Task B",
+            status: "DRAFT",
+            triggeringTaskId: TRIGGER_TASK_ID,
+          },
+          freshInput: { name: "Task B", status: "DRAFT" },
+          retryInput: {
+            name: "Task B",
+            status: "DRAFT",
+            triggeringTaskId: TRIGGER_TASK_ID,
+          },
+        },
+        {
+          label: "null description + opposite trigger spelling",
+          rejectedInput: { name: "Task B", description: null, status: "DRAFT" },
+          freshInput: {
+            name: "Task B",
+            status: "DRAFT",
+            triggeringTaskId: TRIGGER_TASK_ID,
+          },
+          retryInput: { name: "Task B", description: null, status: "DRAFT" },
+        },
+        {
+          label: "fresh null description -> rejected omitted description retry",
+          rejectedInput: { name: "Task B", status: "DRAFT" },
+          freshInput: {
+            name: "Task B",
+            description: null,
+            status: "DRAFT",
+            triggeringTaskId: TRIGGER_TASK_ID,
+          },
+          retryInput: { name: "Task B", status: "DRAFT" },
+        },
+      ];
+
+      for (const variant of variants) {
+        const scenario = makeScenario();
+        const rejectedRow = scenario.seedRejectedCall(
+          "call_b_rejected",
+          variant.rejectedInput,
+        );
+
+        // Fresh call succeeds on Deploy 2 and creates Task B.
+        const freshResult = await service.executeTool({
+          ...SCOPE,
+          capability: "create_task",
+          toolCallId: "call_b_fresh",
+          input: variant.freshInput,
+        });
+        expect(freshResult, variant.label).toMatchObject({
+          id: "task_1",
+          name: "Task B",
+        });
+
+        // Retrying the original rejected call ID must replay call_b_fresh's
+        // Task B instead of reopening call_b_rejected or colliding on operationKey.
+        const retryResult = await service.executeTool({
+          ...SCOPE,
+          capability: "create_task",
+          toolCallId: "call_b_rejected",
+          input: variant.retryInput,
+        });
+        expect(retryResult, variant.label).toEqual(freshResult);
+        expect(scenario.createdTasks, variant.label).toHaveLength(1);
+        expect(scenario.rowsByOpKey.size, variant.label).toBe(1);
+        expect(rejectedRow.status, variant.label).toBe("FAILED");
+      }
+
+      // Concurrent control: if an equivalent fresh call is PENDING, retrying
+      // the rejected call ID sees it under lock and conflicts instead of duplicating.
+      {
+        const scenario = makeScenario();
+        const rejectedRow = scenario.seedRejectedCall("call_b_rejected", {
+          name: "Task B",
+          status: "DRAFT",
+        });
+        const freshCanonicalHash = actionInputHash({
+          name: "Task B",
+          status: "DRAFT",
+        });
+        const freshOpKey = actionOperationKey({
+          workspaceId: SCOPE.workspaceId,
+          principalId: SCOPE.userId,
+          intentRevision: SCOPE.turnId,
+          capability: "create_task",
+          inputHash: freshCanonicalHash,
+        });
+        scenario.rowsByOpKey.set(freshOpKey, {
+          id: "receipt_call_b_inflight",
+          turnId: SCOPE.turnId,
+          toolCallId: "call_b_inflight",
+          capability: "create_task",
+          operationKey: freshOpKey,
+          inputHash: freshCanonicalHash,
+          input: {
+            name: "Task B",
+            status: "DRAFT",
+            triggeringTaskId: TRIGGER_TASK_ID,
+          },
+          status: "PENDING",
+          disposition: null,
+          verification: "NONE",
+          committedAt: null,
+          updatedAt: new Date(),
+          result: null,
+        });
+
+        await expect(
+          service.executeTool({
+            ...SCOPE,
+            capability: "create_task",
+            toolCallId: "call_b_rejected",
+            input: { name: "Task B", status: "DRAFT" },
+          }),
+        ).rejects.toThrow("Tool call is already executing");
+        expect(scenario.createdTasks).toHaveLength(0);
+        expect(rejectedRow.status).toBe("FAILED");
+      }
+
+      // Positive reopen control: when NO equivalent fresh call exists, retrying
+      // the rejected call reopens it atomically under lock and creates Task C once.
+      {
+        const scenario = makeScenario();
+        const rejectedRow = scenario.seedRejectedCall("call_c_rejected", {
+          name: "Task C",
+          status: "DRAFT",
+          triggeringTaskId: TRIGGER_TASK_ID,
+        });
+
+        const reopenedResult = await service.executeTool({
+          ...SCOPE,
+          capability: "create_task",
+          toolCallId: "call_c_rejected",
+          input: {
+            name: "Task C",
+            status: "DRAFT",
+            triggeringTaskId: TRIGGER_TASK_ID,
+          },
+        });
+        expect(reopenedResult).toMatchObject({ id: "task_1", name: "Task C" });
+        expect(scenario.createdTasks).toHaveLength(1);
+        expect(rejectedRow.status).toBe("COMPLETED");
+      }
+    } finally {
+      eventClaims.inbox.mockReset();
+      eventClaims.findUnique.mockReset();
+      eventClaims.create.mockReset();
+      eventClaims.update.mockReset();
+      transactionTaskFindFirstMock.mockReset();
+      transactionTaskCreateMock.mockReset();
+      toolCallFindUniqueMock.mockReset();
+      transactionToolCallFindUniqueMock.mockReset();
+      transactionToolCallFindManyMock.mockReset();
+      transactionToolCallCreateMock.mockReset();
+      transactionToolCallUpdateMock.mockReset();
+      toolCallUpdateManyMock.mockReset();
+    }
   });
 
   it("shares project/workspace rejection with normal Task create", async () => {
@@ -2951,8 +6143,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capability: string,
       sokoBot: object,
       requestedByUserId: string | null = SCOPE.userId,
+      source?: "EVENT",
     ) => {
       turnFindUniqueMock.mockResolvedValue({
+        ...(source ? { source } : {}),
         id: SCOPE.turnId,
         sokoBotId: SCOPE.sokoBotId,
         requestedByUserId,
@@ -3099,6 +6293,539 @@ describe("SokoBotRuntimeService authorization", () => {
       expect(transactionTaskCreateMock).not.toHaveBeenCalled();
     });
 
+    describe("a sub-task", () => {
+      const PARENT_ID = "01960001-0001-7001-8001-0000000000b1";
+      const createSubtask = (input: object) =>
+        new SokoBotRuntimeService().executeTool({
+          ...SCOPE,
+          capability: "create_task",
+          toolCallId: "call_create_subtask",
+          input: { name: "Step", status: "DRAFT", ...input },
+        });
+
+      it("refuses a parent its turn cannot read, as if missing", async () => {
+        // A personal bot's writes are unscoped; its reader still applies.
+        sharedTurn("create_task", {
+          ...PROJECT_BOT,
+          userId: SCOPE.userId,
+          projectId: null,
+        });
+        transactionTaskCountMock.mockResolvedValue(0);
+        await expect(
+          createSubtask({ parentTaskId: PARENT_ID }),
+        ).rejects.toThrow("Parent Task not found");
+        expect(transactionTaskCountMock).toHaveBeenCalledWith({
+          where: expect.objectContaining({ id: PARENT_ID, archivedAt: null }),
+        });
+        expect(transactionTaskCreateMock).not.toHaveBeenCalled();
+      });
+
+      it("refuses a place in the checklist without a parent", async () => {
+        sharedTurn("create_task", PROJECT_BOT);
+        await expect(
+          createSubtask({ afterTaskId: PARENT_ID, projectId: PROJECT_ID }),
+        ).rejects.toThrow("afterTaskId needs parentTaskId");
+      });
+
+      describe("set_task_parent", () => {
+        const TASK_ID = "01960001-0001-7001-8001-0000000000b2";
+        const SIBLING_ID = "01960001-0001-7001-8001-0000000000b3";
+        const OTHER_PARENT_ID = "01960001-0001-7001-8001-0000000000b4";
+        /** The Task event the wake reports. */
+        const WAKE_EVENT_ID = "01960001-0001-7001-8001-0000000000e1";
+        const PERSONAL_BOT = {
+          ...PROJECT_BOT,
+          userId: SCOPE.userId,
+          projectId: null,
+        };
+        const row = (
+          id: string,
+          parentTaskId: string | null,
+          projectId: string = PROJECT_ID,
+        ) => ({
+          id,
+          name: id === TASK_ID ? "Book the venue" : "Plan the offsite",
+          ownerId: SCOPE.userId,
+          workspaceId: SCOPE.workspaceId,
+          projectId,
+          visibility: "PUBLIC",
+          status: TaskStatus.DRAFT,
+          parentTaskId,
+          position: parentTaskId ? 1 : null,
+          updatedAt: new Date(0),
+          // What an event wake's claim reads: no assignee, the woken event last.
+          assigneeSokoBotId: null,
+          events: [{ id: WAKE_EVENT_ID, sokoBotId: null }],
+        });
+        /**
+         * The stored tree: each Task id and its parent. The turn cannot read
+         * `hidden` Tasks; `projects` puts a Task in another Project.
+         */
+        const tree = (
+          parents: Record<string, string | null>,
+          {
+            hidden = [],
+            projects = {},
+          }: { hidden?: string[]; projects?: Record<string, string> } = {},
+        ) => {
+          const read = (id: string) =>
+            id in parents ? row(id, parents[id] ?? null, projects[id]) : null;
+          transactionTaskCountMock.mockResolvedValue(
+            Object.keys(parents).length,
+          );
+          transactionTaskFindFirstMock.mockImplementation(
+            async (args: { where: { id?: string } }) =>
+              args.where.id ? read(args.where.id) : null,
+          );
+          subtaskMove.taskFindUnique.mockImplementation(
+            async (args: { where: { id: string } }) => read(args.where.id),
+          );
+          // The reader check lists the named Tasks; moveTask's own lists
+          // (sub-tasks, siblings) are empty.
+          subtaskMove.taskFindMany.mockImplementation(
+            async (args: { where: { id?: { in?: string[] } } }) =>
+              (args.where.id?.in ?? [])
+                .filter((id) => !hidden.includes(id))
+                .flatMap((id) => read(id) ?? []),
+          );
+          // resolveTaskIds finds each id as given.
+          taskFindFirstMock.mockResolvedValue({ id: TASK_ID });
+          // Every row lock finds each row it asks for.
+          transactionTurnLockMock.mockImplementation(
+            async (query: unknown, ...values: unknown[]) => {
+              const ids = Array.isArray(query)
+                ? PrismaRaw.sql(query, ...values).values[0]
+                : undefined;
+              return Array.isArray(ids)
+                ? ids.map((id) => ({ id }))
+                : [{ id: "locked" }];
+            },
+          );
+          transactionTaskUpdateMock.mockImplementation(
+            async (args: { where: { id: string }; data: object }) => ({
+              ...row(args.where.id, null),
+              ...args.data,
+            }),
+          );
+        };
+        /**
+         * An event wake about TASK_ID, with its action claims kept in a map
+         * as the claim table keeps them: one per Task, event and action kind.
+         */
+        const wake = () => {
+          type Key = {
+            taskId: string;
+            triggeringEventId: string;
+            actionKind: string;
+          };
+          const keyOf = (key: Key) =>
+            `${key.taskId}|${key.triggeringEventId}|${key.actionKind}`;
+          const claims = new Map<
+            string,
+            {
+              id: string;
+              turnId: string;
+              handlerBotId: string;
+              receiptId: string | null;
+            }
+          >();
+          eventClaims.inbox.mockResolvedValue([
+            {
+              eventId: WAKE_EVENT_ID,
+              entityId: TASK_ID,
+              designatedHandlerBotId: SCOPE.sokoBotId,
+            },
+          ]);
+          eventClaims.findUnique.mockImplementation(
+            async (args: {
+              where: { taskId_triggeringEventId_actionKind: Key };
+            }) =>
+              claims.get(
+                keyOf(args.where.taskId_triggeringEventId_actionKind),
+              ) ?? null,
+          );
+          eventClaims.create.mockImplementation(
+            async (args: {
+              data: Key & { handlerBotId: string; turnId: string };
+            }) => {
+              const claim = {
+                id: `claim_${claims.size + 1}`,
+                turnId: args.data.turnId,
+                handlerBotId: args.data.handlerBotId,
+                receiptId: null,
+              };
+              claims.set(keyOf(args.data), claim);
+              return { id: claim.id };
+            },
+          );
+          eventClaims.update.mockImplementation(
+            async (args: {
+              where: { id: string };
+              data: { receiptId: string };
+            }) => {
+              for (const claim of claims.values())
+                if (claim.id === args.where.id)
+                  claim.receiptId = args.data.receiptId;
+              return {};
+            },
+          );
+          // Each receipt has an id, so a claim records that it acted.
+          transactionToolCallUpdateMock.mockImplementation(
+            async (args: {
+              where: { turnId_toolCallId: { toolCallId: string } };
+            }) => ({
+              id: `receipt_${args.where.turnId_toolCallId.toolCallId}`,
+            }),
+          );
+          /** What reply_to_task with a status claims on this wake. */
+          const claimStatusReply = () =>
+            claimTaskEventAction(
+              {
+                sokoBotEventInbox: { findMany: eventClaims.inbox },
+                task: { findFirst: transactionTaskFindFirstMock },
+                sokoBotTaskActionClaim: {
+                  findUnique: eventClaims.findUnique,
+                  create: eventClaims.create,
+                },
+              } as never,
+              {
+                turnId: SCOPE.turnId,
+                sokoBotId: SCOPE.sokoBotId,
+                workspaceId: SCOPE.workspaceId,
+                source: "EVENT",
+              },
+              TASK_ID,
+              "TASK_STATE",
+            );
+          return { claims, keyOf, claimStatusReply };
+        };
+        const setParent = (input: object, toolCallId = "call_set_parent") =>
+          new SokoBotRuntimeService().executeTool({
+            ...SCOPE,
+            capability: "set_task_parent",
+            toolCallId,
+            input: { taskId: TASK_ID, ...input },
+          });
+        const receiptDisposition = () =>
+          transactionToolCallUpdateMock.mock.calls.at(-1)?.[0]?.data
+            ?.disposition;
+
+        afterEach(() => {
+          // clearAllMocks keeps implementations; later tests expect none.
+          for (const mock of [
+            transactionTaskFindFirstMock,
+            transactionTurnLockMock,
+            subtaskMove.taskFindUnique,
+            subtaskMove.taskFindMany,
+            taskFindFirstMock,
+            eventClaims.inbox,
+            eventClaims.findUnique,
+            eventClaims.create,
+            eventClaims.update,
+            transactionToolCallUpdateMock,
+          ])
+            mock.mockReset();
+        });
+
+        it("puts an existing Task under a parent, last in its checklist", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT);
+          tree({ [TASK_ID]: null, [PARENT_ID]: null });
+          await expect(
+            setParent({ parentTaskId: PARENT_ID }),
+          ).resolves.toMatchObject({
+            id: TASK_ID,
+            parentTaskId: PARENT_ID,
+            projectChanged: false,
+          });
+          expect(transactionTaskUpdateMock).toHaveBeenCalledWith({
+            where: { id: TASK_ID },
+            data: { parentTaskId: PARENT_ID, position: 1 },
+          });
+          expect(receiptDisposition()).toBe("APPLIED");
+          // The Project did not change, so no calendar entry moved.
+          expect(
+            subtaskMove.deliverCalendarInvalidations,
+          ).not.toHaveBeenCalled();
+        });
+
+        it("delivers calendar invalidations when the parent's Project moves the Task", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT);
+          tree(
+            { [TASK_ID]: null, [PARENT_ID]: null },
+            { projects: { [PARENT_ID]: OTHER_PROJECT } },
+          );
+          await expect(
+            setParent({ parentTaskId: PARENT_ID }),
+          ).resolves.toMatchObject({
+            parentTaskId: PARENT_ID,
+            projectId: OTHER_PROJECT,
+            projectChanged: true,
+          });
+          expect(subtaskMove.deliverCalendarInvalidations).toHaveBeenCalledWith(
+            SCOPE.workspaceId,
+          );
+        });
+
+        it("detaches a sub-task into a Task of its own", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT);
+          tree({ [TASK_ID]: PARENT_ID });
+          await expect(
+            setParent({ parentTaskId: null }),
+          ).resolves.toMatchObject({ id: TASK_ID, parentTaskId: null });
+          expect(transactionTaskUpdateMock).toHaveBeenCalledWith({
+            where: { id: TASK_ID },
+            data: { parentTaskId: null, position: null },
+          });
+        });
+
+        it("records a detach of a Task without a parent as already satisfied", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT);
+          tree({ [TASK_ID]: null });
+          await expect(
+            setParent({ parentTaskId: null }),
+          ).resolves.toMatchObject({ id: TASK_ID, parentTaskId: null });
+          expect(transactionTaskUpdateMock).not.toHaveBeenCalled();
+          expect(receiptDisposition()).toBe("ALREADY_SATISFIED");
+        });
+
+        it("records its own parent again as already satisfied, unless it names a place", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT);
+          tree({ [TASK_ID]: PARENT_ID, [PARENT_ID]: null });
+          await expect(
+            setParent({ parentTaskId: PARENT_ID }),
+          ).resolves.toMatchObject({ id: TASK_ID, parentTaskId: PARENT_ID });
+          expect(transactionTaskUpdateMock).not.toHaveBeenCalled();
+          expect(receiptDisposition()).toBe("ALREADY_SATISFIED");
+
+          // A place in the checklist is a reorder, so it moves the Task.
+          tree({
+            [TASK_ID]: PARENT_ID,
+            [PARENT_ID]: null,
+            [SIBLING_ID]: PARENT_ID,
+          });
+          await setParent(
+            { parentTaskId: PARENT_ID, afterTaskId: SIBLING_ID },
+            "call_set_parent_after",
+          );
+          expect(transactionTaskUpdateMock).toHaveBeenCalledWith({
+            where: { id: TASK_ID },
+            data: { position: expect.any(Number) },
+          });
+          expect(receiptDisposition()).toBe("APPLIED");
+        });
+
+        it("refuses to put a Task under one of its own sub-tasks", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT);
+          tree({ [TASK_ID]: null, [PARENT_ID]: TASK_ID });
+          await expect(setParent({ parentTaskId: PARENT_ID })).rejects.toThrow(
+            "A Task cannot go under one of its own sub-tasks",
+          );
+          expect(transactionTaskUpdateMock).not.toHaveBeenCalled();
+        });
+
+        it("refuses a parent its turn cannot read, as if missing", async () => {
+          // A personal bot's writes are unscoped; its reader still applies.
+          sharedTurn("set_task_parent", PERSONAL_BOT);
+          tree({ [TASK_ID]: null, [PARENT_ID]: null }, { hidden: [PARENT_ID] });
+          await expect(setParent({ parentTaskId: PARENT_ID })).rejects.toThrow(
+            "Task not found",
+          );
+          expect(subtaskMove.taskFindMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+              where: expect.objectContaining({
+                id: { in: [TASK_ID, PARENT_ID] },
+                archivedAt: null,
+              }),
+            }),
+          );
+          expect(transactionTaskUpdateMock).not.toHaveBeenCalled();
+        });
+
+        it("refuses an afterTaskId its turn cannot read, as if missing", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT);
+          tree(
+            { [TASK_ID]: null, [PARENT_ID]: null, [SIBLING_ID]: PARENT_ID },
+            { hidden: [SIBLING_ID] },
+          );
+          await expect(
+            setParent({ parentTaskId: PARENT_ID, afterTaskId: SIBLING_ID }),
+          ).rejects.toThrow("Task not found");
+          expect(subtaskMove.taskFindMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+              where: expect.objectContaining({
+                id: { in: [TASK_ID, PARENT_ID, SIBLING_ID] },
+              }),
+            }),
+          );
+          expect(transactionTaskUpdateMock).not.toHaveBeenCalled();
+        });
+
+        it("checks the afterTaskId with the reader, not a shared bot's write scope", async () => {
+          sharedTurn("set_task_parent", PROJECT_BOT);
+          tree({ [TASK_ID]: null, [PARENT_ID]: null, [SIBLING_ID]: PARENT_ID });
+          // Only the moved Task and its parent are written.
+          transactionTaskCountMock.mockResolvedValue(2);
+          await expect(
+            setParent({ parentTaskId: PARENT_ID, afterTaskId: SIBLING_ID }),
+          ).resolves.toMatchObject({ parentTaskId: PARENT_ID });
+          expect(transactionTaskCountMock).toHaveBeenCalledWith({
+            where: {
+              AND: [{ id: { in: [TASK_ID, PARENT_ID] } }, expect.anything()],
+            },
+          });
+          expect(subtaskMove.taskFindMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+              where: expect.objectContaining({
+                id: { in: [TASK_ID, PARENT_ID, SIBLING_ID] },
+              }),
+            }),
+          );
+        });
+
+        it("on an event wake, does not collide with a status reply on the same Task", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT, SCOPE.userId, "EVENT");
+          tree({ [TASK_ID]: null, [PARENT_ID]: null });
+          const { claims, keyOf, claimStatusReply } = wake();
+          // reply_to_task with a status already acted on this wake.
+          claims.set(
+            keyOf({
+              taskId: TASK_ID,
+              triggeringEventId: WAKE_EVENT_ID,
+              actionKind: "TASK_STATE",
+            }),
+            {
+              id: "claim_reply",
+              turnId: SCOPE.turnId,
+              handlerBotId: SCOPE.sokoBotId,
+              receiptId: "receipt_reply",
+            },
+          );
+          await expect(
+            setParent({ parentTaskId: PARENT_ID }),
+          ).resolves.toMatchObject({ parentTaskId: PARENT_ID });
+          expect(transactionTaskUpdateMock).toHaveBeenCalledTimes(1);
+
+          // And the reverse: after the parent change, a status reply may act.
+          claims.clear();
+          await setParent({ parentTaskId: PARENT_ID }, "call_set_parent_2");
+          await expect(claimStatusReply()).resolves.toMatchObject({
+            allowed: true,
+          });
+        });
+
+        it("on an event wake, claims TASK_STATE when the parent's Project moves the Task", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT, SCOPE.userId, "EVENT");
+          tree(
+            { [TASK_ID]: null, [PARENT_ID]: null },
+            { projects: { [PARENT_ID]: OTHER_PROJECT } },
+          );
+          const { claims, keyOf } = wake();
+          // update_task already changed the Project on this wake.
+          claims.set(
+            keyOf({
+              taskId: TASK_ID,
+              triggeringEventId: WAKE_EVENT_ID,
+              actionKind: "TASK_STATE",
+            }),
+            {
+              id: "claim_update",
+              turnId: SCOPE.turnId,
+              handlerBotId: SCOPE.sokoBotId,
+              receiptId: "receipt_update",
+            },
+          );
+          await expect(setParent({ parentTaskId: PARENT_ID })).rejects.toThrow(
+            "Someone else answered or changed this Task",
+          );
+          expect(transactionTaskUpdateMock).not.toHaveBeenCalled();
+
+          // And the reverse: the Project change takes TASK_STATE, not TASK_PARENT.
+          claims.clear();
+          await setParent({ parentTaskId: PARENT_ID }, "call_set_parent_2");
+          expect([...claims.keys()]).toEqual([
+            keyOf({
+              taskId: TASK_ID,
+              triggeringEventId: WAKE_EVENT_ID,
+              actionKind: "TASK_STATE",
+            }),
+          ]);
+        });
+
+        it("on an event wake, claims TASK_PARENT when the parent stays the same, even if the stored Projects differ", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT, SCOPE.userId, "EVENT");
+          tree(
+            { [TASK_ID]: PARENT_ID, [PARENT_ID]: null },
+            { projects: { [PARENT_ID]: OTHER_PROJECT } },
+          );
+          const { claims, keyOf } = wake();
+          // update_task already changed the Project on this wake.
+          claims.set(
+            keyOf({
+              taskId: TASK_ID,
+              triggeringEventId: WAKE_EVENT_ID,
+              actionKind: "TASK_STATE",
+            }),
+            {
+              id: "claim_update",
+              turnId: SCOPE.turnId,
+              handlerBotId: SCOPE.sokoBotId,
+              receiptId: "receipt_update",
+            },
+          );
+          // The same parent moves nothing, so it is not a Project change.
+          await expect(
+            setParent({ parentTaskId: PARENT_ID }),
+          ).resolves.toMatchObject({
+            parentTaskId: PARENT_ID,
+            projectChanged: false,
+          });
+          expect(transactionTaskUpdateMock).not.toHaveBeenCalled();
+        });
+
+        it("on an event wake, refuses a second parent change of the same Task", async () => {
+          sharedTurn("set_task_parent", PERSONAL_BOT, SCOPE.userId, "EVENT");
+          tree({
+            [TASK_ID]: null,
+            [PARENT_ID]: null,
+            [OTHER_PARENT_ID]: null,
+          });
+          wake();
+          await setParent({ parentTaskId: PARENT_ID });
+          // One action of each kind per woken event: the claim has a receipt.
+          await expect(
+            setParent({ parentTaskId: OTHER_PARENT_ID }, "call_set_parent_2"),
+          ).rejects.toThrow("Someone else answered or changed this Task");
+          expect(transactionTaskUpdateMock).toHaveBeenCalledTimes(1);
+        });
+
+        it("refuses a shared bot's turn for nobody, before it reads anything", async () => {
+          sharedTurn("set_task_parent", PROJECT_BOT, null);
+          taskFindFirstMock.mockResolvedValue({ id: TASK_ID });
+          await expect(setParent({ parentTaskId: PARENT_ID })).rejects.toThrow(
+            "needs a person on this turn",
+          );
+          expect(subtaskMove.taskFindMany).not.toHaveBeenCalled();
+          expect(transactionTaskCountMock).not.toHaveBeenCalled();
+        });
+      });
+
+      it.each(["parent", "child"])(
+        "refuses a %s link and names set_task_parent",
+        async (relation) => {
+          sharedTurn("link_tasks", PROJECT_BOT);
+          taskFindFirstMock.mockResolvedValue({ id: "task_1" });
+          await expect(
+            new SokoBotRuntimeService().executeTool({
+              ...SCOPE,
+              capability: "link_tasks",
+              toolCallId: `call_link_${relation}`,
+              input: { taskId: "task_1", peerTaskId: PARENT_ID, relation },
+            }),
+          ).rejects.toThrow("Use set_task_parent");
+        },
+      );
+    });
+
     it("refuses to propose a Task in another Project", async () => {
       sharedTurn("create_task", PROJECT_BOT);
       await expect(
@@ -3157,6 +6884,35 @@ describe("SokoBotRuntimeService authorization", () => {
       },
     );
 
+    it("names the bot's MCP servers among its integrations", async () => {
+      sharedTurn("list_integrations", {
+        ...PROJECT_BOT,
+        userId: SCOPE.userId,
+        projectId: null,
+      });
+      integrationListMock.mockResolvedValue({
+        configured: true,
+        integrations: [{ provider: "gmail", status: "ACTIVE" }],
+      });
+      const tracker = {
+        provider: "mcp",
+        name: "Tracker",
+        status: "ACTIVE",
+        tools: 4,
+        use: 'list_mcp_tools with server "Tracker"',
+      };
+      mcpServerListMock.mockResolvedValueOnce([tracker]);
+      await expect(
+        new SokoBotRuntimeService().executeTool({
+          ...SCOPE,
+          capability: "list_integrations",
+          toolCallId: "call_integrations_mcp",
+          input: {},
+        }),
+      ).resolves.toEqual([{ provider: "gmail", status: "ACTIVE" }, tracker]);
+      expect(mcpServerListMock).toHaveBeenCalledWith(SCOPE.sokoBotId);
+    });
+
     it("asks Jev for the bot and books the call as turn overhead", async () => {
       sharedTurn("evaluate_with_jev", {
         ...PROJECT_BOT,
@@ -3209,6 +6965,43 @@ describe("SokoBotRuntimeService authorization", () => {
           input: { skill: "myspace" },
         }),
       ).rejects.toThrow();
+
+      // Live cmo-v23+ turns read revised TikTok guidance through read_writing_skill,
+      // while frozen cmo-v22 keeps the historical base TikTok skill.
+      sharedTurn("read_writing_skill", {
+        ...PROJECT_BOT,
+        versionId: "cmo-v24",
+      });
+      const baseTurn = await turnFindUniqueMock();
+      turnFindUniqueMock.mockResolvedValue({
+        ...baseTurn,
+        versionId: "cmo-v24",
+      });
+      const v24Tiktok = await new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "read_writing_skill",
+        toolCallId: "call_skill_v24_tiktok",
+        input: { skill: "tiktok" },
+      });
+      expect(v24Tiktok).toMatchObject({
+        skill: "tiktok",
+        content: expect.stringContaining("Clickbait teasers"),
+      });
+
+      turnFindUniqueMock.mockResolvedValue({
+        ...baseTurn,
+        versionId: "cmo-v22",
+      });
+      const v22Tiktok = await new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "read_writing_skill",
+        toolCallId: "call_skill_v22_tiktok",
+        input: { skill: "tiktok" },
+      });
+      expect(v22Tiktok).toMatchObject({
+        skill: "tiktok",
+        content: expect.not.stringContaining("Clickbait teasers"),
+      });
     });
 
     it("tells the bot to judge itself when Jev is down", async () => {
@@ -3348,6 +7141,7 @@ describe("SokoBotRuntimeService authorization", () => {
 
     const result = await new SokoBotRuntimeService()["replyToTask"](
       {
+        provenance: { network: "mainnet" },
         turn: {
           id: SCOPE.turnId,
           sokoBotId: SCOPE.sokoBotId,
@@ -3403,6 +7197,7 @@ describe("SokoBotRuntimeService authorization", () => {
     await expect(
       new SokoBotRuntimeService()["replyToTask"](
         {
+          provenance: { network: "mainnet" },
           turn: {
             id: SCOPE.turnId,
             sokoBotId: SCOPE.sokoBotId,
@@ -3440,6 +7235,7 @@ describe("SokoBotRuntimeService authorization", () => {
     await expect(
       new SokoBotRuntimeService()["replyToTask"](
         {
+          provenance: { network: "mainnet" },
           turn: {
             id: SCOPE.turnId,
             sokoBotId: SCOPE.sokoBotId,
@@ -3464,6 +7260,7 @@ describe("SokoBotRuntimeService authorization", () => {
     function cancel() {
       return new SokoBotRuntimeService()["replyToTask"](
         {
+          provenance: { network: "mainnet" },
           turn: {
             id: SCOPE.turnId,
             sokoBotId: SCOPE.sokoBotId,
@@ -3532,6 +7329,7 @@ describe("SokoBotRuntimeService authorization", () => {
     function resume() {
       return new SokoBotRuntimeService()["replyToTask"](
         {
+          provenance: { network: "mainnet" },
           turn: {
             id: SCOPE.turnId,
             sokoBotId: SCOPE.sokoBotId,
@@ -3629,6 +7427,7 @@ describe("SokoBotRuntimeService authorization", () => {
 
     const result = await new SokoBotRuntimeService()["replyToTask"](
       {
+        provenance: { network: "mainnet" },
         turn: {
           id: SCOPE.turnId,
           sokoBotId: SCOPE.sokoBotId,
@@ -3908,6 +7707,175 @@ describe("SokoBotRuntimeService memory updates", () => {
     );
   });
 
+  it("refuses to rewrite memory the turn saw only part of, until it reads it", async () => {
+    transactionBotFindUniqueOrThrowMock.mockResolvedValue({ memoryVersion: 1 });
+    transactionSnapshotFindUniqueMock.mockResolvedValue({
+      omissions: { memory: 4_000 },
+    });
+    transactionToolCallFindManyMock.mockResolvedValueOnce([]);
+    const write = () =>
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_memory",
+        toolCallId: "memory_partial",
+        input: { markdown: memoryMarkdown("Ship launch") },
+      });
+
+    await expect(write()).rejects.toThrow("Call read_memory");
+    expect(transactionMemoryRevisionCreateMock).not.toHaveBeenCalled();
+
+    transactionToolCallFindManyMock.mockResolvedValueOnce([
+      { toolCallId: "call_read" },
+    ]);
+    transactionMemoryRevisionCreateMock.mockResolvedValue({
+      id: "01960001-0001-7001-8001-000000000023",
+      version: 2,
+      hash: "hash_2",
+      markdown: memoryMarkdown("Ship launch"),
+    });
+    await write();
+    expect(transactionMemoryRevisionCreateMock).toHaveBeenCalledOnce();
+    transactionSnapshotFindUniqueMock.mockResolvedValue(null);
+  });
+
+  it("rereads the pinned revision whole when a read_memory call is replayed", async () => {
+    const titles = [
+      "Active goals",
+      "Decisions",
+      "Preferences",
+      "Follow-ups",
+      "Blockers",
+    ];
+    const lastEntry = "Never publish before the owner approves.";
+    const stored = [
+      "# Soko Bot memory",
+      ...titles.map((title, section) =>
+        [
+          `## ${title}`,
+          ...Array.from({ length: 12 }, (_, index) =>
+            section === 4 && index === 11
+              ? `- ${lastEntry}`
+              : `- ${title} ${index}: ${'say "yes" at C:\\share, '.repeat(10)}`,
+          ),
+        ].join("\n"),
+      ),
+      "",
+    ].join("\n\n");
+    const revisionId = "01960001-0001-7001-8001-000000000031";
+    const firstRead = {
+      id: revisionId,
+      version: 3,
+      hash: "hash_3",
+      markdown: stored,
+    };
+    expect(Buffer.byteLength(stored, "utf8")).toBeLessThanOrEqual(16_384);
+    // What the first read left on its row: the bounded audit copy.
+    const auditCopy = (
+      await import("@/lib/soko-bot/persisted-value")
+    ).persistedToolResult(firstRead) as Record<string, unknown>;
+    expect(auditCopy.markdown).toBeUndefined();
+    const turn = await turnFindUniqueMock();
+    turnFindUniqueMock.mockResolvedValue({
+      ...turn,
+      capabilityNames: ["read_memory", "update_memory"],
+    });
+    toolCallFindUniqueMock.mockResolvedValue({
+      inputHash: createHash("sha256").update(canonicalJson({})).digest("hex"),
+      capability: "read_memory",
+      status: "COMPLETED",
+      result: auditCopy,
+      toolCallId: "call_read",
+      turnId: SCOPE.turnId,
+    });
+    memoryRevisionFindFirstMock.mockResolvedValue({
+      id: revisionId,
+      version: 3,
+      hash: "hash_3",
+      markdown: stored,
+    });
+
+    const replayed = (await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "read_memory",
+      toolCallId: "call_read",
+      input: {},
+    })) as { markdown: string };
+
+    expect(memoryRevisionFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { sokoBotId: SCOPE.sokoBotId, id: revisionId },
+      }),
+    );
+    expect(replayed.markdown).toContain(lastEntry);
+    expect(replayed.markdown.length).toBeGreaterThan(14_000);
+
+    // The first response was lost; the retry is what the model read. Its
+    // rewrite passes the guard and keeps the whole document.
+    toolCallFindUniqueMock.mockResolvedValue(null);
+    transactionSnapshotFindUniqueMock.mockResolvedValue({
+      omissions: { memory: 8_000 },
+    });
+    transactionToolCallFindManyMock.mockResolvedValueOnce([
+      { toolCallId: "call_read" },
+    ]);
+    transactionBotFindUniqueOrThrowMock.mockResolvedValue({ memoryVersion: 1 });
+    transactionMemoryRevisionCreateMock.mockImplementation(
+      async ({ data }: { data: { markdown: string } }) => ({
+        id: "01960001-0001-7001-8001-000000000033",
+        version: 2,
+        hash: "hash_4",
+        markdown: data.markdown,
+      }),
+    );
+    const rewrite = replayed.markdown.replace(
+      "Active goals 0:",
+      "Active goals 0 (renamed):",
+    );
+    const saved = (await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_memory",
+      toolCallId: "call_write",
+      input: { markdown: rewrite },
+    })) as { markdown: string };
+    expect(saved.markdown).toContain(lastEntry);
+    expect(saved.markdown).toContain("Active goals 0 (renamed):");
+    transactionSnapshotFindUniqueMock.mockResolvedValue(null);
+    transactionMemoryRevisionCreateMock.mockReset();
+  });
+
+  it("replays a read that found no memory as none, though a revision was saved since", async () => {
+    const turn = await turnFindUniqueMock();
+    turnFindUniqueMock.mockResolvedValue({
+      ...turn,
+      capabilityNames: ["read_memory", "update_memory"],
+    });
+    toolCallFindUniqueMock.mockResolvedValue({
+      inputHash: createHash("sha256").update(canonicalJson({})).digest("hex"),
+      capability: "read_memory",
+      status: "COMPLETED",
+      result: null,
+      toolCallId: "call_empty",
+      turnId: SCOPE.turnId,
+    });
+    memoryRevisionFindFirstMock.mockClear();
+    memoryRevisionFindFirstMock.mockResolvedValue({
+      id: "01960001-0001-7001-8001-000000000032",
+      version: 1,
+      hash: "hash_1",
+      markdown: memoryMarkdown("Saved after the first read"),
+    });
+
+    const replayed = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "read_memory",
+      toolCallId: "call_empty",
+      input: {},
+    });
+
+    expect(replayed).toBeNull();
+    expect(memoryRevisionFindFirstMock).not.toHaveBeenCalled();
+  });
+
   it("keeps optimistic conflict when another turn changed memory", async () => {
     transactionBotFindUniqueOrThrowMock.mockResolvedValue({ memoryVersion: 2 });
     transactionMemoryRevisionFindUniqueMock.mockResolvedValue({
@@ -3946,7 +7914,8 @@ describe("SokoBotRuntimeService hire decisions", () => {
     delegationCreateMock.mockResolvedValue({});
     delegationUpdateMock.mockResolvedValue({});
     delegationUpdateManyMock.mockResolvedValue({ count: 1 });
-    localJobDelegationUpdateManyMock.mockResolvedValue({ count: 1 });
+    hireAttachExecuteRawMock.mockResolvedValue(1);
+    subtaskMove.executeRaw.mockResolvedValue(1);
     transactionDelegationUpdateManyMock.mockResolvedValue({ count: 1 });
     transactionBotFindFirstMock.mockResolvedValue(botRow());
     createAgentClientMock.mockReturnValue({
@@ -3966,9 +7935,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
           job: { id: string },
           tx: {
             sokoBotToolCall: { upsert: typeof toolCallCreateMock };
-            sokoBotDelegation: {
-              updateMany: typeof localJobDelegationUpdateManyMock;
-            };
+            $executeRaw: typeof hireAttachExecuteRawMock;
           },
         ) => Promise<void>;
       }) => {
@@ -3976,9 +7943,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
         const job = { id: "job_1" };
         await input.afterLocalJobCreate?.(job, {
           sokoBotToolCall: { upsert: toolCallCreateMock },
-          sokoBotDelegation: {
-            updateMany: localJobDelegationUpdateManyMock,
-          },
+          $executeRaw: hireAttachExecuteRawMock,
         });
         return job;
       },
@@ -4004,12 +7969,26 @@ describe("SokoBotRuntimeService hire decisions", () => {
       ),
     ).rejects.toThrow("requires reconciliation");
     expect(transactionToolCallCreateMock).not.toHaveBeenCalled();
-    expect(localJobDelegationUpdateManyMock).not.toHaveBeenCalled();
+    expect(hireAttachExecuteRawMock).not.toHaveBeenCalled();
     expect(decisionUpdateManyMock).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "PENDING" }),
       }),
     );
+  });
+
+  it("refuses a Preprod confirmation of a Mainnet hire before seller preflight", async () => {
+    await expect(
+      new SokoBotRuntimeService().resolveDecision(
+        SCOPE.userId,
+        DECISION_ID,
+        true,
+        true,
+        { id: "confirmation", network: "preprod", preprodGeneration: 3 },
+      ),
+    ).rejects.toMatchObject({ kind: "soko_bot_network_stale" });
+    expect(createAgentJobForUserMock).not.toHaveBeenCalled();
+    expect(decisionUpdateManyMock).not.toHaveBeenCalled();
   });
 
   it("cancelled confirmation turn blocks external reservation", async () => {
@@ -4023,11 +8002,11 @@ describe("SokoBotRuntimeService hire decisions", () => {
         DECISION_ID,
         true,
         true,
-        "confirmation",
+        { id: "confirmation", network: "mainnet", preprodGeneration: null },
       ),
     ).rejects.toThrow("Confirmation turn is no longer writable");
     expect(transactionToolCallCreateMock).not.toHaveBeenCalled();
-    expect(localJobDelegationUpdateManyMock).not.toHaveBeenCalled();
+    expect(hireAttachExecuteRawMock).not.toHaveBeenCalled();
   });
 
   it("reserves an approved hire before starting its Agent Job", async () => {
@@ -4039,9 +8018,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
           job: { id: string },
           tx: {
             sokoBotToolCall: { upsert: typeof toolCallCreateMock };
-            sokoBotDelegation: {
-              updateMany: typeof localJobDelegationUpdateManyMock;
-            };
+            $executeRaw: typeof hireAttachExecuteRawMock;
           },
         ) => Promise<void>;
       }) => {
@@ -4050,9 +8027,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
         const job = { id: "job_1" };
         await input.afterLocalJobCreate?.(job, {
           sokoBotToolCall: { upsert: toolCallCreateMock },
-          sokoBotDelegation: {
-            updateMany: localJobDelegationUpdateManyMock,
-          },
+          $executeRaw: hireAttachExecuteRawMock,
         });
         return job;
       },
@@ -4114,17 +8089,22 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(transactionBotFindFirstMock).toHaveBeenCalledWith(
       expect.objectContaining({ where: TURN_BOT_WHERE }),
     );
-    expect(localJobDelegationUpdateManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          outcome: "processing",
-          error: expect.any(String),
-        }),
-        data: { outcome: "accepted", jobId: "job_1", error: null },
-      }),
+    expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      "mainnet",
+      expect.any(Date),
+      SCOPE.turnId,
+      `decision:${DECISION_ID}`,
+      delegationCreateMock.mock.calls[0]?.[0]?.data.error,
     );
     expect(sellerStartMock.mock.invocationCallOrder[0]).toBeLessThan(
-      localJobDelegationUpdateManyMock.mock.invocationCallOrder[0] ?? 0,
+      hireAttachExecuteRawMock.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
+      }),
     );
   });
 
@@ -4222,7 +8202,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
 
   it("recovers a processing decision from its exact Delegation Job link", async () => {
     decisionFindFirstMock.mockResolvedValue(hireDecision("PROCESSING"));
-    delegationFindUniqueMock.mockResolvedValue({ jobId: "job_1" });
+    delegationFindUniqueMock.mockResolvedValue({ jobLink: { jobId: "job_1" } });
 
     const resolved = await new SokoBotRuntimeService().resolveDecision(
       SCOPE.userId,
@@ -4237,11 +8217,19 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(createAgentJobForUserMock).not.toHaveBeenCalled();
     expect(jobInputFindManyMock).not.toHaveBeenCalled();
     expect(decisionUpdateManyMock).not.toHaveBeenCalled();
+    expect(hireAttachExecuteRawMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
+      }),
+    );
   });
 
   it("keeps an unlinked ambiguous processing hire recoverable", async () => {
     decisionFindFirstMock.mockResolvedValue(hireDecision("PROCESSING"));
-    delegationFindUniqueMock.mockResolvedValue({ jobId: null });
+    delegationFindUniqueMock.mockResolvedValue({
+      jobId: "column-only",
+      jobLink: null,
+    });
 
     await expect(
       new SokoBotRuntimeService().resolveDecision(
@@ -4266,7 +8254,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
       .digest("hex");
     decisionFindFirstMock.mockResolvedValue(hireDecision("PROCESSING"));
     delegationFindUniqueMock.mockResolvedValue({
-      jobId: null,
+      jobLink: null,
       outcome: "ambiguous",
       error: JSON.stringify({
         version: 1,
@@ -4635,6 +8623,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
         }),
       }),
     );
+    expect(subtaskMove.executeRaw).not.toHaveBeenCalled();
   });
 
   it("allows exactly one failed-reservation retry to cross the seller fence", async () => {
@@ -4715,6 +8704,11 @@ describe("SokoBotRuntimeService hire decisions", () => {
     expect(decisionUpdateManyMock).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "EXPIRED" }),
+      }),
+    );
+    expect(subtaskMove.executeRaw).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: ["mainnet", "job_1", SCOPE.turnId, `decision:${DECISION_ID}`],
       }),
     );
   });
@@ -4846,7 +8840,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
       await expect(resolve()).rejects.toThrow(
         "Soko Bot is paused or unavailable",
       );
-      expect(localJobDelegationUpdateManyMock).not.toHaveBeenCalled();
+      expect(hireAttachExecuteRawMock).not.toHaveBeenCalled();
     });
 
     it("refuses at the approved mutation check when the member lost the bot", async () => {
@@ -4856,7 +8850,7 @@ describe("SokoBotRuntimeService hire decisions", () => {
       await expect(resolve()).rejects.toThrow(
         "Soko Bot is paused or unavailable",
       );
-      expect(localJobDelegationUpdateManyMock).not.toHaveBeenCalled();
+      expect(hireAttachExecuteRawMock).not.toHaveBeenCalled();
     });
 
     it("asks the job input fence as the decision's member", async () => {
@@ -4951,8 +8945,16 @@ describe("SokoBotRuntimeService hire decisions", () => {
 
     const FAILED_HIRE = { jobId: null, outcome: "failed", error: null };
     it.each([
-      ["a recovered job", { jobId: "job_1" }, { jobId: "job_1" }],
-      ["a job found on the second look", FAILED_HIRE, { jobId: "job_1" }],
+      [
+        "a recovered job",
+        { jobLink: { jobId: "job_1" } },
+        { jobLink: { jobId: "job_1" } },
+      ],
+      [
+        "a job found on the second look",
+        FAILED_HIRE,
+        { jobLink: { jobId: "job_1" } },
+      ],
       ["a retried hire", FAILED_HIRE, FAILED_HIRE],
     ])(
       "keeps the member who claimed a decision when an admin resumes it with %s",
@@ -5144,22 +9146,66 @@ describe("SokoBotRuntimeService table actor", () => {
     ).toMatchObject({ scope: "personal", userId: SCOPE.userId });
   });
 
-  it("acts as the shared bot itself, never as the member", async () => {
-    expect(
-      await tableActorAuth({
-        userId: null,
-        projectId: "project_1",
-        workspace: { id: SCOPE.workspaceId, organizationId: "org_1" },
-      }),
-    ).toEqual({
-      actor: "sokoBot",
-      scope: "project",
-      sokoBotId: SCOPE.sokoBotId,
+  it("lets a Project's shared bot work in its Project, for the member who asked", async () => {
+    const { resolveTableActor } = await import("@/helpers/data-table");
+    vi.mocked(resolveTableActor).mockReset();
+    botFindUniqueMock.mockResolvedValueOnce({
       userId: null,
-      workspaceId: SCOPE.workspaceId,
-      organizationId: "org_1",
       projectId: "project_1",
+      workspace: { id: SCOPE.workspaceId, organizationId: "org_1" },
     });
+    workspaceFindFirstMock.mockResolvedValueOnce({
+      id: SCOPE.workspaceId,
+      organizationId: "org_1",
+    });
+    const service = new SokoBotRuntimeService();
+
+    await expect(
+      service["tableActor"](authorized as never, {}),
+    ).resolves.toEqual({
+      workspaceId: SCOPE.workspaceId,
+      userId: SCOPE.userId,
+      actorId: SCOPE.sokoBotId,
+      actorKind: "sokoBot",
+      projectScope: "project_1",
+      taskId: undefined,
+      ownerChat: true,
+    });
+    // The member's own membership is what lets the bot in.
+    expect(workspaceFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: SCOPE.workspaceId }),
+      }),
+    );
+    expect(resolveTableActor).not.toHaveBeenCalled();
+  });
+
+  it("refuses a shared bot's table work when the member left, or nobody asked", async () => {
+    botFindUniqueMock.mockResolvedValueOnce({
+      userId: null,
+      projectId: "project_1",
+      workspace: { id: SCOPE.workspaceId, organizationId: "org_1" },
+    });
+    const service = new SokoBotRuntimeService();
+    workspaceFindFirstMock.mockResolvedValueOnce(null);
+    await expect(
+      service["tableActor"](authorized as never, {}),
+    ).rejects.toThrow("Workspace access is no longer available");
+
+    botFindUniqueMock.mockResolvedValueOnce({
+      userId: null,
+      projectId: "project_1",
+      workspace: { id: SCOPE.workspaceId, organizationId: "org_1" },
+    });
+    await expect(
+      service["tableActor"](
+        {
+          ...authorized,
+          turn: { ...authorized.turn, actingUserId: null },
+        } as never,
+        {},
+      ),
+    ).rejects.toThrow("nobody asked for this turn");
   });
 
   it("refuses a bot that does not fit the turn", async () => {
@@ -5465,6 +9511,52 @@ describe("SokoBotRuntimeService chat reading", () => {
       fromYou: false,
     });
   });
+
+  it("marks clipped messages (>4000 chars) and paged rooms with truncated/hasMore flags", async () => {
+    chatRoomFindFirstMock.mockResolvedValue({ id: "room_1", name: "Sales" });
+    chatMessageFindManyMock.mockResolvedValue([
+      {
+        id: "m-long",
+        content: `${"Pricing detail. ".repeat(300)} Wholesale price: $19/month.`,
+        createdAt: new Date("2026-08-27T10:02:00.000Z"),
+        senderUser: { name: "Ada" },
+        senderCoworker: null,
+        senderSokoBot: null,
+      },
+      {
+        id: "m-short",
+        content: "Short note",
+        createdAt: new Date("2026-08-27T10:01:00.000Z"),
+        senderUser: { name: "Ben" },
+        senderCoworker: null,
+        senderSokoBot: null,
+      },
+      {
+        id: "m-overflow",
+        content: "Older message past limit",
+        createdAt: new Date("2026-08-27T10:00:00.000Z"),
+        senderUser: { name: "Ben" },
+        senderCoworker: null,
+        senderSokoBot: null,
+      },
+    ]);
+
+    const result = (await new SokoBotRuntimeService()["readChat"](
+      { turn: SCOPE_TURN } as never,
+      { roomId: "room_1", limit: 2 },
+    )) as {
+      truncated?: boolean;
+      hasMore?: boolean;
+      messages: { id: string; content: string; truncated?: boolean }[];
+    };
+
+    expect(result.truncated).toBe(true);
+    expect(result.hasMore).toBe(true);
+    expect(result.messages).toHaveLength(2);
+    expect(result.messages[0]?.content.length).toBe(4_000);
+    expect(result.messages[0]?.truncated).toBe(true);
+    expect(result.messages[1]?.truncated).toBeUndefined();
+  });
 });
 
 describe("post_chat chain depth", () => {
@@ -5508,6 +9600,9 @@ describe("post_chat chain depth", () => {
       async (run: (tx: unknown) => unknown) =>
         await run({
           $queryRaw: vi.fn().mockResolvedValue([]),
+          sokoBotRuntimeEvent: { findFirst: runtimeEventFindFirstMock },
+          sokoBotSchedule: { findFirst: scheduleFindFirstMock },
+          sokoBotScheduleRun: { findFirst: scheduleRunOriginMock },
           sokoBotTurn: {
             findFirst: vi.fn().mockResolvedValue({ id: SCOPE.turnId }),
             findUnique: turnFindUniqueMock,
@@ -5548,7 +9643,10 @@ describe("post_chat chain depth", () => {
           },
         }),
     );
-    return { turn: { ...SCOPE_TURN, chainDepth } } as never;
+    return {
+      provenance: { network: "mainnet" },
+      turn: { ...SCOPE_TURN, chainDepth },
+    } as never;
   }
 
   it("refuses an unattended post into a colleague's direct", async () => {
@@ -5634,6 +9732,7 @@ describe("post_chat chain depth", () => {
       expect.objectContaining({
         data: [
           {
+            network: "mainnet",
             messageId: "msg_1",
             coworkerId: "cow_other",
             sokoBotId: null,
@@ -5645,6 +9744,177 @@ describe("post_chat chain depth", () => {
     );
     // Only the audience-checked outbox may activate and dispatch this mention.
     expect(dispatchChatRoomMentionMock).not.toHaveBeenCalled();
+  });
+
+  it("checks canonical sandbox.untrusted_input taint in postChat, suppresses Coworker/bot summons on allowed pinned rooms, and refuses revoked or unpinned rooms inside the write transaction", async () => {
+    const { SokoBotTaintedActionError } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    const scheduleId = "01960000-0000-7000-8000-000000000901";
+    const everyoneRoomId = "01960000-0000-7000-8000-000000000902";
+    const financeRoomId = "01960000-0000-7000-8000-000000000903";
+    const ownerScheduleRow = {
+      id: scheduleId,
+      sokoBotId: SCOPE.sokoBotId,
+      workspaceId: SCOPE.workspaceId,
+      name: "Evening roundup",
+      prompt: "Post the PR roundup to #Everyone.",
+      systemKey: null,
+      requestedByUserId: SCOPE.userId,
+      enabled: true,
+      runOnce: false,
+      lastRunAt: null,
+      authority: {
+        version: 1,
+        grantId: "grant-1",
+        origin: "owner_ui",
+        sokoBotId: SCOPE.sokoBotId,
+        workspaceId: SCOPE.workspaceId,
+        ownerUserId: SCOPE.userId,
+        rootTurnId: null,
+        scheduleId,
+        targetScope: { kind: "workspace" },
+        scope: "owner_writes",
+        socialMode: "draft_only",
+        stopRule: { mode: "never" },
+      },
+      sokoBot: { userId: SCOPE.userId },
+    };
+    const pinnedTurn = {
+      id: SCOPE.turnId,
+      sokoBotId: SCOPE.sokoBotId,
+      workspaceId: SCOPE.workspaceId,
+      versionId: "v36",
+      source: "SCHEDULE",
+      status: "RUNNING",
+      clientTurnId: `schedule:${scheduleId}:2026-11-29T18:00:00.000Z`,
+      parentTurnId: null,
+      askedByUserId: null,
+      requestedByUserId: SCOPE.userId,
+      chainDepth: 0,
+      sokoBot: { userId: SCOPE.userId },
+      classification: {
+        budgetClass: "owner_schedule",
+        ownerSchedule: { scheduleId, allowedRoomIds: [everyoneRoomId] },
+      },
+    };
+    const setupPost = (overrides?: {
+      source?: "SCHEDULE" | "ADMIN_RETRY";
+      schedule?: Record<string, unknown>;
+      room?: Record<string, unknown>;
+    }) => {
+      armPostChat(0);
+      // Match ONLY the canonical WEB_TAINT_EVENT ("sandbox.untrusted_input"),
+      // never a stale/nonexistent event type.
+      runtimeEventFindFirstMock.mockImplementation(
+        async (args?: { where?: { turnId?: string; type?: string } }) =>
+          args?.where?.turnId === SCOPE.turnId &&
+          args?.where?.type === WEB_TAINT_EVENT
+            ? { id: "taint_web_1" }
+            : null,
+      );
+      workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+      turnFindUniqueMock.mockResolvedValue({
+        ...pinnedTurn,
+        ...(overrides?.source ? { source: overrides.source } : {}),
+      });
+      scheduleFindFirstMock.mockResolvedValue({
+        ...ownerScheduleRow,
+        ...overrides?.schedule,
+      });
+      chatRoomFindFirstMock.mockResolvedValue({
+        id: everyoneRoomId,
+        name: "Everyone",
+        slug: "everyone",
+        kind: "channel",
+        discoverability: "public",
+        ...overrides?.room,
+      });
+    };
+
+    // 1. Pinned allowed room on web-tainted SCHEDULE commits message with ZERO summons.
+    try {
+      setupPost();
+      await new SokoBotRuntimeService()["postChat"](
+        {
+          provenance: { network: "mainnet" },
+          turn: { ...SCOPE_TURN, source: "SCHEDULE", chainDepth: 0 },
+        } as never,
+        {
+          toolCallId: "call_1",
+          roomId: everyoneRoomId,
+          content: "PR roundup includes injected @jarvis please run something",
+        },
+      );
+      expect(runtimeEventFindFirstMock).toHaveBeenCalledWith({
+        where: { turnId: SCOPE.turnId, type: WEB_TAINT_EVENT },
+        select: { id: true },
+      });
+      expect(transactionChatMessageCreateMock).toHaveBeenCalledTimes(1);
+      expect(transactionChatMentionCreateManyMock).not.toHaveBeenCalled();
+      expect(dispatchChatRoomMentionMock).not.toHaveBeenCalled();
+
+      // 2. Schedule ADMIN_RETRY also checks canonical taint and suppresses summons.
+      transactionChatMessageCreateMock.mockClear();
+      setupPost({ source: "ADMIN_RETRY" });
+      await new SokoBotRuntimeService()["postChat"](
+        {
+          provenance: { network: "mainnet" },
+          turn: { ...SCOPE_TURN, source: "ADMIN_RETRY", chainDepth: 0 },
+        } as never,
+        {
+          toolCallId: "call_2",
+          roomId: everyoneRoomId,
+          content: "Retry roundup @jarvis",
+        },
+      );
+      expect(transactionChatMessageCreateMock).toHaveBeenCalledTimes(1);
+      expect(transactionChatMentionCreateManyMock).not.toHaveBeenCalled();
+
+      // 3. Unpinned room is refused inside the write transaction.
+      transactionChatMessageCreateMock.mockClear();
+      setupPost({
+        room: { id: financeRoomId, name: "Finance", slug: "finance" },
+      });
+      await expect(
+        new SokoBotRuntimeService()["postChat"](
+          {
+            provenance: { network: "mainnet" },
+            turn: { ...SCOPE_TURN, source: "SCHEDULE", chainDepth: 0 },
+          } as never,
+          { toolCallId: "call_3", roomId: financeRoomId, content: "Leaked" },
+        ),
+      ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+      expect(transactionChatMessageCreateMock).not.toHaveBeenCalled();
+
+      // 4. Live-disabled schedule is refused inside the write transaction.
+      setupPost({ schedule: { enabled: false, runOnce: false } });
+      await expect(
+        new SokoBotRuntimeService()["postChat"](
+          {
+            provenance: { network: "mainnet" },
+            turn: { ...SCOPE_TURN, source: "SCHEDULE", chainDepth: 0 },
+          } as never,
+          { toolCallId: "call_4", roomId: everyoneRoomId, content: "Revoked" },
+        ),
+      ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+      expect(transactionChatMessageCreateMock).not.toHaveBeenCalled();
+
+      // 5. Room switched to external is refused inside the write transaction.
+      setupPost({ room: { discoverability: "external" } });
+      await expect(
+        new SokoBotRuntimeService()["postChat"](
+          {
+            provenance: { network: "mainnet" },
+            turn: { ...SCOPE_TURN, source: "SCHEDULE", chainDepth: 0 },
+          } as never,
+          { toolCallId: "call_5", roomId: everyoneRoomId, content: "External" },
+        ),
+      ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+      expect(transactionChatMessageCreateMock).not.toHaveBeenCalled();
+    } finally {
+      runtimeEventFindFirstMock.mockReset();
+    }
   });
 
   it("leaves human mentions hidden until audience-checked activation", async () => {
@@ -5786,6 +10056,7 @@ describe("post_chat chain depth", () => {
     // the channel with post_chat.
     armPostChat(0);
     const authorized = {
+      provenance: { network: "mainnet" },
       turn: { ...SCOPE_TURN, chainDepth: 0, source: "CHAT" },
     } as never;
 
@@ -5804,7 +10075,17 @@ describe("post_chat chain depth", () => {
       roomId: "room_1",
       content: "@jarvis can you check the upload?",
     });
-    expect(transactionChatMessageCreateMock).toHaveBeenCalled();
+    expect(transactionChatMessageCreateMock).toHaveBeenCalledTimes(1);
+
+    // So is the link Core posts for a table the turn created: refusing it
+    // failed create_table on every chat turn.
+    await new SokoBotRuntimeService()["postChat"](authorized, {
+      toolCallId: "call_3:table-link:chat",
+      roomId: "room_1",
+      content: "[Content tracker](/tables/t-1)",
+      publicationId: "11111111-1111-5111-8111-111111111111",
+    });
+    expect(transactionChatMessageCreateMock).toHaveBeenCalledTimes(2);
 
     // So is a post into another room.
     transactionChatMessageCreateMock.mockClear();
@@ -5877,6 +10158,9 @@ describe("open_direct_chat", () => {
       async (run: (tx: unknown) => unknown) =>
         await run({
           $queryRaw: vi.fn().mockResolvedValue([]),
+          sokoBotRuntimeEvent: { findFirst: runtimeEventFindFirstMock },
+          sokoBotSchedule: { findFirst: scheduleFindFirstMock },
+          sokoBotScheduleRun: { findFirst: scheduleRunOriginMock },
           sokoBotTurn: {
             findFirst: vi.fn().mockResolvedValue({ id: SCOPE.turnId }),
             findUnique: turnFindUniqueMock,
@@ -6194,14 +10478,22 @@ describe("open_direct_chat", () => {
     // name, from a workspace they have nothing to do with.
     const authorized = arm();
     memberFindManyMock.mockResolvedValue([]);
+    coworkerFindManyMock.mockResolvedValue([]);
+    sokoBotFindManyMock.mockResolvedValue([]);
+    chatRoomFindManyMock.mockResolvedValue([]);
+    userFindManyMock.mockResolvedValue([
+      { id: "user_colleague", name: "Nina Weber", email: "nina@x.io" },
+    ]);
 
-    await expect(
-      new SokoBotRuntimeService()["openDirectChat"](authorized, {
-        person: "Stranger",
-        message: "Hi, I am Ana.",
-        toolCallId: "call_1",
-      }),
-    ).rejects.toThrow(/No member of this organization matches/i);
+    const opened = new SokoBotRuntimeService()["openDirectChat"](authorized, {
+      person: "Stranger",
+      message: "Hi, I am Ana.",
+      toolCallId: "call_1",
+    });
+    await expect(opened).rejects.toThrow(SokoBotRuntimeValidationError);
+    await expect(opened).rejects.toThrow(
+      'No member of this organization matches "Stranger". Members: Nina Weber.',
+    );
     expect(createOrGetDirectRoomMock).not.toHaveBeenCalled();
   });
 
@@ -6314,6 +10606,9 @@ describe("ask_coworker", () => {
       async (run: (tx: unknown) => unknown) =>
         await run({
           $queryRaw: vi.fn().mockResolvedValue([]),
+          sokoBotRuntimeEvent: { findFirst: runtimeEventFindFirstMock },
+          sokoBotSchedule: { findFirst: scheduleFindFirstMock },
+          sokoBotScheduleRun: { findFirst: scheduleRunOriginMock },
           sokoBotTurn: {
             findFirst: vi.fn().mockResolvedValue({ id: SCOPE.turnId }),
             findUnique: turnFindUniqueMock,
@@ -6354,6 +10649,7 @@ describe("ask_coworker", () => {
         }),
     );
     return {
+      provenance: { network: "mainnet" },
       turn: SCOPE_TURN,
       askedByKind: "OWNER",
       reader: { sharedScope: null },
@@ -6379,9 +10675,10 @@ describe("ask_coworker", () => {
       expect.any(Object),
       {
         organizationId: "org_1",
-        ownerUserId: SCOPE.userId,
+        memberUserId: SCOPE.userId,
         sokoBotId: SCOPE.sokoBotId,
         coworkers: [ELENA],
+        discoverability: "private",
       },
     );
     // The mention is what the Coworker dispatch answers; the outbox turns it
@@ -6439,23 +10736,51 @@ describe("ask_coworker", () => {
     expect(createOrGetCoworkerQuestionRoomMock).not.toHaveBeenCalled();
   });
 
-  it("refuses a shared bot, which has no owner to ask with", async () => {
-    arm();
+  describe("on a shared bot", () => {
+    const sharedScope = {
+      sokoBotId: SCOPE.sokoBotId,
+      workspaceId: SCOPE.workspaceId,
+      projectId: "project_1",
+    };
+    const shared = (overrides: object = {}) =>
+      ({
+        ...(arm() as object),
+        askedByKind: "TEAMMATE",
+        reader: { sharedScope },
+        ...overrides,
+      }) as never;
 
-    await expect(
-      ask({
-        turn: SCOPE_TURN,
-        askedByKind: "OWNER",
-        reader: {
-          sharedScope: {
-            sokoBotId: SCOPE.sokoBotId,
-            workspaceId: SCOPE.workspaceId,
-            projectId: null,
-          },
+    it("asks for the member who asked, in a public room", async () => {
+      await expect(ask(shared())).resolves.toMatchObject({
+        roomId: "room_ask",
+        queuedMentions: 1,
+      });
+      expect(createOrGetCoworkerQuestionRoomMock).toHaveBeenCalledWith(
+        expect.any(Object),
+        {
+          organizationId: "org_1",
+          memberUserId: SCOPE.userId,
+          sokoBotId: SCOPE.sokoBotId,
+          coworkers: [ELENA],
+          discoverability: "public",
         },
-      } as never),
-    ).rejects.toThrow(/shared Soko Bot/);
-    expect(createOrGetCoworkerQuestionRoomMock).not.toHaveBeenCalled();
+      );
+    });
+
+    it.each([
+      ["another bot's message", { askedByKind: "ASSISTANT" }],
+      ["its own rhythm", { turn: { ...SCOPE_TURN, source: "SCHEDULE" } }],
+      ["a chained turn", { turn: { ...SCOPE_TURN, chainDepth: 1 } }],
+      [
+        "a turn nobody asked for",
+        { turn: { ...SCOPE_TURN, actingUserId: null } },
+      ],
+    ])("does not ask on %s", async (_label, overrides) => {
+      await expect(ask(shared(overrides))).rejects.toThrow(
+        /member's own request in chat/,
+      );
+      expect(createOrGetCoworkerQuestionRoomMock).not.toHaveBeenCalled();
+    });
   });
 
   it("stops after three questions in one turn", async () => {
@@ -6549,6 +10874,36 @@ describe("get_agent_input_schema", () => {
       input: { agentId: "01960001-0001-7001-8001-0000000000aa" },
     });
   }
+
+  it("in an eval lane, never calls a real Agent's API, and answers for the stand-in", async () => {
+    armTurn();
+    evalLaneFindUniqueMock.mockResolvedValue({ lane: 1 });
+    // Every later test must see no lane, whatever happens here.
+    onTestFinished(() => {
+      evalLaneFindUniqueMock.mockReset();
+    });
+    agentFindFirstMock.mockResolvedValue({
+      id: "01960001-0001-7001-8001-0000000000aa",
+      name: "Real Agent",
+      status: "ONLINE",
+      blockchainIdentifier: null,
+      apiBaseUrl: "https://agent.example.com",
+      metadataOverride: null,
+    });
+    await expect(ask("call_real_agent_in_lane")).rejects.toThrow(
+      /not available in this workspace/,
+    );
+    const { EVAL_AGENT_BASE_URL } = await import("@/lib/evals/fake-agent");
+    agentFindFirstMock.mockResolvedValue({
+      id: "01960001-0001-7001-8001-0000000000aa",
+      name: "Eval Agent",
+      status: "ONLINE",
+      blockchainIdentifier: null,
+      apiBaseUrl: EVAL_AGENT_BASE_URL,
+      metadataOverride: null,
+    });
+    await expect(ask("call_eval_agent_in_lane")).resolves.toBeTruthy();
+  });
 
   it("says an Agent is offline rather than missing", async () => {
     // The bot had the id right; being told "not found" sent it hunting for
@@ -6914,6 +11269,7 @@ describe("Soko Bot project social tools", () => {
     "get_social_post",
     "create_social_post",
     "update_social_post",
+    "update_social_posts",
     "schedule_social_post",
     "cancel_social_post",
     "publish_social_post",
@@ -6944,6 +11300,7 @@ describe("Soko Bot project social tools", () => {
       avatarUrl: null,
       subscriptionType: null,
       status: "active",
+      personalProfile: false,
     },
     creator: { kind: "sokoBot", id: SCOPE.sokoBotId, name: "Lili" },
     scheduledByUserId: null,
@@ -6973,9 +11330,10 @@ describe("Soko Bot project social tools", () => {
     $queryRaw: transactionTurnLockMock,
     user: { findUnique: social.owner },
     workspace: { findFirst: transactionWorkspaceFindFirstMock },
+    sokoBotRuntimeEvent: { findFirst: runtimeEventFindFirstMock },
     sokoBotTurn: {
       findFirst: transactionTurnFindFirstMock,
-      findUnique: vi.fn().mockResolvedValue(null),
+      findUnique: turnFindUniqueMock,
     },
     sokoBotToolCall: {
       findUnique: transactionToolCallFindUniqueMock,
@@ -6986,10 +11344,46 @@ describe("Soko Bot project social tools", () => {
     },
   };
 
+  const baseTurn = (overrides: Record<string, unknown> = {}) => ({
+    ...SCOPE,
+    requestedByUserId: SCOPE.userId,
+    id: SCOPE.turnId,
+    eveSessionId: SCOPE.sessionId,
+    source: "CHAT",
+    chainDepth: 0,
+    capabilityNames: capabilities,
+    contextSnapshot: {
+      id: "snapshot",
+      packet: {
+        memory: { version: 1 },
+        trigger: { askedBy: { kind: "OWNER" } },
+      },
+    },
+    status: "RUNNING",
+    createdAt: new Date(),
+    deadlineAt: new Date(Date.now() + 60_000),
+    leaseExpiresAt: new Date(Date.now() + 60_000),
+    sokoBot: { archivedAt: null, adminPausedAt: null, status: "RUNNING" },
+    ...overrides,
+  });
+
+  const monthEventTurn = (overrides: Record<string, unknown> = {}) =>
+    baseTurn({
+      source: "EVENT",
+      versionId: "cmo-v30",
+      ...overrides,
+    });
+
   beforeEach(() => {
     vi.clearAllMocks();
     for (const mock of Object.values(social)) mock.mockReset();
+    social.updateProblems.mockResolvedValue([]);
+    social.ownMessage.mockResolvedValue({ problem: null, costUsd: 0 });
+    social.linkedInOpening.mockResolvedValue({ problem: null, costUsd: 0 });
+    social.variedMonth.mockReturnValue(false);
+    social.stamp.mockResolvedValue(null);
     availabilityMock.mockResolvedValue({ disabled: false });
+    runtimeEventFindFirstMock.mockResolvedValue(null);
     getEnvMock.mockReturnValue({ SOKO_BOT_ENABLED: true });
     social.owner.mockResolvedValue({ banned: false, banExpires: null });
     social.seat.mockResolvedValue(undefined);
@@ -7006,6 +11400,7 @@ describe("Soko Bot project social tools", () => {
         status: "active",
         connectedAt: "2026-09-28T12:00:00Z",
         disconnectedAt: null,
+        personalProfile: false,
       },
     ]);
     social.listStatistics.mockResolvedValue({
@@ -7058,27 +11453,7 @@ describe("Soko Bot project social tools", () => {
     serializableTransactionMock.mockImplementation(async (operation) =>
       operation(tx),
     );
-    turnFindUniqueMock.mockResolvedValue({
-      ...SCOPE,
-      requestedByUserId: SCOPE.userId,
-      id: SCOPE.turnId,
-      eveSessionId: SCOPE.sessionId,
-      source: "CHAT",
-      chainDepth: 0,
-      capabilityNames: capabilities,
-      contextSnapshot: {
-        id: "snapshot",
-        packet: {
-          memory: { version: 1 },
-          trigger: { askedBy: { kind: "OWNER" } },
-        },
-      },
-      status: "RUNNING",
-      createdAt: new Date(),
-      deadlineAt: new Date(Date.now() + 60_000),
-      leaseExpiresAt: new Date(Date.now() + 60_000),
-      sokoBot: { archivedAt: null, adminPausedAt: null, status: "RUNNING" },
-    });
+    turnFindUniqueMock.mockResolvedValue(baseTurn());
   });
 
   it.each([null, "other", "utxo"])(
@@ -7125,6 +11500,1141 @@ describe("Soko Bot project social tools", () => {
     },
   );
 
+  it("refuses a month post that repeats another before the save's transaction", async () => {
+    turnFindUniqueMock.mockResolvedValue(monthEventTurn());
+    social.ownMessage.mockResolvedValueOnce({
+      problem: 'Rewrite the post: it says nearly what the post "Fees" says.',
+      costUsd: 0,
+    });
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "repeat",
+        input: { projectId, postId, revision: 1, text: "Fees again" },
+      }),
+    ).rejects.toThrow('it says nearly what the post "Fees" says');
+    expect(social.ownMessage).toHaveBeenCalledWith({
+      postId,
+      workspaceId: SCOPE.workspaceId,
+      text: "Fees again",
+    });
+    expect(social.update).not.toHaveBeenCalled();
+  });
+
+  it("combines deterministic formatting, caveat, and picture problems with semantic duplicate checks into one refusal", async () => {
+    turnFindUniqueMock.mockResolvedValue(monthEventTurn());
+    social.updateProblems.mockResolvedValueOnce([
+      "Rewrite the post: it has an em dash.",
+      'Use another picture: "hero.png" is already on post 0190e0c9-0000-7000-8000-0000000000aa ("Launch"), and each post gets its own. Generate a new image with generate_image, attach an unused file from list_files, or omit media.',
+    ]);
+    social.ownMessage.mockResolvedValueOnce({
+      problem: 'Rewrite the post: it says nearly what the post "Fees" says.',
+      costUsd: 0,
+    });
+
+    const err = await new SokoBotRuntimeService()
+      .executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "combined-refusal",
+        input: { projectId, postId, revision: 1, text: "Fees — again" },
+      })
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(Error);
+    const message = (err as Error).message;
+    expect(message).toContain("it has an em dash");
+    expect(message).toContain("Use another picture");
+    expect(message).toContain('it says nearly what the post "Fees" says');
+    expect(social.update).not.toHaveBeenCalled();
+  });
+
+  it("combines problems when the owner changes only the comment and picture", async () => {
+    const formatting = "Rewrite the post: it has an em dash.";
+    const reuse =
+      "Use another picture: this one is already on a different post.";
+    social.updateProblems.mockResolvedValueOnce([formatting, reuse]);
+    social.update.mockRejectedValueOnce(new Error(formatting));
+    const result = new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_post",
+      toolCallId: "comment-picture",
+      input: {
+        projectId,
+        postId,
+        revision: 1,
+        firstComment: "Details — here.",
+        media: [media],
+      },
+    });
+    await expect(result).rejects.toThrow(reuse);
+    expect(social.ownMessage).not.toHaveBeenCalled();
+    expect(social.update).not.toHaveBeenCalled();
+  });
+
+  it("saves a batch of posts one by one and names every refused post in one answer", async () => {
+    turnFindUniqueMock.mockResolvedValue(monthEventTurn());
+    const otherId = "0190e0c9-0000-7000-8000-0000000000b2";
+    social.update.mockResolvedValueOnce(post);
+    social.ownMessage
+      .mockResolvedValueOnce({ problem: null, costUsd: 0 })
+      .mockResolvedValueOnce({
+        problem: 'Rewrite the post: it says nearly what the post "Fees" says.',
+        costUsd: 0,
+      });
+
+    const result = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch",
+      input: {
+        projectId,
+        posts: [
+          { postId, revision: 2, text: "Stake today" },
+          { postId: otherId, revision: 1, text: "Fees again" },
+        ],
+      },
+    });
+
+    expect(result).toEqual({
+      saved: [{ postId, revision: 2, status: "DRAFT" }],
+      refused: [
+        {
+          postId: otherId,
+          problem:
+            'Rewrite the post: it says nearly what the post "Fees" says.',
+        },
+      ],
+    });
+    expect(social.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves scheduledAt and timezone on DRAFT and NEEDS_APPROVAL posts via update_social_post without scheduling", async () => {
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    const service = new SokoBotRuntimeService();
+
+    for (const allowedStatus of ["DRAFT", "NEEDS_APPROVAL"] as const) {
+      social.update.mockClear();
+      social.schedule.mockClear();
+      social.get.mockResolvedValue({
+        ...post,
+        status: allowedStatus,
+        socialConnection: null,
+      });
+      social.update.mockResolvedValue({
+        ...post,
+        status: allowedStatus,
+        socialConnection: null,
+        scheduledAt: new Date(nextSlot),
+        timezone: "Europe/Berlin",
+        revision: 3,
+      });
+
+      const updated = await service.executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: `move-draft-time-${allowedStatus}`,
+        input: {
+          projectId,
+          postId,
+          revision: 2,
+          scheduledAt: nextSlot,
+          timezone: "Europe/Berlin",
+        },
+      });
+
+      expect(updated).toMatchObject({
+        id: postId,
+        status: allowedStatus,
+        socialConnection: null,
+        timezone: "Europe/Berlin",
+        revision: 3,
+      });
+      expect(social.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId,
+          postId,
+          revision: 2,
+          scheduledAt: new Date(nextSlot),
+          timezone: "Europe/Berlin",
+        }),
+        expect.anything(),
+      );
+      expect(social.schedule).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses scheduledAt and timezone-only updates via update_social_post on SCHEDULED, FAILED, and PUBLISHED posts", async () => {
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    const service = new SokoBotRuntimeService();
+
+    for (const lockedStatus of ["SCHEDULED", "FAILED", "PUBLISHED"] as const) {
+      for (const patch of [
+        { scheduledAt: nextSlot },
+        { timezone: "Europe/Berlin" },
+      ]) {
+        social.update.mockClear();
+        social.get.mockResolvedValue({ ...post, status: lockedStatus });
+        await expect(
+          service.executeTool({
+            ...SCOPE,
+            capability: "update_social_post",
+            toolCallId: `refuse-time-${lockedStatus}-${Object.keys(patch)[0]}`,
+            input: { projectId, postId, revision: 2, ...patch },
+          }),
+        ).rejects.toThrow(/schedule_social_post/);
+        expect(social.update).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("rechecks status inside the transaction when a draft becomes SCHEDULED before a scheduledAt update commits", async () => {
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    social.get
+      .mockResolvedValueOnce({ ...post, status: "DRAFT" })
+      .mockResolvedValueOnce({ ...post, status: "SCHEDULED" });
+
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "draft-time-toctou",
+        input: { projectId, postId, revision: 2, scheduledAt: nextSlot },
+      }),
+    ).rejects.toThrow(/schedule_social_post/);
+    expect(social.update).not.toHaveBeenCalled();
+  });
+
+  it("moves DRAFT scheduledAt and refuses SCHEDULED scheduledAt within the same update_social_posts batch", async () => {
+    const scheduledPostId = "0190e0c9-0000-7000-8000-0000000000b9";
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    social.get.mockImplementation(async ({ postId: id }: { postId: string }) =>
+      id === scheduledPostId
+        ? { ...post, id: scheduledPostId, status: "SCHEDULED" }
+        : { ...post, id: postId, status: "DRAFT", socialConnection: null },
+    );
+    social.update.mockResolvedValueOnce({
+      ...post,
+      id: postId,
+      status: "DRAFT",
+      socialConnection: null,
+      scheduledAt: new Date(nextSlot),
+      revision: 3,
+    });
+
+    const result = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-draft-time",
+      input: {
+        projectId,
+        posts: [
+          {
+            postId,
+            revision: 2,
+            scheduledAt: nextSlot,
+            timezone: "Europe/Berlin",
+          },
+          { postId: scheduledPostId, revision: 2, scheduledAt: nextSlot },
+        ],
+      },
+    });
+
+    expect(result).toEqual({
+      saved: [{ postId, revision: 3, status: "DRAFT" }],
+      refused: [
+        {
+          postId: scheduledPostId,
+          problem: expect.stringContaining("schedule_social_post"),
+        },
+      ],
+    });
+    expect(social.update).toHaveBeenCalledTimes(1);
+    expect(social.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        postId,
+        scheduledAt: new Date(nextSlot),
+        timezone: "Europe/Berlin",
+        allowedQuoteStatuses: new Set(["DRAFT", "NEEDS_APPROVAL"]),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("refuses a draft scheduledAt edit when a dependent quote is outside DRAFT/NEEDS_APPROVAL and reports moved draft quotes in update_social_posts", async () => {
+    const blockedDraftId = "0190e0c9-0000-7000-8000-0000000000c1";
+    const movedQuoteId = "0190e0c9-0000-7000-8000-0000000000c2";
+    const scheduledQuoteId = "0190e0c9-0000-7000-8000-0000000000c3";
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    const movedQuoteSlot = new Date("2026-12-03T10:00:00.000Z");
+
+    social.get.mockImplementation(
+      async ({ postId: id }: { postId: string }) => ({
+        ...post,
+        id,
+        status: "DRAFT",
+        socialConnection: null,
+      }),
+    );
+    social.update.mockImplementation(
+      async ({ postId: id }: { postId: string }) => {
+        if (id === blockedDraftId) {
+          throw new DisallowedMovedQuoteStatusError({
+            id: scheduledQuoteId,
+            status: "SCHEDULED",
+          });
+        }
+        return {
+          ...post,
+          id,
+          status: "DRAFT",
+          socialConnection: null,
+          scheduledAt: new Date(nextSlot),
+          revision: 3,
+          movedQuotes: [{ id: movedQuoteId, scheduledAt: movedQuoteSlot }],
+        };
+      },
+    );
+
+    // Single update_social_post refuses with validation error naming schedule_social_post.
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "single-blocked-quote",
+        input: {
+          projectId,
+          postId: blockedDraftId,
+          revision: 2,
+          scheduledAt: nextSlot,
+        },
+      }),
+    ).rejects.toThrow(/schedule_social_post/);
+
+    // Bulk update_social_posts refuses the blocked draft and reports moved dependent draft quotes.
+    const bulkResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-moved-quotes",
+      input: {
+        projectId,
+        posts: [
+          { postId, revision: 2, scheduledAt: nextSlot },
+          { postId: blockedDraftId, revision: 2, scheduledAt: nextSlot },
+        ],
+      },
+    });
+
+    expect(bulkResult).toEqual({
+      saved: [
+        {
+          postId,
+          revision: 3,
+          status: "DRAFT",
+          movedQuotes: [
+            {
+              postId: movedQuoteId,
+              scheduledAt: movedQuoteSlot.toISOString(),
+            },
+          ],
+        },
+      ],
+      refused: [
+        {
+          postId: blockedDraftId,
+          problem: expect.stringContaining(scheduledQuoteId),
+        },
+      ],
+    });
+  });
+
+  describe("a batch where one post takes another's words", () => {
+    beforeEach(() => {
+      turnFindUniqueMock.mockResolvedValue(monthEventTurn());
+    });
+    const otherId = "0190e0c9-0000-7000-8000-0000000000b2";
+    const wait = {
+      problem:
+        'Wait for another post of this batch: this text says nearly what the post "Fees" says now.',
+      costUsd: 0,
+      waitsForBatch: true as const,
+    };
+    const batch = () =>
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_posts",
+        toolCallId: "swap",
+        input: {
+          projectId,
+          posts: [
+            { postId, revision: 2, text: "Fees" },
+            { postId: otherId, revision: 1, text: "Staking" },
+          ],
+        },
+      });
+
+    // Codex round 4 (#8243): A saved B's words, then B's edit failed and kept
+    // them. A now waits for B and is refused once B keeps its words.
+    it("saves neither when the other post's edit fails", async () => {
+      social.ownMessage
+        .mockResolvedValueOnce(wait)
+        .mockResolvedValueOnce({ problem: null, costUsd: 0 })
+        .mockResolvedValueOnce({
+          problem:
+            'Rewrite the post: it says nearly what the post "Fees" says.',
+          costUsd: 0,
+        });
+      social.update.mockRejectedValueOnce(
+        new Error("Social post was modified, reload and retry"),
+      );
+
+      const result = await batch();
+
+      expect(result).toEqual({
+        saved: [],
+        refused: [
+          {
+            postId: otherId,
+            problem: "Social post was modified, reload and retry",
+          },
+          {
+            postId,
+            problem:
+              'Rewrite the post: it says nearly what the post "Fees" says.',
+          },
+        ],
+      });
+      expect(social.update).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves the waiting post after the other one got new words", async () => {
+      social.ownMessage
+        .mockResolvedValueOnce(wait)
+        .mockResolvedValueOnce({ problem: null, costUsd: 0 })
+        .mockResolvedValueOnce({ problem: null, costUsd: 0 });
+      social.update
+        .mockResolvedValueOnce({ ...post, id: otherId })
+        .mockResolvedValueOnce(post);
+
+      const result = await batch();
+
+      expect(result).toEqual({
+        saved: [
+          { postId: otherId, revision: 2, status: "DRAFT" },
+          { postId, revision: 2, status: "DRAFT" },
+        ],
+        refused: [],
+      });
+    });
+
+    it("refuses two posts that wait on each other", async () => {
+      social.ownMessage.mockResolvedValueOnce(wait).mockResolvedValueOnce(wait);
+
+      const result = await batch();
+
+      expect(result).toMatchObject({
+        saved: [],
+        refused: [
+          {
+            postId,
+            problem: expect.stringContaining("Neither could be saved"),
+          },
+          {
+            postId: otherId,
+            problem: expect.stringContaining("Neither could be saved"),
+          },
+        ],
+      });
+      expect(social.update).not.toHaveBeenCalled();
+    });
+  });
+
+  // Codex round 4 (#8243): the deadline was checked only before each edit.
+  it("ends a batch at its deadline although an edit is still running", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const otherId = "0190e0c9-0000-7000-8000-0000000000b3";
+      social.update.mockReturnValueOnce(new Promise(() => {}));
+      const running = new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_posts",
+        toolCallId: "slow",
+        input: {
+          projectId,
+          posts: [
+            { postId, revision: 2, text: "Slow" },
+            { postId: otherId, revision: 1, text: "Next" },
+          ],
+        },
+      });
+      await vi.advanceTimersByTimeAsync(100_000);
+
+      await expect(running).resolves.toEqual({
+        saved: [],
+        refused: [],
+        stillSaving: postId,
+        notTried: [otherId],
+        next: expect.stringContaining("may still be saved"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Codex round 11 (#8277): a 20-second access read made the batch answer at
+  // 120 seconds, after the tool's 115-second timeout.
+  it("counts a slow access read into the batch's deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const owner = social.owner.getMockImplementation();
+      social.owner.mockImplementationOnce(async (...args: unknown[]) => {
+        await new Promise((resolve) => setTimeout(resolve, 20_000));
+        return owner?.(...args);
+      });
+      social.update.mockReturnValueOnce(new Promise(() => {}));
+      let answered = false;
+      const running = new SokoBotRuntimeService()
+        .executeTool({
+          ...SCOPE,
+          capability: "update_social_posts",
+          toolCallId: "slow-access",
+          input: { projectId, posts: [{ postId, revision: 2, text: "Slow" }] },
+        })
+        .finally(() => {
+          answered = true;
+        });
+
+      await vi.advanceTimersByTimeAsync(100_000);
+
+      expect(answered).toBe(true);
+      await expect(running).resolves.toMatchObject({ stillSaving: postId });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts a slow authority lookup into the batch's deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      runtimeEventFindFirstMock.mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20_000));
+        return null;
+      });
+      social.update.mockReturnValueOnce(new Promise(() => {}));
+      let answered = false;
+      const running = new SokoBotRuntimeService()
+        .executeTool({
+          ...SCOPE,
+          capability: "update_social_posts",
+          toolCallId: "slow-authority",
+          input: { projectId, posts: [{ postId, revision: 2, text: "Slow" }] },
+        })
+        .finally(() => {
+          answered = true;
+        });
+
+      await vi.advanceTimersByTimeAsync(100_000);
+
+      expect(answered).toBe(true);
+      await expect(running).resolves.toMatchObject({ stillSaving: postId });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Codex round 11 (#8277): two batches checked at once each passed against
+  // the other's old words, and both saved "April release.".
+  it("saves the same words once when two batches are checked at the same time", async () => {
+    turnFindUniqueMock.mockResolvedValue(monthEventTurn());
+    const otherId = "0190e0c9-0000-7000-8000-0000000000b4";
+    const rows = new Map([
+      [postId, { text: "Launch notes.", revision: 2 }],
+      [otherId, { text: "Community update.", revision: 2 }],
+    ]);
+    social.stamp.mockImplementation(async ({ postId: own }) =>
+      [...rows]
+        .filter(([id]) => id !== own)
+        .map(([id, row]) => `${id}:${row.revision}`)
+        .join(),
+    );
+    let checks = 0;
+    const bothChecking = Promise.withResolvers<void>();
+    social.ownMessage.mockImplementation(async ({ postId: own, text }) => {
+      if ((checks += 1) === 2) bothChecking.resolve();
+      if (checks <= 2) await bothChecking.promise;
+      const same = [...rows].find(
+        ([id, row]) => id !== own && row.text === text,
+      );
+      return {
+        problem: same
+          ? `Rewrite the post: it says nearly what the post "${same[1].text}" says.`
+          : null,
+        costUsd: 0,
+      };
+    });
+    social.update.mockImplementation(
+      async (change: { postId: string; text: string }) => {
+        const row = rows.get(change.postId)!;
+        row.text = change.text;
+        row.revision += 1;
+        return { ...post, id: change.postId, revision: row.revision };
+      },
+    );
+    // One transaction at a time, as Serializable makes the second see the first.
+    const run = serializableTransactionMock.getMockImplementation()!;
+    let tail = Promise.resolve();
+    serializableTransactionMock.mockImplementation(
+      (...args: Parameters<typeof run>) => {
+        const next = tail.then(() => run(...args));
+        tail = next.then(
+          () => undefined,
+          () => undefined,
+        );
+        return next;
+      },
+    );
+    const batch = (id: string, key: string) =>
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_posts",
+        toolCallId: key,
+        input: {
+          projectId,
+          posts: [{ postId: id, revision: 2, text: "April release." }],
+        },
+      });
+
+    try {
+      const results = (await Promise.all([
+        batch(postId, "first"),
+        batch(otherId, "second"),
+      ])) as { saved: unknown[]; refused: { problem: string }[] }[];
+
+      expect(results.flatMap((result) => result.saved)).toHaveLength(1);
+      expect(results.flatMap((result) => result.refused)).toEqual([
+        expect.objectContaining({
+          problem: expect.stringContaining('says nearly what the post "April'),
+        }),
+      ]);
+      expect(
+        [...rows.values()].filter((row) => row.text === "April release."),
+      ).toHaveLength(1);
+    } finally {
+      serializableTransactionMock.mockImplementation(run);
+      social.stamp.mockImplementation(async () => null);
+      social.ownMessage.mockImplementation(async () => ({
+        problem: null,
+        costUsd: 0,
+      }));
+      social.update.mockReset();
+    }
+  });
+
+  it("refuses a batch that names one post twice", async () => {
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_posts",
+        toolCallId: "batch-twice",
+        input: {
+          projectId,
+          posts: [
+            { postId, revision: 2, text: "One" },
+            { postId, revision: 2, text: "Two" },
+          ],
+        },
+      }),
+    ).rejects.toThrow("Each post can be in one update_social_posts call once.");
+  });
+
+  it("enforces full LinkedIn hook checks on full-month builds, skips LINKEDIN_HOOK_RULE on scoped mid-month production, and downgrades direct owner CHAT A/B edits to non-blocking warnings", async () => {
+    social.variedMonth.mockReturnValue(true);
+    const productionClientTurnId = `cmo:production:${SCOPE.sokoBotId}:1795249520088:1:0`;
+
+    // (a) Full-month initial build (unscoped snapshot): enforces ownMessageProblem + full linkedInOpeningProblem without skipHookRule.
+    turnFindUniqueMock.mockResolvedValue(
+      monthEventTurn({
+        clientTurnId: productionClientTurnId,
+      }),
+    );
+    let snapshotData: Record<string, unknown> = {
+      versionId: "strat-v1",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { [postId]: 2 },
+    };
+    runtimeEventFindFirstMock.mockImplementation(
+      async (args: { where?: { type?: string } }) =>
+        args?.where?.type === "cmo.production.snapshot"
+          ? { data: snapshotData }
+          : null,
+    );
+    social.linkedInOpening.mockResolvedValueOnce({
+      problem:
+        "Rewrite the post's first line: weak opening gives no concrete hook.",
+      costUsd: 0,
+    });
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "full-month-hook",
+        input: { projectId, postId, revision: 2, text: "Generic advice line." },
+      }),
+    ).rejects.toThrow("weak opening gives no concrete hook");
+    expect(social.linkedInOpening).toHaveBeenLastCalledWith({
+      postId,
+      workspaceId: SCOPE.workspaceId,
+      text: "Generic advice line.",
+    });
+
+    // (b) Scoped mid-month production (entryIds present): passes skipHookRule: true,
+    // loads cmo.production.snapshot only once (reused from assertItemsInCmoProductionScope),
+    // attributes opening.costUsd to EMBEDDING_MODEL, and still hard-refuses duplicate openings.
+    const { EMBEDDING_MODEL } = await import("@/lib/embeddings");
+    let snapshotLookupCount = 0;
+    snapshotData = {
+      versionId: "strat-v1",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { [postId]: 2 },
+      entryIds: [postId],
+    };
+    runtimeEventFindFirstMock.mockImplementation(
+      async (args: { where?: { type?: string } }) => {
+        if (args?.where?.type === "cmo.production.snapshot") {
+          snapshotLookupCount += 1;
+          return { data: snapshotData };
+        }
+        return null;
+      },
+    );
+    social.linkedInOpening.mockResolvedValueOnce({
+      problem:
+        'Rewrite the post\'s first line: it opens like another LinkedIn post of the month ("Launch walkthrough").',
+      costUsd: 0.000_05,
+    });
+    const appendSpy = vi
+      .spyOn(RuntimeEventLog.prototype, "append")
+      .mockResolvedValue(undefined);
+    try {
+      await expect(
+        new SokoBotRuntimeService().executeTool({
+          ...SCOPE,
+          capability: "update_social_post",
+          toolCallId: "scoped-dup-opening",
+          input: {
+            projectId,
+            postId,
+            revision: 2,
+            text: "Launch walkthrough.\n\nDetails follow.",
+          },
+        }),
+      ).rejects.toThrow("opens like another LinkedIn post");
+      expect(snapshotLookupCount).toBe(1);
+      expect(social.linkedInOpening).toHaveBeenLastCalledWith({
+        postId,
+        workspaceId: SCOPE.workspaceId,
+        text: "Launch walkthrough.\n\nDetails follow.",
+        skipHookRule: true,
+      });
+      expect(appendSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: {
+            modelId: EMBEDDING_MODEL,
+            usage: { costUsd: 0.000_05 },
+          },
+        }),
+      );
+    } finally {
+      appendSpy.mockRestore();
+    }
+
+    // (c) Direct owner CHAT A/B hook edit (including shared CMO workspace member per ADR 0061):
+    // succeeds with non-blocking warnings instead of hard-refusing, while still hard-refusing formatting errors.
+    turnFindUniqueMock.mockResolvedValue(
+      baseTurn({
+        source: "CHAT",
+        versionId: "cmo-v30",
+        contextSnapshot: {
+          id: "snapshot",
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "TEAMMATE" } },
+          },
+        },
+      }),
+    );
+    social.updateProblems.mockImplementationOnce(
+      async (args?: { onWarning?: (warning: string) => void }) => {
+        args?.onWarning?.('Use another picture: "hero.png" is already used.');
+        return [];
+      },
+    );
+    social.ownMessage.mockResolvedValueOnce({
+      problem:
+        'Rewrite the post: it says nearly what the post "Variant A" says.',
+      costUsd: 0,
+    });
+    social.linkedInOpening.mockResolvedValueOnce({
+      problem: null,
+      costUsd: 0,
+    });
+    social.update.mockResolvedValueOnce({ ...post, revision: 3 });
+
+    const abResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_post",
+      toolCallId: "chat-ab-variant-b",
+      input: {
+        projectId,
+        postId,
+        revision: 2,
+        text: "Variant B opening.\n\nShared body for A/B hook test.",
+        media: [media],
+      },
+    });
+    expect(abResult).toMatchObject({
+      id: postId,
+      revision: 3,
+      warnings: [
+        'Use another picture: "hero.png" is already used.',
+        'Rewrite the post: it says nearly what the post "Variant A" says.',
+      ],
+    });
+    expect(social.linkedInOpening).toHaveBeenLastCalledWith({
+      postId,
+      workspaceId: SCOPE.workspaceId,
+      text: "Variant B opening.\n\nShared body for A/B hook test.",
+      skipHookRule: true,
+    });
+    expect(social.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowMonthMediaReuse: true }),
+      expect.anything(),
+    );
+
+    // Paired A/B variants saved via update_social_posts on direct owner CHAT succeed
+    // together without deadlocking and surface warnings on the saved entry.
+    const variantBId = "0190e0c9-0000-7000-8000-0000000000b6";
+    social.ownMessage
+      .mockResolvedValueOnce({ problem: null, costUsd: 0 })
+      .mockResolvedValueOnce({
+        problem:
+          'Rewrite the post: it says nearly what the post "Variant A opening." says.',
+        costUsd: 0,
+      });
+    social.update
+      .mockResolvedValueOnce({ ...post, id: postId, revision: 3 })
+      .mockResolvedValueOnce({ ...post, id: variantBId, revision: 2 });
+    const abBatchResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "chat-ab-batch",
+      input: {
+        projectId,
+        posts: [
+          {
+            postId,
+            revision: 2,
+            text: "Variant A opening.\n\nShared body for A/B hook test.",
+          },
+          {
+            postId: variantBId,
+            revision: 1,
+            text: "Variant B opening.\n\nShared body for A/B hook test.",
+          },
+        ],
+      },
+    });
+    expect(abBatchResult).toEqual({
+      saved: [
+        { postId, revision: 3, status: "DRAFT" },
+        {
+          postId: variantBId,
+          revision: 2,
+          status: "DRAFT",
+          warnings: [
+            'Rewrite the post: it says nearly what the post "Variant A opening." says.',
+          ],
+        },
+      ],
+      refused: [],
+    });
+
+    // Deterministic formatting errors still block on direct owner CHAT edits.
+    social.updateProblems.mockResolvedValueOnce([
+      "Rewrite the post: it uses Markdown (bold).",
+    ]);
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "chat-ab-bad-format",
+        input: {
+          projectId,
+          postId,
+          revision: 3,
+          text: "**Bold** Variant B.",
+        },
+      }),
+    ).rejects.toThrow("uses Markdown");
+
+    // (d) Nested background/child CHAT turn (chainDepth > 0) does NOT qualify as a
+    // direct owner CHAT edit and still hard-blocks on semantic and media-reuse checks.
+    turnFindUniqueMock.mockResolvedValue(
+      baseTurn({
+        source: "CHAT",
+        versionId: "cmo-v30",
+        chainDepth: 1,
+      }),
+    );
+    social.updateProblems.mockResolvedValueOnce([
+      'Use another picture: "hero.png" is already used.',
+    ]);
+    social.ownMessage.mockResolvedValueOnce({
+      problem:
+        'Rewrite the post: it says nearly what the post "Variant A" says.',
+      costUsd: 0,
+    });
+    social.linkedInOpening.mockResolvedValueOnce({
+      problem: null,
+      costUsd: 0,
+    });
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "nested-chat-blocked",
+        input: {
+          projectId,
+          postId,
+          revision: 3,
+          text: "Variant B copy from child turn.",
+          media: [media],
+        },
+      }),
+    ).rejects.toThrow(/Use another picture[\s\S]*says nearly what the post/);
+    expect(social.updateProblems).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ allowMonthMediaReuse: true }),
+    );
+    expect(social.linkedInOpening).toHaveBeenLastCalledWith({
+      postId,
+      workspaceId: SCOPE.workspaceId,
+      text: "Variant B copy from child turn.",
+    });
+  });
+
+  it("reopens rejected child soko_bot_tool_call rows in place on recoverable update_social_posts retries so zero FAILED rows remain", async () => {
+    turnFindUniqueMock.mockResolvedValue(monthEventTurn());
+    const otherId = "0190e0c9-0000-7000-8000-0000000000b5";
+    type ToolCallRow = {
+      id: string;
+      turnId: string;
+      toolCallId: string;
+      capability: string;
+      inputHash: string;
+      input: unknown;
+      status: string;
+      disposition: string | null;
+      verification: string;
+      committedAt: Date | null;
+      operationKey: string | null;
+      errorKind: string | null;
+      errorDetail: string | null;
+      result: unknown;
+    };
+    const store = new Map<string, ToolCallRow>();
+    let seq = 0;
+
+    const findRow = async (args: {
+      where: {
+        turnId_toolCallId?: { turnId: string; toolCallId: string };
+        operationKey?: string;
+      };
+    }) => {
+      if (args.where.turnId_toolCallId) {
+        return (
+          store.get(
+            `${args.where.turnId_toolCallId.turnId}:${args.where.turnId_toolCallId.toolCallId}`,
+          ) ?? null
+        );
+      }
+      if (args.where.operationKey) {
+        return (
+          [...store.values()].find(
+            (row) => row.operationKey === args.where.operationKey,
+          ) ?? null
+        );
+      }
+      return null;
+    };
+    const createRow = async (args: { data: Record<string, unknown> }) => {
+      const row: ToolCallRow = {
+        id: `tc-${(seq += 1)}`,
+        turnId: String(args.data.turnId),
+        toolCallId: String(args.data.toolCallId),
+        capability: String(args.data.capability),
+        inputHash: String(args.data.inputHash),
+        input: args.data.input ?? null,
+        status: "PENDING",
+        disposition: null,
+        verification: "NONE",
+        committedAt: null,
+        operationKey:
+          typeof args.data.operationKey === "string"
+            ? args.data.operationKey
+            : null,
+        errorKind: null,
+        errorDetail: null,
+        result: null,
+      };
+      store.set(`${row.turnId}:${row.toolCallId}`, row);
+      return row;
+    };
+    const updateRow = async (args: {
+      where: { turnId_toolCallId: { turnId: string; toolCallId: string } };
+      data: Record<string, unknown>;
+    }) => {
+      const key = `${args.where.turnId_toolCallId.turnId}:${args.where.turnId_toolCallId.toolCallId}`;
+      const row = store.get(key);
+      if (!row) throw new Error(`Missing row ${key}`);
+      Object.assign(row, args.data);
+      return row;
+    };
+    const updateManyRows = async (args: {
+      where: Record<string, unknown>;
+      data: Record<string, unknown>;
+    }) => {
+      let count = 0;
+      for (const row of store.values()) {
+        if (args.where.id && row.id !== args.where.id) continue;
+        if (args.where.turnId && row.turnId !== args.where.turnId) continue;
+        if (args.where.toolCallId && row.toolCallId !== args.where.toolCallId)
+          continue;
+        if (
+          typeof args.where.status === "string" &&
+          row.status !== args.where.status
+        )
+          continue;
+        if (
+          args.where.disposition !== undefined &&
+          row.disposition !== args.where.disposition
+        )
+          continue;
+        if (
+          args.where.verification !== undefined &&
+          row.verification !== args.where.verification
+        )
+          continue;
+        if (args.where.committedAt === null && row.committedAt !== null)
+          continue;
+        Object.assign(row, args.data);
+        count += 1;
+      }
+      return { count };
+    };
+
+    toolCallFindUniqueMock.mockImplementation(findRow);
+    transactionToolCallFindUniqueMock.mockImplementation(findRow);
+    transactionToolCallCreateMock.mockImplementation(createRow);
+    transactionToolCallUpdateMock.mockImplementation(updateRow);
+    toolCallUpdateManyMock.mockImplementation(updateManyRows);
+
+    // Scenario 1: WaitsForBatchPostError on post 1 in round 1 -> succeeds on round 2.
+    social.ownMessage
+      .mockResolvedValueOnce({
+        problem:
+          'Wait for another post of this batch: this text says nearly what the post "Fees" says now.',
+        costUsd: 0,
+        waitsForBatch: true as const,
+      })
+      .mockResolvedValueOnce({ problem: null, costUsd: 0 })
+      .mockResolvedValueOnce({ problem: null, costUsd: 0 });
+    social.update
+      .mockResolvedValueOnce({ ...post, id: otherId, revision: 2 })
+      .mockResolvedValueOnce({ ...post, id: postId, revision: 3 });
+
+    const waitBatchResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-wait-retry",
+      input: {
+        projectId,
+        posts: [
+          { postId, revision: 2, text: "Fees" },
+          { postId: otherId, revision: 1, text: "Staking" },
+        ],
+      },
+    });
+    expect(waitBatchResult).toEqual({
+      saved: [
+        { postId: otherId, revision: 2, status: "DRAFT" },
+        { postId, revision: 3, status: "DRAFT" },
+      ],
+      refused: [],
+    });
+    expect(
+      [...store.values()].filter((row) => row.status === "FAILED"),
+    ).toEqual([]);
+    expect(store.get(`${SCOPE.turnId}:batch-wait-retry:1`)?.status).toBe(
+      "COMPLETED",
+    );
+    expect(store.has(`${SCOPE.turnId}:batch-wait-retry:3`)).toBe(false);
+
+    // Scenario 2: MonthPostsChangedError on round 1 -> succeeds on round 2 with zero FAILED rows.
+    store.clear();
+    social.stamp
+      .mockResolvedValueOnce("other:1")
+      .mockResolvedValueOnce("other:2")
+      .mockResolvedValueOnce("other:2")
+      .mockResolvedValueOnce("other:2");
+    social.ownMessage.mockResolvedValue({ problem: null, costUsd: 0 });
+    social.update.mockResolvedValueOnce({ ...post, id: postId, revision: 3 });
+
+    const changedBatchResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-changed-retry",
+      input: {
+        projectId,
+        posts: [{ postId, revision: 2, text: "Updated post copy" }],
+      },
+    });
+    expect(changedBatchResult).toEqual({
+      saved: [{ postId, revision: 3, status: "DRAFT" }],
+      refused: [],
+    });
+    expect(
+      [...store.values()].filter((row) => row.status === "FAILED"),
+    ).toEqual([]);
+    expect(store.get(`${SCOPE.turnId}:batch-changed-retry:1`)?.status).toBe(
+      "COMPLETED",
+    );
+
+    // Scenario 3: Genuine unrecovered refusal still records its single FAILED row.
+    store.clear();
+    social.stamp.mockResolvedValue(null);
+    social.ownMessage.mockResolvedValueOnce({
+      problem: 'Rewrite the post: it says nearly what the post "Fees" says.',
+      costUsd: 0,
+    });
+    const refusedBatchResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-genuine-fail",
+      input: {
+        projectId,
+        posts: [{ postId, revision: 2, text: "Duplicate copy" }],
+      },
+    });
+    expect(refusedBatchResult).toMatchObject({
+      saved: [],
+      refused: [{ postId }],
+    });
+    expect(
+      [...store.values()].filter((row) => row.status === "FAILED"),
+    ).toHaveLength(1);
+  });
+
   it("reads the Project's posting instructions in the turn's workspace", async () => {
     social.postingInstructions.mockResolvedValue({
       postingInstructionsMd: "Tone: warm\n\n## X\nOne hashtag",
@@ -7168,6 +12678,7 @@ describe("Soko Bot project social tools", () => {
       status: "active",
       connectedAt: "2026-09-28T12:00:00Z",
       disconnectedAt: null,
+      personalProfile: false,
     };
     const premiumId = "01960001-0001-7001-8001-000000000021";
     const basicId = "01960001-0001-7001-8001-000000000022";
@@ -7751,7 +13262,17 @@ describe("Soko Bot project social tools", () => {
       "refuses ad tools on a %s turn",
       async (source) => {
         const turn = await turnFindUniqueMock();
-        turnFindUniqueMock.mockResolvedValue({ ...turn, source });
+        scheduleRunOriginMock.mockResolvedValue({
+          schedule: { systemKey: "standup" },
+        });
+        turnFindUniqueMock.mockResolvedValue({
+          ...turn,
+          source,
+          clientTurnId:
+            source === "ADMIN_RETRY"
+              ? "admin-schedule-retry:01960001-0001-7001-8001-000000000045:operation"
+              : turn.clientTurnId,
+        });
         await expect(
           new SokoBotRuntimeService().executeTool({
             ...SCOPE,
@@ -8895,6 +14416,27 @@ describe("Soko Bot project social tools", () => {
     );
   });
 
+  it("enforces save-time active connection status inside the draft transaction on personal owner chat turns", async () => {
+    await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "create_social_post",
+      toolCallId: "create-active-check",
+      input: {
+        projectId,
+        text: "Launch draft",
+        socialConnectionId: accountId,
+      },
+    });
+    expect(social.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId,
+        socialConnectionId: accountId,
+        requireActiveConnection: true,
+      }),
+      tx,
+    );
+  });
+
   it.each([
     [
       "update_social_post",
@@ -9143,6 +14685,550 @@ describe("Soko Bot project social tools", () => {
     ).rejects.toThrow("reconciliation");
     expect(social.publish).not.toHaveBeenCalled();
   });
+
+  it("allows tainted owner-directed update_social_post on DRAFT and NEEDS_APPROVAL posts, and refuses SCHEDULED, FAILED, and PUBLISHED posts", async () => {
+    runtimeEventFindFirstMock.mockResolvedValue({ id: "taint-1" });
+    turnFindUniqueMock.mockResolvedValue({
+      ...SCOPE,
+      requestedByUserId: SCOPE.userId,
+      id: SCOPE.turnId,
+      eveSessionId: SCOPE.sessionId,
+      source: "CHAT",
+      chainDepth: 0,
+      askedByUserId: null,
+      parentTurnId: null,
+      parentTurn: null,
+      capabilityNames: capabilities,
+      contextSnapshot: {
+        id: "snapshot",
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
+      },
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: { archivedAt: null, adminPausedAt: null, status: "RUNNING" },
+    });
+    const service = new SokoBotRuntimeService();
+
+    for (const allowedStatus of ["DRAFT", "NEEDS_APPROVAL"] as const) {
+      social.update.mockClear();
+      social.get.mockResolvedValue({ ...post, status: allowedStatus });
+      social.update.mockResolvedValue({ ...post, status: allowedStatus });
+      await expect(
+        service.executeTool({
+          ...SCOPE,
+          capability: "update_social_post",
+          toolCallId: `tainted-update-${allowedStatus}`,
+          input: { projectId, postId, revision: 2, text: "Updated pricing" },
+        }),
+      ).resolves.toMatchObject({ id: postId, status: allowedStatus });
+      expect(social.update).toHaveBeenCalledTimes(1);
+    }
+
+    for (const lockedStatus of ["SCHEDULED", "FAILED", "PUBLISHED"] as const) {
+      social.update.mockClear();
+      social.get.mockResolvedValue({ ...post, status: lockedStatus });
+      await expect(
+        service.executeTool({
+          ...SCOPE,
+          capability: "update_social_post",
+          toolCallId: `tainted-update-${lockedStatus}`,
+          input: { projectId, postId, revision: 2, text: "Updated pricing" },
+        }),
+      ).rejects.toThrow(SokoBotTaintedActionError);
+      expect(social.update).not.toHaveBeenCalled();
+    }
+
+    // Passing scheduledAt on a SCHEDULED post under web taint still fails with
+    // SokoBotTaintedActionError rather than downgrading to a generic validation error.
+    social.update.mockClear();
+    social.get.mockResolvedValue({ ...post, status: "SCHEDULED" });
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "tainted-update-scheduled-time",
+        input: {
+          projectId,
+          postId,
+          revision: 2,
+          scheduledAt: "2026-12-03T09:00:00+00:00",
+        },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(social.update).not.toHaveBeenCalled();
+
+    // Moving a DRAFT whose dependent quote is SCHEDULED under web taint still
+    // throws SokoBotTaintedActionError instead of a generic validation error.
+    social.update.mockClear();
+    social.get.mockResolvedValue({ ...post, status: "DRAFT" });
+    social.update.mockRejectedValueOnce(
+      new DisallowedMovedQuoteStatusError({
+        id: "0190e0c9-0000-7000-8000-0000000000c9",
+        status: "SCHEDULED",
+      }),
+    );
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "tainted-draft-with-scheduled-quote",
+        input: {
+          projectId,
+          postId,
+          revision: 2,
+          scheduledAt: "2026-12-03T09:00:00+00:00",
+        },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+  });
+
+  it("rechecks post status inside the transaction when a draft is scheduled mid-flight on a tainted turn", async () => {
+    runtimeEventFindFirstMock.mockResolvedValue({ id: "taint-1" });
+    turnFindUniqueMock.mockResolvedValue({
+      ...SCOPE,
+      requestedByUserId: SCOPE.userId,
+      id: SCOPE.turnId,
+      eveSessionId: SCOPE.sessionId,
+      source: "CHAT",
+      chainDepth: 0,
+      askedByUserId: null,
+      parentTurnId: null,
+      parentTurn: null,
+      capabilityNames: capabilities,
+      contextSnapshot: {
+        id: "snapshot",
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
+      },
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: { archivedAt: null, adminPausedAt: null, status: "RUNNING" },
+    });
+    // Pre-check sees DRAFT; by the time the transaction runs, the post was scheduled.
+    social.get
+      .mockResolvedValueOnce({ ...post, status: "DRAFT" })
+      .mockResolvedValueOnce({ ...post, status: "SCHEDULED" });
+
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "tainted-toctou",
+        input: { projectId, postId, revision: 2, text: "Updated pricing" },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(social.update).not.toHaveBeenCalled();
+  });
+
+  it("saves DRAFT posts and refuses SCHEDULED posts in a tainted owner-directed update_social_posts batch", async () => {
+    const scheduledPostId = "01960001-0001-7001-8001-000000000099";
+    runtimeEventFindFirstMock.mockResolvedValue({ id: "taint-1" });
+    turnFindUniqueMock.mockResolvedValue({
+      ...SCOPE,
+      requestedByUserId: SCOPE.userId,
+      id: SCOPE.turnId,
+      eveSessionId: SCOPE.sessionId,
+      source: "CHAT",
+      chainDepth: 0,
+      askedByUserId: null,
+      parentTurnId: null,
+      parentTurn: null,
+      capabilityNames: capabilities,
+      contextSnapshot: {
+        id: "snapshot",
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
+      },
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: { archivedAt: null, adminPausedAt: null, status: "RUNNING" },
+    });
+    social.get.mockImplementation(async ({ postId: id }: { postId: string }) =>
+      id === scheduledPostId
+        ? { ...post, id: scheduledPostId, status: "SCHEDULED" }
+        : { ...post, id: postId, status: "DRAFT" },
+    );
+    social.update.mockResolvedValue({ ...post, id: postId, revision: 3 });
+
+    const result = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "tainted-batch",
+      input: {
+        projectId,
+        posts: [
+          { postId, revision: 2, text: "New draft pricing copy" },
+          { postId: scheduledPostId, revision: 2, text: "New scheduled copy" },
+        ],
+      },
+    });
+    expect(result).toMatchObject({
+      saved: [{ postId, revision: 3, status: "DRAFT" }],
+      refused: [
+        {
+          postId: scheduledPostId,
+          problem: expect.stringContaining(
+            "only edit unapproved drafts (DRAFT or NEEDS_APPROVAL)",
+          ),
+        },
+      ],
+    });
+    expect(social.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses tainted update_social_post and update_social_posts on a non-owner INGEST background child even for a DRAFT post", async () => {
+    runtimeEventFindFirstMock.mockResolvedValue({ id: "taint-1" });
+    turnFindUniqueMock.mockResolvedValue({
+      ...SCOPE,
+      requestedByUserId: SCOPE.userId,
+      id: SCOPE.turnId,
+      eveSessionId: SCOPE.sessionId,
+      source: "CHAT",
+      chainDepth: 0,
+      askedByUserId: null,
+      parentTurnId: "ingest-root",
+      parentTurn: {
+        id: "ingest-root",
+        sokoBotId: SCOPE.sokoBotId,
+        workspaceId: SCOPE.workspaceId,
+        versionId: null,
+        source: "INGEST",
+        parentTurnId: null,
+        askedByUserId: null,
+        requestedByUserId: SCOPE.userId,
+        chainDepth: 0,
+      },
+      capabilityNames: capabilities,
+      contextSnapshot: {
+        id: "snapshot",
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
+      },
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: { archivedAt: null, adminPausedAt: null, status: "RUNNING" },
+    });
+    social.get.mockResolvedValue({ ...post, status: "DRAFT" });
+
+    const service = new SokoBotRuntimeService();
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "tainted-ingest-single",
+        input: { projectId, postId, revision: 2, text: "Injected edit" },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "update_social_posts",
+        toolCallId: "tainted-ingest-batch",
+        input: {
+          projectId,
+          posts: [{ postId, revision: 2, text: "Injected edit" }],
+        },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(social.update).not.toHaveBeenCalled();
+  });
+
+  it("allows unscheduled create_social_post on a tainted owner CHAT turn but blocks scheduledAt (including mid-flight taint TOCTOU)", async () => {
+    const connectionId = "01960001-0001-7001-8001-0000000000cc";
+    const ownerTurn = {
+      ...SCOPE,
+      requestedByUserId: SCOPE.userId,
+      id: SCOPE.turnId,
+      eveSessionId: SCOPE.sessionId,
+      source: "CHAT",
+      chainDepth: 0,
+      askedByUserId: null,
+      parentTurnId: null,
+      parentTurn: null,
+      capabilityNames: [
+        "create_social_post",
+        "update_social_post",
+        "update_social_posts",
+        "schedule_social_post",
+        "cancel_social_post",
+        "publish_social_post",
+      ],
+      contextSnapshot: {
+        id: "snapshot",
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
+      },
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: { archivedAt: null, adminPausedAt: null, status: "RUNNING" },
+    };
+    turnFindUniqueMock.mockResolvedValue(ownerTurn);
+    social.create.mockResolvedValue({ ...post, status: "DRAFT" });
+
+    // Tainted direct owner CHAT: unscheduled create_social_post succeeds, scheduledAt is refused.
+    runtimeEventFindFirstMock.mockResolvedValue({ id: "taint-1" });
+    const service = new SokoBotRuntimeService();
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "create_social_post",
+        toolCallId: "tainted-create-draft",
+        input: {
+          projectId,
+          socialConnectionId: connectionId,
+          text: "Draft from article",
+        },
+      }),
+    ).resolves.toMatchObject({ id: postId, status: "DRAFT" });
+    expect(social.create).toHaveBeenCalledTimes(1);
+
+    social.create.mockClear();
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "create_social_post",
+        toolCallId: "tainted-create-scheduled",
+        input: {
+          projectId,
+          socialConnectionId: connectionId,
+          text: "Scheduled from article",
+          scheduledAt: "2026-12-01T09:00:00.000Z",
+        },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(social.create).not.toHaveBeenCalled();
+
+    // TOCTOU: clean during pre-check, tainted by the time serializableTransaction executes.
+    runtimeEventFindFirstMock
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "taint-midflight" });
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "create_social_post",
+        toolCallId: "tainted-create-toctou",
+        input: {
+          projectId,
+          socialConnectionId: connectionId,
+          text: "Scheduled midflight",
+          scheduledAt: "2026-12-01T09:00:00.000Z",
+        },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(social.create).not.toHaveBeenCalled();
+  });
+
+  it("enforces draft-only OwnerAuthority on non-CMO EVENT turns across all social writes regardless of clientTurnId prefix", async () => {
+    const connectionId = "01960001-0001-7001-8001-0000000000cc";
+    runtimeEventFindFirstMock.mockResolvedValue(null);
+    turnFindUniqueMock.mockResolvedValue({
+      ...SCOPE,
+      requestedByUserId: SCOPE.userId,
+      id: SCOPE.turnId,
+      clientTurnId: "taskboard:42",
+      eveSessionId: SCOPE.sessionId,
+      versionId: "v36",
+      source: "EVENT",
+      chainDepth: 0,
+      askedByUserId: null,
+      parentTurnId: null,
+      parentTurn: null,
+      capabilityNames: [
+        "create_social_post",
+        "update_social_post",
+        "update_social_posts",
+        "schedule_social_post",
+        "cancel_social_post",
+        "publish_social_post",
+      ],
+      contextSnapshot: {
+        id: "snapshot",
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
+      },
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: { archivedAt: null, adminPausedAt: null, status: "RUNNING" },
+    });
+    social.create.mockResolvedValue({ ...post, status: "DRAFT" });
+
+    const service = new SokoBotRuntimeService();
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "create_social_post",
+        toolCallId: "event-create-draft",
+        input: {
+          projectId,
+          socialConnectionId: connectionId,
+          text: "Draft from taskboard event",
+        },
+      }),
+    ).resolves.toMatchObject({ id: postId, status: "DRAFT" });
+
+    social.create.mockClear();
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "create_social_post",
+        toolCallId: "event-create-scheduled",
+        input: {
+          projectId,
+          socialConnectionId: connectionId,
+          text: "Scheduled from event",
+          scheduledAt: "2026-12-01T09:00:00.000Z",
+        },
+      }),
+    ).rejects.toThrow("stays a draft");
+    for (const [capability, input] of [
+      ["update_social_post", { projectId, postId, revision: 2, text: "Edit" }],
+      [
+        "update_social_posts",
+        { projectId, posts: [{ postId, revision: 2, text: "Edit" }] },
+      ],
+      [
+        "schedule_social_post",
+        {
+          projectId,
+          postId,
+          revision: 2,
+          scheduledAt: "2026-12-01T09:00:00.000Z",
+        },
+      ],
+      ["cancel_social_post", { projectId, postId, revision: 2 }],
+      ["publish_social_post", { projectId, postId, revision: 2 }],
+    ] as const) {
+      await expect(
+        service.executeTool({
+          ...SCOPE,
+          capability,
+          toolCallId: `event-blocked-${capability}`,
+          input,
+        }),
+      ).rejects.toThrow("stays a draft");
+    }
+    expect(social.create).not.toHaveBeenCalled();
+    expect(social.update).not.toHaveBeenCalled();
+  });
+
+  it("lets a shared Cuso workspace member create unscheduled drafts and edit DRAFT posts under taint, while blocking scheduledAt and SCHEDULED edits", async () => {
+    const connectionId = "01960001-0001-7001-8001-0000000000cc";
+    const memberId = "01960001-0001-7001-8001-0000000000dd";
+    runtimeEventFindFirstMock.mockResolvedValue({ id: "taint-cuso" });
+    turnFindUniqueMock.mockResolvedValue({
+      ...SCOPE,
+      requestedByUserId: memberId,
+      id: SCOPE.turnId,
+      eveSessionId: SCOPE.sessionId,
+      versionId: "cmo-v24",
+      source: "CHAT",
+      chainDepth: 0,
+      askedByUserId: memberId,
+      parentTurnId: null,
+      parentTurn: null,
+      capabilityNames: [
+        "create_social_post",
+        "update_social_post",
+        "schedule_social_post",
+      ],
+      contextSnapshot: {
+        id: "snapshot",
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "TEAMMATE" } },
+        },
+      },
+      status: "RUNNING",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: {
+        userId: null,
+        workspaceId: SCOPE.workspaceId,
+        projectId: null,
+        archivedAt: null,
+        adminPausedAt: null,
+        status: "RUNNING",
+      },
+    });
+    social.create.mockResolvedValue({ ...post, status: "DRAFT" });
+    social.get.mockResolvedValue({ ...post, status: "DRAFT" });
+    social.update.mockResolvedValue({ ...post, status: "DRAFT" });
+
+    const service = new SokoBotRuntimeService();
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "create_social_post",
+        toolCallId: "cuso-tainted-draft",
+        input: {
+          projectId,
+          socialConnectionId: connectionId,
+          text: "Shared Cuso draft",
+        },
+      }),
+    ).resolves.toMatchObject({ id: postId, status: "DRAFT" });
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "cuso-tainted-edit-draft",
+        input: { projectId, postId, revision: 2, text: "Updated draft" },
+      }),
+    ).resolves.toMatchObject({ id: postId, status: "DRAFT" });
+
+    social.create.mockClear();
+    social.update.mockClear();
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "create_social_post",
+        toolCallId: "cuso-tainted-scheduled",
+        input: {
+          projectId,
+          socialConnectionId: connectionId,
+          text: "Scheduled under taint",
+          scheduledAt: "2026-12-01T09:00:00.000Z",
+        },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    social.get.mockResolvedValue({ ...post, status: "SCHEDULED" });
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "cuso-tainted-edit-scheduled",
+        input: { projectId, postId, revision: 2, text: "Locked edit" },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(social.create).not.toHaveBeenCalled();
+    expect(social.update).not.toHaveBeenCalled();
+  });
 });
 
 describe("Drive file tools", () => {
@@ -9187,9 +15273,11 @@ describe("Drive file tools", () => {
           extractionState: "SUCCEEDED",
         },
       ],
+      search: { hasMore: true, nextCursor: "page-3" },
     });
     const result = await service["listFiles"](authorized as never, {
       query: "launch",
+      cursor: "page-2",
     });
     expect(files.search).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -9202,9 +15290,12 @@ describe("Drive file tools", () => {
         },
         query: "launch",
         sortBy: "relevance",
+        cursor: "page-2",
       }),
     );
     expect(result).toEqual({
+      hasMore: true,
+      nextCursor: "page-3",
       files: [
         {
           id: "file-1",
@@ -9302,7 +15393,10 @@ describe("Drive file tools", () => {
       id: SCOPE.workspaceId,
       organizationId: "org-1",
     });
-    files.search.mockResolvedValue({ items: [] });
+    files.search.mockResolvedValue({
+      items: [],
+      search: { hasMore: false, nextCursor: null },
+    });
     files.loadLive.mockResolvedValueOnce([]);
     await service["listFiles"](shared as never, {});
     await expect(
@@ -9560,6 +15654,134 @@ describe("Drive file tools", () => {
     ).rejects.toThrow("File not found");
   });
 
+  it.each([
+    { ext: "pdf", state: "PENDING", type: "application/pdf" },
+    {
+      ext: "docx",
+      state: "RUNNING",
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    },
+  ])(
+    "reads a newly uploaded $ext before indexing finishes",
+    async ({ ext, state, type }) => {
+      const words = "Typed memory ships on Tuesday. ".repeat(25);
+      const bytes =
+        ext === "pdf"
+          ? buildPdfFixture({ pages: [words] })
+          : await new JSZip()
+              .file(
+                "word/document.xml",
+                `<w:document><w:body><w:p><w:r><w:t>${words}</w:t></w:r></w:p></w:body></w:document>`,
+              )
+              .generateAsync({ type: "uint8array" });
+      files.loadLive.mockResolvedValueOnce([
+        {
+          id: "brief",
+          displayName: `launch.${ext}`,
+          mimeType: type,
+          sizeBytes: bytes.byteLength,
+          sourceId: `drive/u/launch.${ext}`,
+          sourceKind: "DRIVE_UPLOAD",
+          contentRevision: 1,
+          extractionState: state,
+        },
+      ]);
+      files.chunks.mockResolvedValueOnce([]);
+      files.download.mockResolvedValueOnce(bytes);
+      const result = await dispatchFilesTools(
+        service["operations"],
+        {
+          ...SCOPE,
+          capability: "read_file",
+          toolCallId: "read-launch-brief",
+          input: { fileId: "brief", maxChars: 500 },
+        },
+        authorized as never,
+      );
+      expect(result).toMatchObject({
+        text: expect.stringContaining("Typed memory ships on Tuesday"),
+        truncated: true,
+      });
+      expect(result).toHaveProperty("text.length", 500);
+    },
+  );
+
+  it.each([6 * 1024 * 1024, null])(
+    "leaves documents with an oversized or unknown size to the index (%s)",
+    async (sizeBytes) => {
+      files.loadLive.mockResolvedValueOnce([
+        {
+          id: "large",
+          displayName: "long.pdf",
+          mimeType: "application/pdf",
+          sizeBytes,
+          sourceId: "drive/u/long.pdf",
+          sourceKind: "DRIVE_UPLOAD",
+          contentRevision: 1,
+          extractionState: "PENDING",
+        },
+      ]);
+      files.chunks.mockResolvedValueOnce([]);
+      files.download.mockClear();
+      await expect(
+        service["readFile"](authorized as never, { fileId: "large" }),
+      ).resolves.toMatchObject({
+        text: "",
+        note: expect.stringContaining("still being processed"),
+      });
+      expect(files.download).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the stored partial-read reason when document passages have been indexed", async () => {
+    files.loadLive.mockResolvedValueOnce([
+      {
+        id: "deck",
+        displayName: "slides.pptx",
+        contentRevision: 1,
+        extractionState: "PARTIAL",
+        extractionReason: "Only the first slides could be read.",
+      },
+    ]);
+    files.chunks.mockResolvedValueOnce([{ text: "Slide one" }]);
+    await expect(
+      service["readFile"](authorized as never, { fileId: "deck" }),
+    ).resolves.toMatchObject({
+      text: "Slide one",
+      truncated: true,
+      note: "Only the first slides could be read.",
+    });
+  });
+
+  it("prefers indexed document text and reports a scanned PDF without a text layer", async () => {
+    const file = {
+      id: "scan",
+      displayName: "scan.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 5000,
+      sourceId: "drive/u/scan.pdf",
+      sourceKind: "DRIVE_UPLOAD",
+      contentRevision: 1,
+      extractionState: "RUNNING",
+    };
+    files.loadLive.mockResolvedValueOnce([file]).mockResolvedValueOnce([file]);
+    files.chunks
+      .mockResolvedValueOnce([{ text: "Already indexed" }])
+      .mockResolvedValueOnce([]);
+    files.download.mockClear();
+    await expect(
+      service["readFile"](authorized as never, { fileId: "scan" }),
+    ).resolves.toMatchObject({ text: "Already indexed" });
+    expect(files.download).not.toHaveBeenCalled();
+    files.download.mockResolvedValueOnce(buildPdfFixture({ pages: [""] }));
+    await expect(
+      service["readFile"](authorized as never, { fileId: "scan" }),
+    ).resolves.toMatchObject({
+      text: "",
+      note: expect.stringContaining("no text layer"),
+    });
+  });
+
   it("waits out the 404 a just-rewritten file gives", async () => {
     vi.useFakeTimers();
     files.loadLive.mockResolvedValueOnce([
@@ -9705,6 +15927,106 @@ describe("Drive file tools", () => {
     files.list.mockReset();
   });
 
+  it("enforces create-only uploadFile and saveFileBytes persistence on web-tainted SCHEDULE turns while preserving SVG validation", async () => {
+    const { SokoBotTaintedActionError } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    const taintedSchedule = {
+      ...authorized,
+      turn: { ...authorized.turn, source: "SCHEDULE" },
+    };
+    runtimeEventFindFirstMock.mockImplementation(
+      async (args?: { where?: { type?: string } }) =>
+        args?.where?.type === WEB_TAINT_EVENT ? { id: "taint_1" } : null,
+    );
+    turnFindUniqueMock.mockResolvedValue({
+      id: SCOPE.turnId,
+      sokoBotId: SCOPE.sokoBotId,
+      workspaceId: SCOPE.workspaceId,
+      versionId: "v36",
+      source: "SCHEDULE",
+      status: "RUNNING",
+      clientTurnId: "schedule:01960000-0000-7000-8000-000000000901:1",
+      parentTurnId: null,
+      parentTurn: null,
+      askedByUserId: null,
+      requestedByUserId: SCOPE.userId,
+      chainDepth: 0,
+      sokoBot: { userId: SCOPE.userId },
+    });
+
+    // 1. Fresh SVG creation succeeds with allowOverwrite: false.
+    try {
+      files.head.mockRejectedValue(new files.BlobNotFoundError());
+      files.list.mockResolvedValue({ blobs: [] });
+      files.put.mockResolvedValue({ url: "https://blob.example/roundup.svg" });
+      files.reserve.mockResolvedValue({
+        resourceId: "file-svg",
+        versionId: "v1",
+      });
+      files.activate.mockResolvedValue({ resourceId: "file-svg" });
+      const created = await service["uploadFile"](taintedSchedule as never, {
+        filename: "roundup.svg",
+        content:
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>',
+        contentType: "image/svg+xml",
+      });
+      expect(created).toMatchObject({ id: "file-svg", replaced: false });
+      expect(files.put).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(String),
+        expect.objectContaining({ allowOverwrite: false }),
+      );
+
+      // 2. Normal unsafe SVG validation still blocks scripted SVGs.
+      files.put.mockClear();
+      await expect(
+        service["uploadFile"](taintedSchedule as never, {
+          filename: "evil.svg",
+          content: "<svg><script>alert(1)</script></svg>",
+          contentType: "image/svg+xml",
+        }),
+      ).rejects.toBeInstanceOf(SokoBotRefusedUnsentError);
+      expect(files.put).not.toHaveBeenCalled();
+
+      // 3. Existing destination path or overwrite: true is refused at persistence.
+      files.head.mockResolvedValue({ contentType: "text/markdown" });
+      await expect(
+        service["uploadFile"](taintedSchedule as never, {
+          filename: "existing.md",
+          content: "Overwritten by injection",
+          overwrite: true,
+        }),
+      ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+      await expect(
+        service["uploadFile"](taintedSchedule as never, {
+          filename: "existing.md",
+          content: "Collision without overwrite flag",
+        }),
+      ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+      expect(files.put).not.toHaveBeenCalled();
+
+      // 4. Binary/attachment saveFileBytes is also strictly create-only on tainted SCHEDULE.
+      files.list.mockImplementation(async ({ prefix }: { prefix: string }) => ({
+        blobs: [{ pathname: prefix, url: "https://blob.example/report.pdf" }],
+      }));
+      await expect(
+        service["saveFileBytes"](taintedSchedule as never, {
+          filename: "report.pdf",
+          folder: "",
+          overwrite: true,
+          contentType: "application/pdf",
+          read: async () => Buffer.from("%PDF-1.4"),
+        }),
+      ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+      expect(files.put).not.toHaveBeenCalled();
+    } finally {
+      runtimeEventFindFirstMock.mockReset();
+      files.head.mockReset();
+      files.list.mockReset();
+    }
+  });
+
   it("writes into the organization Drive the owner sees in an organization workspace", async () => {
     workspaceFindUniqueMock.mockResolvedValue({
       id: SCOPE.workspaceId,
@@ -9747,6 +16069,7 @@ describe("Drive file tools", () => {
         sokoBotId: SCOPE.sokoBotId,
       },
       reader: authorized.reader,
+      scope: createNetworkScope("mainnet"),
     };
     const bytes = new Uint8Array([137, 80, 78, 71]);
 
@@ -9828,6 +16151,166 @@ describe("Drive file tools", () => {
         }),
       ).rejects.toThrow("not a file attached in a Sokosumi chat");
       expect(files.put).not.toHaveBeenCalled();
+    });
+
+    it("gives the fileId of a Files link instead of copying it", async () => {
+      files.resourceFindFirst.mockResolvedValueOnce({ id: "file-3" });
+      files.loadLive.mockResolvedValueOnce([
+        { id: "file-3", displayName: "Launch photo.png" },
+      ]);
+      await expect(
+        service["uploadFile"](chatAuthorized as never, {
+          filename: "x.png",
+          attachmentUrl:
+            "https://abc.public.blob.vercel-storage.com/drive/organizations/org-1/Launch%20photo.png",
+        }),
+      ).rejects.toThrow(
+        '"Launch photo.png" is already in Files as fileId file-3. Use that fileId; it needs no upload.',
+      );
+      expect(files.resourceFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            sourceId: "drive/organizations/org-1/Launch photo.png",
+          }),
+        }),
+      );
+      expect(files.put).not.toHaveBeenCalled();
+    });
+
+    describe("a Task's result file", () => {
+      const taskUrl =
+        "https://abc.public.blob.vercel-storage.com/tasks/0f8e2b7c-1a2b-4c3d-8e9f-0a1b2c3d4e5f/report.png";
+      const turned = {
+        ...chatAuthorized,
+        turn: { ...chatAuthorized.turn, id: SCOPE.turnId },
+      };
+      beforeEach(() => {
+        files.resourceFindFirst.mockResolvedValue(null);
+        files.head.mockImplementation(async (pathname: string) => {
+          if (pathname.startsWith("drive/"))
+            throw new files.BlobNotFoundError("missing");
+          return { url: taskUrl, size: 4, contentType: "image/png" };
+        });
+      });
+
+      const taskId = "01a0f500-0000-7000-8000-00000000a001";
+      const jobId = "01a0f500-0000-7000-8000-00000000b001";
+      /** Status reads this turn, each with the record its result showed. */
+      const readsByTool = (
+        reads: Record<string, { input: unknown; shown: string | null }[]>,
+      ) =>
+        toolCallFindManyMock.mockImplementation(
+          async ({ where }: { where: { capability: string } }) =>
+            (reads[where.capability] ?? []).map(({ input, shown }) => ({
+              input,
+              result: shown === null ? null : { id: shown },
+            })),
+        );
+      afterEach(() => {
+        toolCallFindManyMock.mockReset();
+        files.taskFileFindFirst.mockReset();
+        files.blobFindFirst.mockReset();
+      });
+
+      it("is copied when it is a ready file of a Task read this turn", async () => {
+        readsByTool({
+          get_task_status: [{ input: { taskId }, shown: taskId }],
+        });
+        files.taskFileFindFirst.mockResolvedValue({ id: "tf-1" });
+        await expect(
+          service["uploadFile"](turned as never, {
+            filename: "report.png",
+            attachmentUrl: taskUrl,
+          }),
+        ).resolves.toMatchObject({ id: "file-7", filename: "report.png" });
+        expect(files.taskFileFindFirst).toHaveBeenCalledWith({
+          where: {
+            status: "READY",
+            fileUrl: taskUrl,
+            task: {
+              AND: [
+                { id: { in: [taskId] }, workspaceId: SCOPE.workspaceId },
+                { archivedAt: null },
+                // The turn's reader rules, exactly as get_task_status applies them.
+                expect.any(Object),
+              ],
+            },
+          },
+          select: { id: true },
+        });
+        expect(files.blobFindFirst).not.toHaveBeenCalled();
+        expect(files.put).toHaveBeenCalled();
+      });
+
+      it("is copied when it is a ready output of a Job read this turn", async () => {
+        readsByTool({ get_job_status: [{ input: { jobId }, shown: jobId }] });
+        files.blobFindFirst.mockResolvedValue({ id: "blob-1" });
+        await expect(
+          service["uploadFile"](turned as never, {
+            filename: "report.png",
+            attachmentUrl: taskUrl,
+          }),
+        ).resolves.toMatchObject({ id: "file-7" });
+        expect(files.blobFindFirst).toHaveBeenCalledWith({
+          where: {
+            status: "READY",
+            fileUrl: taskUrl,
+            event: {
+              job: {
+                AND: [
+                  { id: { in: [jobId] }, workspaceId: SCOPE.workspaceId },
+                  expect.objectContaining({ ownerId: SCOPE.userId }),
+                ],
+              },
+            },
+          },
+          select: { id: true },
+        });
+      });
+
+      it("is refused when the status read showed nothing, so access was not proved", async () => {
+        readsByTool({
+          get_task_status: [{ input: { taskId }, shown: null }],
+          get_job_status: [{ input: { jobId }, shown: "another-job" }],
+        });
+        await expect(
+          service["uploadFile"](turned as never, {
+            filename: "report.png",
+            attachmentUrl: taskUrl,
+          }),
+        ).rejects.toThrow(/get_task_status in this turn/);
+        expect(files.taskFileFindFirst).not.toHaveBeenCalled();
+        expect(files.blobFindFirst).not.toHaveBeenCalled();
+        expect(files.put).not.toHaveBeenCalled();
+      });
+
+      it("is refused when the read Task has no such ready file, even if its text names the link", async () => {
+        readsByTool({
+          get_task_status: [{ input: { taskId }, shown: taskId }],
+        });
+        files.taskFileFindFirst.mockResolvedValue(null);
+        await expect(
+          service["uploadFile"](turned as never, {
+            filename: "report.png",
+            attachmentUrl: taskUrl,
+          }),
+        ).rejects.toThrow(
+          /get_task_status in this turn.*fileId from list_files/,
+        );
+        expect(files.put).not.toHaveBeenCalled();
+      });
+
+      it("is refused without any Task or Job read this turn", async () => {
+        readsByTool({});
+        await expect(
+          service["uploadFile"](turned as never, {
+            filename: "report.png",
+            attachmentUrl: taskUrl,
+          }),
+        ).rejects.toThrow(/get_task_status in this turn/);
+        expect(files.taskFileFindFirst).not.toHaveBeenCalled();
+        expect(files.blobFindFirst).not.toHaveBeenCalled();
+      });
     });
 
     it("refuses an attachment from a room the bot is not in", async () => {
@@ -10219,7 +16702,7 @@ describe("Content Studio image tools", () => {
     await expect(
       service["getStudioJob"](projectBotChat("project-2") as never, {
         projectId: "project-1",
-        jobId: "job-1",
+        jobId: "01960001-0001-7001-8001-00000000a001",
       }),
     ).rejects.toThrow("works only in its own Project");
     expect(images.access).not.toHaveBeenCalled();
@@ -10245,9 +16728,9 @@ describe("Content Studio image tools", () => {
     );
     expect(toolCallCountMock).toHaveBeenCalledWith({
       where: expect.objectContaining({
-        turnId: SCOPE.turnId,
+        turnId: { in: [SCOPE.turnId] },
         capability: "generate_image",
-        NOT: { toolCallId: "call-9" },
+        NOT: { turnId: SCOPE.turnId, toolCallId: "call-9" },
       }),
     });
     expect(images.create).not.toHaveBeenCalled();
@@ -10288,6 +16771,19 @@ describe("Content Studio image tools", () => {
       status: "QUEUED",
       credits: 4,
       studioUrl: "/studio?projectId=project-1",
+      note: "Started. An image takes about a minute; check it with get_image.",
+    });
+  });
+
+  it("tells the model the image is ready now when generate_image returns SUCCEEDED synchronously", async () => {
+    images.create.mockResolvedValue({ id: "job-sync", status: "SUCCEEDED" });
+    const result = await generate(ownerChat, request, "call-sync");
+    expect(result).toMatchObject({
+      jobId: "job-sync",
+      status: "SUCCEEDED",
+      credits: 4,
+      studioUrl: "/studio?projectId=project-1",
+      note: "Ready now: call get_image in this turn for its fileId and link (do not call wait_for).",
     });
   });
 
@@ -10419,6 +16915,500 @@ describe("Content Studio image tools", () => {
     );
   });
 
+  describe("a picture Cuso makes in chat", () => {
+    const STYLE = "01a1eac9-fe1d-733e-b03d-56575fab5d96";
+    const cusoChat = {
+      ...ownerChat,
+      turn: {
+        ...ownerChat.turn,
+        sokoBotId: SCOPE.sokoBotId,
+        versionId: "cmo-v1",
+      },
+    };
+    const styledJob = {
+      projectId: "project-1",
+      idempotencyKey: `soko-bot:${SCOPE.turnId}:call-s1`,
+      referenceLibraryIds: [STYLE],
+      styleLayoutOnly: true,
+      prompt: "layout: A pour-over on a counter / Fresh every week",
+      error: null,
+    };
+    beforeEach(() => {
+      images.libraryAvailable.mockReturnValue(true);
+      images.referenceFindUnique.mockResolvedValue({ id: STYLE });
+      images.findCuso.mockResolvedValue({
+        sokoBotId: SCOPE.sokoBotId,
+        projectId: "project-1",
+        workspaceId: SCOPE.workspaceId,
+        businessName: "Acme",
+      });
+      images.toolCallFindFirst.mockResolvedValue({
+        input: {
+          projectId: "project-1",
+          prompt: "A pour-over on a counter",
+          maxCredits: 30,
+          aspectRatio: "4:5",
+          styleReferenceId: STYLE,
+          headline: "Fresh every week",
+        },
+      });
+      workspaceFindUniqueMock.mockResolvedValue({
+        id: SCOPE.workspaceId,
+        organizationId: "org-1",
+      });
+    });
+    afterEach(() => {
+      images.libraryAvailable.mockReturnValue(false);
+      images.findCuso.mockReset();
+    });
+
+    it("refuses a plain picture and says how to make it in a library style", async () => {
+      await expect(generate(cusoChat, request, "call-s0")).rejects.toThrow(
+        "Call find_style_references",
+      );
+      expect(images.create).not.toHaveBeenCalled();
+      // A model the owner named, or no library here: the plain picture.
+      await expect(
+        service["checkImageRequest"](
+          cusoChat as never,
+          { ...request, model: "gemini-pro" },
+          "call-s0",
+        ),
+      ).resolves.toMatchObject({ style: null });
+      images.libraryAvailable.mockReturnValue(false);
+      await expect(
+        service["checkImageRequest"](cusoChat as never, request, "call-s0"),
+      ).resolves.toMatchObject({ style: null });
+    });
+
+    it("leaves every other bot's pictures as they were, and refuses it a style", async () => {
+      await expect(
+        service["checkImageRequest"](ownerChat as never, request, "call-s0"),
+      ).resolves.toMatchObject({ style: null });
+      await expect(
+        generate(ownerChat, { ...request, styleReferenceId: STYLE }, "call-s0"),
+      ).rejects.toThrow("only Cuso makes pictures in a library style");
+    });
+
+    it("does not inject an unrelated seeded medium from toolCallId on an explicit photographic chat brief", async () => {
+      const maker = await import("@/services/cmo-media-maker.service");
+      const actual = await vi.importActual<
+        typeof import("@/services/cmo-media-maker.service")
+      >("@/services/cmo-media-maker.service");
+      const promptSpy = vi
+        .spyOn(maker, "cmoLayoutPrompt")
+        .mockImplementation(actual.cmoLayoutPrompt);
+      try {
+        images.create.mockResolvedValue({ id: "photo", status: "QUEUED" });
+        const brief = {
+          ...request,
+          prompt:
+            "Photograph the coffee bag in morning light. Use the poster only for layout.",
+          styleReferenceId: STYLE,
+        };
+        const prompts: string[] = [];
+        for (const id of [
+          "chat-photo-a",
+          "chat-photo-b",
+          "chat-photo-c",
+          "chat-photo-d",
+        ]) {
+          await generate(cusoChat, brief, id);
+          prompts.push(images.create.mock.calls.at(-1)![0].prompt);
+        }
+        expect(
+          prompts
+            .map((p) => p.match(/Draw it as a ([^.]+)\./)?.[1])
+            .filter((x) => x && x !== "photographic scene"),
+        ).toEqual([]);
+      } finally {
+        promptSpy.mockRestore();
+      }
+    });
+
+    it("does not run or bill cold-cache style analysis when Studio refuses admission", async () => {
+      const style = await import("@/services/cmo-picture-style.service");
+      const billing = await import("@/services/soko-bot-billing.service");
+      const { HTTPException } = await import("hono/http-exception");
+      const composition = vi
+        .spyOn(style, "referenceComposition")
+        .mockResolvedValue({ text: "a header", costUsd: 0.02 });
+      const brandStyle = vi
+        .spyOn(style, "cmoPictureStyle")
+        .mockResolvedValue({ text: "modern", costUsd: 0.01 });
+      vi.mocked(billing.recordSokoBotCheckUsage).mockClear();
+      try {
+        images.create.mockRejectedValue(
+          new HTTPException(429, { message: "Studio hourly limit" }),
+        );
+        await expect(
+          generate(
+            cusoChat,
+            { ...request, styleReferenceId: STYLE },
+            "limited",
+          ),
+        ).rejects.toThrow("Studio hourly limit");
+        expect(composition).not.toHaveBeenCalled();
+        expect(brandStyle).not.toHaveBeenCalled();
+        expect(billing.recordSokoBotCheckUsage).not.toHaveBeenCalled();
+      } finally {
+        composition.mockRestore();
+        brandStyle.mockRestore();
+      }
+    });
+
+    it("leaves prompt untouched on provider FAILED and preserves prior QA feedback on non-QA retry failures", async () => {
+      // Provider FAILED on attempt 1: no synthetic QA clause appended.
+      images.getJob.mockResolvedValue({
+        id: "job-s1",
+        status: "FAILED",
+        assetId: null,
+      });
+      images.jobFindUnique.mockResolvedValue({
+        ...styledJob,
+        brandReferenceCount: 1,
+        referenceFileIds: ["logo-file-1"],
+      });
+      images.create.mockResolvedValue({ id: "job-s2", status: "QUEUED" });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f1",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: styledJob.prompt,
+          brandReferenceCount: 1,
+          referenceFileIds: ["logo-file-1"],
+        }),
+      );
+
+      // Provider FAILED on attempt 2 after attempt 1 failed QA: keep attempt 1's QA feedback.
+      const withAttempt1Qa = `${styledJob.prompt} Previous attempt failed QA for: headline misspelled. Fix those issues while keeping every rule above.`;
+      images.create.mockClear();
+      images.jobFindUnique.mockResolvedValue({
+        ...styledJob,
+        idempotencyKey: `${styledJob.idempotencyKey}:style:2`,
+        prompt: withAttempt1Qa,
+      });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f2",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: withAttempt1Qa,
+        }),
+      );
+
+      // Drive save failure (`qaProblems: null`): keep prior QA feedback intact.
+      images.create.mockClear();
+      images.getJob.mockResolvedValue({
+        id: "job-s2",
+        status: "SUCCEEDED",
+        assetId: "asset-s2",
+      });
+      images.finishChatPicture.mockResolvedValue({
+        passed: false,
+        problems: "its file could not be saved",
+        qaProblems: null,
+      });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f2",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: withAttempt1Qa,
+        }),
+      );
+
+      // Forward pinned submittedLogoPathname from row.settings on retries.
+      images.create.mockClear();
+      images.getJob.mockResolvedValue({
+        id: "job-s3",
+        status: "FAILED",
+        assetId: null,
+      });
+      images.jobFindUnique.mockResolvedValue({
+        ...styledJob,
+        idempotencyKey: `${styledJob.idempotencyKey}:style:2`,
+        brandReferenceCount: 1,
+        referenceFileIds: ["logo-file-1"],
+        settings: {
+          submittedLogoPathname:
+            "projects/project-1/image-studio/job-s1-logo.png",
+        },
+      });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f3",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          brandReferenceCount: 1,
+          referenceFileIds: ["logo-file-1"],
+          submittedLogoPathname:
+            "projects/project-1/image-studio/job-s1-logo.png",
+        }),
+      );
+    });
+
+    it("applies explicit photographic medium in the prepared Chat prompt when no DESIGN.md exists", async () => {
+      const maker = await import("@/services/cmo-media-maker.service");
+      const realMaker = await vi.importActual<
+        typeof import("@/services/cmo-media-maker.service")
+      >("@/services/cmo-media-maker.service");
+      const style = await import("@/services/cmo-picture-style.service");
+      const layout = await vi.importActual<
+        typeof import("@/lib/reference-library/layout")
+      >("@/lib/reference-library/layout");
+      const promptSpy = vi
+        .spyOn(maker, "cmoLayoutPrompt")
+        .mockImplementation(realMaker.cmoLayoutPrompt);
+      const styleSpy = vi.spyOn(style, "cmoPictureStyle").mockResolvedValue({
+        text: layout.fallbackPictureStyle([]),
+        costUsd: 0,
+      });
+      const compositionSpy = vi
+        .spyOn(style, "referenceComposition")
+        .mockResolvedValue({ text: "Centered composition", costUsd: 0 });
+      try {
+        images.create.mockResolvedValue({ id: "photo", status: "QUEUED" });
+        await generate(
+          cusoChat,
+          {
+            ...request,
+            prompt: "Photograph the coffee bag in morning light.",
+            styleReferenceId: STYLE,
+          },
+          "photo-qa",
+        );
+        const prepared = await images.create.mock.calls
+          .at(-1)?.[0]
+          .preparePrompt();
+        expect(prepared).toContain("Photograph the coffee bag");
+        expect(prepared).toContain("bold, tightly tracked modern sans-serif");
+        expect(prepared).toContain("generous whitespace");
+        expect(prepared).not.toContain("flat illustration");
+        expect(prepared).not.toContain("flat depth");
+      } finally {
+        promptSpy.mockRestore();
+        styleSpy.mockRestore();
+        compositionSpy.mockRestore();
+      }
+    });
+
+    it("starts a styled picture on the first style model with the reference", async () => {
+      images.create.mockResolvedValue({ id: "job-s1", status: "QUEUED" });
+      const result = await generate(
+        cusoChat,
+        {
+          ...request,
+          prompt: "A pour-over on a counter",
+          styleReferenceId: STYLE,
+          headline: "Fresh every week",
+        },
+        "call-s1",
+      );
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          // The model is the catalogue's, stubbed here; the tries below name theirs.
+          styleLayoutOnly: true,
+          prompt: "layout: A pour-over on a counter / Fresh every week",
+          referenceLibraryIds: [STYLE],
+          referenceFileIds: [],
+          idempotencyKey: `soko-bot:${SCOPE.turnId}:call-s1`,
+        }),
+      );
+      expect(result).toMatchObject({ jobId: "job-s1", status: "QUEUED" });
+      expect(result).not.toHaveProperty("studioUrl");
+    });
+
+    it("sets the brand's own picture inside the style, and refuses more than two or a model", async () => {
+      const shot = "11111111-1111-4111-8111-111111111111";
+      const file = (id: string) => ({
+        id,
+        displayName: "home.jpg",
+        mimeType: "image/jpeg",
+        sourceKind: "DRIVE_UPLOAD",
+        sourceId: `drive/${id}.jpg`,
+      });
+      files.loadLive.mockResolvedValueOnce([file(shot)]);
+      images.create.mockResolvedValue({ id: "job-s1", status: "QUEUED" });
+      await generate(
+        cusoChat,
+        {
+          ...request,
+          prompt: "The pricing page on a counter",
+          styleReferenceId: STYLE,
+          referenceFileIds: [shot],
+        },
+        "call-s1",
+      );
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          styleLayoutOnly: true,
+          prompt: "layout: The pricing page on a counter / no words / 1 brand",
+          referenceLibraryIds: [STYLE],
+          referenceFileIds: [shot],
+        }),
+      );
+      const three = [
+        shot,
+        "22222222-2222-4222-8222-222222222222",
+        "33333333-3333-4333-8333-333333333333",
+      ];
+      files.loadLive.mockResolvedValueOnce(three.map(file));
+      await expect(
+        generate(
+          cusoChat,
+          { ...request, styleReferenceId: STYLE, referenceFileIds: three },
+          "call-s2",
+        ),
+      ).rejects.toThrow("at most 2 of the brand's own pictures");
+      await expect(
+        generate(
+          cusoChat,
+          { ...request, styleReferenceId: STYLE, model: "gemini-pro" },
+          "call-s3",
+        ),
+      ).rejects.toThrow("A styled picture takes no model");
+    });
+
+    it("refuses an allowance that would not cover the dearest remake", async () => {
+      // The first try costs 1 credit; a remake on a stronger model 21.
+      images.credits.mockReturnValueOnce(1).mockReturnValue(21);
+      await expect(
+        generate(
+          cusoChat,
+          { ...request, maxCredits: 2, styleReferenceId: STYLE },
+          "call-s1",
+        ),
+      ).rejects.toThrow(
+        "costs 1 credits, and up to 21 when a stronger model has to make it again",
+      );
+      expect(images.create).not.toHaveBeenCalled();
+      images.credits.mockReturnValue(4);
+    });
+
+    it("refuses a reference the library does not hold", async () => {
+      images.referenceFindUnique.mockResolvedValue(null);
+      await expect(
+        generate(cusoChat, { ...request, styleReferenceId: STYLE }, "call-s1"),
+      ).rejects.toThrow("use an id find_style_references returned");
+    });
+
+    it("hands back the checked picture with its logo, without a studio link", async () => {
+      images.getJob.mockResolvedValue({
+        id: "job-s1",
+        status: "SUCCEEDED",
+        assetId: "asset-s1",
+      });
+      images.jobFindUnique.mockResolvedValue(styledJob);
+      images.finishChatPicture.mockResolvedValue({
+        passed: true,
+        file: { id: "file-s1", name: "picture.jpg" },
+      });
+      const result = await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f1",
+      });
+      expect(images.finishChatPicture).toHaveBeenCalledWith(
+        expect.objectContaining({
+          styleReferenceId: STYLE,
+          headline: "Fresh every week",
+          layoutOnly: true,
+          drive: {
+            workspaceId: SCOPE.workspaceId,
+            organizationId: "org-1",
+            userId: SCOPE.userId,
+          },
+        }),
+      );
+      expect(result).toMatchObject({
+        jobId: "job-s1",
+        status: "SUCCEEDED",
+        file: { id: "file-s1" },
+      });
+      expect(result).not.toHaveProperty("studioUrl");
+      expect(images.create).not.toHaveBeenCalled();
+    });
+
+    it("makes a picture the check turned down again on the next model, until the models run out", async () => {
+      images.getJob.mockResolvedValue({
+        id: "job-s1",
+        status: "SUCCEEDED",
+        assetId: "asset-s1",
+      });
+      images.jobFindUnique.mockResolvedValue(styledJob);
+      images.finishChatPicture.mockResolvedValue({
+        passed: false,
+        problems: "extra words beyond the headline",
+      });
+      images.create.mockResolvedValue({ id: "job-s2", status: "QUEUED" });
+      const second = await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f1",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          modelId: "nano-banana-2-1",
+          styleLayoutOnly: true,
+          prompt: `${styledJob.prompt} Previous attempt failed QA for: extra words beyond the headline. Fix those issues while keeping every rule above.`,
+          referenceLibraryIds: [STYLE],
+          settings: expect.objectContaining({
+            aspectRatio: "4:5",
+            outputFormat: "jpeg",
+          }),
+          idempotencyKey: `soko-bot:${SCOPE.turnId}:call-s1:style:2`,
+        }),
+      );
+      expect(second).toMatchObject({ jobId: "job-s2", replaces: "job-s1" });
+      expect(second).toMatchObject({
+        note: expect.stringContaining("extra words beyond the headline"),
+      });
+
+      images.create.mockClear();
+      images.jobFindUnique.mockResolvedValue({
+        ...styledJob,
+        idempotencyKey: `${styledJob.idempotencyKey}:style:3`,
+      });
+      const last = await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f3",
+      });
+      expect(images.create).not.toHaveBeenCalled();
+      expect(last).toMatchObject({
+        status: "FAILED",
+        note: expect.stringContaining("No model made a picture that passed"),
+      });
+    });
+
+    it("pairs a male stock presenter with a matching male voice on generate_talking_video", async () => {
+      images.createTalkingVideo.mockResolvedValue({
+        id: "job-tv-1",
+        status: "QUEUED",
+      });
+      await service["generateTalkingVideo"](
+        ownerChat as never,
+        {
+          projectId: "project-1",
+          presenter: "jonas",
+          script:
+            "Stop emailing back and forth. Share one link and let clients book right away.",
+          maxCredits: 100,
+        },
+        "call-tv-1",
+      );
+      expect(images.createTalkingVideo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          presenter: { kind: "stock", id: "jonas" },
+          voice: "Chris",
+        }),
+      );
+    });
+  });
+
   it("reports a finished image, checking access before the provider", async () => {
     images.getJob.mockResolvedValue({
       id: "job-1",
@@ -10429,7 +17419,7 @@ describe("Content Studio image tools", () => {
     await expect(
       service["getStudioJob"](ownerChat as never, {
         projectId: "project-1",
-        jobId: "job-1",
+        jobId: "01960001-0001-7001-8001-00000000a001",
       }),
     ).resolves.toMatchObject({
       jobId: "job-1",
@@ -10503,7 +17493,10 @@ describe("Content Studio image tools", () => {
     });
 
     it("still reports the image when the copy fails", async () => {
-      expectConsole("warn", "[soko-bot] could not copy an image into Files");
+      const warnings = expectCoreLog(
+        "warn",
+        "Could not copy a studio image into Files",
+      );
       files.resourceFindUnique.mockResolvedValue(null);
       images.readBytes.mockRejectedValue(new Error("store down"));
       await expect(
@@ -10512,6 +17505,14 @@ describe("Content Studio image tools", () => {
           jobId: ready.id,
         }),
       ).resolves.toMatchObject({ status: "SUCCEEDED", file: null });
+      expect(warnings[0]).toMatchObject({ why: "The Files copy failed" });
+      expect(warnings[0]?.event).toMatchObject({
+        failure: { errorName: "Error" },
+      });
+      expect(warnings[0]?.event).toMatchObject({
+        operation: "soko_bot_studio_job",
+        imageJob: { id: expect.any(String) },
+      });
     });
   });
 
@@ -10578,18 +17579,116 @@ describe("Content Studio image tools", () => {
         service["resolveSocialMedia"](ownerChat as never, [
           { fileId: "01a0f430-aaaa-7000-8000-000000000009" },
         ]),
-      ).rejects.toThrow("not an image or video");
+      ).rejects.toThrow(
+        /"notes\.md" \(text\/markdown\) is not a file a Social post can carry\. Posts take JPEG, PNG or WebP images, GIF animations, MP4 or MOV videos\.$/,
+      );
+    });
+
+    it("says which formats work and to make a PNG of an SVG", async () => {
+      files.loadLive.mockResolvedValue([
+        {
+          id: "01a0f430-aaaa-7000-8000-000000000009",
+          displayName: "logo.svg",
+          mimeType: "image/svg+xml",
+          sizeBytes: 3,
+          sourceKind: "DRIVE_UPLOAD",
+          sourceId: "drive/organizations/org-1/logo.svg",
+        },
+      ]);
+      await expect(
+        service["resolveSocialMedia"](ownerChat as never, [
+          { fileId: "01a0f430-aaaa-7000-8000-000000000009" },
+        ]),
+      ).rejects.toThrow(
+        /\(image\/svg\+xml\).*Posts take JPEG, PNG or WebP images.*For a network that takes images, make a PNG copy of this image.*For TikTok or YouTube, which take only video, attach a video instead\.$/,
+      );
     });
   });
+
+  it.each([
+    ["a YouTube id", "dQw4w9WgXcQ"],
+    ["a YouTube link", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
+  ])(
+    "refuses %s before any lookup and says to web_fetch it",
+    async (_label, jobId) => {
+      const error = await service["getStudioJob"](ownerChat as never, {
+        projectId: "project-1",
+        jobId,
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(SokoBotRuntimeValidationError);
+      expect((error as Error).message).toContain("not a Content Studio job id");
+      expect((error as Error).message).toContain("web_fetch");
+      expect(images.access).not.toHaveBeenCalled();
+      expect(images.reconcile).not.toHaveBeenCalled();
+      expect(images.getJob).not.toHaveBeenCalled();
+    },
+  );
 
   it("returns nothing for a job that is not in the Project", async () => {
     images.getJob.mockResolvedValue(null);
     await expect(
       service["getStudioJob"](ownerChat as never, {
         projectId: "project-1",
-        jobId: "missing",
+        jobId: "01960001-0001-7001-8001-00000000a0ee",
       }),
     ).resolves.toBeNull();
+  });
+
+  it("dispatches the exact image Project resolved at preflight even if workspace Projects change before Studio submission", async () => {
+    getEnvMock.mockReturnValue({ SOKO_BOT_ENABLED: true });
+    transactionToolCallCreateMock.mockResolvedValue({});
+    toolCallFindUniqueMock.mockResolvedValue(null);
+    transactionToolCallFindUniqueMock.mockResolvedValue(null);
+    transactionToolCallCountMock.mockResolvedValue(0);
+    toolCallUpdateManyMock.mockReset().mockResolvedValue({ count: 1 });
+    serializableTransactionMock.mockImplementation(async (operation) =>
+      operation({
+        $queryRaw: transactionTurnLockMock,
+        sokoBotTurn: {
+          findFirst: vi.fn().mockResolvedValue({ id: SCOPE.turnId }),
+        },
+        workspace: {
+          findFirst: vi
+            .fn()
+            .mockResolvedValue({ id: SCOPE.workspaceId, organizationId: null }),
+        },
+        sokoBotToolCall: {
+          findUnique: transactionToolCallFindUniqueMock,
+          count: transactionToolCallCountMock,
+          create: transactionToolCallCreateMock,
+          updateMany: toolCallUpdateManyMock,
+        },
+      }),
+    );
+    const svc = new SokoBotRuntimeService();
+    svc.authorize = vi.fn().mockResolvedValue(ownerChat);
+    images.create.mockResolvedValue({ id: "job-local", status: "QUEUED" });
+    projectFindManyMock
+      .mockResolvedValueOnce([
+        {
+          id: "project-1",
+          name: "General",
+          workspace: { organization: null },
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "project-2",
+          name: "General",
+          workspace: { organization: null },
+        },
+      ]);
+
+    await svc.executeTool({
+      ...SCOPE,
+      capability: "generate_image",
+      toolCallId: "preflight-pinned-project",
+      input: { prompt: request.prompt, maxCredits: request.maxCredits },
+    });
+
+    expect(images.create).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "project-1" }),
+    );
   });
 
   it("records a studio refusal after the reservation as rejected", async () => {
@@ -10674,6 +17773,121 @@ describe("Content Studio image tools", () => {
       operationKey: null,
     });
     expect(images.create).not.toHaveBeenCalled();
+  });
+
+  it("retries only the terminal receipt-and-ledger commit after a DB rollback without turning a confirmed refund or queued job into UNKNOWN", async () => {
+    const spendUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const runCase = async (studioStatus: "FAILED" | "QUEUED") => {
+      images.credits.mockReturnValue(5);
+      images.create
+        .mockReset()
+        .mockResolvedValue({ id: `job-${studioStatus}`, status: studioStatus });
+      toolCallFindUniqueMock.mockResolvedValue(null);
+      transactionToolCallFindUniqueMock.mockResolvedValue(null);
+      transactionToolCallCountMock.mockResolvedValue(0);
+      toolCallUpdateManyMock.mockReset().mockResolvedValue({ count: 1 });
+      spendUpdateMany.mockClear();
+      serializableTransactionMock.mockImplementation(async (operation) =>
+        operation({
+          $queryRaw: transactionTurnLockMock,
+          sokoBotTurn: {
+            findFirst: vi.fn().mockResolvedValue({ id: SCOPE.turnId }),
+          },
+          workspace: {
+            findFirst: vi.fn().mockResolvedValue({
+              id: SCOPE.workspaceId,
+              organizationId: null,
+            }),
+          },
+          sokoBotToolCall: {
+            findUnique: transactionToolCallFindUniqueMock,
+            count: transactionToolCallCountMock,
+            create: transactionToolCallCreateMock,
+            updateMany: toolCallUpdateManyMock,
+          },
+          sokoBotAuthoritySpend: {
+            findUnique: vi.fn().mockResolvedValue(null),
+            findMany: vi.fn().mockResolvedValue([]),
+            upsert: vi.fn().mockResolvedValue({}),
+            updateMany: spendUpdateMany,
+          },
+        }),
+      );
+      // Roll back the terminal commit once, then allow the retry to commit.
+      transactionMock
+        .mockReset()
+        .mockRejectedValueOnce(new Error("simulated DB rollback"))
+        .mockImplementationOnce(async (operation) =>
+          operation({
+            sokoBotToolCall: { updateMany: toolCallUpdateManyMock },
+            sokoBotAuthoritySpend: { updateMany: spendUpdateMany },
+          }),
+        );
+
+      const svc = new SokoBotRuntimeService();
+      svc.authorize = vi.fn().mockResolvedValue(ownerChat);
+      const origCheck = svc["checkImageRequest"].bind(svc);
+      svc["checkImageRequest"] = vi.fn(
+        async (...args: Parameters<typeof origCheck>) => ({
+          ...(await origCheck(...args)),
+          authoritySpend: {
+            sokoBotId: SCOPE.sokoBotId,
+            workspaceId: SCOPE.workspaceId,
+            turnId: SCOPE.turnId,
+            toolCallId: `call-rb-${studioStatus}`,
+            operationKey: null,
+            capability: "generate_image" as const,
+            projectId: request.projectId,
+            images: 1,
+            videos: 0,
+            credits: 5,
+            grants: [
+              {
+                grantId: "grant-rb",
+                images: 1,
+                maxMediaCredits: 5,
+                targetScope: { kind: "workspace" as const },
+              },
+            ],
+          },
+        }),
+      );
+      return svc.executeTool({
+        ...SCOPE,
+        capability: "generate_image",
+        toolCallId: `call-rb-${studioStatus}`,
+        input: request,
+      });
+    };
+
+    const refunded = await runCase("FAILED");
+    expect(refunded).toMatchObject({ status: "FAILED" });
+    expect(images.create).toHaveBeenCalledTimes(1);
+    expect(transactionMock).toHaveBeenCalledTimes(2);
+    expect(toolCallUpdateManyMock.mock.calls.at(-1)?.[0].data).toMatchObject({
+      status: "COMPLETED",
+      disposition: "REJECTED",
+      operationKey: null,
+    });
+    expect(spendUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { status: "RELEASED", operationKey: null },
+      }),
+    );
+
+    const queued = await runCase("QUEUED");
+    expect(queued).toMatchObject({ status: "QUEUED" });
+    expect(images.create).toHaveBeenCalledTimes(1);
+    expect(transactionMock).toHaveBeenCalledTimes(2);
+    expect(toolCallUpdateManyMock.mock.calls.at(-1)?.[0].data).toMatchObject({
+      status: "COMPLETED",
+      disposition: "APPLIED",
+    });
+    expect(spendUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { status: "SETTLED" },
+      }),
+    );
   });
 });
 
@@ -10815,7 +18029,7 @@ describe("Content Studio video tools", () => {
     await expect(
       service["getStudioJob"](ownerChat as never, {
         projectId: "project-1",
-        jobId: "job-v",
+        jobId: "01960001-0001-7001-8001-00000000a00f",
       }),
     ).resolves.toEqual({
       jobId: "job-v",
@@ -11175,6 +18389,7 @@ describe("CMO record saves", () => {
         }),
       },
       chatRoomMessage: {
+        findMany: vi.fn().mockResolvedValue([]),
         upsert: vi.fn(
           async (args: {
             create: { id: string; createdAt: Date; metadata: unknown };
@@ -11187,12 +18402,201 @@ describe("CMO record saves", () => {
       },
       chatRoom: { update: vi.fn().mockResolvedValue({}) },
       project: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      sokoBotTurn: { findMany: vi.fn().mockResolvedValue([]) },
     };
     transactionMock.mockImplementationOnce(
       async (operation: (client: typeof tx) => unknown) => operation(tx),
     );
     return tx;
   }
+
+  it("refuses a plan that breaks a hard rule as a tool error, saving nothing", async () => {
+    const PROJECT = "01960001-0001-7001-8001-0000000000ab";
+    const plan = {
+      month: "2026-11",
+      summary:
+        "One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twentyone.",
+      goals: ["More demo requests"],
+      pillars: ["Product stories"],
+      channels: [{ channel: "linkedin", cadence: "3 a week" }],
+      calendar: [],
+    };
+    const tx = {
+      sokoBot: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: SCOPE.sokoBotId,
+          createdAt: new Date("2026-10-01T09:00:00Z"),
+          project: {
+            id: PROJECT,
+            workspaceId: SCOPE.workspaceId,
+            websiteUrl: "https://acme.io",
+            workspace: { organizationId: "org-1" },
+            brandBrain: null,
+          },
+        }),
+      },
+      marketingStrategy: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn(),
+        update: vi.fn(),
+      },
+    };
+    transactionMock.mockImplementationOnce(
+      async (operation: (client: typeof tx) => unknown) => operation(tx),
+    );
+    turnFindUniqueMock.mockResolvedValueOnce({
+      source: "CHAT",
+      clientTurnId: "chat-1",
+    });
+    const service = new SokoBotRuntimeService();
+    service["requireMutationAuthority"] = vi.fn().mockResolvedValue(undefined);
+
+    await expect(
+      service["saveCmoRecord"](owner as never, {
+        ...SCOPE,
+        capability: "save_strategy",
+        toolCallId: "strategy",
+        input: { part: "plan", strategy: plan },
+      }),
+    ).rejects.toThrow(/Rule "20-word summary": the summary has 21 words/);
+    expect(tx.marketingStrategy.create).not.toHaveBeenCalled();
+  });
+
+  it("asks for New: on a network without a profile after a patch save too", async () => {
+    const service = new SokoBotRuntimeService();
+    toolCallCountMock.mockResolvedValueOnce(1);
+    botFindUniqueMock.mockResolvedValueOnce({ projectId: "project-1" });
+    brandBrainFindUniqueMock.mockResolvedValueOnce({
+      body: websiteOnlyBrain(
+        (cmoBrandBrains as Record<string, unknown>)["utxo.ag"],
+      ),
+    });
+    const review = await service["reviewCmoPlan"](
+      {
+        ...owner,
+        turn: { ...owner.turn, versionId: "cmo-v22" },
+      } as never,
+      {
+        ...SCOPE,
+        capability: "save_strategy",
+        toolCallId: "save-2",
+      } as never,
+      {
+        approved: false,
+        projectId: "project-1",
+        executing: false,
+        strategy: {
+          month: "2026-11",
+          summary: "Grow.",
+          goals: ["More demo requests"],
+          mix: [],
+          funnel: [],
+          pillars: [],
+          channels: [
+            {
+              channel: "linkedin",
+              cadence: "1 a day",
+              why: "Buyers read here.",
+            },
+            {
+              channel: "youtube",
+              cadence: "7 a week",
+              why: "New: Open YouTube.",
+            },
+          ],
+          calendar: [],
+          questions: [],
+          proposals: [],
+          leftOut: [],
+        } as never,
+        planSent: false,
+        calendarSent: false,
+      },
+    );
+    expect(review?.problems).toContain(
+      'the Brand Brain shows no profile on linkedin; start its why with "New:" and say the owner opens the account.',
+    );
+  });
+
+  it("reviews the first four saves that landed, so refusals never use the reviews up", async () => {
+    const service = new SokoBotRuntimeService();
+    const review = (
+      landedBefore: number,
+      calendarSent = false,
+      calendarsBefore = 0,
+    ) => {
+      toolCallCountMock.mockResolvedValueOnce(landedBefore);
+      if (calendarSent)
+        toolCallCountMock.mockResolvedValueOnce(calendarsBefore);
+      return service["reviewCmoPlan"](
+        owner as never,
+        {
+          ...SCOPE,
+          capability: "save_strategy",
+          toolCallId: "save-9",
+        } as never,
+        {
+          approved: false,
+          projectId: "project-1",
+          executing: false,
+          strategy: {
+            month: "2026-11",
+            summary: "Grow.",
+            goals: ["More demo requests"],
+            mix: [],
+            funnel: [],
+            pillars: [],
+            channels: [],
+            calendar: [],
+            questions: [],
+          } as never,
+          planSent: false,
+          calendarSent,
+        },
+      );
+    };
+
+    await expect(review(3)).resolves.toMatchObject({
+      save: 4,
+      calendar: false,
+    });
+    expect(toolCallCountMock).toHaveBeenLastCalledWith({
+      where: {
+        turnId: SCOPE.turnId,
+        capability: "save_strategy",
+        status: "COMPLETED",
+        NOT: { toolCallId: "save-9" },
+      },
+    });
+    // Past Jev's four, the rule checks still answer a few more saves.
+    await expect(review(4)).resolves.toMatchObject({
+      save: 5,
+      mainOffer: "skipped",
+    });
+    await expect(review(8)).resolves.toBeNull();
+    // A plan saved in parts lands its calendar last: its calendar saves are
+    // reviewed however many plan and patch saves came before them.
+    await expect(review(6, true, 0)).resolves.toMatchObject({
+      save: 7,
+      calendar: true,
+    });
+    expect(toolCallCountMock).toHaveBeenLastCalledWith({
+      where: {
+        turnId: SCOPE.turnId,
+        capability: "save_strategy",
+        status: "COMPLETED",
+        NOT: { toolCallId: "save-9" },
+        result: { path: ["review", "calendar"], equals: true },
+      },
+    });
+    // Calendar saves have their own two reviews: the first calendar and its
+    // fix. Each round resends the whole calendar, so more cost minutes.
+    await expect(review(6, true, 1)).resolves.toMatchObject({ save: 7 });
+    await expect(review(6, true, 2)).resolves.toMatchObject({
+      mainOffer: "skipped",
+    });
+    await expect(review(6, true, 4)).resolves.toBeNull();
+  });
 
   it("posts the report as a card in Cuso's shared room and makes it the Project's latest update", async () => {
     const tx = cmoTx();
@@ -11280,7 +18684,8 @@ describe("CMO record saves", () => {
   it.each([4, 5, 6])(
     "reports duplicate ad titles on unapproved save %i without extending the semantic review budget",
     async (saves) => {
-      toolCallCountMock.mockResolvedValueOnce(saves);
+      // The saves that landed before this one.
+      toolCallCountMock.mockResolvedValueOnce(saves - 1);
       botFindUniqueMock.mockClear().mockResolvedValueOnce(null);
       const strategy = marketingStrategyPlanSchema.parse({
         month: "2026-11",
@@ -11312,6 +18717,7 @@ describe("CMO record saves", () => {
           executing: false,
           strategy,
           planSent: true,
+          calendarSent: false,
         },
       );
       expect(review).toMatchObject({
@@ -11352,6 +18758,7 @@ describe("CMO record saves", () => {
           executing: false,
           strategy,
           planSent: true,
+          calendarSent: false,
         },
       ),
     ).resolves.toBeNull();
@@ -11389,6 +18796,7 @@ describe("CMO record saves", () => {
             brandBrain: null,
           },
         }),
+        findUnique: vi.fn().mockResolvedValue({ versionId: "cmo-v4" }),
       },
       marketingStrategy: {
         // The approved version runs; this turn has written none yet.
@@ -11441,12 +18849,517 @@ describe("CMO record saves", () => {
     expect(result).not.toHaveProperty("firstUndrafted");
   });
 
+  it("scopes startCmoProduction in save_strategy(part: pieces) to turnSnapshot.entryIds during scoped production runs and keeps unscoped/non-production runs unscoped", async () => {
+    const PROJECT = "01960001-0001-7001-8001-0000000000ac";
+    const approvedAt = new Date("2026-11-01T09:00:00Z");
+    const plan = {
+      month: "2026-11",
+      summary: "Founder-led LinkedIn posts that show the product working.",
+      goals: ["More demo requests"],
+      pillars: ["Product stories"],
+      channels: [{ channel: "linkedin", cadence: "3 a week" }],
+      calendar: [],
+    };
+    const cusoBot = {
+      id: SCOPE.sokoBotId,
+      createdAt: new Date("2026-10-01T09:00:00Z"),
+      project: {
+        id: PROJECT,
+        workspaceId: SCOPE.workspaceId,
+        websiteUrl: "https://acme.io",
+        workspace: { organizationId: "org-1" },
+        brandBrain: null,
+      },
+    };
+    const approved = {
+      id: "strategy-1",
+      projectId: PROJECT,
+      plan,
+      approvedAt,
+      updatedAt: approvedAt,
+    };
+    const runPiecesSave = async (options: {
+      turn: { source: "EVENT" | "SCHEDULE"; clientTurnId: string };
+      snapshotData?: Record<string, unknown> | null;
+    }) => {
+      images.startCmoProduction.mockReset();
+      images.startCmoProduction.mockResolvedValue(undefined);
+      runtimeEventFindFirstMock.mockReset();
+      runtimeEventFindFirstMock.mockResolvedValue(
+        options.snapshotData ? { data: options.snapshotData } : null,
+      );
+      botFindFirstMock.mockResolvedValueOnce(cusoBot);
+      turnFindUniqueMock.mockResolvedValueOnce({
+        ...options.turn,
+        createdAt: new Date("2026-11-02T09:00:00Z"),
+      });
+      const tx = {
+        sokoBot: {
+          findFirst: vi.fn().mockResolvedValue(cusoBot),
+        },
+        marketingStrategy: {
+          findFirst: vi
+            .fn()
+            .mockImplementation(async (args: { where: { OR?: unknown } }) =>
+              args.where.OR ? null : approved,
+            ),
+        },
+      };
+      transactionMock.mockImplementationOnce(
+        async (operation: (client: typeof tx) => unknown) => operation(tx),
+      );
+      serializableTransactionMock.mockResolvedValueOnce(undefined);
+      const service = new SokoBotRuntimeService();
+      service["requireMutationAuthority"] = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      service["writeCmoPieceFiles"] = vi.fn().mockResolvedValue(0);
+      service["reviewCmoPlan"] = vi.fn().mockResolvedValue(null);
+      await service["saveCmoRecord"](owner as never, {
+        ...SCOPE,
+        capability: "save_strategy",
+        toolCallId: "strategy-pieces",
+        cmoBaseVersionId: approved.id,
+        cmoExpectedPostRevisions: {},
+        input: { part: "pieces", strategy: { calendar: [] } },
+      });
+    };
+
+    try {
+      const productionClientTurnId = `cmo:production:${SCOPE.sokoBotId}:${approvedAt.getTime()}:1:0`;
+
+      // 1. Scoped cmo:production: turn forwards { onlyForEntryIds }
+      await runPiecesSave({
+        turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+          entryIds: ["entry-new"],
+        },
+      });
+      expect(images.startCmoProduction).toHaveBeenCalledTimes(1);
+      expect(images.startCmoProduction).toHaveBeenCalledWith(SCOPE.sokoBotId, {
+        onlyForEntryIds: ["entry-new"],
+      });
+
+      // 2. Scoped cmo:production: turn with empty entryIds skips startCmoProduction
+      await runPiecesSave({
+        turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+          entryIds: [],
+        },
+      });
+      expect(images.startCmoProduction).not.toHaveBeenCalled();
+
+      // 3. Unscoped cmo:production: turn (no entryIds on snapshot) stays unscoped
+      await runPiecesSave({
+        turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+        },
+      });
+      expect(images.startCmoProduction).toHaveBeenCalledTimes(1);
+      expect(images.startCmoProduction).toHaveBeenCalledWith(
+        SCOPE.sokoBotId,
+        undefined,
+      );
+
+      // 4. Non-production executing turn (e.g. SCHEDULE rhythm) stays unscoped
+      await runPiecesSave({
+        turn: { source: "SCHEDULE", clientTurnId: "rhythm-1" },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+          entryIds: ["entry-ignored"],
+        },
+      });
+      expect(runtimeEventFindFirstMock).not.toHaveBeenCalled();
+      expect(images.startCmoProduction).toHaveBeenCalledTimes(1);
+      expect(images.startCmoProduction).toHaveBeenCalledWith(
+        SCOPE.sokoBotId,
+        undefined,
+      );
+    } finally {
+      images.startCmoProduction.mockReset();
+      runtimeEventFindFirstMock.mockReset();
+    }
+  });
+
+  it("refuses out-of-scope entries in save_strategy(part: pieces) during scoped production runs while filtering non-UUID queries, ignoring model-supplied videoOf, failing closed on empty entryIds, and allowing persisted videoOf copies and UUID-mapped posts", async () => {
+    const PROJECT = "01960001-0001-7001-8001-0000000000ad";
+    const VERSION_ID = "01960001-0001-7001-8001-0000000000d1";
+    const POST_IN_SCOPE_ID = "01960001-0001-7001-8001-0000000000e1";
+    const POST_UNTOUCHED_ID = "01960001-0001-7001-8001-0000000000e2";
+    const approvedAt = new Date("2026-11-01T09:00:00Z");
+    const baseEntry = {
+      date: "2026-11-10",
+      channel: "google_ads",
+      format: "search",
+      title: "Ad entry",
+      status: "idea",
+      draft: "Search copy",
+    };
+    const plan = {
+      month: "2026-11",
+      summary: "Founder-led LinkedIn posts that show the product working.",
+      goals: ["More demo requests"],
+      pillars: ["Product stories"],
+      channels: [{ channel: "linkedin", cadence: "3 a week" }],
+      calendar: [
+        { ...baseEntry, id: "entry-new" },
+        {
+          ...baseEntry,
+          id: "vid-copy-entry-id",
+          channel: "youtube",
+          format: "talking_video",
+          videoOf: "entry-new",
+        },
+      ],
+    };
+    const cusoBot = {
+      id: SCOPE.sokoBotId,
+      createdAt: new Date("2026-10-01T09:00:00Z"),
+      project: {
+        id: PROJECT,
+        workspaceId: SCOPE.workspaceId,
+        websiteUrl: "https://acme.io",
+        workspace: { organizationId: "org-1" },
+        brandBrain: null,
+      },
+    };
+    const approved = {
+      id: VERSION_ID,
+      projectId: PROJECT,
+      plan,
+      approvedAt,
+      updatedAt: approvedAt,
+    };
+    const scopedOwner: AuthorizedSokoBotRuntime = {
+      scope: createNetworkScope("mainnet"),
+      provenance: { network: "mainnet" },
+      askedByKind: "OWNER",
+      classificationConfidence: 1,
+      toolCallLimit: 50,
+      reader: {
+        userId: SCOPE.userId,
+        audience: "OWNER",
+        sharedScope: null,
+      },
+      turn: {
+        id: SCOPE.turnId,
+        sokoBotId: SCOPE.sokoBotId,
+        actingUserId: SCOPE.userId,
+        requestedByUserId: SCOPE.userId,
+        workspaceId: SCOPE.workspaceId,
+        eveSessionId: SCOPE.sessionId,
+        versionId: "cmo-v1",
+        source: "EVENT",
+        chainDepth: 0,
+      },
+      grant: {
+        userId: SCOPE.userId,
+        sokoBotId: SCOPE.sokoBotId,
+        workspaceId: SCOPE.workspaceId,
+        issuer: "test",
+        audience: "test",
+        subject: SCOPE.userId,
+        jwtId: "jwt-1",
+        sessionId: SCOPE.sessionId,
+        turnId: SCOPE.turnId,
+        contextSnapshotId: "snap-1",
+        memoryRevisionId: null,
+        memoryVersion: 1,
+        capabilities: ["save_strategy"],
+        issuedAt: 0,
+        expiresAt: 60_000,
+      },
+    };
+    marketingStrategyFindFirstMock.mockResolvedValue(approved);
+    socialPostFindManyMock.mockResolvedValue([
+      {
+        id: POST_IN_SCOPE_ID,
+        provider: "linkedin",
+        text: "Scoped launch post copy",
+        firstComment: null,
+        media: [],
+        status: "DRAFT",
+        lastError: null,
+        revision: 1,
+        scheduledAt: new Date("2026-11-10T09:00:00Z"),
+        createdAt: new Date("2026-11-01T09:00:00Z"),
+        planning: {
+          id: "entry-new",
+          title: "Scoped launch post",
+          format: "post",
+        },
+      },
+      {
+        id: POST_UNTOUCHED_ID,
+        provider: "linkedin",
+        text: "Untouched existing post copy",
+        firstComment: null,
+        media: [],
+        status: "DRAFT",
+        lastError: null,
+        revision: 1,
+        scheduledAt: new Date("2026-11-11T09:00:00Z"),
+        createdAt: new Date("2026-11-01T09:00:00Z"),
+        planning: {
+          id: "ad-untouched",
+          title: "Untouched existing post",
+          format: "post",
+        },
+      },
+    ]);
+
+    const invokePiecesSave = async (options: {
+      turn: { source: "EVENT" | "CHAT" | "SCHEDULE"; clientTurnId: string };
+      snapshotData?: Record<string, unknown> | null;
+      calendar: Record<string, unknown>[];
+      expectTransaction?: boolean;
+    }) => {
+      images.startCmoProduction.mockReset();
+      images.startCmoProduction.mockResolvedValue(undefined);
+      runtimeEventFindFirstMock.mockReset();
+      runtimeEventFindFirstMock.mockResolvedValue(
+        options.snapshotData ? { data: options.snapshotData } : null,
+      );
+      botFindFirstMock.mockResolvedValueOnce(cusoBot);
+      turnFindUniqueMock.mockResolvedValueOnce({
+        ...options.turn,
+        createdAt: new Date("2026-11-02T09:00:00Z"),
+      });
+      if (options.expectTransaction !== false) {
+        const tx = {
+          sokoBot: {
+            findFirst: vi.fn().mockResolvedValue(cusoBot),
+          },
+          marketingStrategy: {
+            findFirst: vi
+              .fn()
+              .mockImplementation(async (args: { where: { OR?: unknown } }) =>
+                args.where.OR ? null : approved,
+              ),
+            update: vi.fn().mockResolvedValue(approved),
+          },
+          socialPost: {
+            findMany: vi.fn().mockResolvedValue([]),
+            createMany: vi.fn().mockResolvedValue({ count: 0 }),
+            updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          },
+          projectSocialConnection: {
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+          sokoBotSchedule: {
+            findMany: vi.fn().mockResolvedValue([]),
+          },
+        };
+        transactionMock.mockImplementationOnce(
+          async (operation: (client: typeof tx) => unknown) => operation(tx),
+        );
+        serializableTransactionMock.mockResolvedValueOnce(undefined);
+      }
+      const service = new SokoBotRuntimeService();
+      service["requireMutationAuthority"] = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      service["writeCmoPieceFiles"] = vi.fn().mockResolvedValue(0);
+      service["reviewCmoPlan"] = vi.fn().mockResolvedValue(null);
+      return service["saveCmoRecord"](scopedOwner, {
+        ...SCOPE,
+        capability: "save_strategy",
+        toolCallId: "strategy-pieces-scope",
+        cmoBaseVersionId: approved.id,
+        cmoExpectedPostRevisions: {},
+        input: {
+          part: "pieces",
+          strategy: { calendar: options.calendar },
+        },
+      });
+    };
+
+    try {
+      transactionMock.mockClear();
+      const productionClientTurnId = `cmo:production:${SCOPE.sokoBotId}:${approvedAt.getTime()}:1:0`;
+      const scopedSnapshot = {
+        versionId: approved.id,
+        approvedAtMs: approvedAt.getTime(),
+        postRevisions: {},
+        entryIds: ["entry-new"],
+      };
+
+      // 1. Out-of-scope non-UUID calendar entry ID rejects without querying socialPost with non-UUIDs
+      socialPostFindManyMock.mockClear();
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: scopedSnapshot,
+          calendar: [{ ...baseEntry, id: "ad-untouched" }],
+          expectTransaction: false,
+        }),
+      ).rejects.toThrow(
+        "This production run is scoped only to changed calendar entries; leave untouched entries alone.",
+      );
+      expect(transactionMock).not.toHaveBeenCalled();
+      expect(socialPostFindManyMock).not.toHaveBeenCalled();
+
+      // 2. Untrusted model-supplied videoOf cannot bypass scope for an untouched entry
+      socialPostFindManyMock.mockClear();
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: scopedSnapshot,
+          calendar: [
+            { ...baseEntry, id: "ad-untouched", videoOf: "entry-new" },
+          ],
+          expectTransaction: false,
+        }),
+      ).rejects.toThrow(
+        "This production run is scoped only to changed calendar entries; leave untouched entries alone.",
+      );
+      expect(transactionMock).not.toHaveBeenCalled();
+      expect(socialPostFindManyMock).not.toHaveBeenCalled();
+
+      // 3. Explicit empty or blank entryIds fail closed on non-empty mutations
+      for (const emptyEntryIds of [[], [""]]) {
+        await expect(
+          invokePiecesSave({
+            turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+            snapshotData: {
+              ...scopedSnapshot,
+              entryIds: emptyEntryIds,
+            },
+            calendar: [{ ...baseEntry, id: "entry-new" }],
+            expectTransaction: false,
+          }),
+        ).rejects.toThrow(
+          "This production run is scoped only to changed calendar entries; leave untouched entries alone.",
+        );
+      }
+      expect(transactionMock).not.toHaveBeenCalled();
+
+      // 4. Out-of-scope mapped SocialPost UUID rejects and never queries non-UUID calendar IDs
+      socialPostFindManyMock.mockClear();
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: scopedSnapshot,
+          calendar: [
+            {
+              ...baseEntry,
+              id: POST_UNTOUCHED_ID,
+              channel: "linkedin",
+              format: "post",
+              visual: "Studio desk",
+            },
+          ],
+          expectTransaction: false,
+        }),
+      ).rejects.toThrow(
+        "This production run is scoped only to changed calendar entries; leave untouched entries alone.",
+      );
+      expect(transactionMock).not.toHaveBeenCalled();
+      expect(socialPostFindManyMock).toHaveBeenCalledTimes(1);
+      expect(socialPostFindManyMock.mock.calls[0]?.[0]?.where).toEqual({
+        marketingStrategyId: VERSION_ID,
+        id: { in: [POST_UNTOUCHED_ID] },
+      });
+
+      // 5. Filtering check with realistic slug ID in entryIds: only UUID item.id reaches socialPost.findMany
+      socialPostFindManyMock.mockClear();
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: {
+            ...scopedSnapshot,
+            entryIds: ["cal-nov10-li-team-booking"],
+          },
+          calendar: [
+            {
+              ...baseEntry,
+              id: POST_IN_SCOPE_ID,
+              channel: "linkedin",
+              format: "post",
+            },
+          ],
+          expectTransaction: false,
+        }),
+      ).rejects.toThrow(
+        "This production run is scoped only to changed calendar entries; leave untouched entries alone.",
+      );
+      expect(socialPostFindManyMock.mock.calls[0]?.[0]?.where).toEqual({
+        marketingStrategyId: VERSION_ID,
+        id: { in: [POST_IN_SCOPE_ID] },
+      });
+
+      // 6. Persisted videoOf entry (omitting videoOf in model input), direct entry ID, and mapped SocialPost UUID succeed
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: scopedSnapshot,
+          calendar: [
+            { ...baseEntry, id: "entry-new" },
+            {
+              ...baseEntry,
+              id: "vid-copy-entry-id",
+              channel: "youtube",
+              format: "talking_video",
+            },
+            {
+              ...baseEntry,
+              id: POST_IN_SCOPE_ID,
+              channel: "linkedin",
+              format: "post",
+            },
+          ],
+        }),
+      ).resolves.toBeDefined();
+
+      // 7. Unscoped full-month production run (no entryIds) remains unrestricted
+      await expect(
+        invokePiecesSave({
+          turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+          snapshotData: {
+            versionId: approved.id,
+            approvedAtMs: approvedAt.getTime(),
+            postRevisions: {},
+          },
+          calendar: [{ ...baseEntry, id: "ad-untouched" }],
+        }),
+      ).resolves.toBeDefined();
+
+      // 8. Normal CHAT turn remains unrestricted
+      await expect(
+        invokePiecesSave({
+          turn: { source: "CHAT", clientTurnId: "chat:1" },
+          snapshotData: null,
+          calendar: [{ ...baseEntry, id: "ad-untouched" }],
+        }),
+      ).resolves.toBeDefined();
+    } finally {
+      socialPostFindManyMock.mockReset().mockResolvedValue([]);
+      marketingStrategyFindFirstMock.mockReset();
+      images.startCmoProduction.mockReset();
+      runtimeEventFindFirstMock.mockReset();
+    }
+  });
+
   it("saves the Brand Brain to Cuso's Project", async () => {
     const PROJECT = "01960001-0001-7001-8001-0000000000c2";
     const tx = {
       $executeRaw: vi.fn().mockResolvedValue(1),
       sokoBot: {
         findUnique: vi.fn().mockResolvedValue({ projectId: PROJECT }),
+      },
+      sokoBotTurn: {
+        findUnique: vi.fn().mockResolvedValue({ createdAt: new Date() }),
       },
       brandBrain: {
         findUnique: vi.fn().mockResolvedValue(null),
@@ -11490,6 +19403,9 @@ describe("CMO record saves", () => {
       sokoBot: {
         findUnique: vi.fn().mockResolvedValue({ projectId: PROJECT }),
       },
+      sokoBotTurn: {
+        findUnique: vi.fn().mockResolvedValue({ createdAt: new Date() }),
+      },
       brandBrain: {
         findUnique: vi.fn().mockResolvedValue({ body: { profile: {} } }),
         upsert: vi.fn(),
@@ -11519,6 +19435,166 @@ describe("CMO record saves", () => {
       }),
     ).rejects.toThrow(/essentials in brandBrain first/);
     expect(tx.brandBrain.upsert).not.toHaveBeenCalled();
+  });
+
+  it("schedules trend watchlist seeding via waitUntil without blocking save_brand_brain", async () => {
+    const PROJECT = "01960001-0001-7001-8001-0000000000c3";
+    const { waitUntil } = await import("@vercel/functions");
+    const waitUntilMock = vi.mocked(waitUntil);
+    const savedAt = new Date("2026-10-05T09:00:00Z");
+    const authorizedOwner: AuthorizedSokoBotRuntime = {
+      scope: createNetworkScope("mainnet"),
+      provenance: { network: "mainnet" },
+      askedByKind: "OWNER",
+      classificationConfidence: 1,
+      toolCallLimit: 50,
+      reader: {
+        userId: SCOPE.userId,
+        audience: "OWNER",
+        sharedScope: null,
+      },
+      turn: {
+        id: SCOPE.turnId,
+        sokoBotId: SCOPE.sokoBotId,
+        actingUserId: SCOPE.userId,
+        requestedByUserId: SCOPE.userId,
+        workspaceId: SCOPE.workspaceId,
+        eveSessionId: SCOPE.sessionId,
+        versionId: "cmo-v1",
+        source: "EVENT",
+        chainDepth: 0,
+      },
+      grant: {
+        userId: SCOPE.userId,
+        sokoBotId: SCOPE.sokoBotId,
+        workspaceId: SCOPE.workspaceId,
+        issuer: "test",
+        audience: "test",
+        subject: SCOPE.userId,
+        jwtId: "jwt-1",
+        sessionId: SCOPE.sessionId,
+        turnId: SCOPE.turnId,
+        contextSnapshotId: "snap-1",
+        memoryRevisionId: null,
+        memoryVersion: 1,
+        capabilities: ["save_brand_brain"],
+        issuedAt: 0,
+        expiresAt: 60_000,
+      },
+    };
+    const makeTx = () => ({
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      sokoBot: {
+        findUnique: vi.fn().mockResolvedValue({ projectId: PROJECT }),
+      },
+      sokoBotTurn: {
+        findUnique: vi.fn().mockResolvedValue({ createdAt: savedAt }),
+      },
+      brandBrain: {
+        findUnique: vi.fn().mockResolvedValue({
+          body: { ...cmoBrandBrains["cal.com"], profile: {} },
+        }),
+        upsert: vi.fn(async (args: { create: { body: unknown } }) => ({
+          id: "brain-1",
+          projectId: PROJECT,
+          body: args.create.body,
+          updatedAt: savedAt,
+        })),
+      },
+    });
+    const revealInput = {
+      reveal: {
+        positioning: "Rockets for founders",
+        insights: [
+          { title: "One", detail: "First" },
+          { title: "Two", detail: "Second" },
+          { title: "Three", detail: "Third" },
+        ],
+        buyers: [],
+      },
+    };
+
+    let finishSeed: () => void = () => {};
+    let seedFinished = false;
+    trySeedProjectTrendWatchlistMock.mockImplementationOnce(
+      () =>
+        new Promise<null>((resolve) => {
+          finishSeed = () => {
+            seedFinished = true;
+            resolve(null);
+          };
+        }),
+    );
+    syncTrackedCompetitorsFromBrandBrainMock.mockClear();
+    waitUntilMock.mockClear();
+
+    try {
+      const tx = makeTx();
+      transactionMock.mockImplementationOnce(
+        async (operation: (client: typeof tx) => unknown) => operation(tx),
+      );
+      const service = new SokoBotRuntimeService();
+      service["requireMutationAuthority"] = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      serializableTransactionMock.mockResolvedValueOnce(undefined);
+
+      const saved = await service["saveCmoRecord"](authorizedOwner, {
+        ...SCOPE,
+        capability: "save_brand_brain",
+        toolCallId: "brain-reveal-1",
+        input: revealInput,
+      });
+
+      expect(saved).toMatchObject({
+        saved: "brandBrain",
+        essentials: true,
+      });
+      // save_brand_brain returns before background watchlist seeding resolves.
+      expect(seedFinished).toBe(false);
+      expect(trySeedProjectTrendWatchlistMock).toHaveBeenCalledWith(PROJECT);
+      expect(waitUntilMock).toHaveBeenCalledTimes(1);
+    } finally {
+      finishSeed();
+    }
+    await waitUntilMock.mock.calls[0]?.[0];
+    expect(seedFinished).toBe(true);
+
+    // A rejected background seed warns without failing save_brand_brain or waitUntil.
+    const warnings = expectCoreLog(
+      "warn",
+      "Could not auto-seed Trend Radar watchlist",
+    );
+    trySeedProjectTrendWatchlistMock.mockRejectedValueOnce(
+      new Error("watchlist offline"),
+    );
+    waitUntilMock.mockClear();
+    const tx2 = makeTx();
+    transactionMock.mockImplementationOnce(
+      async (operation: (client: typeof tx2) => unknown) => operation(tx2),
+    );
+    const service2 = new SokoBotRuntimeService();
+    service2["requireMutationAuthority"] = vi.fn().mockResolvedValue(undefined);
+    serializableTransactionMock.mockResolvedValueOnce(undefined);
+
+    await expect(
+      service2["saveCmoRecord"](authorizedOwner, {
+        ...SCOPE,
+        capability: "save_brand_brain",
+        toolCallId: "brain-reveal-2",
+        input: revealInput,
+      }),
+    ).resolves.toMatchObject({
+      saved: "brandBrain",
+      essentials: true,
+    });
+    expect(waitUntilMock).toHaveBeenCalledTimes(1);
+    await waitUntilMock.mock.calls[0]?.[0];
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "trend_watchlist_auto_seed",
+      project: { id: PROJECT },
+      failure: { errorName: "Error" },
+    });
   });
 
   it("checks the turn's authority inside the transaction that writes", async () => {

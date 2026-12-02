@@ -43,14 +43,17 @@ import {
   postContactsByIdArchive,
   postContactsByIdChannels,
   postContactsByIdEnrich,
+  postContactsByIdUnarchive,
   postContactsCompanyLists,
   postContactsCompanyListsByListIdMembers,
   postContactsDuplicatesDismiss,
   postContactsImport,
+  postContactsLinkedinConnections,
   postContactsMerge,
   postContactsStage,
   postContactsStageUndo,
   putContactsByIdImportance,
+  putContactsByIdUser,
 } from "@sokosumi/core-client";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 
@@ -183,6 +186,16 @@ export const contactsService = {
       })
     ).data.data;
   },
+  /** Says which workspace member this contact is; null says no one. */
+  async setUser(id: string, userId: string | null) {
+    return (
+      await putContactsByIdUser({
+        ...options(),
+        path: { id },
+        body: { userId },
+      })
+    ).data.data;
+  },
   async get(id: string) {
     return (await getContactsById({ ...options(), path: { id } })).data.data;
   },
@@ -196,6 +209,10 @@ export const contactsService = {
   async archive(id: string) {
     return (await postContactsByIdArchive({ ...options(), path: { id } })).data
       .data;
+  },
+  async unarchive(id: string) {
+    return (await postContactsByIdUnarchive({ ...options(), path: { id } }))
+      .data.data;
   },
   async addChannel(
     id: string,
@@ -329,6 +346,12 @@ export const contactsService = {
         path: { id: listId },
         body: { ids },
       })
+    ).data.data;
+  },
+  /** The caller's LinkedIn Connections.csv, as text. */
+  async importLinkedIn(csv: string) {
+    return (
+      await postContactsLinkedinConnections({ ...options(), body: { csv } })
     ).data.data;
   },
   async members(organizationId: string) {

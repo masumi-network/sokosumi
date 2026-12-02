@@ -190,7 +190,7 @@ describe("Social tool contracts", () => {
         "# Social performance",
       );
     }
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v33");
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
   });
 
   it("tells the bot to read posting instructions before drafting", () => {
@@ -528,15 +528,90 @@ describe("Social capability ceilings", () => {
     }
   });
 
+  it("accepts scheduledAt and timezone on update_social_post and update_social_posts for draft time moves", () => {
+    expect(
+      schemas.update_social_post.parse({
+        projectId,
+        postId,
+        revision: 0,
+        scheduledAt,
+        timezone: "Europe/Berlin",
+      }),
+    ).toEqual({
+      projectId,
+      postId,
+      revision: 0,
+      scheduledAt,
+      timezone: "Europe/Berlin",
+    });
+    expect(
+      schemas.update_social_posts.parse({
+        projectId,
+        posts: [{ postId, revision: 1, scheduledAt, timezone: "UTC" }],
+      }),
+    ).toEqual({
+      projectId,
+      posts: [{ postId, revision: 1, scheduledAt, timezone: "UTC" }],
+    });
+    for (const invalid of [
+      { scheduledAt: "2026-10-01T12:00:00" },
+      { scheduledAt: "not-a-date" },
+      { scheduledAt: null },
+      { timezone: "Mars/Olympus" },
+    ]) {
+      expect(
+        schemas.update_social_post.safeParse({
+          projectId,
+          postId,
+          revision: 0,
+          ...invalid,
+        }).success,
+      ).toBe(false);
+    }
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      "DRAFT or NEEDS_APPROVAL",
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      'Reserve "unscheduled" strictly for posts with scheduledAt: null',
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_social_post).toContain(
+      "schedule_social_post",
+    );
+  });
+
   it("exposes social tools through the current version without widening ceilings", () => {
     const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
     const social = capabilitiesForClassification(classification("SOCIAL"));
-    expect(applyVersionCapabilities(version, social)).toEqual(social);
+    expect(applyVersionCapabilities(version, social)).toEqual([
+      ...social.filter(
+        (capability) =>
+          capability !== "post_chat" &&
+          capability !== "open_direct_chat" &&
+          capability !== "ask_coworker",
+      ),
+      "read_skill",
+    ]);
     expect(
       applyVersionCapabilities(
         { ...version, capabilities: [...reads, ...writes] },
         SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
       ),
-    ).toEqual([]);
+    ).toEqual(["read_skill"]);
+  });
+});
+
+describe("read_context", () => {
+  it("is offered only to a version that reads context on demand", () => {
+    const all = capabilitiesForClassification(classification("SOCIAL"));
+    expect(all).toContain("read_context");
+    expect(
+      applyVersionCapabilities(getSokoBotVersion("v36"), all),
+    ).not.toContain("read_context");
+    expect(applyVersionCapabilities(getSokoBotVersion("v38"), all)).toContain(
+      "read_context",
+    );
+    expect(
+      applyVersionCapabilities(getSokoBotVersion("cmo-v23"), all),
+    ).not.toContain("read_context");
   });
 });

@@ -5,6 +5,7 @@ import type {
   ContactChannelType,
   ContactDetail,
   ContactInteraction,
+  ContactKnownBy,
   ContactList,
 } from "@sokosumi/core-client";
 import {
@@ -13,6 +14,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  Archive,
+  ArchiveRestore,
   AtSign,
   Bot,
   Building2,
@@ -28,9 +31,11 @@ import {
   PenLine,
   Phone,
   Plus,
-  Sparkles,
   Trash2,
   UserRound,
+  UserSearch,
+  UsersRound,
+  Zap,
 } from "lucide-react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
@@ -54,6 +59,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -69,9 +77,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useSession } from "@/lib/auth/auth.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
 import { ChannelTypeSelect } from "./channel-type-select";
+import {
+  CopyContactLinkItem,
+  useContactWorkspaceId,
+} from "./contact-link-workspace";
 import { ContactListDialog } from "./contact-list-dialog";
 import {
   ChannelIcon,
@@ -88,6 +101,7 @@ import { InlineField } from "./inline-field";
 import { useContactArchive } from "./use-contact-archive";
 import {
   useContactUpdate,
+  useContactUser,
   useImportanceUpdate,
   useListToggle,
 } from "./use-contact-update";
@@ -131,8 +145,9 @@ export function ContactPanel({
   onMerge,
 }: Props) {
   const t = useTranslations("App.Contacts.panel");
+  const workspaceId = useContactWorkspaceId();
   const detail = useQuery({
-    queryKey: contactKey(contactId),
+    queryKey: [...contactKey(contactId), workspaceId],
     queryFn: () => contactsService.get(contactId),
   });
   return (
@@ -144,14 +159,22 @@ export function ContactPanel({
         onCloseAutoFocus={onCloseAutoFocus}
       >
         {detail.data ? (
-          <PanelBody
-            contact={detail.data}
-            lists={lists}
-            teammates={teammates}
-            onClose={onClose}
-            onOpenContact={onOpenContact}
-            onMerge={onMerge}
-          />
+          <>
+            {detail.data.archivedAt ? (
+              <ArchivedNotice contact={detail.data} />
+            ) : null}
+            <PanelBody
+              contact={detail.data}
+              lists={lists}
+              teammates={teammates}
+              onClose={onClose}
+              onOpenContact={onOpenContact}
+              onMerge={onMerge}
+            />
+            {/* Outside the body, so an archived contact's history still pages. */}
+            <TimelineSection contact={detail.data} />
+            <ActivitySection contact={detail.data} />
+          </>
         ) : detail.error ? (
           <div className="grid gap-3 p-6">
             <SheetTitle>{t("notFoundTitle")}</SheetTitle>
@@ -212,6 +235,34 @@ function Property({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** "3 interactions · Follows you on X", from the reader's side when it is them. */
+function knownByDetail(
+  person: ContactKnownBy,
+  isReader: boolean,
+  t: ReturnType<typeof useTranslations<"App.Contacts">>,
+): string {
+  const x =
+    person.followsOnX && person.followedOnX
+      ? "mutual"
+      : person.followsOnX
+        ? "follows"
+        : person.followedOnX
+          ? "followed"
+          : null;
+  return [
+    person.interactionCount
+      ? t("panel.interactionCount", { count: person.interactionCount })
+      : null,
+    x
+      ? isReader
+        ? t(`panel.xYou.${x}`)
+        : t(`panel.x.${x}`, { name: person.name })
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function PanelBody({
   contact,
   lists,
@@ -246,6 +297,9 @@ function PanelBody({
           : t("importance.notYet");
   const creator =
     teammates.find((person) => person.id === contact.createdByUserId) ?? null;
+  const { data: session } = useSession();
+  const meId = session?.user.id ?? null;
+  const setUser = useContactUser();
   const manualLists = lists.filter((list) => list.kind === "manual");
   const [enriching, setEnriching] = useState(false);
   const [creatingList, setCreatingList] = useState(false);
@@ -317,8 +371,13 @@ function PanelBody({
     contact.channels.some((channel) => channel.type === type),
   );
 
+  // An archived contact is read-only until restored; Restore sits above. The
+  // fieldset stops native controls; Radix menus open on pointerdown, which a
+  // fieldset does not stop, so each menu trigger is disabled itself too.
+  const archived = !!contact.archivedAt;
+
   return (
-    <div className="flex flex-col">
+    <fieldset disabled={archived} className="flex min-w-0 flex-col">
       <header className="flex items-start gap-4 px-6 pt-6 pb-5 pe-14">
         <ContactAvatar
           name={contact.name}
@@ -412,8 +471,16 @@ function PanelBody({
                   when: format.relativeTime(new Date(contact.createdAt), now),
                 })}
           </p>
+          {contact.user ? (
+            <p className="flex items-center gap-1.5 text-xs font-medium">
+              <PersonAvatar person={contact.user} className="size-4" />
+              {contact.user.id === meId
+                ? t("panel.isYou")
+                : t("panel.isTeammate", { name: contact.user.name })}
+            </p>
+          ) : null}
         </div>
-        {contact.kind === "PERSON" ? (
+        {contact.kind === "PERSON" && !archived ? (
           <Button
             size="sm"
             variant="outline"
@@ -423,12 +490,12 @@ function PanelBody({
             loading={enriching}
             onClick={() => void enrich()}
           >
-            <Sparkles aria-hidden className="size-4" />
+            <UserSearch aria-hidden className="size-4" />
             <span className="sr-only sm:not-sr-only">{t("panel.enrich")}</span>
           </Button>
         ) : null}
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+          <DropdownMenuTrigger asChild disabled={archived}>
             <Button
               size="icon"
               variant="ghost"
@@ -439,18 +506,7 @@ function PanelBody({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onClick={() =>
-                void navigator.clipboard
-                  ?.writeText(
-                    `${window.location.origin}/contacts?contact=${contact.id}`,
-                  )
-                  .then(() => toast.success(t("panel.linkCopied")))
-              }
-            >
-              <Copy aria-hidden className="size-4" />
-              {t("panel.copyLink")}
-            </DropdownMenuItem>
+            <CopyContactLinkItem contactId={contact.id} />
             <DropdownMenuItem
               onClick={() =>
                 void save({
@@ -467,6 +523,39 @@ function PanelBody({
                 ? t("panel.markOrganization")
                 : t("panel.markPerson")}
             </DropdownMenuItem>
+            {contact.kind === "PERSON" ? (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <UsersRound aria-hidden className="size-4" />
+                  {t("panel.thisIs")}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="max-h-80 min-w-48 overflow-y-auto">
+                  <DropdownMenuRadioGroup
+                    value={contact.user?.id ?? ""}
+                    onValueChange={(userId) =>
+                      void setUser(contact, userId || null)
+                    }
+                  >
+                    {teammates.map((person) => (
+                      <DropdownMenuRadioItem
+                        key={person.id}
+                        value={person.id}
+                        className="gap-2"
+                      >
+                        <PersonAvatar person={person} />
+                        {person.id === meId
+                          ? t("panel.thisIsMe", { name: person.name })
+                          : person.name}
+                      </DropdownMenuRadioItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuRadioItem value="">
+                      {t("panel.thisIsNoOne")}
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
@@ -479,7 +568,7 @@ function PanelBody({
         </DropdownMenu>
       </header>
 
-      {contact.mergeSuggestions.length ? (
+      {contact.mergeSuggestions.length && !archived ? (
         <MergeBanner
           contact={contact}
           onOpenContact={onOpenContact}
@@ -490,13 +579,13 @@ function PanelBody({
       <dl className="grid gap-1 px-6 pb-5">
         <Property label={t("columns.stage")}>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+            <DropdownMenuTrigger asChild disabled={archived}>
               <button
                 type="button"
                 aria-label={t("panel.changeStage", {
                   stage: t(`stages.${contact.stage}`),
                 })}
-                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-9 items-center rounded-md px-2 outline-none focus-visible:ring-2"
+                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-9 items-center rounded-md px-2 outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
               >
                 <StageChip stage={contact.stage} />
               </button>
@@ -518,11 +607,11 @@ function PanelBody({
         </Property>
         <Property label={t("columns.importance")}>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+            <DropdownMenuTrigger asChild disabled={archived}>
               <button
                 type="button"
                 aria-label={t("importance.change")}
-                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-9 w-[calc(100%+1rem)] flex-wrap items-center gap-x-3 rounded-md px-2 text-start outline-none focus-visible:ring-2"
+                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-9 w-[calc(100%+1rem)] flex-wrap items-center gap-x-3 rounded-md px-2 text-start outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
               >
                 <ScoreMeter
                   value={importance}
@@ -572,6 +661,26 @@ function PanelBody({
             </span>
           </span>
         </Property>
+        {contact.knownBy.length ? (
+          <Property label={t("columns.knownBy")}>
+            <ul className="grid gap-1 py-1.5">
+              {contact.knownBy.map((person) => (
+                <li
+                  key={person.id}
+                  className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm"
+                >
+                  <PersonAvatar person={person} />
+                  <span className="truncate">
+                    {person.id === meId ? t("toolbar.me") : person.name}
+                  </span>
+                  <span className="text-muted-foreground text-xs">
+                    {knownByDetail(person, person.id === meId, t)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Property>
+        ) : null}
         {connections.length ? (
           <Property label={t("panel.connectedVia")}>
             <span className="flex min-h-9 flex-wrap items-center gap-1.5">
@@ -588,12 +697,12 @@ function PanelBody({
         ) : null}
         <Property label={t("columns.lists")}>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+            <DropdownMenuTrigger asChild disabled={archived}>
               <button
                 ref={listsTrigger}
                 type="button"
                 aria-label={t("panel.changeLists")}
-                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-9 w-[calc(100%+1rem)] flex-wrap items-center gap-1 rounded-md px-2 py-1.5 text-sm outline-none focus-visible:ring-2"
+                className="hover:bg-accent transition-colors focus-visible:ring-ring -mx-2 flex min-h-9 w-[calc(100%+1rem)] flex-wrap items-center gap-1 rounded-md px-2 py-1.5 text-sm outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
               >
                 {contact.lists.length ? (
                   contact.lists.map((list) => (
@@ -756,9 +865,51 @@ function PanelBody({
           </div>
         </div>
       </Section>
+    </fieldset>
+  );
+}
 
-      <TimelineSection contact={contact} />
-      <ActivitySection contact={contact} />
+/** When an archived contact was archived, and the one thing to do: Restore. */
+function ArchivedNotice({ contact }: { contact: ContactDetail }) {
+  const t = useTranslations("App.Contacts");
+  const format = useFormatter();
+  const restore = useContactArchive({ restore: true });
+  const [restoring, setRestoring] = useState(false);
+  async function handleRestore() {
+    setRestoring(true);
+    try {
+      // The panel stays open on the contact, now live again.
+      await restore(contact, () => {});
+    } finally {
+      setRestoring(false);
+    }
+  }
+  return (
+    <div className="px-6 pt-6 pe-14">
+      <Alert className="border-border bg-muted">
+        <Archive aria-hidden className="size-4" />
+        <AlertDescription className="grid gap-2">
+          <p className="text-foreground text-sm">
+            {t("panel.archivedOn", {
+              date: format.dateTime(new Date(contact.archivedAt ?? 0), {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              }),
+            })}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-foreground w-fit"
+            loading={restoring}
+            onClick={() => void handleRestore()}
+          >
+            <ArchiveRestore aria-hidden className="size-4" />
+            {t("panel.restore")}
+          </Button>
+        </AlertDescription>
+      </Alert>
     </div>
   );
 }
@@ -1232,7 +1383,7 @@ function ActivitySection({ contact }: { contact: ContactDetail }) {
               className="text-muted-foreground flex items-start gap-2 text-xs"
             >
               {isAutomatic(entry) ? (
-                <Sparkles aria-hidden className="size-4 shrink-0" />
+                <Zap aria-hidden className="size-4 shrink-0" />
               ) : entry.user ? (
                 <PersonAvatar person={entry.user} className="size-4" />
               ) : (

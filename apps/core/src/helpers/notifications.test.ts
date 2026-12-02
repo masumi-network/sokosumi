@@ -4,10 +4,15 @@ import {
   COWORKER_ACCESS_PENDING_MESSAGE_KEY,
   VENDOR_GRANT_PENDING_MESSAGE_KEY,
 } from "@sokosumi/utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
-import { expectConsole } from "@/test/console";
+import * as networkConfig from "@/lib/network";
+import {
+  expectBackgroundProbe,
+  probeBackgroundFailure,
+} from "@/test/background-probe";
+import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
+import { inRequest } from "@/test/in-request";
 import {
   type CreateNotificationInput,
   createNotification,
@@ -47,6 +52,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     notification: {
       create: vi.fn(),
+      findFirst: vi.fn(),
       findUnique: vi.fn(),
       findMany: notificationFindManyMock,
     },
@@ -80,7 +86,7 @@ vi.mock("@/helpers/notification-email-dispatch", () => ({
 }));
 
 vi.mock("@vercel/functions", () => ({
-  waitUntil: (promise: Promise<unknown>) => promise,
+  waitUntil: vi.fn((promise: Promise<unknown>) => promise),
 }));
 
 const { schedulePublishMock } = vi.hoisted(() => ({
@@ -127,6 +133,7 @@ function createNotificationRecord(
     isRead: false,
     readAt: null,
     createdAt: CREATED_AT,
+    network: null,
     inApp: true,
     emailId: null,
     emailScheduledAt: null,
@@ -141,10 +148,13 @@ function createNotificationRecord(
 
 function createPrismaMock() {
   return {
+    projectSeoAnalysis: { findFirst: vi.fn() },
+    projectSeoObservation: { findFirst: vi.fn().mockResolvedValue(null) },
     $executeRaw: vi.fn().mockResolvedValue(0),
     $queryRaw: vi.fn().mockResolvedValue([]),
     notification: {
       create: vi.fn(),
+      findFirst: vi.fn(),
       findMany: notificationFindManyMock,
       findUnique: vi.fn(),
       update: vi.fn(),
@@ -165,6 +175,58 @@ function createUniqueViolation() {
 }
 
 describe("createNotification", () => {
+  it.each(["failed", "requested", "completed"])(
+    "keeps a %s import eligible for a later lookup without promising a ready report",
+    async (status) => {
+      const db = createPrismaMock();
+      db.projectSeoAnalysis.findFirst.mockResolvedValue({ status });
+      db.notification.create.mockResolvedValue(createNotificationRecord());
+      await createNotification(
+        { ...notificationInput, workspaceId: "workspace_123" },
+        db as unknown as typeof prisma,
+      );
+      const { metadata, messageParams } =
+        db.notification.create.mock.calls[0][0].data;
+      expect(JSON.parse(metadata).seoResult).toBeNull();
+      expect(JSON.parse(messageParams).seoResult).not.toBe(true);
+    },
+  );
+  it("marks a completed SEO analysis for its own workspace without exposing its audit id", async () => {
+    const db = createPrismaMock();
+    db.projectSeoAnalysis.findFirst.mockResolvedValue({
+      id: "private-analysis-id",
+      status: "completed",
+    });
+    db.projectSeoObservation.findFirst.mockResolvedValue({ id: "imported" });
+    db.notification.create.mockResolvedValue(createNotificationRecord());
+    await createNotification(
+      { ...notificationInput, workspaceId: "workspace_123" },
+      db as unknown as typeof prisma,
+    );
+    const where = db.projectSeoAnalysis.findFirst.mock.calls[0]?.[0]?.where;
+    expect(where).toEqual({
+      taskId: notificationInput.referenceId,
+      OR: [
+        {
+          audit: {
+            workspaceId: "workspace_123",
+            deletedAt: null,
+            archivedAt: null,
+          },
+        },
+        { project: { workspaceId: "workspace_123" } },
+      ],
+    });
+    const { metadata, messageParams } =
+      db.notification.create.mock.calls[0][0].data;
+    expect(JSON.parse(metadata)).toEqual({
+      projectId: "project_123",
+      seoResult: true,
+    });
+    expect(JSON.parse(messageParams).seoResult).toBe(true);
+    expect(metadata).not.toContain("private-analysis-id");
+  });
+
   it("creates a notification and serializes structured fields", async () => {
     publishNotificationEventMock.mockResolvedValue(undefined);
     const notification = createNotificationRecord();
@@ -196,7 +258,7 @@ describe("createNotification", () => {
     });
     expect(schedulePublishMock).toHaveBeenCalledWith(notification.id);
     expect(publishNotificationEventMock).not.toHaveBeenCalled();
-    expect(prismaMock.notification.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.notification.findFirst).not.toHaveBeenCalled();
     expect(prismaMock.notification.upsert).not.toHaveBeenCalled();
   });
 
@@ -231,7 +293,7 @@ describe("createNotification", () => {
     vi.mocked(prisma.notification.create).mockRejectedValueOnce(
       createUniqueViolation(),
     );
-    vi.mocked(prisma.notification.findUnique).mockResolvedValueOnce(queued);
+    vi.mocked(prisma.notification.findFirst).mockResolvedValueOnce(queued);
     schedulePublishMock.mockClear();
     publishNotificationEventMock.mockClear();
 
@@ -252,7 +314,7 @@ describe("createNotification", () => {
     });
     const prismaMock = createPrismaMock();
     prismaMock.notification.create.mockRejectedValue(createUniqueViolation());
-    prismaMock.notification.findUnique.mockResolvedValue(existing);
+    prismaMock.notification.findFirst.mockResolvedValue(existing);
 
     const result = await createNotification(
       {
@@ -265,15 +327,14 @@ describe("createNotification", () => {
 
     expect(result).toEqual({ notification: existing, created: false });
     expect(publishNotificationEventMock).not.toHaveBeenCalled();
-    expect(prismaMock.notification.findUnique).toHaveBeenCalledWith({
+    expect(prismaMock.notification.findFirst).toHaveBeenCalledWith({
       where: {
-        userId_kind_referenceId_eventId_messageKey: {
-          userId: notificationInput.userId,
-          kind: notificationInput.kind,
-          referenceId: notificationInput.referenceId,
-          eventId: notificationInput.eventId,
-          messageKey: notificationInput.messageKey,
-        },
+        userId: notificationInput.userId,
+        kind: notificationInput.kind,
+        referenceId: notificationInput.referenceId,
+        eventId: notificationInput.eventId,
+        messageKey: notificationInput.messageKey,
+        network: null,
       },
     });
     expect(prismaMock.notification.update).not.toHaveBeenCalled();
@@ -319,7 +380,7 @@ describe("createNotification", () => {
       },
     });
     expect(schedulePublishMock).toHaveBeenCalledWith(created.id);
-    expect(prismaMock.notification.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.notification.findFirst).not.toHaveBeenCalled();
     expect(existing.messageKey).toBe("Notifications.Task.completed");
   });
 
@@ -331,7 +392,7 @@ describe("createNotification", () => {
     });
     const prismaMock = createPrismaMock();
     prismaMock.notification.create.mockRejectedValue(createUniqueViolation());
-    prismaMock.notification.findUnique.mockResolvedValue(existing);
+    prismaMock.notification.findFirst.mockResolvedValue(existing);
 
     const result = await createNotification(
       notificationInput,
@@ -758,9 +819,11 @@ describe("createNotification push gating", () => {
   });
 
   it("queues unknown push consent for retry when the opt-in read fails", async () => {
-    expectConsole(
+    expectCoreLogWhys(
       "error",
       "Failed to read the notification preferences; skipping push",
+      ["Reading the user's notification preferences failed"],
+      ["db down"],
     );
     const notification = createChatRecord();
     const prismaMock = createPrismaMock();
@@ -786,6 +849,25 @@ describe("createNotification email", () => {
     dispatchNotificationEmailMock.mockReset();
     publishNotificationEventMock.mockReset();
     publishNotificationEventMock.mockResolvedValue(undefined);
+  });
+
+  it("hands the row to the email dispatch as background work, so a failure inside it is not put on the request's event", async () => {
+    expectBackgroundProbe("dispatchNotificationEmail");
+    dispatchNotificationEmailMock.mockImplementationOnce(async () =>
+      probeBackgroundFailure("dispatchNotificationEmail"),
+    );
+    const prismaMock = createPrismaMock();
+    prismaMock.notification.create.mockResolvedValue(
+      createNotificationRecord(),
+    );
+
+    await inRequest(() =>
+      createNotification(
+        notificationInput,
+        prismaMock as unknown as typeof prisma,
+        { inApp: true, osBanner: false, email: true },
+      ),
+    );
   });
 
   it("hands a new row to the email dispatch when the delivery says inbox", async () => {
@@ -861,7 +943,7 @@ describe("createNotification email", () => {
   it("dispatches no email for a duplicate emit, since the first one was mailed", async () => {
     const prismaMock = createPrismaMock();
     prismaMock.notification.create.mockRejectedValue(createUniqueViolation());
-    prismaMock.notification.findUnique.mockResolvedValue(
+    prismaMock.notification.findFirst.mockResolvedValue(
       createNotificationRecord(),
     );
 
@@ -974,6 +1056,29 @@ describe("deletePendingVendorGrantNotifications", () => {
         kind: NotificationKind.SYSTEM,
       },
     });
+  });
+
+  it("takes the emails back as background work, so a failure inside it is not put on the request's event", async () => {
+    expectBackgroundProbe("cancelNotificationEmails");
+    cancelNotificationEmailsMock.mockImplementationOnce(async () =>
+      probeBackgroundFailure("cancelNotificationEmails"),
+    );
+    const prismaMock = createPrismaMock();
+    prismaMock.notification.findMany.mockResolvedValue([
+      {
+        id: "notification_admin",
+        emailId: "email_admin",
+        emailScheduledAt: new Date("2026-09-19T10:05:00.000Z"),
+      },
+    ]);
+    prismaMock.notification.deleteMany.mockResolvedValue({ count: 1 });
+
+    await inRequest(() =>
+      deletePendingVendorGrantNotifications(
+        "grant_123",
+        prismaMock as unknown as typeof prisma,
+      ),
+    );
   });
 
   it("takes back the emails still scheduled for the rows it deletes", async () => {
@@ -1597,8 +1702,34 @@ describe("chat room arrival count", () => {
    * The banner matters more than the number on it. A failed count must not
    * cost the reader the interruption itself.
    */
+  it("keeps a failed publish's text, which can quote the notification, out of the log", async () => {
+    const errors = expectCoreLogWhys(
+      "error",
+      "A notification was not published over Ably",
+      ["The Ably publish of the notification failed"],
+    );
+    publishNotificationEventMock.mockRejectedValue(
+      new Error("rejected payload: 'Ada private note'"),
+    );
+
+    await publishNotificationRow(chatRecord(), {
+      inApp: true,
+      osBanner: false,
+      email: false,
+    });
+
+    expect(errors[0]?.cause).toBeUndefined();
+    expect(errors[0]?.event).toMatchObject({ failure: { errorName: "Error" } });
+    expect(JSON.stringify(coreLogEvents())).not.toContain("Ada private note");
+  });
+
   it("still publishes when the arrivals cannot be counted", async () => {
-    expectConsole("error", "Failed to count the room's unread notifications");
+    expectCoreLogWhys(
+      "error",
+      "Failed to count the room's unread notifications",
+      ["Reading the room's unread notification rows failed"],
+      ["database gone"],
+    );
     notificationFindManyMock.mockRejectedValue(new Error("database gone"));
     const prismaMock = createPrismaMock();
     prismaMock.notification.create.mockResolvedValue(chatRecord());
@@ -1612,6 +1743,32 @@ describe("chat room arrival count", () => {
     expect(publishNotificationEventMock).toHaveBeenCalledTimes(1);
     expect(publishedGroupCount()).toBeUndefined();
   });
+});
+
+describe("publishNotificationRow network", () => {
+  beforeEach(() => {
+    publishNotificationEventMock.mockReset();
+    publishNotificationEventMock.mockResolvedValue(undefined);
+  });
+
+  it.each([null, "mainnet", "preprod"] as const)(
+    "tells the reader's tabs the row's Network (%s)",
+    async (network) => {
+      const flag = vi.spyOn(networkConfig, "isPreprodOn").mockReturnValue(true);
+      onTestFinished(() => void flag.mockRestore());
+      await publishNotificationRow(createNotificationRecord({ network }), {
+        inApp: true,
+        osBanner: true,
+        email: false,
+      });
+
+      expect(publishNotificationEventMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          notification: expect.objectContaining({ network }),
+        }),
+      );
+    },
+  );
 });
 
 /**

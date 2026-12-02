@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import {
   CLI_COMMAND_CATALOG,
   CLI_COMMANDS,
-  formatCliCommandHelpLines,
-  formatUnknownCommandUsage,
-  runDiscoverCommand,
-} from "../../../src/cli/commands/discover.js";
+} from "../../../src/cli/commands/catalog.js";
+import { runDiscoverCommand } from "../../../src/cli/commands/discover.js";
 
 const config = {
   target: "mainnet" as const,
@@ -17,29 +15,19 @@ const config = {
   clientSecret: "",
 };
 
-test("one catalog derives discover commands, help lines, and unknown-command usage", () => {
+test("one catalog derives the discover command list", () => {
   assert.deepEqual(
     [...CLI_COMMANDS],
     CLI_COMMAND_CATALOG.map((entry) => entry.command),
   );
-  const unknownUsage = formatUnknownCommandUsage();
-  assert.equal(unknownUsage, `Usage: sokosumi ${CLI_COMMANDS.join(" | ")}`);
-  assert.match(unknownUsage, /\bskills\b/);
-  assert.match(unknownUsage, /\bskills path\b/);
-  assert.match(unknownUsage, /\bruntime run\b/);
-  assert.match(unknownUsage, /\bcoworkers list\b/);
-  assert.match(unknownUsage, /\bcoworkers register\b/);
-  assert.match(unknownUsage, /\btasks list\b/);
-  assert.match(unknownUsage, /\bjobs list\b/);
-  assert.match(
-    formatCliCommandHelpLines(),
-    /^  sokosumi vendors create --name NAME --slug SLUG$/m,
-  );
-  assert.match(
-    formatCliCommandHelpLines(),
-    /^  sokosumi runtime run TASK_ID \[options\]$/m,
-  );
-  assert.match(formatCliCommandHelpLines(), /^  sokosumi skills$/m);
+  for (const command of [
+    "skills",
+    "skills path",
+    "skills install",
+    "runtime run",
+    "tasks list",
+  ])
+    assert.ok(CLI_COMMANDS.includes(command as never), command);
 });
 
 test("discover JSON lists the current command catalog", async () => {
@@ -64,7 +52,7 @@ test("discover sanitizes the API URL in JSON and text output", async () => {
     ...config,
     target: "custom" as const,
     apiUrl:
-      "https://user:password@host/api?api_key=secret&region=west#fragment",
+      "https://leak-user:leak-password@host/api?api_key=leak-secret&region=west#leak-fragment",
   };
 
   for (const json of [true, false]) {
@@ -76,7 +64,8 @@ test("discover sanitizes the API URL in JSON and text output", async () => {
     });
 
     assert.ok(output.join("").includes("https://host/api?region=west"));
-    assert.doesNotMatch(output.join(""), /user|password|secret|fragment/i);
+    // The command list names `users …` commands, so match the planted values.
+    assert.doesNotMatch(output.join(""), /leak-/i);
   }
 });
 

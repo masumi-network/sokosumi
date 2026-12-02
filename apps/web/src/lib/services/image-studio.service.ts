@@ -2,11 +2,16 @@ import "server-only";
 
 import type {
   CreateProjectImageJobRequest,
+  CreateProjectShortVideoJobRequest,
+  CreateProjectTalkingVideoJobRequest,
   CreateProjectVideoJobRequest,
+  GetProjectsByIdImageStudioTalkingVideosData,
+  GetProjectsByIdImageStudioTalkingVideosResponses,
   ImageStudioRecentProjects,
   ProjectImageJob,
   ProjectImageStudioCatalog,
   ProjectImageStudioState,
+  ProjectTalkingVideoScripts,
   SaveStudioBrandCopy,
   SaveStudioBrandLook,
   SaveStudioPairwisePick,
@@ -15,8 +20,13 @@ import type {
   StudioProductCatalog,
   StudioProductImport,
   StudioProductPhoto,
+  UpdateStudioBrandAssets,
+  WriteProjectTalkingVideoScriptsRequest,
 } from "@sokosumi/core-client";
 import { coreClient } from "@/lib/clients/core.client";
+
+export type TalkingVideoPage =
+  GetProjectsByIdImageStudioTalkingVideosResponses[200]["data"];
 
 interface StudioStateQuery {
   assetId?: string;
@@ -140,6 +150,10 @@ export const imageStudioService = {
     return (await coreClient.saveStudioBrandCopy(projectId, input)).data;
   },
 
+  async updateBrandAssets(projectId: string, change: UpdateStudioBrandAssets) {
+    return (await coreClient.updateStudioBrandAssets(projectId, change)).data;
+  },
+
   async saveBrandLook(projectId: string, input: SaveStudioBrandLook) {
     return (await coreClient.saveStudioBrandLook(projectId, input)).data;
   },
@@ -198,6 +212,54 @@ export const imageStudioService = {
       input,
     );
     return result.data;
+  },
+
+  async createTalkingVideoJob(
+    projectId: string,
+    input: CreateProjectTalkingVideoJobRequest,
+  ): Promise<ProjectImageJob> {
+    const result = await coreClient.postProjectsByIdImageStudioTalkingVideoJobs(
+      projectId,
+      input,
+    );
+    return result.data;
+  },
+
+  async createShortVideoJob(
+    projectId: string,
+    input: CreateProjectShortVideoJobRequest,
+  ): Promise<ProjectImageJob> {
+    const result = await coreClient.postProjectsByIdImageStudioShortVideoJobs(
+      projectId,
+      input,
+    );
+    return result.data;
+  },
+
+  /** Answering this settles finished talking videos, like `getState`. */
+  async getTalkingVideos(
+    projectId: string,
+    query?: GetProjectsByIdImageStudioTalkingVideosData["query"],
+    signal?: AbortSignal,
+  ): Promise<TalkingVideoPage> {
+    const result = await coreClient.getProjectsByIdImageStudioTalkingVideos(
+      projectId,
+      query,
+      signal,
+    );
+    return result.data;
+  },
+
+  async writeTalkingVideoScripts(
+    projectId: string,
+    input: WriteProjectTalkingVideoScriptsRequest,
+  ): Promise<ProjectTalkingVideoScripts["scripts"]> {
+    const result =
+      await coreClient.postProjectsByIdImageStudioTalkingVideoScripts(
+        projectId,
+        input,
+      );
+    return result.data.scripts;
   },
 
   async cancelJob(

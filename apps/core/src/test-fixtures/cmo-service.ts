@@ -26,16 +26,27 @@ export const projectFindUnique = vi.fn();
 export const projectFindFirst = vi.fn();
 export const projectUpdate = vi.fn();
 export const turnFindFirst = vi.fn();
+/** Recent turns for the finish resume; none unless a test seeds them. */
+export const turnFindMany = vi.fn(async (): Promise<unknown[]> => []);
+/** The turn a save runs in; null unless a test gives its message. */
+export const turnFindUnique = vi.fn();
 export const toolCallFindMany = vi.fn();
+export const toolCallFindFirst = vi.fn();
 export const connectionFindMany = vi.fn();
 export const workspaceFindUnique = vi.fn();
+/** Other Projects of the organization (another Cuso for the same site). */
+export const projectFindMany = vi.fn(async (): Promise<unknown[]> => []);
 export const postFindFirst = vi.fn();
+export const postFindUnique = vi.fn();
 export const postFindMany = vi.fn();
+/** Reference library rows a save's style ids are looked up in. */
+export const referenceFindMany = vi.fn();
 export const postUpdate = vi.fn();
 export const postCreateMany = vi.fn();
 export const postUpdateMany = vi.fn();
 export const cancelSocialPost = vi.fn();
 export const eventFindFirst = vi.fn();
+export const eventFindMany = vi.fn();
 export const expireTurn = vi.fn();
 export const startTurn = vi.fn();
 export const archiveBot = vi.fn();
@@ -76,6 +87,7 @@ type CusoFixture = {
   brandBrain?: unknown;
   brandBrainUpdatedAt?: Date | null;
   brandBrainConfirmedAt?: Date | null;
+  pendingAdBudget?: unknown;
 };
 
 /**
@@ -93,6 +105,7 @@ export function asCusoBot(cuso: unknown) {
       id: fixture.projectId ?? "project-1",
       workspaceId: fixture.workspaceId ?? "ws-1",
       websiteUrl: fixture.websiteUrl ?? "https://acme.io",
+      cmoPendingAdBudget: fixture.pendingAdBudget ?? null,
       workspace: { organizationId: "org-1" },
       brandBrain: fixture.brandBrain
         ? {
@@ -114,11 +127,39 @@ let strategyClock = 0;
 
 type StrategyWhere = Record<string, unknown>;
 
-function matchesStrategy(row: MarketingStrategy, where: StrategyWhere = {}) {
+function matchesStrategy(
+  row: MarketingStrategy,
+  where: StrategyWhere = {},
+): boolean {
   return Object.entries(where).every(([key, value]) => {
+    if (key === "OR" && Array.isArray(value)) {
+      return value.some(
+        (branch) =>
+          branch !== null &&
+          typeof branch === "object" &&
+          matchesStrategy(row, branch as StrategyWhere),
+      );
+    }
     const actual = row[key as keyof MarketingStrategy];
+    if (
+      value &&
+      typeof value === "object" &&
+      "path" in value &&
+      Array.isArray((value as { path: unknown }).path) &&
+      "equals" in value
+    ) {
+      let current: unknown = actual;
+      for (const segment of (value as { path: string[] }).path) {
+        if (!current || typeof current !== "object") return false;
+        current = (current as Record<string, unknown>)[segment];
+      }
+      return current === (value as { equals: unknown }).equals;
+    }
     if (value && typeof value === "object" && "not" in value) {
       return actual !== (value as { not: unknown }).not;
+    }
+    if (value && typeof value === "object" && "in" in value) {
+      return (value as { in: unknown[] }).in.includes(actual);
     }
     return actual === value;
   });
@@ -204,6 +245,10 @@ const client = {
   // Runs the callback against this same mock, as one transaction would.
   $transaction: (callback: (tx: unknown) => unknown) => callback(client),
   $executeRaw: vi.fn(async () => 1),
+  $queryRaw: async (...args: unknown[]) => {
+    const project = await projectFindFirst(...args);
+    return project ? [project] : [];
+  },
   brandBrain: {
     findUnique: brainFindUnique,
     upsert: brainUpsert,
@@ -234,6 +279,8 @@ const client = {
     create: projectCreate,
     delete: projectDelete,
     findUnique: projectFindUnique,
+    // Other Cusos for the same website: none unless a test says so.
+    findMany: projectFindMany,
     update: projectUpdate,
     updateMany: projectUpdateMany,
     // Cuso's Project lives in the business's organization (ADR 0065); the
@@ -260,16 +307,23 @@ const client = {
     update: subscriptionUpdate,
   },
   workspace: { findUnique: workspaceFindUnique },
-  sokoBotTurn: { findFirst: turnFindFirst },
-  sokoBotToolCall: { findMany: toolCallFindMany },
+  sokoBotTurn: {
+    findFirst: turnFindFirst,
+    findUnique: turnFindUnique,
+    findMany: turnFindMany,
+  },
+  sokoBotToolCall: { findMany: toolCallFindMany, findFirst: toolCallFindFirst },
   projectSocialConnection: { findMany: connectionFindMany },
   socialPost: {
     findFirst: postFindFirst,
+    findUnique: postFindUnique,
     findMany: postFindMany,
     update: postUpdate,
     createMany: postCreateMany,
     updateMany: postUpdateMany,
   },
+  referenceImage: { findMany: referenceFindMany },
+  socialComment: { findMany: vi.fn(async (): Promise<unknown[]> => []) },
   // No piece of the approved version is written to Files unless a test says so.
   marketingStrategyFile: { findMany: async () => [] },
   // Calendar times read in UTC unless a test gives Cuso's rhythms a zone.
@@ -278,7 +332,7 @@ const client = {
     findFirst: async () => null,
     findMany: async () => [],
   },
-  sokoBotRuntimeEvent: { findFirst: eventFindFirst },
+  sokoBotRuntimeEvent: { findFirst: eventFindFirst, findMany: eventFindMany },
   sokoBotIntegration: { findMany: integrationFindMany },
 };
 
@@ -299,7 +353,7 @@ export const funding = {
 
 /** The module mocks, keyed by what they stand for. */
 export const cmoServiceMocks = {
-  prisma: { default: client },
+  prisma: { default: client, networkPrisma: () => client },
   env: (actual: typeof import("@/config/env")) => ({
     ...actual,
     getEnv: () => ({ ...actual.getEnv(), ...envOverrides }),
@@ -386,6 +440,8 @@ export function resetCmoServiceMocks(): void {
   creditBucketFindMany.mockResolvedValue([]);
   projectFindFirst.mockResolvedValue(null);
   toolCallFindMany.mockResolvedValue([]);
+  toolCallFindFirst.mockResolvedValue(null);
+  eventFindMany.mockResolvedValue([]);
   // A report message comes back as it was written.
   messageUpsert.mockImplementation(async (args) => ({
     id: args.create.id,
@@ -413,6 +469,8 @@ export function resetCmoServiceMocks(): void {
   fileLinkFindMany.mockResolvedValue([]);
   // No Social posts or connections unless a test seeds them.
   postFindMany.mockResolvedValue([]);
+  postUpdateMany.mockResolvedValue({ count: 1 });
+  referenceFindMany.mockResolvedValue([]);
   connectionFindMany.mockResolvedValue([]);
   // The Cuso a member works with is the one `cusoFind` stands for here, in
   // the business's organization.

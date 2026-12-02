@@ -8,7 +8,23 @@ import {
   type ProjectSocialProvider,
 } from "@/config/social-providers";
 import { linkedInPersonId } from "@/helpers/linkedin-person";
-import { tryUseLogger } from "@/lib/evlog";
+import {
+  pickSocialAccount,
+  type SocialAccountPick,
+} from "@/helpers/social-account-choice";
+import {
+  isEvalSocialAccount,
+  refuseEvalSocialAccount,
+  refuseEvalSocialAccountInPath,
+} from "@/lib/evals/eval-social-account";
+import {
+  createCoreLogger,
+  recordCoreWarning,
+  tryUseLiveLogger,
+} from "@/lib/evlog";
+import { composioLogger } from "@/lib/evlog-library-logs";
+import { knownKeyPaths } from "@/lib/known-key-paths";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 let instance: Composio | null | undefined;
 
@@ -21,6 +37,10 @@ export function getComposio(): Composio | null {
         apiKey: env.COMPOSIO_API_KEY,
         baseURL: env.COMPOSIO_API_BASE_URL ?? null,
         allowTracking: false,
+        // The SDK otherwise asks npm for its latest version on every client:
+        // an outbound call no request needs (and eval lanes must not make).
+        disableVersionCheck: true,
+        logger: composioLogger,
       })
     : null;
   return instance;
@@ -31,20 +51,18 @@ export class ComposioConfigError extends Error {
     super(message);
     this.name = "ComposioConfigError";
     const env = getEnv();
-    tryUseLogger()?.set({
-      composio: {
-        failure: "missing_configuration",
-        apiKeyConfigured: Boolean(env.COMPOSIO_API_KEY),
-        authConfigsConfigured: Object.fromEntries(
-          Object.entries({
-            ...PROJECT_SOCIAL_PROVIDERS,
-            ...PROJECT_AD_PROVIDERS,
-          }).map(([provider, config]) => [
-            provider,
-            Boolean(env[config.authConfigEnv]),
-          ]),
-        ),
-      },
+    logComposio({
+      failure: "missing_configuration",
+      apiKeyConfigured: Boolean(env.COMPOSIO_API_KEY),
+      authConfigsConfigured: Object.fromEntries(
+        Object.entries({
+          ...PROJECT_SOCIAL_PROVIDERS,
+          ...PROJECT_AD_PROVIDERS,
+        }).map(([provider, config]) => [
+          provider,
+          Boolean(env[config.authConfigEnv]),
+        ]),
+      ),
     });
   }
 }
@@ -67,10 +85,52 @@ export class ComposioApiError extends Error {
     readonly body: unknown,
     message?: string,
     readonly providerStatus: number | null = null,
+    /** Composio's own error text, sanitized, for `lastError`. */
+    readonly providerMessage: string | null = null,
   ) {
     super(message ?? `Composio API error (${httpStatus})`);
     this.name = "ComposioApiError";
   }
+}
+
+// Long enough for a Google Ads failure, whose per-error message comes after
+// several hundred characters of envelope. User-facing texts cut it shorter.
+const PROVIDER_MESSAGE_LIMIT = 2000;
+
+/** Redacts credentials and identifiers before a provider message is stored. */
+export function sanitizeProviderMessage(value: string): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\bhttps?:\/\/[^\s]+/gi, "[redacted-url]")
+    .replace(/\bsess_[a-z0-9_-]+\b/gi, "[redacted]")
+    .replace(/\bBearer\s+[^\s"',;}\]]+/gi, "Bearer [redacted]")
+    .replace(
+      /(\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|authorization|password|token|secret)\b["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
+      (_match, prefix: string, value: string) => {
+        const quote =
+          value.startsWith('"') || value.startsWith("'") ? value[0] : "";
+        return `${prefix}${quote}[redacted]${quote}`;
+      },
+    )
+    .replace(/\b[a-z0-9_-]{32,}\b/gi, (candidate) =>
+      /[a-z]/i.test(candidate) && /\d/.test(candidate)
+        ? "[redacted-id]"
+        : candidate,
+    )
+    .trim()
+    .slice(0, PROVIDER_MESSAGE_LIMIT);
+}
+
+/**
+ * `composio` on the request's event while it is live. The publisher cron and
+ * the X tier lookup run after their request's event emitted, where `set()`
+ * drops the keys, so those get their own event.
+ */
+function logComposio(composio: Record<string, unknown>): void {
+  const log = tryUseLiveLogger();
+  if (log) log.set({ composio });
+  else createCoreLogger({ operation: "composio", composio }).emit();
 }
 
 export type ComposioConnectionStatus =
@@ -126,10 +186,23 @@ function getProjectComposioConfig(): { apiKey: string; baseUrl: string } {
   };
 }
 
+/** The connected accounts a request body names: a proxy call's or a session's. */
+function composioAccountIds(body: unknown): string[] {
+  const payload = record(body);
+  if (!payload) return [];
+  const pinned = record(payload.connected_accounts);
+  return [
+    payload.connected_account_id,
+    ...Object.values(pinned ?? {}).flat(),
+  ].filter((id): id is string => typeof id === "string");
+}
+
 export async function projectComposioFetch(
   path: string,
   init: { jsonBody?: unknown; timeoutMs?: number } & RequestInit = {},
 ): Promise<Response> {
+  refuseEvalSocialAccountInPath("Composio", path);
+  refuseEvalSocialAccount("Composio", ...composioAccountIds(init.jsonBody));
   const { apiKey, baseUrl } = getProjectComposioConfig();
   const {
     jsonBody,
@@ -406,28 +479,26 @@ export function recordComposioResponseFailure(
           response.ok ? undefined : response.status,
         )
       : null;
-  tryUseLogger()?.set({
-    composio: {
-      operation,
-      failure,
-      upstreamStatus: response.status,
-      fields: Object.entries(fields)
-        .filter(
-          ([field, pattern]) =>
-            pattern.test(text) || validationFields.includes(field),
-        )
-        .map(([field]) => field),
-      reasons: Object.entries(reasons)
-        .filter(([, pattern]) => pattern.test(text))
-        .map(([reason]) => reason),
-      ...(imageFailure
-        ? {
-            reason: imageFailure.reason,
-            providerStatus: imageFailure.status,
-            ...(imageFailure.problem ? { problem: imageFailure.problem } : {}),
-          }
-        : {}),
-    },
+  logComposio({
+    operation,
+    failure,
+    upstreamStatus: response.status,
+    fields: Object.entries(fields)
+      .filter(
+        ([field, pattern]) =>
+          pattern.test(text) || validationFields.includes(field),
+      )
+      .map(([field]) => field),
+    reasons: Object.entries(reasons)
+      .filter(([, pattern]) => pattern.test(text))
+      .map(([reason]) => reason),
+    ...(imageFailure
+      ? {
+          reason: imageFailure.reason,
+          providerStatus: imageFailure.status,
+          ...(imageFailure.problem ? { problem: imageFailure.problem } : {}),
+        }
+      : {}),
   });
 }
 
@@ -448,11 +519,14 @@ export async function projectComposioResponse<T>(
         ? composioXImageUploadFailure(body, response.status)
         : null;
     recordComposioResponseFailure(response, context, body, "http_error");
+    const text = composioErrorDetails(body).text;
     throw new ComposioApiError(
       response.status,
       undefined,
       imageFailure?.message ?? `${context} failed (${response.status})`,
       imageFailure?.status ?? null,
+      // The image path explains the failure in its own fixed words.
+      imageFailure || !text ? null : sanitizeProviderMessage(text),
     );
   }
   return body as T;
@@ -637,10 +711,26 @@ export async function deleteComposioToolSession(
       { method: "DELETE", signal },
     );
     await projectComposioResponse(response, context);
-  } catch {
-    console.warn(`[composio] ${context} failed`);
+  } catch (error) {
+    // A session's answer can quote what its tools read or posted.
+    recordCoreWarning(
+      { operation: "composio_delete_tool_session" },
+      {
+        message: "Composio could not delete a tool session",
+        why: "The Composio tool session delete request failed",
+        fix: "Nothing: Composio expires the session on its own. If it repeats, check Composio's status.",
+      },
+      {
+        provider: "composio",
+        composioOperation: context,
+        failure: messageSafeErrorFields(error),
+      },
+    );
   }
 }
+
+/** The Pages one Facebook login is offered to pick from. */
+const FACEBOOK_PAGE_LIMIT = 25;
 
 /** Identity-only tools from https://docs.composio.dev/toolkits/{toolkit}. */
 const SOCIAL_IDENTITY_TOOLS: Record<
@@ -667,7 +757,7 @@ const SOCIAL_IDENTITY_TOOLS: Record<
   linkedin: { slug: "LINKEDIN_GET_MY_INFO", arguments: {} },
   facebook: {
     slug: "FACEBOOK_LIST_MANAGED_PAGES",
-    arguments: { fields: "id,name,picture", limit: 2 },
+    arguments: { fields: "id,name,picture", limit: FACEBOOK_PAGE_LIMIT },
   },
   youtube: {
     slug: "YOUTUBE_LIST_CHANNELS",
@@ -814,23 +904,9 @@ function socialIdentity(
         identityString(record(thumbnails?.default)?.url);
       break;
     }
-    case "facebook": {
-      // Posts go to a Page; never choose one when the account manages none or several.
-      const pages = Array.isArray(identity.data)
-        ? identity.data
-        : Array.isArray(identity.items)
-          ? identity.items
-          : null;
-      if (!pages || pages.length !== 1) return null;
-      const paging = record(identity.paging);
-      if (paging && identityString(paging.next)) return null;
-      const page = record(pages[0]) ?? {};
-      id = identityString(page.id);
-      handle = identityString(page.name);
-      displayName = handle;
-      avatarUrl = identityString(record(record(page.picture)?.data)?.url);
-      break;
-    }
+    case "facebook":
+      // Posts go to a Page, which `facebookPages` reads.
+      return null;
     case "instagram":
       id = identityString(identity.id);
       handle = identityString(identity.username);
@@ -854,15 +930,79 @@ function socialIdentity(
   return id ? { id, handle, displayName, avatarUrl, subscriptionType } : null;
 }
 
-/** Key paths (never values) of a payload, to learn a provider's shape from logs. */
-function payloadKeyPaths(value: unknown, prefix = "", depth = 0): string[] {
-  const data = record(value);
-  if (!data || depth > 4) return [];
-  return Object.entries(data).flatMap(([key, nested]) => {
-    const path = prefix ? `${prefix}.${key}` : key;
-    return [path, ...payloadKeyPaths(nested, path, depth + 1)];
+/** The Pages a Facebook login manages, each as the identity it would connect. */
+export function facebookPages(
+  payload: Record<string, unknown>,
+): ConnectedSocialIdentity[] {
+  const pages = Array.isArray(payload.data)
+    ? payload.data
+    : Array.isArray(payload.items)
+      ? payload.items
+      : [];
+  return pages.flatMap((entry) => {
+    const page = record(entry) ?? {};
+    const id = identityString(page.id);
+    const name = identityString(page.name);
+    return id
+      ? [
+          {
+            id,
+            handle: name,
+            displayName: name,
+            avatarUrl: identityString(record(record(page.picture)?.data)?.url),
+            subscriptionType: null,
+          },
+        ]
+      : [];
   });
 }
+
+/**
+ * The Page to connect: the picked one or the only one. Several without a pick
+ * ask the owner when `offerChoice` is set, and are refused otherwise.
+ */
+function facebookPage(
+  payload: Record<string, unknown>,
+  connectedAccountId: string,
+  pick: SocialAccountPick,
+): ConnectedSocialIdentity | null {
+  const pages = facebookPages(payload).map((page) => ({
+    ...page,
+    externalAccountId: page.id,
+  }));
+  const page = pickSocialAccount(connectedAccountId, pages, pick, (entry) => ({
+    name: entry.displayName ?? entry.id,
+    handle: null,
+    kind: "page",
+  }));
+  if (!page) return null;
+  const { externalAccountId: _externalAccountId, ...identity } = page;
+  return identity;
+}
+
+/** Keys a LinkedIn profile or userinfo may name in a log: the ones Core reads. */
+const LINKEDIN_PROFILE_LOG_KEYS: ReadonlySet<string> = new Set([
+  "data",
+  "response_dict",
+  "id",
+  "sub",
+  "vanityName",
+  "name",
+  "given_name",
+  "family_name",
+  "localizedFirstName",
+  "localizedLastName",
+  "picture",
+  "profile_picture",
+  "profile_picture_url",
+  "profilePictureUrl",
+  "profilePicture",
+  "displayImage",
+  "displayImage~",
+  "elements",
+  "identifiers",
+  "identifier",
+]);
 
 /**
  * Best effort: fill a LinkedIn photo (and name) from userinfo when the profile
@@ -894,10 +1034,18 @@ async function withLinkedInUserInfo(
     if (!avatarUrl) {
       // Many members have no photo, so info; the key paths show where one
       // would be. The account sync runs this after its request has ended.
-      console.info("[composio] LinkedIn identity has no photo", {
-        profileKeys: payloadKeyPaths(profilePayload).slice(0, 60),
-        userInfoKeys: payloadKeyPaths(payload).slice(0, 60),
-      });
+      const linkedInPhoto = {
+        found: false,
+        profile: knownKeyPaths(profilePayload, LINKEDIN_PROFILE_LOG_KEYS, 4),
+        userInfo: knownKeyPaths(payload, LINKEDIN_PROFILE_LOG_KEYS, 4),
+      };
+      const log = tryUseLiveLogger();
+      if (log) log.set({ linkedInPhoto });
+      else
+        createCoreLogger({
+          operation: "composio_linkedin_userinfo",
+          linkedInPhoto,
+        }).emit();
     }
     return {
       ...identity,
@@ -905,8 +1053,17 @@ async function withLinkedInUserInfo(
       displayName:
         identity.displayName ?? (profile ? linkedInDisplayName(profile) : null),
     };
-  } catch {
-    console.warn("[composio] LinkedIn userinfo lookup failed");
+  } catch (error) {
+    // Userinfo answers with the member's name and photo.
+    recordCoreWarning(
+      { operation: "composio_linkedin_userinfo" },
+      {
+        message: "Composio could not look up a LinkedIn member's userinfo",
+        why: "The LinkedIn userinfo tool call through Composio failed",
+        fix: "Nothing: the identity keeps its profile data without a photo, and the next account sync tries again.",
+      },
+      { provider: "composio", failure: messageSafeErrorFields(error) },
+    );
     return identity;
   }
 }
@@ -915,6 +1072,8 @@ export async function getConnectedSocialIdentity(input: {
   provider: ProjectSocialProvider;
   connectedAccountId: string;
   executorUserId: string;
+  /** Which of several Pages, or whether to ask. Facebook only. */
+  pick?: SocialAccountPick;
 }): Promise<ConnectedSocialIdentity> {
   const { toolkitSlug, name } = PROJECT_SOCIAL_PROVIDERS[input.provider];
   const tool = SOCIAL_IDENTITY_TOOLS[input.provider];
@@ -964,12 +1123,28 @@ export async function getConnectedSocialIdentity(input: {
     );
     const result = await projectComposioResponse<unknown>(response, context);
     const payload = socialIdentityPayload(result, input.provider);
-    const identity = payload ? socialIdentity(input.provider, payload) : null;
+    const identity = !payload
+      ? null
+      : input.provider === "facebook"
+        ? facebookPage(payload, input.connectedAccountId, input.pick ?? {})
+        : socialIdentity(input.provider, payload);
     if (!identity) {
       if (payload && input.provider === "facebook") {
         throw new ComposioIdentityError(
-          "Facebook publishing needs an account that manages exactly one Page. Use an account with a single manageable Page.",
+          facebookPages(payload).length === 0
+            ? "This Facebook login manages no Page. Use a login that manages the Page to post to."
+            : "This Facebook login manages several Pages. Pick the Page to post to.",
           CORE_API_ERROR_KINDS.SOCIAL_FACEBOOK_PAGE_REQUIRED,
+        );
+      }
+      if (
+        input.provider === "youtube" &&
+        Array.isArray(payload?.items) &&
+        payload.items.length !== 1
+      ) {
+        throw new ComposioIdentityError(
+          "This Google sign-in has no YouTube channel of its own. Sign in again and pick the channel's account on Google's screen.",
+          CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED,
         );
       }
       throw new ComposioApiError(
@@ -993,6 +1168,7 @@ export async function getConnectedSocialIdentity(input: {
 export async function revokeComposioConnectedAccount(input: {
   connectedAccountId: string;
 }): Promise<void> {
+  if (isEvalSocialAccount(input.connectedAccountId)) return;
   const response = await projectComposioFetch(
     `/api/v3.1/connected_accounts/${encodeURIComponent(input.connectedAccountId)}/revoke`,
     { method: "POST" },
@@ -1009,6 +1185,7 @@ export async function revokeComposioConnectedAccount(input: {
 export async function deleteProjectSocialConnectionIntent(input: {
   connectedAccountId: string;
 }): Promise<void> {
+  if (isEvalSocialAccount(input.connectedAccountId)) return;
   const response = await projectComposioFetch(
     `/api/v3.1/connected_accounts/${encodeURIComponent(input.connectedAccountId)}?revoke_on_delete=true`,
     { method: "DELETE" },

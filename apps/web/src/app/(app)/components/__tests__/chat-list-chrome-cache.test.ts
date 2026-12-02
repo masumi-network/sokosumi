@@ -20,7 +20,7 @@ vi.mock("@/lib/clients/core.client", () => ({
 
 const EMPTY_PAGE = { rooms: [], nextCursor: null };
 
-describe("loadChatListChromeData", () => {
+describe("chat list chrome loaders", () => {
   beforeEach(() => {
     listRoomsMock.mockReset();
     listArchivedRoomsMock.mockReset();
@@ -38,38 +38,42 @@ describe("loadChatListChromeData", () => {
     });
   });
 
-  it("issues one rooms + archived + members fetch per loadChatListChromeData call", async () => {
-    // Proves the shared body is a single fan-out, not N service calls per field.
-    // In-request SSR dedupe of sidebar+page is Next private-cache runtime (not
-    // exercisable here); dual call-site wiring is locked by the contract tests.
-    const { loadChatListChromeData } = await import(
-      "@/app/components/private-sidebar-cache"
-    );
+  it("loads membership rooms and archived members as separate reads", async () => {
+    const { loadChatListArchivedAndMembers, loadMembershipVisibleRooms } =
+      await import("@/app/components/private-sidebar-cache");
 
-    const result = await loadChatListChromeData("org-1");
+    const [rooms, archivedAndMembers] = await Promise.all([
+      loadMembershipVisibleRooms(),
+      loadChatListArchivedAndMembers("org-1"),
+    ]);
 
     expect(listRoomsMock).toHaveBeenCalledTimes(1);
     expect(listRoomsMock).toHaveBeenCalledWith();
     expect(listArchivedRoomsMock).toHaveBeenCalledTimes(1);
     expect(getMyMembersWithOrganizationsMock).toHaveBeenCalledTimes(1);
-    expect(result.chatRoomsPage.rooms).toEqual([{ id: "room-1" }]);
-    expect(result.archivedChatRoomsPage.rooms).toEqual([{ id: "archived-1" }]);
-    expect(result.members).toEqual([
+    expect(rooms.rooms).toEqual([{ id: "room-1" }]);
+    expect(archivedAndMembers.archivedChatRoomsPage.rooms).toEqual([
+      { id: "archived-1" },
+    ]);
+    expect(archivedAndMembers.members).toEqual([
       { organizationId: "org-1", role: "owner" },
     ]);
   });
 
   it("skips archived rooms Core fetch when no active organization", async () => {
-    const { loadChatListChromeData } = await import(
-      "@/app/components/private-sidebar-cache"
-    );
+    const { loadChatListArchivedAndMembers, loadMembershipVisibleRooms } =
+      await import("@/app/components/private-sidebar-cache");
 
-    const result = await loadChatListChromeData(null);
+    const [rooms, archivedAndMembers] = await Promise.all([
+      loadMembershipVisibleRooms(),
+      loadChatListArchivedAndMembers(null),
+    ]);
 
     expect(listRoomsMock).toHaveBeenCalledTimes(1);
     expect(listArchivedRoomsMock).not.toHaveBeenCalled();
     expect(getMyMembersWithOrganizationsMock).toHaveBeenCalledTimes(1);
-    expect(result.archivedChatRoomsPage).toEqual(EMPTY_PAGE);
+    expect(rooms.rooms).toEqual([{ id: "room-1" }]);
+    expect(archivedAndMembers.archivedChatRoomsPage).toEqual(EMPTY_PAGE);
   });
 
   it("returns empty pages when room fetches fail", async () => {
@@ -78,15 +82,17 @@ describe("loadChatListChromeData", () => {
     getMyMembersWithOrganizationsMock.mockRejectedValueOnce(
       new Error("members down"),
     );
-    const { loadChatListChromeData } = await import(
-      "@/app/components/private-sidebar-cache"
-    );
+    const { loadChatListArchivedAndMembers, loadMembershipVisibleRooms } =
+      await import("@/app/components/private-sidebar-cache");
 
-    const result = await loadChatListChromeData("org-1");
+    const [rooms, archivedAndMembers] = await Promise.all([
+      loadMembershipVisibleRooms(),
+      loadChatListArchivedAndMembers("org-1"),
+    ]);
 
-    expect(result.chatRoomsPage).toEqual(EMPTY_PAGE);
-    expect(result.archivedChatRoomsPage).toEqual(EMPTY_PAGE);
-    expect(result.members).toEqual([]);
+    expect(rooms).toEqual(EMPTY_PAGE);
+    expect(archivedAndMembers.archivedChatRoomsPage).toEqual(EMPTY_PAGE);
+    expect(archivedAndMembers.members).toEqual([]);
   });
 });
 
@@ -122,7 +128,7 @@ describe("loadMembershipVisibleRooms progressive paint", () => {
 });
 
 describe("chat list chrome single-source composition contract", () => {
-  it("sidebar shares private chrome slices; chats page awaits rooms first", async () => {
+  it("sidebar and chats page share private chrome slices, rooms first", async () => {
     const { readFileSync } = await import("node:fs");
     const { dirname, join } = await import("node:path");
     const { fileURLToPath } = await import("node:url");
@@ -132,7 +138,10 @@ describe("chat list chrome single-source composition contract", () => {
       join(dir, "../private-cached-app-sidebar.tsx"),
       "utf8",
     );
-    const chatsPage = readFileSync(join(dir, "../../chat/page.tsx"), "utf8");
+    const chatsPage = readFileSync(
+      join(dir, "../../chat/rooms/page.tsx"),
+      "utf8",
+    );
     const cacheSource = readFileSync(
       join(dir, "../private-sidebar-cache.ts"),
       "utf8",
@@ -153,10 +162,12 @@ describe("chat list chrome single-source composition contract", () => {
     expect(sidebarLoader).toMatch(
       /getPrivateCachedChatListArchivedAndMembers\(args\)/,
     );
-    // Chats awaits membership rooms, then Suspense-streams archived+members.
-    expect(chatsPage).toMatch(/getPrivateCachedMembershipVisibleRooms/);
-    expect(chatsPage).toMatch(/getPrivateCachedChatListArchivedAndMembers/);
-    expect(chatsPage).toMatch(/<Suspense/);
+    // Chats takes the sidebar's loader: rooms awaited, archived+members filled
+    // into the same mounted list. A Suspense fallback list would be replaced
+    // by a second list, dropping a tap or an open dialog.
+    expect(chatsPage).toMatch(/loadSidebarChatList/);
+    expect(chatsPage).toMatch(/<SidebarChatList/);
+    expect(chatsPage).not.toMatch(/<Suspense/);
     // Page must not re-issue raw listRooms / listArchived / members after the
     // shared private-cache slices own that cold composition work.
     expect(chatsPage).not.toMatch(/chatRoomService\s*\.\s*listRooms\s*\(/);
@@ -241,9 +252,7 @@ describe("chat list chrome single-source composition contract", () => {
     // The switcher has none: its workspaces arrive with the frame.
     expect(headerTrailingTools).toMatch(/HeaderNotificationBell/);
     expect(headerProfile).not.toMatch(/<Suspense/);
-    expect(headerProfile).toMatch(
-      /<WorkspaceSwitcherMenu[\s\S]*\/>[\s\S]*<HeaderTrailingTools/,
-    );
+    expect(headerProfile).toMatch(/<HeaderTrailingTools\s*\/>/);
 
     const fallback = switcherSkeleton.slice(
       switcherSkeleton.indexOf("WORKSPACE_SWITCHER_AVATAR_CLASS ="),

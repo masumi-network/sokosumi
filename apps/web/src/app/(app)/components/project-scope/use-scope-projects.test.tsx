@@ -1,7 +1,9 @@
+import type { SokosumiNetwork } from "@sokosumi/core-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(),
@@ -57,7 +59,12 @@ function project(id: string, name: string) {
 }
 
 function wrapper(
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
+  }),
 ) {
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -378,7 +385,10 @@ describe("useSelectedScopeProject", () => {
       ),
     );
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
     });
     // The workspace page an open menu loaded earlier.
     client.setQueryData(["project-scope-page", "user-1", "org-a", ""], {
@@ -399,12 +409,10 @@ describe("useSelectedScopeProject", () => {
 
   it("asks Core nothing until a session names the workspace", async () => {
     mocks.signedOut.current = true;
-    const { result } = renderHook(() => useSelectedScopeProject("p-1"), {
-      wrapper: wrapper(),
-    });
-
-    // Long enough for an enabled read to reach fetch.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    // Let an enabled mount read reach fetch before asserting no request.
+    const { result } = await act(async () =>
+      renderHook(() => useSelectedScopeProject("p-1"), { wrapper: wrapper() }),
+    );
     expect(fetch).not.toHaveBeenCalled();
     expect(mocks.loadOne).not.toHaveBeenCalled();
     expect(result.current).toBeNull();
@@ -444,7 +452,10 @@ describe("useSelectedScopeProject", () => {
   it("keeps the name when a refetch fails", async () => {
     mocks.loadOne.mockReturnValue(project("far-1", "Far Away"));
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
     });
     const { result } = renderHook(
       () => ({
@@ -506,7 +517,10 @@ describe("useIsUnknownScopeProject", () => {
   it("stays true when a refetch fails", async () => {
     mocks.loadOne.mockReturnValue(null);
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
     });
     const { result } = renderHook(() => useIsUnknownScopeProject("gone-1"), {
       wrapper: wrapper(client),
@@ -534,4 +548,51 @@ describe("useIsUnknownScopeProject", () => {
     await waitFor(() => expect(result.current.project?.name).toBe("Far Away"));
     expect(result.current.unknown).toBe(false);
   });
+});
+
+it("keeps Project counts in separate Network entries and reuses shared Pins", async () => {
+  let network: SokosumiNetwork = "mainnet";
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+  });
+  mocks.load.mockResolvedValue({
+    projects: [{ ...project("same", "Shared name"), jobCount: 1 }],
+    nextCursor: null,
+  });
+  const hook = renderHook(
+    () => useScopeProjects({ search: "", selectedProjectId: null }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <CoreNetworkProvider network={network}>
+            {children}
+          </CoreNetworkProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+  await waitFor(() => expect(hook.result.current.isPending).toBe(false));
+  mocks.load.mockResolvedValue({
+    projects: [{ ...project("same", "Shared name"), jobCount: 9 }],
+    nextCursor: null,
+  });
+  network = "preprod";
+  hook.rerender();
+  await waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(hook.result.current.isPending).toBe(false));
+  const key = ["project-scope-page", "user-1", "org-a", ""];
+  expect(
+    client.getQueryData<{ projects: { jobCount: number }[] }>(key)?.projects[0]
+      .jobCount,
+  ).toBe(1);
+  expect(
+    client.getQueryData<{ projects: { jobCount: number }[] }>([
+      "network",
+      "preprod",
+      ...key,
+    ])?.projects[0].jobCount,
+  ).toBe(9);
+  expect(mocks.loadPinned).toHaveBeenCalledTimes(1);
+  hook.unmount();
+  client.clear();
 });

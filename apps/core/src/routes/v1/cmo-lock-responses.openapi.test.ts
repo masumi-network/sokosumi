@@ -29,6 +29,8 @@ function concrete(path: string): string {
 
 /** Routes that call `requireNotCmoProject`, `requireNotCuso` or `requireNotCmoDriveFile` themselves. */
 const DIRECT_LOCKED = new Set([
+  "POST /seo/audits/{id}/console-exports/{taskId}",
+  "POST /seo/audits/{id}/crawl-continuations",
   "PATCH /drive/resources/{id}/metadata",
   "DELETE /drive/folders/delete",
   "PATCH /drive/folders/rename",
@@ -37,6 +39,7 @@ const DIRECT_LOCKED = new Set([
   "PATCH /drive/files/rename",
   "PUT /jobs/{id}/workspace",
   "POST /agents/{id}/jobs",
+  "POST /image-studio-agent/draw-svg",
   "POST /image-studio-agent/sessions",
   "POST /image-studio-agent/sessions/{eveSessionId}/initial-turn",
   "PUT /image-studio-agent/assets/{assetId}/headline",

@@ -1,13 +1,18 @@
 import type {
   ProjectSummary,
+  Task,
   TaskEvent,
+  TaskOpenSubtask,
   TaskPriority,
   TaskShare,
+  TaskSubtaskProgress,
   TaskTags,
   TaskVisibility,
   UserSummary,
 } from "@sokosumi/core-client";
 import type { CoreAgentDto, TaskStatus } from "@/lib/types/core-dto";
+
+export type TaskWorkspaceTag = NonNullable<Task["workspaceTags"]>[number];
 
 export interface TaskAssigneeView {
   id: string;
@@ -46,6 +51,7 @@ export interface TaskWithCoworker {
   commentsCount: number;
   columnId: KanbanColumnId;
   tags?: TaskTags;
+  workspaceTags?: TaskWorkspaceTag[];
   description?: string | null;
   descriptionPlain?: string | null;
   events: TaskEvent[];
@@ -56,6 +62,14 @@ export interface TaskWithCoworker {
   dueOn?: string | null;
   /** ISO time the Task last changed status, or was created. */
   statusSince?: string;
+  /** Direct sub-tasks done of all. Absent on saved chat result snapshots. */
+  subtaskProgress?: TaskSubtaskProgress;
+  /** The first open direct sub-tasks. Absent from Cores that predate it. */
+  openSubtasks?: TaskOpenSubtask[];
+  /** A comment mentions the reader and the reader has not commented since. */
+  hasUnansweredMention?: boolean;
+  /** Text around a search match found only in the Task's result. */
+  resultMatch?: string;
 }
 
 export type KanbanColumnId =
@@ -90,3 +104,17 @@ export const COLUMN_STATUS_COLORS: Record<KanbanColumnId, string> = {
   "input-required": "bg-semantic-warning",
   done: "bg-semantic-success",
 };
+
+export interface PendingMove {
+  version: number;
+  fromColumn: KanbanColumnId;
+}
+
+export interface TasksBoardDataState {
+  snapshot: TaskWithCoworker[];
+  items: TaskWithCoworker[];
+  columnCursorById: Record<KanbanColumnId, string | null>;
+  columnHiddenById: Record<KanbanColumnId, number>;
+  loadedBoardColumnByTaskId: ReadonlyMap<string, KanbanColumnId>;
+  pendingArchiveIdsByColumn: ReadonlyMap<KanbanColumnId, readonly string[]>;
+}

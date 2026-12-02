@@ -5,15 +5,28 @@ import {
   TaskVisibility,
 } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS, convertCreditsToCents } from "@sokosumi/utils";
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { HTTPException } from "hono/http-exception";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LIMITS } from "@/config/constants";
 import { forbidden } from "@/helpers/error";
 import { errorHandler } from "@/helpers/error-handler";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
+import { coreEvlogMiddleware } from "@/lib/evlog";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import type { Network } from "@/lib/network";
 import type { AuthenticationContext } from "@/middleware/auth";
-import { expectConsole } from "@/test/console";
+import {
+  expectBackgroundProbe,
+  probeBackgroundFailure,
+} from "@/test/background-probe";
+import {
+  causeMessage,
+  coreLogEvents,
+  expectCoreLog,
+  expectCoreLogWhys,
+} from "@/test/core-log";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 import { TEST_VENDOR_ID } from "@/test-fixtures/vendor.js";
 import mountPostTaskEvents from "./post";
 
@@ -33,8 +46,8 @@ const {
   createTaskPaymentClaimMock,
   createTaskEventTransactionMock,
   enqueueTaskOutputsFromMarkdownMock,
-  getCardanoV2ReadySourcesMock,
-  getCreditCostsOrThrowMock,
+  cardanoV2ReadySourcesMock,
+  requireRatesMock,
   sokoBotFindFirstMock,
   prismaTaskEventFindUniqueMock,
   prismaTaskFindFirstMock,
@@ -45,6 +58,7 @@ const {
   requireTaskCommentAccessMock,
   requireTaskCollaborationMock,
   requireTaskStatusWriteAccessMock,
+  requireTaskWorkerContextMock,
   waitUntilCapturedPromises,
 } = vi.hoisted(() => ({
   calculateCentsFromMasumiAmountStringsMock: vi.fn(),
@@ -54,8 +68,8 @@ const {
   createTaskPaymentClaimMock: vi.fn(),
   createTaskEventTransactionMock: vi.fn(),
   enqueueTaskOutputsFromMarkdownMock: vi.fn().mockResolvedValue(undefined),
-  getCardanoV2ReadySourcesMock: vi.fn(),
-  getCreditCostsOrThrowMock: vi.fn(),
+  cardanoV2ReadySourcesMock: vi.fn(),
+  requireRatesMock: vi.fn(),
   sokoBotFindFirstMock: vi.fn(),
   prismaTaskEventFindUniqueMock: vi.fn(),
   prismaTaskFindFirstMock: vi.fn(),
@@ -75,6 +89,7 @@ const {
   requireTaskCommentAccessMock: vi.fn(),
   requireTaskCollaborationMock: vi.fn(),
   requireTaskStatusWriteAccessMock: vi.fn(),
+  requireTaskWorkerContextMock: vi.fn(),
   waitUntilCapturedPromises: [] as Promise<unknown>[],
 }));
 
@@ -105,11 +120,24 @@ vi.mock("@/helpers/access-control", () => ({
   requireTaskCommentAccess: requireTaskCommentAccessMock,
 }));
 
+vi.mock("@/helpers/task-worker-context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/task-worker-context")>()),
+  requireTaskWorkerContext: requireTaskWorkerContextMock,
+}));
+
 vi.mock("@/helpers/notifications", () => ({
   createNotification: createNotificationMock,
 }));
 
 const notifyLowBalanceAfterChargeMock = vi.fn().mockResolvedValue(undefined);
+
+const notifyTaskStatusEventMock = vi.hoisted(() => vi.fn());
+vi.mock("@/helpers/task-notifications", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/helpers/task-notifications")>();
+  notifyTaskStatusEventMock.mockImplementation(actual.notifyTaskStatusEvent);
+  return { ...actual, notifyTaskStatusEvent: notifyTaskStatusEventMock };
+});
 
 vi.mock("@/helpers/billing-notifications", () => ({
   notifyLowBalanceAfterCharge: (...args: unknown[]) =>
@@ -131,9 +159,9 @@ vi.mock("@/lib/ably/publish", () => ({
 }));
 
 vi.mock("@vercel/functions", () => ({
-  waitUntil: (promise: Promise<unknown>) => {
+  waitUntil: vi.fn((promise: Promise<unknown>) => {
     waitUntilCapturedPromises.push(promise);
-  },
+  }),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -152,12 +180,13 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
-vi.mock("@/helpers/agent", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/helpers/agent")>();
+vi.mock("@/lib/agent-catalog/availability", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/agent-catalog/availability")>();
   return {
     ...actual,
-    getCardanoV2ReadySources: getCardanoV2ReadySourcesMock,
-    getCreditCostsOrThrow: getCreditCostsOrThrowMock,
+    cardanoV2ReadySources: cardanoV2ReadySourcesMock,
+    requireRates: requireRatesMock,
   };
 });
 
@@ -217,13 +246,13 @@ const validMasumiPaymentBody = {
 
 const V2_READY_POLICY_ID =
   "67ab0c92c4ac1610895a1c965ee50aba41a8f1513b15240723b3bd0b";
-const V2_READY_CONTRACT_ADDRESS = "addr_test1_ready_contract";
+const V2_READY_CONTRACT_ADDRESS = "addr1_ready_contract";
 
 const validV2MasumiPaymentBody = {
   ...validMasumiPaymentBody,
   agentIdentifier: `${V2_READY_POLICY_ID}${"ab".repeat(29)}000002`,
   PaymentSource: {
-    network: "Preprod",
+    network: "Mainnet",
     policyId: V2_READY_POLICY_ID,
     smartContractAddress: V2_READY_CONTRACT_ADDRESS,
   },
@@ -241,13 +270,18 @@ interface TaskEventRecord {
   userId: string | null;
   coworkerId: string | null;
   sokoBotId: string | null;
-  transactionId: string | null;
   cents: bigint | null;
 }
 
 interface TransactionMock {
+  /** The charge's link (`linkTaskEventCharge`): the only raw statement. */
+  $executeRaw?: ReturnType<typeof vi.fn>;
+  /** A reopen's lock on its SEO check row (`reviveSeoAnalysisOfReopenedTask`). */
+  $queryRaw?: ReturnType<typeof vi.fn>;
   projectSeoAnalysis?: {
     findUnique: ReturnType<typeof vi.fn>;
+    update?: ReturnType<typeof vi.fn>;
+    updateMany?: ReturnType<typeof vi.fn>;
   };
   taskEvent: {
     create: ReturnType<typeof vi.fn>;
@@ -269,6 +303,10 @@ interface TransactionMock {
   };
   taskParticipant?: {
     findMany: ReturnType<typeof vi.fn>;
+    createMany: ReturnType<typeof vi.fn>;
+  };
+  taskEventMention?: {
+    updateMany: ReturnType<typeof vi.fn>;
     createMany: ReturnType<typeof vi.fn>;
   };
 }
@@ -326,19 +364,29 @@ function createTaskEvent(
     userId: null,
     coworkerId: COWORKER_ID,
     sokoBotId: null,
-    transactionId: null,
     cents: null,
     ...overrides,
   };
 }
 
-function createApp(authContext: AuthenticationContext) {
+function createApp(
+  authContext: AuthenticationContext,
+  options: { evlog?: boolean; network?: Network } = {},
+) {
+  const { network } = options;
   const app = new OpenAPIHonoWithAuth();
+  if (options.evlog) app.use("*", coreEvlogMiddleware());
 
   app.use("*", async (c, next) => {
     c.set("requestId", "req_task_events_test");
     c.set("isAuthenticated", true);
     c.set("authContext", authContext);
+    // A scope the middleware keeps: Preprod itself is off on this layout.
+    if (network)
+      c.set(
+        "networkScope",
+        Object.create(testNetworkScope(), { network: { value: network } }),
+      );
     return await next();
   });
 
@@ -374,8 +422,11 @@ function enrichTaskEventRowForResponse(record: TaskEventRecord) {
 }
 
 function mockTransaction(tx: TransactionMock) {
+  tx.$executeRaw ??= vi.fn().mockResolvedValue(1);
+  tx.$queryRaw ??= vi.fn().mockResolvedValue([]);
   tx.projectSeoAnalysis ??= {
     findUnique: vi.fn().mockResolvedValue(null),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
   };
   if (!tx.taskLink) {
     tx.taskLink = {
@@ -390,6 +441,10 @@ function mockTransaction(tx: TransactionMock) {
     findMany: vi.fn().mockResolvedValue([]),
     createMany: vi.fn().mockResolvedValue({ count: 0 }),
   };
+  tx.taskEventMention ??= {
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    createMany: vi.fn().mockResolvedValue({ count: 0 }),
+  };
 
   const innerCreate = tx.taskEvent.create;
   const findUnique = (tx.taskEvent.findUnique ??= vi.fn());
@@ -397,6 +452,9 @@ function mockTransaction(tx: TransactionMock) {
   tx.taskEvent.create = vi
     .fn()
     .mockImplementation(async (...args: unknown[]) => {
+      expect((args[0] as { data: object }).data).not.toHaveProperty(
+        "transactionId",
+      );
       const raw = await Promise.resolve(
         (innerCreate as (...a: unknown[]) => unknown)(...args),
       );
@@ -404,7 +462,15 @@ function mockTransaction(tx: TransactionMock) {
         return raw;
       }
       const created = raw as TaskEventRecord;
-      findUnique.mockResolvedValue(enrichTaskEventRowForResponse(created));
+      findUnique.mockImplementation(async () => {
+        const link = tx.$executeRaw?.mock.calls.find(
+          ([, eventId]) => eventId === created.id,
+        );
+        return {
+          ...enrichTaskEventRowForResponse(created),
+          charge: link ? { transactionId: link[3] } : null,
+        };
+      });
       return created;
     });
 
@@ -426,13 +492,13 @@ describe("POST /{id}/events", () => {
     });
     publishTaskEventDataMock.mockResolvedValue(undefined);
     // Default: V2 rail purchase-ready (individual tests override to []).
-    getCardanoV2ReadySourcesMock.mockResolvedValue([
+    cardanoV2ReadySourcesMock.mockResolvedValue([
       {
         policyId: V2_READY_POLICY_ID,
         smartContractAddress: V2_READY_CONTRACT_ADDRESS,
       },
     ]);
-    getCreditCostsOrThrowMock.mockResolvedValue([
+    requireRatesMock.mockResolvedValue([
       {
         id: "cc_1",
         createdAt: new Date(),
@@ -521,6 +587,38 @@ describe("POST /{id}/events", () => {
     expect(deliverCalendarInvalidationsNowMock).toHaveBeenCalledWith("ws_123");
     expect(tx.taskEvent.create).toHaveBeenCalled();
     expect(tx.task.updateMany).toHaveBeenCalled();
+    // No debit, no link.
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a comment", { comment: "A note" }],
+    ["a status alone", { status: TaskStatus.INPUT_REQUIRED }],
+  ])("writes no link for %s", async (_name, body) => {
+    const tx: TransactionMock = {
+      taskEvent: {
+        create: vi
+          .fn()
+          .mockResolvedValue(createTaskEvent({ status: null, ...body })),
+      },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    };
+    mockTransaction(tx);
+    const app = createApp({
+      actor: "coworker",
+      coworkerId: COWORKER_ID,
+      vendorId: TEST_VENDOR_ID,
+    });
+
+    const response = await app.request(`http://localhost/${TASK_ID}/events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    expect(response.status).toBe(201);
+    expect(tx.taskEvent.create).toHaveBeenCalled();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
   it("creates an in-app notification for user-meaningful status transitions", async () => {
@@ -824,11 +922,12 @@ describe("POST /{id}/events", () => {
           status: TaskStatus.OUT_OF_CREDITS,
           comment: "Done but unpaid",
           cents: convertCreditsToCents(2),
-          transactionId: null,
           coworkerId: COWORKER_ID,
         }),
       }),
     );
+    // The pause event has no debit: no link.
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
     expect(tx.task.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: { status: TaskStatus.OUT_OF_CREDITS },
@@ -887,7 +986,6 @@ describe("POST /{id}/events", () => {
         data: expect.objectContaining({
           status: TaskStatus.OUT_OF_CREDITS,
           cents: convertCreditsToCents(2),
-          transactionId: null,
         }),
       }),
     );
@@ -947,7 +1045,6 @@ describe("POST /{id}/events", () => {
         data: expect.objectContaining({
           status: TaskStatus.OUT_OF_CREDITS,
           cents: convertCreditsToCents(5),
-          transactionId: null,
         }),
       }),
     );
@@ -1005,7 +1102,6 @@ describe("POST /{id}/events", () => {
         data: expect.objectContaining({
           status: TaskStatus.OUT_OF_CREDITS,
           cents: convertCreditsToCents(5),
-          transactionId: null,
         }),
       }),
     );
@@ -1054,6 +1150,44 @@ describe("POST /{id}/events", () => {
     expect(tx.task.updateMany).not.toHaveBeenCalled();
   });
 
+  it("tags a charged event with the Network of the request's scope", async () => {
+    const tx: TransactionMock = {
+      taskEvent: {
+        create: vi.fn().mockResolvedValue(
+          createTaskEvent({
+            status: null,
+            cents: convertCreditsToCents(2),
+          }),
+        ),
+      },
+      task: { updateMany: vi.fn() },
+    };
+    mockTransaction(tx);
+    createTaskEventTransactionMock.mockResolvedValue("txn_first");
+    requireTaskCollaborationMock.mockResolvedValue(
+      createTask({ status: TaskStatus.RUNNING, organizationId: "org-1" }),
+    );
+    const app = createApp(
+      { actor: "coworker", coworkerId: COWORKER_ID, vendorId: TEST_VENDOR_ID },
+      { network: "preprod" },
+    );
+
+    const response = await app.request(`http://localhost/${TASK_ID}/events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credits: 2 }),
+    });
+
+    expect(response.status).toBe(201);
+    expect(tx.taskEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          network: "preprod",
+        }),
+      }),
+    );
+  });
+
   it("allows multiple sequential credit charges on the same task", async () => {
     const tx: TransactionMock = {
       taskEvent: {
@@ -1063,14 +1197,12 @@ describe("POST /{id}/events", () => {
             createTaskEvent({
               status: null,
               cents: convertCreditsToCents(2),
-              transactionId: "txn_first",
             }),
           )
           .mockResolvedValueOnce(
             createTaskEvent({
               status: null,
               cents: convertCreditsToCents(3),
-              transactionId: "txn_second",
             }),
           ),
       },
@@ -1114,10 +1246,13 @@ describe("POST /{id}/events", () => {
     expect(waitUntilCapturedPromises).toHaveLength(2);
     await Promise.all(waitUntilCapturedPromises);
     expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledTimes(2);
-    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-      userId: USER_ID,
-      organizationId: "org-1",
-    });
+    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+      {
+        userId: USER_ID,
+        organizationId: "org-1",
+      },
+      expect.objectContaining({ network: "mainnet" }),
+    );
   });
 
   it("auto-sets OUT_OF_CREDITS on credit-only when balance is insufficient mid-run", async () => {
@@ -1169,7 +1304,6 @@ describe("POST /{id}/events", () => {
         data: expect.objectContaining({
           status: TaskStatus.OUT_OF_CREDITS,
           cents: convertCreditsToCents(4),
-          transactionId: null,
         }),
       }),
     );
@@ -1626,7 +1760,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: TaskStatus.RUNNING,
             cents: convertCreditsToCents(2),
-            transactionId: "txn_reopen",
           }),
         ),
       },
@@ -1675,7 +1808,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: TaskStatus.RUNNING,
             cents: convertCreditsToCents(2),
-            transactionId: "txn_midrun",
           }),
         ),
       },
@@ -1717,7 +1849,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: null,
             cents: convertCreditsToCents(4),
-            transactionId: "txn_credit_only",
           }),
         ),
       },
@@ -1755,6 +1886,16 @@ describe("POST /{id}/events", () => {
       }),
     );
     expect(tx.task.updateMany).not.toHaveBeenCalled();
+    // One link for the charge: the scope's table, the event, the scope's
+    // Network and the debit.
+    expect(tx.$executeRaw?.mock.calls.map(([, ...bound]) => bound)).toEqual([
+      [
+        testNetworkScope().networkTable("task_event_charge"),
+        "evt_123",
+        "mainnet",
+        "txn_credit_only",
+      ],
+    ]);
   });
 
   it("charges credits with the Task's Project", async () => {
@@ -1767,7 +1908,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: null,
             cents: convertCreditsToCents(4),
-            transactionId: "txn_project",
           }),
         ),
       },
@@ -1804,7 +1944,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: null,
             cents: convertCreditsToCents(4),
-            transactionId: "txn_credit_only_canceled",
           }),
         ),
       },
@@ -1926,7 +2065,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: TaskStatus.COMPLETED,
             cents: null,
-            transactionId: null,
           }),
         ),
       },
@@ -1958,6 +2096,67 @@ describe("POST /{id}/events", () => {
     expect(tx.taskEvent.create).toHaveBeenCalled();
   });
 
+  it("stores fixed-price recovery on a completed worker event without a charge transaction", async () => {
+    const recovery = {
+      version: 1,
+      brightData: { succeeded: 1, failed: 0, skipped: 0 },
+      archive: { succeeded: 0, failed: 0, skipped: 0 },
+      unresolved: 0,
+      limitSkipped: 0,
+      failures: [],
+    };
+    const update = vi.fn().mockResolvedValue({});
+    const tx: TransactionMock = {
+      projectSeoAnalysis: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "analysis-1",
+          kind: "audit_full",
+          request: { price: { kind: "fixed", credits: 750 } },
+        }),
+        update,
+      },
+      taskEvent: {
+        create: vi
+          .fn()
+          .mockResolvedValue(createTaskEvent({ status: TaskStatus.COMPLETED })),
+      },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    };
+    mockTransaction(tx);
+    requireTaskWorkerContextMock.mockResolvedValue(createTask());
+
+    const app = createApp({
+      actor: "coworker",
+      coworkerId: COWORKER_ID,
+      vendorId: TEST_VENDOR_ID,
+    });
+    const response = await app.request(
+      `http://localhost/${TASK_ID}/events/context-v1`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: TaskStatus.COMPLETED,
+          expectedContext: {
+            ownerId: USER_ID,
+            organizationId: null,
+            workspaceId: "00000000-0000-4000-8000-000000000001",
+          },
+          fullAuditRecovery: recovery,
+        }),
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          request: expect.objectContaining({ fullAuditRecovery: recovery }),
+        },
+      }),
+    );
+  });
+
   it("queues a project memory refresh after a project task completes", async () => {
     const tx: TransactionMock = {
       taskEvent: {
@@ -1965,7 +2164,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: TaskStatus.COMPLETED,
             cents: null,
-            transactionId: null,
           }),
         ),
       },
@@ -2005,7 +2203,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: TaskStatus.RUNNING,
             cents: convertCreditsToCents(2),
-            transactionId: "txn_running",
           }),
         ),
       },
@@ -2090,7 +2287,6 @@ describe("POST /{id}/events", () => {
             id: "evt_running_masumi",
             status: null,
             cents: convertCreditsToCents(5),
-            transactionId: "txn_masumi_running",
           }),
         ),
       },
@@ -2122,7 +2318,7 @@ describe("POST /{id}/events", () => {
     expect(processTaskPaymentClaimMock).toHaveBeenCalledTimes(1);
     expect(createTaskEventTransactionMock).toHaveBeenCalled();
     expect(createTaskPaymentClaimMock).toHaveBeenCalledWith({
-      network: "Preprod",
+      scope: expect.objectContaining({ network: "mainnet" }),
       blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
       purchasePayload: expect.objectContaining({
         blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
@@ -2136,7 +2332,10 @@ describe("POST /{id}/events", () => {
       tx,
     });
     await Promise.all(waitUntilCapturedPromises);
-    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith("claim-task-1");
+    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      "claim-task-1",
+    );
     expect(tx.task.updateMany).not.toHaveBeenCalled();
   });
 
@@ -2158,7 +2357,6 @@ describe("POST /{id}/events", () => {
             id: "evt_running_masumi",
             status: null,
             cents: convertCreditsToCents(5),
-            transactionId: "txn_masumi_running",
           }),
         ),
       },
@@ -2212,7 +2410,6 @@ describe("POST /{id}/events", () => {
             id: "evt_charge_only_masumi",
             status: null,
             cents: convertCreditsToCents(5),
-            transactionId: "txn_charge_only",
           }),
         ),
       },
@@ -2256,14 +2453,12 @@ describe("POST /{id}/events", () => {
             createTaskEvent({
               status: null,
               cents: convertCreditsToCents(5),
-              transactionId: "txn_masumi_first",
             }),
           )
           .mockResolvedValueOnce(
             createTaskEvent({
               status: null,
               cents: convertCreditsToCents(5),
-              transactionId: "txn_masumi_second",
             }),
           ),
       },
@@ -2320,7 +2515,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             status: null,
             cents: convertCreditsToCents(5),
-            transactionId: "txn_masumi_concurrent",
           }),
         ),
       },
@@ -2360,7 +2554,7 @@ describe("POST /{id}/events", () => {
   });
 
   it("rejects a V2 masumiPayment before charging when no ready V2 source is cached", async () => {
-    getCardanoV2ReadySourcesMock.mockResolvedValue([]);
+    cardanoV2ReadySourcesMock.mockResolvedValue([]);
     const chargeSpy = vi.fn();
     const tx: TransactionMock = {
       taskEvent: {
@@ -2448,7 +2642,6 @@ describe("POST /{id}/events", () => {
             id: "evt_123",
             status: TaskStatus.COMPLETED,
             cents: null,
-            transactionId: "txn_masumi",
           }),
         ),
       },
@@ -2484,7 +2677,7 @@ describe("POST /{id}/events", () => {
     expect(response.status).toBe(201);
     expect(processTaskPaymentClaimMock).toHaveBeenCalledTimes(1);
     expect(prismaTransactionMock).toHaveBeenCalledTimes(1);
-    expect(getCreditCostsOrThrowMock).toHaveBeenCalled();
+    expect(requireRatesMock).toHaveBeenCalled();
     expect(calculateCentsFromMasumiAmountStringsMock).toHaveBeenCalledWith(
       validMasumiPaymentBody.Amounts,
       expect.anything(),
@@ -2496,7 +2689,7 @@ describe("POST /{id}/events", () => {
     );
     expect(createTaskPaymentClaimMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        network: "Preprod",
+        scope: expect.objectContaining({ network: "mainnet" }),
         purchasePayload: expect.objectContaining({
           blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
           identifierFromPurchaser:
@@ -2516,7 +2709,7 @@ describe("POST /{id}/events", () => {
   });
 
   it("rejects a V2 masumiPayment whose payment source tuple is not purchase-ready", async () => {
-    getCardanoV2ReadySourcesMock.mockResolvedValue([
+    cardanoV2ReadySourcesMock.mockResolvedValue([
       {
         policyId: V2_READY_POLICY_ID,
         smartContractAddress: "addr_test1_other_contract",
@@ -2571,7 +2764,6 @@ describe("POST /{id}/events", () => {
             id: "evt_v1_source",
             status: TaskStatus.COMPLETED,
             cents: null,
-            transactionId: "txn_masumi_v1",
           }),
         ),
       },
@@ -2599,16 +2791,16 @@ describe("POST /{id}/events", () => {
           ...validMasumiPaymentBody,
           supportedPaymentSourceIndex: 0,
           PaymentSource: {
-            network: "Preprod",
+            network: "Mainnet",
             policyId: validMasumiPaymentBody.agentIdentifier.slice(0, 56),
-            smartContractAddress: "addr_test1_v1_escrow_contract",
+            smartContractAddress: "addr1_v1_escrow_contract",
           },
         },
       }),
     });
 
     expect(response.status).toBe(201);
-    expect(getCardanoV2ReadySourcesMock).not.toHaveBeenCalled();
+    expect(cardanoV2ReadySourcesMock).not.toHaveBeenCalled();
     expect(processTaskPaymentClaimMock).toHaveBeenCalledTimes(1);
     // The V1 tuple is informational — its address must NOT be forwarded to
     // the node (an unoperated address would fail the purchase post-charge).
@@ -2712,7 +2904,6 @@ describe("POST /{id}/events", () => {
             id: "evt_masumi_notify_fail",
             status: TaskStatus.COMPLETED,
             cents: null,
-            transactionId: "txn_masumi",
           }),
         ),
       },
@@ -2758,7 +2949,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             id: "evt_retry",
             status: TaskStatus.COMPLETED,
-            transactionId: "txn_retry",
           }),
         ),
       },
@@ -2766,9 +2956,10 @@ describe("POST /{id}/events", () => {
     };
     mockTransaction(tx);
     createTaskEventTransactionMock.mockResolvedValue("txn_retry");
-    const warnings = expectConsole(
+    const warnings = expectCoreLogWhys(
       "warn",
-      "[tasks] masumi task payment: retry scheduled",
+      "Scheduled a retry of a Masumi task purchase",
+      ["The payment node did not accept the purchase yet"],
     );
     const app = createApp({
       actor: "coworker",
@@ -2785,13 +2976,165 @@ describe("POST /{id}/events", () => {
     });
     expect(response.status).toBe(201);
     await Promise.all(waitUntilCapturedPromises);
-    const logged = warnings.find(
-      (call) => call[0] === "[tasks] masumi task payment: retry scheduled",
-    );
-    expect(logged).toBeDefined();
-    const payload = logged?.[1] as { reason: string };
-    expect(payload.reason.length).toBeLessThanOrEqual(2_000);
-    expect(payload.reason).toContain("[truncated]");
+    const reason = causeMessage(warnings[0]?.cause) ?? "";
+    expect(reason.length).toBeLessThanOrEqual(2_000);
+    expect(reason).toContain("[truncated]");
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "task_masumi_purchase",
+      taskId: TASK_ID,
+      claimId: "claim-task-1",
+    });
+  });
+
+  describe("events and background work", () => {
+    const coworker: AuthenticationContext = {
+      actor: "coworker",
+      coworkerId: COWORKER_ID,
+      vendorId: TEST_VENDOR_ID,
+    };
+
+    function chargedCompletion() {
+      mockTransaction({
+        taskEvent: {
+          create: vi.fn().mockResolvedValue(
+            createTaskEvent({
+              id: "evt_paid",
+              status: TaskStatus.COMPLETED,
+            }),
+          ),
+        },
+        task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      });
+      createTaskEventTransactionMock.mockResolvedValue("txn_paid");
+      return createApp(coworker, { evlog: true }).request(
+        `http://localhost/${TASK_ID}/events`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            status: TaskStatus.COMPLETED,
+            masumiPayment: validMasumiPaymentBody,
+          }),
+        },
+      );
+    }
+
+    it("runs the purchase, the notices and the balance check as background work, off the request's event", async () => {
+      // The real purchase, notices and balance check reach shared code
+      // whose `recordCore*` would otherwise find this request still live.
+      expectBackgroundProbe("processTaskPaymentClaim");
+      expectBackgroundProbe("notifyTaskStatusEvent");
+      expectBackgroundProbe("notifyLowBalanceAfterCharge");
+      processTaskPaymentClaimMock.mockImplementationOnce(async () => {
+        probeBackgroundFailure("processTaskPaymentClaim");
+        return { status: "purchased", purchaseId: "pur_paid" };
+      });
+      notifyTaskStatusEventMock.mockImplementationOnce(async () => {
+        probeBackgroundFailure("notifyTaskStatusEvent");
+      });
+      notifyLowBalanceAfterChargeMock.mockImplementationOnce(async () => {
+        probeBackgroundFailure("notifyLowBalanceAfterCharge");
+      });
+
+      const response = await chargedCompletion();
+      await Promise.all(waitUntilCapturedPromises);
+
+      expect(response.status).toBe(201);
+      // The purchase is its own info event; the request's names it scheduled.
+      expect(
+        coreLogEvents().find((event) => event.purchaseId === "pur_paid"),
+      ).toMatchObject({
+        operation: "task_masumi_purchase",
+        taskEventId: "evt_paid",
+      });
+      expect(
+        coreLogEvents().find((event) => event.taskPurchase !== undefined),
+      ).toMatchObject({
+        method: "POST",
+        taskPurchase: { scheduled: true, taskEventId: "evt_paid" },
+      });
+    });
+
+    it("logs a purchase processor failure on its own event without the provider's text", async () => {
+      const errors = expectCoreLogWhys(
+        "error",
+        "A Masumi task purchase failed before it finished",
+        ["Processing the payment claim threw"],
+      );
+      // Scheduling the retry writes the payment node's reason; Prisma's
+      // validation error quotes the arguments it rejected.
+      const validation = new Error(
+        "Invalid `prisma.taskPaymentClaim.update()` invocation:\n\n" +
+          '{ data: { failureReason: "Wallet of jane@acme.test refused: Quarterly secrets sk_live_51PrivateKeyValue" } }',
+      );
+      validation.name = "PrismaClientValidationError";
+      processTaskPaymentClaimMock.mockRejectedValueOnce(validation);
+
+      const response = await chargedCompletion();
+      await Promise.all(waitUntilCapturedPromises);
+
+      expect(response.status).toBe(201);
+      expect(errors[0]?.event).toMatchObject({
+        operation: "task_masumi_purchase",
+        claimId: "claim-task-1",
+        failure: { errorName: "PrismaClientValidationError" },
+      });
+      expect(errors[0]?.event.method).toBeUndefined();
+      expect(errors[0]?.cause).toBeUndefined();
+      const drained = JSON.stringify(errors[0]?.event);
+      expect(drained).not.toContain("Quarterly");
+      expect(drained).not.toContain("sk_live");
+      expect(drained).not.toContain("refused");
+    });
+
+    it("logs a failed project memory refresh without the task's text", async () => {
+      const errors = expectCoreLog(
+        "error",
+        "Could not refresh a project's memory after a task",
+      );
+      mockTransaction({
+        taskEvent: {
+          create: vi.fn().mockResolvedValue(
+            createTaskEvent({
+              status: TaskStatus.COMPLETED,
+              cents: null,
+            }),
+          ),
+        },
+        task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      });
+      requireTaskCollaborationMock.mockResolvedValue(
+        createTask({ projectId: "proj_123" }),
+      );
+      // The memory is written from the task's text, which a database error
+      // can quote.
+      projectMemoryRefreshMock.mockRejectedValueOnce(
+        new Error('Invalid value for "summary": "Acquire Initech quietly"'),
+      );
+
+      const response = await createApp(coworker).request(
+        `http://localhost/${TASK_ID}/events`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: TaskStatus.COMPLETED }),
+        },
+      );
+      await Promise.all(waitUntilCapturedPromises);
+
+      expect(response.status).toBe(201);
+      expect(errors[0]?.why).toBe(
+        "Refreshing the memory from the completed task failed",
+      );
+      expect(errors[0]?.cause).toBeUndefined();
+      expect(errors[0]?.event).toMatchObject({
+        operation: "project_memory_refresh",
+        projectId: "proj_123",
+        taskId: TASK_ID,
+        failure: { errorName: "Error" },
+      });
+      expect(JSON.stringify(errors[0]?.event)).not.toContain("Initech");
+    });
   });
 
   it("returns 201 and publishes when durable processor refunds a permanent failure", async () => {
@@ -2807,7 +3150,6 @@ describe("POST /{id}/events", () => {
           createTaskEvent({
             id: "evt_masumi_fail",
             status: TaskStatus.COMPLETED,
-            transactionId: "txn_fail",
           }),
         ),
       },
@@ -2839,7 +3181,10 @@ describe("POST /{id}/events", () => {
     expect(processTaskPaymentClaimMock).toHaveBeenCalledTimes(1);
     expect(publishTaskEventDataMock).toHaveBeenCalledTimes(1);
     await Promise.all(waitUntilCapturedPromises);
-    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith("claim-task-1");
+    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      "claim-task-1",
+    );
   });
 
   it("rejects masumiPayment together with credits", async () => {
@@ -4192,6 +4537,19 @@ describe("POST /{id}/events", () => {
       data: [{ taskId: TASK_ID, userId: "user_alice" }],
       skipDuplicates: true,
     });
+    // The comment answers the author's open mentions on this Task, and
+    // records a mention of every member it names, on the stored event.
+    expect(tx.taskEventMention?.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { taskId: TASK_ID, userId: USER_ID, answeredAt: null },
+      data: { answeredAt: expect.any(Date) },
+    });
+    const storedEvent = await tx.taskEvent.create.mock.results[0]?.value;
+    expect(tx.taskEventMention?.createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [
+        { taskId: TASK_ID, taskEventId: storedEvent.id, userId: "user_alice" },
+      ],
+      skipDuplicates: true,
+    });
     await Promise.all(waitUntilCapturedPromises);
     expect(createNotificationMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -4446,6 +4804,8 @@ describe("POST /{id}/events", () => {
     });
 
     expect(response.status).toBe(201);
+    // A coworker is not a person: its comment answers nobody's mention.
+    expect(tx.taskEventMention?.updateMany).not.toHaveBeenCalled();
     expect(tx.taskParticipant?.createMany).toHaveBeenCalledWith({
       data: [{ taskId: TASK_ID, userId: "user_alice" }],
       skipDuplicates: true,
@@ -4471,7 +4831,6 @@ describe("POST /{id}/events charges the Owner (ADR 0057)", () => {
           createTaskEvent({
             status: TaskStatus.RUNNING,
             cents: convertCreditsToCents(2),
-            transactionId: "txn_owner",
           }),
         ),
       },
@@ -4527,10 +4886,13 @@ describe("POST /{id}/events charges the Owner (ADR 0057)", () => {
           cents: convertCreditsToCents(2),
         }),
       );
-      expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-        userId: owner,
-        organizationId: ORGANIZATION_ID,
-      });
+      expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+        {
+          userId: owner,
+          organizationId: ORGANIZATION_ID,
+        },
+        expect.objectContaining({ network: "mainnet" }),
+      );
     },
   );
 
@@ -4569,10 +4931,13 @@ describe("POST /{id}/events charges the Owner (ADR 0057)", () => {
         organizationId: ORGANIZATION_ID,
       }),
     );
-    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-      userId: null,
-      organizationId: ORGANIZATION_ID,
-    });
+    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+      {
+        userId: null,
+        organizationId: ORGANIZATION_ID,
+      },
+      expect.objectContaining({ network: "mainnet" }),
+    );
   });
 
   it("refuses a Task Schedule Run's charge when its Owner lost their Seat", async () => {

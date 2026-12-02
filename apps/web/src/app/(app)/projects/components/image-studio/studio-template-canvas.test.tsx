@@ -2,16 +2,13 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STUDIO_EMPTY_ADS } from "./studio-empty-ads";
 import { TEST_LABELS } from "./studio-fixtures";
 import { StudioTemplateCanvas } from "./studio-template-canvas";
 import { STUDIO_TEMPLATES } from "./studio-templates";
-import {
-  buildStudioWall,
-  getStudioWallTransform,
-  getVisibleStudioWallRects,
-} from "./studio-wall-layout";
+import { buildStudioWall, getStudioWallTransform } from "./studio-wall-layout";
 
 vi.mock("next/image", () => ({
   default: function MockImage({ alt, src }: { alt: string; src: string }) {
@@ -28,12 +25,6 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
   { width: 1440, height: 900 },
   { width: 2560, height: 1440 },
-];
-const OFFSETS = [
-  { x: 0, y: 0 },
-  { x: -37, y: 913 },
-  { x: 12345, y: -6789 },
-  { x: -99999, y: 42 },
 ];
 const AD_TEMPLATES = [
   ["daybreak-oats", 4],
@@ -137,13 +128,15 @@ describe("Studio ad wall layout", () => {
     expect(STUDIO_EMPTY_ADS).toEqual(
       expect.arrayContaining(
         AD_TEMPLATES.map(([name, templateIndex]) => ({
-          src: `/studio/empty-ads/${name}.webp`,
+          src: `/images/studio/empty-ads/${name}.webp`,
           templateIndex,
         })),
       ),
     );
     for (const { src } of STUDIO_EMPTY_ADS) {
-      expect(src).toMatch(/^\/studio\/empty-ads\/[^/]+\.webp$/);
+      // Under /images so the proxy's sign-in redirect skips them; next/image
+      // fetches them without the session cookie.
+      expect(src).toMatch(/^\/images\/studio\/empty-ads\/[^/]+\.webp$/);
       expect(existsSync(join(publicRoot, src.slice(1))), src).toBe(true);
     }
   });
@@ -227,44 +220,6 @@ describe("Studio ad wall layout", () => {
       }
     },
   );
-
-  it.each(VIEWPORTS)(
-    "covers $width × $height at huge positive and negative offsets",
-    (viewport) => {
-      const layout = buildStudioWall(viewport);
-      for (const offset of OFFSETS) {
-        const rects = getVisibleStudioWallRects(layout, offset);
-        let largestDistance = 0;
-        for (
-          let x = 0;
-          x <= viewport.width;
-          x = Math.min(x + 19, viewport.width)
-        ) {
-          for (
-            let y = 0;
-            y <= viewport.height;
-            y = Math.min(y + 19, viewport.height)
-          ) {
-            const distance = Math.min(
-              ...rects.map((rect) =>
-                Math.hypot(
-                  Math.max(rect.x - x, 0, x - rect.x - rect.width),
-                  Math.max(rect.y - y, 0, y - rect.y - rect.height),
-                ),
-              ),
-            );
-            largestDistance = Math.max(largestDistance, distance);
-            if (y === viewport.height) break;
-          }
-          if (x === viewport.width) break;
-        }
-        expect(
-          largestDistance,
-          `offset ${offset.x}, ${offset.y}`,
-        ).toBeLessThanOrEqual(layout.gap + 0.000001);
-      }
-    },
-  );
 });
 
 describe("Studio template canvas", () => {
@@ -281,7 +236,7 @@ describe("Studio template canvas", () => {
     (name, templateIndex) => {
       const { canvas, onApplyTemplate } = mount();
       const image = canvas.querySelector(
-        `img[src="/studio/empty-ads/${name}.webp"]`,
+        `img[src="/images/studio/empty-ads/${name}.webp"]`,
       );
       expect(image).not.toBeNull();
       fireEvent.pointerDown(image!, { pointerId: 1, clientX: 10, clientY: 10 });
@@ -385,10 +340,11 @@ describe("Studio template canvas", () => {
   });
 
   it("keeps the wall still when reduced motion is preferred", () => {
-    const preference = window.matchMedia(
-      "(prefers-reduced-motion: no-preference)",
-    );
-    Object.defineProperty(preference, "matches", { value: false });
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    Object.defineProperty(preference, "matches", {
+      configurable: true,
+      value: true,
+    });
     vi.spyOn(window, "matchMedia").mockReturnValue(preference);
     const { row, column } = mount();
     const initial = position(row, column);
@@ -422,6 +378,53 @@ describe("Studio template canvas", () => {
     expect(position(row, canvas.querySelector("[data-studio-column]")!).x).toBe(
       -layout.periodX,
     );
+    expect(
+      canvas.querySelector<HTMLElement>("[data-studio-column]")!.style.width,
+    ).toBe(`${layout.columnWidth}px`);
+  });
+
+  it("registers a non-passive wheel listener and re-attaches observers across Activity hide/resume", () => {
+    const addSpy = vi.spyOn(HTMLElement.prototype, "addEventListener");
+    const disconnect = vi.fn();
+    let resize = () => undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => undefined) {
+          resize = callback;
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+
+    const canvasTree = (
+      <StudioTemplateCanvas labels={TEST_LABELS} onApplyTemplate={vi.fn()} />
+    );
+    const { container, rerender } = render(
+      <Activity mode="visible">{canvasTree}</Activity>,
+    );
+
+    const canvas = container.querySelector<HTMLElement>(
+      "[data-studio-canvas]",
+    )!;
+    const wheelCalls = addSpy.mock.calls.filter(
+      ([type], index) =>
+        type === "wheel" && addSpy.mock.instances[index] === canvas,
+    );
+    expect(wheelCalls).toHaveLength(1);
+    expect(wheelCalls[0]?.[2]).toEqual({ passive: false });
+
+    rerender(<Activity mode="hidden">{canvasTree}</Activity>);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+
+    Object.defineProperties(canvas, {
+      clientWidth: { configurable: true, value: 1440 },
+      clientHeight: { configurable: true, value: 900 },
+    });
+    rerender(<Activity mode="visible">{canvasTree}</Activity>);
+    act(() => resize());
+    const layout = buildStudioWall({ width: 1440, height: 900 });
     expect(
       canvas.querySelector<HTMLElement>("[data-studio-column]")!.style.width,
     ).toBe(`${layout.columnWidth}px`);

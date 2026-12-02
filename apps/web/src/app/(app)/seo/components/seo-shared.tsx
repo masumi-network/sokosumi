@@ -3,7 +3,7 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { ArrowUpRight, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
-import { useFormatter, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +13,14 @@ import {
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
+import {
+  useSeoResultFormatter,
+  useSeoResultTranslations,
+} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import type { SeoPlanPriority } from "./seo-plan-message-model";
+
+export { SeoDate, SeoPeriod } from "./seo-date";
 
 /** A column header names its column: it is quiet and in the weight of body text, so the rows lead. */
 const SEO_QUIET_HEADERS_CLASS =
@@ -38,16 +45,18 @@ export const SEO_STACKED_TABLE_CLASS = [
 /**
  * The stacked rows of a list with one button per row (keywords, ideas,
  * competitors). Below the sm breakpoint the name and the button share the first
- * line, and the values follow on one line that wraps, with a wide gap between
- * them: one line per value made a row 121 to 150 px high. No dot stands between
- * two values: when the second value went to the next line, the dot ended the
- * first line. A value that does not name
- * itself keeps its label before it. On a desktop the column headers are quiet.
+ * line, and the values follow as cells of one width, each with its label above
+ * its value: one line per value made a row 121 to 150 px high, and on one
+ * wrapped line a long value (a device before its position, "Not found") pushed
+ * the next value to another line, so the numbers of a column did not stand under
+ * each other. A cell keeps a least width, so more values wrap to a second line
+ * of cells instead of narrowing. No dot stands between two values. On a desktop
+ * the column headers are quiet.
  */
 export const SEO_COMPACT_ROWS_CLASS = [
   "max-sm:[&_thead]:hidden",
   SEO_QUIET_HEADERS_CLASS,
-  "max-sm:[&_tbody_tr]:flex max-sm:[&_tbody_tr]:flex-wrap max-sm:[&_tbody_tr]:items-start max-sm:[&_tbody_tr]:gap-x-2 max-sm:[&_tbody_tr]:gap-y-0.5 max-sm:[&_tbody_tr]:px-3 max-sm:[&_tbody_tr]:py-3",
+  "max-sm:[&_tbody_tr]:flex max-sm:[&_tbody_tr]:flex-wrap max-sm:[&_tbody_tr]:items-start max-sm:[&_tbody_tr]:gap-x-2 max-sm:[&_tbody_tr]:gap-y-1 max-sm:[&_tbody_tr]:px-3 max-sm:[&_tbody_tr]:py-3",
   "max-sm:[&_td]:order-3 max-sm:[&_td]:min-w-0 max-sm:[&_td]:p-0 max-sm:[&_td]:text-left max-sm:[&_td]:whitespace-normal max-sm:[&_td:empty]:hidden",
   // A row of one cell (a chart under a keyword) keeps the full width.
   "max-sm:[&_td:only-child]:basis-full",
@@ -64,11 +73,9 @@ export const SEO_COMPACT_ROWS_CLASS = [
   // An empty item of full width ends the first line, so the values start a line of their own.
   // The item is a line too, so the row gap counts twice between the name and the values.
   "max-sm:[&_tbody_tr]:after:order-2 max-sm:[&_tbody_tr]:after:basis-full max-sm:[&_tbody_tr]:after:content-['']",
-  // A value can be several paragraphs (a position per device): the label and the paragraphs are items of one line.
-  "max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex-wrap max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:items-baseline max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:gap-x-2",
-  "max-sm:[&_td[data-label]]:before:text-muted-foreground max-sm:[&_td[data-label]]:before:content-[attr(data-label)]",
-  // The space stands after a value that another value follows, so a value that starts a line has no indent.
-  "max-sm:[&_td:not(:first-child):not(:empty):has(~td:not(:last-child):not(:empty))]:me-2",
+  // A value can be several paragraphs (a position per device): they stack under its label, at the start of the cell.
+  "max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex-1 max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:basis-0 max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:min-w-36 max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:flex-col max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:items-start max-sm:[&_td:not(:first-child):not(:last-child):not(:empty)]:gap-0.5",
+  "max-sm:[&_td[data-label]]:before:block max-sm:[&_td[data-label]]:before:text-xs max-sm:[&_td[data-label]]:before:font-normal max-sm:[&_td[data-label]]:before:text-muted-foreground max-sm:[&_td[data-label]]:before:content-[attr(data-label)]",
 ].join(" ");
 
 /** "US", "en" read as "United States · English" in the reader's language; an unknown code stays as written. */
@@ -98,7 +105,12 @@ export function seoMarketName(
 }
 
 /** The lists of the Rankings tab; one shows at a time. */
-export type SeoRankingsSection = "keywords" | "ideas" | "competitors";
+export const SEO_RANKINGS_SECTIONS = [
+  "keywords",
+  "ideas",
+  "competitors",
+] as const;
+export type SeoRankingsSection = (typeof SEO_RANKINGS_SECTIONS)[number];
 
 /** Hides a list of the Rankings tab while another one is chosen. */
 export function seoSectionClass(shown: boolean) {
@@ -138,23 +150,22 @@ export function SeoSection({
   description,
   children,
   actions,
-  foot,
   strong = false,
   titleHidden = false,
+  lang,
 }: {
+  lang?: string;
   title: string;
   description?: ReactNode;
   children: ReactNode;
   actions?: ReactNode;
-  /** A quiet control under the list, such as its export: the title line keeps the actions on the list itself. */
-  foot?: ReactNode;
   /** The title is the result of the list, not its name: it reads as the loudest line. */
   strong?: boolean;
   /** The chosen tab already says this title: it stays for screen readers only. */
   titleHidden?: boolean;
 }) {
   return (
-    <section className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}>
+    <section lang={lang} className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}>
       <div className={cn("space-y-0.5 px-2 pt-1", titleHidden && "sr-only")}>
         {/* The button stands on the line of the title, on a phone too: a row of its own pushed the list down. */}
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -178,7 +189,6 @@ export function SeoSection({
         ) : null}
       </div>
       {children}
-      {foot ? <div className="px-2">{foot}</div> : null}
     </section>
   );
 }
@@ -356,51 +366,6 @@ export function SeoPageLink({
   );
 }
 
-export function SeoDate({
-  value,
-  timeZone,
-  day,
-}: {
-  value: string | Date | null;
-  timeZone?: string;
-  /** The day alone. Two reads of one check differ by minutes; a line that dates the check must not. */
-  day?: boolean;
-}) {
-  const t = useTranslations("App.Seo");
-  const format = useFormatter();
-  if (!value) return <span>{t("none")}</span>;
-  const date = value instanceof Date ? value : new Date(value);
-  return (
-    <time dateTime={date.toISOString()}>
-      {day
-        ? format.dateTime(date, {
-            dateStyle: "medium",
-            ...(timeZone ? { timeZone } : {}),
-          })
-        : format.dateTime(
-            date,
-            "dateTimeMedium",
-            timeZone ? { timeZone } : undefined,
-          )}
-    </time>
-  );
-}
-
-/** A reporting period of calendar days, shown as the provider's dates without a time zone shift. */
-export function SeoPeriod({ from, to }: { from: string; to: string }) {
-  const format = useFormatter();
-  const day = (value: string) => new Date(`${value}T12:00:00Z`);
-  // The locale picks the range form and its separator.
-  return (
-    <span>
-      {format.dateTimeRange(day(from), day(to), {
-        dateStyle: "medium",
-        timeZone: "UTC",
-      })}
-    </span>
-  );
-}
-
 export function SeoSource({
   observationId,
   workspace,
@@ -487,23 +452,17 @@ export function SeoMetaLine({
 const SEO_BAR_MIN_PERCENT = 4;
 
 /**
- * A count with a thin bar that sets it against the largest count of its list.
- * Below the sm breakpoint the row has no column head: the unit names the count there, and the bar goes.
+ * A count with a thin bar that sets it against the largest count of its list. The column head names the count, on a
+ * phone the label of its cell, so the count carries no unit; the bar goes below the sm breakpoint.
  */
-export function SeoBarNumber({
-  value,
-  max,
-  unit,
-}: {
-  value: number;
-  max: number;
-  unit: string;
-}) {
-  const format = useFormatter();
+export function SeoBarNumber({ value, max }: { value: number; max: number }) {
+  const format = useSeoResultFormatter();
   return (
-    <span className="inline-flex flex-col items-end gap-1 max-sm:flex-row max-sm:items-baseline">
+    <span
+      lang="en"
+      className="inline-flex flex-col items-end gap-1 max-sm:items-start"
+    >
       {format.number(value)}
-      <span className="sm:hidden">{unit}</span>
       {max > 0 ? (
         <span
           aria-hidden
@@ -707,15 +666,21 @@ export const SEO_SEVERITY_MARK_CLASS: Record<
 /**
  * How much an issue affects search: a dot and a quiet line of text. The title
  * and the action of a row stay its loudest marks. The hint says what the level means.
+ * Labelled, the line says that the level is the severity of the issue the check found: beside the plan's own
+ * rating of a step, a bare level read as that rating. The severity is a result of the check, so it is English
+ * in every workspace.
  */
 export function SeoSeverity({
   severity,
+  labelled = false,
 }: {
   severity: "critical" | "major" | "minor";
+  labelled?: boolean;
 }) {
-  const t = useTranslations("App.Seo");
+  const t = useSeoResultTranslations("App.Seo");
   return (
     <span
+      lang="en"
       title={t(`severityHint.${severity}`)}
       className={cn(
         "inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap",
@@ -731,7 +696,9 @@ export function SeoSeverity({
           SEO_SEVERITY_MARK_CLASS[severity],
         )}
       />
-      {t(`severity.${severity}`)}
+      {labelled
+        ? `${t("issueSeverity.label")}: ${t(`issueSeverity.${severity}`)}`
+        : t(`severity.${severity}`)}
     </span>
   );
 }
@@ -745,5 +712,36 @@ export function SeoState({ children }: { children: ReactNode }) {
     >
       {children}
     </Badge>
+  );
+}
+
+/**
+ * The worker's rating of a plan step: a quiet line of text, high in the foreground weight. Only a plan that
+ * rated its steps shows one; an unrated step shows no rating, and never reads as low.
+ * Labelled, the line says that the rating is the plan's: beside the severity of the issue the step fixes, a bare
+ * level read as that severity. The rating is a label of the app, so it is in the reader's language.
+ */
+export function SeoPriority({
+  priority,
+  labelled = false,
+}: {
+  priority: SeoPlanPriority;
+  labelled?: boolean;
+}) {
+  const t = useTranslations("App.Seo");
+  const locale = useLocale();
+  return (
+    <span
+      lang={locale}
+      title={t(`planMessage.priorityHint.${priority}`)}
+      className={cn(
+        "shrink-0 whitespace-nowrap",
+        priority === "high" ? "font-medium" : "text-muted-foreground",
+      )}
+    >
+      {labelled
+        ? `${t("planMessage.priorityName")}: ${t(`planMessage.priority.${priority}`)}`
+        : t(`planMessage.priority.${priority}`)}
+    </span>
   );
 }

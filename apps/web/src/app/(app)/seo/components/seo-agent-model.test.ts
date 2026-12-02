@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   SEO_QUERY_RETRY_MS,
   SEO_SEARCH_STALE_MS,
+  type SeoAgentStep,
+  seoActionHeadline,
   seoAgentBrief,
+  seoFixCheckState,
 } from "./seo-agent-model";
 import { seoTestStrategy, seoTestWorkspace } from "./seo-test-fixture";
 
@@ -136,6 +139,22 @@ describe("SEO agent brief", () => {
     expect(brief).toMatchObject({ fixes: 1, opportunities: 3 });
   });
 
+  it("recommends no dismissed action", () => {
+    const workspace = connected();
+    workspace.actions = [
+      opportunity("o1"),
+      { ...opportunity("f1"), kind: "fix", evidence: [] },
+      { ...opportunity("o2"), dismissed: true },
+    ];
+    const brief = seoAgentBrief(workspace, synced);
+    expect(
+      brief.steps.flatMap((step) =>
+        step.kind === "action" ? [step.action.id] : [],
+      ),
+    ).toEqual(["f1", "o1"]);
+    expect(brief).toMatchObject({ fixes: 1, opportunities: 1 });
+  });
+
   it("offers connection and research steps instead of empty numbers", () => {
     const workspace = seoTestWorkspace();
     workspace.availableActions.canSyncMetrics = true;
@@ -196,5 +215,148 @@ describe("SEO agent brief", () => {
     // A check can still use a saved competitor, so the step returns with checks.
     workspace.availableActions.canRequestAnalysis = true;
     expect(kinds()).toContain("competitors");
+  });
+});
+
+it("puts a cited cross-page experiment ahead of routine cleanup in the agent brief", () => {
+  const workspace = connected();
+  const experiment = {
+    ...opportunity("link-journey"),
+    decision: {
+      kind: "open_strategy_opportunity" as const,
+      alternative: "Visitors may already use the menu.",
+      nextCheck: "Compare clicks to the booking page.",
+    },
+  };
+  const cleanup = { ...opportunity("cleanup"), kind: "fix" as const };
+  workspace.actions = [cleanup, experiment];
+  const steps = seoAgentBrief(workspace, synced).steps;
+  expect(steps[0]).toEqual({ kind: "action", action: experiment });
+});
+
+it("uses a measured organic outcome to choose between comparable actions only for the verified host", () => {
+  const workspace = connected();
+  const a = opportunity("first"),
+    b = { ...opportunity("second"), pageUrl: "https://example.com/book" };
+  workspace.actions = [a, b];
+  workspace.landingPages = {
+    verifiedHost: "example.com",
+    channel: "organic",
+    observationId: b.observationId,
+    observedAt: synced,
+    propertyId: "properties/1",
+    from: "2026-10-01",
+    to: "2026-10-31",
+    rows: [{ pageUrl: b.pageUrl, sessions: 10, keyEvents: 2 }],
+    pageUrls: [b.pageUrl],
+  };
+  expect(seoAgentBrief(workspace, synced).steps[0]).toEqual({
+    kind: "action",
+    action: b,
+  });
+  workspace.landingPages.verifiedHost = "other.example";
+  expect(seoAgentBrief(workspace, synced).steps[0]).toEqual({
+    kind: "action",
+    action: a,
+  });
+});
+
+describe("seoActionHeadline", () => {
+  type Action = ProjectSeoWorkspace["actions"][number];
+  const action = (id: string, kind = "fix") => ({ id, kind }) as Action;
+  const steps: SeoAgentStep[] = [
+    { kind: "action", action: action("a") },
+    { kind: "strategy", count: 2, places: false },
+    { kind: "action", action: action("b") },
+    { kind: "action", action: action("c") },
+  ];
+
+  it("counts the fix rows of the list, not its other steps, split by impact worst first", () => {
+    const severity = { a: "minor", b: "major", c: "major" } as const;
+    expect(
+      seoActionHeadline(steps, (row) => severity[row.id as "a" | "b" | "c"]),
+    ).toEqual({
+      fixes: 3,
+      parts: [
+        { severity: "major", count: 2 },
+        { severity: "minor", count: 1 },
+      ],
+      suggestions: 0,
+    });
+  });
+
+  it("names no split when a fix has no issue, so the split never adds up to less than the count", () => {
+    expect(
+      seoActionHeadline(steps, (row) => (row.id === "a" ? null : "major")),
+    ).toEqual({ fixes: 3, parts: [], suggestions: 0 });
+  });
+
+  it("counts suggestions apart from fixes, so a suggestion with no issue keeps the split of the fixes", () => {
+    const ideas: SeoAgentStep[] = ["d", "e"].map((id) => ({
+      kind: "action",
+      action: action(id, "opportunity"),
+    }));
+    expect(
+      seoActionHeadline([...ideas, ...steps], (row) =>
+        row.kind === "opportunity" ? null : "major",
+      ),
+    ).toEqual({
+      fixes: 3,
+      parts: [{ severity: "major", count: 3 }],
+      suggestions: 2,
+    });
+    // No fix row: nothing to call a thing to fix.
+    expect(seoActionHeadline(ideas, () => null)).toEqual({
+      fixes: 0,
+      parts: [],
+      suggestions: 2,
+    });
+  });
+});
+
+describe("seoFixCheckState", () => {
+  type Workspace = Parameters<typeof seoFixCheckState>[1];
+  const newest = {
+    id: "newest",
+    kind: "page_check",
+    observedAt: new Date("2026-11-21T09:00:00Z"),
+  };
+  const older = {
+    id: "older",
+    kind: "audit_full",
+    observedAt: new Date("2026-11-03T09:00:00Z"),
+  };
+  const failedAt = new Date("2026-11-12T09:00:00Z");
+  const workspace = { observations: [newest, older] } as unknown as Workspace;
+  const fix = (
+    observationId: string,
+    lastCheckResult?: "failing" | "fixed",
+    kind: "fix" | "opportunity" = "fix",
+  ) =>
+    ({
+      observationId,
+      lastCheckResult,
+      ...(lastCheckResult && { lastCheckAt: failedAt }),
+      kind,
+    }) as Parameters<typeof seoFixCheckState>[0];
+
+  it("names a fix of an earlier check as failing in the check that found it, or not tested again", () => {
+    expect(seoFixCheckState(fix("older", "failing"), workspace)).toEqual({
+      state: "failing",
+      day: failedAt,
+    });
+    expect(seoFixCheckState(fix("older"), workspace)).toEqual({
+      state: "notTested",
+      day: older.observedAt,
+    });
+  });
+
+  it("says nothing for a fix of the newest check, a suggestion, or a fix a later check fixed", () => {
+    expect(seoFixCheckState(fix("newest", "failing"), workspace)).toBeNull();
+    expect(
+      seoFixCheckState(fix("older", undefined, "opportunity"), workspace),
+    ).toBeNull();
+    // A fix a later check fixed that still carries a Task stays in its place without a claim.
+    expect(seoFixCheckState(fix("older", "fixed"), workspace)).toBeNull();
   });
 });

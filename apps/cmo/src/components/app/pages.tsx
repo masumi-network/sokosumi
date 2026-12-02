@@ -1,34 +1,45 @@
 "use client";
 
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
-
 import { Loader2 } from "lucide-react";
-import { useEffect, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import type { BrandBrain } from "../../lib/brand-sections";
-import { channelLabel, SOCIAL_PROVIDERS } from "../../lib/calendar";
+import {
+  channelLabel,
+  connectedNetworks,
+  formatDay,
+  SOCIAL_PROVIDERS,
+} from "../../lib/calendar";
+import { channelInfo, SOON_CHANNELS } from "../../lib/channels";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
+import { nextWeeklyReview } from "../../lib/page-lead";
+import { planningLine } from "../../lib/production";
 import { strategyApproved } from "../../lib/strategy";
-import {
-  type AdActions,
-  AdsPanel,
-  adsReturnError,
-  ConnectAdsButton,
-} from "../ads";
+import { monthEntries, waitingLine } from "../../lib/today";
+import type { View } from "../../lib/views";
+import { type AdActions, AdsPanel, ConnectAdsButton } from "../ads";
+import { hostOf } from "../brand-profile";
 import { ChannelIcon } from "../channel-icon";
+import { LocalDay } from "../local-day";
 import { BrandStep } from "../onboarding/brand-step";
 import type { ConnectMeasurement } from "../onboarding/plan-tabs";
+import { SiteDisclosures } from "../site-disclosures";
 import { StartOver } from "../start-over";
-import { StatusText } from "../status";
+import { StatusDisc, StatusText } from "../status";
 import { MeasureFunnel } from "../strategy-core";
 import { SubmitButton } from "../submit-button";
 import { type StartTopUp, TopUpButton } from "../top-up";
+import { ConnectAgentCard } from "./connect-agent-card";
 import {
   type ChangePlan,
   type OpenPortal,
   SubscriptionCard,
 } from "./subscription-card";
+import { type SetTimeZone, TimeZoneSetting } from "./time-zone";
+import { MonthBar, NetworkBars } from "./today-page";
+import { ViewLink } from "./view-link";
 
 interface PageProps {
   overview: CmoOverview;
@@ -44,44 +55,74 @@ function Empty({ children }: { children: React.ReactNode }) {
   );
 }
 
+const RESULTS_WORKED_PROMPT =
+  "Review what worked best in my results so far, what numbers we are still missing, and what we should do more of or drop next.";
+
 export function ResultsPage({
   overview,
+  compose,
   openUpdate,
   connectMeasurement,
+  measureError = null,
   ads,
   onChange,
+  openView,
 }: PageProps & {
+  openView: (view: View) => void;
   openUpdate: (id: string) => void;
   connectMeasurement: ConnectMeasurement;
+  measureError?: string | null;
   ads: Pick<AdActions, "loadAdCampaigns" | "setAdCampaignStatus">;
   onChange: (overview: CmoOverview) => void;
 }) {
   const weekly = overview.updates.filter((update) => update.kind === "weekly");
-  const { posts } = overview;
-  // Pieces Cuso has written that are not Social posts yet count as drafts too.
-  const writtenInPlan = (overview.strategy?.calendar ?? []).filter(
-    (entry) =>
-      entry.draft &&
-      !entry.socialPostId &&
-      entry.status !== "published" &&
-      entry.status !== "skipped",
-  ).length;
-  const connected = overview.channels.some(
-    (channel) => channel.status.toUpperCase() === "ACTIVE",
-  );
-  // A source the plan reads that is not connected is waiting on the owner.
-  const measurementNeeded = overview.measurement.some(
-    (source) => source.status !== "connected",
+  const networks = connectedNetworks(overview.channels);
+  const connected = networks.length > 0;
+  const month = monthEntries(overview);
+  const waitsLine = waitingLine(overview);
+  const review = nextWeeklyReview(overview);
+  const askWorked = (
+    <button
+      type="button"
+      className="button button-secondary button-small"
+      onClick={() => compose(RESULTS_WORKED_PROMPT)}
+    >
+      Ask {AGENT_NAME} what worked
+    </button>
   );
   return (
     <div className="page-body">
-      <div className="grid4">
-        <Kpi label="Published" value={posts.published} />
-        <Kpi label="Scheduled" value={posts.scheduled} />
-        <Kpi label="Drafts" value={posts.draft + writtenInPlan} />
-        <Kpi label="Failed" value={posts.failed} />
-      </div>
-      <section className={measurementNeeded ? "card card-focus" : "card"}>
+      {waitsLine ? (
+        <p className="cal-waits">
+          <StatusDisc status="warn" decorative />
+          <span className="grow">{waitsLine}</span>
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={() => openView("channels")}
+          >
+            Connect
+          </button>
+        </p>
+      ) : null}
+      {month.length > 0 ? (
+        <section className="card results-month">
+          <div className="comp-head">
+            <h3>This month</h3>
+            {askWorked}
+          </div>
+          {planningLine(overview.production) ? (
+            <p className="muted">{planningLine(overview.production)}</p>
+          ) : (
+            <>
+              <MonthBar entries={month} />
+              <h3>By network</h3>
+              <NetworkBars entries={month} />
+            </>
+          )}
+        </section>
+      ) : null}
+      <section className="card">
         <h3>Your numbers</h3>
         <p className="muted">
           {AGENT_NAME} reads real visits, searches and orders from these. Where
@@ -90,29 +131,57 @@ export function ResultsPage({
         <MeasureFunnel
           sources={overview.measurement}
           onConnect={connectMeasurement}
+          measureError={measureError}
         />
       </section>
-      <AdsPanel overview={overview} actions={ads} onChange={onChange} />
+      <AdsPanel
+        overview={overview}
+        actions={ads}
+        onChange={onChange}
+        openView={openView}
+      />
       <section className="card">
-        <h3>Reach and clicks</h3>
+        <h3>Views and clicks</h3>
         <p className="muted">
-          {connected
-            ? `Your networks haven't reported reach or clicks yet, so there is nothing to chart. ${AGENT_NAME} says so in each weekly report instead of guessing.`
-            : `Reach and clicks show here once you connect an account and ${AGENT_NAME}'s posts go out. Until then there is nothing to measure.`}
+          {connected ? (
+            review ? (
+              <>
+                No numbers yet: your networks report views and clicks after a
+                post has been out for a while. The first ones arrive with the
+                weekly report on{" "}
+                <LocalDay at={review.at} serverZone={review.zone} time />.
+              </>
+            ) : (
+              `Your networks haven't reported views or clicks yet. ${AGENT_NAME} says so in each weekly report instead of guessing.`
+            )
+          ) : (
+            `Views and clicks show here once you connect an account and ${AGENT_NAME}'s posts go out. Until then there is nothing to measure.`
+          )}
         </p>
+        {month.length === 0 ? askWorked : null}
+        <ComingUp
+          overview={overview}
+          openCalendar={() => openView("calendar")}
+        />
       </section>
       <section className="card">
         <h3>Weekly reports</h3>
         {weekly.length === 0 ? (
           <p className="muted">
-            The first weekly report arrives on Monday after the strategy is
-            approved.
+            {review ? (
+              <>
+                The first weekly report arrives on{" "}
+                <LocalDay at={review.at} serverZone={review.zone} time />.
+              </>
+            ) : (
+              "The first weekly report arrives in the week after you approve the strategy."
+            )}
           </p>
         ) : (
           <ul className="list">
             {weekly.map((update) => (
               <li key={update.id} className="li">
-                <span className="tag">
+                <span className="note num">
                   {new Date(update.at).toLocaleDateString("en-GB", {
                     day: "numeric",
                     month: "short",
@@ -135,13 +204,84 @@ export function ResultsPage({
   );
 }
 
-function Kpi({ label, value }: { label: string; value: number }) {
+const WEEK_MS = 7 * 86_400_000;
+
+/**
+ * What goes out in the next seven days: before any number exists, the work
+ * that will produce the numbers is what there is to see.
+ */
+function ComingUp({
+  overview,
+  openCalendar,
+  now = new Date(),
+}: {
+  overview: CmoOverview;
+  openCalendar: () => void;
+  now?: Date;
+}) {
+  const from = now.toISOString().slice(0, 10);
+  const until = new Date(now.getTime() + WEEK_MS).toISOString().slice(0, 10);
+  const coming = (
+    (overview.approvedStrategy ?? overview.strategy)?.calendar ?? []
+  )
+    .filter(
+      (entry) =>
+        entry.status === "scheduled" &&
+        entry.date >= from &&
+        entry.date < until,
+    )
+    .sort((a, b) =>
+      `${a.date}${a.time ?? ""}`.localeCompare(`${b.date}${b.time ?? ""}`),
+    );
+  if (coming.length === 0) return null;
   return (
-    <div className="kpi">
-      <span className="label">{label}</span>
-      <span className="v num">{value}</span>
-      <span className="note">posts</span>
-    </div>
+    <>
+      <span className="label">
+        Going out in the next seven days: {coming.length}{" "}
+        {coming.length === 1 ? "post" : "posts"}
+      </span>
+      <ul className="list">
+        {coming.slice(0, 5).map((entry) => (
+          <li key={entry.id} className="li">
+            <ChannelIcon channel={entry.channel} size={16} />
+            <span className="grow">{entry.title}</span>
+            <span className="note num">
+              {formatDay(entry.date, {
+                weekday: "short",
+                day: "numeric",
+                month: "short",
+              })}
+              {entry.time ? `, ${entry.time}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        className="button button-secondary button-small"
+        onClick={openCalendar}
+      >
+        {coming.length > 5
+          ? `See all ${coming.length} in your calendar`
+          : "See your calendar"}
+      </button>
+    </>
+  );
+}
+
+/** The line under the Results title: how often, and the real next day. */
+export function ResultsLead({ overview }: { overview: CmoOverview }) {
+  const review = nextWeeklyReview(overview);
+  return (
+    <>
+      Real numbers from your accounts, checked every week.
+      {review ? (
+        <>
+          {" "}
+          Next check: <LocalDay at={review.at} serverZone={review.zone} time />.
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -169,6 +309,7 @@ export function BrandBrainPage({
         messages={messages}
         onCorrect={onAsk}
         onSave={onSave}
+        withLead={false}
       />
     </div>
   );
@@ -181,7 +322,13 @@ export type ConnectChannel = (
   provider: Provider,
 ) => Promise<{ url: string | null; error: string | null }>;
 
-const COMING_SOON = [["Website / SEO", "Articles"]] as const;
+/** Disconnects a connected social account and returns the refreshed overview. */
+export type DisconnectChannel = (
+  socialConnectionId: string,
+) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+
+/** Networks where one sign-in reaches several accounts, so the pick can change. */
+const PICKED_ACCOUNT: ReadonlySet<Provider> = new Set(["linkedin", "facebook"]);
 
 const AD_PROVIDERS = [
   ["google_ads", "Google Ads"],
@@ -194,29 +341,55 @@ export function ChannelsPage({
   connectAds,
   addMailingList,
   onChange,
-  connectFailed = false,
+  connectError = null,
+  adsError = null,
+  change,
+  disconnect,
+  openSeo,
+  connectMeasurement,
+  measureError = null,
 }: PageProps & {
   connect: ConnectChannel;
   addMailingList: AddMailingList;
   onChange: (overview: CmoOverview) => void;
   connectAds: AdActions["connectAds"];
-  connectFailed?: boolean;
+  /** Why the connection that sent the founder back did not finish. */
+  connectError?: string | null;
+  /** Why the ad-account connection that sent the founder back did not finish. */
+  adsError?: string | null;
+  /** Signs in again to put another account in a connection's place. */
+  change?: (socialConnectionId: string) => ReturnType<ConnectChannel>;
+  /** Disconnects a connected social account from this Cuso's Project. */
+  disconnect?: DisconnectChannel;
+  /** Opens the SEO tab, where search work and Search Console live. */
+  openSeo: () => void;
+  connectMeasurement: ConnectMeasurement;
+  /** Why the measurement connection that sent the founder back did not finish. */
+  measureError?: string | null;
 }) {
   const [pending, setPending] = useState<Provider | null>(null);
-  const [error, setError] = useState<string | null>(
-    connectFailed ? "That connection didn't finish. Try again." : null,
-  );
-  useEffect(() => {
-    const adsError = adsReturnError();
-    if (adsError) setError(adsError);
-  }, []);
+  const [confirming, setConfirming] = useState<Provider | null>(null);
+  const [disconnecting, setDisconnecting] = useState<Provider | null>(null);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(adsError ?? connectError);
   const [, startTransition] = useTransition();
+  const disconnectInFlightRef = useRef(false);
+  const disconnectButtonsRef = useRef<
+    Partial<Record<Provider, HTMLButtonElement | null>>
+  >({});
+  const focusAfterDisconnectRef = useRef<Provider | null>(null);
+  const busy = pending !== null || disconnecting !== null;
 
-  function start(provider: Provider) {
+  function start(provider: Provider, replaceId?: string) {
+    setConfirming(null);
+    setDisconnectError(null);
+    setNotice(null);
     setPending(provider);
     setError(null);
     startTransition(async () => {
-      const result = await connect(provider);
+      const result =
+        replaceId && change ? await change(replaceId) : await connect(provider);
       if (result.url) {
         window.location.assign(result.url);
         return;
@@ -230,10 +403,46 @@ export function ChannelsPage({
     });
   }
 
-  // No connected network means Cuso cannot publish: the owner's move.
-  const noNetwork = !overview.channels.some(
-    (channel) => channel.status.toUpperCase() === "ACTIVE",
-  );
+  function toggleConfirm(provider: Provider) {
+    if (busy) return;
+    setDisconnectError(null);
+    setNotice(null);
+    setConfirming((current) => (current === provider ? null : provider));
+  }
+
+  function cancelConfirm(provider: Provider) {
+    if (disconnecting) return;
+    setConfirming(null);
+    setDisconnectError(null);
+    disconnectButtonsRef.current[provider]?.focus();
+  }
+
+  async function confirmDisconnect(provider: Provider, connectionId: string) {
+    if (!disconnect || disconnectInFlightRef.current) return;
+    disconnectInFlightRef.current = true;
+    setDisconnecting(provider);
+    setDisconnectError(null);
+    setNotice(null);
+    try {
+      const result = await disconnect(connectionId);
+      if (result.error || !result.overview) {
+        setDisconnectError(
+          result.error ?? "Could not disconnect the account. Try again.",
+        );
+        return;
+      }
+      focusAfterDisconnectRef.current = provider;
+      setConfirming(null);
+      setNotice(`Disconnected ${channelLabel(provider)}.`);
+      onChange(result.overview);
+    } catch {
+      setDisconnectError("Could not disconnect the account. Try again.");
+    } finally {
+      disconnectInFlightRef.current = false;
+      setDisconnecting(null);
+    }
+  }
+
   return (
     <div className="page-body">
       {error ? (
@@ -241,51 +450,189 @@ export function ChannelsPage({
           {error}
         </p>
       ) : null}
-      <section className={noNetwork ? "card card-focus" : "card"}>
+      <section className="card">
         <h3>Social accounts</h3>
+        {notice ? (
+          <p className="note" role="status">
+            {notice}
+          </p>
+        ) : null}
         <ul className="list">
-          {SOCIAL_PROVIDERS.map((provider) => {
+          {SOCIAL_PROVIDERS.filter(
+            // TikTok only where Core can connect it (it holds a Zernio key).
+            (provider) => provider !== "tiktok" || overview.tiktokEnabled,
+          ).map((provider) => {
+            const label = channelLabel(provider);
             const account = overview.channels.find(
               (channel) => channel.provider.toLowerCase() === provider,
             );
-            const active = account?.status.toUpperCase() === "ACTIVE";
+            const status = account?.status.toUpperCase();
+            const active = status === "ACTIVE";
+            const disconnected = !account || status === "DISCONNECTED";
+            const needsReconnect = Boolean(account && !active && !disconnected);
+            const accountName = account
+              ? (account.handle ?? account.displayName)
+              : null;
+            const isConfirming =
+              active &&
+              Boolean(account) &&
+              Boolean(disconnect) &&
+              confirming === provider;
             return (
-              <li key={provider} className="crow">
+              <li
+                key={provider}
+                className="crow"
+                onKeyDown={(event) => {
+                  if (
+                    isConfirming &&
+                    event.key === "Escape" &&
+                    !disconnecting
+                  ) {
+                    event.preventDefault();
+                    cancelConfirm(provider);
+                  }
+                }}
+              >
                 <ChannelIcon channel={provider} size={20} />
                 <span className="grow">
-                  <b>{channelLabel(provider)}</b>
+                  <b>{label}</b>
                   <br />
                   <span className="note">
-                    {account
-                      ? (account.handle ?? account.displayName ?? "Connected")
-                      : "Not connected"}
+                    {disconnected
+                      ? "Not connected"
+                      : `${accountName ?? "Connected"}${account.personalProfile ? " · your personal profile" : ""}`}
+                    {provider === "tiktok"
+                      ? ". You confirm each video before it goes out."
+                      : null}
                   </span>
                 </span>
                 {active ? (
-                  <StatusText>Connected</StatusText>
+                  <span className="crow-actions">
+                    <StatusText>Connected</StatusText>
+                    {account && change && PICKED_ACCOUNT.has(provider) ? (
+                      <button
+                        type="button"
+                        className="button button-secondary button-small"
+                        disabled={busy}
+                        onClick={() => start(provider, account.id)}
+                      >
+                        {pending === provider ? (
+                          <Loader2
+                            size={14}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        Change
+                      </button>
+                    ) : null}
+                    {account && disconnect ? (
+                      <button
+                        ref={(node) => {
+                          disconnectButtonsRef.current[provider] = node;
+                        }}
+                        type="button"
+                        className="button button-ghost button-small"
+                        aria-label={`Disconnect ${label}`}
+                        aria-expanded={isConfirming}
+                        disabled={busy}
+                        onClick={() => toggleConfirm(provider)}
+                      >
+                        Disconnect
+                      </button>
+                    ) : null}
+                  </span>
                 ) : (
                   <button
+                    ref={(node) => {
+                      if (
+                        node &&
+                        focusAfterDisconnectRef.current === provider
+                      ) {
+                        focusAfterDisconnectRef.current = null;
+                        node.focus();
+                      }
+                    }}
                     type="button"
                     className="button button-secondary button-small"
-                    disabled={pending !== null}
+                    disabled={busy}
                     onClick={() => start(provider)}
                   >
                     {pending === provider ? (
                       <Loader2 size={14} className="spin" aria-hidden="true" />
                     ) : null}
-                    {account ? "Reconnect" : "Connect"}
+                    {needsReconnect ? "Reconnect" : "Connect"}
                   </button>
                 )}
+                {isConfirming && account ? (
+                  <div
+                    className="crow-confirm"
+                    role="region"
+                    aria-label={`Disconnect ${label}`}
+                  >
+                    <p className="note">
+                      Disconnect {label}
+                      {accountName ? ` (${accountName})` : ""}? Scheduled posts
+                      on {label} will not go out until you connect an account
+                      again.
+                    </p>
+                    {disconnectError ? (
+                      <p className="note" role="alert">
+                        {disconnectError}
+                      </p>
+                    ) : null}
+                    <div className="crow-confirm-actions">
+                      <button
+                        type="button"
+                        className="button button-secondary button-small"
+                        disabled={busy}
+                        onClick={() => confirmDisconnect(provider, account.id)}
+                      >
+                        {disconnecting === provider ? (
+                          <Loader2
+                            size={14}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        {disconnecting === provider
+                          ? "Disconnecting…"
+                          : "Yes, disconnect"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-ghost button-small"
+                        disabled={busy}
+                        onClick={() => cancelConfirm(provider)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </li>
             );
           })}
+          {SOON_CHANNELS.filter(
+            ({ key }) => channelInfo(key)?.group === "social",
+          ).map(({ key, name }) => (
+            <li key={key} className="crow">
+              <ChannelIcon channel={key} size={20} />
+              <span className="grow">
+                <b>{name}</b>
+                <br />
+                <span className="note">Not open yet.</span>
+              </span>
+              <span className="tag">Soon</span>
+            </li>
+          ))}
         </ul>
       </section>
       <section className="card">
         <h3>Ad accounts</h3>
         <p className="muted">
           Optional. {AGENT_NAME} writes the ads; you launch each one, and they
-          never spend more than your plan's ad budget.
+          never spend more than your strategy's ad budget.
         </p>
         <ul className="list">
           {AD_PROVIDERS.map(([provider, label]) => (
@@ -316,19 +663,23 @@ export function ChannelsPage({
         />
       </section>
       <section className="card">
-        <h3>Coming soon</h3>
-        <ul className="list">
-          {COMING_SOON.map(([label, kind]) => (
-            <li key={label} className="crow">
-              <span className="grow">
-                <b>{label}</b>
-                <br />
-                <span className="note">{kind}</span>
-              </span>
-              <span className="muted">Not yet</span>
-            </li>
-          ))}
-        </ul>
+        <h3>Your numbers</h3>
+        <p className="muted">
+          Connect these and {AGENT_NAME} reads real searches, visits and orders
+          instead of estimating them.
+        </p>
+        <MeasureFunnel
+          sources={overview.measurement}
+          onConnect={connectMeasurement}
+          measureError={measureError}
+          connectedLinks={{
+            google_search_console: (
+              <ViewLink view="seo" open={openSeo} className="ob-link">
+                Open SEO
+              </ViewLink>
+            ),
+          }}
+        />
       </section>
       <p className="note">
         {AGENT_NAME} plans for every channel he can reach, and never posts
@@ -348,7 +699,7 @@ interface MailingListProps {
   onChange: (overview: CmoOverview) => void;
 }
 
-/** The addresses Cuso writes the newsletter for; sending is not built yet. */
+/** The addresses Cuso writes the newsletter for; the owner sends each issue. */
 function MailingList({ size, add, onChange }: MailingListProps) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -357,9 +708,19 @@ function MailingList({ size, add, onChange }: MailingListProps) {
   return (
     <>
       <p className="muted">
-        {AGENT_NAME} writes each issue for the people on your list. Sending is
-        not built yet.
+        {AGENT_NAME} writes each issue for the people on your list. You find it
+        in your Calendar and send it yourself.
       </p>
+      <div className="li">
+        <span className="grow">
+          <b>Send from here</b>
+          <br />
+          <span className="note">
+            {AGENT_NAME} sends each issue to your list himself.
+          </span>
+        </span>
+        <span className="tag">Soon</span>
+      </div>
       <div className="li">
         <span className="grow">
           {size > 0 ? (
@@ -439,16 +800,22 @@ export function SettingsPage({
   name,
   email,
   startOver,
+  mayHire = false,
+  setTimeZone,
   signOut,
   topUp,
   plans,
   changePlan,
   openPortal,
   subscribe,
+  openPictures,
 }: PageProps & {
   name: string;
   email: string;
   startOver: () => Promise<string | null>;
+  /** The person may hire another Cuso; without it the offer is left out. */
+  mayHire?: boolean;
+  setTimeZone: SetTimeZone;
   signOut: () => Promise<void>;
   /** The top-up checkout, or null when this Cuso may not top up. */
   topUp: StartTopUp | null;
@@ -458,6 +825,8 @@ export function SettingsPage({
   openPortal: OpenPortal;
   /** Starts the CMO plan checkout. */
   subscribe: StartTopUp;
+  /** Opens every picture Cuso made. */
+  openPictures?: () => void;
 }) {
   return (
     <div className="page-body">
@@ -473,7 +842,9 @@ export function SettingsPage({
         <div className="li">
           <span className="grow">
             <span className="v num">
-              {Math.floor(overview.billing.availableCredits)}
+              {Math.floor(overview.billing.availableCredits).toLocaleString(
+                "en",
+              )}
             </span>{" "}
             <span className="note">credits available</span>
           </span>
@@ -485,6 +856,28 @@ export function SettingsPage({
           ) : null}
         </div>
       </section>
+      {openPictures ? (
+        <section className="card">
+          <h3>Pictures</h3>
+          <div className="li">
+            <span className="grow note">
+              Every picture {AGENT_NAME} made for your posts: the one on each
+              post, and the ones he left out and why.
+            </span>
+            <a
+              className="button button-secondary button-small"
+              href="/pictures"
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                event.preventDefault();
+                openPictures();
+              }}
+            >
+              See pictures
+            </a>
+          </div>
+        </section>
+      ) : null}
       <section className="card">
         <h3>Autonomy</h3>
         <p className="muted">
@@ -495,46 +888,57 @@ export function SettingsPage({
       <section className="card">
         <h3>What {AGENT_NAME} does when</h3>
         <p className="muted">
-          Every routine works from your strategy and starts once you approve it.
-          Dreaming runs every night from the start.
+          Everything here works from your strategy and starts once you approve
+          it. The nightly learning runs from day one.
         </p>
+        <TimeZoneSetting
+          timeZone={overview.timeZone}
+          setTimeZone={setTimeZone}
+        />
         <ul className="list">
-          {overview.routines.map((routine) => (
-            <li key={routine.key} className="li routine">
-              <span className="grow">
-                <b>{routine.name}</b>
-                <br />
-                <span className="note">{routine.description}</span>
-              </span>
-              <span className="note num">
-                {routine.when}
-                {routine.nextRunAt &&
+          {overview.routines
+            // The reminder is for a strategy waiting; once approved it never runs.
+            .filter(
+              (routine) =>
                 !(
                   routine.key === "cmo-strategy-nudge" &&
                   strategyApproved(overview)
-                ) ? (
-                  <>
-                    <br />
-                    Next:{" "}
-                    {formatRoutineRun(routine.nextRunAt, routine.timezone)}
-                  </>
-                ) : null}
-              </span>
-            </li>
-          ))}
+                ),
+            )
+            .map((routine) => (
+              <li key={routine.key} className="li routine">
+                <span className="grow">
+                  <b>{routine.name}</b>
+                  <br />
+                  <span className="note">{routine.description}</span>
+                </span>
+                <span className="note num">
+                  {routine.when}
+                  {routine.nextRunAt ? (
+                    <>
+                      <br />
+                      Next:{" "}
+                      {formatRoutineRun(routine.nextRunAt, routine.timezone)}
+                    </>
+                  ) : null}
+                </span>
+              </li>
+            ))}
         </ul>
       </section>
-      <section className="card">
-        <h3>Another website</h3>
-        <p className="muted">
-          Hire {AGENT_NAME} again for a different website.
-        </p>
-        <StartOver
-          className="button button-secondary button-small"
-          startOver={startOver}
-          subscribed={cusoSubscribed(overview)}
-        />
-      </section>
+      <ConnectAgentCard businessName={overview.businessName} />
+      {mayHire ? (
+        <section className="card">
+          <h3>Another website</h3>
+          <p className="muted">
+            Hire another {AGENT_NAME} for a different website. This one keeps
+            working.
+          </p>
+          <a className="button button-secondary button-small" href="/?hire=1">
+            Hire {AGENT_NAME} for another website
+          </a>
+        </section>
+      ) : null}
       <section className="card">
         <h3>Account</h3>
         <div className="li">
@@ -552,6 +956,20 @@ export function SettingsPage({
             </button>
           </form>
         </div>
+      </section>
+      <SiteDisclosures />
+      <section className="card">
+        <h3>Stop this {AGENT_NAME}</h3>
+        <p className="muted">
+          Starting over ends {AGENT_NAME}'s work for{" "}
+          {hostOf(overview.websiteUrl)} for good: he stops and his unsent posts
+          are canceled. You then hire him again from the start.
+        </p>
+        <StartOver
+          className="button button-secondary button-small"
+          startOver={startOver}
+          subscribed={cusoSubscribed(overview)}
+        />
       </section>
     </div>
   );

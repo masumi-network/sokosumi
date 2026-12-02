@@ -9,6 +9,15 @@ model SeoAudit {
   createdById  String
   createdAt    DateTime                @default(now())
   updatedAt    DateTime                @updatedAt
+  /// Removed from the workspace. Retain analysis links, billing history and chat usage.
+  deletedAt    DateTime?
+  archivedAt   DateTime?
+  /// Tasks archived by the current report archive, eligible for restoration with it.
+  archivedTaskIds String[] @default([])
+  /// Set when the create form sends a key: a retried create returns this Audit. Null for older Audits.
+  idempotencyKey String?
+  /// Hash of the create request without its key, to refuse a reused key with other input.
+  requestHash  String?
   pages        ProjectSeoPage[]
   scopes       ProjectSeoScope[]
   observations ProjectSeoObservation[]
@@ -18,6 +27,7 @@ model SeoAudit {
   actionTasks  ProjectSeoActionTask[]
   chatTurns    SeoAuditChatTurn[]
 
+  @@unique([workspaceId, idempotencyKey])
   @@index([workspaceId, createdAt, id])
   @@index([projectId])
   @@map("seo_audit")
@@ -83,8 +93,13 @@ model ProjectSeoObservation {
   scopeVersion Int       @default(0)
   artifactHash String
   payload      Json
+  /// The compact facts of a check result for the runs rows, written at import. Null before it: read the payload.
+  checkSummary Json?
   observedAt   DateTime
   createdAt    DateTime  @default(now())
+  needsAuditRecheck Boolean @default(false)
+  rankPoints   ProjectSeoRankPoint[]
+  actionStatuses ProjectSeoAuditActionStatus[]
 
   @@unique([projectId, sourceKey])
   @@unique([auditId, sourceKey])
@@ -92,6 +107,28 @@ model ProjectSeoObservation {
   @@index([auditId, ownerId, observedAt])
   @@index([sourceTaskId])
   @@map("project_seo_observation")
+}
+
+/// One paid position read of a keyword, copied out of its result at import. The rank history reads these rows
+/// and not the result payloads: a full audit's payload is too heavy to load once per history point.
+model ProjectSeoRankPoint {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  observationId  String                @db.Uuid
+  observation    ProjectSeoObservation @relation(fields: [observationId], references: [id], onDelete: Cascade)
+  /// SHA-256 of the keyword identity (keyword, page, device, reason, Market): fixed length for the index.
+  key            String
+  observedAt     DateTime
+  /// The payload takes any number here, so the column does too: a point must never fail an import.
+  position       Float?
+  /// "ranked" or "not_in_range". A failed read is no point.
+  positionStatus String
+  /// The payload accepts any integer, also above the 32-bit range. A double holds each safe integer exactly.
+  checkedResults Float?
+  device         String?
+
+  @@unique([observationId, key])
+  @@index([key, observedAt])
+  @@map("project_seo_rank_point")
 }
 
 model ProjectSeoKeyword {
@@ -178,4 +215,145 @@ model ProjectSeoActionTask {
   @@unique([projectId, idempotencyKey])
   @@unique([auditId, idempotencyKey])
   @@map("project_seo_action_task")
+}
+
+/// What to do for a Project's search traffic: an article to write or a change to a page.
+/// `key` is stable per Project, so the same proposal saved again updates its row.
+model ProjectSeoSuggestion {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  projectId     String    @db.Uuid
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// article | page_change
+  kind          String
+  key           String
+  /// audit | cuso
+  source        String
+  /// The audit an audit proposal came from.
+  observationId String?   @db.Uuid
+  title         String
+  /// An article's target keyword.
+  keyword       String?
+  /// The page a change is for.
+  pageUrl       String?
+  why           String
+  /// An article's outline, or what to change on the page.
+  body          String
+  /// A page change's exact new text, ready to copy.
+  newText       String?
+  /// A page change: the text on the live page today, read back by Core before it saved it.
+  currentText   String?
+  /// A page change: what it replaces, title | description | heading | text.
+  element       String?
+  /// An article written in full.
+  draft         String?
+  /// The numbers behind it, each with its source and date, attached by Core.
+  evidence      Json
+  /// open | done | verified | dismissed
+  status        String    @default("open")
+  doneAt        DateTime?
+  /// When Core last looked for a done change on the page, after a weekly audit.
+  checkedAt     DateTime?
+  verifiedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  impactVerdicts ProjectSeoImpactVerdict[]
+
+  @@unique([projectId, key])
+  @@index([projectId, kind, status])
+  @@map("project_seo_suggestion")
+}
+
+/// One measured page change: when it went live, when Google crawled it, and the window a worker compares.
+/// A suggestion marked done again after a reopen gets a new row; earlier rows stay.
+model ProjectSeoImpactVerdict {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  projectId       String                @db.Uuid
+  project         Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// cuso_done | audit_recheck
+  changeSource    String
+  suggestionId    String?               @db.Uuid
+  suggestion      ProjectSeoSuggestion? @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  changedAt       DateTime
+  /// An audit recheck: the earliest and latest time the change can have gone live.
+  changeEarliest  DateTime?
+  changeLatest    DateTime?
+  pageUrl         String
+  /// The suggestion's title and kind when the change was recorded: a later edit does not relabel it.
+  title           String?
+  kind            String?
+  /// The Search Console property the page was inspected in.
+  property        String?
+  /// waiting_crawl | waiting_window | ready | waiting_retry | measured | not_measurable
+  state           String                @default("waiting_crawl")
+  /// Why the row waits or cannot be measured, as a code.
+  reason          String?
+  /// The last URL Inspection attempt, failed ones included.
+  lastInspectedAt DateTime?
+  /// The first Google crawl seen after changedAt.
+  crawledAt       DateTime?
+  /// The URL Google reports the page's traffic under: the page, or its www alias that Google confirmed at that crawl.
+  measuredUrl     String?
+  /// The compared weeks, as Search Console (Pacific) dates.
+  windowStart     DateTime?             @db.Date
+  windowEnd       DateTime?             @db.Date
+  attempts        Int                   @default(0)
+  waits           Int                   @default(0)
+  taskId          String?               @unique
+  /// The worker's current claim on a ready row, and when it ends.
+  claimId         String?               @unique @db.Uuid
+  claimedUntil    DateTime?
+  input           Json?
+  verdict         Json?
+  verdictAt       DateTime?
+  closingEvidence Json?
+  /// An audit recheck: the newer audit whose checks closed the page's actions.
+  recheckAuditId  String?               @db.Uuid
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@unique([suggestionId, changedAt])
+  @@unique([pageUrl, recheckAuditId])
+  @@index([state])
+  @@map("project_seo_impact_verdict")
+}
+
+/// What a newer audit's checks say about one action of an earlier audit. A done action stays done.
+model ProjectSeoAuditActionStatus {
+  id                   String                @id @default(uuid(7)) @db.Uuid
+  /// The earlier audit that holds the action.
+  observationId        String                @db.Uuid
+  observation          ProjectSeoObservation @relation(fields: [observationId], references: [id], onDelete: Cascade)
+  actionId             String
+  /// done | partial | open | not_compared
+  status               String
+  /// The newer audit that set this status.
+  checkedObservationId String                @db.Uuid
+  /// Each page rule the action names, with its outcome and baseline audit.
+  pairs                Json
+  /// The newer audit's time when the status became done.
+  closedAt             DateTime?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  @@unique([observationId, actionId])
+  @@map("project_seo_audit_action_status")
+}
+
+/// The latest read of one research source for a Project: keyword ideas for a topic, or its Search Console property.
+model ProjectSeoResearch {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  projectId  String   @db.Uuid
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// keyword_ideas | search_console
+  kind       String
+  /// The topic and Market of keyword ideas, or the Search Console property.
+  key        String
+  payload    Json
+  observedAt DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([projectId, kind, key])
+  @@index([projectId, kind, observedAt])
+  @@map("project_seo_research")
 }

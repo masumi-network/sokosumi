@@ -4,7 +4,6 @@ import type {
 } from "@sokosumi/database";
 import { convertCentsToCredits } from "@sokosumi/utils";
 import { generateText } from "ai";
-
 import { DAY_MS } from "@/config/constants";
 import { getEnv } from "@/config/env";
 import {
@@ -13,6 +12,8 @@ import {
   serviceUnavailable,
   tooManyRequests,
 } from "@/helpers/error";
+import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
+import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { captureExternalServiceError } from "@/lib/external-service-errors";
@@ -26,6 +27,7 @@ import {
   availableSeoChatActions,
   parseSeoChatReply,
   SEO_CHAT_SYSTEM,
+  selectedSeoChatPlan,
   seoChatContext,
   seoChatTaskActions,
 } from "@/lib/seo/chat-context";
@@ -44,8 +46,11 @@ import { getProjectSeoWorkspace } from "@/services/project-seo.service";
 import {
   requireLockedSeoOwner,
   requireSeoOwner,
+  seoOwnerWhere,
   sha256,
 } from "@/services/project-seo-store";
+
+import { loadTaskSearchPlans } from "./seo-task-search-plan";
 
 export const SEO_CHAT_MODEL = "google/gemini-3.8-flash";
 const SEO_CHAT_TIMEOUT_MS = 25_000;
@@ -85,13 +90,14 @@ const defaultDeps: SeoChatDeps = {
     if (!getEnv().AI_GATEWAY_API_KEY)
       throw serviceUnavailable("SEO chat is unavailable");
     const result = await generateText({
+      telemetry: { functionId: "seo-chat" },
       ...sokoBotModelRequest({ role: "agent", model: SEO_CHAT_MODEL }),
       system,
       prompt,
       maxOutputTokens: SEO_CHAT_MAX_OUTPUT_TOKENS,
       maxRetries: 0,
       abortSignal: AbortSignal.timeout(SEO_CHAT_TIMEOUT_MS),
-    });
+    }).catch(rethrowAiGatewayFailure);
     const usage = seoChatUsage(result);
     return {
       text: result.text,
@@ -186,8 +192,31 @@ export async function sendSeoChat(
   await requireSeoOwner(actor);
   const requestHash = sha256(JSON.stringify(input));
   const workspace = await getProjectSeoWorkspace(actor, input.scope ?? {}, {
+    includeActiveCheck: false,
     includePrivateIndexing: actor.organizationId === null,
+    includeTaskPlans:
+      input.plan?.audience === "task" &&
+      (actor.organizationId ? "shared_chat" : true),
   });
+  // The workspace includes findings from the latest check. A historical conversation needs the saved report's own public evidence.
+  const source =
+    input.plan &&
+    workspace.observations.some((row) => row.id === input.plan?.observationId)
+      ? await prisma.projectSeoObservation.findFirst({
+          where: {
+            ...seoOwnerWhere(actor),
+            id: input.plan.observationId,
+            ownerId: null,
+            kind: "audit_full",
+          },
+          select: { payload: true },
+        })
+      : null;
+  const payload = source && publicSeoPayloadSchema.safeParse(source.payload);
+  const selectedPlan =
+    input.plan && payload?.success
+      ? selectedSeoChatPlan(workspace, input.plan, payload.data)
+      : undefined;
   const scopeSnapshot = {
     name: workspace.scope.name,
     pageIds: workspace.scope.pageIds,
@@ -218,6 +247,10 @@ export async function sendSeoChat(
         );
       return { row: previous, fresh: false as const };
     }
+    if (input.plan && !selectedPlan)
+      throw conflict(
+        "The selected plan is no longer available to this conversation.",
+      );
     const now = new Date();
     const dayStart = new Date(now);
     dayStart.setUTCHours(0, 0, 0, 0);
@@ -295,6 +328,7 @@ export async function sendSeoChat(
     const result = await deps.generate(
       SEO_CHAT_SYSTEM,
       JSON.stringify({
+        selectedPlan,
         auditEvidence: seoChatContext(workspace, seoSharingFor(actor)),
         history: historyPrompt(previous),
         question: input.question,
@@ -310,6 +344,35 @@ export async function sendSeoChat(
     );
     return await serializableTransaction(async (tx) => {
       await requireLockedSeoOwner(tx, actor);
+      if (input.plan?.audience === "task") {
+        // Inference can outlast a change to the source Task's audience. Check again before sharing its reply.
+        const source = await tx.projectSeoObservation.findFirst({
+          where: {
+            ...seoOwnerWhere(actor),
+            id: input.plan.observationId,
+            ownerId: null,
+          },
+          select: {
+            id: true,
+            kind: true,
+            sourceTaskId: true,
+            sourceFileId: true,
+            artifactHash: true,
+            pageIds: true,
+          },
+        });
+        const plans = await loadTaskSearchPlans(
+          actor,
+          source ? [source] : [],
+          workspace.scope.pageIds,
+          tx,
+          actor.organizationId === null,
+        );
+        if (!plans.has(input.plan.observationId))
+          throw conflict(
+            "The selected plan is no longer available to this conversation.",
+          );
+      }
       const saved = await tx.seoAuditChatTurn.updateMany({
         where: {
           id: reservation.row.id,

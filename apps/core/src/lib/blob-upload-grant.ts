@@ -19,6 +19,8 @@ export interface CreateBlobUploadGrantInput {
   maxSizeBytes: number;
   access: BlobAccessType;
   addRandomSuffix: boolean;
+  /** False makes Blob refuse a PUT to a pathname that already holds a blob. */
+  allowOverwrite?: boolean;
   /** Blob read-write token. */
   token: string;
   /** Allowed MIME types for this grant. Defaults to `[contentType]`. */
@@ -89,6 +91,9 @@ export async function createBlobUploadGrant(
     allowedContentTypes,
     maximumSizeInBytes: input.maximumSizeInBytes,
     addRandomSuffix: input.addRandomSuffix,
+    ...(input.allowOverwrite === undefined
+      ? {}
+      : { allowOverwrite: input.allowOverwrite }),
     validUntil: urlValidUntil,
     ...(input.onUploadCompleted
       ? { onUploadCompleted: input.onUploadCompleted }

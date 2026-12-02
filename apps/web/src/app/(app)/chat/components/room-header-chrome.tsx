@@ -7,10 +7,12 @@ import {
   MessageCircle,
   MessagesSquare,
   Pin,
+  Search,
   Users,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { type Ref, useRef, useState } from "react";
+import { DirectAway } from "@/app/chat/components/direct-away";
 import { useRoomWorkspaceName } from "@/app/chat/components/use-room-display-name";
 import { ROOM_HEADER_ACTIONS_SLOT } from "@/app/chat/components/use-room-panel-slide";
 import type { RoomReadReceipts } from "@/app/chat/hooks/use-room-read-receipts";
@@ -21,6 +23,7 @@ import {
   ChannelDiscoverabilityIcon,
 } from "@/components/chat/channel-discoverability-icon";
 import { DirectRoomAvatarStack } from "@/components/chat/direct-room-avatar-stack";
+import { getDirectParticipants } from "@/components/chat/direct-room-participants";
 import { LiveMemberPresenceDot } from "@/components/chat/live-member-presence-dot";
 import {
   ROOM_COUNT_CAP,
@@ -37,6 +40,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { useIsMobileMedia } from "@/hooks/effects/use-mobile";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/utils/text";
 import { EditChannelDialog } from "./edit-channel-dialog";
@@ -53,7 +62,7 @@ import { UnreadThreadsPanel } from "./unread-threads-panel";
  * so every room's title text starts at one x.
  */
 const ROOM_TITLE_STATIC_CLASS =
-  "text-foreground flex min-w-0 max-w-full items-center gap-1.5 px-1.5 py-0.5 text-sm md:gap-2";
+  "text-foreground flex min-w-0 max-w-full items-center gap-1.5 px-1.5 py-0.5 text-sm max-md:min-h-7 max-md:font-medium md:gap-2";
 
 /**
  * The room title as the way into its settings: a Channel's (its members panel
@@ -216,6 +225,8 @@ interface RoomHeaderMenuProps {
   unreadThreadCount: number;
   /** Null when the room shows no members control. */
   onToggleRoster: (() => void) | null;
+  onSearch: () => void;
+  triggerRef: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -231,12 +242,14 @@ function RoomHeaderMenu({
   onToggleThreadList,
   unreadThreadCount,
   onToggleRoster,
+  onSearch,
+  triggerRef,
 }: RoomHeaderMenuProps) {
   const t = useTranslations("App.Channels");
   const [decisionsOpen, setDecisionsOpen] = useState(false);
   // The menu's close would put focus on its button, under the decisions
   // log opening in the same click, and the log closes on that focus.
-  const opensDecisionsRef = useRef(false);
+  const openAfterMenuRef = useRef<(() => void) | null>(null);
   const hasUnread = unreadThreadCount > 0;
   const spokenUnread =
     unreadThreadCount > ROOM_COUNT_CAP
@@ -255,6 +268,7 @@ function RoomHeaderMenu({
           size="icon"
           aria-label={label}
           title={t("headerMore")}
+          ref={triggerRef}
           data-testid="room-header-menu-trigger"
           className="relative size-10"
         >
@@ -270,11 +284,24 @@ function RoomHeaderMenu({
         align="end"
         className="w-52"
         onCloseAutoFocus={(event) => {
-          if (!opensDecisionsRef.current) return;
-          opensDecisionsRef.current = false;
+          const action = openAfterMenuRef.current;
+          if (!action) return;
+          openAfterMenuRef.current = null;
           event.preventDefault();
+          // Open only now the menu is gone: while it closes, a mouse leaving
+          // the picked item puts focus back on the menu, and a log already
+          // open takes that as focus outside and closes at once.
+          action();
         }}
       >
+        <DropdownMenuItem
+          onSelect={() => {
+            openAfterMenuRef.current = onSearch;
+          }}
+        >
+          <Search aria-hidden />
+          {t("RoomSearch.open")}
+        </DropdownMenuItem>
         {isDirectRoom ? null : (
           <>
             <DropdownMenuItem onSelect={onTogglePinned}>
@@ -283,8 +310,7 @@ function RoomHeaderMenu({
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => {
-                opensDecisionsRef.current = true;
-                setDecisionsOpen(true);
+                openAfterMenuRef.current = () => setDecisionsOpen(true);
               }}
             >
               <Gavel aria-hidden />
@@ -386,6 +412,7 @@ export function RoomHeaderChrome({
   readReceipts,
 }: RoomHeaderChromeProps) {
   const t = useTranslations("App.Channels");
+  const isMobile = useIsMobileMedia();
   const trimmedTopic = room.topic?.trim() ?? "";
   const channelTopic = !isDirectRoom && trimmedTopic ? trimmedTopic : null;
   // Every room has a second line, so the title sits at one height in all of
@@ -400,6 +427,13 @@ export function RoomHeaderChrome({
             count: getRoomParticipantPreviews(room).length,
           }));
   const showRoster = showParticipants && shouldShowRoomRosterControl(room);
+  const directFace =
+    isDirectRoom && !room.isGroupDirect && !room.isSelfDirect
+      ? getDirectParticipants(room, currentUserId)[0]
+      : undefined;
+  // A teammate on Company leave: the Direct's second line says until when.
+  const awayUserId =
+    directFace?.kind === "human" && !isRoomVisit ? directFace.id : null;
   const channelTitle = (
     <>
       <ChannelDiscoverabilityIcon
@@ -410,74 +444,127 @@ export function RoomHeaderChrome({
     </>
   );
 
+  const directTitle = (
+    <>
+      {room.isSelfDirect ? (
+        // The face's initials would read as part of the room's name.
+        <span aria-hidden className={CHAT_TITLE_MARK_CLASS}>
+          <DirectRoomAvatarStack room={room} currentUserId={currentUserId} />
+        </span>
+      ) : (
+        <>
+          {/* The header is the room's identity, so it shows who the
+              Direct is with, as the sidebar row does: on a phone and on a
+              tablet the sidebar is hidden. Only the face: presence drawn
+              inside a hidden mark would be seen and never heard. */}
+          {directFace ? (
+            <span
+              aria-hidden
+              data-testid="room-title-face"
+              className={CHAT_TITLE_MARK_CLASS}
+            >
+              <Avatar className="size-6 md:size-5">
+                <AvatarImage alt="" src={directFace.image ?? undefined} />
+                <AvatarFallback className="text-2xs font-medium">
+                  {getInitials(directFace.name)}
+                </AvatarFallback>
+              </Avatar>
+            </span>
+          ) : (
+            DIRECT_ICON
+          )}
+        </>
+      )}
+      <span className="min-w-0 truncate" data-testid="room-open-title">
+        {displayName}
+      </span>
+    </>
+  );
+
   return (
     <div className="flex min-w-0 flex-1 items-center justify-between gap-1.5 overflow-hidden py-1.5 md:gap-4 lg:overflow-visible">
       <div className="flex min-w-0 flex-1 flex-col items-start justify-center overflow-hidden">
-        {isDirectRoom && room.isGroupDirect ? (
-          <NameGroupDialog
-            room={room}
-            open={editOpen}
-            onOpenChange={onEditOpenChange}
-          >
-            <button
-              type="button"
-              className={ROOM_TITLE_BUTTON_CLASS}
-              title={t("GroupName.rename")}
-              data-testid="room-open-title"
+        {/* The room's name is the page's heading, so a screen reader's
+            heading list and the route announcer have something to name. */}
+        <h1 className="flex min-w-0 max-w-full">
+          {isDirectRoom && room.isGroupDirect ? (
+            <NameGroupDialog
+              room={room}
+              open={editOpen}
+              onOpenChange={onEditOpenChange}
             >
-              {DIRECT_ICON}
-              <span className="min-w-0 truncate">{displayName}</span>
-            </button>
-          </NameGroupDialog>
-        ) : isDirectRoom ? (
-          <div className={ROOM_TITLE_STATIC_CLASS}>
-            {room.isSelfDirect ? (
-              <span className={CHAT_TITLE_MARK_CLASS}>
-                <DirectRoomAvatarStack
-                  room={room}
-                  currentUserId={currentUserId}
-                />
-              </span>
+              <button
+                type="button"
+                className={ROOM_TITLE_BUTTON_CLASS}
+                title={t("GroupName.rename")}
+                data-testid="room-open-title"
+              >
+                {DIRECT_ICON}
+                <span className="min-w-0 truncate">{displayName}</span>
+              </button>
+            </NameGroupDialog>
+          ) : isDirectRoom ? (
+            isMobile ? (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button type="button" className={ROOM_TITLE_BUTTON_CLASS}>
+                    {directTitle}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  className="max-w-[calc(100vw-2rem)]"
+                  aria-label={displayName}
+                >
+                  <p className="break-words text-sm font-medium">
+                    {displayName}
+                  </p>
+                  <p className="text-muted-foreground break-words text-sm">
+                    {directFace?.kind === "human"
+                      ? directFace.email || subtitle
+                      : subtitle}
+                  </p>
+                </PopoverContent>
+              </Popover>
             ) : (
-              DIRECT_ICON
-            )}
-            <p className="min-w-0 truncate" data-testid="room-open-title">
-              {displayName}
-            </p>
-          </div>
-        ) : canManageSettings ? (
-          <EditChannelDialog
-            channel={room}
-            open={editOpen}
-            onOpenChange={onEditOpenChange}
-          >
+              // Spans, not div/p: a heading holds phrasing content only.
+              <span className={ROOM_TITLE_STATIC_CLASS}>{directTitle}</span>
+            )
+          ) : canManageSettings ? (
+            <EditChannelDialog
+              channel={room}
+              open={editOpen}
+              onOpenChange={onEditOpenChange}
+            >
+              <button
+                type="button"
+                className={ROOM_TITLE_BUTTON_CLASS}
+                title={t("editChannel")}
+                data-testid="room-open-title"
+              >
+                {channelTitle}
+              </button>
+            </EditChannelDialog>
+          ) : (
             <button
               type="button"
               className={ROOM_TITLE_BUTTON_CLASS}
-              title={t("editChannel")}
+              title={t("RoomRoster.open")}
+              aria-expanded={rosterOpen}
+              aria-controls={ROOM_ROSTER_PANEL_ID}
               data-testid="room-open-title"
+              onClick={onOpenRoster}
             >
               {channelTitle}
             </button>
-          </EditChannelDialog>
-        ) : (
-          <button
-            type="button"
-            className={ROOM_TITLE_BUTTON_CLASS}
-            title={t("RoomRoster.open")}
-            aria-expanded={rosterOpen}
-            aria-controls={ROOM_ROSTER_PANEL_ID}
-            data-testid="room-open-title"
-            onClick={onOpenRoster}
-          >
-            {channelTitle}
-          </button>
-        )}
+          )}
+        </h1>
         <p
           // Starts under the title text: the title's px-1.5, its mark's box
           // and the gap after it.
           className="text-muted-foreground max-w-full truncate ps-10 pe-1.5 text-xs md:ps-8.5"
-          title={subtitle}
+          // The away line is short and its own text; the old subtitle would mislead.
+          title={awayUserId ? undefined : subtitle}
           data-testid="room-open-subtitle"
         >
           {isRoomVisit ? (
@@ -486,7 +573,11 @@ export function RoomHeaderChrome({
               organizationName={room.organizationName}
             />
           ) : null}
-          {subtitle}
+          {awayUserId ? (
+            <DirectAway userId={awayUserId} fallback={subtitle} />
+          ) : (
+            subtitle
+          )}
         </p>
       </div>
       {/* The row above clips at its padding edge. The threads badge hangs
@@ -504,6 +595,19 @@ export function RoomHeaderChrome({
             key={room.id}
             roomId={room.id}
             onJumpToMessage={onJumpToMessage}
+            mobileTrigger={(onSearch, triggerRef) => (
+              <RoomHeaderMenu
+                room={room}
+                isDirectRoom={isDirectRoom}
+                onJumpToMessage={onJumpToMessage}
+                onTogglePinned={onTogglePinned}
+                onToggleThreadList={onToggleThreadList}
+                unreadThreadCount={unreadThreadCount}
+                onToggleRoster={showRoster ? onToggleRoster : null}
+                onSearch={onSearch}
+                triggerRef={triggerRef}
+              />
+            )}
             labels={{
               open: t("RoomSearch.open"),
               placeholder: t("RoomSearch.placeholder"),
@@ -542,18 +646,6 @@ export function RoomHeaderChrome({
                 unreadThreadsCapped: (max) =>
                   t("UnreadThreads.unreadThreadsCapped", { max }),
               }}
-            />
-          </div>
-          <div className="contents md:hidden">
-            <RoomHeaderMenu
-              key={`header-menu-${room.id}`}
-              room={room}
-              isDirectRoom={isDirectRoom}
-              onJumpToMessage={onJumpToMessage}
-              onTogglePinned={onTogglePinned}
-              onToggleThreadList={onToggleThreadList}
-              unreadThreadCount={unreadThreadCount}
-              onToggleRoster={showRoster ? onToggleRoster : null}
             />
           </div>
         </div>

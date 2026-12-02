@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import { AuthManager } from "../../src/auth/auth-manager.js";
 import {
@@ -10,7 +10,11 @@ import {
   resolveInitialAuth,
   selectBootRoute,
 } from "../../src/auth/bootstrap.js";
-import { MAINNET_API_URL, PREPROD_API_URL } from "../../src/auth/config.js";
+import {
+  MAINNET_API_URL,
+  PREPROD_API_URL,
+  resolveTargetScope,
+} from "../../src/auth/config.js";
 import { CliError } from "../../src/cli/errors.js";
 
 function memoryAuthManager(): AuthManager {
@@ -359,6 +363,38 @@ test("requireAuthenticatedSession rejects before Core when unsigned-in", async (
   );
 });
 
+test("requireAuthenticatedSession names the client id for an unknown custom host", async () => {
+  await assert.rejects(
+    requireAuthenticatedSession({
+      authManager: {
+        getApiKeyCredentials: () => null,
+        getAuthTokenAsync: async () => null,
+        getAuthMethod: () => null,
+        getCredentials: () => null,
+      },
+      config: {
+        target: "custom",
+        apiUrl: "https://core.example.test",
+        authBaseUrl: "https://core.example.test/auth",
+        clientId: "",
+        clientSecret: "",
+      },
+      env: {},
+      targetExplicit: true,
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof CliError);
+      assert.equal(error.code, "AUTH_REQUIRED");
+      assert.match(
+        error.message,
+        /sokosumi --api-url https:\/\/core\.example\.test --client-id <id> auth login/,
+      );
+      assert.match(error.message, /SOKOSUMI_OAUTH_CLIENT_ID/);
+      return true;
+    },
+  );
+});
+
 test("requireAuthenticatedSession returns the resolved auth state", async () => {
   const auth = await requireAuthenticatedSession({
     authManager: {
@@ -377,3 +413,205 @@ test("requireAuthenticatedSession returns the resolved auth state", async () => 
     expiresAt: "2030-01-01T00:00:00.000Z",
   });
 });
+
+test("an environment token never reads the OS vault", async () => {
+  const vaultRead = () => {
+    throw new Error("OS vault read would show a keychain prompt");
+  };
+  const vault = { read: vaultRead, write: () => {}, clear: () => {} };
+  for (const environment of [
+    { SOKOSUMI_API_KEY: "soko_mainnet_secret" },
+    { SOKOSUMI_AUTH_TOKEN: "oauth-access-token" },
+  ]) {
+    const result = await resolveInitialAuth({
+      authManager: new AuthManager({
+        credentialStore: vault,
+        apiKeyStore: vault,
+        environment,
+      }),
+      config: MAINNET_CONFIG,
+      environment,
+    });
+    assert.equal(result.authenticated, true);
+  }
+});
+
+test("usable OAuth still rejects a stored key that requests could fall back to", async () => {
+  await assert.rejects(
+    resolveInitialAuth({
+      authManager: new AuthManager({
+        credentialStore: {
+          read: () => ({
+            authToken: "oauth-access-token",
+            expiresAt: "2999-01-01T00:00:00.000Z",
+          }),
+          write: () => {},
+          clear: () => {},
+        },
+        apiKeyStore: {
+          read: () => ({ apiKey: "legacy_secret" }),
+          write: () => {},
+          clear: () => {},
+        },
+        environment: {},
+      }),
+      config: MAINNET_CONFIG,
+      environment: {},
+    }),
+    /Legacy API keys need an explicit target/,
+  );
+});
+
+function sessionNetwork(
+  environment: Record<string, string | undefined>,
+  options: { preprod?: boolean; apiUrl?: string } = {},
+) {
+  return bootstrapCliSession({
+    environment,
+    loadFiles: false,
+    authManager: memoryAuthManager(),
+    ...options,
+  }).network;
+}
+
+test("session.network is unset without SOKOSUMI_NETWORK, on every host", () => {
+  assert.equal(sessionNetwork({}), undefined);
+  assert.equal(sessionNetwork({ SOKOSUMI_NETWORK: "" }), undefined);
+  assert.equal(sessionNetwork({}, { preprod: true }), undefined);
+  assert.equal(
+    sessionNetwork({}, { apiUrl: "https://core.example.test" }),
+    undefined,
+  );
+});
+
+test("session.network names the Network of SOKOSUMI_NETWORK on the one host", () => {
+  assert.equal(sessionNetwork({ SOKOSUMI_NETWORK: "preprod" }), "preprod");
+  assert.equal(sessionNetwork({ SOKOSUMI_NETWORK: "mainnet" }), "mainnet");
+  assert.equal(
+    sessionNetwork(
+      { SOKOSUMI_NETWORK: "preprod" },
+      { apiUrl: "https://core.example.test" },
+    ),
+    "preprod",
+  );
+});
+
+test("session.network is unset on the old Preprod host, by flag, key prefix or URL", () => {
+  assert.equal(
+    sessionNetwork({ SOKOSUMI_NETWORK: "preprod" }, { preprod: true }),
+    undefined,
+  );
+  assert.equal(
+    sessionNetwork({
+      SOKOSUMI_NETWORK: "preprod",
+      SOKOSUMI_API_KEY: "soko_preprod_key",
+    }),
+    undefined,
+  );
+  assert.equal(
+    sessionNetwork({
+      SOKOSUMI_NETWORK: "preprod",
+      SOKOSUMI_API_URL: PREPROD_API_URL,
+    }),
+    undefined,
+  );
+});
+
+test("mainnet with --preprod throws before an auth manager is created", () => {
+  let created = 0;
+  assert.throws(
+    () =>
+      bootstrapCliSession({
+        environment: { SOKOSUMI_NETWORK: "mainnet" },
+        loadFiles: false,
+        preprod: true,
+        authManagerFactory: () => {
+          created += 1;
+          return memoryAuthManager();
+        },
+      }),
+    (error) =>
+      error instanceof CliError &&
+      error.code === "VALIDATION" &&
+      error.message ===
+        "SOKOSUMI_NETWORK=mainnet contradicts the Preprod host. Remove --preprod or the variable.",
+  );
+  assert.equal(created, 0);
+});
+
+test("an invalid SOKOSUMI_NETWORK throws before an auth manager is created", () => {
+  let created = 0;
+  assert.throws(
+    () =>
+      bootstrapCliSession({
+        environment: { SOKOSUMI_NETWORK: "Preprod" },
+        loadFiles: false,
+        authManagerFactory: () => {
+          created += 1;
+          return memoryAuthManager();
+        },
+      }),
+    (error) =>
+      error instanceof CliError &&
+      error.code === "VALIDATION" &&
+      error.message === "SOKOSUMI_NETWORK must be mainnet or preprod.",
+  );
+  assert.equal(created, 0);
+});
+
+test("SOKOSUMI_NETWORK does not change the target, host or credential scope", () => {
+  const scopes: string[] = [];
+  const configs = [{}, { SOKOSUMI_NETWORK: "preprod" }].map((environment) => {
+    const session = bootstrapCliSession({
+      environment,
+      loadFiles: false,
+      authManagerFactory: ({ targetScope }) => {
+        scopes.push(targetScope);
+        return memoryAuthManager();
+      },
+    });
+    return { config: session.config, explicit: session.targetExplicit };
+  });
+  assert.deepEqual(configs[0], configs[1]);
+  assert.deepEqual(scopes, ["mainnet", "mainnet"]);
+});
+
+// The old Preprod host is told by the parsed origin of the destination. The
+// target label, the configured URL and the credential scope stay as they were.
+for (const spelling of [
+  "https://api.preprod.sokosumi.com:443",
+  "https://API.Preprod.Sokosumi.com",
+  "https://api.preprod.sokosumi.com/",
+]) {
+  test(`${spelling} is the old Preprod host for the Network, and nothing else changes`, () => {
+    const scopes: string[] = [];
+    const session = (environment: Record<string, string>) =>
+      bootstrapCliSession({
+        environment,
+        loadFiles: false,
+        apiUrl: spelling,
+        authManagerFactory: ({ targetScope }) => {
+          scopes.push(targetScope);
+          return memoryAuthManager();
+        },
+      });
+    const plain = session({});
+    const named = session({ SOKOSUMI_NETWORK: "preprod" });
+    assert.equal(named.network, undefined);
+    assert.deepEqual(named.config, plain.config);
+    assert.equal(scopes[0], scopes[1]);
+    const written = spelling.replace(/\/$/, "");
+    assert.equal(plain.config.apiUrl, written);
+    assert.equal(
+      scopes[0],
+      resolveTargetScope(plain.config.target, plain.config.apiUrl),
+    );
+    assert.throws(
+      () => session({ SOKOSUMI_NETWORK: "mainnet" }),
+      (error) =>
+        error instanceof CliError &&
+        error.message ===
+          "SOKOSUMI_NETWORK=mainnet contradicts the Preprod host. Remove --preprod or the variable.",
+    );
+  });
+}

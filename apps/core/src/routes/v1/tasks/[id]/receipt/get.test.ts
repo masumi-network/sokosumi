@@ -14,7 +14,8 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   return { ...actual, authMiddleware: stubAuthMiddleware };
 });
 
-vi.mock("@/helpers/coworker-task-receipt", () => ({
+vi.mock("@/helpers/coworker-task-receipt", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/coworker-task-receipt")>()),
   resolveTaskSellerReceipt: vi.fn(),
 }));
 

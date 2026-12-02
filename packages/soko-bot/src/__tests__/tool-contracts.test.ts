@@ -1,3 +1,4 @@
+import { CHAT_ROOM_MESSAGE_CONTENT_MAX_LENGTH } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -9,13 +10,28 @@ import {
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   sokoBotArchiveTaskInputSchema,
   sokoBotCreateTaskInputSchema,
+  sokoBotLinkTasksInputSchema,
   sokoBotListTasksInputSchema,
+  sokoBotPostChatInputSchema,
   sokoBotReplyToTaskInputSchema,
+  sokoBotSetTaskParentInputSchema,
   sokoBotUpdateAssignedTaskInputSchema,
   sokoBotUpdateTaskInputSchema,
 } from "../index.js";
 
 describe("Soko Bot tool contracts", () => {
+  it("lets post_chat send as much as a person may post", () => {
+    const post = (length: number) =>
+      sokoBotPostChatInputSchema.safeParse({
+        roomId: "room-1",
+        content: "x".repeat(length),
+      }).success;
+    // A day's complete PR roundup ran past the old 4,000 characters.
+    expect(post(9_000)).toBe(true);
+    expect(post(CHAT_ROOM_MESSAGE_CONTENT_MAX_LENGTH)).toBe(true);
+    expect(post(CHAT_ROOM_MESSAGE_CONTENT_MAX_LENGTH + 1)).toBe(false);
+  });
+
   it("defines one input schema and description for every capability", () => {
     expect(Object.keys(SOKO_BOT_TOOL_INPUT_SCHEMAS).sort()).toEqual(
       [...SOKO_BOT_CAPABILITIES].sort(),
@@ -91,6 +107,43 @@ describe("Soko Bot tool contracts", () => {
         .success,
     ).toBe(false);
     expect(isSokoBotDecisionTarget("archive_task")).toBe(true);
+  });
+
+  it("links no parent or child: a parent is a sub-task now", () => {
+    for (const relation of ["parent", "child"])
+      expect(
+        sokoBotLinkTasksInputSchema.safeParse({
+          taskId: "a",
+          peerTaskId: "b",
+          relation,
+        }).success,
+      ).toBe(false);
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.link_tasks).toContain("set_task_parent");
+  });
+
+  it("tells the bot get_task_status lists a capped number of sub-tasks", () => {
+    // Core returns at most 25 sub-tasks and a subtaskCount of all of them.
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.get_task_status).toMatch(
+      /first 25.*subtaskCount/,
+    );
+  });
+
+  it("sets or clears a parent, and never leaves it out", () => {
+    // Core's move reads an absent parentTaskId as "keep the parent", so a
+    // call without one would answer success and change nothing.
+    const taskId = "01960001-0001-7001-8001-000000000001";
+    const parentTaskId = "01960001-0001-7001-8001-000000000002";
+    expect(
+      sokoBotSetTaskParentInputSchema.safeParse({ taskId, parentTaskId })
+        .success,
+    ).toBe(true);
+    expect(
+      sokoBotSetTaskParentInputSchema.safeParse({ taskId, parentTaskId: null })
+        .success,
+    ).toBe(true);
+    expect(sokoBotSetTaskParentInputSchema.safeParse({ taskId }).success).toBe(
+      false,
+    );
   });
 
   it("restricts decision requests to supported mutation targets", () => {
@@ -920,6 +973,93 @@ describe("ad campaign management contracts", () => {
       );
       expect(SOKO_BOT_TOOL_DESCRIPTIONS.edit_ad_campaign).toContain(
         "update_ad_campaign",
+      );
+    });
+  });
+
+  it("guides clean prompt removal on update_schedule and clear draft approval status on social/newsletter drafts", () => {
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.update_schedule).toMatch(
+      /delete that instruction cleanly.*rather than leaving negative reminders/i,
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_social_post).toMatch(
+      /Needs approval \(NEEDS_APPROVAL\).*unpublished draft awaiting approval.*review and approve/i,
+    );
+    expect(SOKO_BOT_TOOL_DESCRIPTIONS.newsletter_draft_issue).toMatch(
+      /unsent DRAFT.*not sent yet.*Newsletter UI/i,
+    );
+  });
+
+  describe("mechanical trap guardrails in tool contracts", () => {
+    it("steers visual requests to generate_image raster output and documents model credit tiers", () => {
+      const imageDesc = SOKO_BOT_TOOL_DESCRIPTIONS.generate_image;
+      expect(imageDesc).toMatch(/raster image \(JPEG\/PNG\)/i);
+      expect(imageDesc).toMatch(/never hand-author \.svg files/i);
+      expect(imageDesc).toContain("image/svg+xml");
+      expect(imageDesc).toContain("muse-image, ~1 credit");
+      expect(imageDesc).toContain("ideogram-v3 (~3 credits)");
+      expect(imageDesc).toContain("gemini-pro (~15 credits)");
+
+      const uploadDesc = SOKO_BOT_TOOL_DESCRIPTIONS.upload_file;
+      expect(uploadDesc).toContain("generate_image");
+      expect(uploadDesc).toMatch(/never hand-author \.svg files/i);
+      expect(uploadDesc).not.toContain("write it as SVG markup");
+      expect(uploadDesc).toContain("create_table");
+      expect(uploadDesc).toContain("write_table_rows");
+
+      const scheduleDesc = SOKO_BOT_TOOL_DESCRIPTIONS.create_schedule;
+      expect(scheduleDesc).toContain("generate_image");
+      expect(scheduleDesc).not.toContain("make any graphic as SVG");
+
+      const schemaJson = JSON.stringify(
+        z.toJSONSchema(SOKO_BOT_TOOL_INPUT_SCHEMAS.generate_image, {
+          unrepresentable: "any",
+        }),
+      );
+      expect(schemaJson).toContain("muse-image");
+      expect(schemaJson).toContain("~1 credit");
+      expect(schemaJson).toContain("ideogram-v3");
+      expect(schemaJson).toContain("gemini-pro");
+    });
+
+    it("steers tables to create_table/write_table_rows and keeps send_message off the owner", () => {
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_table).toMatch(
+        /never paste a raw markdown table in chat/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_table).toContain(
+        "write_table_rows",
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.send_message).toMatch(
+        /never for your owner/i,
+      );
+    });
+
+    it("documents synchronous image readiness, waiting: false continuation, non-owner schedule read-only capabilities, and complete schedule audits", () => {
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.wait_for).toMatch(
+        /End your turn only when wait_for returns waiting: true/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.wait_for).toMatch(
+        /waiting: false.*do not end your turn/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.generate_image).toMatch(
+        /already returns status SUCCEEDED.*call get_image in this same turn/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.generate_image).toMatch(
+        /omit projectId only when the workspace has a single open Project/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_schedule).toMatch(
+        /non-owner wakes.*pass explicit read-only `capabilities`/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_schedule).toMatch(
+        /create the schedule only; do not also kick off an immediate one-off `create_task`/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.list_schedules).toMatch(
+        /list all returned schedules with who created each \(createdBy\)/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.save_task_schedule).toMatch(
+        /Standalone recurring work done solely by a Coworker belongs here/i,
+      );
+      expect(SOKO_BOT_TOOL_DESCRIPTIONS.save_task_schedule).toMatch(
+        /one create_schedule whose run calls create_task with followUp/i,
       );
     });
   });

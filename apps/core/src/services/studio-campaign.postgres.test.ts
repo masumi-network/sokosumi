@@ -59,6 +59,7 @@ vi.mock("@/services/image-studio-drive.service", () => ({
 }));
 
 import { errorHandler } from "@/helpers/error-handler";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { defaultValidationHook, type EnvVariables } from "@/lib/hono";
 import { mintAgentGrant } from "@/lib/image-studio/agent-grant";
@@ -80,7 +81,10 @@ import {
   studioWebsiteDraftSchema,
 } from "@/schemas/studio-brand-kit.schema";
 import { settleWithMedia } from "@/services/image-studio-jobs.service";
-import { expectConsole } from "@/test/console";
+import { expectCoreLogWhys } from "@/test/core-log";
+
+/** The charge's Network, created by name as the entry points do. */
+const scope = createNetworkScope("mainnet");
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -162,7 +166,7 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
     });
     projectId = project.id;
     const grant = await prisma.transaction.create({
-      data: { userId, amount: convertCreditsToCents(100) },
+      data: { userId, amount: convertCreditsToCents(300) },
     });
     await prisma.creditBucket.create({
       data: { userId, amount: grant.amount, sourceTransactionId: grant.id },
@@ -404,7 +408,6 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
         product: { id: product.id, name: product.name },
         exportHeadline: index === 0 ? approvedLine : secondApprovedLine,
         lettering: "overlay",
-        modelId: "muse-image",
         settings: { aspectRatio },
         prompt: productBrief(product),
         idempotencyKey: randomUUID(),
@@ -427,7 +430,7 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
         status: "QUEUED",
         product: submission.product,
       });
-      await settleWithMedia(job.id, "https://fal.example/campaign.png");
+      await settleWithMedia(scope, job.id, "https://fal.example/campaign.png");
     }
     const replay = await studio.request(
       `${path}/jobs`,
@@ -599,7 +602,6 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
       prompt: "Use a darker background and keep the layout.",
       parentAssetId: firstAd.id,
       referenceAssetIds: [firstAd.id],
-      modelId: "muse-image",
     };
     const fromAssistant = () =>
       studio.request("/image-studio-agent/generations", {
@@ -639,7 +641,7 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
       const body = await response.json();
       const job = body.data ?? body.job;
       expect(job).toMatchObject({ status: "QUEUED" });
-      await settleWithMedia(job.id, "https://fal.example/campaign.png");
+      await settleWithMedia(scope, job.id, "https://fal.example/campaign.png");
       const result = await prisma.projectImageAsset.findUniqueOrThrow({
         where: { jobId: job.id },
         select: {
@@ -747,11 +749,10 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
 
   it("composites a verified product cutout into the delivered artwork and checks the file again", async () => {
     // Refused twice before it is accepted: no transparency, then a changed file.
-    expectConsole(
-      "warn",
-      "[image-studio] a generation could not be prepared",
-      2,
-    );
+    expectCoreLogWhys("warn", "An image generation failed before it was sent", [
+      "Preparing the request for the image provider threw",
+      "Preparing the request for the image provider threw",
+    ]);
     const path = `/${projectId}/image-studio`;
     const studio = app();
     const width = 20;
@@ -815,7 +816,6 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
           `${path}/jobs`,
           json("POST", {
             prompt: "A clean studio tabletop for a coffee ad.",
-            modelId: "muse-image",
             useProductCutout: true,
             referenceFileIds: [file.id],
             idempotencyKey: randomUUID(),
@@ -857,7 +857,11 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
         bytes: originalBackdrop,
         contentType: "image/png",
       });
-      await settleWithMedia(accepted.id, "https://fal.example/campaign.png");
+      await settleWithMedia(
+        scope,
+        accepted.id,
+        "https://fal.example/campaign.png",
+      );
       const asset = await prisma.projectImageAsset.findUniqueOrThrow({
         where: { jobId: accepted.id },
       });
@@ -888,7 +892,6 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
       ) => {
         const payload = {
           prompt: "Make the backdrop darker.",
-          modelId: "muse-image",
           parentAssetId,
           referenceAssetIds: [parentAssetId],
           idempotencyKey: randomUUID(),
@@ -925,7 +928,11 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
           bytes: darkerBackdrop,
           contentType: "image/png",
         });
-        await settleWithMedia(job.id, "https://fal.example/campaign.png");
+        await settleWithMedia(
+          scope,
+          job.id,
+          "https://fal.example/campaign.png",
+        );
         const version = await prisma.projectImageAsset.findUniqueOrThrow({
           where: { jobId: job.id },
         });
@@ -968,7 +975,11 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
         failureReason: "product_cutout_unavailable",
       });
       expect(external.submit).toHaveBeenCalledTimes(sentBeforeChangedEdit);
-      await settleWithMedia(changed.id, "https://fal.example/campaign.png");
+      await settleWithMedia(
+        scope,
+        changed.id,
+        "https://fal.example/campaign.png",
+      );
       expect(
         await prisma.projectImageJob.findUniqueOrThrow({
           where: { id: changed.id },
@@ -993,7 +1004,11 @@ describe.skipIf(!enabled)("Studio campaign from website to export", () => {
         where: { id: file.id },
         data: { tombstonedAt: new Date() },
       });
-      await settleWithMedia(revoked.id, "https://fal.example/campaign.png");
+      await settleWithMedia(
+        scope,
+        revoked.id,
+        "https://fal.example/campaign.png",
+      );
       expect(
         await prisma.projectImageJob.findUniqueOrThrow({
           where: { id: revoked.id },

@@ -4,6 +4,11 @@ import { cors } from "hono/cors";
 
 import { TIME } from "@/config/constants.js";
 import { resolveCorsAllowOrigin } from "@/config/cors-allow-origin.js";
+import { NETWORKS } from "@/lib/network";
+import {
+  NETWORK_HEADER,
+  requestNetworkMiddleware,
+} from "@/middleware/network-scope";
 import impersonationRouter from "./admin/impersonation/index.js";
 import adminRouter from "./admin/index.js";
 import agentsRouter from "./agents/index.js";
@@ -13,6 +18,7 @@ import chatRoomInviteLinksRouter from "./chat-room-invite-links/index.js";
 import chatsRouter from "./chats/index.js";
 import checkoutRouter from "./checkout/index.js";
 import cmoRouter from "./cmo/index.js";
+import companyRouter from "./company/index.js";
 import composioRouter from "./composio/index.js";
 import contactListsRouter from "./contact-lists/index.js";
 import contactsRouter from "./contacts/index.js";
@@ -23,6 +29,7 @@ import developerRouter from "./developer/index.js";
 import driveRouter from "./drive/index.js";
 import enterpriseRouter from "./enterprise/index.js";
 import exportsRouter from "./exports/index.js";
+import fundraisingRouter from "./fundraising/index.js";
 import historyRouter from "./history/index.js";
 import imageStudioRouter from "./image-studio/index.js";
 import imageStudioAgentV1Router from "./image-studio-agent/index.js";
@@ -34,10 +41,13 @@ import organizationInviteLinksRouter from "./organization-invite-links/index.js"
 import organizationsRouter from "./organizations/index.js";
 import productsRouter from "./products/index.js";
 import projectsRouter from "./projects/index.js";
+import publicChatUploadRouter from "./public/chat-upload/index.js";
 import publicNewsletterRouter from "./public/newsletter/index.js";
 import publicNewslettersRouter from "./public/newsletters/index.js";
 import realtimeRouter from "./realtime/index.js";
+import registryAgentsRouter from "./registry/agents/index.js";
 import seoRouter from "./seo/index.js";
+import seoImpactRouter from "./seo-impact/index.js";
 import shareRouter from "./share/index.js";
 import sokoBotRuntimeRouter from "./soko-bot-runtime/index.js";
 import sokoBotsRouter from "./soko-bots/index.js";
@@ -106,6 +116,19 @@ app.openAPIRegistry.registerComponent("parameters", "SokosumiClient", {
   },
 });
 
+app.openAPIRegistry.registerComponent("parameters", "SokosumiNetwork", {
+  name: NETWORK_HEADER,
+  in: "header",
+  description:
+    "The Network the request is for, `mainnet` or `preprod`. Without it the request is for Mainnet. Any other value gets 400 with `kind: network_unknown` on every operation. On Preprod, an operation on Network data (such as the Agent catalog) answers 403 with `kind: preprod_off` while Preprod is switched off and `kind: preprod_access_required` when the caller has no Preprod access in the workspace. While Preprod is switched on, a Preprod API key (`soko_preprod_`) is for Preprod without the header, and an API key whose Network the header contradicts gets 403 with `kind: api_key_network_mismatch` on Network data; while it is off, every API key is for Mainnet, as without a prefix. While Preprod is switched on, a Coworker's payment (a Task event with `credits` or `masumiPayment`, an x402 payment, usage) is for the Network its payload names (`masumiPayment.PaymentSource.network`, or the 402's chain: Base is Mainnet, Base Sepolia is Preprod), else for the header's, else for Mainnet; a payload and a header that name different Networks get 400 with `kind: network_mismatch`, and a payment on Preprod needs the Preprod access of the billed party (the Organization the payment is billed to, else the billed user), else 403 with `kind: preprod_access_required`; while Preprod is off, a payload names no Network. Operations on shared data are never refused because of the Network.",
+  required: false,
+  schema: {
+    type: "string",
+    enum: [...NETWORKS],
+    example: "mainnet",
+  },
+});
+
 const apiCors = cors({
   origin: (origin) => resolveCorsAllowOrigin(origin),
   allowHeaders: [
@@ -116,6 +139,7 @@ const apiCors = cors({
     "X-Context-User-Id",
     "X-Context-Organization-Id",
     CALENDAR_CLIENT_VERSION_HEADER,
+    NETWORK_HEADER,
   ],
   allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   exposeHeaders: ["Content-Length"],
@@ -124,7 +148,7 @@ const apiCors = cors({
 });
 const newsletterSignupCors = cors({
   origin: "*",
-  allowHeaders: ["Content-Type"],
+  allowHeaders: ["Content-Type", NETWORK_HEADER],
   allowMethods: ["POST", "OPTIONS"],
   maxAge: TIME.CORS_MAX_AGE,
 });
@@ -134,6 +158,8 @@ app.use("*", (c, next) => {
     /^\/(?:v1\/)?public\/newsletters\/[^/]+\/subscribe\/?$/.test(c.req.path);
   return (signup ? newsletterSignupCors : apiCors)(c, next);
 });
+// After CORS, so a browser can read the 400.
+app.use("*", requestNetworkMiddleware);
 
 app.doc31("/openapi.json", {
   openapi: "3.1.0",
@@ -141,7 +167,7 @@ app.doc31("/openapi.json", {
     version: "1.0.0",
     title: "Sokosumi API",
     description:
-      "Sokosumi API documentation.\n\nEvery operation can also answer 426 `client_update_required` to an outdated Apple build (see the `X-Sokosumi-Client` parameter), and a path or method Core does not serve answers 404 `route_not_found`.",
+      "Sokosumi API documentation.\n\nEvery operation can also answer 426 `client_update_required` to an outdated Apple build (see the `X-Sokosumi-Client` parameter), 400 `network_unknown` to an `X-Sokosumi-Network` value that names no Network (see the `X-Sokosumi-Network` parameter), and a path or method Core does not serve answers 404 `route_not_found`.",
   },
   servers: [
     {
@@ -173,6 +199,8 @@ app.route("/developer", developerRouter);
 app.route("/drive", driveRouter);
 app.route("/enterprise", enterpriseRouter);
 app.route("/exports", exportsRouter);
+app.route("/company", companyRouter);
+app.route("/fundraising", fundraisingRouter);
 app.route("/history", historyRouter);
 app.route("/image-studio-agent", imageStudioAgentV1Router);
 app.route("/image-studio", imageStudioRouter);
@@ -183,6 +211,8 @@ app.route("/organization-invite-links", organizationInviteLinksRouter);
 app.route("/chat-room-invite-links", chatRoomInviteLinksRouter);
 app.route("/projects", projectsRouter);
 app.route("/seo", seoRouter);
+app.route("/seo-impact", seoImpactRouter);
+app.route("/public/chat-upload", publicChatUploadRouter);
 app.route("/public/newsletter", publicNewsletterRouter);
 app.route("/public/newsletters", publicNewslettersRouter);
 app.route("/jobs", jobsRouter);
@@ -198,6 +228,7 @@ app.route("/tools", toolsRouter);
 app.route("/transactions", transactionsRouter);
 app.route("/products", productsRouter);
 app.route("/realtime", realtimeRouter);
+app.route("/registry/agents", registryAgentsRouter);
 app.route("/vendors", vendorsRouter);
 app.route("/webhooks", webhooksRouter);
 app.route("/workspaces", workspacesRouter);

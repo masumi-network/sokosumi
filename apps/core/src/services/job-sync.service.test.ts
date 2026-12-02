@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import {
   AgentJobStatus,
   AgentStatus,
@@ -7,9 +8,20 @@ import {
 import { SokosumiJobStatus } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectConsole } from "@/test/console";
+import type { NetworkDb, NetworkScope, SharedDb } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
+import { runAsBackgroundWork } from "@/lib/evlog";
+import { networkSyncLease, SyncLeaseLost } from "@/services/network-sync-lease";
+import type { AcquiredSyncLock } from "@/services/sync-lock.service";
+import {
+  coreLogEvents,
+  expectCoreLog,
+  expectCoreLogWhys,
+} from "@/test/core-log";
+import { drainWaitUntil } from "@/test/wait-until";
 import { PURCHASE_DIFF_SYNC_METADATA_KEY } from "./job-purchase-diff.service";
 import { jobSyncService } from "./job-sync.service";
+import { dispatchJobFailureNotification } from "./job-sync-state.service";
 
 const {
   captureExceptionMock,
@@ -36,6 +48,8 @@ const {
   syncMetadataFindUniqueMock,
   syncMetadataUpdateManyMock,
   syncMetadataUpsertMock,
+  stampMock,
+  checkMock,
   updateJobPurchaseByJobIdMock,
   refundJobMock,
   prismaTransactionMock,
@@ -69,6 +83,8 @@ const {
     syncMetadataFindUniqueMock: vi.fn(),
     syncMetadataUpdateManyMock: vi.fn(),
     syncMetadataUpsertMock: vi.fn(),
+    stampMock: vi.fn(),
+    checkMock: vi.fn<() => Promise<void> | undefined>(),
     updateJobPurchaseByJobIdMock: vi.fn(),
     refundJobMock: vi.fn(),
     prismaTransactionMock: vi.fn(),
@@ -78,6 +94,8 @@ const {
 vi.mock("@vercel/related-projects", () => ({
   withRelatedProject: (opts: { defaultHost: string }) => opts.defaultHost,
 }));
+
+vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
 
 vi.mock("@sentry/node", () => ({
   captureException: captureExceptionMock,
@@ -124,8 +142,8 @@ vi.mock("@sokosumi/masumi", async (importOriginal) => ({
   }),
 }));
 
-vi.mock("@/clients/masumi-payment.client", () => ({
-  paymentClient: paymentClientFactoryMock,
+vi.mock("@/clients/masumi", () => ({
+  masumiClients: () => ({ payment: paymentClientFactoryMock() }),
 }));
 
 vi.mock("@/clients/email.client", () => ({
@@ -141,7 +159,14 @@ vi.mock("@/config/env", () => ({
       "stakeholder2@example.com",
     ],
     JOB_FAILURE_WEBHOOK_URL: "https://hooks.example.com/job-failure",
-    NETWORK: "Preprod",
+    PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS:
+      process.env.PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS?.split(",") ?? [],
+    PREPROD_JOB_FAILURE_WEBHOOK_URL:
+      process.env.PREPROD_JOB_FAILURE_WEBHOOK_URL,
+    NETWORK: process.env.NETWORK,
+    DATABASE_SCHEMA_SHARED: process.env.DATABASE_SCHEMA_SHARED ?? "public",
+    DATABASE_SCHEMA_MAINNET: process.env.DATABASE_SCHEMA_MAINNET ?? "public",
+    NETWORK_PREPROD_ENABLED: process.env.NETWORK_PREPROD_ENABLED === "true",
     RESEND_FROM_EMAIL: "no-reply@example.com",
   }),
   getWebAppBaseUrl: () => "https://app.sokosumi.test",
@@ -227,7 +252,6 @@ vi.mock("@sokosumi/email", () => ({
 }));
 
 const originalFetch = global.fetch;
-let consoleInfoSpy: ReturnType<typeof vi.spyOn>;
 
 function createJobEvent(
   overrides: Record<string, unknown> = {},
@@ -359,6 +383,45 @@ function mockPurchaseDiff(
   jobPurchaseFindManyMock.mockResolvedValue([{ externalId, job }]);
 }
 
+const mainnetScope = {
+  network: "mainnet",
+  networkDb: prisma,
+  sharedDb: prisma,
+  netTransactionOnce: prismaTransactionMock,
+} as unknown as NetworkScope;
+
+/** Mainnet's real lease: every write runs on the client as given. */
+const mainnetLease = networkSyncLease(
+  mainnetScope,
+  { key: "jobs-sync", ownerToken: "owner" } as AcquiredSyncLock,
+  null,
+);
+
+const preprodScope = {
+  ...mainnetScope,
+  network: "preprod",
+} as unknown as NetworkScope;
+
+/**
+ * Preprod's lease with its fence replaced: `stampMock` and `checkMock` stand
+ * for the fence's statements, a write runs on the client as given.
+ */
+const preprodLease = {
+  stamp: stampMock,
+  check: checkMock,
+  write: <T>(work: (db: NetworkDb) => Promise<T>) =>
+    work(preprodScope.networkDb),
+  writeShared: <T>(work: (db: SharedDb) => Promise<T>) => work(prisma),
+};
+
+function createPreprodOptions() {
+  return {
+    ...createExecutionOptions(),
+    scope: preprodScope,
+    lease: preprodLease,
+  };
+}
+
 function createExecutionOptions(
   overrides: Partial<{
     abortSignal: AbortSignal;
@@ -367,6 +430,8 @@ function createExecutionOptions(
   }> = {},
 ) {
   return {
+    scope: mainnetScope,
+    lease: mainnetLease,
     abortSignal: new AbortController().signal,
     deadlineMs: Date.now() + 60_000,
     shouldContinue: () => true,
@@ -421,13 +486,14 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       syncMetadataFindUniqueMock,
       syncMetadataUpdateManyMock,
       syncMetadataUpsertMock,
+      stampMock,
+      checkMock,
       updateJobPurchaseByJobIdMock,
       refundJobMock,
       prismaTransactionMock,
     ]) {
       mock.mockReset();
     }
-    consoleInfoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
 
     paymentClientFactoryMock.mockReturnValue({
       getPurchaseByBlockchainIdentifier: getPurchaseByBlockchainIdentifierMock,
@@ -436,6 +502,8 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     getPurchasesDiffMock.mockResolvedValue(ok([]));
     jobPurchaseFindManyMock.mockResolvedValue([]);
     syncMetadataFindUniqueMock.mockResolvedValue(null);
+    stampMock.mockResolvedValue(undefined);
+    checkMock.mockReturnValue(undefined);
     prismaTransactionMock.mockImplementation(async (callback) => {
       return await callback(syncTransactionClient);
     });
@@ -472,8 +540,8 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   afterEach(() => {
-    consoleInfoSpy.mockRestore();
     global.fetch = originalFetch;
+    vi.unstubAllEnvs();
   });
 
   it("backfills missing purchases and continues syncing in the same run", async () => {
@@ -590,6 +658,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_refund",
       syncTransactionClient,
     );
@@ -625,15 +694,16 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
 
     await jobSyncService.syncUnfinishedJobs(createExecutionOptions());
 
-    expect(consoleInfoSpy).toHaveBeenCalledWith(
-      "[sync/jobs/purchase-backfill] Found 1 jobs needing a purchase backfill",
+    const runEvent = coreLogEvents().find(
+      (event) => event.operation === "job_sync",
     );
-    expect(consoleInfoSpy).toHaveBeenCalledWith(
-      "[sync/jobs/agent] Found 1 jobs for agent sync",
-    );
-    expect(consoleInfoSpy).toHaveBeenCalledWith(
-      "[sync/jobs/refund] Found 1 jobs pending local refund",
-    );
+    expect(runEvent?.jobSync).toMatchObject({
+      phases: {
+        purchaseBackfill: { found: 1, stopped: null },
+        agent: { found: 1 },
+        refund: { found: 1, processed: 1 },
+      },
+    });
   });
 
   it("reconciles purchase-state payment failures without running the standard sync pipeline", async () => {
@@ -665,6 +735,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_payment_failed",
       syncTransactionClient,
     );
@@ -705,6 +776,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_purchase_action_failed",
       syncTransactionClient,
     );
@@ -717,10 +789,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to backfill a purchase that does not match the job's terms", async () => {
-    expectConsole(
-      "error",
-      "Resolved purchase does not match job terms; refusing purchase backfill for job job_1",
-    );
+    expectCoreLogWhys("error", "Refused to attach a purchase to its job", [
+      "The purchase the payment node resolved for the job's blockchain identifier does not match the job's terms",
+    ]);
     const pendingJob = createJob({
       purchase: null,
       status: SokosumiJobStatus.PAYMENT_PENDING,
@@ -755,9 +826,12 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to write a diff purchase for a different blockchain identifier", async () => {
-    expectConsole(
+    expectCoreLogWhys(
       "error",
-      "Diff purchase is for a different blockchain identifier than job job_1; refusing purchase",
+      "Refused to apply a changed purchase to its job, because their blockchain identifiers differ",
+      [
+        "The stored purchase id joins the purchase to this job, but the purchase is for another blockchain identifier",
+      ],
     );
     // The externalId join says the row is ours, so a different identifier is
     // corruption on one side or the other. Writing it would stamp another
@@ -934,10 +1008,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to backfill a purchase signed for a different agent", async () => {
-    expectConsole(
-      "error",
-      "Resolved purchase does not match job terms; refusing purchase backfill for job job_1",
-    );
+    expectCoreLogWhys("error", "Refused to attach a purchase to its job", [
+      "The purchase the payment node resolved for the job's blockchain identifier does not match the job's terms",
+    ]);
     const pendingJob = createJob({
       purchase: null,
       status: SokosumiJobStatus.PAYMENT_PENDING,
@@ -966,10 +1039,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to backfill a purchase charged at a different price", async () => {
-    expectConsole(
-      "error",
-      "Resolved purchase does not match job terms; refusing purchase backfill for job job_1",
-    );
+    expectCoreLogWhys("error", "Refused to attach a purchase to its job", [
+      "The purchase the payment node resolved for the job's blockchain identifier does not match the job's terms",
+    ]);
     const pendingJob = createJob({
       purchase: null,
       status: SokosumiJobStatus.PAYMENT_PENDING,
@@ -997,10 +1069,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to backfill a purchase belonging to a different seller", async () => {
-    expectConsole(
-      "error",
-      "Resolved purchase does not match job terms; refusing purchase backfill for job job_1",
-    );
+    expectCoreLogWhys("error", "Refused to attach a purchase to its job", [
+      "The purchase the payment node resolved for the job's blockchain identifier does not match the job's terms",
+    ]);
     const pendingJob = createJob({
       purchase: null,
       status: SokosumiJobStatus.PAYMENT_PENDING,
@@ -1031,10 +1102,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to backfill a purchase with different metadata", async () => {
-    expectConsole(
-      "error",
-      "Resolved purchase does not match job terms; refusing purchase backfill for job job_1",
-    );
+    expectCoreLogWhys("error", "Refused to attach a purchase to its job", [
+      "The purchase the payment node resolved for the job's blockchain identifier does not match the job's terms",
+    ]);
     const pendingJob = createJob({
       purchase: null,
       status: SokosumiJobStatus.PAYMENT_PENDING,
@@ -1088,10 +1158,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to backfill a new job missing its required amount snapshot", async () => {
-    expectConsole(
-      "error",
-      "Resolved purchase does not match job terms; refusing purchase backfill for job job_1",
-    );
+    expectCoreLogWhys("error", "Refused to attach a purchase to its job", [
+      "The purchase the payment node resolved for the job's blockchain identifier does not match the job's terms",
+    ]);
     const pendingJob = createJob({
       purchase: null,
       purchaseAmounts: null,
@@ -1108,10 +1177,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to backfill a purchase settled through the other rail", async () => {
-    expectConsole(
-      "error",
-      "Resolved purchase does not match job terms; refusing purchase backfill for job job_1",
-    );
+    expectCoreLogWhys("error", "Refused to attach a purchase to its job", [
+      "The purchase the payment node resolved for the job's blockchain identifier does not match the job's terms",
+    ]);
     const pendingJob = createJob({
       purchase: null,
       status: SokosumiJobStatus.PAYMENT_PENDING,
@@ -1141,10 +1209,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to backfill an untyped purchase for an explicitly-railed job", async () => {
-    expectConsole(
-      "error",
-      "Resolved purchase does not match job terms; refusing purchase backfill for job job_1",
-    );
+    expectCoreLogWhys("error", "Refused to attach a purchase to its job", [
+      "The purchase the payment node resolved for the job's blockchain identifier does not match the job's terms",
+    ]);
     const pendingJob = createJob({
       purchase: null,
       status: SokosumiJobStatus.PAYMENT_PENDING,
@@ -1173,10 +1240,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to backfill a legacy job with a missing deadline instead of throwing", async () => {
-    expectConsole(
-      "error",
-      "Resolved purchase does not match job terms; refusing purchase backfill for job job_1",
-    );
+    expectCoreLogWhys("error", "Refused to attach a purchase to its job", [
+      "The purchase the payment node resolved for the job's blockchain identifier does not match the job's terms",
+    ]);
     // The purchase selector deliberately admits legacy paid jobs with a null
     // payByTime. Terms that cannot be verified must be refused, not crash.
     const pendingJob = createJob({
@@ -1210,10 +1276,9 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("refuses to backfill when the job has no input hash to match on", async () => {
-    expectConsole(
-      "error",
-      "Resolved purchase does not match job terms; refusing purchase backfill for job job_1",
-    );
+    expectCoreLogWhys("error", "Refused to attach a purchase to its job", [
+      "The purchase the payment node resolved for the job's blockchain identifier does not match the job's terms",
+    ]);
     const pendingJob = createJob({
       purchase: null,
       status: SokosumiJobStatus.PAYMENT_PENDING,
@@ -1284,6 +1349,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_missing_purchase",
       syncTransactionClient,
     );
@@ -1319,6 +1385,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_null_payby_fallback",
       syncTransactionClient,
     );
@@ -1356,6 +1423,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_null_on_chain",
       syncTransactionClient,
     );
@@ -1412,6 +1480,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_stale_reconciliation",
       syncTransactionClient,
     );
@@ -1471,6 +1540,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     );
 
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_needs_refund",
       syncTransactionClient,
     );
@@ -1531,6 +1601,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     );
 
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_needs_refund",
       syncTransactionClient,
     );
@@ -1595,7 +1666,11 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("still reconciles refunds when the purchase diff throws", async () => {
-    expectConsole("error", "[sync/jobs/purchase-diff] Diff sync failed");
+    expectCoreLogWhys(
+      "error",
+      "Could not sync changed purchases from the payment node",
+      ["The purchase diff threw before it finished"],
+    );
     const reconciliationJob = createJob({
       id: "job_missing_purchase",
       status: SokosumiJobStatus.PAYMENT_FAILED,
@@ -1606,17 +1681,45 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       pendingLocalRefunds: [reconciliationJob],
     });
     jobFindUniqueMock.mockResolvedValueOnce(reconciliationJob);
-    getPurchasesDiffMock.mockRejectedValueOnce(new Error("diff exploded"));
+    // The diff relays proxy bodies and writes provider notes: its text stays out.
+    getPurchasesDiffMock.mockRejectedValueOnce(
+      new Error("diff exploded quoting PRIVATE-MARKER-7c1"),
+    );
 
     await jobSyncService.syncUnfinishedJobs(createExecutionOptions());
 
     // An unexpected throw in the diff must not take the refund phase with it.
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_missing_purchase",
       syncTransactionClient,
     );
     expect(captureExceptionMock).toHaveBeenCalled();
+    expect(JSON.stringify(coreLogEvents())).not.toContain("PRIVATE-MARKER");
   });
+
+  it.each([
+    { layout: "split", shared: "shared", mainnet: "mainnet", captured: 0 },
+    { layout: "today's", shared: "public", mainnet: "public", captured: 1 },
+  ])(
+    "reports $captured refund deadlocks to Sentry on $layout layout",
+    async ({ shared, mainnet, captured }) => {
+      vi.stubEnv("DATABASE_SCHEMA_SHARED", shared);
+      vi.stubEnv("DATABASE_SCHEMA_MAINNET", mainnet);
+      expectCoreLog("error", "Could not reconcile a job's refund");
+      mockInitialJobQueries({ pendingLocalRefunds: [createJob()] });
+      const deadlock = Object.assign(
+        new Error("Raw query failed. Code: `40P01`. deadlock detected"),
+        { code: "P2010" },
+      );
+      refundJobMock.mockRejectedValueOnce(deadlock);
+
+      await jobSyncService.syncUnfinishedJobs(createExecutionOptions());
+
+      expect(refundJobMock).toHaveBeenCalledOnce();
+      expect(captureExceptionMock).toHaveBeenCalledTimes(captured);
+    },
+  );
 
   it("skips new events and notifications when the agent status hash is unchanged", async () => {
     mockInitialJobQueries({
@@ -1777,11 +1880,14 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     expect(sourceImportEnqueueMock).toHaveBeenCalledWith(
       "event_2",
       "[result](https://example.com/report.pdf)",
+      prisma,
     );
     expect(publishJobStatusDataMock).toHaveBeenCalledWith({
-      agentId: "agent_1",
+      network: "mainnet",
+      workspaceId: "11111111-1111-7111-8111-111111111111",
       userId: "user_1",
       jobId: "job_1",
+      agentId: "agent_1",
       jobStatus: SokosumiJobStatus.COMPLETED,
       jobStatusSettled: true,
     });
@@ -1908,10 +2014,14 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     expect(createNotificationMock).not.toHaveBeenCalled();
   });
 
-  it("reports job-failure webhook HTTP errors to Sentry with response context", async () => {
-    requestFetchMock.mockResolvedValue(
-      new Response("kaboom", { status: 500, statusText: "Server Error" }),
+  it("drains the Mainnet job-failure webhook and reports HTTP errors", async () => {
+    vi.stubEnv("NETWORK", "Mainnet");
+    const warnings = expectCoreLog(
+      "warn",
+      "Could not deliver a job failure webhook",
     );
+    const response = Promise.withResolvers<Response>();
+    requestFetchMock.mockReturnValue(response.promise);
 
     const updatedFailedJob = createJob({
       status: SokosumiJobStatus.PAYMENT_FAILED,
@@ -1945,21 +2055,151 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     );
     jobFindUniqueMock.mockResolvedValueOnce(updatedFailedJob);
 
-    await jobSyncService.syncUnfinishedJobs(createExecutionOptions());
+    let drain: Promise<string[]>;
+    try {
+      await expect(
+        runAsBackgroundWork(
+          () => jobSyncService.syncUnfinishedJobs(createExecutionOptions()),
+          { syncRunId: "jobs-test-run" },
+        ),
+      ).resolves.toEqual(expect.objectContaining({ processed: 1 }));
+      expect(sendEmailMock).toHaveBeenCalledTimes(1);
+      drain = drainWaitUntil();
+      expect(await Promise.race([drain, setImmediate("pending")])).toBe(
+        "pending",
+      );
+    } finally {
+      response.resolve(
+        new Response("kaboom", { status: 500, statusText: "Server Error" }),
+      );
+    }
+    expect(await drain).toEqual([]);
+    expect(requestFetchMock).toHaveBeenCalledTimes(1);
+    expect(requestFetchMock).toHaveBeenCalledWith(
+      "https://hooks.example.com/job-failure",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(JSON.parse(requestFetchMock.mock.lastCall?.[1].body)).toEqual({
+      network: "Mainnet",
+      agentId: "agent_1",
+      agentBlockchainIdentifier: "agent-chain-1",
+      agentName: "Display Name",
+      jobId: "job_1",
+      jobBlockchainIdentifier: "blockchain-job-1",
+      onChainStatus: "N/A",
+      agentStatus: SokosumiJobStatus.PAYMENT_FAILED,
+      result: "boom",
+      resultHash: "N/A",
+    });
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "job_failure_webhook",
+      jobId: "job_1",
+      userId: "user_1",
+      notificationType: "job-failure-webhook",
+      webhookUrl: "https://hooks.example.com",
+      syncRunId: "jobs-test-run",
+      responseStatus: 500,
+      failure: { errorName: "Error" },
+    });
+    expect(warnings[0]?.event).not.toHaveProperty("responseBody");
+    expect(captureMessageMock).not.toHaveBeenCalled();
+  });
 
-    await vi.waitFor(() => {
-      expect(captureMessageMock).toHaveBeenCalledWith(
-        "Failed to call job-failure webhook",
-        expect.objectContaining({
-          level: "warning",
-          extra: expect.objectContaining({
-            jobId: "job_1",
-            userId: "user_1",
-            notificationType: "job-failure-webhook",
-            responseStatus: 500,
-            responseBody: "kaboom",
-          }),
-        }),
+  describe("job failure alert routing by Network", () => {
+    let failedJob: Parameters<typeof dispatchJobFailureNotification>[0];
+
+    beforeEach(async () => {
+      failedJob = createJob({
+        status: SokosumiJobStatus.FAILED,
+      }) as typeof failedJob;
+      failedJob.agent.authorContactEmail = "author@example.com";
+      vi.stubEnv("NETWORK", "Mainnet");
+      vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+      vi.stubEnv("PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS", undefined);
+      vi.stubEnv("PREPROD_JOB_FAILURE_WEBHOOK_URL", undefined);
+
+      const { renderJobFailureNotificationEmail } =
+        await vi.importActual<typeof import("@sokosumi/email")>(
+          "@sokosumi/email",
+        );
+      renderJobFailureNotificationEmailMock.mockImplementation(
+        renderJobFailureNotificationEmail,
+      );
+    }, 30_000);
+
+    it.each([
+      ["true", "Mainnet"],
+      ["false", "Preprod"],
+    ])(
+      "uses the existing destinations with NETWORK_PREPROD_ENABLED=%s and labels the alert %s",
+      async (preprodEnabled, label) => {
+        vi.stubEnv("NETWORK", "Preprod");
+        vi.stubEnv("NETWORK_PREPROD_ENABLED", preprodEnabled);
+        vi.stubEnv(
+          "PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS",
+          "preprod-ops@example.com",
+        );
+        vi.stubEnv(
+          "PREPROD_JOB_FAILURE_WEBHOOK_URL",
+          "https://hooks.example.com/preprod",
+        );
+
+        await dispatchJobFailureNotification(
+          failedJob,
+          "mainnet",
+          sendEmailMock,
+        );
+
+        expect(sendEmailMock).toHaveBeenCalledExactlyOnceWith({
+          to: ["author@example.com"],
+          bcc: ["stakeholder1@example.com", "stakeholder2@example.com"],
+          tag: "job-failure-notification",
+          subject: "Sokosumi - Job job_1 failed",
+          html: expect.stringContaining(`>${label}<`),
+        });
+        expect(requestFetchMock).toHaveBeenCalledExactlyOnceWith(
+          "https://hooks.example.com/job-failure",
+          expect.objectContaining({ method: "POST" }),
+        );
+        expect(
+          JSON.parse(requestFetchMock.mock.lastCall?.[1].body).network,
+        ).toBe(label);
+      },
+    );
+
+    it("sends nothing for a Preprod Job without Preprod destinations", async () => {
+      await dispatchJobFailureNotification(failedJob, "preprod", sendEmailMock);
+
+      expect(requestFetchMock).not.toHaveBeenCalled();
+      expect(sendEmailMock).not.toHaveBeenCalled();
+      expect(captureExceptionMock).not.toHaveBeenCalled();
+    });
+
+    it("uses only the configured Preprod ops destinations for a Preprod Job", async () => {
+      vi.stubEnv(
+        "PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS",
+        "preprod-ops@example.com",
+      );
+      vi.stubEnv(
+        "PREPROD_JOB_FAILURE_WEBHOOK_URL",
+        "https://hooks.example.com/preprod",
+      );
+
+      await dispatchJobFailureNotification(failedJob, "preprod", sendEmailMock);
+
+      expect(sendEmailMock).toHaveBeenCalledExactlyOnceWith({
+        to: ["author@example.com"],
+        bcc: ["preprod-ops@example.com"],
+        tag: "job-failure-notification",
+        subject: "[Preprod] Sokosumi - Job job_1 failed",
+        html: expect.stringContaining(">Preprod<"),
+      });
+      expect(requestFetchMock).toHaveBeenCalledExactlyOnceWith(
+        "https://hooks.example.com/preprod",
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(JSON.parse(requestFetchMock.mock.lastCall?.[1].body).network).toBe(
+        "Preprod",
       );
     });
   });
@@ -2027,9 +2267,11 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       locale: "en",
     });
     expect(publishJobStatusDataMock).toHaveBeenCalledWith({
-      agentId: "agent_1",
+      network: "mainnet",
+      workspaceId: "11111111-1111-7111-8111-111111111111",
       userId: "user_1",
       jobId: "job_1",
+      agentId: "agent_1",
       jobStatus: SokosumiJobStatus.PAYMENT_FAILED,
       jobStatusSettled: false,
     });
@@ -2188,7 +2430,11 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       },
       syncTransactionClient,
     );
-    expect(sourceImportEnqueueMock).toHaveBeenCalledWith("event_2", "done");
+    expect(sourceImportEnqueueMock).toHaveBeenCalledWith(
+      "event_2",
+      "done",
+      prisma,
+    );
     expect(refundJobMock).not.toHaveBeenCalled();
     expect(renderJobFailureNotificationEmailMock).toHaveBeenCalledWith({
       network: "Preprod",
@@ -2204,9 +2450,11 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       locale: "en",
     });
     expect(publishJobStatusDataMock).toHaveBeenCalledWith({
-      agentId: "agent_1",
+      network: "mainnet",
+      workspaceId: "11111111-1111-7111-8111-111111111111",
       userId: "user_1",
       jobId: "job_1",
+      agentId: "agent_1",
       jobStatus: SokosumiJobStatus.PAYMENT_FAILED,
       jobStatusSettled: false,
     });
@@ -2287,9 +2535,11 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       locale: "en",
     });
     expect(publishJobStatusDataMock).toHaveBeenCalledWith({
-      agentId: "agent_1",
+      network: "mainnet",
+      workspaceId: "11111111-1111-7111-8111-111111111111",
       userId: "user_1",
       jobId: "job_1",
+      agentId: "agent_1",
       jobStatus: SokosumiJobStatus.PAYMENT_FAILED,
       jobStatusSettled: false,
     });
@@ -2460,9 +2710,11 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     expect(sourceImportEnqueueMock).not.toHaveBeenCalled();
     expect(refundJobMock).not.toHaveBeenCalled();
     expect(publishJobStatusDataMock).toHaveBeenCalledWith({
-      agentId: "agent_1",
+      network: "mainnet",
+      workspaceId: "11111111-1111-7111-8111-111111111111",
       userId: "user_1",
       jobId: "job_1",
+      agentId: "agent_1",
       jobStatus: SokosumiJobStatus.REFUND_RESOLVED,
       jobStatusSettled: false,
     });
@@ -2526,9 +2778,11 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     expect(sourceImportEnqueueMock).not.toHaveBeenCalled();
     expect(refundJobMock).not.toHaveBeenCalled();
     expect(publishJobStatusDataMock).toHaveBeenCalledWith({
-      agentId: "agent_1",
+      network: "mainnet",
+      workspaceId: "11111111-1111-7111-8111-111111111111",
       userId: "user_1",
       jobId: "job_1",
+      agentId: "agent_1",
       jobStatus: SokosumiJobStatus.DISPUTE_RESOLVED,
       jobStatusSettled: false,
     });
@@ -2587,7 +2841,13 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("does not fail the sync when webhook, email, or ably publishing fails", async () => {
-    expectConsole("error", "Error publishing job status data");
+    expectCoreLog("warn", "Could not deliver a job failure webhook");
+    const errors = expectCoreLogWhys(
+      "error",
+      "Could not publish a job's new status to its owner's live view",
+      ["Publishing the status to Ably failed"],
+      ["ably down"],
+    );
     // Failed rather than completed: the failure alert is the only thing a job
     // still mails and the only thing that posts the webhook (SOK-930), so a
     // completed job here would leave two of these three refusals unreached.
@@ -2634,6 +2894,45 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     expect(sendEmailMock).toHaveBeenCalled();
     expect(requestFetchMock).toHaveBeenCalled();
     expect(publishJobStatusDataMock).toHaveBeenCalled();
+    expect(errors[0]?.event).toMatchObject({
+      operation: "job_sync",
+      job: { id: "job_1", status: SokosumiJobStatus.FAILED },
+    });
+  });
+
+  it("logs a failed source import without the result it read", async () => {
+    const errors = expectCoreLogWhys(
+      "error",
+      "Could not queue the sources a job's result links to",
+      ["Queueing the source import from the result failed"],
+    );
+    mockInitialJobQueries({ unfinished: [createJob()] });
+    fetchAgentJobStatusMock.mockReturnValue(
+      ok({
+        status: "completed",
+        result: "done",
+        input_schema: null,
+        statusHash: "new-hash",
+      }),
+    );
+    jobFindUniqueMock.mockResolvedValueOnce(createJob());
+    // An import error can quote the agent's result.
+    sourceImportEnqueueMock.mockRejectedValueOnce(
+      new Error('link "Confidential merger with Acme" sk_live_abc123 failed'),
+    );
+
+    await jobSyncService.syncUnfinishedJobs(createExecutionOptions());
+
+    expect(sourceImportEnqueueMock).toHaveBeenCalled();
+    expect(errors[0]?.event).toMatchObject({
+      operation: "job_sync",
+      job: { id: "job_1" },
+      jobEvent: { id: "event_2" },
+      failure: { errorName: "Error" },
+    });
+    const drained = JSON.stringify(errors[0]?.event);
+    expect(drained).not.toContain("Confidential merger");
+    expect(drained).not.toContain("sk_live");
   });
 
   it("awaits Resend batch flush so sync waitUntil covers delivery", async () => {
@@ -2749,6 +3048,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     expect(sourceImportEnqueueMock).toHaveBeenCalledWith(
       "event_2",
       "[report](https://example.com/out.pdf)",
+      prisma,
     );
   });
 
@@ -2930,17 +3230,22 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_refund",
       syncTransactionClient,
     );
   });
 
   it("does not count thrown job sync failures as processed", async () => {
-    expectConsole(
+    const errors = expectCoreLogWhys(
       "error",
-      "[sync/jobs/agent] Failed to sync agent status for job job_1",
+      "Could not sync a job's agent status",
+      ["Applying the agent's job status threw"],
     );
-    const syncError = new Error("event write failed");
+    // A write error can quote what the agent returned.
+    const syncError = new Error(
+      'Invalid `create()` invocation: result "Confidential merger with Acme" sk_live_abc123',
+    );
 
     mockInitialJobQueries({
       unfinished: [
@@ -2998,6 +3303,15 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     expect(withScopeMock).toHaveBeenCalled();
     expect(setExtrasMock).toHaveBeenCalledWith({ jobId: "job_1" });
     expect(captureExceptionMock).toHaveBeenCalledWith(syncError, undefined);
+    // Only safe fields reach the drain; Sentry keeps the full error.
+    expect(errors[0]?.event).toMatchObject({
+      jobSyncPhase: "agent",
+      job: { id: "job_1" },
+      failure: { errorName: "Error" },
+    });
+    const drained = JSON.stringify(errors[0]?.event);
+    expect(drained).not.toContain("Confidential merger");
+    expect(drained).not.toContain("sk_live");
   });
 
   it("stops processing when already canceled before work starts", async () => {
@@ -3081,7 +3395,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("still counts the job as processed when email delivery fails transiently", async () => {
-    expectConsole("warn", "[job-sync-email-batch] suppressed external failure");
+    expectCoreLog("warn", "Kept a transient external failure out of Sentry");
     const initialJob = createJob({ status: SokosumiJobStatus.PROCESSING });
     const failedJob = createJob({
       status: SokosumiJobStatus.FAILED,
@@ -3197,9 +3511,10 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
   });
 
   it("propagates unexpected Prisma errors in the backfill path to Sentry", async () => {
-    expectConsole(
+    const errors = expectCoreLogWhys(
       "error",
-      "[sync/jobs/purchase-backfill] Failed to backfill the purchase for job job_1",
+      "Could not backfill a job's purchase",
+      ["Reading or attaching the purchase from the payment node threw"],
     );
     const job = createJob({
       purchase: null,
@@ -3225,5 +3540,216 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       unexpectedError,
       undefined,
     );
+    expect(errors[0]?.event).toMatchObject({
+      operation: "job_sync",
+      jobSyncPhase: "purchase-backfill",
+      job: { id: "job_1" },
+      failure: { errorName: "Error" },
+    });
+  });
+
+  describe("on Preprod, a write or request the tick's lease refuses", () => {
+    const lost = new SyncLeaseLost(
+      "Scheduled sync lease expired or changed owner",
+    );
+
+    it("ends the run at a refused backfill purchase: no failure logged, no later phase, no cursor", async () => {
+      const pendingBackfillJob = createJob({
+        purchase: null,
+        status: SokosumiJobStatus.PAYMENT_PENDING,
+      });
+      mockInitialJobQueries({
+        purchase: [pendingBackfillJob],
+        agent: [createJob({ id: "job_2" })],
+      });
+      getPurchaseByBlockchainIdentifierMock.mockReturnValue(
+        ok(
+          matchingResolvedPurchase(pendingBackfillJob, {
+            id: "purchase_backfilled",
+          }),
+        ),
+      );
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs({
+          ...createPreprodOptions(),
+          lease: {
+            ...preprodLease,
+            write: async () => {
+              throw lost;
+            },
+          },
+        }),
+      ).rejects.toBe(lost);
+
+      expect(getPurchasesDiffMock).not.toHaveBeenCalled();
+      expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
+      expect(fetchAgentJobStatusMock).not.toHaveBeenCalled();
+      expect(prismaJobFindManyMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("ends the run at a refused write of a changed purchase: no cursor after it, no later phase", async () => {
+      mockInitialJobQueries({});
+      mockPurchaseDiff(createJob(), {
+        id: "purchase_1",
+        onChainStatus: "RESULT_SUBMITTED",
+        nextAction: "NONE",
+        nextActionErrorType: null,
+        nextActionErrorNote: null,
+      });
+      stampMock.mockRejectedValueOnce(lost);
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+      ).rejects.toBe(lost);
+
+      expect(updateJobPurchaseByJobIdMock).not.toHaveBeenCalled();
+      // The first run's cursor only: the page is neither advanced nor drained.
+      expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+      expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: { cursorId: null, lastSyncedAt: expect.any(Date) },
+        }),
+      );
+      expect(syncMetadataUpdateManyMock).not.toHaveBeenCalled();
+      expect(prismaJobFindManyMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("logs and reports a job's own failure that comes after another job's refusal, then rethrows the refusal", async () => {
+      const errors = expectCoreLog(
+        "error",
+        "Could not sync a job's agent status",
+      );
+      mockInitialJobQueries({
+        agent: [
+          createJob({ id: "job_1", agentJobId: "remote-job-1" }),
+          createJob({ id: "job_2", agentJobId: "remote-job-2" }),
+        ],
+      });
+      let markRefused!: () => void;
+      const refused = new Promise<void>((resolve) => {
+        markRefused = resolve;
+      });
+      stampMock.mockImplementationOnce(async () => {
+        markRefused();
+        throw lost;
+      });
+      const crash = new Error("seller client crashed");
+      fetchAgentJobStatusMock.mockImplementation(
+        async (_agent: unknown, agentJobId: string) => {
+          if (agentJobId === "remote-job-1")
+            return ok({
+              status: "running",
+              result: null,
+              input_schema: null,
+              statusHash: "new-hash",
+            });
+          await refused;
+          // After the refused job has settled in its phase.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          throw crash;
+        },
+      );
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+      ).rejects.toBe(lost);
+
+      expect(errors[0]?.event).toMatchObject({ job: { id: "job_2" } });
+      expect(captureExceptionMock.mock.calls.map(([error]) => error)).toEqual([
+        crash,
+      ]);
+    });
+
+    it("starts no job of the phase after a refusal", async () => {
+      const jobs = [1, 2, 3, 4, 5, 6].map((n) =>
+        createJob({ id: `job_${n}`, agentJobId: `remote-job-${n}` }),
+      );
+      mockInitialJobQueries({ agent: jobs });
+      let markRefused!: () => void;
+      const refused = new Promise<void>((resolve) => {
+        markRefused = resolve;
+      });
+      stampMock.mockImplementationOnce(async () => {
+        markRefused();
+        throw lost;
+      });
+      fetchAgentJobStatusMock.mockImplementation(
+        async (_agent: unknown, agentJobId: string) => {
+          if (agentJobId === "remote-job-1")
+            return ok({
+              status: "running",
+              result: null,
+              input_schema: null,
+              statusHash: "new-hash",
+            });
+          await refused;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          return err("not found");
+        },
+      );
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+      ).rejects.toBe(lost);
+
+      // Five ran at once; the sixth was queued behind them and never asked.
+      expect(
+        fetchAgentJobStatusMock.mock.calls.map(([, agentJobId]) => agentJobId),
+      ).toEqual([1, 2, 3, 4, 5].map((n) => `remote-job-${n}`));
+    });
+
+    it.each([
+      // The backfill phase comes first: its five checks pass.
+      { phase: "purchase-backfill", passing: 5 },
+      // After the diff's one page request.
+      { phase: "purchase-transaction", passing: 6 },
+    ] as const)(
+      "asks the node for no $phase lookup after the lease's check refuses, and ends the run",
+      async ({ phase, passing }) => {
+        const jobs = Array.from({ length: 10 }, (_job, n) =>
+          createJob({
+            id: `job_${n}`,
+            blockchainIdentifier: `chain-${n}`,
+            ...(phase === "purchase-backfill" && {
+              purchase: null,
+              status: SokosumiJobStatus.PAYMENT_PENDING,
+            }),
+          }),
+        );
+        mockInitialJobQueries(
+          phase === "purchase-backfill"
+            ? { purchase: jobs }
+            : { purchaseTransaction: jobs },
+        );
+        for (let n = 0; n < passing; n++)
+          checkMock.mockReturnValueOnce(undefined);
+        checkMock.mockRejectedValue(lost);
+
+        await expect(
+          jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+        ).rejects.toBe(lost);
+
+        expect(getPurchaseByBlockchainIdentifierMock).toHaveBeenCalledTimes(5);
+      },
+    );
+
+    it("asks no seller after the lease's check refuses, and ends the run", async () => {
+      const jobs = Array.from({ length: 10 }, (_job, n) =>
+        createJob({ id: `job_${n}`, agentJobId: `remote-job-${n}` }),
+      );
+      mockInitialJobQueries({ agent: jobs });
+      // The diff's page request and five seller requests pass, the sixth
+      // seller request is refused.
+      for (let n = 0; n < 6; n++) checkMock.mockReturnValueOnce(undefined);
+      checkMock.mockRejectedValue(lost);
+      fetchAgentJobStatusMock.mockResolvedValue(err("not found"));
+
+      await expect(
+        jobSyncService.syncUnfinishedJobs(createPreprodOptions()),
+      ).rejects.toBe(lost);
+
+      expect(fetchAgentJobStatusMock).toHaveBeenCalledTimes(5);
+    });
   });
 });

@@ -6,11 +6,13 @@ import {
   writeJson,
   writeText,
 } from "./commands/command-helpers.js";
+import type { CliUpdate } from "./commands/update.js";
 
 export interface AuthWhoamiResult {
   user: UserIdentity;
   target: CliTargetConfig["target"];
   apiUrl: string;
+  cliUpdate?: CliUpdate;
 }
 
 export async function runAuthWhoami({
@@ -19,12 +21,19 @@ export async function runAuthWhoami({
   stdout,
   json = false,
   signal,
-}: CommandContext & { config: CliTargetConfig }): Promise<AuthWhoamiResult> {
+  cliUpdate,
+}: CommandContext & {
+  config: CliTargetConfig;
+  /** Started before the identity call so the version check runs alongside it. */
+  cliUpdate?: Promise<CliUpdate | null>;
+}): Promise<AuthWhoamiResult> {
   const user = await fetchUserIdentity(client, signal);
+  const update = await cliUpdate;
   const result: AuthWhoamiResult = {
     user,
     target: config.target,
     apiUrl: sanitizeApiUrl(config.apiUrl),
+    ...(update ? { cliUpdate: update } : {}),
   };
   if (json) writeJson(stdout, result);
   else {

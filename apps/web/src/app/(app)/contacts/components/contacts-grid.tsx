@@ -6,7 +6,6 @@ import {
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
-  useEffect,
   useRef,
   useState,
 } from "react";
@@ -43,11 +42,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useContactsGridInfiniteScroll } from "@/hooks/effects/use-contacts-grid-infinite-scroll";
 import { cn } from "@/lib/utils";
 import { type CellEdit, ContactCell } from "./contact-cell";
 import {
   AvatarStack,
   ChannelIcon,
+  CONTACT_AVATAR_FILL_CLASS,
   ContactAvatar,
   Dot,
   ListChip,
@@ -224,15 +225,7 @@ export function ContactsGrid({
   }
 
   // Infinite scroll: the sentinel under the last row asks for the next page.
-  useEffect(() => {
-    const node = sentinel.current;
-    if (!node || !hasMore) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) onLoadMore();
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasMore, onLoadMore]);
+  useContactsGridInfiniteScroll(sentinel, hasMore, onLoadMore);
 
   function relative(date: Date | string | null) {
     if (!date) return "";
@@ -285,6 +278,7 @@ export function ContactsGrid({
                 src={contact.avatarUrl}
                 email={primaryEmail(contact.channels)}
                 kind={contact.kind}
+                className={CONTACT_AVATAR_FILL_CLASS}
               />
               <button
                 type="button"
@@ -567,7 +561,7 @@ export function ContactsGrid({
 
   return (
     <div
-      className="min-w-0"
+      className="flex h-full min-h-0 min-w-0 flex-col"
       style={
         {
           "--sheet-sticky": `${ROW_NUMBER_WIDTH + columns[0].width}px`,
@@ -582,10 +576,7 @@ export function ContactsGrid({
         aria-rowcount={contacts.length}
         className="table-fixed border-separate border-spacing-0"
         style={{ width: gridWidth }}
-        containerClassName={cn(
-          "max-h-[calc(100dvh-10rem)]",
-          GRID_SCROLL_CONTAINER,
-        )}
+        containerClassName={cn("min-h-0 flex-1", GRID_SCROLL_CONTAINER)}
       >
         <colgroup>
           <col style={{ width: ROW_NUMBER_WIDTH }} />
@@ -593,9 +584,9 @@ export function ContactsGrid({
             <col key={column.id} style={{ width: column.width }} />
           ))}
         </colgroup>
-        <TableHeader className="bg-card-background sticky top-0 z-20">
+        <TableHeader className="bg-background sticky top-0 z-20 [&_th]:h-8">
           <TableRow className="hover:bg-transparent">
-            <TableHead className="bg-card-background sticky start-0 z-10 border-e border-b px-0">
+            <TableHead className="bg-background sticky start-0 z-10 border-e border-b px-0">
               <div className="flex items-center justify-center">
                 <Checkbox
                   aria-label={t("grid.selectAll")}
@@ -630,7 +621,7 @@ export function ContactsGrid({
                       : undefined
                   }
                   className={cn(
-                    "bg-card-background relative h-9 border-e border-b px-3",
+                    "bg-background relative h-8 border-e border-b px-3",
                     columnIndex === 0 && GRID_STICKY_FIRST_COLUMN,
                   )}
                 >
@@ -697,7 +688,7 @@ export function ContactsGrid({
                     "border-e border-b p-0 font-normal",
                   )}
                 >
-                  <div className="relative h-9">
+                  <div className="relative h-8">
                     <span
                       className={cn(
                         "text-muted-foreground absolute inset-0 flex items-center justify-center text-xs tabular-nums",
@@ -762,7 +753,7 @@ export function ContactsGrid({
       <p id={`${gridId}-keys`} hidden>
         {t("grid.keys")}
       </p>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t px-3 py-2">
+      <div className="border-border flex h-7 shrink-0 flex-wrap items-center justify-between gap-3 border-t px-3.5">
         <p role="status" className="text-muted-foreground text-xs">
           {footer}
         </p>

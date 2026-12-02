@@ -1,15 +1,16 @@
 import type { Newsletter } from "@sokosumi/database";
+import { ACTION_LABELS } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ACTION_CAPABILITIES,
   EXTERNAL_EFFECT_CAPABILITIES,
 } from "@/lib/soko-bot/action-receipts";
-import { ACTION_LABELS } from "@/lib/soko-bot/action-response";
 import {
   NEWSLETTER,
   NEWSLETTER_PROJECT_ID,
   NEWSLETTER_WORKSPACE_ID,
 } from "@/test/newsletter";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 // putNewsletter runs for real against this in-memory newsletter, so the save
 // under test is the one the settings page gets.
@@ -31,6 +32,10 @@ const m = vi.hoisted(() => ({
 vi.mock("@/config/env", () => ({
   getEnv: () => ({}),
   getWebAppBaseUrl: () => "https://app.example.com",
+}));
+// PostgreSQL's clock is the test clock here.
+vi.mock("@/lib/db/database-now", () => ({
+  databaseNow: async () => new Date(),
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
@@ -88,6 +93,7 @@ const CURRENT: Newsletter = {
   welcomeBody: "Thanks for joining",
 };
 const AUTHORIZED: AuthorizedSokoBotRuntime = {
+  provenance: { network: "mainnet" },
   turn: {
     id: "turn",
     sokoBotId: BOT_ID,
@@ -118,6 +124,7 @@ const AUTHORIZED: AuthorizedSokoBotRuntime = {
   },
   reader: { userId: "user", audience: "OWNER", sharedScope: null },
   classificationConfidence: 1,
+  scope: testNetworkScope(),
   toolCallLimit: 10,
   askedByKind: "OWNER",
 };
@@ -161,11 +168,17 @@ beforeEach(() => {
   }));
   // The owner typed this turn in their own chat.
   m.ownerTurn.mockResolvedValue({
+    id: "turn",
+    sokoBotId: BOT_ID,
+    workspaceId: NEWSLETTER_WORKSPACE_ID,
+    versionId: null,
     source: "CHAT",
     parentTurnId: null,
     askedByUserId: null,
+    requestedByUserId: "user",
     chainDepth: 0,
     chatMentionId: "mention",
+    sokoBot: { userId: "user" },
   });
   m.receipt.mockResolvedValue(null);
   m.receiptUpdate.mockResolvedValue({});

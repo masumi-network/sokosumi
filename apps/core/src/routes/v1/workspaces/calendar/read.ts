@@ -27,13 +27,16 @@ import {
 import { RUN_HORIZON_MS } from "@/services/task-schedule-runs.service";
 
 import { readContacts } from "./read-contacts.js";
+import { readLeave } from "./read-leave.js";
 import { readMarketing } from "./read-marketing.js";
+import { readMeetings } from "./read-meetings.js";
 import { readNewsletter } from "./read-newsletter.js";
 import {
   type CalendarAccessWhere,
   type CalendarCursor,
   type CalendarEntry,
   type CalendarReader,
+  collapseRunsByDay,
   compareEntries,
   type WorkspaceCalendarReadOptions,
   type WorkspaceCalendarReadQuery,
@@ -55,6 +58,8 @@ const READERS: Record<CalendarType, CalendarReader> = {
   contacts: readContacts,
   marketing: readMarketing,
   sokoBot: readSokoBot,
+  leave: readLeave,
+  meetings: readMeetings,
 };
 
 export async function getCalendarAccessWhere(
@@ -198,6 +203,8 @@ export function parseWorkspaceCalendarQuery(
     limit: query.limit,
     scope: query.scope,
     status: query.status,
+    collapse: query.collapse,
+    viewAs: query.viewAs,
   };
 }
 
@@ -211,7 +218,7 @@ function requestedTypes(query: WorkspaceCalendarReadQuery): CalendarType[] {
   );
 }
 
-/** Whether the request needs more than Tasks, and so an interactive session. */
+/** Whether the request needs more than Tasks, which only a person may read. */
 export function requestsFeatures(
   query: Pick<
     z.infer<typeof workspaceCalendarQuerySchema>,
@@ -251,6 +258,10 @@ export async function readWorkspaceCalendar(
     marketing: fromProjects && query.scope !== "owned",
     contacts: !options.projectId && !hasTaskOnlyFilter,
     sokoBot: !hasTaskOnlyFilter,
+    // Leave is the workspace's, like follow-ups.
+    leave: !options.projectId && !hasTaskOnlyFilter,
+    // So are the team's connected calendars.
+    meetings: !options.projectId && !hasTaskOnlyFilter,
   };
   const types = requestedTypes(query).filter((type) => applies[type]);
 
@@ -304,7 +315,12 @@ export async function readWorkspaceCalendar(
   const hasMore = merged.length > page.length;
 
   return {
-    items: page,
+    // The cursor stays on the raw page; the client stitches a schedule's day
+    // that crosses a page boundary by summing `count`.
+    items:
+      query.collapse === "day"
+        ? collapseRunsByDay(page, query.timeZone ?? "UTC")
+        : page,
     pagination: {
       cursor: query.requestedCursor,
       limit: query.limit,

@@ -1,12 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -24,20 +22,26 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 export function SeoStatisticsDialog({
   model,
   source,
+  chooseSearchProperty = false,
+  selectionContext,
+  onClose = () => model.setDialog(null),
 }: {
   model: SeoWorkspaceModel;
   source?: SeoStatisticsProvider;
+  onClose?: () => void;
+  chooseSearchProperty?: boolean;
+  selectionContext?: string;
 }) {
   const t = useTranslations("App.Seo");
   const forms = {
-    search_console: useSeoStatistics(model, "search_console"),
+    search_console: useSeoStatistics(model, "search_console", selectionContext),
     ga4: useSeoStatistics(model, "ga4"),
   };
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !model.pending) model.setDialog(null);
+        if (!open && !model.pending) onClose();
       }}
     >
       <DialogContent
@@ -63,6 +67,9 @@ export function SeoStatisticsDialog({
               key={provider}
               form={forms[provider]}
               focused={provider === source}
+              chooseProperty={
+                chooseSearchProperty && provider === "search_console"
+              }
             />
           ))}
         </div>
@@ -72,16 +79,6 @@ export function SeoStatisticsDialog({
             <p>{t("statistics.shared")}</p>
           ) : null}
         </div>
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={model.pending}
-            onClick={() => model.setDialog(null)}
-          >
-            {t("close")}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -2,19 +2,27 @@ import * as Sentry from "@sentry/node";
 import {
   AgentEntryType,
   AgentStatus,
-  type Prisma,
   RiskClassification,
 } from "@sokosumi/database";
 import {
   isV2RegistryIdentifier,
   normalizeMasumiPaymentUnit,
 } from "@sokosumi/masumi";
-
-import { registryClient } from "@/clients/masumi-registry.client";
-import { openrouterClient } from "@/clients/openrouter.client";
+import { createError } from "evlog";
+import { type masumiClients, requireSameMasumiNetwork } from "@/clients/masumi";
+import type { openrouterClient } from "@/clients/openrouter.client";
 import { getEnv } from "@/config/env";
-import { getAgentDescription, getCardanoV2ReadySources } from "@/helpers/agent";
-import prisma from "@/lib/db/prisma";
+import { getAgentDescription } from "@/helpers/agent";
+import { cardanoV2ReadySources } from "@/lib/agent-catalog/availability";
+import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
+import {
+  createCoreLogger,
+  emitCoreError,
+  emitCoreWarning,
+  logCoreWarning,
+} from "@/lib/evlog";
+import { networkKey } from "@/lib/network";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getEnvSecrets, redactSecrets } from "@/lib/secret-redaction";
 
 import {
@@ -40,6 +48,10 @@ import {
 } from "./agent-sync.projection.js";
 import { syncCardanoV2RailReadiness } from "./agent-sync.readiness.js";
 import { evaluateRevisionExposureGuard } from "./agent-sync.revision-guard.js";
+import {
+  isNetworkSyncRefusal,
+  type networkSyncLease,
+} from "./network-sync-lease.js";
 
 const AGENT_SUMMARY_SYNC_LIMIT = 20;
 /**
@@ -54,6 +66,26 @@ const AGENT_SYNC_BATCH_SIZE = 50;
 interface SyncExecutionOptions {
   abortSignal: AbortSignal;
   shouldContinue: () => boolean;
+}
+
+type Lease = ReturnType<typeof networkSyncLease>;
+type ProjectionLease = Pick<Lease, "stamp" | "write" | "writeShared">;
+type RegistrySyncOptions = SyncExecutionOptions & {
+  lease: ProjectionLease & Pick<Lease, "writeCursor">;
+  resetCursor?: boolean;
+};
+type SummarySyncOptions = SyncExecutionOptions & Pick<Lease, "write">;
+
+const REGISTRY_SYNC_OPERATION = "agent_registry_sync";
+const SUMMARY_SYNC_OPERATION = "agent_summary_sync";
+const REGISTRY_ENTRY_FIX =
+  "The registry owner must fix the entry; the next agents sync reads it again once it changes.";
+const REGISTRY_ENTRY_UNSTORABLE =
+  "The registry entry has a value Core cannot store";
+
+/** Where a run stopped early, for its summary event; null when it did not. */
+interface SyncRunStop {
+  stopped: string | null;
 }
 
 /**
@@ -75,17 +107,20 @@ interface SyncExecutionOptions {
  * by an order of magnitude.
  */
 async function findAgentIdsByIdentifierCaseInsensitive(
+  scope: NetworkScope,
   agentIdentifier: string,
 ): Promise<string[]> {
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT "id" FROM "Agent"
+  const rows = await scope.networkDb.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM ${scope.networkTable("Agent")}
     WHERE lower("blockchainIdentifier") = lower(${agentIdentifier})`;
   return rows.map((row) => row.id);
 }
 
 async function quarantineInvalidRegistryEntry(
+  scope: NetworkScope,
   entry: RegistryDiffEntry,
   issue: string,
+  write: Lease["write"],
 ): Promise<void> {
   // Do not run the full normalizer here: this path exists precisely because a
   // nested registry value may be null or malformed. Only the identifier is
@@ -100,8 +135,15 @@ async function quarantineInvalidRegistryEntry(
     },
   });
   if (typeof agentIdentifier !== "string" || agentIdentifier.length === 0) {
-    console.error(
-      `[sync/agents] Cannot quarantine registry entry without a valid agentIdentifier: ${issue}`,
+    emitCoreError(
+      // Where the entry is invalid is detail, so a field.
+      { operation: REGISTRY_SYNC_OPERATION, registryIssue: issue },
+      {
+        message:
+          "Could not quarantine a registry entry that cannot be stored, because it has no agent identifier",
+        why: REGISTRY_ENTRY_UNSTORABLE,
+        fix: `${REGISTRY_ENTRY_FIX} Sentry has the rejected entry.`,
+      },
     );
     return;
   }
@@ -112,33 +154,47 @@ async function quarantineInvalidRegistryEntry(
       : agentIdentifier,
   };
   const version = resolveRegistryAgentVersion(normalizedEntry);
-  console.error(
-    `[sync/agents] Quarantining registry entry ${normalizedEntry.agentIdentifier}: ${issue}`,
+  emitCoreError(
+    {
+      operation: REGISTRY_SYNC_OPERATION,
+      agent: { identifier: normalizedEntry.agentIdentifier },
+      registryIssue: issue,
+    },
+    {
+      message:
+        "Quarantined a registry entry that cannot be stored; its agent is marked invalid",
+      why: REGISTRY_ENTRY_UNSTORABLE,
+      fix: REGISTRY_ENTRY_FIX,
+    },
   );
-  const identifierMatchIds =
-    await findAgentIdsByIdentifierCaseInsensitive(agentIdentifier);
+  const identifierMatchIds = await findAgentIdsByIdentifierCaseInsensitive(
+    scope,
+    agentIdentifier,
+  );
 
   // Invalidate only this revision or an older canonical row. Preserve
   // administrator visibility choice: a later corrected registry entry can
   // restore status, but must never silently re-enable a hidden agent.
-  await prisma.agent.updateMany({
-    where: {
-      OR: [
-        ...(version.isValid
-          ? [
-              {
-                registryIdentity: version.registryIdentity,
-                registryVersion: { lte: version.registryVersion },
-              },
-            ]
-          : []),
-        ...(identifierMatchIds.length > 0
-          ? [{ id: { in: identifierMatchIds } }]
-          : []),
-      ],
-    },
-    data: { status: AgentStatus.INVALID },
-  });
+  await write((db) =>
+    db.agent.updateMany({
+      where: {
+        OR: [
+          ...(version.isValid
+            ? [
+                {
+                  registryIdentity: version.registryIdentity,
+                  registryVersion: { lte: version.registryVersion },
+                },
+              ]
+            : []),
+          ...(identifierMatchIds.length > 0
+            ? [{ id: { in: identifierMatchIds } }]
+            : []),
+        ],
+      },
+      data: { status: AgentStatus.INVALID },
+    }),
+  );
 }
 
 /** Stable, comparable rendering of a pricing set for the reprice audit log. */
@@ -177,11 +233,11 @@ function reportAgentRepricing(
   next: string,
 ): void {
   // Routine and intended, so info: the record, not an alarm.
-  console.info("[sync/agents] Registry pricing changed for a live agent", {
-    agentIdentifier,
-    previousPricing: previous,
-    nextPricing: next,
-  });
+  createCoreLogger({
+    operation: REGISTRY_SYNC_OPERATION,
+    agent: { identifier: agentIdentifier },
+    agentRepricing: { previous, next },
+  }).emit();
   Sentry.captureMessage("Registry pricing changed for a live agent", {
     level: "info",
     tags: { error_type: "agent_repriced" },
@@ -195,7 +251,7 @@ function reportAgentRepricing(
  * rows.
  */
 async function replaceAgentPricing(
-  tx: Prisma.TransactionClient,
+  tx: NetworkDb,
   pricingId: string,
   pricing: ParsedAgentPricing,
   agentIdentifier: string,
@@ -265,8 +321,10 @@ async function replaceAgentPricing(
 }
 
 async function upsertRegistryAgent(
+  scope: NetworkScope,
   entry: RegistryDiffEntry,
   pricing: ParsedAgentPricing,
+  lease: ProjectionLease,
 ): Promise<void> {
   const version = resolveRegistryAgentVersion(entry);
   const registryFields = buildRegistryAgentFields(entry, version);
@@ -290,7 +348,7 @@ async function upsertRegistryAgent(
     openApiSpecUrl: true,
     isShown: true,
   } as const;
-  const existingByRegistryIdentity = await prisma.agent.findUnique({
+  const existingByRegistryIdentity = await scope.networkDb.agent.findUnique({
     where: { registryIdentity: version.registryIdentity },
     select: existingAgentSelect,
   });
@@ -300,17 +358,18 @@ async function upsertRegistryAgent(
   const existing =
     existingByRegistryIdentity ??
     (isV2RegistryIdentifier(entry.agentIdentifier)
-      ? await prisma.agent.findFirst({
+      ? await scope.networkDb.agent.findFirst({
           where: {
             id: {
               in: await findAgentIdsByIdentifierCaseInsensitive(
+                scope,
                 entry.agentIdentifier,
               ),
             },
           },
           select: existingAgentSelect,
         })
-      : await prisma.agent.findUnique({
+      : await scope.networkDb.agent.findUnique({
           where: { blockchainIdentifier: entry.agentIdentifier },
           select: existingAgentSelect,
         }));
@@ -324,8 +383,20 @@ async function upsertRegistryAgent(
     existing &&
     existing.blockchainIdentifier !== entry.agentIdentifier
   ) {
-    console.warn(
-      `[sync/agents] Malformed V2 entry ${entry.agentIdentifier} collides with canonical identity ${version.registryIdentity}; skipping`,
+    emitCoreWarning(
+      {
+        operation: REGISTRY_SYNC_OPERATION,
+        agent: {
+          identifier: entry.agentIdentifier,
+          registryIdentity: version.registryIdentity,
+        },
+      },
+      {
+        message:
+          "Skipped a malformed V2 registry entry that collides with an existing agent",
+        why: "Its version suffix is invalid, and its full identifier equals another agent's registry identity",
+        fix: REGISTRY_ENTRY_FIX,
+      },
     );
     return;
   }
@@ -345,43 +416,45 @@ async function upsertRegistryAgent(
     // The cost is that an admin re-reviews a re-registered agent. That is the
     // correct place for the decision — a human who can actually tell whether
     // this is the same product.
-    await prisma.agent.create({
-      data: {
-        blockchainIdentifier: entry.agentIdentifier,
-        registryIdentity: version.registryIdentity,
-        registryVersion: version.registryVersion,
-        ...registryFields,
-        tags: { connect: tagReferences },
-        riskClassification: RiskClassification.MINIMAL,
-        isShown: getEnv().SHOW_AGENTS_BY_DEFAULT,
-        pricing: {
-          create: {
-            pricingType: pricing.pricingType,
-            ...(pricing.fixedPricingAmounts
-              ? {
-                  fixedPricing: {
-                    create: {
-                      amounts: {
-                        createMany: {
-                          data: pricing.fixedPricingAmounts,
+    await lease.write((db) =>
+      db.agent.create({
+        data: {
+          blockchainIdentifier: entry.agentIdentifier,
+          registryIdentity: version.registryIdentity,
+          registryVersion: version.registryVersion,
+          ...registryFields,
+          tags: { connect: tagReferences },
+          riskClassification: RiskClassification.MINIMAL,
+          isShown: getEnv().SHOW_AGENTS_BY_DEFAULT,
+          pricing: {
+            create: {
+              pricingType: pricing.pricingType,
+              ...(pricing.fixedPricingAmounts
+                ? {
+                    fixedPricing: {
+                      create: {
+                        amounts: {
+                          createMany: {
+                            data: pricing.fixedPricingAmounts,
+                          },
                         },
                       },
                     },
-                  },
-                }
-              : {}),
+                  }
+                : {}),
+            },
+          },
+          paymentSources: {
+            create: buildPaymentSourcesCreate(paymentSourceRows),
+          },
+          exampleOutput: {
+            createMany: {
+              data: exampleOutputRows,
+            },
           },
         },
-        paymentSources: {
-          create: buildPaymentSourcesCreate(paymentSourceRows),
-        },
-        exampleOutput: {
-          createMany: {
-            data: exampleOutputRows,
-          },
-        },
-      },
-    });
+      }),
+    );
     return;
   }
 
@@ -424,11 +497,12 @@ async function upsertRegistryAgent(
   // Agent_blockchainIdentifier_key exactly as this block exists to prevent.
   const conflictingByIdentifier =
     existing.blockchainIdentifier !== entry.agentIdentifier
-      ? await prisma.agent.findFirst({
+      ? await scope.networkDb.agent.findFirst({
           where: {
             id: {
               in: (
                 await findAgentIdsByIdentifierCaseInsensitive(
+                  scope,
                   entry.agentIdentifier,
                 )
               ).filter((agentId) => agentId !== existing.id),
@@ -446,7 +520,8 @@ async function upsertRegistryAgent(
   // Scalars refresh on every diff. A V2 revision promotion additionally
   // replaces registry-owned collections and invalidates the generated summary
   // so the stable Agent row never presents a mixture of two revisions.
-  await prisma.$transaction(async (tx) => {
+  await scope.netTransactionOnce(async (tx) => {
+    await lease.stamp(tx);
     if (conflictingByIdentifier && conflictingByIdentifier.id !== existing.id) {
       await tx.job.updateMany({
         where: {
@@ -570,9 +645,13 @@ async function upsertRegistryAgent(
   // Deep-link retargeting runs after the park commits — see the function's
   // note on why it must stay out of the transaction.
   if (conflictingByIdentifier && conflictingByIdentifier.id !== existing.id) {
-    await retargetDuplicateAgentNotifications(
-      conflictingByIdentifier.id,
-      existing.id,
+    await lease.writeShared((db) =>
+      retargetDuplicateAgentNotifications(
+        db,
+        scope.network,
+        conflictingByIdentifier.id,
+        existing.id,
+      ),
     );
   }
 }
@@ -591,15 +670,11 @@ function getRegistryEntryLogIdentifier(entry: unknown): string {
 
 function shouldStopSync(
   options: SyncExecutionOptions,
+  run: SyncRunStop,
   reason: string,
 ): boolean {
-  if (options.abortSignal.aborted) {
-    console.info(`Stopping sync operation: ${reason}`);
-    return true;
-  }
-
-  if (!options.shouldContinue()) {
-    console.info(`Stopping sync operation: ${reason}`);
+  if (options.abortSignal.aborted || !options.shouldContinue()) {
+    run.stopped = reason;
     return true;
   }
 
@@ -638,31 +713,78 @@ function isRollbackUnsafeEntry(entry: RegistryDiffEntry): boolean {
   );
 }
 
-async function syncRegistryAgents(
-  metadataKey: string,
-  options: SyncExecutionOptions & { resetCursor?: boolean },
-): Promise<void> {
-  const startedAt = Date.now();
-  console.info(
-    `[sync/agents] Starting registry sync (metadataKey=${metadataKey})`,
-  );
+interface RegistrySyncRun extends SyncRunStop {
+  metadataKey: string;
+  cursorReset: boolean;
+  batches: number;
+  processed: number;
+  quarantined: number;
+  deferred: number;
+}
 
+type CoreLogger = ReturnType<typeof createCoreLogger>;
+
+/**
+ * Runs after the agents cron response, so the run is one standalone event:
+ * its counts, where it stopped early, and the failure that ended it.
+ */
+async function syncRegistryAgents(
+  scope: NetworkScope,
+  registry: Pick<
+    ReturnType<typeof masumiClients>["registry"],
+    "network" | "getAgentsDiff"
+  >,
+  metadataKey: string,
+  options: RegistrySyncOptions,
+): Promise<void> {
+  requireSameMasumiNetwork(scope, registry);
+  const run: RegistrySyncRun = {
+    metadataKey: networkKey(scope.network, metadataKey),
+    cursorReset: false,
+    batches: 0,
+    processed: 0,
+    quarantined: 0,
+    deferred: 0,
+    stopped: null,
+  };
+  const log = createCoreLogger({ operation: REGISTRY_SYNC_OPERATION });
+  try {
+    await runRegistrySync(scope, registry, metadataKey, options, run, log);
+  } finally {
+    log.set({ agentRegistrySync: run });
+    log.emit();
+  }
+}
+
+async function runRegistrySync(
+  scope: NetworkScope,
+  registry: Pick<
+    ReturnType<typeof masumiClients>["registry"],
+    "network" | "getAgentsDiff"
+  >,
+  cursorName: string,
+  options: RegistrySyncOptions,
+  run: RegistrySyncRun,
+  log: CoreLogger,
+): Promise<void> {
+  const { metadataKey } = run;
   if (
-    shouldStopSync(options, "registry sync canceled before metadata lookup")
+    shouldStopSync(
+      options,
+      run,
+      "registry sync canceled before metadata lookup",
+    )
   ) {
     return;
   }
 
   if (options.resetCursor) {
-    await prisma.syncMetadata.deleteMany({
-      where: { key: metadataKey },
-    });
-    console.info(
-      "[sync/agents] Cursor reset requested — replaying the full registry diff",
-    );
+    await options.lease.writeCursor(cursorName, null);
+    // Cursor reset requested — replaying the full registry diff.
+    run.cursorReset = true;
   }
 
-  const metadata = await prisma.syncMetadata.findUnique({
+  const metadata = await scope.sharedDb.syncMetadata.findUnique({
     where: {
       key: metadataKey,
     },
@@ -673,33 +795,31 @@ async function syncRegistryAgents(
   // Loaded once per run: readiness was refreshed immediately before this sync
   // (route ordering), and V2 pricing projection prefers purchase-ready
   // sources so listed prices match hireable sources.
-  const cardanoV2ReadySources = await getCardanoV2ReadySources();
+  const readySources = await cardanoV2ReadySources(scope);
   // Units Sokosumi can convert to credits, for the advisory unbillable-source
   // check below. Normalized so "" / "lovelace" compare as one unit, matching
   // how projectSourcePricing stores them.
   const creditCostUnits = new Set(
-    (await prisma.creditCost.findMany({ select: { unit: true } })).map(
+    (await scope.networkDb.creditCost.findMany({ select: { unit: true } })).map(
       (creditCost) => normalizeMasumiPaymentUnit(creditCost.unit),
     ),
   );
-  let totalProcessedCount = 0;
-  let totalQuarantinedCount = 0;
-  let totalDeferredCount = 0;
   // Closed by the first readiness success, which also resets the cursor and
   // replays everything deferred while it was open.
-  const deferRollbackUnsafeEntries = cardanoV2ReadySources.length === 0;
-  let batchCount = 0;
+  const deferRollbackUnsafeEntries = readySources.length === 0;
 
   // Loop batches within the run's time budget (shouldStopSync consults the
   // handler deadline) instead of one 50-entry batch per cron run — the full
   // replay that follows a cursor reset would otherwise freeze status
   // propagation for hours.
   while (true) {
-    if (shouldStopSync(options, "registry sync canceled before diff request")) {
+    if (
+      shouldStopSync(options, run, "registry sync canceled before diff request")
+    ) {
       return;
     }
 
-    const entriesResult = await registryClient.getAgentsDiff(
+    const entriesResult = await registry.getAgentsDiff(
       lastSyncedAt,
       cursorId,
       AGENT_SYNC_BATCH_SIZE,
@@ -710,11 +830,15 @@ async function syncRegistryAgents(
     if (entriesResult.isErr()) {
       // The registry client caps this string, but its content is still the
       // far side's, and a proxy that echoes request headers would put
-      // REGISTRY_API_KEY inside it. Sentry redacts in `beforeSend`; stdout
+      // MAINNET_REGISTRY_API_KEY inside it. Sentry redacts in `beforeSend`; stdout
       // has no such hook.
-      console.error(
-        "[sync/agents] Error in diff sync operation:",
-        redactSecrets(entriesResult.error, getEnvSecrets()),
+      log.error(
+        createError({
+          message: "Could not read the agent registry diff",
+          why: "The registry did not return the agent diff",
+          cause: new Error(redactSecrets(entriesResult.error, getEnvSecrets())),
+          fix: "The next agents sync retries from the same cursor. If it fails every run, check the registry service and the registry key for this Network.",
+        }),
       );
       return;
     }
@@ -723,7 +847,7 @@ async function syncRegistryAgents(
     if (entries.length === 0) {
       break;
     }
-    batchCount++;
+    run.batches++;
 
     // Validate every registry-controlled value that fans out into bounded
     // Prisma columns before any batch writes. Schema-invalid entries are
@@ -741,19 +865,23 @@ async function syncRegistryAgents(
     );
 
     for (const tag of tags) {
-      if (shouldStopSync(options, "registry sync canceled during tag upsert")) {
+      if (
+        shouldStopSync(options, run, "registry sync canceled during tag upsert")
+      ) {
         return;
       }
 
-      await prisma.tag.upsert({
-        where: {
-          name: tag,
-        },
-        create: {
-          name: tag,
-        },
-        update: {},
-      });
+      await options.lease.write((db) =>
+        db.tag.upsert({
+          where: {
+            name: tag,
+          },
+          create: {
+            name: tag,
+          },
+          update: {},
+        }),
+      );
     }
 
     // Entries fully handled (upserted or deliberately deferred). The cursor
@@ -765,15 +893,27 @@ async function syncRegistryAgents(
     let lastProcessedCursor: RegistryEntryCursor | null = null;
     for (const [entryIndex, entry] of entries.entries()) {
       if (
-        shouldStopSync(options, "registry sync canceled during agent upsert")
+        shouldStopSync(
+          options,
+          run,
+          "registry sync canceled during agent upsert",
+        )
       ) {
         return;
       }
 
       const entryCursor = getRegistryEntryCursor(entry);
       if (!entryCursor) {
-        console.error(
-          "[sync/agents] Registry entry has invalid cursor fields; stopping batch for retry",
+        log.error(
+          createError({
+            message:
+              "A registry entry has invalid cursor fields, so the batch stopped for a retry",
+            why: "Its id or statusUpdatedAt is missing or invalid, and advancing past it could skip later registry changes",
+            fix: "The next agents sync retries the batch. If it stops here every run, the registry must fix the entry.",
+          }),
+          {
+            agent: { identifier: getRegistryEntryLogIdentifier(entry) },
+          },
         );
         Sentry.captureMessage("Registry entry has invalid cursor fields", {
           level: "error",
@@ -786,8 +926,13 @@ async function syncRegistryAgents(
       try {
         const storageIssue = storageIssues[entryIndex];
         if (storageIssue) {
-          await quarantineInvalidRegistryEntry(entry, storageIssue);
-          totalQuarantinedCount++;
+          await quarantineInvalidRegistryEntry(
+            scope,
+            entry,
+            storageIssue,
+            options.lease.write,
+          );
+          run.quarantined++;
           processedEntryCount++;
           lastProcessedCursor = entryCursor;
           continue;
@@ -796,33 +941,49 @@ async function syncRegistryAgents(
         // past it, and the readiness transition that lifts the fence resets
         // the cursor so the whole registry is replayed with the fence open.
         if (deferRollbackUnsafeEntries && isRollbackUnsafeEntry(entry)) {
-          totalDeferredCount++;
+          run.deferred++;
           processedEntryCount++;
           lastProcessedCursor = entryCursor;
           continue;
         }
         const normalizedEntry = normalizeRegistryEntry(entry);
         const pricing = resolveEntryPricing(
+          scope,
           normalizedEntry,
-          cardanoV2ReadySources,
+          readySources,
         );
         warnOnUnbillableReadyV2Sources(
+          scope,
           normalizedEntry,
-          cardanoV2ReadySources,
+          readySources,
           creditCostUnits,
         );
-        await upsertRegistryAgent(normalizedEntry, pricing);
+        await upsertRegistryAgent(
+          scope,
+          normalizedEntry,
+          pricing,
+          options.lease,
+        );
         processedEntryCount++;
         lastProcessedCursor = entryCursor;
       } catch (error) {
+        if (isNetworkSyncRefusal(error, scope.network)) throw error;
         // Failure (infra error, or a data shape the defensive parsing above
         // did not anticipate): stop the batch WITHOUT advancing the cursor
         // past this entry so the next run retries it. Transient errors
         // self-heal; a persistently failing entry keeps the cursor parked and
         // pages via Sentry rather than being silently dropped.
-        console.error(
-          `[sync/agents] Upsert failed for entry ${getRegistryEntryLogIdentifier(entry)}; stopping batch for retry:`,
-          error,
+        log.error(
+          createError({
+            message:
+              "Could not save an agent from the registry, so the batch stopped for a retry",
+            why: "The database write of the agent failed",
+            fix: "The next agents sync retries this entry. If it fails every run, read error.cause and fix the entry's data or the database error.",
+            cause: error instanceof Error ? error : undefined,
+          }),
+          {
+            agent: { identifier: getRegistryEntryLogIdentifier(entry) },
+          },
         );
         Sentry.captureException(error);
         batchHadError = true;
@@ -831,33 +992,30 @@ async function syncRegistryAgents(
     }
 
     if (
-      shouldStopSync(options, "registry sync canceled before metadata update")
+      shouldStopSync(
+        options,
+        run,
+        "registry sync canceled before metadata update",
+      )
     ) {
       return;
     }
 
     if (processedEntryCount === 0 || lastProcessedCursor === null) {
-      console.warn(
-        "[sync/agents] No entries processed; cursor not advanced (batch will be retried)",
-      );
+      logCoreWarning(log, {
+        message:
+          "The agents sync processed no registry entry, so its cursor did not move",
+        why: "The batch stopped at its first entry",
+        fix: "The next agents sync retries the batch; the error on this event says why it stopped.",
+      });
       return;
     }
 
-    await prisma.syncMetadata.upsert({
-      where: {
-        key: metadataKey,
-      },
-      create: {
-        key: metadataKey,
-        cursorId: lastProcessedCursor.id,
-        lastSyncedAt: lastProcessedCursor.statusUpdatedAt,
-      },
-      update: {
-        cursorId: lastProcessedCursor.id,
-        lastSyncedAt: lastProcessedCursor.statusUpdatedAt,
-      },
+    await options.lease.writeCursor(cursorName, {
+      cursorId: lastProcessedCursor.id,
+      lastSyncedAt: lastProcessedCursor.statusUpdatedAt,
     });
-    totalProcessedCount += processedEntryCount;
+    run.processed += processedEntryCount;
 
     if (batchHadError) {
       // Cursor is parked at the contiguous prefix; next run retries.
@@ -869,23 +1027,55 @@ async function syncRegistryAgents(
     lastSyncedAt = lastProcessedCursor.statusUpdatedAt;
     cursorId = lastProcessedCursor.id;
   }
-
-  console.info(
-    `[sync/agents] Completed registry sync (batches=${batchCount}, processed=${totalProcessedCount}, quarantined=${totalQuarantinedCount}, deferred=${totalDeferredCount}, durationMs=${Date.now() - startedAt})`,
-  );
 }
 
-async function syncAgentSummaries(
-  options: SyncExecutionOptions,
-): Promise<void> {
-  const startedAt = Date.now();
-  console.info("[sync/agents-summary] Starting summary sync");
+interface SummarySyncRun extends SyncRunStop {
+  candidates: number;
+  updated: number;
+  skippedNoDescription: number;
+  skippedNoSummary: number;
+  declined: number;
+  failed: number;
+}
 
-  if (shouldStopSync(options, "summary sync canceled before loading agents")) {
+/** Runs after the agents-summary cron response: one standalone event per run. */
+async function syncAgentSummaries(
+  scope: NetworkScope,
+  model: Pick<typeof openrouterClient, "generateAgentSummary">,
+  options: SummarySyncOptions,
+): Promise<void> {
+  const run: SummarySyncRun = {
+    candidates: 0,
+    updated: 0,
+    skippedNoDescription: 0,
+    skippedNoSummary: 0,
+    declined: 0,
+    failed: 0,
+    stopped: null,
+  };
+  // Created before the run, so the event's duration covers it.
+  const log = createCoreLogger({ operation: SUMMARY_SYNC_OPERATION });
+  try {
+    await runSummarySync(scope, model, options, run);
+  } finally {
+    log.set({ agentSummarySync: run });
+    log.emit();
+  }
+}
+
+async function runSummarySync(
+  scope: NetworkScope,
+  model: Pick<typeof openrouterClient, "generateAgentSummary">,
+  options: SummarySyncOptions,
+  run: SummarySyncRun,
+): Promise<void> {
+  if (
+    shouldStopSync(options, run, "summary sync canceled before loading agents")
+  ) {
     return;
   }
 
-  const agentsWithoutSummary = await prisma.agent.findMany({
+  const agentsWithoutSummary = await scope.networkDb.agent.findMany({
     where: {
       status: AgentStatus.ONLINE,
       isShown: true,
@@ -901,69 +1091,79 @@ async function syncAgentSummaries(
     },
     take: AGENT_SUMMARY_SYNC_LIMIT,
   });
-  console.info(
-    `[sync/agents-summary] Loaded candidates (count=${agentsWithoutSummary.length})`,
-  );
-
-  let updatedCount = 0;
-  let skippedNoDescriptionCount = 0;
-  let skippedNoSummaryCount = 0;
-  let declinedCount = 0;
-  let failedCount = 0;
+  run.candidates = agentsWithoutSummary.length;
 
   for (const agent of agentsWithoutSummary) {
-    if (shouldStopSync(options, "summary sync canceled during agent loop")) {
+    if (
+      shouldStopSync(options, run, "summary sync canceled during agent loop")
+    ) {
       return;
     }
 
     const description = getAgentDescription(agent);
     if (!description) {
-      skippedNoDescriptionCount++;
+      run.skippedNoDescription++;
       continue;
     }
 
     try {
-      const result = await openrouterClient.generateAgentSummary(description, {
+      const result = await model.generateAgentSummary(description, {
         abortSignal: options.abortSignal,
       });
       if (!result) {
-        skippedNoSummaryCount++;
+        run.skippedNoSummary++;
         continue;
       }
 
       if (
-        shouldStopSync(options, "summary sync canceled before summary write")
+        shouldStopSync(
+          options,
+          run,
+          "summary sync canceled before summary write",
+        )
       ) {
         return;
       }
 
       // A decline is stored so the Agent leaves this candidate set; otherwise
       // it is picked again every run and can crowd out the rest of the batch.
-      await prisma.agent.update({
-        where: {
-          id: agent.id,
-        },
-        data:
-          result.kind === "summary"
-            ? { summary: result.text }
-            : // A decline changes nothing a viewer sees; keep the public
-              // `updatedAt` where it was.
-              { summaryDeclinedAt: new Date(), updatedAt: agent.updatedAt },
-      });
+      await options.write((db) =>
+        db.agent.update({
+          where: {
+            id: agent.id,
+          },
+          data:
+            result.kind === "summary"
+              ? { summary: result.text }
+              : // A decline changes nothing a viewer sees; keep the public
+                // `updatedAt` where it was.
+                { summaryDeclinedAt: new Date(), updatedAt: agent.updatedAt },
+        }),
+      );
       if (result.kind === "declined") {
-        declinedCount++;
+        run.declined++;
         continue;
       }
-      updatedCount++;
+      run.updated++;
     } catch (error) {
-      failedCount++;
-      console.error(`Failed to generate summary for agent ${agent.id}:`, error);
+      if (isNetworkSyncRefusal(error, scope.network)) throw error;
+      run.failed++;
+      // The AI call's error can quote the description and the update's the
+      // summary, so only the error's shape is logged.
+      emitCoreError(
+        {
+          operation: SUMMARY_SYNC_OPERATION,
+          agent: { id: agent.id },
+          failure: messageSafeErrorFields(error),
+        },
+        {
+          message: "Could not generate a summary for an agent",
+          why: "Generating or saving the summary failed",
+          fix: "The next agents-summary sync tries this agent again. If it fails every run, look up the error name and code under failure.",
+        },
+      );
     }
   }
-
-  console.info(
-    `[sync/agents-summary] Completed summary sync (updated=${updatedCount}, skippedNoDescription=${skippedNoDescriptionCount}, skippedNoSummary=${skippedNoSummaryCount}, declined=${declinedCount}, failed=${failedCount}, durationMs=${Date.now() - startedAt})`,
-  );
 }
 
 export const agentSyncService = {

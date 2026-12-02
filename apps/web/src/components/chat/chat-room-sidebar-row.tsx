@@ -10,6 +10,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Settings,
   Users,
 } from "lucide-react";
 import { type MotionProps, motion } from "motion/react";
@@ -34,10 +35,12 @@ import {
   CHAT_EDIT_CHANNEL_PARAM,
   chatRoomEditHref,
   chatRoomHref,
+  isChatRoomPathname,
   pathWithSearch,
 } from "@/app/chat/utils/chat-route-base";
 import { getActiveRoomIdFromSelection } from "@/components/chat/active-room-id";
 import { ChatRoomThreadRows } from "@/components/chat/chat-room-thread-rows";
+import { sokoBotSettingsHrefOfDirect } from "@/components/chat/direct-room-participants";
 import { RowCountMark } from "@/components/chat/mention-count-pill";
 import { notifyOrganizationChatRoomsChanged } from "@/components/chat/organization-chat-events";
 import {
@@ -60,6 +63,7 @@ import {
   useRoomRowAttention,
 } from "@/components/chat/room-row-attention";
 import { RoomWorkspaceTile } from "@/components/chat/room-workspace-tile";
+import { usePendingPathname } from "@/components/navigation-progress.client";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -86,8 +90,10 @@ import {
 } from "@/components/ui/sidebar";
 import {
   SIDEBAR_ROW_LABEL_CLASS,
+  SIDEBAR_ROW_LABEL_INSET_CLASS,
   SIDEBAR_ROW_LINK_CLASS,
 } from "@/components/ui/sidebar-classes";
+import { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
 import { CHAT_MESSAGE_PARAM } from "@/lib/utils/notification-href";
 
@@ -122,8 +128,16 @@ export interface ChatRoomSidebarRowProps {
   room: ChatRoom;
   href: string;
   label: string;
-  /** Optional secondary line (e.g. host org name on External guest rows). */
-  subtitle?: string;
+  /**
+   * Optional secondary line (e.g. host org name on External guest rows, your
+   * Soko Bot's status on its Direct).
+   */
+  subtitle?: ReactNode;
+  /**
+   * Shown at the end of the name's line, e.g. your Soko Bot's status on its
+   * Direct. Said after the name: "Juno, Working now".
+   */
+  status?: ReactNode;
   isActive: boolean;
   leading: ReactNode;
   onRoomUpdated: (room: ChatRoom) => void;
@@ -163,6 +177,17 @@ export interface ChatRoomSidebarRowProps {
    * tooltip and accessible name. Given, the row carries its Workspace tile.
    */
   workspaceName?: string | null | undefined;
+  /**
+   * A link of its own just before the room menu, shown at rest: the team's
+   * Soko Bots on your bot's Direct.
+   */
+  trailingLink?: ReactNode;
+  /**
+   * Console/settings href for a 1:1 Soko Bot Direct row in the active
+   * workspace (`null` hides it). Derived from `room` and the session user when
+   * omitted.
+   */
+  sokoBotSettingsHref?: string | null;
 }
 
 /**
@@ -244,11 +269,67 @@ function MentionBadge({
   );
 }
 
+/**
+ * The name, then a status at the end of its line, said in that order
+ * ("Juno, Working now"). Cutting it short is visual only: the words are
+ * spoken in full.
+ *
+ * In a narrow row the status gives way first, ending in an ellipsis and then
+ * going altogether, so the name keeps the line and stays whole. A translated
+ * status runs long ("Konnte nicht antworten" beside a focused row's menu in a
+ * 192px sidebar), and a row whose name is cut off no longer says who the
+ * Direct is with. `RoomRowStatusReveal` shows what was cut.
+ */
+export function RoomRowNameLine({
+  name,
+  status,
+}: {
+  name: ReactNode;
+  status: ReactNode;
+}) {
+  return (
+    <span className="flex min-w-0 items-baseline gap-2">
+      <span className="flex max-w-full min-w-0 shrink-0">{name}</span>
+      {/* `pr-1`: the menu button beside the row draws its focus ring 4px
+          outside its box (`ring-2` + `ring-offset-2`), and the label ends
+          at that box. The gap keeps the ring off the status's last letters. */}
+      <span className="sr-only">, </span>
+      <span className="ml-auto flex min-w-0 pr-1">{status}</span>
+    </span>
+  );
+}
+
+/**
+ * The status in full, on its own line under the row while the row's link has
+ * keyboard focus, so a status the name line shortened or dropped can still be
+ * read. In the flow, not over it: the rows below move down rather than being
+ * covered, so there is nothing to dismiss. Starts on the label column and
+ * wraps inside the sidebar. Hidden from assistive technology like the line
+ * itself: the link's name already carries the full words.
+ *
+ * Must directly follow the row's `peer/room-row` box.
+ */
+export function RoomRowStatusReveal({ status }: { status: ReactNode }) {
+  return (
+    <span
+      aria-hidden
+      data-slot="room-status-reveal"
+      className={cn(
+        SIDEBAR_ROW_LABEL_INSET_CLASS,
+        "hidden pr-2 pb-1 peer-has-[a:focus-visible]/room-row:block *:overflow-visible *:whitespace-normal",
+      )}
+    >
+      {status}
+    </span>
+  );
+}
+
 export function ChatRoomSidebarRow({
   room,
   href,
   label,
   subtitle,
+  status,
   isActive: routeIsActive,
   leading,
   onRoomUpdated,
@@ -259,11 +340,20 @@ export function ChatRoomSidebarRow({
   canManageSettings = false,
   elsewhere = false,
   workspaceName,
+  trailingLink,
+  sokoBotSettingsHref,
 }: ChatRoomSidebarRowProps) {
+  const { data: session } = useSession();
   const selectedPath = useRoomSelection();
+  const pendingPathname = usePendingPathname();
   const isActive = selectedPath
     ? getActiveRoomIdFromSelection(selectedPath) === room.id
     : routeIsActive;
+  // A click on another page's nav row takes the mark with it at once. Only
+  // the mark: the room is still the one on screen until that page arrives.
+  const isCurrent =
+    isActive &&
+    (pendingPathname === null || isChatRoomPathname(pendingPathname));
   // The open room reads for itself. Reorder mode: the link stands down.
   const intentRef = useRoomIntentPrefetch(href, !isActive && !reorderHandle);
 
@@ -290,6 +380,12 @@ export function ChatRoomSidebarRow({
   const hasTile = workspaceName != null;
   // Otherwise the tile stands in the menu's column and fades with it.
   const tileBesideColumn = hasTile && (hasRowCount || reorderHandle != null);
+  const resolvedSokoBotSettingsHref =
+    sokoBotSettingsHref !== undefined
+      ? sokoBotSettingsHref
+      : elsewhere || hasTile
+        ? null
+        : sokoBotSettingsHrefOfDirect(room, session?.user?.id);
 
   function runRoomAction(
     action: (
@@ -407,12 +503,33 @@ export function ChatRoomSidebarRow({
     </DropdownMenuItem>
   );
 
+  const botSettingsItem = resolvedSokoBotSettingsHref ? (
+    <DropdownMenuItem asChild>
+      <Link href={resolvedSokoBotSettingsHref}>
+        <Settings className="size-4" aria-hidden />
+        {tActions("settings")}
+      </Link>
+    </DropdownMenuItem>
+  ) : null;
+
+  const name = (
+    <span
+      className={cn(
+        "block min-w-0 truncate",
+        bold && "font-semibold text-foreground",
+        isMuted && !isCurrent && "text-muted-foreground",
+      )}
+    >
+      {label}
+    </span>
+  );
+
   const roomLink = (
     <Link
-      aria-current={isActive ? "page" : undefined}
+      aria-current={isCurrent ? "page" : undefined}
       className={cn(
         SIDEBAR_ROW_LINK_CLASS,
-        isMuted && !isActive && "opacity-60",
+        isMuted && !isCurrent && "opacity-60",
         // Reorder mode: a press moves the room, so the link stands down.
         reorderHandle && "pointer-events-none",
       )}
@@ -427,15 +544,7 @@ export function ChatRoomSidebarRow({
             It is drawn in the trailing cluster now, so only its announcement
             is left here, and a counted row must not keep a hole after the
             name for text nobody sees. */}
-        <span
-          className={cn(
-            "block min-w-0 truncate",
-            bold && "font-semibold text-foreground",
-            isMuted && !isActive && "text-muted-foreground",
-          )}
-        >
-          {label}
-        </span>
+        {status ? <RoomRowNameLine name={name} status={status} /> : name}
         {hasTile ? (
           <span className="sr-only">
             {tChannels("inWorkspace", { workspace: workspaceName })}
@@ -459,6 +568,14 @@ export function ChatRoomSidebarRow({
           // hole holds two boxes. They are the same 32px box, and a muted room
           // carries no badge, so one width serves both.
           (isMuted || hasRowCount) && "[@media(hover:none)]:w-16",
+          // A trailing link is its own 40px box (32px from `md`) and a gap
+          // clear of the menu's hit area, beside the menu, at rest too. From
+          // `md` the hole is 56px: the row's 8px gap still clears the link's
+          // box, and "Active just now" keeps its whole line in a 207px row.
+          trailingLink &&
+            (isMuted || hasRowCount
+              ? "[@media(hover:none)]:w-28 [@media(hover:none)]:md:w-24"
+              : "[@media(hover:none)]:w-20 [@media(hover:none)]:md:w-14"),
           // The Workspace tile stands in flow to the left of all that. These
           // carry `md:` too, or the `md:size-7` above would win at that width.
           hasTile &&
@@ -485,18 +602,26 @@ export function ChatRoomSidebarRow({
           // A Workspace tile rests in the menu's column as the bell does. Beside
           // a count or a handle it stands just left of that column, so the hole
           // grows by the tile. With both, `w-16` already clears all three.
-          hasRowCount && reorderHandle
-            ? "[@media(hover:hover)]:w-16"
-            : tileBesideColumn
-              ? "[@media(hover:hover)]:w-8"
-              : isMuted || isActive || reorderHandle || hasRowCount || hasTile
-                ? "[@media(hover:hover)]:size-4"
-                : [
-                    "[@media(hover:hover)]:size-0",
-                    "[@media(hover:hover)]:group-hover/room-row:size-4",
-                    "[@media(hover:hover)]:group-focus-within/room-row:size-4",
-                    "[@media(hover:hover)]:group-has-[[data-state=open]]/room-row:size-4",
-                  ],
+          // A trailing link shows at rest, left of the menu's column, and the
+          // name stops short of its whole box: menu, gap and link.
+          trailingLink
+            ? "[@media(hover:hover)]:w-20 [@media(hover:hover)]:md:w-14"
+            : hasRowCount && reorderHandle
+              ? "[@media(hover:hover)]:w-16"
+              : tileBesideColumn
+                ? "[@media(hover:hover)]:w-8"
+                : isMuted ||
+                    isCurrent ||
+                    reorderHandle ||
+                    hasRowCount ||
+                    hasTile
+                  ? "[@media(hover:hover)]:size-4"
+                  : [
+                      "[@media(hover:hover)]:size-0",
+                      "[@media(hover:hover)]:group-hover/room-row:size-4",
+                      "[@media(hover:hover)]:group-focus-within/room-row:size-4",
+                      "[@media(hover:hover)]:group-has-[[data-state=open]]/room-row:size-4",
+                    ],
         )}
         aria-hidden
       />
@@ -506,7 +631,7 @@ export function ChatRoomSidebarRow({
   const roomButton = (
     <SidebarMenuButton
       asChild
-      isActive={isActive}
+      isActive={isCurrent}
       // A guest row is one of the items allowed a second line (GLOSSARY.md,
       // "Sidebar row"): its host organisation line is one a 28px row has no
       // room for, so this row alone releases the height to hold it, down to
@@ -528,7 +653,10 @@ export function ChatRoomSidebarRow({
       {/* The row proper. Its marks and trailing cluster are centred on this
           box, and its hover reveals its own menu, so neither can drift onto
           the inset thread rows that follow it inside the same item. */}
-      <div data-slot="room-row-main" className="group/room-row relative">
+      <div
+        data-slot="room-row-main"
+        className="group/room-row peer/room-row relative"
+      >
         {roomButton}
         <div data-slot="room-trailing" className={TRAILING_CLUSTER_CLASS}>
           {hasTile ? (
@@ -563,6 +691,7 @@ export function ChatRoomSidebarRow({
                     <BellOff className="size-4 md:size-3.5" />
                   </span>
                 ) : null}
+                {trailingLink}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -649,6 +778,16 @@ export function ChatRoomSidebarRow({
                         )}
                       </>
                     ) : null}
+                    {botSettingsItem ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        {dismissSheetOnNavigate ? (
+                          <SheetClose asChild>{botSettingsItem}</SheetClose>
+                        ) : (
+                          botSettingsItem
+                        )}
+                      </>
+                    ) : null}
                     {canLeave ? (
                       <DropdownMenuItem
                         disabled={isPending || isLeaving}
@@ -667,6 +806,7 @@ export function ChatRoomSidebarRow({
           </div>
         </div>
       </div>
+      {status ? <RoomRowStatusReveal status={status} /> : null}
 
       {/* Room mute outranks everything a room can hold, so a muted room lists
           nothing. Reorder mode moves rows, and rows of differing height under

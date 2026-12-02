@@ -6,6 +6,8 @@
 import { createHash } from "node:crypto";
 import pg from "pg";
 import { getEnv } from "@/config/env";
+import { emitCoreError } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 let pool: pg.Pool | undefined;
 
@@ -23,7 +25,11 @@ export function relayDatabase(): pg.Pool | null {
     // An idle connection the relay's database dropped: the next query
     // reconnects, and must not take the process down meanwhile.
     pool.on("error", (error) =>
-      console.error("Buzz relay database connection lost", error.message),
+      emitCoreError(
+        { operation: "buzz_relay_database" },
+        { message: "Buzz relay database connection lost" },
+        { failure: messageSafeErrorFields(error) },
+      ),
     );
   }
   return pool;

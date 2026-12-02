@@ -8,7 +8,7 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 
 import { isAgentRunId } from "./names.mjs";
 import {
@@ -160,15 +160,23 @@ describe("withLock", () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "agent-db-lock-"));
     const file = path.join(dir, "lock");
     const order = [];
+    // The lock promises one holder at a time, not first come first served:
+    // start the second caller only once the first holds it.
+    let held;
+    const aHolds = new Promise((resolve) => {
+      held = resolve;
+    });
     const slow = withLock(
       file,
       async () => {
         order.push("a:start");
+        held();
         await new Promise((r) => setTimeout(r, 30));
         order.push("a:end");
       },
       { pollMs: 5 },
     );
+    await aHolds;
     const fast = withLock(file, async () => order.push("b"), { pollMs: 5 });
     await Promise.all([slow, fast]);
     assert.deepEqual(order, ["a:start", "a:end", "b"]);

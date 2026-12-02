@@ -6,25 +6,16 @@ import type {
   ContactList,
   ContactReplyState,
   ContactStage,
+  ContactXFollowState,
   PostContactsStageUndoData,
 } from "@sokosumi/core-client";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  Building2,
-  Download,
-  FileSpreadsheet,
-  GitMerge,
-  Globe,
-  ListPlus,
-  MoreHorizontal,
-  Table2,
-  UserPlus,
-  Users,
-} from "lucide-react";
+import { Clock, GitMerge, Users } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { parseAsString, parseAsStringLiteral, useQueryState } from "nuqs";
 import { useCallback, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { type ExternalToast, toast } from "sonner";
 import { useDebounce } from "use-debounce";
 import {
@@ -33,6 +24,7 @@ import {
   CONTACT_REPLY_STATES,
   CONTACT_SORTS,
   CONTACT_STAGES,
+  CONTACT_X_FOLLOWS,
   type ContactSort,
   contactEmails,
   contactQuery,
@@ -40,9 +32,13 @@ import {
   defaultDirection,
   isContactPreset,
   matchesContactSearch,
+  nextWeekFollowUp,
+  replaceVisibleSelection,
   smartFilterOf,
 } from "@/app/contacts/contacts-view";
+import { FundraisingLink } from "@/app/fundraising/components/fundraising-link";
 import { EmptyState } from "@/components/common/empty-state";
+import { PageSearchField } from "@/components/page-search-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -54,22 +50,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  HOLDER_CLASS,
-  HOLDER_ITEM_CLASS,
-} from "@/components/ui/holder-surface";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { contactsService } from "@/lib/services/contacts.client";
 import type { ContactsSyncState } from "@/lib/soko-bot/connect-prompt";
-import { cn } from "@/lib/utils";
 import { AddContactDialog } from "./add-contact-dialog";
 import { CompaniesView } from "./companies-view";
 import { CompanyHeader } from "./company-header";
@@ -84,13 +68,23 @@ import {
   ContactsBulkBar,
   ContactsFilterBar,
 } from "./contacts-toolbar";
-import { ContactsPresetTabs, ContactsViewMenus } from "./contacts-views-bar";
+import { ContactsViewMenus } from "./contacts-views-bar";
+import {
+  ContactsWorkspaceHeader,
+  SIDE_ROOM_HEADING_ID,
+} from "./contacts-workspace-header";
 import { DuplicatesDialog } from "./duplicates-dialog";
 import { ImportContactsDialog } from "./import-contacts-dialog";
+import { ImportLinkedInDialog } from "./import-linkedin-dialog";
 import { ListOverview } from "./list-overview";
 import { ListSuggestions } from "./list-suggestions";
 import { MergeContactsDialog } from "./merge-contacts-dialog";
-import { useContactUpdate, useImportanceUpdate } from "./use-contact-update";
+import { useContactArchive } from "./use-contact-archive";
+import {
+  useContactUpdate,
+  useImportanceUpdate,
+  writeSavedContact,
+} from "./use-contact-update";
 import {
   CONTACT_DUPLICATES_KEY,
   CONTACT_LISTS_KEY,
@@ -101,6 +95,7 @@ import {
   useContactMap,
   useContactOrganizations,
   useContactRows,
+  useQuietCount,
   useTeammates,
 } from "./use-contacts-data";
 
@@ -113,6 +108,7 @@ const ContactsMap = dynamic(
 type Dialog =
   | { kind: "add" }
   | { kind: "import" }
+  | { kind: "linkedin" }
   | { kind: "list"; list?: ContactList }
   | { kind: "deleteList"; list: ContactList }
   | { kind: "duplicates" }
@@ -131,6 +127,7 @@ export function ContactsWorkspace({
   const cache = useQueryClient();
   const update = useContactUpdate();
   const setImportance = useImportanceUpdate();
+  const restore = useContactArchive({ restore: true });
   const [view, setView] = useQueryState(
     "list",
     parseAsString.withDefault("all"),
@@ -159,6 +156,10 @@ export function ContactsWorkspace({
     "source",
     parseAsStringLiteral(CONTACT_CHANNEL_SOURCES),
   );
+  const [xFollow, setXFollow] = useQueryState(
+    "x",
+    parseAsStringLiteral(CONTACT_X_FOLLOWS),
+  );
   const [sort, setSort] = useQueryState(
     "sort",
     parseAsStringLiteral(CONTACT_SORTS).withDefault("lastContactAt"),
@@ -168,13 +169,18 @@ export function ContactsWorkspace({
     parseAsStringLiteral(["asc", "desc"] as const),
   );
   const [openId, setOpenId] = useQueryState("contact");
-  const [layout, setLayout] = useQueryState(
+  const [urlLayout, setLayout] = useQueryState(
     "layout",
     parseAsStringLiteral(["map", "companies"] as const),
   );
-  const [selected, setSelected] = useState<string[]>([]);
+  // The archive is a plain list: the live layouts never show archived people,
+  // and a link that names both opens the archive.
+  const archived = view === "archived";
+  // Gone quiet is a to-do list: one plain list, like the archive.
+  const quiet = view === "quiet";
+  const layout = archived || quiet ? null : urlLayout;
+  const [selectedIds, setSelected] = useState<string[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [exporting, setExporting] = useState(false);
   const returnFocus = useRef<HTMLElement | null>(null);
   // Core searches once per pause in typing; meanwhile every keystroke filters
   // the rows already on screen, so the table answers as you type.
@@ -188,8 +194,16 @@ export function ContactsWorkspace({
   const duplicates = useContactDuplicates();
   const duplicateGroups = duplicates.data ?? [];
   const duplicatesCapped = duplicateGroups.length >= DUPLICATE_GROUP_LIMIT;
+  const quietCount = useQuietCount().data ?? 0;
   const organizations = useContactOrganizations(debouncedCompanySearch);
-  const filters: ContactFilters = { stage, replyState, kind, knownBy, source };
+  const filters: ContactFilters = {
+    stage,
+    replyState,
+    kind,
+    knownBy,
+    source,
+    xFollow,
+  };
   const query = contactQuery({
     view,
     company,
@@ -232,15 +246,18 @@ export function ContactsWorkspace({
     kind: (value) => setKind(value as ContactKind | null),
     knownBy: setKnownBy,
     source: (value) => setSource(value as ContactChannelSource | null),
+    xFollow: (value) => setXFollow(value as ContactXFollowState | null),
   };
   function clearFilters() {
     void setSearch(null);
     void setCompany(null);
     for (const set of Object.values(setFilter)) void set(null);
   }
+  const selection = new Set(selectedIds);
   const selectedContacts = contacts.filter((contact) =>
-    selected.includes(contact.id),
+    selection.has(contact.id),
   );
+  const selected = selectedContacts.map((contact) => contact.id);
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = rows;
   const loadMore = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
@@ -248,6 +265,7 @@ export function ContactsWorkspace({
 
   function changeView(next: string) {
     void setView(next === "all" ? null : next);
+    if (next === "archived") void setLayout(null);
     setSelected([]);
   }
   function changeOrganization(next: string | null) {
@@ -339,25 +357,44 @@ export function ContactsWorkspace({
         : undefined,
     });
   }
-  async function handleExport() {
-    setExporting(true);
+  /** Plans a follow-up next week; only offered to people without one. */
+  async function followUpNextWeek(contact: Contact) {
+    const followUpAt = nextWeekFollowUp(new Date());
+    let version = contact.version;
+    const saved = await update(contact, { followUpAt }, {}, (result) => {
+      version = result.version;
+    });
+    if (!saved) return;
+    toast.success(t("quiet.followUpSet", { name: contact.name }), {
+      // Long enough to reach Undo after reading the message.
+      duration: 10_000,
+      action: {
+        label: t("bulk.undo"),
+        onClick: () => void undoFollowUp(contact.id, version),
+      },
+    });
+  }
+  /**
+   * Clears the follow-up on the version our own save returned, so Core
+   * refuses it when a teammate changed the contact since. Saved before the
+   * row changes back, so the button never comes back on a stale version.
+   */
+  async function undoFollowUp(id: string, version: number) {
+    const fields = { followUpAt: null };
     try {
-      const csv = await contactsService.exportCsv(query);
-      const url = URL.createObjectURL(
-        new Blob([csv], { type: "text/csv;charset=utf-8" }),
+      writeSavedContact(
+        cache,
+        await contactsService.update(id, { ...fields, version }),
+        fields,
       );
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `contacts-${new Date().toISOString().slice(0, 10)}.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
     } catch (error) {
-      toast.error(coreErrorOf(error).message ?? t("errors.exportFailed"));
-    } finally {
-      setExporting(false);
+      const { kind, message } = coreErrorOf(error);
+      if (kind === "contact_version_conflict") {
+        toast.error(t("errors.versionConflict"));
+        await refreshContacts(cache, id);
+      } else toast.error(message ?? t("errors.saveFailed"));
     }
   }
-
   async function markNotSame(group: Contact[]) {
     try {
       await contactsService.notDuplicates(group.map((contact) => contact.id));
@@ -385,105 +422,46 @@ export function ContactsWorkspace({
     !rows.isPending && total === 0 && view === "all" && !filtered;
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-w-0 flex-col gap-3">
-        <header className="flex min-w-0 items-start gap-2">
-          <h1 className="sr-only">{t("title")}</h1>
-          <div className="min-w-0 flex-1">
-            {showCompanies ? (
-              <h2 className="flex h-10 items-center text-sm font-medium md:h-8">
-                {t("views.companies")}
-              </h2>
-            ) : (
-              <ContactsPresetTabs view={view} onViewChange={changeView} />
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <ToggleGroup
-              type="single"
-              value={layout ?? "table"}
-              onValueChange={(next) => {
-                if (
-                  next === "table" ||
-                  next === "map" ||
-                  next === "companies"
-                ) {
-                  void setLayout(next === "table" ? null : next);
-                  setSelected([]);
-                }
-              }}
-              aria-label={t("layout.label")}
-            >
-              <ToggleGroupItem
-                value="table"
-                aria-label={t("layout.table")}
-                className="size-10 px-0 md:size-8"
-              >
-                <Table2 aria-hidden className="size-4" />
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="map"
-                aria-label={t("layout.map")}
-                className="size-10 px-0 md:size-8"
-              >
-                <Globe aria-hidden className="size-4" />
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="companies"
-                aria-label={t("layout.companies")}
-                className="size-10 px-0 md:size-8"
-              >
-                <Building2 aria-hidden className="size-4" />
-              </ToggleGroupItem>
-            </ToggleGroup>
-            <Button
-              size="sm"
-              variant="primary"
-              className="h-10 md:h-8"
-              onClick={() => setDialog({ kind: "add" })}
-            >
-              <UserPlus aria-hidden className="size-4" />
-              <span className="sr-only sm:not-sr-only">{t("toolbar.add")}</span>
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild disabled={exporting}>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t("toolbar.more")}
-                  className="size-10 md:size-8"
-                  loading={exporting}
-                >
-                  <MoreHorizontal aria-hidden className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void handleExport()}>
-                  <Download aria-hidden className="size-4" />
-                  {t("toolbar.export")}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setDialog({ kind: "import" })}>
-                  <FileSpreadsheet aria-hidden className="size-4" />
-                  {t("views.import")}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setDialog({ kind: "list" })}>
-                  <ListPlus aria-hidden className="size-4" />
-                  {t("views.newList")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </header>
+    <div className="-m-4 flex h-[calc(100dvh-4rem)] min-w-0 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+        <ContactsWorkspaceHeader
+          searchField={
+            showCompanies ? undefined : (
+              <PageSearchField
+                inHeader
+                aria-label={t("toolbar.search")}
+                placeholder={t("toolbar.searchPlaceholder")}
+                value={search}
+                maxLength={200}
+                // Side rooms hide the layout toggles; let search fill their room.
+                className={archived || quiet ? "sm:max-w-none" : undefined}
+                onValueChange={(value) => void setSearch(value || null)}
+              />
+            )
+          }
+          archived={archived}
+          view={view}
+          layout={layout}
+          query={query}
+          changeView={changeView}
+          onLayout={(next) => {
+            void setLayout(next);
+            setSelected([]);
+          }}
+          onDialog={(kind) => setDialog({ kind })}
+        />
         {showCompanies ? (
-          <CompaniesView
-            onOpenCompany={(name) => {
-              void setLayout(null);
-              changeOrganization(name);
-            }}
-          />
+          <div className="min-h-0 flex-1 overflow-auto px-3.5">
+            <CompaniesView
+              onOpenCompany={(name) => {
+                void setLayout(null);
+                changeOrganization(name);
+              }}
+            />
+          </div>
         ) : (
           <>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 px-3.5">
               {selected.length ? (
                 <ContactsBulkBar
                   count={selected.length}
@@ -545,11 +523,6 @@ export function ContactsWorkspace({
                 />
               ) : (
                 <ContactsFilterBar
-                  search={search}
-                  onSearch={(value) => {
-                    void setSearch(value || null);
-                    setSelected([]);
-                  }}
                   filters={filters}
                   onFilter={(key, value) => {
                     void setFilter[key](value);
@@ -575,6 +548,25 @@ export function ContactsWorkspace({
                 />
               )}
               <span className="ms-auto flex shrink-0 items-center gap-2">
+                {viewList?.name.trim().toLowerCase() === "investors" ? (
+                  <FundraisingLink className="h-10 md:h-8" />
+                ) : null}
+                {quietCount > 0 && !quiet && !archived ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-10 md:h-8"
+                    onClick={() => {
+                      // The button leaves with the view; land on its heading,
+                      // as the archive does.
+                      flushSync(() => changeView("quiet"));
+                      document.getElementById(SIDE_ROOM_HEADING_ID)?.focus();
+                    }}
+                  >
+                    <Clock aria-hidden className="size-4" />
+                    {t("quiet.open", { count: quietCount })}
+                  </Button>
+                ) : null}
                 {duplicateGroups.length ? (
                   <Button
                     size="sm"
@@ -593,33 +585,44 @@ export function ContactsWorkspace({
                 </span>
               </span>
             </div>
+            {quiet ? (
+              <p className="text-muted-foreground -mt-1 px-3.5 text-sm">
+                {t("quiet.hint")}
+              </p>
+            ) : null}
             {viewList?.description ? (
-              <p className="text-muted-foreground -mt-1 truncate text-sm">
+              <p className="text-muted-foreground -mt-1 truncate px-3.5 text-sm">
                 {viewList.description}
               </p>
             ) : null}
             {viewList && layout !== "map" ? (
-              <ListOverview
-                query={query}
-                onShowMap={() => {
-                  void setLayout("map");
-                  setSelected([]);
-                }}
-                onCompany={changeOrganization}
-              />
+              <div className="px-3.5">
+                <ListOverview
+                  query={query}
+                  onShowMap={() => {
+                    void setLayout("map");
+                    setSelected([]);
+                  }}
+                  onCompany={changeOrganization}
+                />
+              </div>
             ) : null}
             {viewList?.kind === "manual" ? (
-              <ListSuggestions key={viewList.id} list={viewList} />
+              <div className="px-3.5">
+                <ListSuggestions key={viewList.id} list={viewList} />
+              </div>
             ) : null}
             {company ? (
-              <CompanyHeader
-                key={company}
-                name={company}
-                onOpenContact={(id) => void setOpenId(id)}
-              />
+              <div className="px-3.5">
+                <CompanyHeader
+                  key={company}
+                  name={company}
+                  onOpenContact={(id) => void setOpenId(id)}
+                />
+              </div>
             ) : null}
-            <div className={cn(HOLDER_CLASS, "min-w-0")}>
-              <div className={cn(HOLDER_ITEM_CLASS, "min-w-0 overflow-hidden")}>
+            <div className="border-border flex min-h-0 min-w-0 flex-1 flex-col border-t">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
                 {rows.isPending || (searchPending && contacts.length === 0) ? (
                   <div className="grid gap-2 p-4" role="status">
                     <span className="sr-only">{t("loading")}</span>
@@ -672,6 +675,28 @@ export function ContactsWorkspace({
                       ) : undefined
                     }
                   />
+                ) : quiet ? (
+                  <ContactsList
+                    contacts={contacts}
+                    onOpen={open}
+                    onFollowUp={(contact) => void followUpNextWeek(contact)}
+                    hasMore={!!hasNextPage}
+                    loadingMore={isFetchingNextPage}
+                    onLoadMore={loadMore}
+                    footer={t("showing", { shown: contacts.length, total })}
+                  />
+                ) : archived ? (
+                  // Archived people are read-only: no editable grid, no bulk
+                  // actions, one Restore per row.
+                  <ContactsList
+                    contacts={contacts}
+                    onOpen={open}
+                    onRestore={(contact) => void restore(contact, () => {})}
+                    hasMore={!!hasNextPage}
+                    loadingMore={isFetchingNextPage}
+                    onLoadMore={loadMore}
+                    footer={t("showing", { shown: contacts.length, total })}
+                  />
                 ) : (
                   <>
                     <div className="md:hidden">
@@ -689,7 +714,11 @@ export function ContactsWorkspace({
                         contacts={contacts}
                         lists={lists.data ?? []}
                         selected={selected}
-                        onSelectedChange={setSelected}
+                        onSelectedChange={(next) =>
+                          setSelected((current) =>
+                            replaceVisibleSelection(current, selected, next),
+                          )
+                        }
                         sort={sort}
                         direction={direction ?? defaultDirection(sort)}
                         onSort={handleSort}
@@ -740,6 +769,9 @@ export function ContactsWorkspace({
       ) : null}
       {dialog?.kind === "import" ? (
         <ImportContactsDialog onClose={() => setDialog(null)} />
+      ) : null}
+      {dialog?.kind === "linkedin" ? (
+        <ImportLinkedInDialog onClose={() => setDialog(null)} />
       ) : null}
       {dialog?.kind === "list" ? (
         <ContactListDialog

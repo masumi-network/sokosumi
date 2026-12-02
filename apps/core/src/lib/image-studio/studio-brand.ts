@@ -1,22 +1,30 @@
 import { Prisma } from "@sokosumi/database";
 import {
   designMdBrandLook,
+  designMdPalette,
+  distinctColors,
+  isDesignMdBlobUrl,
+  isNeutral,
   isOwnedProjectLogoUrl,
   normalizeHex,
 } from "@sokosumi/utils";
 import { DomUtils, parseDocument } from "htmlparser2";
+import pTimeout, { TimeoutError } from "p-timeout";
 
 import { badGateway, conflict, unprocessableEntity } from "@/helpers/error";
 import { readBrandVisual } from "@/lib/brand-visual";
 import prisma from "@/lib/db/prisma";
 import { readDesignMdContent } from "@/lib/design-md-blob";
+import { recordCoreWarning } from "@/lib/evlog";
 import { importStudioProducts } from "@/lib/image-studio/product-import";
 import { suggestWebsiteBrandProfile } from "@/lib/image-studio/website-brand-profile";
 import { parseOpenGraphFields } from "@/lib/open-graph-html";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { resolveStudioWebsiteLogo } from "@/lib/site-icon";
 import { readHomepage } from "@/lib/site-platform";
 import {
   type SaveStudioBrandLook,
+  studioBrandAssetsSchema,
   studioBrandKitSchema,
   studioBrandLookSchema,
   studioBrandLookStateSchema,
@@ -30,10 +38,11 @@ import { parseBrandBrain } from "@/services/brand-brain.service";
 const BRAND_BLOCK_MAX_CHARS = 1600;
 
 /** Bump when brand wrapping or the job's provider prompt guidance changes. */
-export const STUDIO_PROMPT_ASSEMBLY_VERSION = "2026-11-12.1";
+export const STUDIO_PROMPT_ASSEMBLY_VERSION = "2026-11-27.1";
 
 export interface StudioBrand {
   designMd: string | null;
+  designColors?: string[];
   memory: string | null;
   /** Who the business is and sounds like, from the Project's Brand Brain. */
   brandBrain: string | null;
@@ -71,8 +80,10 @@ export function requireApprovedStudioHeadline(text: string, brand: unknown) {
 export function applyStudioBrandPrompt(
   prompt: string,
   brand: StudioBrand,
+  briefFirst = false,
 ): string {
   const block = studioBrandPromptBlock(brand);
+  if (briefFirst && block) return `${prompt}\n\n${block}`;
   return block ? `${block}\n\nBrief:\n${prompt}` : prompt;
 }
 
@@ -121,37 +132,198 @@ export function buildStudioLetteringPrompt(
   ].join("\n\n");
 }
 
-export async function loadStudioBrand(projectId: string): Promise<StudioBrand> {
+const WEBSITE_LOOK_TIMEOUT_MS = 9_000;
+const WEBSITE_LOOK_CACHE_TTL_MS = 5 * 60 * 1_000;
+const WEBSITE_LOOK_CACHE_SIZE = 200;
+
+type StudioPromptLook = NonNullable<StudioBrand["look"]>;
+
+const websiteLookCache = new Map<
+  string,
+  { at: number; look: StudioPromptLook | null }
+>();
+
+export function forgetStudioWebsiteLookCache(): void {
+  websiteLookCache.clear();
+}
+
+export interface LoadStudioBrandOptions {
+  /**
+   * Fall back to reading the project's website for colors and fonts when
+   * neither a saved Studio look nor DESIGN.md provides them.
+   *
+   * Defaults to `true`. Consumers that do not use visual `look` (such as
+   * spoken script writing or styled/lettering jobs that bypass brand prompt
+   * wrapping) pass `false` to skip the network fetch.
+   */
+  includeWebsiteLook?: boolean;
+}
+
+export async function loadStudioBrand(
+  projectId: string,
+  options: LoadStudioBrandOptions = {},
+): Promise<StudioBrand> {
+  const brand: StudioBrand = { ...NO_BRAND };
+  const includeWebsiteLook = options.includeWebsiteLook ?? true;
   try {
     const project = await prisma.project.findUnique({
       where: { id: projectId },
       select: {
         designMdUrl: true,
+        websiteUrl: true,
         studioBrandLook: true,
         contextMd: true,
         brandBrain: { select: { body: true } },
       },
     });
     if (!project) return NO_BRAND;
+    brand.memory = clipBrandText(project.contextMd);
+    const savedLook = studioBrandLookSchema.safeParse(project.studioBrandLook);
+    if (savedLook.success) brand.look = studioPromptLook(savedLook.data);
     const brain = parseBrandBrain(project.brandBrain?.body);
+    brand.brandBrain = brandBrainText(brain);
     const approvedLines = clipBrandText(brain?.voice.examples.join("\n"));
-    const look = studioBrandLookSchema.safeParse(project.studioBrandLook);
-    return {
-      designMd: await readDesignMd(project.designMdUrl),
-      memory: clipBrandText(project.contextMd),
-      brandBrain: brandBrainText(brain),
-      ...(approvedLines ? { approvedLines } : {}),
-      ...(look.success ? { look: look.data } : {}),
-    };
-  } catch {
-    return NO_BRAND;
+    if (approvedLines) brand.approvedLines = approvedLines;
+
+    try {
+      const rawDesign = await readDesignMdContent(project.designMdUrl);
+      const design = rawDesign?.trim();
+      const designLook = designMdBrandLook(design ?? "");
+      const designColors = design
+        ? distinctColors([
+            ...designLook.colors,
+            ...designMdPalette(design).filter((hex) => !isNeutral(hex)),
+          ])
+        : [];
+      brand.designMd = designPromptExcerpt(design, {
+        ...designLook,
+        colors: designColors,
+      });
+      if (designColors.length) brand.designColors = designColors;
+      if (
+        project.designMdUrl &&
+        isDesignMdBlobUrl(project.designMdUrl) &&
+        rawDesign === null
+      ) {
+        recordCoreWarning(
+          { operation: "image_studio_brand", project: { id: projectId } },
+          {
+            message: "Could not read project DESIGN.md for image studio",
+            why: "The stored DESIGN.md blob could not be fetched",
+            fix: "The generation continues with the rest of the project's brand context.",
+          },
+        );
+      }
+      if (!brand.look && design) {
+        const look = studioPromptLook({
+          colors: designColors,
+          fonts: designLook.fonts,
+        });
+        if (look.colors.length || look.fonts.length) brand.look = look;
+      }
+    } catch (error) {
+      recordCoreWarning(
+        { operation: "image_studio_brand", project: { id: projectId } },
+        {
+          message: "Could not read project DESIGN.md for image studio",
+          why: "Reading the project's DESIGN.md threw an error",
+          fix: "The generation continues with the rest of the project's brand context.",
+          details: { failure: messageSafeErrorFields(error) },
+        },
+      );
+    }
+
+    if (includeWebsiteLook && !brand.look && project.websiteUrl) {
+      const look = await readCachedWebsiteLook(projectId, project.websiteUrl);
+      if (look) brand.look = look;
+    }
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "image_studio_brand", project: { id: projectId } },
+      {
+        message: "Could not load project brand for image studio",
+        why: "Reading the project's brand record failed",
+        fix: "The generation continues without the project's brand context.",
+        details: { failure: messageSafeErrorFields(error) },
+      },
+    );
   }
+  return brand;
+}
+
+async function readCachedWebsiteLook(
+  projectId: string,
+  websiteUrl: string,
+): Promise<StudioPromptLook | null> {
+  const cacheKey = JSON.stringify([projectId, websiteUrl]);
+  const cached = websiteLookCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < WEBSITE_LOOK_CACHE_TTL_MS) {
+    return cached.look
+      ? { colors: [...cached.look.colors], fonts: [...cached.look.fonts] }
+      : null;
+  }
+  try {
+    const visual = await pTimeout(
+      readBrandVisual(websiteUrl, {
+        includeDeclaredNeutrals: true,
+      }),
+      {
+        milliseconds: WEBSITE_LOOK_TIMEOUT_MS,
+        message: "Website visual timed out",
+      },
+    );
+    const look = studioPromptLook(visual);
+    const resolved = look.colors.length || look.fonts.length ? look : null;
+    if (websiteLookCache.size >= WEBSITE_LOOK_CACHE_SIZE) {
+      const oldest = websiteLookCache.keys().next().value;
+      if (oldest !== undefined) websiteLookCache.delete(oldest);
+    }
+    websiteLookCache.set(cacheKey, { at: Date.now(), look: resolved });
+    if (!resolved) {
+      recordCoreWarning(
+        { operation: "image_studio_brand", project: { id: projectId } },
+        {
+          message:
+            "Website visual has no brand colors or fonts for image studio",
+          why: "The project website did not expose usable palette colors or font families",
+          fix: "Set Brand Kit colors or fonts in Studio to steer image generations.",
+        },
+      );
+    }
+    return resolved
+      ? { colors: [...resolved.colors], fonts: [...resolved.fonts] }
+      : null;
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "image_studio_brand", project: { id: projectId } },
+      {
+        message: "Could not read website visual for image studio",
+        why:
+          error instanceof TimeoutError
+            ? "Reading the project website visual timed out"
+            : "Reading the project website visual failed",
+        fix: "The generation continues with the rest of the project's brand context.",
+        details: { failure: messageSafeErrorFields(error) },
+      },
+    );
+    return null;
+  }
+}
+
+function studioPromptLook(look: StudioPromptLook): StudioPromptLook {
+  return {
+    colors: look.colors
+      .slice(0, 8)
+      .map((color) => normalizeHex(color) ?? color),
+    fonts: look.fonts.filter((font) => font.length <= 80).slice(0, 4),
+  };
 }
 
 export async function readStudioBrandKit(projectId: string) {
   const project = await prisma.project.findUniqueOrThrow({
     where: { id: projectId },
     select: {
+      studioBrandAssets: true,
       logo: true,
       studioLogoPosition: true,
       studioBrandLook: true,
@@ -171,6 +343,7 @@ export async function readStudioBrandKit(projectId: string) {
       : null;
   return studioBrandKitSchema.parse({
     logo,
+    assets: studioBrandAssetsSchema.parse(project.studioBrandAssets ?? []),
     studioLogoPosition: logo ? (project.studioLogoPosition ?? null) : null,
     colors: customLook.data?.colors ?? look.colors,
     fonts: customLook.data?.fonts ?? look.fonts,
@@ -367,13 +540,13 @@ function clipBrandText(value: string | null | undefined): string | null {
     ? trimmed.slice(0, BRAND_BLOCK_MAX_CHARS)
     : trimmed;
 }
-
-async function readDesignMd(url: string | null): Promise<string | null> {
-  const content = (await readDesignMdContent(url))?.trim();
+function designPromptExcerpt(
+  content: string | undefined,
+  { colors, fonts }: ReturnType<typeof designMdBrandLook>,
+): string | null {
   if (!content || content.length <= BRAND_BLOCK_MAX_CHARS) {
     return content || null;
   }
-  const { colors, fonts } = designMdBrandLook(content);
   return clipBrandText(
     [
       colors.length ? `Brand colors: ${colors.join(", ")}` : "",

@@ -19,7 +19,13 @@ import {
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
 
+import { databaseNow } from "@/lib/db/database-now";
+import {
+  createNetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import type { Network } from "@/lib/network";
 import { SokoBotRuntimeService } from "@/services/soko-bot-runtime.service";
 
 function flag(name: string): string | undefined {
@@ -34,7 +40,7 @@ const email = flag("--owner");
 if (!email) {
   console.error(
     "Usage: soko-bot:tool-smoke --owner <email> [--bot <id>] [--spend]\n" +
-      "  --spend  also hire an Agent for real, with the owner's credits.",
+      "  --spend  also hire an Agent for real, with the owner's credits. Paid Mainnet hires require production.",
   );
   process.exit(2);
 }
@@ -91,6 +97,8 @@ const memoryVersion =
   )?.version ?? 0;
 
 const turnId = randomUUID();
+// Runtime authorization compares the turn's times with PostgreSQL's clock.
+const turnNow = (await databaseNow()).getTime();
 await prisma.sokoBotContextSnapshot.create({
   data: {
     id: randomUUID(),
@@ -106,6 +114,7 @@ await prisma.sokoBotContextSnapshot.create({
     packet: { memory: { version: memoryVersion } },
     turn: {
       create: {
+        network: "mainnet" satisfies Network,
         id: turnId,
         sokoBotId: bot.id,
         requestedByUserId: bot.userId,
@@ -119,12 +128,18 @@ await prisma.sokoBotContextSnapshot.create({
         status: "RUNNING",
         classification: { confidence: 1 },
         capabilityNames: [...SOKO_BOT_CAPABILITIES],
-        deadlineAt: new Date(Date.now() + 20 * 60_000),
-        leaseExpiresAt: new Date(Date.now() + 20 * 60_000),
+        createdAt: new Date(turnNow),
+        deadlineAt: new Date(turnNow + 20 * 60_000),
+        leaseExpiresAt: new Date(turnNow + 20 * 60_000),
       },
     },
   },
 });
+
+// shortcut: the smoke test cleans Mainnet's schedules until 30-5
+const mainnet = createNetworkScope("mainnet");
+const mainnetSchedules =
+  sharedTxAsNetworkDb(mainnet, mainnet.sharedDb) ?? mainnet.networkDb;
 
 // Filled in as the run creates them, so an interrupt can clean up the same
 // things the happy path does rather than only the turn.
@@ -144,7 +159,7 @@ let scratchScheduleId: string | null = null;
 async function cleanUp(): Promise<boolean> {
   let clean = true;
   if (scratchScheduleId) {
-    await prisma.sokoBotSchedule
+    await mainnetSchedules.sokoBotSchedule
       .deleteMany({ where: { id: scratchScheduleId } })
       .catch((error: unknown) => {
         clean = false;

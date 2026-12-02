@@ -81,7 +81,10 @@ describe("New badges in the sidebar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
     });
     vi.useFakeTimers({
       toFake: [
@@ -263,12 +266,15 @@ describe("New badges in the sidebar", () => {
 
   it("keeps navigation available while the campaigns promise waits", async () => {
     const pending = new Promise<BadgeCampaignSummary[]>(() => {});
-    render(
-      <FeatureBadgesProvider userId="user_123" campaigns={pending}>
-        <SidebarFeatureLabel label="Drive" feature="DRIVE" />
-      </FeatureBadgesProvider>,
-      { wrapper: Wrapper },
-    );
+    // The provider suspends on the promise: render inside an awaited act.
+    await act(async () => {
+      render(
+        <FeatureBadgesProvider userId="user_123" campaigns={pending}>
+          <SidebarFeatureLabel label="Drive" feature="DRIVE" />
+        </FeatureBadgesProvider>,
+        { wrapper: Wrapper },
+      );
+    });
     expect(screen.getByText("Drive")).toBeVisible();
     expect(markSeenMock).not.toHaveBeenCalled();
   });

@@ -1,10 +1,11 @@
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { redirect } from "next/navigation";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const connectionMock = vi.fn(async () => undefined);
 const listCoworkersMock = vi.fn();
 const getAllCoreAgentsMock = vi.fn();
-const getCoreCategoriesMock = vi.fn();
+const getRequestNetworkMock = vi.fn();
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
@@ -14,7 +15,9 @@ vi.mock("@/lib/services/coworker.service", () => ({
 }));
 vi.mock("@/lib/agents/core-loaders", () => ({
   getAllCoreAgents: getAllCoreAgentsMock,
-  getCoreCategories: getCoreCategoriesMock,
+}));
+vi.mock("@/lib/network/request-network.server", () => ({
+  getRequestNetwork: () => getRequestNetworkMock(),
 }));
 
 const { loadAgentsCatalog, loadAgentsCoworkers } = await import(
@@ -22,46 +25,32 @@ const { loadAgentsCatalog, loadAgentsCoworkers } = await import(
 );
 
 describe("agents page data", () => {
-  let warnSpy: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
     vi.clearAllMocks();
     listCoworkersMock.mockReset();
     getAllCoreAgentsMock.mockReset();
-    getCoreCategoriesMock.mockReset();
-    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  });
-
-  afterEach(() => {
-    warnSpy.mockRestore();
+    getRequestNetworkMock.mockResolvedValue({ network: "mainnet" });
   });
 
   // connection() would drop the gallery from every link prefetch.
   it("reads both tiers without deferring to the request", async () => {
     listCoworkersMock.mockResolvedValue([{ id: "coworker-1" }]);
     getAllCoreAgentsMock.mockResolvedValue([{ id: "agent-1" }]);
-    getCoreCategoriesMock.mockResolvedValue([]);
 
     await expect(loadAgentsCoworkers()).resolves.toEqual([
       { id: "coworker-1" },
     ]);
-    await expect(loadAgentsCatalog()).resolves.toEqual([
-      [{ id: "agent-1" }],
-      [],
-    ]);
+    await expect(loadAgentsCatalog()).resolves.toEqual([{ id: "agent-1" }]);
     expect(connectionMock).not.toHaveBeenCalled();
   });
 
   // A failed read must not be kept in the prefetch, and a second failure on
   // the click must still render the page instead of its error boundary.
   it("renders a failed catalog read fresh, and empty when it fails again", async () => {
+    expectConsole("warn", "[agents] agent catalog fetch failed");
     getAllCoreAgentsMock.mockRejectedValue(new Error("Core answered 503"));
-    getCoreCategoriesMock.mockResolvedValue([{ id: "category-1" }]);
 
-    await expect(loadAgentsCatalog()).resolves.toEqual([
-      [],
-      [{ id: "category-1" }],
-    ]);
+    await expect(loadAgentsCatalog()).resolves.toEqual([]);
     expect(connectionMock).toHaveBeenCalledOnce();
   });
 
@@ -70,6 +59,28 @@ describe("agents page data", () => {
 
     await expect(loadAgentsCoworkers()).resolves.toEqual([]);
     expect(connectionMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the admitted Preprod identity through a fresh catalog fallback", async () => {
+    getRequestNetworkMock.mockResolvedValue({ network: "preprod" });
+    getAllCoreAgentsMock
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce([{ id: "same", name: "Preprod" }]);
+
+    await expect(loadAgentsCatalog()).resolves.toEqual([
+      { id: "same", name: "Preprod" },
+    ]);
+    expect(getAllCoreAgentsMock.mock.calls).toEqual([["preprod"], ["preprod"]]);
+    expect(connectionMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a failed Preprod fallback as an error", async () => {
+    getRequestNetworkMock.mockResolvedValue({ network: "preprod" });
+    expectConsole("warn", "[agents] agent catalog fetch failed");
+    getAllCoreAgentsMock.mockRejectedValue(new Error("unavailable"));
+
+    await expect(loadAgentsCatalog()).rejects.toThrow("unavailable");
+    expect(getAllCoreAgentsMock.mock.calls).toEqual([["preprod"], ["preprod"]]);
   });
 
   // A Core 401 redirects to sign-in; the prefetch must carry it.

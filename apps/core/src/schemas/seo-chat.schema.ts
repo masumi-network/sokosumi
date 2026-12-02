@@ -50,6 +50,10 @@ export const sendSeoChatSchema = z
   .object({
     question: z.string().trim().min(1).max(SEO_CHAT_MAX_QUESTION_CHARS),
     idempotencyKey: z.string().trim().min(8).max(128),
+    plan: z
+      .object({ observationId: z.uuid(), audience: z.enum(["public", "task"]) })
+      .strict()
+      .optional(),
     scope: seoWorkspaceQuerySchema.optional(),
   })
   .strict()
@@ -88,6 +92,5 @@ export const seoChatHistorySchema = z
   .openapi("SeoAuditChatHistory");
 
 export type SeoChatAction = z.infer<typeof seoChatActionSchema>;
-export type SeoChatReply = z.infer<typeof seoChatReplySchema>;
 export type SendSeoChat = z.infer<typeof sendSeoChatSchema>;
 export type SeoChatTurn = z.infer<typeof seoChatTurnSchema>;

@@ -1,5 +1,10 @@
 import type { Prisma } from "@sokosumi/database";
-import { isOwnedTaskFileUrl, isVercelBlobPublicHost } from "@sokosumi/utils";
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import {
+  isOwnedTaskFileUrl,
+  isVercelBlobPublicHost,
+  seoReportFileFormat,
+} from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 
 import {
@@ -9,14 +14,37 @@ import {
   unprocessableEntity,
 } from "@/helpers/error";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
+import { jsonInput } from "@/helpers/prisma-json";
+import {
+  failedPageRuns,
+  failedSeoSources,
+  failedSeoSpecialists,
+  reportObject,
+  SEO_REPORT_IMPORT_REJECTED,
+  skippedPages,
+  withoutApprovedSearchConsole,
+} from "@/helpers/project-seo-public-report";
 import {
   assertSeoArtifactMatchesRequest,
   parsePublicSeoArtifact,
 } from "@/helpers/project-seo-report";
+import { readAuditPlan } from "@/helpers/seo-audit-plan";
+import { assertCrawlNextMatchesRequest } from "@/helpers/seo-crawl-next-report";
+import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { SeoActor } from "@/schemas/project-seo.schema";
+import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
+import { SEO_TASK_ENDED_WITHOUT_RESULT } from "./project-seo-analysis-concurrency";
+import { recheckSeoAuditSafely } from "./project-seo-audit-recheck-run";
+import {
+  BATCH_CHECK_KINDS,
+  seoCheckSummary,
+} from "./project-seo-check-summary";
+import { PAGE_RULE_KINDS } from "./project-seo-fix-results";
+import { notifySeoMonitorClicksDropSafely } from "./project-seo-monitor-clicks";
 import { notifySeoMonitorWorseSafely } from "./project-seo-monitor-notify";
+import { seoRankPoints } from "./project-seo-rank-points";
 import {
   commitSeoMutation,
   normalizeSeoUrl,
@@ -24,11 +52,16 @@ import {
   requireSeoOwner,
   SEO_ARTIFACT_MAX_BYTES,
   SEO_ARTIFACT_TIMEOUT_MS,
+  SEO_MULTI_PAGE_REPORT_MAX_BYTES,
   type SeoMutationHooks,
   seoOwnerData,
   seoOwnerUnique,
+  seoOwnerWhere,
   sha256,
 } from "./project-seo-store";
+import { readTaskSearchPlan, saveTaskSearchPlan } from "./seo-task-search-plan";
+
+const omitRecheckState = { needsAuditRecheck: true } as const;
 
 async function requireSourceFile(
   actor: SeoActor,
@@ -79,13 +112,16 @@ async function requireSourceFile(
     },
   });
   const file = task?.files[0];
+  const maxBytes =
+    analysis?.kind === "audit_full" || analysis?.kind === "crawl_next"
+      ? SEO_MULTI_PAGE_REPORT_MAX_BYTES
+      : SEO_ARTIFACT_MAX_BYTES;
   if (
     !task?.assigneeId ||
     !file ||
     file.status !== "READY" ||
     file.uploadedByCoworkerId !== task.assigneeId ||
-    file.name !== `seo-report-${task.id}.json` ||
-    file.mimeType !== "application/json" ||
+    seoReportFileFormat(task.id, file.name, file.mimeType) !== "json" ||
     !file.fileUrl ||
     !isOwnedTaskFileUrl(file.fileUrl, task.id) ||
     !isVercelBlobPublicHost(new URL(file.fileUrl).hostname) ||
@@ -94,18 +130,15 @@ async function requireSourceFile(
     throw notFound(
       "A completed public SEO report from this Task's Coworker is required",
     );
-  if (
-    file.size === null ||
-    file.size <= 0n ||
-    file.size > BigInt(SEO_ARTIFACT_MAX_BYTES)
-  )
+  if (file.size === null || file.size <= 0n || file.size > BigInt(maxBytes))
     throw badRequest("The SEO report has an invalid size");
-  return { task, file, fileUrl: file.fileUrl, analysis };
+  return { task, file, fileUrl: file.fileUrl, analysis, maxBytes };
 }
 
 async function readSeoArtifact(
   url: string,
   fetchImpl: typeof fetch,
+  maxBytes: number,
 ): Promise<string> {
   const response = await fetchImpl(url, {
     redirect: "error",
@@ -115,7 +148,7 @@ async function readSeoArtifact(
   if (!response.ok || !response.body)
     throw unprocessableEntity("The SEO report file is not available yet");
   const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > SEO_ARTIFACT_MAX_BYTES)
+  if (Number.isFinite(declared) && declared > maxBytes)
     throw badRequest("The SEO report exceeds the import limit");
   const reader = response.body.getReader(),
     chunks: Uint8Array[] = [];
@@ -125,7 +158,7 @@ async function readSeoArtifact(
       const next = await reader.read();
       if (next.done) break;
       length += next.value.byteLength;
-      if (length > SEO_ARTIFACT_MAX_BYTES)
+      if (length > maxBytes)
         throw badRequest("The SEO report exceeds the import limit");
       chunks.push(next.value);
     }
@@ -141,38 +174,122 @@ async function readSeoArtifact(
   return new TextDecoder().decode(bytes);
 }
 
+function recoveryStrategy(
+  observation: {
+    kind: string;
+    source: string;
+    sourceTaskId: string | null;
+    sourceFileId: string | null;
+    payload: unknown;
+  },
+  input: { taskId: string; fileId: string },
+) {
+  const stored = reportObject(observation.payload);
+  const strategy = reportObject(stored?.strategy);
+  if (
+    observation.kind !== "audit_full" ||
+    observation.source !== "seo_coworker" ||
+    observation.sourceTaskId !== input.taskId ||
+    observation.sourceFileId !== input.fileId ||
+    !stored ||
+    !strategy
+  )
+    throw conflict("This observation has no recoverable site strategy");
+  return {
+    stored,
+    strategy,
+    missing: strategy.markets == null && strategy.marketNote == null,
+  };
+}
+
 export async function importProjectSeoAudit(
   actor: SeoActor,
-  input: { taskId: string; fileId: string },
+  input: {
+    taskId: string;
+    fileId: string;
+    recoverMarkets?: boolean;
+    recoverPageSpeed?: true;
+  },
   options: SeoMutationHooks & { fetchImpl?: typeof fetch } = {},
 ) {
-  const { task, file, fileUrl, analysis } = await requireSourceFile(
+  const { task, file, fileUrl, analysis, maxBytes } = await requireSourceFile(
     actor,
     input,
   );
   const sourceKey = `task-file:${file.id}`;
   const existing = await prisma.projectSeoObservation.findUnique({
     where: seoOwnerUnique(actor, "sourceKey", { sourceKey }),
+    omit: omitRecheckState,
   });
-  if (existing)
-    return serializableTransaction(async (tx) => {
+  const recover = input.recoverMarkets || input.recoverPageSpeed;
+  if (recover && !existing)
+    throw notFound("The imported full audit was not found");
+  if (
+    input.recoverPageSpeed &&
+    existing &&
+    (existing.kind !== "audit_full" ||
+      existing.source !== "seo_coworker" ||
+      existing.sourceTaskId !== input.taskId ||
+      existing.sourceFileId !== input.fileId)
+  )
+    throw conflict("This observation has no recoverable PageSpeed section");
+  if (
+    existing &&
+    (!recover ||
+      (input.recoverMarkets && !recoveryStrategy(existing, input).missing) ||
+      (input.recoverPageSpeed &&
+        reportObject(existing.payload)?.pageSpeed !== undefined))
+  ) {
+    const replay = await serializableTransaction(async (tx) => {
       await requireLockedSeoOwner(tx, actor, !analysis);
       await requireSourceFile(actor, input, tx);
       await options.authorize?.(tx);
       return commitSeoMutation(tx, existing, options);
     }, "The report import changed. Please retry.");
-  const body = await readSeoArtifact(fileUrl, options.fetchImpl ?? fetch);
+    // A replay runs the recheck again: the first one can have failed after the import committed.
+    await recheckSeoAuditSafely(existing.id);
+    return replay;
+  }
+  const body = await readSeoArtifact(
+    fileUrl,
+    options.fetchImpl ?? fetch,
+    maxBytes,
+  );
+  const artifactHash = sha256(body);
+  if (recover && existing?.artifactHash !== artifactHash)
+    throw conflict("The source report changed after it was imported");
   let raw: unknown;
   try {
     raw = JSON.parse(body);
   } catch {
     throw badRequest("The SEO report is not valid JSON");
   }
-  const payload = parsePublicSeoArtifact(raw),
-    artifactHash = sha256(body);
+  // Only an audit approved with Search Console may return Search Console sections.
+  const access = storedSeoAuditSearchConsoleSchema.safeParse(analysis?.request)
+    .data?.searchConsoleAccess;
+  const taskReport = raw;
+  if (access) raw = withoutApprovedSearchConsole(raw);
+  const payload = parsePublicSeoArtifact(raw);
+  const taskPlan = readTaskSearchPlan(taskReport, payload, access?.propertyId);
+  // The worker's plan binds to the audit's own pages and actions. A plan that is not readable is left out.
+  const plan = readAuditPlan(raw, payload);
+  if (plan) payload.plan = plan;
+  if (input.recoverPageSpeed && payload.kind !== "audit_full")
+    throw conflict("The saved report is not a full audit");
+  if (input.recoverMarkets && reportObject(raw)?.kind !== "site")
+    throw conflict("The saved report is not a site audit");
+  if (
+    payload.strategy &&
+    !payload.strategy.markets &&
+    !payload.strategy.marketNote
+  )
+    payload.strategy.marketNote = "unavailable";
   if (payload.requestId && (!analysis || payload.requestId !== analysis.id))
     throw badRequest("The SEO result does not match its requested analysis");
-  if (analysis) assertSeoArtifactMatchesRequest(raw, payload, analysis);
+  // A crawl continuation is never imported without its request: only the request names the crawl it goes on from.
+  if (payload.kind === "crawl_next" || analysis?.kind === "crawl_next")
+    assertCrawlNextMatchesRequest(payload, analysis);
+  else if (analysis) assertSeoArtifactMatchesRequest(raw, payload, analysis);
   let createdId: string | null = null;
   const result = await serializableTransaction(async (tx) => {
     createdId = null;
@@ -187,11 +304,64 @@ export async function importProjectSeoAudit(
       throw conflict("The source report changed during import");
     const prior = await tx.projectSeoObservation.findUnique({
       where: seoOwnerUnique(actor, "sourceKey", { sourceKey }),
+      omit: omitRecheckState,
     });
     if (prior) {
       if (prior.artifactHash !== artifactHash)
         throw conflict("The source report changed after it was imported");
+      if (input.recoverPageSpeed) {
+        const stored = reportObject(prior.payload);
+        if (existing?.id !== prior.id || !stored)
+          throw conflict("The imported observation changed");
+        if (stored.pageSpeed === undefined) {
+          const updated = await tx.projectSeoObservation.update({
+            where: { id: prior.id },
+            omit: omitRecheckState,
+            data: {
+              payload: jsonInput({
+                ...stored,
+                pageSpeed: payload.pageSpeed ?? [],
+              }),
+            },
+          });
+          return commitSeoMutation(tx, updated, options);
+        }
+      }
+      if (input.recoverMarkets) {
+        if (prior.id !== existing?.id)
+          throw conflict("The imported observation changed");
+        const { stored, strategy, missing } = recoveryStrategy(prior, input);
+        if (missing) {
+          const marketFields = payload.strategy?.markets
+            ? { markets: payload.strategy.markets }
+            : { marketNote: payload.strategy?.marketNote ?? "unavailable" };
+          const updated = await tx.projectSeoObservation.update({
+            where: { id: prior.id },
+            omit: omitRecheckState,
+            data: {
+              payload: jsonInput({
+                ...stored,
+                strategy: { ...strategy, ...marketFields },
+              }),
+            },
+          });
+          return commitSeoMutation(tx, updated, options);
+        }
+      }
       return commitSeoMutation(tx, prior, options);
+    }
+    if (recover) throw conflict("The imported observation changed");
+    // One paid continuation is one crawl: a second Report file of its Task keeps the first accepted one.
+    if (payload.kind === "crawl_next") {
+      const first = await tx.projectSeoObservation.findFirst({
+        omit: omitRecheckState,
+        where: {
+          ...seoOwnerWhere(actor),
+          kind: "crawl_next",
+          sourceTaskId: task.id,
+        },
+      });
+      if (first) return commitSeoMutation(tx, first, options);
     }
     const pageIds: string[] = [];
     for (const value of payload.pageUrls) {
@@ -208,10 +378,57 @@ export async function importProjectSeoAudit(
       });
       pageIds.push(page.id);
     }
-    const data: Prisma.InputJsonObject = payload;
+    const reportPayload =
+      analysis && payload.kind === "audit_full"
+        ? {
+            ...payload,
+            ...(reportObject(raw)?.kind === "site" && {
+              pageRunFailures: failedPageRuns(skippedPages(raw)),
+            }),
+            specialistFailures: failedSeoSpecialists(raw),
+            sourceFailures: failedSeoSources(raw),
+          }
+        : payload;
+    const observedAt = new Date(payload.observedAt);
+    const owner = seoOwnerData(actor);
+    const checkSummary =
+      analysis && BATCH_CHECK_KINDS.includes(payload.kind)
+        ? seoCheckSummary(
+            jsonInput(reportPayload),
+            new Set(
+              (
+                await tx.projectSeoPage.findMany({
+                  where: { id: { in: analysis.pageIds } },
+                  select: { url: true },
+                })
+              ).map((page) => page.url),
+            ),
+          )
+        : null;
+    const canRecheck = PAGE_RULE_KINDS.has(payload.kind);
+    if (canRecheck) {
+      const ownerTable = sharedTable(
+        actor.owner.kind === "project" ? "project" : "seo_audit",
+      );
+      // Version the locked row so an import with an older serializable snapshot retries.
+      // Leave the owner's visible updatedAt unchanged.
+      await tx.$executeRaw`UPDATE ${ownerTable} SET "updatedAt" = "updatedAt" WHERE id = ${actor.owner.id}::uuid`;
+    }
+    // Decide with the owner locked. A later commit must not disqualify a pending recheck.
+    const needsAuditRecheck =
+      canRecheck &&
+      !(await tx.projectSeoObservation.findFirst({
+        where: {
+          ...owner,
+          kind: { in: [...PAGE_RULE_KINDS] },
+          observedAt: { gt: observedAt },
+        },
+        select: { id: true },
+      }));
     const observation = await tx.projectSeoObservation.create({
+      omit: omitRecheckState,
       data: {
-        ...seoOwnerData(actor),
+        ...owner,
         kind: payload.kind,
         source: "seo_coworker",
         sourceKey,
@@ -220,10 +437,17 @@ export async function importProjectSeoAudit(
         pageIds,
         scopeVersion: analysis?.scopeVersion ?? 0,
         artifactHash,
-        payload: data,
-        observedAt: new Date(payload.observedAt),
+        payload: jsonInput(reportPayload),
+        ...(checkSummary && { checkSummary: jsonInput(checkSummary) }),
+        observedAt,
+        ...(canRecheck && { createdAt: await databaseNow(tx) }),
+        needsAuditRecheck,
       },
     });
+    if (taskPlan) await saveTaskSearchPlan(tx, actor, taskPlan, observation);
+    const rankPoints = seoRankPoints(observation.id, payload);
+    if (rankPoints.length)
+      await tx.projectSeoRankPoint.createMany({ data: rankPoints });
     if (analysis)
       await tx.projectSeoAnalysis.update({
         where: { id: analysis.id },
@@ -232,7 +456,11 @@ export async function importProjectSeoAudit(
     createdId = observation.id;
     return commitSeoMutation(tx, observation, options);
   }, "The SEO report import changed. Please retry.");
-  if (createdId) await notifySeoMonitorWorseSafely(task.id, createdId);
+  if (createdId) {
+    await notifySeoMonitorWorseSafely(task.id, createdId);
+    await notifySeoMonitorClicksDropSafely(task.id, createdId);
+    await recheckSeoAuditSafely(createdId);
+  }
   return result;
 }
 
@@ -250,7 +478,7 @@ export async function reconcileProjectSeoTaskFile(
         kind: "audit" as const,
         id: analysis.auditId,
         root: await prisma.seoAudit.findUnique({
-          where: { id: analysis.auditId },
+          where: { id: analysis.auditId, deletedAt: null, archivedAt: null },
           select: { workspaceId: true },
         }),
       }
@@ -301,12 +529,49 @@ export async function reconcileProjectSeoTaskFile(
       throw error;
     // A concurrent valid report may have completed this analysis while this file was read.
     await prisma.projectSeoAnalysis.updateMany({
-      where: { id: analysis.id, status: { not: "completed" } },
+      where: {
+        id: analysis.id,
+        status: { not: "completed" },
+        ...(analysis.auditId && {
+          audit: { deletedAt: null, archivedAt: null },
+        }),
+      },
       data: {
         status: "failed",
-        failureReason:
-          "The source report or its current authority could not be validated",
+        failureReason: SEO_REPORT_IMPORT_REJECTED,
       },
     });
   }
+}
+
+/**
+ * An analysis follows its Task: one still requested whose Task failed or was
+ * canceled is failed too. Runs every minute, so it also settles rows left
+ * behind before it existed.
+ */
+export async function failSeoAnalysesOfEndedTasks(): Promise<number> {
+  const open = await prisma.projectSeoAnalysis.findMany({
+    where: { status: "requested", taskId: { not: null } },
+    select: { taskId: true },
+  });
+  const taskIds = open.flatMap((row) => (row.taskId ? [row.taskId] : []));
+  if (taskIds.length === 0) return 0;
+  // The Task row is locked and its status read again at write time: a Task reopened since does not fail its check.
+  // Task and analysis rows another writer holds are skipped until the next run, so this sweep never waits on
+  // them and cannot deadlock with archive, reopen or import, whatever order they lock in. It writes no Task row,
+  // so no Task trigger takes History locks. A reopen locks the analysis row, so an older snapshot retries.
+  return prisma.$executeRaw`
+    WITH ended AS MATERIALIZED (
+      SELECT id FROM ${sharedTable("task")}
+      WHERE id = ANY(${taskIds}::text[]) AND status::text IN ('FAILED', 'CANCELED')
+      FOR UPDATE SKIP LOCKED
+    ), open AS MATERIALIZED (
+      SELECT a.id FROM ${sharedTable("project_seo_analysis")} a
+      WHERE a.status = 'requested' AND a."taskId" IN (SELECT id FROM ended)
+      FOR UPDATE OF a SKIP LOCKED
+    )
+    UPDATE ${sharedTable("project_seo_analysis")}
+    SET status = 'failed', "failureReason" = ${SEO_TASK_ENDED_WITHOUT_RESULT}, "updatedAt" = now()
+    WHERE id IN (SELECT id FROM open)
+  `;
 }

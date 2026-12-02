@@ -58,7 +58,11 @@ const post = {
     avatarUrl: "https://example.com/team.png",
   },
   project: { name: "Launch project" },
-  scheduledByUser: { name: "Albina", image: "https://example.com/albina.png" },
+  scheduledByUser: {
+    id: "user",
+    name: "Albina",
+    image: "https://example.com/albina.png",
+  },
   attempts: [],
   threadParts: [],
   quotedPostId: null,

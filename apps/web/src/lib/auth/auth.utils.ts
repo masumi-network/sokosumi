@@ -1,3 +1,5 @@
+import { isCmoMcpOnlyOAuthScope } from "@sokosumi/utils";
+
 import type { AuthMethodId } from "@/lib/schemas/auth";
 
 const AUTH_SESSION_RETRY_WAIT_MS = 500;
@@ -528,15 +530,18 @@ export type OAuthRequestBrand = "cmo";
 const CMO_CALLBACK_PATH = "/api/auth/callback/sokosumi";
 
 /**
- * The look the signed request's product gets: CMO.xyz, whose callback lives on
- * cmo.xyz (production and previews) or on a local CMO.
+ * The look the signed request's product gets: CMO.xyz for CMO web sign-ins
+ * (whose callback lives on cmo.xyz or local CMO) and for third-party CMO.xyz
+ * MCP OAuth clients requesting only `cmo:mcp` without Sokosumi scopes.
  */
 export function oauthRequestBrand(
   oauthQuery: string,
 ): OAuthRequestBrand | undefined {
-  const redirect = URL.parse(
-    new URLSearchParams(oauthQuery).get("redirect_uri") ?? "",
-  );
+  const params = new URLSearchParams(oauthQuery);
+  if (isCmoMcpOnlyOAuthScope(params.get("scope"))) {
+    return "cmo";
+  }
+  const redirect = URL.parse(params.get("redirect_uri") ?? "");
   if (redirect?.pathname !== CMO_CALLBACK_PATH) {
     return undefined;
   }
@@ -544,6 +549,14 @@ export function oauthRequestBrand(
   return host === "cmo.xyz" || host.endsWith(".cmo.xyz") || host === "localhost"
     ? "cmo"
     : undefined;
+}
+
+/**
+ * The product a sign-in page names in its tab title and cookie notice: the
+ * one the person is signing in to.
+ */
+export function authProductName(brand: OAuthRequestBrand | undefined): string {
+  return brand === "cmo" ? "CMO.XYZ" : "Sokosumi";
 }
 
 /**

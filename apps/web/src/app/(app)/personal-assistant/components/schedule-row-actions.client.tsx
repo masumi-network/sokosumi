@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import {
@@ -21,10 +21,13 @@ import {
   deleteSokoBotScheduleAction,
   updateSokoBotScheduleAction,
 } from "@/lib/actions/soko-bot/action";
+import { focusScheduleForm } from "./schedule-form-focus";
 import { useSokoBotTargetId } from "./soko-bot-target";
 
 interface ScheduleRowActionsProps {
   scheduleId: string;
+  /** Names each control, so a row is clear without its truncated title. */
+  name: string;
   enabled: boolean;
   /** Built-in rhythms can be paused but not deleted. */
   deletable?: boolean;
@@ -34,6 +37,7 @@ interface ScheduleRowActionsProps {
 
 export function ScheduleRowActions({
   scheduleId,
+  name,
   enabled,
   deletable = true,
   onRemovedChange,
@@ -72,7 +76,11 @@ export function ScheduleRowActions({
     });
   }
 
+  // Set once Delete is confirmed: the row and its Delete button leave with it.
+  const removing = useRef(false);
+
   function remove() {
+    removing.current = true;
     onRemovedChange?.(true);
     startTransition(async () => {
       const result = await deleteSokoBotScheduleAction({
@@ -80,6 +88,7 @@ export function ScheduleRowActions({
         botId,
       }).catch(() => null);
       if (!result?.ok) {
+        removing.current = false;
         onRemovedChange?.(false);
         toast.error(result?.error.message ?? t("deleteError"));
         return;
@@ -94,7 +103,8 @@ export function ScheduleRowActions({
         checked={shown}
         onCheckedChange={toggle}
         disabled={isPending}
-        aria-label={shown ? t("disable") : t("enable")}
+        // One name in both states (ARIA switch); its checked state says on or off.
+        aria-label={name}
       />
       {deletable ? (
         <AlertDialog>
@@ -105,13 +115,24 @@ export function ScheduleRowActions({
               size="sm"
               disabled={isPending}
               className="text-muted-foreground hover:text-destructive"
+              aria-label={t("deleteNamed", { name })}
             >
               {t("delete")}
             </Button>
           </AlertDialogTrigger>
-          <AlertDialogContent>
+          <AlertDialogContent
+            // The row leaves on delete, so focus has no Delete to return to;
+            // the schedule form sits right under the list.
+            onCloseAutoFocus={(event) => {
+              if (removing.current && focusScheduleForm())
+                event.preventDefault();
+            }}
+          >
             <AlertDialogHeader>
-              <AlertDialogTitle>{t("deleteTitle")}</AlertDialogTitle>
+              {/* wrap-anywhere: a long unbroken name would widen the dialog past the screen. */}
+              <AlertDialogTitle className="wrap-anywhere">
+                {t("deleteTitle", { name })}
+              </AlertDialogTitle>
               <AlertDialogDescription>
                 {t("deleteDescription")}
               </AlertDialogDescription>

@@ -1,3 +1,4 @@
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 export {};
@@ -5,6 +6,10 @@ export {};
 vi.mock("server-only", () => ({}));
 
 const getAllCoreAgentsMock = vi.fn();
+const getRequestNetworkMock = vi.fn();
+vi.mock("@/lib/network/request-network.server", () => ({
+  getRequestNetwork: () => getRequestNetworkMock(),
+}));
 const mapCoreMyAgentReviewMock = vi.fn();
 
 const getAgentRatingEligibilityMock = vi.fn();
@@ -41,6 +46,10 @@ vi.mock("@/lib/clients/core.client", () => ({
 describe("agent.service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getRequestNetworkMock.mockResolvedValue({
+      network: "mainnet",
+      workspaceId: null,
+    });
   });
 
   it("serves Cardano agents from the mixed catalog for mention pricing", async () => {
@@ -57,15 +66,17 @@ describe("agent.service", () => {
 
   it("returns no mention agents when the catalog fetch fails", async () => {
     getAllCoreAgentsMock.mockRejectedValue(new Error("fetch failed"));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = expectConsole(
+      "warn",
+      "[agent.service] mention catalog fetch failed",
+    );
 
     const { agentService } = await import("./agent.service");
     await expect(
       agentService.getAvailableAgentsWithCreditsPrice(),
     ).resolves.toEqual([]);
 
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+    expect(warn).not.toHaveLength(0);
   });
 
   it("reports rating eligibility from core", async () => {
@@ -115,4 +126,18 @@ describe("agent.service", () => {
     expect(result).toBeNull();
     expect(mapCoreMyAgentReviewMock).not.toHaveBeenCalled();
   });
+});
+
+it("retains a failed Preprod mention catalog as an error", async () => {
+  getRequestNetworkMock.mockResolvedValue({
+    network: "preprod",
+    workspaceId: "workspace",
+  });
+  const failure = new Error("unavailable");
+  getAllCoreAgentsMock.mockRejectedValueOnce(failure);
+  const { agentService } = await import("./agent.service");
+  await expect(agentService.getAvailableAgentsWithCreditsPrice()).rejects.toBe(
+    failure,
+  );
+  expect(getAllCoreAgentsMock).toHaveBeenLastCalledWith("preprod");
 });

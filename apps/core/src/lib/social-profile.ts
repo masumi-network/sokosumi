@@ -1,5 +1,6 @@
 import { ssrfSafeFetch } from "@sokosumi/net";
 
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
 import { decodeEntities } from "@/lib/open-graph-html";
 import { readPageText, withBrowser } from "@/lib/site-capture";
 
@@ -14,6 +15,8 @@ export interface SocialProfile {
   recent: { date?: string; title: string }[];
   /** The visible text, for what the numbers do not say (themes, formats). */
   text?: string;
+  /** True when visible text or recent uploads were clipped to fit the read budget. */
+  truncated?: boolean;
   /** False when the network shows nothing without signing in. */
   readable: boolean;
   note?: string;
@@ -96,13 +99,10 @@ const YOUTUBE_UI_TITLES = new Set([
   "Report",
 ]);
 
-/**
- * A channel's latest uploads from its /videos page, newest first: titles and
- * how long ago each went up ("2 weeks ago").
- */
-export function youtubeUploads(
-  html: string,
-): { date?: string; title: string }[] {
+function parseYoutubeUploads(html: string): {
+  recent: { date?: string; title: string }[];
+  truncated: boolean;
+} {
   const titles = [...html.matchAll(/"title":\{"content":"((?:[^"\\]|\\.)*)"/g)]
     .map((match) => decodeEntities(match[1] ?? ""))
     .filter((title) => title && !YOUTUBE_UI_TITLES.has(title));
@@ -111,9 +111,22 @@ export function youtubeUploads(
       /"(\d{1,3} (?:second|minute|hour|day|week|month|year)s? ago)"/g,
     ),
   ].map((match) => match[1]);
-  return titles
-    .slice(0, MAX_RECENT)
-    .map((title, index) => ({ title, date: ages[index] }));
+  return {
+    recent: titles
+      .slice(0, MAX_RECENT)
+      .map((title, index) => ({ title, date: ages[index] })),
+    truncated: titles.length > MAX_RECENT,
+  };
+}
+
+/**
+ * A channel's latest uploads from its /videos page, newest first: titles and
+ * how long ago each went up ("2 weeks ago").
+ */
+export function youtubeUploads(
+  html: string,
+): { date?: string; title: string }[] {
+  return parseYoutubeUploads(html).recent;
 }
 
 async function readYouTube(url: string): Promise<SocialProfile> {
@@ -123,12 +136,13 @@ async function readYouTube(url: string): Promise<SocialProfile> {
     html.match(/"subscriberCountText":\{[^}]*?"simpleText":"([^"]+)"/)?.[1] ??
     html.match(/([\d.,]+[KMB]?) subscribers/)?.[1]
   )?.replace(/\s*subscribers?/i, "");
-  const recent = youtubeUploads(html);
+  const { recent, truncated } = parseYoutubeUploads(html);
   return {
     network: "youtube",
     url,
     followers,
     recent,
+    ...(truncated ? { truncated: true } : {}),
     readable: Boolean(followers || recent.length),
   };
 }
@@ -159,6 +173,7 @@ async function readRendered(
           "description",
         )?.match(/([\d.,]+[KMB]?) followers/i)?.[1]
       : undefined);
+  const truncated = Boolean(text && text.length > MAX_TEXT);
   return {
     network,
     url,
@@ -166,6 +181,7 @@ async function readRendered(
     posts: counts.posts,
     recent: [],
     text: text?.slice(0, MAX_TEXT),
+    ...(truncated ? { truncated: true } : {}),
     readable: Boolean(followers || text),
   };
 }
@@ -185,6 +201,13 @@ export async function readSocialProfile(url: string): Promise<SocialProfile> {
       readable: false,
       note: "Not a social network this tool reads; use web_fetch for websites and blogs.",
     };
+  }
+  // An eval lane has no live web: its fixed profiles, the same every run.
+  if (evalWorldWorkspace()) {
+    const { evalSocialProfile } = await import(
+      "@/services/evals/eval-web-world"
+    );
+    return evalSocialProfile(network, url);
   }
   try {
     if (network === "instagram") return await readInstagram(url);

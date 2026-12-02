@@ -1,6 +1,7 @@
 import "server-only";
 
 import type {
+  AcknowledgeProjectSeoReviewRequest,
   AddProjectSeoPageRequest,
   CreateProjectSeoActionTaskRequest,
   CreateProjectSeoMonitorRequest,
@@ -8,15 +9,22 @@ import type {
   CreateSeoAuditRequest,
   GetProjectSeoWorkspaceData,
   ImportProjectSeoAuditRequest,
+  ListSeoAuditsData,
   RecordProjectSeoPageChangeRequest,
   RequestProjectSeoAnalysisRequest,
   SaveProjectSeoBrandTermsRequest,
   SaveProjectSeoCompetitorRequest,
   SaveProjectSeoKeywordRequest,
-  SyncProjectSeoStatisticsRequest,
+  SeoConsoleExportInput,
+  SeoSiteTrafficInput,
+  SetProjectSeoActionDismissedRequest,
+  SetProjectSeoReviewDismissedRequest,
+  SyncProjectSeoStatisticsData,
   UpdateProjectSeoScopeRequest,
 } from "@sokosumi/core-client";
 import {
+  acknowledgeProjectSeoReview,
+  acknowledgeSeoAuditReview,
   addProjectSeoPage,
   addSeoAuditPage,
   createProjectSeoActionTask,
@@ -26,24 +34,38 @@ import {
   createSeoAuditActionTask,
   createSeoAuditMonitor,
   createSeoAuditScope,
+  getAuditConsoleExports,
+  getProjectConsoleExports,
   getProjectSeoWorkspace,
   getSeoAuditWorkspace,
   getSeoAuditWorkspaceMapping,
+  importAuditConsoleExport,
+  importProjectConsoleExport,
   importProjectSeoAudit,
   importSeoAuditReport,
   listProjectSeoStatisticsProperties,
   listSeoAuditStatisticsProperties,
   listSeoAudits,
+  type RequestSeoCrawlNext,
+  readAuditSiteTraffic,
+  readProjectSiteTraffic,
   recordProjectSeoPageChange,
   recordSeoAuditPageChange,
   requestProjectSeoAnalysis,
+  requestProjectSeoCrawlContinuation,
   requestSeoAuditAnalysis,
+  requestSeoAuditCrawlContinuation,
   saveProjectSeoBrandTerms,
   saveProjectSeoCompetitor,
   saveProjectSeoKeyword,
   saveSeoAuditBrandTerms,
   saveSeoAuditCompetitor,
   saveSeoAuditKeyword,
+  setProjectSeoActionDismissed,
+  setProjectSeoReviewDismissed,
+  setSeoAuditActionDismissed,
+  setSeoAuditArchived,
+  setSeoAuditReviewDismissed,
   syncProjectSeoStatistics,
   syncSeoAuditStatistics,
   updateProjectSeoScope,
@@ -59,9 +81,44 @@ export type SeoWorkspaceQuery = NonNullable<
 >;
 
 export const seoServiceNoRedirect = {
-  async listAudits(
-    query: { cursor?: string; limit?: number; projectId?: string } = {},
+  async siteTraffic(owner: SeoOwner, body: SeoSiteTrafficInput) {
+    const response = await executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? readAuditSiteTraffic
+          : readProjectSiteTraffic)({ client, path: { id: owner.id }, body }),
+      "Failed to read website traffic",
+    );
+    return response.data;
+  },
+  async consoleExports(
+    owner: SeoOwner,
+    taskId: string,
+    body?: SeoConsoleExportInput,
   ) {
+    const path = { id: owner.id, taskId };
+    const response = await executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) => {
+        if (body) {
+          return (
+            owner.kind === "audit"
+              ? importAuditConsoleExport
+              : importProjectConsoleExport
+          )({ client, path, body });
+        }
+        return (
+          owner.kind === "audit"
+            ? getAuditConsoleExports
+            : getProjectConsoleExports
+        )({ client, path });
+      },
+      "Failed to access private Search Console exports",
+    );
+    return response.data;
+  },
+  async listAudits(query: NonNullable<ListSeoAuditsData["query"]> = {}) {
     const response = await executeCoreOperation(
       createCoreGeneratedClient,
       (client) => listSeoAudits({ client, query }),
@@ -76,6 +133,18 @@ export const seoServiceNoRedirect = {
       "Failed to create SEO audit",
     );
     return response.data;
+  },
+  async setAuditArchived(auditId: string, archived: boolean) {
+    await executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        setSeoAuditArchived({
+          client,
+          path: { id: auditId },
+          body: { archived },
+        }),
+      "Failed to update SEO report archive status",
+    );
   },
   async getWorkspace(owner: SeoOwner, query: SeoWorkspaceQuery = {}) {
     const response = await executeCoreOperation(
@@ -174,6 +243,21 @@ export const seoServiceNoRedirect = {
     );
     return response.data;
   },
+  async continueCrawl(owner: SeoOwner, body: RequestSeoCrawlNext) {
+    const response = await executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? requestSeoAuditCrawlContinuation
+          : requestProjectSeoCrawlContinuation)({
+          client,
+          path: { id: owner.id },
+          body,
+        }),
+      "Failed to request the next site crawl",
+    );
+    return response.data;
+  },
   async saveKeyword(owner: SeoOwner, body: SaveProjectSeoKeywordRequest) {
     const response = await executeCoreOperation(
       createCoreGeneratedClient,
@@ -197,6 +281,57 @@ export const seoServiceNoRedirect = {
       "Failed to save SEO competitor",
     );
     return response.data;
+  },
+  async acknowledgeReview(
+    owner: SeoOwner,
+    body: AcknowledgeProjectSeoReviewRequest,
+  ) {
+    return executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? acknowledgeSeoAuditReview
+          : acknowledgeProjectSeoReview)({
+          client,
+          path: { id: owner.id },
+          body,
+        }),
+      "Failed to mark the SEO recommendation as reviewed",
+    );
+  },
+  async setActionDismissed(
+    owner: SeoOwner,
+    body: SetProjectSeoActionDismissedRequest,
+  ) {
+    return executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? setSeoAuditActionDismissed
+          : setProjectSeoActionDismissed)({
+          client,
+          path: { id: owner.id },
+          body,
+        }),
+      "Failed to update the SEO action dismissal",
+    );
+  },
+  async setReviewDismissed(
+    owner: SeoOwner,
+    body: SetProjectSeoReviewDismissedRequest,
+  ) {
+    return executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? setSeoAuditReviewDismissed
+          : setProjectSeoReviewDismissed)({
+          client,
+          path: { id: owner.id },
+          body,
+        }),
+      "Failed to update the SEO review dismissal",
+    );
   },
   async createActionTask(
     owner: SeoOwner,
@@ -278,7 +413,10 @@ export const seoServiceNoRedirect = {
     );
     return response.data;
   },
-  async syncStatistics(owner: SeoOwner, body: SyncProjectSeoStatisticsRequest) {
+  async syncStatistics(
+    owner: SeoOwner,
+    body: NonNullable<SyncProjectSeoStatisticsData["body"]>,
+  ) {
     const response = await executeCoreOperation(
       createCoreGeneratedClient,
       (client) =>

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import mountGetAdminSeoAlertsSync from "./admin-seo-alerts/get.js";
 import mountGetAgentsSync from "./agents/get.js";
 import mountGetAgentsSummarySync from "./agents-summary/get.js";
 import mountGetBuzzSync from "./buzz/get.js";
@@ -6,6 +7,7 @@ import mountGetCalendarInvalidationsSync from "./calendar-invalidations/get.js";
 import mountGetChatMessageSignalsSync from "./chat-message-signals/get.js";
 import mountGetChatRoomGuestInvitationsExpireSync from "./chat-room-guest-invitations-expire/get.js";
 import mountGetCmoProductionSync from "./cmo-production/get.js";
+import mountGetCompetitorsSync from "./competitors/get.js";
 import mountGetContactCaptureSync from "./contact-capture/get.js";
 import mountGetCoworkerLateResponsesSync from "./coworker-late-responses/get.js";
 import mountGetDataRoomsSync from "./data-rooms/get.js";
@@ -23,6 +25,7 @@ import mountGetNotificationFollowUpsSync from "./notification-follow-ups/get.js"
 import mountGetNotificationPublishesSync from "./notification-publishes/get.js";
 import mountGetPolarYearlyGrantsSync from "./polar-yearly-grants/get.js";
 import mountGetProjectClosesSync from "./project-closes/get.js";
+import mountGetSeoImpactSync from "./seo-impact/get.js";
 import mountGetSkillCatalogSync from "./skill-catalog/get.js";
 import mountGetSocialPerformanceSync from "./social-performance/get.js";
 import mountGetSocialPostsPublishSync from "./social-posts-publish/get.js";
@@ -36,15 +39,18 @@ import mountGetTaskPaymentClaimsSync from "./task-payment-claims/get.js";
 import mountGetTaskSchedulesSync from "./task-schedules/get.js";
 import mountTaskTagsSync from "./task-tags/get.js";
 import mountGetTaskX402PaymentHeadersPurgeSync from "./task-x402-payment-headers-purge/get.js";
+import mountGetTrendRadarSync from "./trend-radar/get.js";
 
 const app = new Hono();
 
+mountGetAdminSeoAlertsSync(app);
 mountGetAgentsSync(app);
 mountGetAgentsSummarySync(app);
 mountGetCalendarInvalidationsSync(app);
 mountGetChatMessageSignalsSync(app);
 mountGetContactCaptureSync(app);
 mountGetChatRoomGuestInvitationsExpireSync(app);
+mountGetCompetitorsSync(app);
 mountGetCmoProductionSync(app);
 mountGetPolarYearlyGrantsSync(app);
 mountGetCoworkerLateResponsesSync(app);
@@ -62,6 +68,7 @@ mountGetNotificationFollowUpsSync(app);
 mountSendNewsletterIssues(app);
 mountGetNotificationPublishesSync(app);
 mountGetProjectClosesSync(app);
+mountGetSeoImpactSync(app);
 mountGetDataRoomsSync(app);
 mountGetSkillCatalogSync(app);
 mountGetSocialPerformanceSync(app);
@@ -76,5 +83,6 @@ mountGetTaskPaymentClaimsSync(app);
 mountGetTaskSchedulesSync(app);
 mountTaskTagsSync(app);
 mountGetTaskX402PaymentHeadersPurgeSync(app);
+mountGetTrendRadarSync(app);
 
 export default app;

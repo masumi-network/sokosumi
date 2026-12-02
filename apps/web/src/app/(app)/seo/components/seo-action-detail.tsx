@@ -1,26 +1,40 @@
 "use client";
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
-import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { SearchCheck } from "lucide-react";
+import Link from "next/link";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { type ReactNode, useId } from "react";
+import { taskHref } from "@/app/tasks/utils/task-href";
+import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
+import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoCopyButton, useSeoActionInstructions } from "./seo-action-copy";
 import { SeoActionTaskButton, useSeoActionFinding } from "./seo-action-finding";
+import { SeoActionImpact } from "./seo-action-impact";
+import { SeoBriefFollowUp, SeoBriefPagePriority } from "./seo-brief-summary";
+import { SeoDismissalReason } from "./seo-dismissal-reason";
+import { seoFollowUpText } from "./seo-followup-review";
+import { SeoFindingList } from "./seo-overview";
 import { type SeoIssueSeverity, seoOverviewModel } from "./seo-overview-model";
+import { seoActionPlanPriority } from "./seo-report-plan-model";
+import { seoCheckAttentionNote } from "./seo-setup-model";
 import {
   SEO_SEVERITY_MARK_CLASS,
+  SeoFoldSummary,
+  SeoMetaLine,
   SeoPageLink,
   SeoSource,
-  SeoState,
   seoPageLabel,
   seoSiteUrl,
 } from "./seo-shared";
+import { useSeoActionCheck } from "./use-seo-action-check";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
- * The tint of the impact chip and the found line follows the impact: the orange of an issue, the grey of a minor
- * one or a suggestion, as the dot of the impact label.
+ * The tint of the severity chip and the found line follows the severity: the orange of an issue, the grey of a minor
+ * one or a suggestion, as the dot of the severity label.
  */
 const TINT: Record<SeoIssueSeverity | "none", { fill: string; edge: string }> =
   {
@@ -31,8 +45,9 @@ const TINT: Record<SeoIssueSeverity | "none", { fill: string; edge: string }> =
   };
 
 /**
- * An action in the dialog of the Agent tab: a head with the title and its facts, the body in titled parts, and
- * the buttons in a bar at the foot. The details show at once; a dialog has the room a row does not.
+ * An action in the dialog of the Agent tab: a head with the title first, then its page and its facts; a body in
+ * titled parts, the change before its reasons and the evidence; and the buttons in a bar at the foot. The details
+ * show at once; a dialog has the room a row does not.
  */
 export function SeoActionDetail({
   action,
@@ -44,137 +59,583 @@ export function SeoActionDetail({
   severity: SeoIssueSeverity | null;
 }) {
   const t = useTranslations("App.Seo");
+  const locale = useLocale();
+  const format = useFormatter();
+  const report = useSeoResultTranslations("App.Seo");
   const finding = useSeoActionFinding(action, model);
+  const check = useSeoActionCheck(action, model);
+  const checkNoteId = useId();
+  // The check button stays, aria-disabled: this note says why and where to move the waiting check on.
+  const checkAttention =
+    check.target.ok && check.canRequest ? check.attention : null;
   const instructions = useSeoActionInstructions(action, finding);
-  const problem = seoOverviewModel(model.data).actionProblem(action);
+  const rankedKeywordsRef = "rankingData.page.ranked";
+  const references = action.decision
+    ? action.evidence.filter(
+        (line) => line === rankedKeywordsRef || /^[a-f0-9]{64}$/u.test(line),
+      )
+    : [];
+  const observations = action.evidence.filter(
+    (line) => !references.includes(line),
+  );
+  if (references.includes(rankedKeywordsRef))
+    observations.push(report("actions.rankingEvidence"));
+  const overview = seoOverviewModel(model.data);
+  const problem = overview.actionProblem(action);
+  // The issues the action fixes, each with its own evidence and its own Dismiss: the action stays.
+  const findings = overview.actionFindings(action);
+  const page = model.data.pages.find((item) => item.url === action.pageUrl);
+  const followUp = model.brief?.data?.followUps?.find(
+    (item) => item.pageId === page?.id,
+  );
+  const hasSource = model.data.observations.some(
+    (item) => item.id === action.observationId && item.sourceTaskId,
+  );
+  const tint = TINT[severity ?? "none"];
+  const effort = `${report("actions.effort")}: ${report(`priority.${action.effort}`)}`;
+  // Dismissed is a reader's decision, not a state a check confirmed: it says so apart from the status chips.
+  const dismissed = action.dismissed === true;
+  // The plan's own rating of the step this action belongs to. A dismissed action is no step of the plan any more.
+  const priority = dismissed ? null : seoActionPlanPriority(model.data, action);
   return (
     <>
       {/* The top padding keeps the close button clear of the title. */}
-      <div className="space-y-3 border-b px-6 pt-6 pb-4">
-        <div className="flex flex-wrap items-center gap-2 pe-8 text-xs">
-          {severity ? (
-            <span
-              title={t(`severityHint.${severity}`)}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium whitespace-nowrap",
-                TINT[severity].fill,
-              )}
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  "size-1.5 rounded-full",
-                  SEO_SEVERITY_MARK_CLASS[severity],
-                )}
-              />
-              {t(`severity.${severity}`)}
-            </span>
-          ) : (
-            <SeoState>{t(`actions.kind.${action.kind}`)}</SeoState>
-          )}
-          {action.status !== "recommended" ? (
-            <SeoState>{t(`actions.${action.status}`)}</SeoState>
-          ) : null}
-          <span className="bg-muted text-muted-foreground rounded-full px-2.5 py-1 whitespace-nowrap">
-            {t("actions.effort")}: {t(`priority.${action.effort}`)}
-          </span>
-        </div>
-        <DialogTitle className="text-lg leading-snug font-semibold break-words">
+      <div className="space-y-2 border-b px-6 pt-6 pb-4">
+        <DialogTitle
+          lang="en"
+          className="pe-8 text-lg leading-snug font-semibold break-words"
+        >
           {action.title}
         </DialogTitle>
-        <SeoPageLink
-          url={action.pageUrl}
-          site={seoSiteUrl(model.data)}
-          label={seoPageLabel(model.data, action.pageUrl)}
+        {/* Where the action applies and where it comes from: one quiet line under the title. */}
+        <SeoMetaLine
+          className="text-xs"
+          items={[
+            [
+              "page",
+              <SeoPageLink
+                key="page"
+                quiet
+                url={action.pageUrl}
+                site={seoSiteUrl(model.data)}
+                label={seoPageLabel(model.data, action.pageUrl)}
+              />,
+            ],
+            [
+              "source",
+              // Without a result to open, the part leaves the line: no dot before nothing.
+              hasSource ? (
+                // With its words as children the hit area grows only down, so it never covers the page link on the
+                // line above when the line wraps.
+                <SeoSource
+                  key="source"
+                  named
+                  observationId={action.observationId}
+                  workspace={model.data}
+                >
+                  {t("timeline.viewResults")}
+                </SeoSource>
+              ) : null,
+            ],
+          ]}
         />
+        {/* The severity of the issue, the plan's rating of its step, the state and the effort describe the action;
+            they stand under its page, not over its title. */}
+        <div lang="en" className="flex flex-wrap items-center gap-1.5">
+          {severity ? (
+            <Chip
+              className={tint.fill}
+              mark={SEO_SEVERITY_MARK_CLASS[severity]}
+            >
+              {report("issueSeverity.label")}:{" "}
+              {report(`issueSeverity.${severity}`)}
+            </Chip>
+          ) : (
+            <Chip className="text-muted-foreground border">
+              {report(`actions.kind.${action.kind}`)}
+            </Chip>
+          )}
+          {priority ? (
+            <Chip className="text-muted-foreground border">
+              <span lang={locale}>
+                {t("planMessage.priorityName")}:{" "}
+                {t(`planMessage.priority.${priority}`)}
+              </span>
+            </Chip>
+          ) : null}
+          {action.status !== "recommended" &&
+          action.status !== "needs_review" ? (
+            <Chip className="text-muted-foreground border">
+              {report(`actions.${action.status}`)}
+            </Chip>
+          ) : null}
+          {/* What a later check of this page read, as Core read the rule the fix names. A check that was only
+              requested, or that finished without reading the rule, says nothing and shows nothing. */}
+          {check.result && check.resultAt ? (
+            <Chip
+              title={t("fixCheck.help")}
+              className={
+                check.result === "fixed"
+                  ? "bg-chart-3-quinary border-chart-3"
+                  : cn(tint.fill, tint.edge)
+              }
+            >
+              {t(`fixCheck.${check.result}`, {
+                day: format.dateTime(check.resultAt, {
+                  dateStyle: "medium",
+                  timeZone: "UTC",
+                }),
+              })}
+            </Chip>
+          ) : null}
+          {action.effort !== "unknown" && (
+            <Chip className="bg-muted text-muted-foreground">{effort}</Chip>
+          )}
+          {dismissed && (
+            <Chip className="text-muted-foreground border border-dashed">
+              {report("actions.dismissed.chip")}
+            </Chip>
+          )}
+        </div>
+        {/* What each level means, in words: a touch and a keyboard cannot hover a caption for its hint. */}
+        {severity || priority ? (
+          <div className="text-muted-foreground space-y-0.5 text-xs">
+            {severity ? (
+              <p lang="en">{report(`severityHint.${severity}`)}</p>
+            ) : null}
+            {priority ? (
+              <p lang={locale}>{t(`planMessage.priorityHint.${priority}`)}</p>
+            ) : null}
+          </div>
+        ) : null}
+        {/* The words keep a dismissed action from reading as verified: the check still finds the issue. */}
+        {dismissed && action.status !== "verified" && (
+          <p className="text-muted-foreground text-xs">
+            {t("actions.dismissed.note")}
+          </p>
+        )}
+        {dismissed && (
+          <SeoDismissalReason
+            reason={action.dismissedReason}
+            canEdit={model.data.availableActions.canEdit}
+            pending={model.pending}
+            onSave={(reason) => model.setActionDismissed(action, true, reason)}
+          />
+        )}
+        {/* A quiet word under the facts, not a fourth button in the bar: the bar is for the work. Dismiss only
+            with the edit right, and never in place of a verification; Restore is the way back. */}
+        {model.data.availableActions.canEdit && (
+          <Button
+            type="button"
+            size="sm"
+            variant="link"
+            className="text-muted-foreground h-auto p-0 text-xs"
+            loading={model.pending}
+            onClick={() => void model.setActionDismissed(action, !dismissed)}
+          >
+            {dismissed ? t("actions.dismissed.restore") : t("actions.dismiss")}
+          </Button>
+        )}
       </div>
       {/* The body gives up its room first, down to a floor: on a very short screen the whole dialog scrolls, so
           the buttons at the foot stay in reach. */}
-      <div className="min-h-32 space-y-5 overflow-y-auto px-6 py-5 text-sm">
-        <p
-          className={cn(
-            "rounded-md border-s-4 px-4 py-3 whitespace-pre-wrap break-words",
-            TINT[severity ?? "none"].fill,
-            TINT[severity ?? "none"].edge,
-          )}
-        >
-          {finding}
-          {problem?.footnote ? ` ${problem.footnote}` : null}
-        </p>
-        <DetailPart title={t("actions.why")}>
-          {severity ? (
-            <p className="text-muted-foreground">
-              {t(`severityHint.${severity}`)}
+      <div className="min-h-32 space-y-6 overflow-y-auto px-6 py-5 text-sm">
+        {action.decision && (
+          <h3 className="font-semibold" lang="en">
+            {report("actions.why")}
+          </h3>
+        )}
+        {(problem || action.decision) && (
+          <p
+            lang="en"
+            className={cn(
+              "rounded-md border-s-4 px-4 py-3 whitespace-pre-wrap break-words",
+              tint.fill,
+              tint.edge,
+            )}
+          >
+            {finding}
+            {problem?.footnote ? ` ${problem.footnote}` : null}
+          </p>
+        )}
+        {findings.length ? (
+          <DetailPart title={report("overview.findings")}>
+            {/* The dialog's head names the action's page: the rows need not repeat its link. */}
+            <SeoFindingList
+              model={model}
+              findings={findings}
+              showPage={false}
+            />
+          </DetailPart>
+        ) : null}
+        {/* The change and the draft come first after the finding: they are what the owner acts on. The goal, the
+            impact and the later review are its reasons and its measurements, and follow. Before and after stack, so a
+            long title reads on whole lines and the two boxes start at the same edge. */}
+        {action.edit ? (
+          <DetailPart title={report("actions.change")}>
+            <div className="space-y-3">
+              {action.edit.target.trim() ? (
+                <ChangeBox label={report("actions.copyTarget")}>
+                  <p
+                    dir="auto"
+                    lang=""
+                    className="text-sm whitespace-pre-wrap break-words"
+                  >
+                    {action.edit.target}
+                  </p>
+                </ChangeBox>
+              ) : null}
+              <ChangeBox label={report("actions.before")}>
+                <pre
+                  dir="auto"
+                  lang={action.edit.before?.trim() ? "" : "en"}
+                  className="bg-muted text-muted-foreground rounded-md p-3 text-xs whitespace-pre-wrap break-words"
+                >
+                  {action.edit.before?.trim()
+                    ? action.edit.before
+                    : report("actions.noBefore")}
+                </pre>
+              </ChangeBox>
+              <ChangeBox
+                label={report("actions.after")}
+                copy={
+                  <SeoCopyButton
+                    text={action.edit.after}
+                    label={t("actions.copyFix")}
+                    className="h-7"
+                  />
+                }
+              >
+                <pre
+                  dir="auto"
+                  lang=""
+                  className="bg-chart-3-quinary border-chart-3 rounded-md border p-3 text-xs whitespace-pre-wrap break-words"
+                >
+                  {action.edit.after}
+                </pre>
+              </ChangeBox>
+            </div>
+          </DetailPart>
+        ) : null}
+        {action.bodyDraft ? (
+          <DetailPart title={report("actions.draft")}>
+            {/* A one-device draft: the other device's opening can differ. */}
+            {action.bodyDraft.devices.length === 1 ? (
+              <p lang="en" className="text-muted-foreground mb-3 text-xs">
+                {report("actions.draftDevice", {
+                  device: action.bodyDraft.devices[0],
+                })}
+              </p>
+            ) : null}
+            {"after" in action.bodyDraft ? (
+              <div className="space-y-3">
+                <ChangeBox label={report("actions.draftBefore")}>
+                  <pre
+                    dir="auto"
+                    lang=""
+                    className="bg-muted text-muted-foreground rounded-md p-3 text-xs whitespace-pre-wrap break-words"
+                  >
+                    {action.bodyDraft.before}
+                  </pre>
+                </ChangeBox>
+                <ChangeBox
+                  label={report("actions.draftAfter")}
+                  copy={
+                    <SeoCopyButton
+                      text={action.bodyDraft.after}
+                      label={t("actions.copyDraft")}
+                      className="h-7"
+                    />
+                  }
+                >
+                  <pre
+                    dir="auto"
+                    lang=""
+                    className="bg-chart-3-quinary border-chart-3 rounded-md border p-3 text-xs whitespace-pre-wrap break-words"
+                  >
+                    {action.bodyDraft.after}
+                  </pre>
+                </ChangeBox>
+                <p lang="en" className="text-muted-foreground text-xs">
+                  {report("actions.draftNote")}
+                </p>
+              </div>
+            ) : (
+              <p lang="en" className="whitespace-pre-wrap break-words">
+                {report("actions.draftHeldBack", {
+                  reason: action.bodyDraft.heldBack,
+                })}
+              </p>
+            )}
+          </DetailPart>
+        ) : null}
+        {overview.hasMeasuredGoal(action) && model.data.landingPages && (
+          <DetailPart title={report("actions.priorityReason")}>
+            <p>
+              {report("actions.measuredGoal", {
+                from: model.data.landingPages.from,
+                to: model.data.landingPages.to,
+              })}
             </p>
-          ) : action.kind === "opportunity" ? (
-            // A suggestion says what it is not: no error, and no promise of traffic.
-            <p className="text-muted-foreground">
-              {t("actions.opportunitiesHelp")}
+          </DetailPart>
+        )}
+        {action.impact && <SeoActionImpact impact={action.impact} />}
+        {action.followUpReview && (
+          <DetailPart title={report("actions.reviewAgain")}>
+            <p lang="en">{seoFollowUpText(action.followUpReview, report)}</p>
+            {!("beforePeriod" in action.followUpReview) &&
+              action.followUpReview.baselineObservationId !==
+                action.observationId && (
+                <SeoSource
+                  named
+                  observationId={action.followUpReview.baselineObservationId}
+                  workspace={model.data}
+                >
+                  {report("actions.originalMeasurement")}
+                </SeoSource>
+              )}
+            {!("beforePeriod" in action.followUpReview) && (
+              <SeoSource
+                named
+                observationId={action.followUpReview.observationId}
+                workspace={model.data}
+              >
+                {report("actions.laterMeasurement")}
+              </SeoSource>
+            )}
+          </DetailPart>
+        )}
+        {/* The impact chip already names the kind of rule; the part keeps to the reason of this action. A
+            suggestion says what it is not: no error, and no promise of traffic. */}
+        {action.decision ? (
+          <>
+            <DetailPart title={report("actions.alternative")}>
+              <p lang="en" className="whitespace-pre-wrap break-words">
+                {action.decision.alternative}
+              </p>
+            </DetailPart>
+            <DetailPart title={report("actions.nextCheck")}>
+              <p lang="en" className="whitespace-pre-wrap break-words">
+                {action.decision.nextCheck}
+              </p>
+            </DetailPart>
+          </>
+        ) : (
+          <DetailPart title={report("actions.why")}>
+            {action.kind === "opportunity" && !severity ? (
+              <p lang="en" className="text-muted-foreground">
+                {report("actions.opportunitiesHelp")}
+              </p>
+            ) : null}
+            <p lang="en" className="whitespace-pre-wrap break-words">
+              {action.why}
             </p>
-          ) : null}
-          <p className="whitespace-pre-wrap break-words">{action.why}</p>
-        </DetailPart>
-        {problem ? (
-          <DetailPart title={t("actions.effect")}>
-            <p className="whitespace-pre-wrap break-words">
+          </DetailPart>
+        )}
+        {problem || !action.decision ? (
+          <DetailPart title={report("actions.effect")}>
+            <p lang="en" className="whitespace-pre-wrap break-words">
               {action.expectedEffect}
             </p>
           </DetailPart>
         ) : null}
         {action.evidence.length ? (
-          <DetailPart title={t("actions.evidence")}>
-            <ul className="divide-y rounded-md border">
-              {action.evidence.map((line, index) => (
-                <li
-                  key={`${index}:${line}`}
-                  className="text-muted-foreground px-3 py-2 text-xs break-words"
-                >
-                  {line}
-                </li>
-              ))}
-            </ul>
+          <DetailPart title={report("actions.evidence")}>
+            {observations.length > 0 && (
+              <ul className="divide-y rounded-md border">
+                {observations.map((line, index) => (
+                  <li
+                    lang=""
+                    dir="auto"
+                    key={`${index}:${line}`}
+                    className="text-muted-foreground px-3 py-2 text-xs break-words"
+                  >
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {references.length > 0 && (
+              <details>
+                <SeoFoldSummary className="text-muted-foreground min-h-10 w-fit text-sm">
+                  {report("actions.sourceRecords", {
+                    count: references.length,
+                  })}
+                </SeoFoldSummary>
+                <ul className="text-muted-foreground space-y-1 text-xs">
+                  {references.map((ref, index) => (
+                    <li key={index}>
+                      <code className="break-all">{ref}</code>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </DetailPart>
         ) : null}
-        {action.edit ? (
-          <DetailPart title={t("actions.change")}>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <p className="text-muted-foreground text-xs">
-                  {t("actions.before")}
-                </p>
-                <pre className="bg-muted text-muted-foreground overflow-x-auto rounded-md p-3 text-xs whitespace-pre-wrap break-words">
-                  {action.edit.before ?? t("actions.noBefore")}
-                </pre>
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-medium">{t("actions.after")}</p>
-                  <SeoCopyButton
-                    text={action.edit.after}
-                    label={t("actions.copyFix")}
-                    className="-my-1 h-7"
-                  />
-                </div>
-                <pre className="bg-chart-3-quinary border-chart-3 overflow-x-auto rounded-md border p-3 text-xs whitespace-pre-wrap break-words">
-                  {action.edit.after}
-                </pre>
-              </div>
-            </div>
-          </DetailPart>
+        {page && <SeoBriefPagePriority model={model} pageId={page.id} />}
+        {followUp ? (
+          <SeoBriefFollowUp
+            followUp={followUp}
+            strategyCompletedAt={
+              action.decision &&
+              action.status === "implemented" &&
+              action.taskId
+                ? action.completedAt
+                : undefined
+            }
+          />
         ) : null}
-        <SeoSource
-          observationId={action.observationId}
-          workspace={model.data}
-        />
       </div>
-      <div className="bg-senary flex flex-wrap justify-end gap-2 border-t px-6 py-4">
-        <SeoCopyButton
-          text={instructions}
-          label={t("actions.copyInstructions")}
-        />
+      {/* On a phone the buttons fill the width, the main one on top; from sm they sit at the end of one line, the
+          main one last. The order in the DOM is the order on a phone, so the focus order matches what shows. */}
+      {/* The region stays mounted, so a note that appears while the dialog is open is read out. Empty, it leaves the
+          layout and stays in the accessibility tree. */}
+      <p
+        role="status"
+        className="bg-senary text-muted-foreground border-t px-6 pt-4 text-sm empty:sr-only"
+      >
+        {checkAttention ? (
+          <>
+            <span id={checkNoteId}>
+              {t(
+                checkAttention.status === "failed"
+                  ? seoCheckAttentionNote(checkAttention)
+                  : "fixCheck.checkAttention",
+              )}
+            </span>
+            {checkAttention.taskId ? (
+              <>
+                {" "}
+                <Link
+                  href={taskHref({
+                    id: checkAttention.taskId,
+                    identifier: null,
+                    name: "",
+                  })}
+                  className="focus-visible:ring-ring hit-area text-foreground rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2"
+                >
+                  {t("fixCheck.openCheckTask")}
+                </Link>
+              </>
+            ) : null}
+          </>
+        ) : null}
+      </p>
+      <div
+        className={cn(
+          "bg-senary flex flex-col gap-2 border-t px-6 py-4 sm:flex-row-reverse sm:justify-start",
+          checkAttention && "border-t-0 pt-3",
+        )}
+      >
+        {action.followUpReview && model.data.availableActions.canEdit && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            loading={model.pending}
+            onClick={() => void model.acknowledgeReview(action)}
+          >
+            {t("actions.markReviewed")}
+          </Button>
+        )}
         <SeoActionTaskButton action={action} model={model} />
+        {/* A fix that is in place needs no Task: the free check of its page says whether it is. It waits for the
+            check in flight, as Core runs one at a time. */}
+        {check.target.ok && check.canRequest ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            title={checkAttention ? undefined : t("fixCheck.help")}
+            aria-describedby={checkAttention ? checkNoteId : undefined}
+            loading={model.pending}
+            // Not the disabled attribute: that drops focus from the button and skips it when tabbing.
+            aria-disabled={check.blocked || undefined}
+            // Loading sets aria-disabled too; it keeps the Button's own progress look.
+            className={
+              model.pending
+                ? undefined
+                : "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background aria-disabled:hover:text-foreground"
+            }
+            onClick={() => {
+              if (!check.blocked) void check.request();
+            }}
+          >
+            <SearchCheck />
+            {checkAttention
+              ? t("fixCheck.action")
+              : check.checking
+                ? t("fixCheck.checking")
+                : check.blocked
+                  ? t("fixCheck.running")
+                  : t("fixCheck.action")}
+          </Button>
+        ) : null}
+        {action.status !== "needs_review" && (
+          <SeoCopyButton
+            text={instructions}
+            label={t("actions.copyInstructions")}
+          />
+        )}
       </div>
     </>
+  );
+}
+
+/** A fact over the action's title. All chips share one height, so the line does not step. */
+function Chip({
+  title,
+  className,
+  mark,
+  children,
+}: {
+  title?: string;
+  className?: string;
+  /** The colour class of a dot before the words, as the impact label has. */
+  mark?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-xs font-medium",
+        className,
+      )}
+    >
+      {mark ? (
+        <span
+          aria-hidden
+          className={cn("size-1.5 shrink-0 rounded-full", mark)}
+        />
+      ) : null}
+      {/* The ellipsis needs a block of text: a flex box cuts its text with none. */}
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+/** One side of the change: its label row has the height of the copy button, with or without one. */
+function ChangeBox({
+  label,
+  copy,
+  children,
+}: {
+  label: string;
+  copy?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <p lang="en" className="text-muted-foreground text-xs font-medium">
+          {label}
+        </p>
+        {copy}
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -187,7 +648,7 @@ function DetailPart({
 }) {
   return (
     <section className="space-y-1.5">
-      <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+      <h3 lang="en" className="font-semibold">
         {title}
       </h3>
       {children}

@@ -1,11 +1,8 @@
 import { TURNSTILE_ALWAYS_PASS_SECRET } from "@sokosumi/utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectConsole } from "@/test/console";
-import {
-  isExplicitPreprod,
-  resolveWebRelatedProjectFallbackHost,
-  validateEnv,
-} from "./env.js";
+import { expectCoreLog, expectCoreLogWhys } from "@/test/core-log";
+import { resolveWebRelatedProjectFallbackHost, validateEnv } from "./env.js";
+import { invalidVariables } from "./invalid-variables.js";
 
 const SOKO_BOT_ENV_KEYS = [
   "NODE_ENV",
@@ -27,15 +24,17 @@ function setSokoBotEnv(
 
 function expectInvalidEnvironment(
   message: string,
-  start = "❌ Invalid environment variables",
+  start = "Core cannot start, because environment variables are invalid",
 ) {
-  const errors = expectConsole("error", start);
+  const errors = expectCoreLog("error", start);
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw new Error(`process.exit(${code})`);
   });
 
   expect(() => validateEnv()).toThrow("process.exit(1)");
-  expect(JSON.stringify(errors)).toContain(message);
+  // The event names the variable, or says what is wrong with it.
+  expect(JSON.stringify(errors.map((entry) => entry.event))).toContain(message);
+  return errors;
 }
 
 afterEach(() => {
@@ -291,6 +290,72 @@ describe("Soko Bot deployment environment", () => {
   });
 });
 
+describe("invalid environment event", () => {
+  it("drops a message that quotes the variable's value", () => {
+    // Zod 4's own messages never quote the input; a refinement's can.
+    expect(
+      invalidVariables(
+        [
+          {
+            code: "custom",
+            path: ["SEO_ANALYSIS_EXECUTOR"],
+            message: 'rejected {"coworkerId":"seo-private-42"}',
+            input: undefined,
+          },
+          {
+            code: "too_small",
+            path: ["OAUTH_PROXY_SECRET"],
+            message: "Too small: expected string to have >=32 characters",
+            minimum: 32,
+            origin: "string",
+            input: undefined,
+          },
+        ],
+        {
+          SEO_ANALYSIS_EXECUTOR: '{"coworkerId":"seo-private-42"}',
+          OAUTH_PROXY_SECRET: "short",
+        },
+      ),
+    ).toEqual([
+      {
+        variable: "SEO_ANALYSIS_EXECUTOR",
+        path: "SEO_ANALYSIS_EXECUTOR",
+        code: "custom",
+      },
+      {
+        variable: "OAUTH_PROXY_SECRET",
+        path: "OAUTH_PROXY_SECRET",
+        code: "too_small",
+        message: "Too small: expected string to have >=32 characters",
+      },
+    ]);
+  });
+
+  it("names the variable and what is wrong, never its value", () => {
+    vi.stubEnv("OPENROUTER_DEFAULT_API_KEY", "sk-live-private-key-0042");
+    vi.stubEnv("OAUTH_PROXY_SECRET", "too-short-private-secret");
+
+    const errors = expectInvalidEnvironment("OPENROUTER_DEFAULT_API_KEY");
+
+    expect(errors[0]?.fix).toContain("invalidVariables");
+    expect(errors[0]?.event.invalidVariables).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          variable: "OPENROUTER_DEFAULT_API_KEY",
+          code: "invalid_format",
+        }),
+        expect.objectContaining({
+          variable: "OAUTH_PROXY_SECRET",
+          code: "too_small",
+        }),
+      ]),
+    );
+    const drained = JSON.stringify(errors[0]?.event);
+    expect(drained).not.toContain("sk-live-private-key");
+    expect(drained).not.toContain("too-short-private-secret");
+  });
+});
+
 describe("Newsletter environment", () => {
   it("allows an omitted webhook secret", () => {
     vi.stubEnv("RESEND_NEWSLETTER_WEBHOOK_SECRET", undefined);
@@ -364,10 +429,22 @@ describe("CMO hire allowlist", () => {
 });
 
 describe("Turnstile deployment configuration", () => {
-  const UNSET_WARNING =
-    "TURNSTILE_SECRET_KEY is unset in a deployed environment";
-  const TEST_SECRET_WARNING =
-    "TURNSTILE_SECRET_KEY is Cloudflare's published always-passes testing secret in a preview";
+  const expectUnsetWarning = () =>
+    expectCoreLogWhys(
+      "warn",
+      "Turnstile captcha verification is off in a deployed environment",
+      [
+        "TURNSTILE_SECRET_KEY is unset, so the auth email endpoints are unprotected from spam",
+      ],
+    );
+  const expectTestSecretWarning = () =>
+    expectCoreLogWhys(
+      "warn",
+      "Turnstile accepts every captcha token in this preview",
+      [
+        "TURNSTILE_SECRET_KEY is Cloudflare's published always-passes testing secret, so captcha verification accepts every token, including forged ones",
+      ],
+    );
 
   beforeEach(() => {
     vi.stubEnv("SOKO_BOT_RUNTIME_ADAPTER", "in-process");
@@ -377,7 +454,7 @@ describe("Turnstile deployment configuration", () => {
     "allows an omitted secret in Node %s",
     (nodeEnv) => {
       // Only production counts as deployed here.
-      if (nodeEnv === "production") expectConsole("warn", UNSET_WARNING);
+      if (nodeEnv === "production") expectUnsetWarning();
       vi.stubEnv("NODE_ENV", nodeEnv);
       vi.stubEnv("TURNSTILE_SECRET_KEY", undefined);
       expect(validateEnv().TURNSTILE_SECRET_KEY).toBeUndefined();
@@ -386,7 +463,7 @@ describe("Turnstile deployment configuration", () => {
   it.each(["production", "preview"])(
     "allows an omitted secret on Vercel %s",
     (vercelEnv) => {
-      expectConsole("warn", UNSET_WARNING);
+      expectUnsetWarning();
       vi.stubEnv("VERCEL_ENV", vercelEnv);
       vi.stubEnv("TURNSTILE_SECRET_KEY", undefined);
       expect(validateEnv().TURNSTILE_SECRET_KEY).toBeUndefined();
@@ -398,13 +475,17 @@ describe("Turnstile deployment configuration", () => {
   });
 
   it("warns when the secret is omitted in a deployed environment", () => {
-    const warnings = expectConsole("warn", UNSET_WARNING);
+    const warnings = expectUnsetWarning();
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("TURNSTILE_SECRET_KEY", undefined);
 
     validateEnv();
 
-    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.fix).toContain("Set TURNSTILE_SECRET_KEY");
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "env_validation",
+      envVariable: "TURNSTILE_SECRET_KEY",
+    });
   });
 
   it("refuses to boot production with the always-passes test secret", () => {
@@ -416,7 +497,7 @@ describe("Turnstile deployment configuration", () => {
 
     expectInvalidEnvironment(
       "always-passes testing secret",
-      "❌ TURNSTILE_SECRET_KEY is Cloudflare's published always-passes testing secret",
+      "Core cannot start in production with Turnstile's testing secret",
     );
   });
 
@@ -426,12 +507,12 @@ describe("Turnstile deployment configuration", () => {
 
     expectInvalidEnvironment(
       "always-passes testing secret",
-      "❌ TURNSTILE_SECRET_KEY is Cloudflare's published always-passes testing secret",
+      "Core cannot start in production with Turnstile's testing secret",
     );
   });
 
   it("warns but boots on a preview holding the always-passes test secret", () => {
-    const warnings = expectConsole("warn", TEST_SECRET_WARNING);
+    const warnings = expectTestSecretWarning();
     // Previews are throwaway, and a test key there is what lets an agent drive
     // the sign-in form without answering a human check. Failing would close
     // that door along with the hole.
@@ -441,7 +522,9 @@ describe("Turnstile deployment configuration", () => {
     expect(validateEnv().TURNSTILE_SECRET_KEY).toBe(
       TURNSTILE_ALWAYS_PASS_SECRET,
     );
-    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.event).toMatchObject({
+      envVariable: "TURNSTILE_SECRET_KEY",
+    });
   });
 
   /**
@@ -453,7 +536,7 @@ describe("Turnstile deployment configuration", () => {
    * leaves NODE_ENV alone.
    */
   it("warns but boots on a Vercel preview, where NODE_ENV is production too", () => {
-    const warnings = expectConsole("warn", TEST_SECRET_WARNING);
+    const warnings = expectTestSecretWarning();
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("TURNSTILE_SECRET_KEY", TURNSTILE_ALWAYS_PASS_SECRET);
@@ -461,7 +544,9 @@ describe("Turnstile deployment configuration", () => {
     expect(validateEnv().TURNSTILE_SECRET_KEY).toBe(
       TURNSTILE_ALWAYS_PASS_SECRET,
     );
-    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.event).toMatchObject({
+      envVariable: "TURNSTILE_SECRET_KEY",
+    });
   });
 
   it("still refuses a Vercel production build holding the test secret", () => {
@@ -471,7 +556,7 @@ describe("Turnstile deployment configuration", () => {
 
     expectInvalidEnvironment(
       "always-passes testing secret",
-      "❌ TURNSTILE_SECRET_KEY is Cloudflare's published always-passes testing secret",
+      "Core cannot start in production with Turnstile's testing secret",
     );
   });
 
@@ -524,6 +609,36 @@ describe("Redis environment", () => {
   });
 });
 
+describe("ad evals admin organization environment", () => {
+  it("keeps the organization slug and id optional", () => {
+    vi.stubEnv("AD_EVALS_ADMIN_ORGANIZATION_SLUG", undefined);
+    vi.stubEnv("AD_EVALS_ADMIN_ORGANIZATION_ID", undefined);
+
+    const env = validateEnv();
+
+    expect(env.AD_EVALS_ADMIN_ORGANIZATION_SLUG).toBeUndefined();
+    expect(env.AD_EVALS_ADMIN_ORGANIZATION_ID).toBeUndefined();
+  });
+
+  it("trims configured organization values", () => {
+    vi.stubEnv("AD_EVALS_ADMIN_ORGANIZATION_SLUG", " internal-workspace ");
+    vi.stubEnv("AD_EVALS_ADMIN_ORGANIZATION_ID", " org-a ");
+
+    const env = validateEnv();
+
+    expect(env.AD_EVALS_ADMIN_ORGANIZATION_SLUG).toBe("internal-workspace");
+    expect(env.AD_EVALS_ADMIN_ORGANIZATION_ID).toBe("org-a");
+  });
+
+  it.each([
+    "AD_EVALS_ADMIN_ORGANIZATION_SLUG",
+    "AD_EVALS_ADMIN_ORGANIZATION_ID",
+  ])("rejects an empty %s", (key) => {
+    vi.stubEnv(key, " ");
+    expectInvalidEnvironment(key);
+  });
+});
+
 // Core hands both values to the OAuth proxy, which steps aside only when they
 // match. If they drift apart, production proxies its own sign-ins.
 describe("Better Auth production URL", () => {
@@ -539,6 +654,28 @@ describe("Better Auth production URL", () => {
       publicBase: getBetterAuthPublicBaseUrl(),
     };
   }
+
+  it("warns when a preview has neither branch nor deployment URL", async () => {
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "Better Auth on this preview uses BETTER_AUTH_URL as its base URL",
+      [
+        "VERCEL_BRANCH_URL and VERCEL_URL are unset, so email links may point at the wrong host",
+      ],
+    );
+
+    const { publicBase } = await urls({
+      VERCEL_ENV: "preview",
+      VERCEL_URL: undefined,
+      VERCEL_BRANCH_URL: undefined,
+      BETTER_AUTH_URL: "https://app.example.com/",
+    });
+
+    expect(publicBase).toBe("https://app.example.com");
+    expect(warnings[0]?.event).toMatchObject({
+      envVariable: "BETTER_AUTH_URL",
+    });
+  });
 
   it.each(["core.example.com", undefined])(
     "is production's public base URL (VERCEL_PROJECT_PRODUCTION_URL: %s)",
@@ -572,21 +709,6 @@ describe("Better Auth production URL", () => {
   });
 });
 
-describe("isExplicitPreprod", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it("accepts Preprod only when NETWORK is set explicitly", () => {
-    vi.stubEnv("NETWORK", "Preprod");
-    expect(isExplicitPreprod({ NETWORK: "Preprod" })).toBe(true);
-    vi.stubEnv("NETWORK", undefined);
-    expect(isExplicitPreprod({ NETWORK: "Preprod" })).toBe(false);
-    vi.stubEnv("NETWORK", "Mainnet");
-    expect(isExplicitPreprod({ NETWORK: "Mainnet" })).toBe(false);
-  });
-});
-
 describe("macOS minimum build", () => {
   beforeEach(() => {
     vi.stubEnv("SOKO_BOT_RUNTIME_ADAPTER", "in-process");
@@ -615,6 +737,159 @@ describe("native SEO chat allowance", () => {
     (value) => {
       vi.stubEnv("SEO_CHAT_DAILY_TURN_LIMIT", value);
       expectInvalidEnvironment("SEO_CHAT_DAILY_TURN_LIMIT");
+    },
+  );
+});
+
+describe("database schema names", () => {
+  const names = [
+    "DATABASE_SCHEMA_SHARED",
+    "DATABASE_SCHEMA_MAINNET",
+    "DATABASE_SCHEMA_PREPROD",
+  ] as const;
+
+  it("defaults every schema to today's layout, public", () => {
+    for (const name of names) vi.stubEnv(name, undefined);
+    const env = validateEnv();
+    expect(names.map((name) => env[name])).toEqual([
+      "public",
+      "public",
+      "public",
+    ]);
+  });
+
+  /** Three different names, so only the rule under test can fail. */
+  function stubSplitLayout() {
+    vi.stubEnv("DATABASE_SCHEMA_SHARED", "shared");
+    vi.stubEnv("DATABASE_SCHEMA_MAINNET", "mainnet");
+    vi.stubEnv("DATABASE_SCHEMA_PREPROD", "preprod");
+  }
+
+  it.each(names)("accepts a lowercase identifier for %s", (name) => {
+    stubSplitLayout();
+    vi.stubEnv(name, "net_x");
+    expect(validateEnv()[name]).toBe("net_x");
+  });
+
+  it("accepts a name of PostgreSQL's 63-character identifier limit", () => {
+    stubSplitLayout();
+    vi.stubEnv("DATABASE_SCHEMA_PREPROD", "p".repeat(63));
+    expect(validateEnv().DATABASE_SCHEMA_PREPROD).toBe("p".repeat(63));
+  });
+
+  it.each([
+    'pre"prod',
+    "Preprod",
+    "1preprod",
+    "p".repeat(64),
+    "pg_catalog",
+    "pg_preprod",
+    "information_schema",
+  ])("rejects a name that is not a plain identifier: %s", (value) => {
+    vi.stubEnv("DATABASE_SCHEMA_PREPROD", value);
+    expectInvalidEnvironment("DATABASE_SCHEMA_PREPROD");
+  });
+});
+
+describe("Preprod switch and the schema layout", () => {
+  const names = [
+    "DATABASE_SCHEMA_SHARED",
+    "DATABASE_SCHEMA_MAINNET",
+    "DATABASE_SCHEMA_PREPROD",
+  ] as const;
+  const HALF_CHANGED =
+    "DATABASE_SCHEMA_SHARED, DATABASE_SCHEMA_MAINNET and DATABASE_SCHEMA_PREPROD must be all public, or all different and none public";
+  const PREPROD_NEEDS_SPLIT =
+    "Preprod can be on only while the three DATABASE_SCHEMA_* names are all different and none is public";
+
+  function stubLayout(shared?: string, mainnet?: string, preprod?: string) {
+    vi.stubEnv("DATABASE_SCHEMA_SHARED", shared);
+    vi.stubEnv("DATABASE_SCHEMA_MAINNET", mainnet);
+    vi.stubEnv("DATABASE_SCHEMA_PREPROD", preprod);
+  }
+
+  it("is off by default, on today's all-public layout", () => {
+    stubLayout();
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", undefined);
+    const env = validateEnv();
+    expect(env.NETWORK_PREPROD_ENABLED).toBe(false);
+    expect(names.map((name) => env[name])).toEqual([
+      "public",
+      "public",
+      "public",
+    ]);
+  });
+
+  it("starts with Preprod off on the split layout", () => {
+    stubLayout("shared", "mainnet", "preprod");
+    expect(validateEnv().NETWORK_PREPROD_ENABLED).toBe(false);
+  });
+
+  it("starts with Preprod on on the split layout", () => {
+    stubLayout("shared", "mainnet", "preprod");
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+    expect(validateEnv().NETWORK_PREPROD_ENABLED).toBe(true);
+  });
+
+  it.each([
+    // One name changed.
+    ["shared", undefined, undefined],
+    [undefined, "mainnet", undefined],
+    [undefined, undefined, "preprod"],
+    // Two changed, the third left unset and so `public`.
+    ["shared", "mainnet", undefined],
+    ["shared", undefined, "preprod"],
+    [undefined, "mainnet", "preprod"],
+    // Changed, but two names equal.
+    ["shared", "net", "net"],
+    ["net", "mainnet", "net"],
+    ["net", "net", "net"],
+  ])(
+    "refuses to start on a half-changed layout: %s, %s, %s",
+    (shared, mainnet, preprod) => {
+      stubLayout(shared, mainnet, preprod);
+      expectInvalidEnvironment(HALF_CHANGED);
+    },
+  );
+
+  it("refuses Preprod on with shared and Mainnet set and Preprod left unset", () => {
+    stubLayout("shared", "mainnet", undefined);
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+    expectInvalidEnvironment(PREPROD_NEEDS_SPLIT);
+  });
+
+  it("reads a blank flag and blank names as unset", () => {
+    stubLayout("", "", "");
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "");
+    const env = validateEnv();
+    expect(env.NETWORK_PREPROD_ENABLED).toBe(false);
+    expect(names.map((name) => env[name])).toEqual([
+      "public",
+      "public",
+      "public",
+    ]);
+  });
+
+  it("refuses Preprod on with shared and Mainnet set and a blank Preprod name", () => {
+    stubLayout("shared", "mainnet", "");
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+    const errors = expectInvalidEnvironment(HALF_CHANGED);
+    expect(JSON.stringify(errors.map((entry) => entry.event))).toContain(
+      PREPROD_NEEDS_SPLIT,
+    );
+  });
+
+  it("refuses to start with Preprod on while every name is public", () => {
+    stubLayout();
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+    expectInvalidEnvironment(PREPROD_NEEDS_SPLIT);
+  });
+
+  it.each(["yes", "TRUE", " true"])(
+    "rejects a flag that is not exactly true or false: %j",
+    (value) => {
+      vi.stubEnv("NETWORK_PREPROD_ENABLED", value);
+      expectInvalidEnvironment("NETWORK_PREPROD_ENABLED");
     },
   );
 });

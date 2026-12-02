@@ -15,15 +15,19 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBotTurn: { findMany: flaggedMock },
   },
 }));
+vi.mock("@/lib/db/database-now", () => ({
+  databaseNow: async () => new Date(),
+}));
 vi.mock("ai", () => ({
   experimental_evaluate: evaluateMock,
   gateway: { evaluationModel: vi.fn() },
 }));
-vi.mock("@/lib/evlog", () => ({
+vi.mock("@/lib/evlog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/evlog")>()),
   createCoreLogger: () => ({ set: logSetMock, emit: vi.fn() }),
 }));
 
-import { expectConsole } from "@/test/console";
+import { expectCoreLogWhys } from "@/test/core-log";
 import {
   MAIL_TRIAGE_CRITERIA,
   mailTriageTag,
@@ -201,7 +205,11 @@ describe("triageMail", () => {
   });
 
   it("keeps the triage when only the rule call fails", async () => {
-    expectConsole("warn", "Soko Bot mail rule check failed");
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "Could not check mail against the owner's saved rules",
+      ["Jev, the judging model, failed or timed out"],
+    );
     memoryMock.mockResolvedValue({
       markdown:
         "# Soko Bot memory\n\n## Decisions\n\n- Save invoice attachments into Finance/Invoices.\n",
@@ -213,6 +221,10 @@ describe("triageMail", () => {
     const { mail: tagged, failed } = await triage([mail("a", "Invoice")]);
     expect(failed).toBe(false);
     expect(tagged[0]).toMatchObject({ tag: "NOTABLE", matchesRule: false });
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "soko_bot_mail_rules",
+      failure: { errorName: "Error" },
+    });
   });
 
   it("asks no rule questions when the owner saved none", async () => {
@@ -229,9 +241,10 @@ describe("triageMail", () => {
       answers: { mail0: choice(0.03, 0.12, 0.85) },
       providerMetadata: { gateway: { cost: "0.0004" } },
     });
-    await triage([
+    const { costUsd } = await triage([
       mail("a", "Secret subject", "Ana <ana@x.com>", ["CATEGORY_PROMOTIONS"]),
     ]);
+    expect(costUsd).toBe(0.0004);
     const logged = logSetMock.mock.calls[0][0];
     expect(logged).toEqual({
       sokoBot: { id: "bot-1" },
@@ -263,8 +276,15 @@ describe("triageMail", () => {
   });
 
   it("returns every mail untagged and logs the failure when Jev fails", async () => {
-    expectConsole("warn", "Soko Bot mail triage failed");
-    evaluateMock.mockRejectedValue(new Error("timeout"));
+    const warnings = expectCoreLogWhys(
+      "warn",
+      "Could not triage the owner's mail",
+      ["Jev, the judging model, failed or timed out"],
+    );
+    // A model error can quote the mail it was sent.
+    evaluateMock.mockRejectedValue(
+      new Error('timeout on "Confidential payroll Q3" from boss@acme.io'),
+    );
     const inbox = [mail("a", "Hi")];
     const result = await triage(inbox);
     expect(result.failed).toBe(true);
@@ -272,6 +292,12 @@ describe("triageMail", () => {
       { message: inbox[0], tag: null, probability: null, matchesRule: false },
     ]);
     expect(logSetMock.mock.calls[0][0].mailTriage.failed).toBe(true);
+    expect(warnings[0]?.event).toMatchObject({
+      failure: { errorName: "Error" },
+    });
+    expect(JSON.stringify(warnings[0]?.event)).not.toContain(
+      "Confidential payroll",
+    );
   });
 
   it("asks a busy hour in batches of 25 and keeps the order", async () => {
@@ -298,7 +324,9 @@ describe("triageMail", () => {
   });
 
   it("leaves only a failed batch untagged", async () => {
-    expectConsole("warn", "Soko Bot mail triage failed");
+    expectCoreLogWhys("warn", "Could not triage the owner's mail", [
+      "Jev, the judging model, failed or timed out",
+    ]);
     evaluateMock
       .mockResolvedValueOnce({
         answers: Object.fromEntries(
@@ -314,8 +342,32 @@ describe("triageMail", () => {
   });
 
   it("asks nothing for an empty inbox", async () => {
-    expect((await triage([])).mail).toEqual([]);
+    const result = await triage([]);
+    expect(result.mail).toEqual([]);
+    expect(result.costUsd).toBe(0);
     expect(evaluateMock).not.toHaveBeenCalled();
+  });
+
+  it("sums Jev triage and rule-check gateway costs across batches", async () => {
+    memoryMock.mockResolvedValue({
+      markdown: "# Soko Bot memory\n\n## Decisions\n\n- Save invoices.\n",
+    });
+    evaluateMock.mockImplementation(async ({ questions }) => ({
+      answers: Object.fromEntries(
+        Object.keys(questions).map((key) => [
+          key,
+          key.startsWith("rule")
+            ? { type: "boolean", probability: 0.9 }
+            : choice(0, 0, 1),
+        ]),
+      ),
+      providerMetadata: {
+        gateway: { cost: "rule0" in questions ? "0.0003" : "0.0007" },
+      },
+    }));
+    const inbox = Array.from({ length: 26 }, (_, i) => mail(`m${i}`, "Hi"));
+    const result = await triage(inbox);
+    expect(result.costUsd).toBeCloseTo(0.002, 10);
   });
 });
 

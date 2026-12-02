@@ -20,6 +20,9 @@ import type { StudioAsset, StudioJob } from "./types";
 
 const mocks = vi.hoisted(() => ({ enqueue: vi.fn(), jobs: [] as StudioJob[] }));
 
+// happy-dom has no layout for next/image to measure a `fill` parent by.
+vi.mock("next/image", () => import("@/test/next-image"));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
   usePathname: () => "/studio",
@@ -160,6 +163,7 @@ describe("actions on a result", () => {
     expect(mocks.enqueue).toHaveBeenCalledWith([
       expect.objectContaining({
         modelId: "ideogram-v3",
+        letterExistingBackdrop: true,
         parentAssetId: "backdrop",
         referenceAssetIds: ["backdrop"],
         exportHeadline: "Made to last",
@@ -218,22 +222,43 @@ describe("actions on a result", () => {
       modelId: "model-a",
       parentAssetId: null,
       referenceAssetIds: [],
-      settings: { aspectRatio: "2:3", resolution: "2K", seed: null },
+      settings: { aspectRatio: "1:1", resolution: "2K", seed: null },
     });
   });
 
-  it("makes a variation from the image itself", () => {
-    mount();
+  it("edits a retired model's image using the automatic model's supported settings", () => {
+    mount(
+      [
+        {
+          ...ASSET,
+          model: "vendor/retired",
+          settings: {
+            aspectRatio: "2:3",
+            resolution: "2K",
+            outputFormat: "webp",
+            seed: 7,
+          },
+        },
+      ],
+      { ...TEST_CATALOG, defaultModelId: "model-b" },
+    );
     fireEvent.click(screen.getByRole("button", { name: "regenerate" }));
 
     const [[requests]] = mocks.enqueue.mock.calls;
     expect(requests[0]).toMatchObject({
+      modelId: "model-b",
       parentAssetId: "a",
       referenceAssetIds: ["a"],
+      settings: {
+        aspectRatio: "1:1",
+        resolution: "2K",
+        outputFormat: "png",
+        seed: null,
+      },
     });
   });
 
-  it("refines the image with its frame even when a selected model cannot edit", async () => {
+  it("refines the image with its frame even when another model cannot edit", async () => {
     const asset: StudioAsset = {
       ...ASSET,
       projectId: "source-project",
@@ -272,7 +297,7 @@ describe("actions on a result", () => {
     });
   });
 
-  it("keeps the base visible and blocks submission until an editing model is selected", () => {
+  it("keeps the base visible and blocks submission when the automatic model cannot edit", () => {
     const catalog = {
       ...TEST_CATALOG,
       models: TEST_CATALOG.models.map((model) => ({
@@ -297,7 +322,8 @@ describe("actions on a result", () => {
     );
     fireEvent.keyDown(prompt, { key: "Enter", metaKey: true });
     const [[requests]] = mocks.enqueue.mock.calls;
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].modelId).toBe(TEST_CATALOG.defaultModelId);
     for (const request of requests) {
       expect(request).toMatchObject({
         parentAssetId: null,

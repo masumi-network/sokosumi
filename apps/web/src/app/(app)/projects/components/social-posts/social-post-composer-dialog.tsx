@@ -6,21 +6,29 @@ import type {
   SocialPost,
   SocialPostMediaRef,
   SocialQueueSlot,
+  TikTokPostSettings,
 } from "@sokosumi/core-client";
 import {
+  isSocialPostWritten,
   SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_MEDIA_RULES,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
   type SocialPostMediaValidationReason,
   socialPostFirstCommentLimit,
   socialPostMeetsMediaRequirement,
+  socialPostPlaceholderText,
   socialPostProviderLabel,
   socialPostSupportsFirstComment,
   socialPostTextLength,
   socialPostTextLimit,
   validateSocialPostMedia,
 } from "@sokosumi/utils";
-import { type Query, useQueries, useQuery } from "@tanstack/react-query";
+import {
+  type Query,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Check, Plus } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
@@ -51,7 +59,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useIsMobile } from "@/hooks/effects/use-mobile";
 import {
   type ActionError,
   toActionRejectionError,
@@ -72,6 +80,7 @@ import {
   isDriveFileUploadDuplicate,
   uploadDriveFile,
 } from "@/lib/utils/drive-file-upload.client";
+import { invalidateDrive } from "@/queries/drive";
 import {
   accountChipLabel,
   formatComposerHandle,
@@ -118,7 +127,7 @@ export type SocialPostComposerMode =
       kind: "create";
       media?: SocialPostMediaRef[];
       text?: string;
-      source?: "studio";
+      source?: "studio" | "tiktok-studio";
       /** A local `yyyy-MM-ddTHH:mm` slot, from the calendar's day "+". */
       scheduledAt?: string;
     }
@@ -289,6 +298,7 @@ export function SocialPostComposerDialog({
   const enabledConnections = connections.filter((connection) =>
     isProviderEnabled(connection.provider),
   );
+  const queryClient = useQueryClient();
   const driveStore = driveStoreForActiveWorkspace(organizationId);
 
   const [copy, setCopy] = useState<SocialPostComposerText>({
@@ -296,6 +306,7 @@ export function SocialPostComposerDialog({
     byConnectionId: {},
     lastSharedEditId: null,
   });
+  const [textEdited, setTextEdited] = useState(false);
   const [firstComment, setFirstComment] = useState(post?.firstComment ?? "");
   const [quotedPostId, setQuotedPostId] = useState(post?.quotedPostId ?? null);
   const [quotedPost, setQuotedPost] = useState(post?.quotedPost ?? null);
@@ -349,9 +360,15 @@ export function SocialPostComposerDialog({
     });
   // A new post may go to several accounts at once, one post each; an existing
   // post belongs to one account.
-  const multiAccount = mode.kind === "create";
+  const multiAccount =
+    mode.kind === "create" && mode.source !== "tiktok-studio";
   const [connectionIds, setConnectionIds] = useState<string[]>(() => {
     if (mode.kind === "create") {
+      if (mode.source === "tiktok-studio") {
+        return enabledConnections.length === 1
+          ? [enabledConnections[0].id]
+          : [];
+      }
       if (fromStudio) return [];
       return initialCreateConnectionIds(
         connections,
@@ -359,11 +376,18 @@ export function SocialPostComposerDialog({
         enabledProviders,
       );
     }
+    if (mode.kind === "edit") {
+      return mode.post.socialConnection?.id
+        ? [mode.post.socialConnection.id]
+        : [];
+    }
     const initial =
       post?.socialConnection?.id ??
       (post && !isProviderEnabled(post.provider)
         ? undefined
-        : enabledConnections[0]?.id);
+        : (enabledConnections.find(
+            (connection) => connection.provider === post?.provider,
+          )?.id ?? enabledConnections[0]?.id));
     return initial ? [initial] : [];
   });
   const xConnections = connections.filter(
@@ -472,6 +496,69 @@ export function SocialPostComposerDialog({
         ? { ...connection, subscriptionType: fresh.subscriptionType }
         : connection;
     });
+  const tikTok = selectedConnections.find(
+    (connection) => connection.provider === "tiktok",
+  );
+  const creator = useQuery({
+    queryKey: [
+      "tiktok-creator-info",
+      session?.user?.id,
+      organizationId,
+      projectId,
+      tikTok?.id,
+    ],
+    queryFn: async () =>
+      (
+        await coreClient.getProjectsByIdSocialConnectionsByConnectionIdTiktokCreator(
+          projectId,
+          tikTok!.id,
+        )
+      ).data,
+    enabled: open && Boolean(tikTok && session?.user?.id),
+    staleTime: 0,
+    retry: false,
+  });
+  const [audience, setAudience] = useState<{
+    connectionId: string;
+    level: TikTokPostSettings["privacyLevel"];
+  } | null>(null);
+  const [acceptMusic, setAcceptMusic] = useState(false);
+  const [disclose, setDisclose] = useState(false);
+  const [ownBrand, setOwnBrand] = useState(false);
+  const [allowComment, setAllowComment] = useState(false);
+  const [allowDuet, setAllowDuet] = useState(false);
+  const [allowStitch, setAllowStitch] = useState(false);
+  const [videoMetadata, setVideoMetadata] = useState<{
+    url: string;
+    duration: number;
+  } | null>(null);
+  const tikTokVideo = media.find((item) => item.kind === "video")?.fileUrl;
+  const durationValid =
+    !!creator.data &&
+    !!videoMetadata &&
+    videoMetadata.url === tikTokVideo &&
+    videoMetadata.duration > 0 &&
+    videoMetadata.duration <= creator.data.max_video_post_duration_sec;
+  const tikTokSettings: TikTokPostSettings | undefined =
+    tikTok &&
+    selectedConnections.length === 1 &&
+    audience?.connectionId === tikTok.id &&
+    acceptMusic &&
+    (!disclose || ownBrand) &&
+    durationValid &&
+    creator.data?.privacy_level_options.includes(audience.level) &&
+    !creator.isError &&
+    !creator.isFetching
+      ? {
+          privacyLevel: audience.level,
+          acceptedMusicUsage: true,
+          previewConsent: true,
+          allowComment,
+          allowDuet,
+          allowStitch,
+          promotesOwnBrand: ownBrand,
+        }
+      : undefined;
   const selectedAccountsConnected =
     selectedConnections.length > 0 &&
     selectedConnections.every((connection) => connection.status === "active");
@@ -500,9 +587,11 @@ export function SocialPostComposerDialog({
   const providers = socialPostComposerProviders(
     post && isProviderEnabled(post.provider) ? post.provider : undefined,
     selectedConnections.map((connection) => connection.provider),
-    threadParts.length > 0
-      ? ["x"]
-      : enabledConnections.map((connection) => connection.provider),
+    post && isProviderEnabled(post.provider)
+      ? []
+      : threadParts.length > 0
+        ? ["x"]
+        : enabledConnections.map((connection) => connection.provider),
   );
   const previewProvider =
     selectedConnections.find(
@@ -515,6 +604,7 @@ export function SocialPostComposerDialog({
     return socialPostTextFor(connectionId, copy);
   }
   function setDisplayedText(next: string): void {
+    setTextEdited(true);
     setCopy((current) =>
       socialPostTextWrite(
         previewConnection?.id,
@@ -525,6 +615,30 @@ export function SocialPostComposerDialog({
     );
   }
   const displayedText = textFor(previewConnection?.id);
+  const trimmedText = displayedText.trim();
+  const editTextChanged =
+    mode.kind === "edit" &&
+    (textEdited || trimmedText !== mode.post.text.trim());
+  const existingPlanning = post?.planning ?? null;
+  const untouchedPlaceholder =
+    post !== null &&
+    !editTextChanged &&
+    existingPlanning !== null &&
+    post.text.trim() !== "" &&
+    !isSocialPostWritten(
+      { text: post.text, provider: post.provider },
+      existingPlanning,
+    );
+  const effectiveEditText = (
+    targetProvider: SocialPost["provider"],
+    rawText: string,
+  ): string =>
+    untouchedPlaceholder && existingPlanning && targetProvider !== post.provider
+      ? socialPostPlaceholderText(
+          { brief: existingPlanning.brief, title: existingPlanning.title },
+          targetProvider,
+        )
+      : rawText;
   const isThread = threadParts.length > 0;
   const threadAccountsInvalid =
     isThread && providers.some((candidate) => candidate !== "x");
@@ -538,24 +652,29 @@ export function SocialPostComposerDialog({
             connection.provider,
             connection.subscriptionType,
           ),
-          text: textFor(connection.id),
+          text: effectiveEditText(connection.provider, textFor(connection.id)),
         }))
       : providers.map((candidate) => ({
           provider: candidate,
           limit: socialPostTextLimit(candidate),
-          text: copy.shared,
+          text: effectiveEditText(candidate, copy.shared),
         }));
   // Media errors still name the strictest selected provider.
   const provider = accountTexts.reduce((strictest, candidate) =>
     candidate.limit < strictest.limit ? candidate : strictest,
   ).provider;
+  const displayedProvider = previewConnection ? previewProvider : provider;
+  const effectiveDisplayedText = effectiveEditText(
+    displayedProvider,
+    displayedText,
+  );
   const displayedLimit = socialPostTextLimit(
-    previewConnection ? previewProvider : provider,
+    displayedProvider,
     previewConnection?.subscriptionType,
   );
   const displayedLength = socialPostTextLength(
-    previewConnection ? previewProvider : provider,
-    displayedText,
+    displayedProvider,
+    effectiveDisplayedText,
   );
   const displayedOverLimit = displayedLength > displayedLimit;
   // Every part follows the main post's per-account X limit.
@@ -588,7 +707,6 @@ export function SocialPostComposerDialog({
       )
     : null;
   const requirementHints = socialPostComposerRequirements(accountTexts, media);
-  const trimmedText = displayedText.trim();
   const overLimit = accountTexts.some(
     (account) =>
       socialPostTextLength(account.provider, account.text) > account.limit,
@@ -661,6 +779,7 @@ export function SocialPostComposerDialog({
     !scheduledAtTooSoon &&
     !scheduledBeforeQuote;
   const canSchedule =
+    !tikTok &&
     textValid &&
     mediaValid &&
     selectedAccountsConnected &&
@@ -682,9 +801,15 @@ export function SocialPostComposerDialog({
   const queueAvailable = queueSlots !== undefined;
   const hasQueueSlots = (queueSlots?.length ?? 0) > 0;
   const canQueue =
-    hasQueueSlots && textValid && mediaValid && connectionId !== "" && !isBusy;
+    !tikTok &&
+    hasQueueSlots &&
+    textValid &&
+    mediaValid &&
+    connectionId !== "" &&
+    !isBusy;
   // Posting now is for a new post: the fastest path is open, type, post.
   const canPublishNow =
+    (!tikTok || !!tikTokSettings) &&
     mode.kind === "create" &&
     scheduledAt === "" &&
     !quotePending &&
@@ -695,6 +820,13 @@ export function SocialPostComposerDialog({
   const isReschedule = post?.status === "SCHEDULED";
 
   function toggleConnection(id: string): void {
+    setAudience(null);
+    setAcceptMusic(false);
+    setOwnBrand(false);
+    setDisclose(false);
+    setAllowComment(false);
+    setAllowDuet(false);
+    setAllowStitch(false);
     if (!enabledConnections.some((connection) => connection.id === id)) return;
     setConnectionIds((current) => {
       if (!multiAccount) return [id];
@@ -705,7 +837,7 @@ export function SocialPostComposerDialog({
   }
 
   function rememberCreateAccounts(): void {
-    if (mode.kind !== "create") return;
+    if (mode.kind !== "create" || mode.source === "tiktok-studio") return;
     const ids = selectedConnections.map((connection) => connection.id);
     if (ids.length === 0) return;
     writeRememberedComposerAccounts(organizationId, projectId, ids);
@@ -805,6 +937,7 @@ export function SocialPostComposerDialog({
     file: File,
     attached: SocialPostMediaRef[],
     partId: string | null,
+    onUploaded?: () => void,
   ): Promise<SocialPostMediaRef | null> {
     const candidate = buildSocialPostMediaRef({
       name: file.name,
@@ -827,6 +960,7 @@ export function SocialPostComposerDialog({
     }
     try {
       const uploaded = await uploadDriveFile(file, driveStore);
+      onUploaded?.();
       const ref = buildSocialPostMediaRef({
         name: file.name,
         size: file.size,
@@ -858,14 +992,20 @@ export function SocialPostComposerDialog({
     mediaTargetRef.current = partId;
     setUploadPending(true);
     let attached = attachedMedia(partId);
+    let uploadedAny = false;
     try {
       for (const file of files) {
-        const ref = await uploadOne(file, attached, partId);
-        if (ref) attached = [...attached, ref];
+        const ref = await uploadOne(file, attached, partId, () => {
+          uploadedAny = true;
+        });
+        if (ref) {
+          attached = [...attached, ref];
+        }
       }
     } finally {
       uploadInFlightRef.current = false;
       setUploadPending(false);
+      if (uploadedAny) void invalidateDrive(queryClient, driveStore);
     }
   }
 
@@ -958,6 +1098,7 @@ export function SocialPostComposerDialog({
           projectId,
           postId: created.value.id,
           revision: created.value.revision,
+          ...(connection.provider === "tiktok" ? { tikTokSettings } : {}),
         });
         done.push(connection.id);
         if (!result.ok) {
@@ -1078,15 +1219,24 @@ export function SocialPostComposerDialog({
     setPending("save");
     try {
       if (mode.kind === "edit") {
+        // Send caption text only when the owner edited it so comment-only,
+        // media-order, account-only, or unchanged saves preserve Core's
+        // placeholder authorship state; omit socialConnectionId when unchanged
+        // (including null -> null on accountless drafts).
+        const nextConnectionId = connectionIds[0] ?? null;
+        const connectionChanged =
+          nextConnectionId !== (mode.post.socialConnection?.id ?? null);
         const result = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
-          text: trimmedText,
+          ...(editTextChanged ? { text: trimmedText } : {}),
           firstComment: trimmedFirstComment,
           media,
           ...threadPayload,
           ...quotePayload,
-          socialConnectionId: connectionIds[0] ?? null,
+          ...(connectionChanged
+            ? { socialConnectionId: nextConnectionId }
+            : {}),
           ...keptTime,
           revision: revisionRef.current,
         });
@@ -1197,8 +1347,8 @@ export function SocialPostComposerDialog({
       const connectionChanged =
         connectionId !== (mode.post.socialConnection?.id ?? "");
       const contentChanged =
-        trimmedText !== mode.post.text ||
-        trimmedFirstComment !== (mode.post.firstComment ?? "") ||
+        editTextChanged ||
+        trimmedFirstComment !== (mode.post.firstComment ?? "").trim() ||
         !sameSocialPostMedia(media, mode.post.media) ||
         threadChanged ||
         quoteChanged ||
@@ -1207,7 +1357,7 @@ export function SocialPostComposerDialog({
         const updated = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
-          text: trimmedText,
+          ...(editTextChanged ? { text: trimmedText } : {}),
           firstComment: trimmedFirstComment,
           media,
           ...threadPayload,
@@ -1275,8 +1425,8 @@ export function SocialPostComposerDialog({
       const connectionChanged =
         connectionId !== (mode.post.socialConnection?.id ?? "");
       const contentChanged =
-        trimmedText !== mode.post.text ||
-        trimmedFirstComment !== (mode.post.firstComment ?? "") ||
+        editTextChanged ||
+        trimmedFirstComment !== (mode.post.firstComment ?? "").trim() ||
         !sameSocialPostMedia(media, mode.post.media) ||
         threadChanged ||
         quoteChanged ||
@@ -1285,7 +1435,7 @@ export function SocialPostComposerDialog({
         const updated = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
-          text: trimmedText,
+          ...(editTextChanged ? { text: trimmedText } : {}),
           firstComment: trimmedFirstComment,
           media,
           ...threadPayload,
@@ -1756,7 +1906,7 @@ export function SocialPostComposerDialog({
                     onChange={(event) => setDisplayedText(event.target.value)}
                     placeholder={t("composer.textPlaceholder")}
                     ref={textareaRef}
-                    value={displayedText}
+                    value={effectiveDisplayedText}
                   />
                   {isThread && composerIssue ? (
                     <p
@@ -1770,8 +1920,8 @@ export function SocialPostComposerDialog({
                     media,
                     null,
                     renderCounter(
-                      displayedText,
-                      previewConnection ? previewProvider : provider,
+                      effectiveDisplayedText,
+                      displayedProvider,
                       previewConnection?.subscriptionType,
                       1,
                       tooLongId,
@@ -2073,6 +2223,176 @@ export function SocialPostComposerDialog({
                 </div>
               )}
 
+              {tikTok && (
+                <fieldset className="space-y-3 border-t px-6 py-5 md:px-8">
+                  <legend className="font-semibold">TikTok</legend>
+                  {selectedConnections.length > 1 ? (
+                    <p>{t("composer.ttSingle")}</p>
+                  ) : creator.isError ? (
+                    <p role="alert">{t("composer.ttError")}</p>
+                  ) : !creator.data ? (
+                    <p role="status">{t("composer.ttLoading")}</p>
+                  ) : (
+                    <>
+                      <p>
+                        {t("composer.ttCreator", {
+                          name: creator.data.creator_nickname,
+                        })}
+                      </p>
+                      {tikTokVideo && (
+                        <video
+                          key={tikTokVideo}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          src={tikTokVideo}
+                          className="max-h-44 rounded-md"
+                          onLoadedMetadata={(event) =>
+                            setVideoMetadata({
+                              url: tikTokVideo,
+                              duration: event.currentTarget.duration,
+                            })
+                          }
+                        >
+                          <track kind="captions" />
+                        </video>
+                      )}
+                      <p>
+                        {t("composer.ttDuration", {
+                          seconds: creator.data.max_video_post_duration_sec,
+                        })}
+                      </p>
+                      <label className="grid gap-1">
+                        {t("composer.ttAudience")}
+                        <select
+                          className="rounded-md border bg-background p-2"
+                          value={
+                            audience?.connectionId === tikTok.id
+                              ? audience.level
+                              : ""
+                          }
+                          onChange={(event) => {
+                            const level = event.target.value;
+                            setAcceptMusic(false);
+                            setAudience(
+                              level === "SELF_ONLY" ||
+                                level === "PUBLIC_TO_EVERYONE"
+                                ? { connectionId: tikTok.id, level }
+                                : null,
+                            );
+                          }}
+                        >
+                          <option value="">{t("composer.ttSelect")}</option>
+                          {creator.data.privacy_level_options.includes(
+                            "SELF_ONLY",
+                          ) && (
+                            <option value="SELF_ONLY">
+                              {t("composer.ttOnlyMe")}
+                            </option>
+                          )}
+                          {creator.data.privacy_level_options.includes(
+                            "PUBLIC_TO_EVERYONE",
+                          ) && (
+                            <option value="PUBLIC_TO_EVERYONE">
+                              {t("composer.ttEveryone")}
+                            </option>
+                          )}
+                        </select>
+                      </label>
+                      <div className="grid gap-2">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={
+                              allowComment && !creator.data.comment_disabled
+                            }
+                            disabled={creator.data.comment_disabled}
+                            onChange={(event) =>
+                              setAllowComment(event.target.checked)
+                            }
+                          />{" "}
+                          {t("composer.ttComment")}
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={allowDuet && !creator.data.duet_disabled}
+                            disabled={creator.data.duet_disabled}
+                            onChange={(event) =>
+                              setAllowDuet(event.target.checked)
+                            }
+                          />{" "}
+                          {t("composer.ttDuet")}
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={
+                              allowStitch && !creator.data.stitch_disabled
+                            }
+                            disabled={creator.data.stitch_disabled}
+                            onChange={(event) =>
+                              setAllowStitch(event.target.checked)
+                            }
+                          />{" "}
+                          {t("composer.ttStitch")}
+                        </label>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={disclose}
+                            onChange={(event) => {
+                              setDisclose(event.target.checked);
+                              setOwnBrand(false);
+                            }}
+                          />{" "}
+                          {t("composer.ttDisclosure")}
+                        </label>
+                        {disclose && (
+                          <div className="grid gap-2">
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={ownBrand}
+                                onChange={(event) =>
+                                  setOwnBrand(event.target.checked)
+                                }
+                              />{" "}
+                              {t("composer.ttBrand")}
+                            </label>
+                            <label>
+                              <input type="checkbox" disabled />{" "}
+                              {t("composer.ttPaid")}
+                            </label>
+                          </div>
+                        )}
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={acceptMusic}
+                            onChange={(event) =>
+                              setAcceptMusic(event.target.checked)
+                            }
+                          />{" "}
+                          {t.rich("composer.ttConsent", {
+                            music: (chunks) => (
+                              <a
+                                className="underline"
+                                href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en"
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                {chunks}
+                              </a>
+                            ),
+                          })}
+                        </label>
+                        <p>{t("composer.ttProcessing")}</p>
+                      </div>
+                    </>
+                  )}
+                </fieldset>
+              )}
               <section
                 aria-labelledby={scheduledAtId}
                 className="order-3 space-y-3 border-t px-6 py-5 md:order-none md:px-8"
@@ -2238,7 +2558,11 @@ export function SocialPostComposerDialog({
                   threadParts={threadParts}
                   quotedPost={quotedPost}
                   provider={previewProvider}
-                  text={hasContent ? displayedText : t("composer.previewEmpty")}
+                  text={
+                    hasContent
+                      ? effectiveDisplayedText
+                      : t("composer.previewEmpty")
+                  }
                   timestamp={scheduledAtValid ? scheduledDate : null}
                 />
               </aside>

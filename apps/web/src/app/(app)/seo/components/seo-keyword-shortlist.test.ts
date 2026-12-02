@@ -1,0 +1,130 @@
+import { expect, it } from "vitest";
+import { keywordGroups } from "./seo-keyword-rows-model";
+import {
+  assessKeywordIdeas,
+  priorityFirst,
+  shortlistCause,
+} from "./seo-keyword-shortlist";
+import { seoTestKeyword } from "./seo-test-fixture";
+
+// AWR July 2026: position 10 = 0.81 %, position 3 = 6.02 % (apps/core keyword-clicks.ts).
+const clicksOf = (volume: number, now = 0) => ({
+  now,
+  top10: Math.round(volume * 0.0081),
+  top3: Math.round(volume * 0.0602),
+  top1: Math.round(volume * 0.1938),
+});
+
+function idea(
+  id: string,
+  volume: number,
+  over: Partial<Parameters<typeof seoTestKeyword>[0]> = {},
+) {
+  return seoTestKeyword({
+    id,
+    keyword: id,
+    source: "opportunity",
+    saved: false,
+    position: null,
+    positionStatus: "unavailable",
+    conversion: "high",
+    difficulty: 10,
+    volume,
+    clicks: clicksOf(volume),
+    ...over,
+  });
+}
+
+const reasons = (rows: ReturnType<typeof idea>[]) => {
+  const review = assessKeywordIdeas(keywordGroups(rows).ideas);
+  return Object.fromEntries(
+    rows.map((row) => [row.id, review.get(row.id)?.reason]),
+  );
+};
+
+it("recommends from 5 more clicks at position 3, also when position 10 adds none", () => {
+  // 75 searches: +5 at #3 and +1 at #10; 74 searches: +4 at #3.
+  expect(reasons([idea("enough", 75), idea("short", 74)])).toEqual({
+    enough: "priority",
+    short: "smallGain",
+  });
+  // At #10 with 100 searches: 1 click now, +0 at #10, +5 at #3.
+  expect(reasons([idea("tenth", 100, { clicks: clicksOf(100, 1) })])).toEqual({
+    tenth: "priority",
+  });
+  expect(
+    reasons([
+      idea("ranked", 500, { clicks: clicksOf(500, 30) }),
+      idea("unmeasured", 500, { clicks: null }),
+    ]),
+  ).toEqual({ ranked: "noGain", unmeasured: "gainUnknown" });
+});
+
+it("keeps a missing conversion apart from a low one", () => {
+  expect(
+    reasons([
+      idea("unassessed", 500, { conversion: null }),
+      idea("weak", 500, { conversion: "low" }),
+      idea("hard", 500, { difficulty: 30 }),
+      idea("unknown", 500, { difficulty: null }),
+    ]),
+  ).toEqual({
+    unassessed: "needsAssessment",
+    weak: "low",
+    hard: "competition",
+    unknown: "difficultyUnknown",
+  });
+});
+
+it("names the cause when no idea is recommended", () => {
+  const cause = (rows: ReturnType<typeof idea>[]) =>
+    shortlistCause(assessKeywordIdeas(keywordGroups(rows).ideas));
+  expect(cause([idea("ok", 500), idea("hard", 500, { difficulty: 70 })])).toBe(
+    null,
+  );
+  expect(cause([])).toBe(null);
+  expect(
+    cause([
+      idea("a", 500, { conversion: null }),
+      idea("b", 500, { conversion: null }),
+      idea("c", 500, { difficulty: 70 }),
+    ]),
+  ).toBe("needsAssessment");
+  expect(
+    cause([
+      idea("a", 500, { conversion: "medium" }),
+      idea("b", 500, { conversion: null }),
+    ]),
+  ).toBe("fit");
+  expect(
+    cause([
+      idea("a", 500, { difficulty: 70 }),
+      idea("b", 500, { conversion: "low" }),
+    ]),
+  ).toBe("competition");
+  expect(cause([idea("a", 500, { difficulty: 70 }), idea("b", 40)])).toBe(
+    "demand",
+  );
+  // A missing measurement counts toward its cause: unknown difficulty, unknown gain.
+  expect(cause([idea("a", 500, { difficulty: null })])).toBe("competition");
+  expect(cause([idea("a", 500, { clicks: null })])).toBe("demand");
+});
+
+it("orders recommended ideas first, then by clicks at position 3, then audit order", () => {
+  const rows = [
+    idea("low", 40),
+    idea("small", 100),
+    idea("large", 1000),
+    idea("tieA", 100),
+  ];
+  const { ideas } = keywordGroups(rows);
+  const review = assessKeywordIdeas(ideas);
+  expect(
+    ideas
+      .toReversed()
+      .toSorted((a, b) =>
+        priorityFirst(review.get(a.lead.id), review.get(b.lead.id)),
+      )
+      .map((g) => g.lead.id),
+  ).toEqual(["large", "small", "tieA", "low"]);
+});

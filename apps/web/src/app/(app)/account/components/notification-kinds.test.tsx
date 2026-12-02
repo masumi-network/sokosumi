@@ -1,3 +1,4 @@
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -11,7 +12,6 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { getMyPreferencesQueryKey } from "@/queries/preferences";
 import { CELL_TRACK, CELL_TRACK_SPAN } from "./notification-cells";
 import { NotificationKinds } from "./notification-kinds";
@@ -65,7 +65,7 @@ vi.mock("@/lib/clients/core.preferences.browser.client", () => ({
   },
 }));
 
-vi.mock("@/lib/ably/use-push-preference", () => ({
+vi.mock("@/hooks/effects/use-push-preference", () => ({
   usePushPreference: () => ({
     isAccountEnabled,
     isDeviceEnabled,
@@ -172,7 +172,10 @@ function renderKinds(notificationPreferences = MATRIX) {
   current = notificationPreferences;
 
   queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   queryClient.setQueryData(getMyPreferencesQueryKey("user_1"), response());
 
@@ -187,7 +190,10 @@ function renderKinds(notificationPreferences = MATRIX) {
 function renderPending() {
   getMyPreferences.mockReturnValue(new Promise(() => {}));
   queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
 
   return render(
@@ -201,7 +207,10 @@ function renderPending() {
 function renderFailed() {
   getMyPreferences.mockRejectedValue(new Error("core_down"));
   queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
 
   return render(
@@ -393,6 +402,8 @@ describe("NotificationKinds", () => {
     // own, a promise that never settles and a rejection, and either of them
     // stood for every test that ran after it.
     getMyPreferences.mockReset();
+    // A refetch of the seeded read answers with what Core holds.
+    getMyPreferences.mockImplementation(async () => response());
     isAccountEnabled = true;
     isDeviceEnabled = true;
     isDeviceKnown = true;
@@ -779,7 +790,10 @@ describe("NotificationKinds", () => {
       "false",
     );
     // The cell that lost its channel is outlined rather than filled.
-    expect(cellFor("kindSystem", "channelInApp")).not.toHaveClass("bg-primary");
+    expect(cellFor("kindSystem", "channelInApp")).not.toHaveClass(
+      "bg-foreground",
+    );
+    expect(emailCell("kindSystem")).toHaveClass("bg-foreground");
   });
 
   /**
@@ -2267,7 +2281,8 @@ describe("NotificationKinds", () => {
    * the console: a refused prompt and a failed Core write look identical here.
    */
   it("logs why the push failed, since the reader is told one thing", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    expectConsole("error", "Failed to activate push from a delivery control");
+    const logged = vi.spyOn(console, "error");
     isAccountEnabled = false;
     setAccountEnabled.mockRejectedValue(new Error("refused"));
     renderKinds();
@@ -2489,6 +2504,7 @@ describe("NotificationKinds", () => {
   });
 
   it("puts the group back on its answer when a group write fails", async () => {
+    expectConsole("error", "Failed to update the notification preference");
     patchMyPreferences.mockRejectedValueOnce(new Error("nope"));
     renderKinds();
 
@@ -2507,6 +2523,7 @@ describe("NotificationKinds", () => {
    * the sentence to nothing, and a region that goes empty says nothing at all.
    */
   it("never speaks the channels a failed write did not store", async () => {
+    expectConsole("error", "Failed to update the notification preference");
     patchMyPreferences.mockRejectedValueOnce(new Error("nope"));
     renderKinds();
 
@@ -2543,6 +2560,7 @@ describe("NotificationKinds", () => {
   });
 
   it("puts the row back when the write fails", async () => {
+    expectConsole("error", "Failed to update the notification preference");
     patchMyPreferences.mockRejectedValueOnce(new Error("nope"));
     renderKinds();
 

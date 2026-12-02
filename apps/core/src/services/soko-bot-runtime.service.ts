@@ -8,7 +8,9 @@ import {
   type SokoBotPacketAudience,
   type SokoBotTurnReader,
 } from "@/helpers/task-visibility";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import type { DetachedTurnProvenance } from "@/lib/soko-bot/detached-network";
 import * as ads from "./soko-bot-runtime/ads";
 import * as authorization from "./soko-bot-runtime/authorization";
 import * as chatOpen from "./soko-bot-runtime/chat-open";
@@ -24,6 +26,7 @@ import * as driveReads from "./soko-bot-runtime/drive-reads";
 import * as driveWrites from "./soko-bot-runtime/drive-writes";
 import * as execution from "./soko-bot-runtime/execution";
 import { TOOL_CALLS_PER_FIFTEEN_MINUTES } from "./soko-bot-runtime/execution-limits";
+import * as fundraising from "./soko-bot-runtime/fundraising";
 import { PROJECT_SCOPED_TOOLS } from "./soko-bot-runtime/grant";
 import * as mail from "./soko-bot-runtime/mail";
 import * as mediaChecks from "./soko-bot-runtime/media-checks";
@@ -82,8 +85,6 @@ export function sokoBotToolCallLimit(turn: {
   );
 }
 
-export { unsafeSvgReason } from "./soko-bot-svg";
-
 export const WORKSPACE_UPLOAD_GRANTED_EVENT = "sandbox.upload_granted";
 
 export interface RuntimeAuthorizationInput {
@@ -93,6 +94,8 @@ export interface RuntimeAuthorizationInput {
 }
 
 export interface SokoBotActionContext {
+  scope: NetworkScope;
+  provenance: DetachedTurnProvenance;
   confirmationTurnId?: string;
   turn: {
     id: string;
@@ -101,13 +104,23 @@ export interface SokoBotActionContext {
     actingUserId: string | null;
     /** The member who asked (ADR 0057); null when the bot started on its own. */
     requestedByUserId: string | null;
+    /** The user who authored the triggering chat message, when applicable. */
+    askedByUserId?: string | null;
+    /** Parent turn id when this turn is a child run (background run, wake, etc.). */
+    parentTurnId?: string | null;
+    /** The bot's pinned Project id when it is a Project bot (such as Cuso). */
+    botProjectId?: string | null;
     workspaceId: string;
     eveSessionId: string | null;
     // Required, not optional: both were silently dropped from authorize()'s
     // return once, which made every turn resolve the default version and
     // disabled the DRAFT-only rule for self-started work.
     versionId: string | null;
+    /** The model chosen for this turn at its start (`turn-model.ts`). */
+    modelId?: string | null;
     source: string | null;
+    /** Idempotency key for this turn (e.g. `watch:<id>`, `schedule:<id>:<slot>`, `admin-retry:<id>:<op>`). */
+    clientTurnId?: string | null;
     /** Bot-to-bot hops behind this turn; see lib/soko-bot/chat-chain.ts. */
     chainDepth: number;
     intentId?: string | null;
@@ -117,10 +130,13 @@ export interface SokoBotActionContext {
 }
 
 export interface AuthorizedSokoBotRuntime extends SokoBotActionContext {
+  meetingPrep?: true;
   grant: SokoBotTurnGrantClaims;
   toolCallLimit: number;
   askedByKind?: SokoBotPacketAudience;
   reader: SokoBotTurnReader;
+  /** Jev's complexity label for a chat turn; Core-started turns have none. */
+  complexity?: string;
 }
 
 /**
@@ -160,6 +176,12 @@ export interface ExecuteSokoBotToolInput extends RuntimeAuthorizationInput {
   capability: SokoBotCapability;
   toolCallId: string;
   input: unknown;
+  /** Core-internal only (cmo-strategy-step / cmo-month-writer): pin a patch or piece write to a specific approved base version. */
+  cmoBaseVersionId?: string;
+  /** Core-internal only (cmo-strategy-step): repair round target candidate created in the same step. */
+  cmoCandidateId?: string;
+  /** Core-internal only (cmo-month-writer): expected post revisions captured when production read the month. */
+  cmoExpectedPostRevisions?: Readonly<Record<string, number>>;
 }
 
 export class SokoBotRuntimeAuthorizationError extends Error {}
@@ -176,6 +198,9 @@ export class SokoBotRefusedUnsentError extends SokoBotRuntimeValidationError {}
 
 /** The studio refused an image before sending it: nothing happened. */
 export class SokoBotImageRefusedError extends SokoBotRefusedUnsentError {}
+
+/** The tool's feature is off for this workspace: there is nothing to do. */
+export class SokoBotFeatureOffError extends SokoBotRefusedUnsentError {}
 
 export function isSokoBotDecisionTargetAllowed(
   toolName: string,
@@ -216,6 +241,9 @@ export class SokoBotRuntimeService {
     generateImage: (...args) => this.generateImage(...args),
     checkVideoRequest: (...args) => this.checkVideoRequest(...args),
     generateVideo: (...args) => this.generateVideo(...args),
+    checkTalkingVideoRequest: (...args) =>
+      this.checkTalkingVideoRequest(...args),
+    generateTalkingVideo: (...args) => this.generateTalkingVideo(...args),
     refuseCmoRunMedia: (...args) => this.refuseCmoRunMedia(...args),
     requireImageProject: (...args) => this.requireImageProject(...args),
     getStudioJob: (...args) => this.getStudioJob(...args),
@@ -274,6 +302,7 @@ export class SokoBotRuntimeService {
     findCoworkers: (...args) => this.findCoworkers(...args),
     findTeammates: (...args) => this.findTeammates(...args),
     executeContactResearch: (...args) => this.executeContactResearch(...args),
+    executeFundraisingTool: (...args) => this.executeFundraisingTool(...args),
     executeProjectTool: (...args) => this.executeProjectTool(...args),
     findIntegrations: (...args) => this.findIntegrations(...args),
     requireSocialAccess: (...args) => this.requireSocialAccess(...args),
@@ -399,6 +428,18 @@ export class SokoBotRuntimeService {
   private generateVideo = (
     ...args: RuntimeOperationArguments<typeof mediaGeneration.generateVideo>
   ) => mediaGeneration.generateVideo(this.operations, ...args);
+
+  private checkTalkingVideoRequest = (
+    ...args: RuntimeOperationArguments<
+      typeof mediaChecks.checkTalkingVideoRequest
+    >
+  ) => mediaChecks.checkTalkingVideoRequest(this.operations, ...args);
+
+  private generateTalkingVideo = (
+    ...args: RuntimeOperationArguments<
+      typeof mediaGeneration.generateTalkingVideo
+    >
+  ) => mediaGeneration.generateTalkingVideo(this.operations, ...args);
 
   private refuseCmoRunMedia = (
     ...args: RuntimeOperationArguments<typeof mediaChecks.refuseCmoRunMedia>
@@ -645,6 +686,12 @@ export class SokoBotRuntimeService {
   private executeContactResearch = (
     ...args: RuntimeOperationArguments<typeof contacts.executeContactResearch>
   ) => contacts.executeContactResearch(this.operations, ...args);
+
+  private executeFundraisingTool = (
+    ...args: RuntimeOperationArguments<
+      typeof fundraising.executeFundraisingTool
+    >
+  ) => fundraising.executeFundraisingTool(this.operations, ...args);
 
   private executeProjectTool = (
     ...args: RuntimeOperationArguments<typeof contacts.executeProjectTool>

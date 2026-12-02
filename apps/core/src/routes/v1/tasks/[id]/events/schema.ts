@@ -15,10 +15,12 @@ import {
   resolveTaskEventChannel,
 } from "@/helpers/task-event-channel";
 import { taskStatusSchema } from "@/schemas/domain-enums.schema";
+import { seoFullAuditCostSchema } from "@/schemas/seo-audit-price.schema";
 import {
   taskEventChannelField,
   taskEventDeprecatedOriginField,
 } from "@/schemas/task.schema";
+import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
 
 // Case-insensitive via an explicit character class, NOT the `i` flag:
 // zod-openapi serialises a flagged RegExp into the JSON-Schema `pattern` with
@@ -48,11 +50,11 @@ const masumiTimestampSchema = z
   .transform((value) => BigInt(value).toString());
 
 const masumiPaymentAmountSchema = z.object({
-  // The node caps amount strings at 25 characters — mirror it pre-charge.
+  // The node caps amount strings at 19 characters — mirror it pre-charge.
   amount: z
     .string()
     .min(1)
-    .max(25)
+    .max(19)
     .regex(/^\d+$/, "amount must be an unsigned integer")
     .refine(
       (value) => /^\d+$/.test(value) && BigInt(value) > 0n,
@@ -157,12 +159,38 @@ const masumiPaymentPayloadSchema = z
   })
   .openapi("MasumiPayment");
 
+export const taskEventParamsSchema = z.object({
+  id: z.string().openapi({
+    param: { name: "id", in: "path" },
+    example: "tsk_123",
+  }),
+});
+
+export const seoSettlementFields = z.object({
+  status: z.literal("COMPLETED"),
+  credits: z.number().int().positive(),
+  expectedContext: taskWorkerContextSchema,
+  fullAuditCost: seoFullAuditCostSchema,
+  // Display only. Core applies seoFullAuditCostDetailSchema itself and drops an invalid detail, so it never fails a settlement.
+  fullAuditCostDetail: z.unknown().optional().openapi({
+    description:
+      "Optional display-only cost breakdown (SeoFullAuditCostDetail). An invalid detail is not stored and does not change the charge.",
+  }),
+});
+
+/**
+ * `payloadNamesNetwork`: while Preprod is on, `PaymentSource.network` names
+ * the payment's Network (`paymentScope`) and need not be the deployment's.
+ */
 export function createTaskEventRequestSchema(
-  params: { serverNetwork: "Preprod" | "Mainnet" } = {
+  params: {
+    serverNetwork: "Preprod" | "Mainnet";
+    payloadNamesNetwork?: boolean;
+  } = {
     serverNetwork: "Preprod",
   },
 ) {
-  const { serverNetwork } = params;
+  const { serverNetwork, payloadNamesNetwork = false } = params;
 
   return z
     .object({
@@ -173,6 +201,11 @@ export function createTaskEventRequestSchema(
         .string()
         .optional()
         .openapi({ example: "Task Event is running" }),
+      // Operator display only. The assigned SEO worker's completed event stores a valid summary.
+      fullAuditRecovery: z.unknown().optional().openapi({
+        description:
+          "Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.",
+      }),
       mentionedUserIds: z
         .array(z.string())
         .optional()
@@ -225,7 +258,11 @@ export function createTaskEventRequestSchema(
         }
 
         const sourceNetwork = data.masumiPayment.PaymentSource?.network;
-        if (sourceNetwork !== undefined && sourceNetwork !== serverNetwork) {
+        if (
+          !payloadNamesNetwork &&
+          sourceNetwork !== undefined &&
+          sourceNetwork !== serverNetwork
+        ) {
           ctx.addIssue({
             code: "custom",
             message: `PaymentSource.network must match server network (${serverNetwork})`,
@@ -279,8 +316,11 @@ export function createTaskEventRequestSchema(
               path: ["masumiPayment", "PaymentSource", "policyId"],
             });
           }
+          const addressNetwork = payloadNamesNetwork
+            ? paymentSource.network
+            : serverNetwork;
           const expectedAddressPrefix =
-            serverNetwork === "Mainnet" ? "addr1" : "addr_test1";
+            addressNetwork === "Mainnet" ? "addr1" : "addr_test1";
           if (
             !paymentSource.smartContractAddress.startsWith(
               expectedAddressPrefix,
@@ -288,7 +328,7 @@ export function createTaskEventRequestSchema(
           ) {
             ctx.addIssue({
               code: "custom",
-              message: `PaymentSource.smartContractAddress must be a ${serverNetwork} bech32 address`,
+              message: `PaymentSource.smartContractAddress must be a ${addressNetwork} bech32 address`,
               path: ["masumiPayment", "PaymentSource", "smartContractAddress"],
             });
           }

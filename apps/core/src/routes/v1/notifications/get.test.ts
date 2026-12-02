@@ -1,5 +1,5 @@
 import { NotificationKind } from "@sokosumi/database";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { LIMITS } from "@/config/constants";
 import { notificationFeedWhere } from "@/helpers/notification-feed";
@@ -53,10 +53,8 @@ vi.mock("@/lib/db/prisma", () => ({
     task: {
       findMany: taskFindManyMock,
     },
-    job: {
-      findMany: jobFindManyMock,
-    },
   },
+  networkPrisma: () => ({ job: { findMany: jobFindManyMock } }),
 }));
 
 const USER_AUTH_CONTEXT: AuthenticationContext = {
@@ -98,6 +96,7 @@ function createNotificationRow(
     isRead: false,
     readAt: null,
     createdAt: new Date("2026-06-16T15:00:00.000Z"),
+    network: null,
     ...overrides,
   };
 }
@@ -132,14 +131,12 @@ describe("GET /notifications", () => {
     const response = await app.request("http://localhost/");
 
     expect(response.status).toBe(200);
-    expect(notificationFindManyMock).toHaveBeenLastCalledWith({
+    expect(notificationFindManyMock.mock.lastCall?.[0]).toStrictEqual({
       where: {
         userId: "user_123",
         ...notificationFeedWhere(),
       },
       take: LIMITS.DEFAULT_PAGINATION_LIMIT + 1,
-      skip: undefined,
-      cursor: undefined,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     expect(notificationCountMock).toHaveBeenCalledWith({
@@ -161,6 +158,42 @@ describe("GET /notifications", () => {
     ]);
     expect(body.meta.pagination.total).toBe(1);
     expect(body.meta.pagination.nextCursor).toBeNull();
+  });
+
+  it("answers each row's Network, and otherwise the same", async () => {
+    // The body carries the time of the answer.
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-11-26T12:00:00Z"),
+    });
+    onTestFinished(() => void vi.useRealTimers());
+    const bodies: {
+      data: Record<string, unknown>[];
+      meta: Record<string, unknown>;
+    }[] = [];
+    for (const network of [null, "mainnet"]) {
+      notificationFindManyMock
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([createNotificationRow({ network })]);
+      notificationCountMock.mockResolvedValue(1);
+      const response = await createApp().request("http://localhost/");
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        data: Record<string, unknown>[];
+        meta: Record<string, unknown>;
+      };
+      delete body.meta.requestId;
+      bodies.push(body);
+    }
+    const [untagged, tagged] = bodies;
+    expect(bodies.map((body) => body.data.map((item) => item.network))).toEqual(
+      [[null], ["mainnet"]],
+    );
+    expect({
+      ...tagged,
+      data: tagged.data.map((item) => ({ ...item, network: null })),
+    }).toEqual(untagged);
   });
 
   it("applies kind and isRead filters", async () => {

@@ -4,8 +4,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
 import { defaultValidationHook, type EnvVariables } from "@/lib/hono";
-import type { AuthenticationContext } from "@/middleware/auth";
+import type {
+  AuthenticationContext,
+  UserAuthenticationContext,
+} from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
+import {
+  agentCredentials,
+  expectPersonApprovalRequired,
+} from "@/test-fixtures/person-approval";
 
 import mountAnswer from "./[strategyId]/answers/post";
 import mountApprove from "./[strategyId]/approve/post";
@@ -34,6 +41,10 @@ const m = vi.hoisted(() => ({
   kickCmoProduction: vi.fn(),
 }));
 
+// PostgreSQL's clock is the test clock here.
+vi.mock("@/lib/db/database-now", () => ({
+  databaseNow: async () => new Date(),
+}));
 vi.mock("@/lib/db/prisma", () => {
   const client: Record<string, unknown> = {
     project: { findFirst: m.projectFindFirst },
@@ -74,7 +85,7 @@ const WORKSPACE_ID = "22222222-2222-4222-8222-222222222222";
 const OLD_ID = "33333333-3333-4333-8333-333333333333";
 const NEW_ID = "44444444-4444-4444-8444-444444444444";
 const AT = new Date("2026-10-28T10:00:00Z");
-const AUTH: AuthenticationContext = {
+const AUTH: UserAuthenticationContext = {
   actor: "user",
   userId: "user_1",
   organizationId: "organization_1",
@@ -122,14 +133,17 @@ function version(
   };
 }
 
-function createApp(workspace: WorkspaceContext = WORKSPACE) {
+function createApp(
+  workspace: WorkspaceContext = WORKSPACE,
+  authContext: AuthenticationContext = AUTH,
+) {
   const app = new OpenAPIHono<EnvVariables>({
     defaultHook: defaultValidationHook,
   });
   app.use("*", async (c, next) => {
     c.set("requestId", "marketing_strategy_test");
     c.set("isAuthenticated", true);
-    c.set("authContext", AUTH);
+    c.set("authContext", authContext);
     c.set("workspaceContext", workspace);
     await next();
   });
@@ -164,8 +178,20 @@ function projectRow(
   };
 }
 
+/** Query-aware mock so `hasOpenCmoApply` (`where.OR`) stays independent of version lookups. */
+function mockStrategyLookup(
+  found: MarketingStrategy | null,
+  options: { openApply?: { id: string } | null } = {},
+) {
+  m.strategyFindFirst.mockImplementation(
+    async (args?: { where?: { OR?: unknown } }) =>
+      args?.where?.OR ? (options.openApply ?? null) : found,
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  mockStrategyLookup(null);
   m.projectFindFirst.mockResolvedValue(projectRow());
   m.memberFindFirst.mockResolvedValue({ role: "admin" });
   m.turnFindFirst.mockResolvedValue(null);
@@ -219,6 +245,9 @@ describe("Marketing strategy routes", () => {
       nextCursor: NEW_ID,
       total: 3,
     });
+
+    expect(m.strategyFindMany.mock.lastCall?.[0]).not.toHaveProperty("cursor");
+    expect(m.strategyFindMany.mock.lastCall?.[0]).not.toHaveProperty("skip");
 
     m.strategyFindMany.mockResolvedValue([older]);
     await createApp().request(`${BASE}?limit=1&cursor=${NEW_ID}`);
@@ -278,7 +307,7 @@ describe("Marketing strategy routes", () => {
   });
 
   it("reads one version with its plan", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(OLD_ID, AT));
+    mockStrategyLookup(version(OLD_ID, AT));
 
     const response = await createApp().request(`${BASE}/${OLD_ID}`);
 
@@ -291,7 +320,7 @@ describe("Marketing strategy routes", () => {
   });
 
   it("approves a version for an admin and withdraws the other approval", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(NEW_ID));
+    mockStrategyLookup(version(NEW_ID));
 
     const response = await post(`${NEW_ID}/approve`);
 
@@ -308,7 +337,7 @@ describe("Marketing strategy routes", () => {
   });
 
   it("has the Project's Cuso make the approved month", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(NEW_ID));
+    mockStrategyLookup(version(NEW_ID));
     m.sokoBotFindFirst.mockResolvedValue({ id: "cuso-bot" });
 
     const response = await post(`${NEW_ID}/approve`);
@@ -319,7 +348,7 @@ describe("Marketing strategy routes", () => {
 
   it("turns the approved calendar into draft Social posts and cancels the old plan's", async () => {
     const author = "55555555-5555-4555-8555-555555555555";
-    m.strategyFindFirst.mockResolvedValue(
+    mockStrategyLookup(
       version(NEW_ID, null, {
         ...PLAN,
         calendar: [
@@ -423,14 +452,19 @@ describe("Marketing strategy routes", () => {
           provider: "x",
           socialConnectionId: null,
           text: "We launch today.",
-          planning: { id: "x-1", title: "Launch day", format: "text" },
+          planning: {
+            id: "x-1",
+            title: "Launch day",
+            format: "text",
+            textAuthored: true,
+          },
         }),
       ],
     });
   });
 
   it("reverts by approving an older version", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(OLD_ID));
+    mockStrategyLookup(version(OLD_ID));
 
     const response = await post(`${OLD_ID}/approve`);
 
@@ -453,7 +487,7 @@ describe("Marketing strategy routes", () => {
     m.projectFindFirst.mockResolvedValue(
       projectRow({ userId: "user_1", organizationId: null }),
     );
-    m.strategyFindFirst.mockResolvedValue(version(NEW_ID));
+    mockStrategyLookup(version(NEW_ID));
 
     const response = await createApp({
       workspaceId: WORKSPACE_ID,
@@ -464,6 +498,24 @@ describe("Marketing strategy routes", () => {
     expect(response.status).toBe(200);
     expect(m.memberFindFirst).not.toHaveBeenCalled();
   });
+
+  // ADR 0077: agents write a strategy; a person approves it.
+  it.each(agentCredentials(AUTH))(
+    "sends %s to the Project in Sokosumi",
+    async (_, authContext) => {
+      const response = await createApp(WORKSPACE, authContext).request(
+        `${BASE}/${NEW_ID}/approve`,
+        { method: "POST" },
+      );
+
+      await expectPersonApprovalRequired(
+        response,
+        `https://example.com/projects/${PROJECT_ID}`,
+      );
+      expect(m.projectFindFirst).not.toHaveBeenCalled();
+      expect(m.strategyUpdate).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses with 409 while Cuso writes a new version", async () => {
     m.turnFindFirst.mockResolvedValue({
@@ -480,8 +532,17 @@ describe("Marketing strategy routes", () => {
     expect(m.strategyUpdate).not.toHaveBeenCalled();
   });
 
+  it("refuses with 409 while a strategy change apply or undo is open", async () => {
+    mockStrategyLookup(version(NEW_ID), { openApply: { id: NEW_ID } });
+
+    const response = await post(`${NEW_ID}/approve`);
+
+    expect(response.status).toBe(409);
+    expect(m.strategyUpdate).not.toHaveBeenCalled();
+  });
+
   it("answers a question on its own version only", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(OLD_ID));
+    mockStrategyLookup(version(OLD_ID));
 
     const response = await post(`${OLD_ID}/answers`, {
       questionId: "q1",
@@ -506,8 +567,30 @@ describe("Marketing strategy routes", () => {
     });
   });
 
+  it("clears the stored note when a strategy answer changes to yes", async () => {
+    mockStrategyLookup(
+      version(OLD_ID, null, {
+        ...PLAN,
+        questions: PLAN.questions.map((question) => ({
+          ...question,
+          answer: "no",
+          note: "Most come from referrals.",
+        })),
+      }),
+    );
+    const response = await post(`${OLD_ID}/answers`, {
+      questionId: "q1",
+      answer: "yes",
+    });
+
+    expect(response.status).toBe(200);
+    const [question] = m.strategyUpdate.mock.lastCall?.[0].data.plan.questions;
+    expect(question).toHaveProperty("answer", "yes");
+    expect(question).not.toHaveProperty("note");
+  });
+
   it("is not found for a question the version does not have", async () => {
-    m.strategyFindFirst.mockResolvedValue(version(OLD_ID));
+    mockStrategyLookup(version(OLD_ID));
 
     const response = await post(`${OLD_ID}/answers`, {
       questionId: "nope",

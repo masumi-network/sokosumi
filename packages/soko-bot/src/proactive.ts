@@ -50,6 +50,23 @@ export const SOKO_BOT_BRIEF_FORMAT =
 
 const brief = (prompt: string) => `${prompt} ${SOKO_BOT_BRIEF_FORMAT}`;
 
+/**
+ * The turn a follower's bot runs when a Task they follow completes. Reads and
+ * reports; it changes nothing. The Task's text is not quoted here: the bot
+ * reads it through get_task_status, which marks it as untrusted.
+ */
+export function sokoBotTaskSummaryPrompt(task: {
+  id: string;
+  identifier: string | null;
+}): string {
+  const ref = task.identifier
+    ? `${task.identifier}, id ${task.id}`
+    : `id ${task.id}`;
+  return brief(
+    `A Task the owner follows is completed (${ref}). Read it with get_task_status: the description, the status timeline and who set each status, the comments, the files, the linked Tasks and dueOn. Use get_job_status for a Job it names. Then tell the owner whether what was asked was delivered. First line: the Task's name and one of "done as asked", "done with gaps" or "unclear". Sections: "Delivered" (each result, with its link), "Gaps" (each thing the description asked for that you find no evidence of, written "not shown", never "not done", because work can happen outside Sokosumi), "Next" (linked Tasks still open). End with Numbers: on time, or late by N days (dueOn against the completion date; skip it without a dueOn) · Jobs · credits. Change nothing: no comments, no status changes, no new Tasks.`,
+  );
+}
+
 export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
   {
     key: "standup",
@@ -83,9 +100,13 @@ export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
     cronExpression: "*/30 7-19 * * 1-5",
     description:
       "Before a meeting with people from outside: who is coming, your last mail with them, and related open Tasks.",
-    prompt: brief(
-      "Meeting prep. A meeting with people from outside starts within the hour. Give the owner a short brief (under 12 lines): who is coming and from where, what was last said with them by mail, open Tasks connected to them, and anything still unanswered. The headline names the meeting, its time, and what to get out of it. The packet below is a starting point: when it has no real mail with someone, look them up yourself with search_inbox (their name, their company or domain) and read_email for the thread that matters. Say no mail was found only after you have searched. When there is nothing useful beyond the meeting itself, answer exactly: Nothing to add.",
-    ),
+    prompt: [
+      "Meeting prep. Brief the owner using only the meeting sections below. Address the owner as you.",
+      'Write a one-line headline, then one "### " heading for each meeting with its calendar title and start time. Keep simultaneous meetings separate. Put short bullets under each heading.',
+      "Use the guest names supplied for this event. Copy each supplied Contacts link when naming that guest. Only link guests who have a supplied link. For a confirmed guest without a name, use their address. Leave possible owner addresses out of the guest list. Include an agenda, earlier correspondence or an open Task only when it matters to this meeting.",
+      "Mail is past correspondence. Use the calendar entry for the meeting time and who is coming. Omit unsupported claims about missing mail, open Tasks and unanswered questions.",
+      "If there is nothing useful beyond a bare meeting title and time, answer exactly: Nothing to add.",
+    ].join(" "),
   },
   {
     key: "end-of-day",
@@ -129,10 +150,10 @@ export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
     description:
       "First of the month: progress on your goals, what last month's work cost, and invoices or subscriptions seen in mail.",
     prompt: brief(
-      "Monthly review. Open with a \"Last 31 days\" section of 4 to 5 short bullets: the owner's Tasks (created, completed, failed, how many through you), chat (the owner's messages, your turns), credits (total, yours, the top Coworkers), and the team (who completed what). Then progress on the goals in your memory, recurring invoices or subscriptions seen in mail (name, amount if shown, how often), two or three insights the numbers show, and one thing to change. Under 16 lines. Quote the numbers as given; never estimate them. Tasks the packet names as someone else's are not the owner's. When there is nothing to review, answer exactly: Nothing to add.",
+      'Monthly review. From the packet below ("Last 31 days in numbers" and "Invoices and subscriptions in mail"), open with a "Last 31 days" section of 4 to 5 short bullets: the owner\'s Tasks (created, completed, failed, how many through you), chat (the owner\'s messages, your turns), credits (total, yours, the top Coworkers), and the team (who completed what). "Last 31 days in numbers" below is already pre-counted across the full 31-day window by Core; quote those counts directly instead of searching for an activity-stats tool, and never estimate them. Then progress on the goals in your memory, recurring invoices or subscriptions seen in mail (name, amount if shown, how often), two or three insights the numbers show, and one thing to change. Under 16 lines. Tasks the packet names as someone else\'s are not the owner\'s. When there is nothing to review, answer exactly: Nothing to add.',
     ),
     promptShared: brief(
-      'Monthly review for the team. Open with a "Last 31 days" section of 3 to 4 short bullets: chat (your turns and messages), credits (total, yours, the top Coworkers), and the team (who completed what). Then progress on the team goals in your memory, recurring invoices or subscriptions seen in connected mail (name, amount if shown, how often), two or three insights the numbers show, and one thing to change. Under 16 lines. Quote the numbers as given; never estimate them. When there is nothing to review, answer exactly: Nothing to add.',
+      'Monthly review for the team. From the packet below ("Last 31 days in numbers" and "Invoices and subscriptions in mail"), open with a "Last 31 days" section of 3 to 4 short bullets: chat (your turns and messages), credits (total, yours, the top Coworkers), and the team (who completed what). "Last 31 days in numbers" below is already pre-counted across the full 31-day window by Core; quote those counts directly instead of searching for an activity-stats tool, and never estimate them. Then progress on the team goals in your memory, recurring invoices or subscriptions seen in connected mail (name, amount if shown, how often), two or three insights the numbers show, and one thing to change. Under 16 lines. When there is nothing to review, answer exactly: Nothing to add.',
     ),
   },
   {

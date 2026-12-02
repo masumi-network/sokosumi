@@ -14,6 +14,7 @@ import {
   seoShownValue,
   seoWeekOverWeek,
 } from "./seo-performance-model";
+import { SeoSearchPeriodInsight } from "./seo-search-period-insight";
 import {
   SEO_CHOSEN_CLASS,
   SeoDate,
@@ -46,7 +47,9 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
   const [chosenMetric, setMetric] = useState("");
   const provider = providers.includes(chosenProvider)
     ? chosenProvider
-    : providers[0];
+    : (metrics.find((metric) =>
+        metric.points.some((point) => point.value !== null),
+      )?.source ?? providers[0]);
   const visible = metrics.filter((metric) => metric.source === provider);
   const active =
     visible.find((metric) => metric.id === chosenMetric) ??
@@ -59,6 +62,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
   const reported = seoMeasuredPeriod(visible);
   const canSync = workspace.availableActions.canSyncMetrics;
   const needsProperty = model.statisticsSync.state === "needs_property";
+  const { sitesWithoutProperty } = model.statisticsSync;
   // Only the empty card asks: a connected account with nothing synced needs a sync, not a connection.
   const connection = useSeoConnectionStatus("search_console", !active).status
     .data?.status;
@@ -214,18 +218,20 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
   ) : null;
   return (
     <SeoSection
-      title={t("overview.measurements")}
+      title={t("siteTraffic.saved")}
       titleHidden={!active}
       description={
         active ? (
           <>
-            {t(`statistics.${active.source}`)} ·{" "}
+            {/* The dots are glued to both sides: a line never starts on one. */}
+            {t(`statistics.${active.source}`)}
+            {"\u00a0·\u00a0"}
             <SeoPeriod from={active.from} to={reported?.to ?? active.to} />
             {/* Search Console only counts Google search, so its channel says nothing. */}
             {active.source === "search_console"
               ? null
-              : ` · ${t(seoChannelLabel(active.channel))}`}
-            {" · "}
+              : `\u00a0·\u00a0${t(seoChannelLabel(active.channel))}`}
+            {"\u00a0·\u00a0"}
             {t("overview.synced")} <SeoDate value={active.observedAt} />
           </>
         ) : undefined
@@ -254,6 +260,27 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
         )
       }
     >
+      {sitesWithoutProperty.length > 0 ? (
+        <div
+          role="status"
+          className={cn(HOLDER_ITEM_CLASS, "space-y-2 p-4 text-sm sm:p-5")}
+        >
+          <p>
+            {t("statistics.propertyNotMatching", {
+              sites: format.list(sitesWithoutProperty),
+            })}
+          </p>
+          {!active && !needsProperty ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => model.openStatistics("search_console")}
+            >
+              {t("manageStatistics")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {needsProperty ? (
         <div
           role="status"
@@ -390,7 +417,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
               {seoCoverageIsNews(active) ? (
                 <SeoState>{t(`coverageStatus.${active.coverage}`)}</SeoState>
               ) : null}
-              {active.points.length ? (
+              {active.points.some((point) => point.value !== null) ? (
                 <SeoTrendChart
                   key={active.id}
                   series={active}
@@ -441,8 +468,13 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
               </div>
             </details>
           </div>
+          <SeoSearchPeriodInsight
+            sharing={workspace.sharing}
+            metrics={visible}
+            scope={workspace.scope}
+          />
         </div>
-      ) : needsProperty ? null : (
+      ) : needsProperty || sitesWithoutProperty.length > 0 ? null : (
         <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4 sm:p-5")}>
           <h3 className="font-medium">{t("overview.trafficSetup")}</h3>
           <p className="text-muted-foreground max-w-prose text-sm">

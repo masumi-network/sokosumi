@@ -145,11 +145,12 @@ const PRIMARY_ON_TEXT_OR_EDGE =
 /**
  * Done green, input-required yellow and in-progress Iris are fills. On white
  * they measure 2.00, 1.44 and 2.67:1, so none of them can be text, an icon or
- * a thin edge. `risk-high` is the same Golden Yellow. The tail rejects
- * `[\w-]`, so the fill-side `text-semantic-success-foreground` stays legal.
+ * a thin edge. `risk-high` is the same Golden Yellow. The tail allows only
+ * `-foreground`, so the fill-side `text-semantic-success-foreground` stays
+ * legal and an unknown suffix such as `-label` still counts.
  */
 const STATUS_FILL_ON_TEXT_OR_EDGE =
-  /(?<![\w-])(?:text|border(?:-[trblxyse])?|ring|fill|stroke|decoration|outline|divide|caret)-(?:semantic-success|semantic-warning|status-working|risk-high)(?![\w-])/;
+  /(?<![\w-])(?:text|border(?:-[trblxyse])?|ring|fill|stroke|decoration|outline|divide|caret)-(?:semantic-success|semantic-warning|status-working|risk-high)(?!\w|-foreground(?![\w-]))/;
 
 const PRIMARY_EDGE_ALLOWLIST = new Set([
   // Asserts that the retired chip class is dropped, so it has to name it.
@@ -230,8 +231,9 @@ describe("color tokens", () => {
   it("paints the primary on no text or edge", () => {
     // Iris Flower, the primary, measures 2.67:1 on white. The Masumi Family
     // guide allows it as a fill only, so text, borders, rings and thin marks
-    // take a foreground role. The tail rejects `[\w-]`, so fill-side
-    // label (`text-primary-foreground`) stays legal.
+    // take a foreground role. The one exception is the navigation progress
+    // bar, a `bg-primary` fill 3px high (DESIGN.md, Motion). The tail rejects
+    // `[\w-]`, so fill-side label (`text-primary-foreground`) stays legal.
     const violations = findColorViolations(
       PRIMARY_ON_TEXT_OR_EDGE,
       (rel) =>
@@ -1710,14 +1712,18 @@ const URL_DATA_PROP = /(?:^|[\s,{(])(?:params|searchParams)\s*:\s*Promise</m;
  */
 const SUSPENSE_WRAPPED = new Set([
   "(app)/admin/enterprise-contracts/page.tsx",
-  "(app)/drive/data-rooms/[id]/page.tsx",
+  "(app)/company/data-rooms/[id]/page.tsx",
   "(app)/drive/files/[resourceId]/page.tsx",
   "(app)/agents/[agentId]/jobs/layout.tsx",
+  "(app)/agents/coworkers/[coworkerId]/page.tsx",
+  "(app)/agents/soko-bots/[botId]/page.tsx",
   "(app)/chat/rooms/[roomId]/page.tsx",
   "(app)/projects/(root)/page.tsx",
   "(app)/schedules/[scheduleId]/page.tsx",
   "(app)/schedules/page.tsx",
   "(app)/tasks/(root)/page.tsx",
+  "(app)/tasks/archived/[taskId]/page.tsx",
+  "(app)/tasks/archived/page.tsx",
 ]);
 
 /**
@@ -1738,7 +1744,7 @@ const INSTANT_WORKLIST = new Set([
   "(app)/billing/page.tsx",
   "(app)/chat/invites/[id]/page.tsx",
   "(app)/chat/join/[token]/page.tsx",
-  "(app)/chat/page.tsx",
+  "(app)/chat/rooms/page.tsx",
   "(app)/connections/page.tsx",
   "(app)/developer/coworkers/[id]/page.tsx",
   "(app)/developer/page.tsx",

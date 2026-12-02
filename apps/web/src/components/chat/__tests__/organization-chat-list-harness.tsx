@@ -71,6 +71,8 @@ export {
 
 vi.mock("@/app/chat/components/room-cache-provider", () => ({
   useRoomSelection: () => harnessSelection.current,
+  // For a test that renders the real row from the props the list built.
+  useRoomIntentPrefetch: () => undefined,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -80,6 +82,7 @@ vi.mock("next/navigation", () => ({
     refresh: vi.fn(),
   }),
   usePathname: () => harnessPathname.current,
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("next/link", () => ({
@@ -128,11 +131,12 @@ vi.mock("@/app/chat/components/create-channel-dialog", () => ({
 }));
 
 vi.mock("@/app/chat/components/create-direct-dialog", () => ({
-  CreateDirectDialog: () => (
-    <button type="button" aria-label="App.Channels.Draft.title">
-      +
-    </button>
-  ),
+  CreateDirectDialog: ({ trigger }: { trigger?: ReactNode }) =>
+    trigger ?? (
+      <button type="button" aria-label="App.Channels.Draft.title">
+        +
+      </button>
+    ),
 }));
 
 // Every Direct reads "room" but the Self Direct, which keeps its real name.
@@ -143,6 +147,7 @@ vi.mock("@/app/chat/components/room-helpers", async (importActual) => {
     getRoomDisplayName: (
       ...args: Parameters<typeof actual.getRoomDisplayName>
     ) => (args[0].isSelfDirect ? actual.getRoomDisplayName(...args) : "room"),
+    getRoomParticipantPreviews: actual.getRoomParticipantPreviews,
   };
 });
 
@@ -150,22 +155,34 @@ vi.mock("@/components/chat/chat-room-sidebar-row", () => ({
   ChatRoomSidebarRow: ({
     label,
     subtitle,
+    status,
     reorderHandle,
+    trailingLink,
     itemProps,
     ...props
   }: {
     room: ChatRoom;
     label: string;
-    subtitle?: string;
+    subtitle?: ReactNode;
+    status?: ReactNode;
     reorderHandle?: ReactNode;
+    trailingLink?: ReactNode;
     itemProps?: ComponentProps<"li">;
   }) => {
-    harnessRowProps.set(props.room.id, props);
+    harnessRowProps.set(props.room.id, {
+      ...props,
+      label,
+      subtitle,
+      status,
+      trailingLink,
+    });
     return (
       <li {...itemProps} data-testid="room-row">
         <span>{label}</span>
         {subtitle ? <span>{subtitle}</span> : null}
+        {status}
         {reorderHandle}
+        {trailingLink}
       </li>
     );
   },
@@ -381,6 +398,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuItem: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
+  DropdownMenuSeparator: () => <div data-slot="dropdown-menu-separator" />,
   DropdownMenuTrigger: ({ children }: { children: ReactNode }) => (
     <>{children}</>
   ),
@@ -389,7 +407,12 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 export const emptyRooms: ChatRoom[] = [];
 
 function makeQueryClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
+  });
 }
 
 /** One per test, as the app has one per tab, so a test's rooms stay its own. */
@@ -403,6 +426,10 @@ export interface OrganizationChatListHarnessOptions {
   paintOnly?: boolean;
   /** As the sidebar mounts it; the phone's Chats page leaves it out. */
   withChatsHeading?: boolean;
+  /** As the sidebar mounts it: your Soko Bot's row under Direct messages. */
+  directFooter?: ReactNode;
+  /** As the server reads them: pinned rooms of other workspaces. */
+  elsewherePins?: ChatRoom[];
 }
 
 export function emptyListResult(rooms: ChatRoom[] = []) {
@@ -499,6 +526,8 @@ export function createOrganizationChatList({
   organizationId = "org-1",
   paintOnly = false,
   withChatsHeading = false,
+  directFooter,
+  elsewherePins,
 }: OrganizationChatListHarnessOptions = {}): ReactElement {
   return (
     <QueryClientProvider client={harnessQueryClient}>
@@ -513,6 +542,8 @@ export function createOrganizationChatList({
         dismissSheetOnNavigate={false}
         paintOnly={paintOnly}
         withChatsHeading={withChatsHeading}
+        directFooter={directFooter}
+        elsewherePins={elsewherePins}
       />
     </QueryClientProvider>
   );

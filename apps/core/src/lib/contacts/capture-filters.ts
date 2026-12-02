@@ -106,7 +106,7 @@ const BULK_SUBDOMAIN =
   /^(e|em|email|emails|mail|mailer|mailing|news|newsletter|newsletters|notify|notification|notifications|marketing|updates|bounce|bounces|reply|replies|campaign|campaigns|crm|info|lists?|msg|t|go)\./;
 
 /** Local parts only machines use; matched against the part before any `+`. */
-const AUTOMATED_LOCAL =
+export const AUTOMATED_LOCAL =
   /^(no-?reply|do-?not-?reply|donotreply|no_reply|noreply-\w+|notifications?|notify|notifier|mailer-daemon|mailerdaemon|postmaster|bounces?|bounce-.*|alerts?|automated|auto-?confirm|auto-?reply|newsletters?|digest|mailer|daemon|robot|bot|calendar-notification|calendar|comments-noreply|receipts?|invoices?|billing-noreply|account-?security|security-?alerts?|verify|verification|system|unsubscribe)$/;
 
 /** Shared role inboxes: sometimes a person reads them, often nobody. */
@@ -130,6 +130,7 @@ export type CaptureSkipReason =
   | "large_meeting"
   | "not_a_meeting"
   | "bot_user"
+  | "brand_account"
   | "borderline_rejected"
   | "borderline_unjudged"
   | "duplicate"
@@ -137,11 +138,18 @@ export type CaptureSkipReason =
 
 const EMAIL_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 
+export function isProviderEmail(email: string): boolean {
+  return email.length <= 320 && EMAIL_PATTERN.test(email);
+}
+
 export function emailDomain(email: string): string {
   return email.slice(email.lastIndexOf("@") + 1).toLowerCase();
 }
 
-function domainMatches(domain: string, list: ReadonlySet<string>): boolean {
+export function domainMatches(
+  domain: string,
+  list: ReadonlySet<string>,
+): boolean {
   const parts = domain.split(".");
   for (let index = 0; index < parts.length - 1; index += 1)
     if (list.has(parts.slice(index).join("."))) return true;
@@ -175,8 +183,7 @@ export function classifyAddress(
   options: { ownerInitiated: boolean },
 ): AddressVerdict {
   const email = rawEmail.trim().toLowerCase();
-  if (!EMAIL_PATTERN.test(email) || email.length > 320)
-    return { ok: false, reason: "invalid_address" };
+  if (!isProviderEmail(email)) return { ok: false, reason: "invalid_address" };
   if (identity.ownerEmails.has(email)) return { ok: false, reason: "self" };
   if (identity.teammateEmails.has(email))
     return { ok: false, reason: "teammate" };

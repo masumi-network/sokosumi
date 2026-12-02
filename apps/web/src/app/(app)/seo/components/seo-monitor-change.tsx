@@ -2,16 +2,20 @@
 
 import type { ProjectSeoMonitorChange } from "@sokosumi/core-client";
 import { ChevronDown } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
+import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import { seoMonitorChangeSummary } from "./seo-monitor-model";
+import {
+  seoMonitorChangeOf,
+  seoMonitorChangeSummary,
+} from "./seo-monitor-model";
 
-const pathOf = (url: string) => {
+export const pathOf = (url: string) => {
   try {
     const parsed = new URL(url);
     return `${parsed.pathname}${parsed.search}` || "/";
@@ -22,37 +26,86 @@ const pathOf = (url: string) => {
 
 /** What the newest monitor result changed against the one before, with the named items one press away. */
 export function SeoMonitorChange({
-  change,
+  change: stored,
 }: {
   change: ProjectSeoMonitorChange | null;
 }) {
-  const t = useTranslations("App.Seo.monitor.change");
-  const format = useFormatter();
+  const change = seoMonitorChangeOf(stored);
+  const t = useSeoResultTranslations("App.Seo.monitor.change");
+  const devices = useSeoResultTranslations("App.Seo.breakdown.devices");
   const summary = seoMonitorChangeSummary(change);
   if (summary.kind === "none")
-    return <p className="text-muted-foreground text-xs">{t("none")}</p>;
+    return (
+      <p lang="en" className="text-muted-foreground text-xs">
+        {t("none")}
+      </p>
+    );
   if (summary.kind === "notComparable")
     return (
-      <p className="text-muted-foreground text-xs">{t("notComparable")}</p>
+      <p lang="en" className="text-muted-foreground text-xs">
+        {t("notComparable")}
+      </p>
     );
   if (summary.kind === "same" || !change)
-    return <p className="text-muted-foreground text-xs">{t("same")}</p>;
+    return (
+      <p lang="en" className="text-muted-foreground text-xs">
+        {t("same")}
+      </p>
+    );
+  // Each part keeps its own tone: a fix is good news beside a new failure, so the
+  // whole line is not painted red.
+  const worse = "text-status-destructive";
+  const better = "text-status-success";
   const parts = [
-    summary.newFailures
-      ? t("newFailures", { count: summary.newFailures })
-      : null,
-    summary.fixed ? t("fixed", { count: summary.fixed }) : null,
-    summary.drops ? t("drops", { count: summary.drops }) : null,
-    summary.rises ? t("rises", { count: summary.rises }) : null,
-  ].filter((part): part is string => part !== null);
-  const worse = summary.newFailures > 0 || summary.drops > 0;
+    summary.newFailures && {
+      tone: worse,
+      text: t("newFailures", { count: summary.newFailures }),
+    },
+    summary.fixed && {
+      tone: better,
+      text: t("fixed", { count: summary.fixed }),
+    },
+    summary.drops && {
+      tone: worse,
+      text: t("drops", { count: summary.drops }),
+    },
+    summary.rises && {
+      tone: better,
+      text: t("rises", { count: summary.rises }),
+    },
+    summary.lostCitations && {
+      tone: worse,
+      text: t("lostCitations", { count: summary.lostCitations }),
+    },
+  ].filter((part): part is { tone: string; text: string } => Boolean(part));
+  // The report is English whatever the reader's language, so the list joins in English too.
+  const list = new Intl.ListFormat(SEO_RESULT_LOCALE, {
+    style: "long",
+    type: "conjunction",
+  });
+  const texts = parts.map((part) => part.text);
+  const sentence = t("summary", { parts: list.format(texts) });
+  // The sentence is the trigger's name; on screen each part carries its own tone.
+  const [lead, tail] = sentence.split(list.format(texts));
+  let element = 0;
   return (
-    <Collapsible className="text-xs">
-      <CollapsibleTrigger className="group flex items-center gap-1 py-1 text-left">
-        <span
-          className={cn(worse ? "text-status-destructive" : "text-foreground")}
-        >
-          {t("summary", { parts: format.list(parts) })}
+    <Collapsible lang="en" className="text-xs">
+      <CollapsibleTrigger
+        aria-label={sentence}
+        className="group flex items-center gap-1 py-1 text-left"
+      >
+        <span aria-hidden>
+          {lead}
+          {list.formatToParts(texts).map((item, index) =>
+            item.type === "element" ? (
+              <span key={index} className={parts[element++]?.tone}>
+                {item.value}
+              </span>
+            ) : (
+              item.value
+            ),
+          )}
+          {tail}
         </span>
         <ChevronDown
           aria-hidden
@@ -89,15 +142,49 @@ export function SeoMonitorChange({
             {change.moves.map((move) => (
               <li
                 key={`${move.pageUrl}|${move.keyword}|${move.device ?? ""}`}
-                className={cn(move.to > move.from && "text-status-destructive")}
+                className={cn(
+                  (move.to === null || move.to > move.from) &&
+                    "text-status-destructive",
+                )}
               >
-                {t("move", {
-                  keyword: move.keyword,
-                  from: move.from,
-                  to: move.to,
-                })}
+                {move.to === null
+                  ? t("lost", {
+                      keyword: move.keyword,
+                      from: move.from,
+                      checked: move.checkedResults,
+                    })
+                  : t("move", {
+                      keyword: move.keyword,
+                      from: move.from,
+                      to: move.to,
+                    })}
               </li>
             ))}
+          </ChangeList>
+        ) : null}
+        {change.lostCitations.length ? (
+          <ChangeList title={t("lostCitationsTitle")}>
+            {change.lostCitations.map((item) => (
+              <li
+                key={`${item.keyword}|${item.device}`}
+                className="text-status-destructive"
+              >
+                {t(item.shown ? "lostCitation" : "lostCitationGone", {
+                  keyword: item.keyword,
+                })}{" "}
+                <span className="text-muted-foreground">
+                  {devices(item.device)}
+                </span>
+              </li>
+            ))}
+            {change.lostCitations.length < change.lostCitationCount ? (
+              <li className="text-muted-foreground">
+                {t("lostCitationsShowing", {
+                  shown: change.lostCitations.length,
+                  total: change.lostCitationCount,
+                })}
+              </li>
+            ) : null}
           </ChangeList>
         ) : null}
         <p className="text-muted-foreground">{t("band")}</p>

@@ -21,6 +21,8 @@ import mountPutOrganizationMemberSeat from "./[id]/members/[memberId]/seat/put.j
 import mountGetOrganizationMembers from "./[id]/members/get.js";
 import mountGetOrganizationCallerSeat from "./[id]/members/me/seat/get.js";
 import mountGetOrganizationSeatSummary from "./[id]/seat-summary/get.js";
+import mountGetOrganizationStandup from "./[id]/standup/get.js";
+import mountPutOrganizationStandup from "./[id]/standup/put.js";
 import mountGetOrganizationStripeCustomer from "./[id]/stripe-customer/get.js";
 import mountPostOrganizationStripeCustomer from "./[id]/stripe-customer/post.js";
 import mountGetOrganizationSubscription from "./[id]/subscription/get.js";
@@ -34,7 +36,18 @@ import mountGetOrganizationVendorGrants from "./[id]/vendor-grants/get.js";
 import mountPostOrganizationVendorGrants from "./[id]/vendor-grants/post.js";
 import mountGetOrganizationBySlug from "./slug/[slug]/get.js";
 
-const app = new OpenAPIHonoWithAuth();
+const app = new OpenAPIHonoWithAuth({
+  mainnetOnly: [
+    { path: "/:id/billing-details", methods: ["GET"] },
+    { path: "/:id/billing-plan", methods: ["GET"] },
+    { path: "/:id/enterprise-contract-summary", methods: ["GET"] },
+    { path: "/:id/stripe-customer", methods: ["GET", "POST"] },
+    "/:id/subscription",
+    "/:id/subscription/*",
+    { path: "/:id/seat-summary", methods: ["GET"] },
+    { path: "/:id/credit-spend", methods: ["GET"] },
+  ],
+});
 
 // Mounted before the `/{id}` routes so the static `/slug` segment cannot be
 // shadowed by the `{id}` path parameter.
@@ -70,6 +83,8 @@ mountGetOrganizationSubscriptionSeats(app);
 mountGetOrganizationSubscriptionSeatsPreview(app);
 mountPutOrganizationSubscriptionSeats(app);
 mountPutOrganizationDesignMd(app);
+mountGetOrganizationStandup(app);
+mountPutOrganizationStandup(app);
 // Static `/{id}/files/cleanup` before `/{id}/files` is fine; both are exact paths.
 mountCleanupOrganizationFiles(app);
 mountPostOrganizationFiles(app);

@@ -17,6 +17,7 @@ import messages from "../../../../messages/en.json";
 import {
   SEO_TEST_AUDIT,
   SEO_TEST_PAGE,
+  SEO_TEST_PROJECT,
   seoTestObservation,
   seoTestWorkspace,
 } from "./components/seo-test-fixture";
@@ -107,7 +108,10 @@ function wrap(children: ReactNode, client: QueryClient) {
 }
 function client() {
   const value = new QueryClient({
-    defaultOptions: { queries: { retryDelay: 0 } },
+    defaultOptions: {
+      queries: { retryDelay: 0, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   clients.push(value);
   return value;
@@ -238,16 +242,32 @@ describe("SEO load recovery", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it.each(["pageId", "scopeId"])(
-    "offers an explicit all-pages reset after a stale %s 404",
-    async (selection) => {
+  it.each([
+    ["pageId", undefined],
+    ["scopeId", SEO_TEST_PROJECT],
+  ] as const)(
+    "keeps the project selection when recovering from a stale %s",
+    async (selection, projectId) => {
       boundary.getWorkspace.mockRejectedValue(
         new CoreApiRequestError("Selection unavailable", { status: 404 }),
       );
-      await showPage({ auditId: SEO_TEST_AUDIT, [selection]: SEO_TEST_PAGE });
+      await showPage({
+        auditId: SEO_TEST_AUDIT,
+        [selection]: SEO_TEST_PAGE,
+        ...(projectId && { projectId }),
+      });
       expect(
         screen.getByRole("link", { name: "Open all pages" }),
-      ).toHaveAttribute("href", `/seo?auditId=${SEO_TEST_AUDIT}`);
+      ).toHaveAttribute(
+        "href",
+        projectId
+          ? `/seo?projectId=${projectId}&auditId=${SEO_TEST_AUDIT}`
+          : `/seo?auditId=${SEO_TEST_AUDIT}`,
+      );
+      expect(screen.getByRole("link", { name: "All audits" })).toHaveAttribute(
+        "href",
+        projectId ? `/seo?projectId=${projectId}` : "/seo",
+      );
       // The link opens this Audit here, so the text does not send the reader to another workspace.
       expect(
         screen.getByText(/This audit or selection is not available/),
@@ -301,12 +321,13 @@ describe("SEO load recovery", () => {
         return new Response(null, { status: 500 });
       }),
     );
-    render(wrap(<SeoWorkspace workspace={checked} />, client()));
+    // Flush the mount so any read the page starts can reach fetch.
+    await act(async () =>
+      render(wrap(<SeoWorkspace workspace={checked} />, client())),
+    );
     const ask = await screen.findByRole("button", {
       name: "Ask the SEO agent",
     });
-    // Time for a read to start: the page has none to make.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(chatReads).not.toHaveBeenCalled();
     await userEvent.click(ask);
     // The refused read is the sheet's problem: it says so, and the page stays.

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
@@ -21,12 +22,31 @@ import {
   requestPanelFeed,
   WorkspaceColumn,
 } from "@/app/projects/components/workspace-column";
-import { WORKSPACE_COLUMN_ROWS } from "@/app/projects/constants";
+import {
+  PROJECT_LINE_DATE,
+  WORKSPACE_COLUMN_ROWS,
+} from "@/app/projects/constants";
+import { organizationBrandName } from "@/app/projects/organization-brand-name";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
 import { notificationService } from "@/lib/services/notification.service";
 import { projectService } from "@/lib/services/project.service";
 
 import { loadProjectOverviewData } from "./project-overview-data";
+import { projectPageMetadata } from "./project-page-metadata";
+
+/**
+ * The project's name as the tab title. Set here, not on the project layout:
+ * a layout's own title keeps the app's "Sokosumi - %s" template from every
+ * page below it.
+ */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ projectId: string }>;
+}): Promise<Metadata> {
+  const { projectId } = await params;
+  return projectPageMetadata(projectId);
+}
 
 export default async function ProjectDetailPage({
   params,
@@ -51,10 +71,11 @@ export default async function ProjectDetailPage({
     projectService.listRecentActivity(WORKSPACE_COLUMN_ROWS, project.id),
   );
 
-  const [t, formatter, workspaceLabels] = await Promise.all([
+  const [t, formatter, workspaceLabels, organizationName] = await Promise.all([
     getTranslations("App.Projects.Detail"),
     getFormatter(),
     getProjectWorkspaceLabelsFor(showBots),
+    organizationBrandName(project),
   ]);
 
   return (
@@ -64,6 +85,7 @@ export default async function ProjectDetailPage({
           cmo={project.cmo}
           closedAt={project.closedAt}
           closingAt={project.closingAt}
+          find
           isHidden={isHidden}
           projectId={project.id}
           projectRevision={project.projectRevision}
@@ -73,6 +95,8 @@ export default async function ProjectDetailPage({
       cmo={project.cmo}
       createdAt={formatter.dateTime(project.createdAt, "dateTime")}
       updatedAt={formatter.dateTime(project.updatedAt, "dateTime")}
+      createdOn={formatter.dateTime(project.createdAt, PROJECT_LINE_DATE)}
+      updatedOn={formatter.dateTime(project.updatedAt, PROJECT_LINE_DATE)}
       labels={workspaceLabels}
       identifier={project.identifier}
       projectId={project.id}
@@ -152,6 +176,7 @@ export default async function ProjectDetailPage({
             readOnly={project.cmo}
             projectId={project.id}
             websiteUrl={project.websiteUrl}
+            organizationName={organizationName}
           />
         </div>
       </ProjectBrandProvider>

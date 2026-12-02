@@ -1,8 +1,8 @@
 /*
  * First run, four steps. Each is one centred column that Cuso leads: him,
  * what he says, the one thing to do, then the details folded into rows.
- * Follows design-system.md: an ink line on what you act on, one hard shadow
- * on the primary action and the card in focus, Iris for now. Tokens only;
+ * Follows design-system.md: a thick ink line on what you act on, hard
+ * shadows under buttons and the card in focus, Iris for now. Tokens only;
  * they come from globals.css.
  */
 body:has(.ob) .site-header {
@@ -10,7 +10,6 @@ body:has(.ob) .site-header {
 }
 
 .ob {
-  --ob-ease: cubic-bezier(0.25, 1, 0.5, 1);
   /* A critically damped settle, and one with a little overshoot for Cuso. */
   --ob-settle: cubic-bezier(0.22, 1, 0.36, 1);
   --ob-pop: cubic-bezier(0.34, 1.4, 0.64, 1);
@@ -24,6 +23,25 @@ body:has(.ob) .site-header {
   line-height: 1.125rem;
 }
 
+body:has(.cookie-panel) .ob {
+  min-height: 0;
+}
+
+/* Keep Step 1 URL input and Start reading completely clear above the cookie bar. */
+body:has(.cookie-panel) .ob-main:has(> .ob-hire) {
+  padding-top: 8px;
+  padding-bottom: 16px;
+}
+
+body:has(.cookie-panel) .ob-hire {
+  gap: 12px;
+}
+
+body:has(.cookie-panel) .ob-hire .ob-stage {
+  height: 220px;
+  margin: 0;
+}
+
 /* ── Header: logo, four step markers, the site ── */
 .ob-top {
   position: sticky;
@@ -34,6 +52,7 @@ body:has(.ob) .site-header {
   align-items: center;
   gap: 16px;
   padding: 14px 32px;
+  border-bottom: var(--line-width) solid var(--line);
   background: var(--background);
 }
 
@@ -52,20 +71,26 @@ body:has(.ob) .site-header {
   gap: 6px;
   height: 32px;
   padding: 0 12px;
-  border: 1px solid var(--clear);
-  border-radius: var(--radius-control);
+  border: var(--line-width-small) solid var(--clear);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--muted);
   font: inherit;
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 600;
 }
 
+/* A step to go back to is a link among labels: its name underlined, no
+   line and no shadow. A shadowed pill beside the current step read as a
+   second, heavier "current", and its shadow ran under its neighbour. */
 .ob-step > button {
   cursor: pointer;
-  transition:
-    background-color 150ms,
-    border-color 150ms;
+  transition: background-color 150ms;
+}
+
+.ob-step > button .ob-step-label {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .ob-step > button:hover {
@@ -77,6 +102,8 @@ body:has(.ob) .site-header {
   outline-offset: 2px;
 }
 
+/* Done and to come are the same plain label: a tick and the text colour,
+   or a number and the muted one. Only the current step is filled. */
 .ob-step.done > span,
 .ob-step.done > button {
   color: var(--foreground);
@@ -102,14 +129,15 @@ body:has(.ob) .site-header {
   gap: 8px;
   min-width: 0;
   height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: none;
+  padding: 0 12px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  box-shadow: var(--shadow);
   color: var(--foreground);
   font: inherit;
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -131,19 +159,10 @@ body:has(.ob) .site-header {
   z-index: 20;
   min-width: 180px;
   padding: 4px;
-  border: 1px solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: var(--radius-card);
   background: var(--card);
-}
-
-.who .ob-who {
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-.who .ob-who-menu {
-  top: auto;
-  bottom: 100%;
+  box-shadow: var(--shadow);
 }
 
 .ob-who-item {
@@ -197,6 +216,24 @@ body:has(.ob) .site-header {
 
 .ob-main > .ob-hire {
   --ob-col: 820px;
+}
+
+.ob-main > .ob-checkout {
+  --ob-col: 920px;
+}
+
+.ob-main > .ob-checkout-confirming {
+  --ob-col: 640px;
+}
+
+/* The hire screen's one button is the hero's call to action: the big shadow. */
+.ob-hire-row .button {
+  box-shadow: var(--shadow-big);
+}
+
+.ob-hire-row .button:active:not(:disabled) {
+  transform: translate(var(--offset-big), var(--offset-big));
+  box-shadow: none;
 }
 
 .ob-main > .ob-launch-done {
@@ -283,17 +320,16 @@ body:has(.ob) .site-header {
   flex: none;
 }
 
-/* The sidebar's scene: as wide as its column, shorter, a smaller label. */
-.ob-scene-compact {
-  width: auto;
-  height: 176px;
+/* A long label ends in an ellipsis; the flex row itself cannot show one. */
+.ob-scene-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.ob-scene-compact .ob-scene-now {
-  bottom: 24px;
-  max-width: calc(100% - 16px);
-  padding: 4px 8px;
-  font-size: 0.75rem;
+/* A label on the stage: he stands above it, so it never covers him. */
+.ob-scene:has(.ob-scene-now) .ob-stage-art {
+  padding-bottom: 72px;
 }
 
 /* He needs the owner: the label calls out on Iris. */
@@ -386,7 +422,8 @@ body:has(.ob) .site-header {
 
 /* A fold: one row that opens to its details. */
 .ob-fold {
-  border-radius: var(--radius-panel);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
   background: var(--surface);
 }
 
@@ -396,7 +433,7 @@ body:has(.ob) .site-header {
   gap: 12px;
   min-height: 56px;
   padding: 0 20px;
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
   color: var(--muted);
   cursor: pointer;
   list-style: none;
@@ -447,7 +484,7 @@ body:has(.ob) .site-header {
 /* The step's action, always in reach at the bottom of the screen. */
 .ob-bar {
   position: sticky;
-  bottom: 0;
+  bottom: var(--cookie-bar-h, 0px);
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
@@ -486,8 +523,11 @@ body:has(.ob) .site-header {
 
 .ob-foot {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   padding: 0 32px 32px;
+  text-align: center;
 }
 
 /* ── Type ── */
@@ -495,7 +535,7 @@ body:has(.ob) .site-header {
   font-size: clamp(2.25rem, 6vw, 4.5rem);
   line-height: 1;
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: var(--tracking-heading);
   text-wrap: balance;
 }
 
@@ -503,7 +543,7 @@ body:has(.ob) .site-header {
   font-size: 2.25rem;
   line-height: 2.375rem;
   font-weight: 600;
-  letter-spacing: -0.025em;
+  letter-spacing: var(--tracking-heading);
 }
 
 .ob-statement {
@@ -579,7 +619,7 @@ body:has(.ob) .site-header {
   width: 100%;
   min-height: 44px;
   padding: 10px 14px;
-  border: 1px solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--card);
   color: var(--foreground);
@@ -589,7 +629,6 @@ body:has(.ob) .site-header {
 }
 
 .ob-textarea:focus-visible,
-.ob-note-form input:focus-visible,
 .ob-change-row input:focus-visible,
 .ob-hire-row input:focus-visible {
   outline: 2px solid var(--foreground);
@@ -613,8 +652,10 @@ body:has(.ob) .site-header {
   list-style: none;
 }
 
+/* Row even when working: the chat's `.working` stacks its children. */
 .ob-checklist li {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 10px;
   color: var(--muted);
@@ -629,9 +670,9 @@ body:has(.ob) .site-header {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid var(--border);
+  width: 20px;
+  height: 20px;
+  border: var(--line-width-small) solid var(--border);
   border-radius: var(--radius-mark);
   color: var(--primary-foreground);
 }
@@ -642,7 +683,7 @@ body:has(.ob) .site-header {
 }
 
 .working > .ob-box {
-  border: 1px dashed var(--line);
+  border: var(--line-width-small) dashed var(--line);
 }
 
 .ob-box-dot {
@@ -671,44 +712,6 @@ body:has(.ob) .site-header {
   .working > .ob-box .ob-box-dot {
     animation: none;
   }
-}
-
-.ob-found-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ob-found-list li {
-  display: grid;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: var(--radius-control);
-  background: var(--card);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ob-found-list li {
-    animation: ob-settle 450ms var(--ob-settle) backwards;
-  }
-}
-
-.ob-found-list b {
-  font-weight: 500;
-}
-
-.ob-found-list .ob-tile-source {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.ob-skeletons {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
 }
 
 .ob-skeleton {
@@ -758,18 +761,14 @@ body:has(.ob) .site-header {
   text-wrap: balance;
 }
 
+/* Facts to read, not rows to open: no box and no fill, only a hairline. */
 .ob-plan .ob-goal-facts {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   width: 100%;
-  gap: 1px;
-  overflow: hidden;
-  border-radius: var(--radius-panel);
-  background: var(--border);
+  gap: 16px 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
   text-align: left;
-}
-
-.ob-plan .ob-goal-facts > div {
-  padding: 14px 20px;
-  background: var(--surface);
 }
 
 .ob-plan .ob-goal-facts dt {
@@ -804,12 +803,26 @@ body:has(.ob) .site-header {
   margin: 2px 0 0;
 }
 
+/* Write a new strategy: a quiet button under the goal, not a bar. */
+.ob-plan-body > .button-small {
+  justify-self: center;
+}
+
+/* Where: the networks as marks, named for screen readers and on hover. */
+.ob-goal-networks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
 /* Tiles: one idea a row, in one group; the row opens its sheet. */
 .ob-tiles {
   display: grid;
   gap: 1px;
   overflow: hidden;
-  border-radius: var(--radius-panel);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
   background: var(--border);
 }
 
@@ -886,8 +899,12 @@ body:has(.ob) .site-header {
   line-height: 1rem;
 }
 
-/* The source is one tap away, in the row's sheet. */
-.ob-tile > .ob-tile-source {
+.ob-tile:has(.ob-tile-pending) .ob-tile-go {
+  grid-row: 1 / span 4;
+}
+
+/* The source is one tap away, in the row's sheet; a pending fix stays visible. */
+.ob-tile > .ob-tile-source:not(.ob-tile-pending) {
   display: none;
 }
 
@@ -895,6 +912,11 @@ body:has(.ob) .site-header {
   color: var(--muted);
   font-size: 0.6875rem;
   line-height: 0.875rem;
+}
+
+.ob-tile-pending {
+  color: var(--foreground);
+  font-weight: 600;
 }
 
 /* Side panel: a sheet that rises from the bottom of the screen. */
@@ -913,7 +935,7 @@ body:has(.ob) .site-header {
   margin: 0 auto;
   padding: 20px;
   overflow-y: auto;
-  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -948,9 +970,10 @@ body:has(.ob) .site-header {
   place-items: center;
   width: 32px;
   height: 32px;
-  border: 1px solid var(--border);
+  border: var(--line-width-small) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--card);
+  box-shadow: var(--shadow);
   color: var(--foreground);
   cursor: pointer;
 }
@@ -962,86 +985,6 @@ body:has(.ob) .site-header {
 .ob-side-close:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 2px;
-}
-
-/* Plan wait: the live plan as Cuso saves idea, channels and pillars. */
-.ob-feed {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  padding: 6px;
-  width: 100%;
-  text-align: left;
-}
-
-.ob-feed-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 8px 10px;
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 500;
-}
-
-.ob-live {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.ob-live.on {
-  border: 1px solid var(--line);
-  background: var(--ok);
-}
-
-.ob-feed-empty {
-  margin: 0;
-  padding: 24px 10px;
-  color: var(--muted);
-}
-
-.ob-feed-list {
-  display: grid;
-  gap: 2px;
-  max-height: 320px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.ob-feed-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: var(--radius-control);
-  background: var(--background);
-  border: 1px solid var(--border);
-}
-
-.ob-feed-item.done .ob-feed-state,
-.ob-feed-item.failed .ob-feed-state {
-  color: var(--foreground);
-}
-
-.ob-feed-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ob-feed-item.wrap .ob-feed-label {
-  white-space: normal;
-}
-
-.ob-feed-state {
-  display: grid;
-  color: var(--muted);
 }
 
 .ob-side-body {
@@ -1065,6 +1008,18 @@ body:has(.ob) .site-header {
   background: var(--surface);
 }
 
+/* A no the strategy does not show yet: what to do, beside the checks. */
+.ob-checks > .ob-unfitted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 14px 20px;
+  background: var(--warn);
+  color: var(--primary-foreground);
+}
+
 .ob-chip-row {
   display: flex;
   flex-wrap: wrap;
@@ -1083,33 +1038,17 @@ body:has(.ob) .site-header {
   gap: 6px;
 }
 
-.ob-chip .ob-note-form {
-  grid-column: 1 / -1;
-}
-
-.ob-note-form {
-  display: flex;
-  gap: 8px;
-}
-
-.ob-note-form input,
 .ob-change-row input,
 .ob-hire-row input {
   flex: 1;
   min-width: 0;
   min-height: 44px;
   padding: 0 16px;
-  border: 1px solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--card);
   color: var(--foreground);
   font: inherit;
-  font-size: 1rem;
-}
-
-.ob-note-form input {
-  min-height: 32px;
-  padding: 0 12px;
   font-size: 1rem;
 }
 
@@ -1147,9 +1086,9 @@ body:has(.ob) .site-header {
 
 .ob-progress li {
   flex: 1;
-  height: 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-mark);
+  height: 10px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
 }
 
 .ob-progress li.done {
@@ -1194,7 +1133,7 @@ body:has(.ob) .site-header {
 .ob-question-details {
   min-height: 44px;
   padding: 0 16px;
-  border: 1px solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--card);
   color: var(--foreground);
@@ -1252,20 +1191,20 @@ body:has(.ob) .site-header {
   inset: 0;
   width: 100%;
   height: 100%;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 20px 16px 16px;
   background: var(--primary-hover);
-  object-fit: cover;
+  object-fit: contain;
   object-position: 50% 100%;
 }
 
 .ob-tilt {
   position: absolute;
   padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
   background: var(--card);
-  box-shadow: var(--shadow-hard);
   color: var(--foreground);
   font-size: 1rem;
   font-weight: 600;
@@ -1296,36 +1235,29 @@ body:has(.ob) .site-header {
 }
 
 /*
- * Cuso announces the labels: once the hero plays, each pops out of his
- * megaphone while he shouts (onboarding.tsx aims them). The one entrance
- * longer than 150ms; transform only, and none under reduced motion.
+ * The hire labels pop in one after another: the one entrance longer than
+ * 150ms; transform only, and none under reduced motion.
  */
 @media (prefers-reduced-motion: no-preference) {
   .ob-stage .ob-tilt {
-    animation: ob-announce 500ms cubic-bezier(0.45, 0, 0.3, 1.3) backwards
-      paused;
+    animation: ob-announce 500ms cubic-bezier(0.45, 0, 0.3, 1.3) backwards;
   }
 
   .ob-stage .ob-tilt-a {
-    animation-delay: 2.4s;
+    animation-delay: 0.3s;
   }
 
   .ob-stage .ob-tilt-b {
-    animation-delay: 2.9s;
+    animation-delay: 0.6s;
   }
 
   .ob-stage .ob-tilt-c {
-    animation-delay: 3.4s;
-  }
-
-  .ob-stage-live .ob-tilt {
-    animation-play-state: running;
+    animation-delay: 0.9s;
   }
 }
 
 @keyframes ob-announce {
   from {
-    translate: var(--from-x, 0) var(--from-y, 0);
     scale: 0;
   }
 }
@@ -1354,8 +1286,7 @@ body:has(.ob) .site-header {
 
 .ob-brand .ob-hero-row .card,
 .ob-plan .ob-checks {
-  border: 0;
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
   background: var(--surface);
   box-shadow: none;
 }
@@ -1401,12 +1332,10 @@ body:has(.ob) .site-header {
 }
 
 /* ── Step 3: Plan ── */
-.ob-wait .ob-feed {
-  margin-top: 12px;
-}
-
 .ob-plan-body {
   display: grid;
+  /* One column no wider than the page, however wide a child's content is. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
 
@@ -1426,8 +1355,8 @@ body:has(.ob) .site-header {
   width: 100%;
   min-height: 56px;
   padding: 0 20px;
-  border: 0;
-  border-radius: var(--radius-panel);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
   background: var(--surface);
   color: var(--muted);
   font: inherit;
@@ -1532,7 +1461,8 @@ body:has(.ob) .site-header {
   justify-items: center;
   gap: 8px;
   padding: 32px 16px;
-  border-radius: var(--radius-panel);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
   background: var(--surface);
   text-align: center;
 }
@@ -1548,11 +1478,21 @@ body:has(.ob) .site-header {
   display: grid;
   gap: 1px;
   overflow: hidden;
+  border: var(--line-width) solid var(--line);
   background: var(--border);
 }
 
 .ob-checks > * {
   background: var(--surface);
+}
+
+.ob-checks-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 14px 20px;
 }
 
 .ob-checks h2 {
@@ -1567,13 +1507,6 @@ body:has(.ob) .site-header {
   display: grid;
   gap: 12px;
   padding: 14px 20px;
-}
-
-.ob-budget-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
 }
 
 .ob-approved {
@@ -1591,10 +1524,6 @@ body:has(.ob) .site-header {
   border-top: 1px solid var(--border);
 }
 
-.ob-pace {
-  padding: 14px 20px;
-}
-
 .ob-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1603,26 +1532,35 @@ body:has(.ob) .site-header {
 
 .ob-tabs button {
   height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  padding: 0 14px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
   background: var(--card);
   color: var(--foreground);
   font: inherit;
+  box-shadow: var(--shadow);
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color 150ms,
+    transform 150ms;
 }
 
 .ob-tabs button:hover {
   background: var(--surface);
 }
 
+.ob-tabs button:active {
+  transform: translate(var(--offset), var(--offset));
+  box-shadow: none;
+}
+
+/* Every tab is a button and casts the shadow; the picked one is filled. */
 .ob-tabs button[aria-selected="true"],
 .ob-tabs button[aria-pressed="true"] {
-  border-color: var(--line);
-  background: var(--foreground);
-  color: var(--background);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .ob-tabs button:focus-visible {
@@ -1632,12 +1570,15 @@ body:has(.ob) .site-header {
 
 .ob-tabpanel {
   padding: 24px;
-  border-radius: var(--radius-panel);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
   background: var(--surface);
 }
 
 /* Inside a tab panel the plan's sections are not cards: hairline dividers. */
 .ob-tabpanel .bb-section {
+  /* Title above its body, as on the app's page: one left edge for all. */
+  grid-template-columns: minmax(0, 1fr);
   padding: 24px 0;
   border: 0;
   border-top: 1px solid var(--border);
@@ -1774,6 +1715,29 @@ body:has(.ob) .site-header {
 }
 
 /* Before approval a piece is a topic: a dashed outline until it is made. */
+/* "+N more": a quiet line under a day's first cards that opens the rest. */
+.ob-day-more {
+  justify-self: start;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ob-day-more:hover {
+  color: var(--foreground);
+}
+
+.ob-day-more:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
 .ob-entry.pending {
   border-style: dashed;
 }
@@ -1781,20 +1745,6 @@ body:has(.ob) .site-header {
 .ob-entry-media {
   margin-left: auto;
   color: var(--foreground);
-}
-
-.ob-entry-pillar {
-  justify-self: start;
-  max-width: 100%;
-  overflow: hidden;
-  margin-top: 2px;
-  padding: 0 6px;
-  border-radius: var(--radius-mark);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 0.6875rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ob-month-pending {
@@ -1815,12 +1765,6 @@ body:has(.ob) .site-header {
 
 .ob-month-pending svg {
   margin-top: 2px;
-}
-
-.ob-month-counts {
-  grid-column: 2;
-  color: var(--muted);
-  font-size: 0.875rem;
 }
 
 .ob-entry-title {
@@ -1853,6 +1797,12 @@ body:has(.ob) .site-header {
 .ob-metrics b {
   font-size: 1rem;
   font-weight: 600;
+}
+
+/* In a tab panel the cells sit on the panel itself: one left edge. */
+.ob-tabpanel .ob-metrics li {
+  padding: 0;
+  background: none;
 }
 
 /* How it works: four steps on one line, joined by a hairline. */
@@ -1894,7 +1844,7 @@ body:has(.ob) .site-header {
   width: 36px;
   height: 36px;
   margin-bottom: 8px;
-  border: 1px solid var(--line);
+  border: var(--line-width-small) solid var(--line);
   border-radius: 50%;
   background: var(--card);
 }
@@ -1960,36 +1910,65 @@ body:has(.ob) .site-header {
   gap: 16px;
 }
 
+.ob-checkout > .ob-lead {
+  gap: 6px;
+}
+
+.ob-checkout > .ob-lead .cuso-avatar {
+  margin-bottom: 0;
+}
+
 .ob-checkout > .ob-plan-options,
-.ob-checkout > .ob-gets,
 .ob-checkout > .ob-wide {
   width: 100%;
+}
+
+.ob-checkout > .alert {
+  width: 100%;
+  max-width: 640px;
 }
 
 /* The plans side by side, so their prices compare at a glance. */
 .ob-checkout > .ob-plan-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px;
+  margin-top: 4px;
 }
 
-/* What the month holds, so the price reads against it. */
-.ob-gets {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-  padding: 20px;
+/* The month's networks as their marks, under the lead. */
+.ob-networks-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  margin: 2px 0 0;
+  padding: 0;
   list-style: none;
 }
 
-.ob-gets li {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
+.ob-networks-row li {
+  display: flex;
 }
 
-.ob-gets svg {
-  margin-top: 4px;
+/* Monthly / Yearly is the page's one switch, so it reads a size up. */
+.ob-billing button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  font-size: 0.875rem;
+}
+
+/* The yearly saving as a count pill: ink with inverted text. */
+.ob-save {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--strip);
+  color: var(--strip-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 /* Sits on the card's top edge, so the plans' names stay in line. */
@@ -2001,64 +1980,175 @@ body:has(.ob) .site-header {
 .ob-plan-fit {
   position: absolute;
   top: -12px;
-  left: 16px;
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-mark);
+  left: 20px;
+  padding: 2px 10px;
+  border: var(--line-width-small) solid var(--line);
+  border-radius: var(--radius-pill);
   background: var(--primary);
-  color: var(--foreground);
+  color: var(--primary-foreground);
   font-size: 0.75rem;
   font-weight: 600;
 }
 
-/* What lowers the risk of paying, in one quiet row. */
-.ob-trust {
+.ob-checkout .legal-notice,
+.ob-credits-buy {
+  text-align: center;
+}
+
+.ob-checkout-trust {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 640px;
+}
+
+.ob-checkout-foot {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  width: 100%;
+  max-width: 640px;
+  margin-top: 16px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
+}
+
+/* One customer in their own words: calm, below the action and guarantee. */
+.ob-quote {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 0 16px;
+  border-left: var(--line-width) solid var(--line);
+}
+
+.ob-quote blockquote {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  text-wrap: pretty;
+}
+
+.ob-quote figcaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.875rem;
+}
+
+.ob-quote figcaption > span:last-child {
+  display: grid;
+}
+
+.ob-quote-name {
+  font-weight: 600;
+}
+
+.ob-quote-avatar {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--strip);
+  object-fit: cover;
+}
+
+.ob-start {
+  width: 100%;
+  max-width: 480px;
+}
+
+/* What makes saying yes safe, right under the button. */
+.ob-assure {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 4px 16px;
   margin: 0;
   padding: 0;
-  color: var(--muted);
-  font-size: 0.875rem;
   list-style: none;
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
-.ob-trust li {
+.ob-assure li {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.ob-trust li::before {
-  content: "";
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
 .ob-plan-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 20px;
 }
 
 .ob-plan-option {
   display: grid;
-  flex: 1 1 220px;
+  flex: 1 1 240px;
   align-content: start;
-  gap: 8px;
-  padding: 20px;
+  gap: 16px;
+  padding: 24px;
   color: var(--foreground);
   font: inherit;
   text-align: left;
+  box-shadow: var(--shadow);
   cursor: pointer;
 }
 
-/* The selected tile in a grid takes the Iris shadow. */
+.ob-plan-head {
+  display: grid;
+  gap: 6px;
+}
+
+.ob-plan-price {
+  display: grid;
+  gap: 4px;
+}
+
+.ob-plan-billing {
+  display: grid;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.ob-plan-saving {
+  font-weight: 600;
+}
+
+.ob-plan-includes {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.ob-plan-posts {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+}
+
+/* Every plan is a button and casts the shadow; the picked one is filled. */
 .ob-plan-option[aria-pressed="true"] {
-  box-shadow: var(--shadow-iris);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ob-plan-option[aria-pressed="true"] .muted {
+  color: var(--primary-foreground);
+}
+
+.ob-plan-option[aria-pressed="true"] .ob-plan-includes {
+  border-top-color: currentColor;
+}
+
+/* On the picked plan the mark would vanish into the fill. */
+.ob-plan-option[aria-pressed="true"] .ob-plan-fit {
+  background: var(--card);
+  color: var(--foreground);
 }
 
 .ob-plan-option:focus-visible {
@@ -2070,6 +2160,91 @@ body:has(.ob) .site-header {
   font-size: 1rem;
   line-height: 1.25rem;
   font-weight: 600;
+}
+
+/* Keep all three plan cards equal width and shadow on desktop. */
+@media (min-width: 769px) {
+  .ob-checkout > .ob-plan-options:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Short laptop viewports (1280x720, 1366x768): tighten vertical rhythm so the
+   headline, billing switch, all three cards and the full Start button sit
+   above the fold while keeping horizontal card breathing room. */
+@media (min-width: 769px) and (max-height: 820px) {
+  .ob-main:has(> .ob-checkout:not(.ob-checkout-confirming)) {
+    padding-top: 12px;
+  }
+
+  .ob-checkout:not(.ob-checkout-confirming) {
+    gap: 12px;
+  }
+
+  .ob-checkout > .ob-lead {
+    gap: 4px;
+  }
+
+  .ob-checkout > .ob-plan-options {
+    margin-top: 8px;
+  }
+
+  .ob-checkout .ob-billing button {
+    height: 36px;
+  }
+
+  .ob-checkout .ob-plan-option {
+    gap: 12px;
+    padding: 16px 24px;
+  }
+
+  .ob-checkout .ob-plan-head {
+    gap: 4px;
+  }
+
+  .ob-checkout .ob-plan-price {
+    gap: 2px;
+  }
+
+  .ob-checkout .ob-plan-includes {
+    gap: 6px;
+    padding-top: 12px;
+  }
+}
+
+/* Under the plan's name: outlined, ink on the top plan; the room is kept on
+   a card without one so every card's lines stay level. */
+.ob-plan-frame,
+.ob-plan-frame-room {
+  justify-self: start;
+  min-height: 20px;
+}
+
+.ob-plan-frame {
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  font-weight: 600;
+}
+
+.ob-plan-frame-top {
+  border-color: var(--strip);
+  background: var(--strip);
+  color: var(--strip-foreground);
+}
+
+.ob-plan-option .ob-value {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ob-plan-option .ob-swap {
+    animation: ob-fade 150ms ease-out;
+  }
 }
 
 .ob-confirming {
@@ -2157,13 +2332,14 @@ body:has(.ob) .site-header {
   width: 100%;
   aspect-ratio: 1;
   border-color: var(--line);
+  background: var(--primary-hover);
 }
 
-.ob-celebration :is(img, video) {
+.ob-celebration img {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .ob-summary {
@@ -2205,6 +2381,22 @@ body:has(.ob) .site-header {
     justify-content: space-between;
   }
 
+  /* Without its underlined name, a step to go back to stands on the panel
+     fill, so it still reads as the one to tap. */
+  .ob-step > button {
+    background: var(--surface);
+  }
+
+  /* Five labels are wider than a phone; the other steps keep their number or tick. */
+  .ob-step:not(.now) .ob-step-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .ob-main {
     padding: 16px 16px 48px;
   }
@@ -2223,6 +2415,10 @@ body:has(.ob) .site-header {
     height: 250px;
   }
 
+  body:has(.cookie-panel) .ob-hire .ob-stage {
+    height: 164px;
+  }
+
   .ob-tilt {
     font-size: 0.875rem;
   }
@@ -2231,8 +2427,14 @@ body:has(.ob) .site-header {
     right: 58%;
   }
 
+  /*
+   * Its right edge keeps the screen's 16px gutter, whatever the width, and
+   * it sits above Cuso's face rather than across it.
+   */
   .ob-tilt-b {
-    left: 58%;
+    top: 20%;
+    left: auto;
+    right: calc(16px - (100vw - 200px) / 2);
   }
 
   .ob-tilt-c {
@@ -2327,6 +2529,25 @@ body:has(.ob) .site-header {
   .ob-network {
     flex-wrap: wrap;
   }
+
+  /* Under 768px every plan card stacks in one column and Start stays on screen
+     while scrolling the plans, clear of the home indicator. */
+  .ob-checkout > .ob-plan-options {
+    grid-template-columns: 1fr;
+  }
+
+  .ob-start {
+    position: sticky;
+    bottom: var(--cookie-bar-h, 0px);
+    z-index: 2;
+    max-width: none;
+    width: calc(100% + 32px);
+    margin-top: 0;
+    margin-inline: -16px;
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--background);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2336,16 +2557,14 @@ body:has(.ob) .site-header {
 }
 
 /* The goal is the headline: short, two lines at most; the sentence under it. */
+/* The goal always reads in full: NMKR's ended "start their first Studi…" on a phone. */
 .ob-goal-headline {
-  display: -webkit-box;
-  overflow: hidden;
   font-size: 2.25rem;
   line-height: 2.375rem;
-  font-weight: 800;
-  letter-spacing: -0.035em;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
+  font-weight: 600;
+  letter-spacing: var(--tracking-heading);
+  overflow-wrap: break-word;
+  text-wrap: balance;
 }
 
 .ob-goal-statement {
@@ -2355,7 +2574,7 @@ body:has(.ob) .site-header {
   color: var(--background);
 }
 
-/* Brand: the promise, with the site beside it on wide screens. */
+/* Brand: the promise above the Brand Brain rows. */
 .ob-hero-row {
   display: grid;
   gap: 12px;
@@ -2363,26 +2582,6 @@ body:has(.ob) .site-header {
 
 .ob-promise .ob-statement {
   margin: 0;
-}
-
-.ob-sitecard {
-  display: grid;
-  gap: 12px;
-  padding: 20px;
-}
-
-/* The site is a glance, not the screen: the rows below are the work. */
-.ob-sitecard .bm-show {
-  width: 100%;
-  max-width: 420px;
-  margin: 0 auto;
-}
-
-.ob-sitecard h2 {
-  margin: 0;
-  font-size: 1rem;
-  line-height: 1.25rem;
-  font-weight: 600;
 }
 
 .ob-promise > .business-mark {
@@ -2422,6 +2621,20 @@ body:has(.ob) .site-header {
 .ob-look-fonts {
   margin: 0;
   font-size: 0.875rem;
+}
+
+/* The brand's colours in a row of the tile: discs, no codes. */
+.ob-look-dots {
+  display: inline-flex;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+.ob-look-dots > span {
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
 }
 
 /* The market map: Cuso's two axes, the business as the Iris dot. */
@@ -2491,6 +2704,9 @@ body:has(.ob) .site-header {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 7px 0;
   translate: -6px 50%;
   color: var(--foreground);
   font-size: 0.75rem;
@@ -2525,21 +2741,6 @@ body:has(.ob) .site-header {
 
 .ob-map-dot.you.flip {
   translate: calc(-100% + 9px) 50%;
-}
-
-.ob-swatches {
-  display: flex;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ob-swatches li {
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-mark);
 }
 
 /* Side panel: a summary line, findings in hairline rows, one labelled field. */
@@ -2673,4 +2874,23 @@ body:has(.ob) .site-header {
 .ob-where input:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 2px;
+}
+
+.ob-presenter {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 16px;
+}
+
+.ob-presenter-consent {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+}
+
+.ob-presenter-consent input {
+  margin-top: 2px;
 }

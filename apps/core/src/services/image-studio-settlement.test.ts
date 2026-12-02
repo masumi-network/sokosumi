@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Hono } from "hono";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 /**
  * Settling a job exactly once.
@@ -23,6 +24,9 @@ const {
   getEnvMock,
   adEventCreateMock,
   enqueueAdEvalMock,
+  jobFindManyMock,
+  fetchQueueResultMock,
+  waitUntilMock,
 } = vi.hoisted(() => ({
   jobFindUniqueMock: vi.fn(),
   jobUpdateMock: vi.fn(),
@@ -37,7 +41,12 @@ const {
   getEnvMock: vi.fn(),
   adEventCreateMock: vi.fn(),
   enqueueAdEvalMock: vi.fn(),
+  jobFindManyMock: vi.fn(),
+  fetchQueueResultMock: vi.fn(),
+  waitUntilMock: vi.fn(),
 }));
+
+vi.mock("@vercel/functions", () => ({ waitUntil: waitUntilMock }));
 
 vi.mock("@/services/ad-eval.service", () => ({
   enqueueAdEval: enqueueAdEvalMock,
@@ -59,7 +68,9 @@ vi.mock("@/lib/db/prisma", () => {
     projectImageJob: {
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: vi.fn(),
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: jobFindManyMock,
+      // No shape of a delivered video waits to be cut.
+      findFirst: vi.fn().mockResolvedValue(null),
       update: jobUpdateMock,
       updateMany: jobUpdateManyMock,
       count: vi.fn(),
@@ -94,17 +105,33 @@ vi.mock("@/lib/image-studio/fal-client", async () => ({
   )),
   downloadMedia: downloadMediaMock,
   fetchQueueStatus: fetchQueueStatusMock,
+  fetchQueueResult: fetchQueueResultMock,
 }));
 vi.mock("@/services/image-studio-assets.service", () => ({
   readAssetBytes: vi.fn(),
 }));
 
+import type { MainnetScope } from "@/lib/db/network-scope";
+import {
+  EVAL_STUB_REQUEST_PREFIX,
+  EVAL_STUB_SOURCE,
+} from "@/lib/evals/media-stub";
+import { coreEvlogMiddleware } from "@/lib/evlog";
+import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
 import {
   reconcileJob,
+  reconcileProjectJobs,
   settleWithMedia,
 } from "@/services/image-studio-jobs.service";
-import { expectConsole } from "@/test/console";
+import {
+  coreLogEvents,
+  expectCoreLog,
+  expectCoreLogWhys,
+} from "@/test/core-log";
 import { pngBytes } from "@/test/image-bytes";
+
+/** The charge's Network, handed down as the entry point would. */
+const scope = { network: "mainnet" } as MainnetScope;
 
 const JOB = {
   id: "job-1",
@@ -135,6 +162,7 @@ beforeEach(() => {
     IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: STUDIO_BLOB_TOKEN,
   });
   jobFindUniqueMock.mockResolvedValue(JOB);
+  jobFindManyMock.mockResolvedValue([]);
   requireProjectAccessForUserMock.mockResolvedValue({
     projectId: "project-1",
     workspaceId: "workspace-1",
@@ -152,6 +180,104 @@ beforeEach(() => {
     pollFailures: 1,
     submittedAt: new Date(),
     createdAt: new Date(),
+  });
+});
+
+describe("vector settlement", () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="red"/></svg>';
+  const sourceKey = "projects/project-1/image-studio/job-1-source.svg";
+  beforeEach(() => {
+    jobUpdateManyMock.mockResolvedValue({ count: 1 });
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+  });
+  it("stores the checked source privately and publishes the rendered PNG as the version", async () => {
+    downloadMediaMock.mockResolvedValue({
+      bytes: Buffer.from(svg),
+      contentType: "image/svg+xml; charset=utf-8",
+    });
+    await settleWithMedia(scope, JOB.id, "https://fal.media/a.svg", {
+      width: 99,
+      height: 99,
+    });
+    expect(putMock).toHaveBeenCalledTimes(2);
+    expect(putMock).toHaveBeenCalledWith(
+      sourceKey,
+      Buffer.from(svg),
+      expect.objectContaining({
+        access: "private",
+        contentType: "image/svg+xml",
+      }),
+    );
+    const [pngKey, png, options] = putMock.mock.calls[1]!;
+    expect(options).toMatchObject({
+      contentType: "image/png",
+      access: "private",
+    });
+    expect(Buffer.from(png).subarray(0, 8).toString("hex")).toBe(
+      "89504e470d0a1a0a",
+    );
+    expect(pngKey).not.toEqual(sourceKey);
+    expect(assetCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          blobPathname: pngKey,
+          width: 32,
+          height: 24,
+          contentType: "image/png",
+          bytes: png.length,
+        }),
+      }),
+    );
+  });
+  it("settles a benchmark stub vector job through the normal source-and-PNG path", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...JOB,
+      model: RECRAFT_VECTOR_ENDPOINT,
+      falRequestId: `${EVAL_STUB_REQUEST_PREFIX}job-1`,
+    });
+    await settleWithMedia(scope, JOB.id, EVAL_STUB_SOURCE);
+    expect(downloadMediaMock).not.toHaveBeenCalled();
+    expect(jobUpdateManyMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          failureReason: "invalid_vector_image",
+        }),
+      }),
+    );
+    expect(putMock).toHaveBeenCalledWith(
+      sourceKey,
+      expect.anything(),
+      expect.objectContaining({ contentType: "image/svg+xml" }),
+    );
+    expect(assetCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ contentType: "image/png" }),
+      }),
+    );
+  });
+  it("fails an unsafe vector before writing or charging, even with a missing SVG MIME", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...JOB,
+      model: "fal-ai/recraft/v4.1/text-to-vector",
+    });
+    downloadMediaMock.mockResolvedValue({
+      bytes: Buffer.from('<svg onload="invalid"></svg>'),
+      contentType: "application/octet-stream",
+    });
+    await settleWithMedia(scope, JOB.id, "https://fal.media/a");
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "FAILED",
+          failureReason: "invalid_vector_image",
+          error:
+            "Studio could not safely convert the generated artwork to PNG.",
+        }),
+      }),
+    );
+    expect(putMock).not.toHaveBeenCalled();
+    expect(assetCreateMock).not.toHaveBeenCalled();
   });
 });
 
@@ -182,7 +308,7 @@ describe("the settlement lease", () => {
       message: "socket hang up",
     });
 
-    await reconcileJob("job-1");
+    await reconcileJob(scope, "job-1");
 
     expect(touched).toEqual([]);
   });
@@ -203,7 +329,7 @@ describe("the settlement lease", () => {
     downloadMediaMock.mockRejectedValue(new Error("connection reset"));
     jobUpdateMock.mockResolvedValue({ statusUnreachableSince: null });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     const claim = calls.find((call) => call.data.settleLeaseOwner != null);
     const release = calls.find(
@@ -231,7 +357,7 @@ describe("model and placement provenance", () => {
       settings,
     });
     jobUpdateManyMock.mockResolvedValue({ count: 1 });
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
     expect(assetCreateMock).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ model: "fal-ai/flux-2-pro", settings }),
@@ -246,7 +372,7 @@ describe("automatic ad eval enqueue", () => {
   });
 
   it("enqueues once after inserting an image asset", async () => {
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(assetCreateMock).toHaveBeenCalledOnce();
     expect(enqueueAdEvalMock).toHaveBeenCalledExactlyOnceWith("job-1");
@@ -261,7 +387,7 @@ describe("automatic ad eval enqueue", () => {
       asset: { id: "existing-asset" },
     });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(assetCreateMock).not.toHaveBeenCalled();
     expect(enqueueAdEvalMock).not.toHaveBeenCalled();
@@ -270,7 +396,7 @@ describe("automatic ad eval enqueue", () => {
   it("does not enqueue when the transaction finds another settler's asset", async () => {
     assetFindUniqueMock.mockResolvedValue({ id: "existing-asset" });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(assetCreateMock).not.toHaveBeenCalled();
     expect(enqueueAdEvalMock).not.toHaveBeenCalled();
@@ -279,7 +405,7 @@ describe("automatic ad eval enqueue", () => {
   it("does not enqueue a settlement lease loser", async () => {
     jobUpdateManyMock.mockResolvedValue({ count: 0 });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(assetCreateMock).not.toHaveBeenCalled();
     expect(enqueueAdEvalMock).not.toHaveBeenCalled();
@@ -288,9 +414,63 @@ describe("automatic ad eval enqueue", () => {
   it("does not enqueue when a competing insertion wins the unique key", async () => {
     assetCreateMock.mockRejectedValueOnce({ code: "P2002" });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(enqueueAdEvalMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("ad eval placement", () => {
+  it("records a failed ad-eval start on the image-studio GET that reconciled the job", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "Could not start the evaluation of a delivered ad",
+    );
+    const { enqueueAdEval } = await vi.importActual<
+      typeof import("@/services/ad-eval.service")
+    >("@/services/ad-eval.service");
+    enqueueAdEvalMock.mockImplementation(enqueueAdEval);
+    onTestFinished(() => {
+      enqueueAdEvalMock.mockReset();
+      waitUntilMock.mockReset();
+    });
+    getEnvMock.mockReturnValue({
+      ...getEnvMock(),
+      AD_EVALS_ENABLED: true,
+      AD_EVALS_PAUSED: false,
+    });
+    // The ad eval registers first; the CMO month nudge after it must not throw.
+    waitUntilMock.mockImplementationOnce(() => {
+      throw new Error("registration unavailable");
+    });
+    jobUpdateManyMock.mockResolvedValue({ count: 1 });
+    // Reservation recovery finds nothing; then the project's one live job.
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "job-1", idempotencyKey: "studio-key-1" }]);
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "media",
+      media: [{ url: "https://v3b.fal.media/files/a.png" }],
+    });
+    const app = new Hono();
+    app.use(coreEvlogMiddleware());
+    app.get("/projects/:id/image-studio", async (c) => {
+      await reconcileProjectJobs(scope, c.req.param("id"));
+      return c.json({ ok: true });
+    });
+
+    await app.request("http://localhost/projects/project-1/image-studio");
+
+    expect(assetCreateMock).toHaveBeenCalledOnce();
+    expect(warnings[0]).toMatchObject({
+      why: "Registering the background work threw",
+    });
+    expect(warnings[0]?.event).toMatchObject({
+      method: "GET",
+      path: "/projects/project-1/image-studio",
+      job: { id: "job-1" },
+    });
   });
 });
 
@@ -309,7 +489,7 @@ describe("batch slot preference signals", () => {
       return null;
     });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(assetCreateMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -348,7 +528,7 @@ describe("batch slot preference signals", () => {
     jobUpdateManyMock.mockResolvedValue({ count: 1 });
     putMock.mockRejectedValueOnce(new Error("storage unavailable"));
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(assetCreateMock).not.toHaveBeenCalled();
     expect(adEventCreateMock).not.toHaveBeenCalled();
@@ -367,7 +547,7 @@ describe("batch slot preference signals", () => {
     });
 
     await expect(
-      settleWithMedia("job-1", "https://v3b.fal.media/files/a.png"),
+      settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png"),
     ).resolves.toBeUndefined();
     expect(assetCreateMock).toHaveBeenCalled();
     expect(adEventCreateMock).not.toHaveBeenCalled();
@@ -397,7 +577,7 @@ describe("the stored version's dimensions", () => {
 
     // 1344x768 is what nucleus-image really returned at 16:9. The provider knows
     // without anybody guessing, so it wins over the header.
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png", {
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png", {
       width: 1344,
       height: 768,
     });
@@ -418,10 +598,15 @@ describe("the stored version's dimensions", () => {
       contentType: "image/webp",
     });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.webp", {
-      width: null,
-      height: null,
-    });
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/a.webp",
+      {
+        width: null,
+        height: null,
+      },
+    );
 
     expect(assetCreateMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -437,7 +622,7 @@ describe("the stored version's dimensions", () => {
       contentType: "image/png",
     });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(assetCreateMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -447,9 +632,10 @@ describe("the stored version's dimensions", () => {
   });
 
   it("stores zero, and keeps the image, when nothing can be read", async () => {
-    expectConsole(
+    const warnings = expectCoreLogWhys(
       "warn",
-      "[image-studio] stored an image with no readable dimensions",
+      "Stored a generated image without dimensions",
+      ["Neither the provider nor the image header gave a width and height"],
     );
     // Not a failure: the client falls back to the rendered image's intrinsic size.
     // Throwing away an image we paid for because its header is exotic would be
@@ -460,13 +646,52 @@ describe("the stored version's dimensions", () => {
       contentType: "image/avif",
     });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.avif");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.avif");
 
     expect(assetCreateMock).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ width: 0, height: 0 }),
       }),
     );
+    expect(warnings[0]?.event).toMatchObject({
+      imageJobs: [
+        { id: "job-1", media: { contentType: "image/avif", bytes: 3 } },
+      ],
+    });
+  });
+});
+
+describe("a provider Content-Type with more than a type", () => {
+  it("logs only a known type, never the header's parameters", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "Stored a generated image without dimensions",
+      2,
+    );
+    jobUpdateManyMock.mockResolvedValue({ count: 1 });
+    downloadMediaMock
+      .mockResolvedValueOnce({
+        bytes: new Uint8Array([1, 2, 3]),
+        contentType: "IMAGE/AVIF; note=SECRET-MERGER sk_live_abc123",
+      })
+      .mockResolvedValueOnce({
+        bytes: new Uint8Array([1, 2, 3]),
+        contentType: "x-secret/SECRET-MERGER",
+      });
+
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.avif");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/b.avif");
+
+    expect(
+      warnings.map(
+        (warning) =>
+          (warning.event.imageJobs as { media: { contentType: string } }[])[0]
+            ?.media.contentType,
+      ),
+    ).toEqual(["image/avif", "unrecognized"]);
+    const drained = JSON.stringify(coreLogEvents());
+    expect(drained).not.toContain("SECRET-MERGER");
+    expect(drained).not.toContain("sk_live");
   });
 });
 
@@ -486,7 +711,7 @@ describe("concurrent settlement", () => {
 
     await Promise.all(
       Array.from({ length: 6 }, () =>
-        settleWithMedia("job-1", "https://v3b.fal.media/files/a.png"),
+        settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png"),
       ),
     );
 
@@ -499,7 +724,7 @@ describe("concurrent settlement", () => {
   it("writes one object per job, so a loser cannot leave an orphan", async () => {
     jobUpdateManyMock.mockResolvedValue({ count: 1 });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     const options = putMock.mock.calls[0]![2];
     // A random suffix meant each settler wrote its own object and the losers'
@@ -523,7 +748,7 @@ describe("where generated images are stored", () => {
   });
 
   it("writes privately, into the studio's own store", async () => {
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     const options = putMock.mock.calls[0]![2];
     expect(options.access).toBe("private");
@@ -531,7 +756,7 @@ describe("where generated images are stored", () => {
   });
 
   it("never reaches for the shared public store's token", async () => {
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(putMock.mock.calls[0]![2].token).not.toBe(
       "shared-public-store-token",
@@ -539,10 +764,9 @@ describe("where generated images are stored", () => {
   });
 
   it("refuses to write anywhere else when no private store is set", async () => {
-    expectConsole(
-      "error",
-      "[image-studio] settlement deferred: IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN is not set, so the",
-    );
+    expectCoreLogWhys("error", "Deferred storing a generated image", [
+      "IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN is not set, so the image has nowhere private to go",
+    ]);
     // The shared public token is still present in the environment here. The
     // studio must refuse anyway: an image nobody can see is recoverable, an
     // image published by accident is not.
@@ -552,16 +776,15 @@ describe("where generated images are stored", () => {
     });
     jobUpdateMock.mockResolvedValue({ resultUnreachableSince: null });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     expect(putMock).not.toHaveBeenCalled();
   });
 
   it("keeps the paid job recoverable instead of failing it", async () => {
-    expectConsole(
-      "error",
-      "[image-studio] settlement deferred: IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN is not set, so the",
-    );
+    expectCoreLogWhys("error", "Deferred storing a generated image", [
+      "IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN is not set, so the image has nowhere private to go",
+    ]);
     // `failJob` here was a real loss: fal has already produced and charged for
     // the image, FAILED is outside LIVE_STATUSES, and the row would drop out
     // of recoverableSelection() — so putting the token back could never bring
@@ -573,7 +796,7 @@ describe("where generated images are stored", () => {
     });
     jobUpdateMock.mockResolvedValue({ resultUnreachableSince: null });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     const statuses = jobUpdateManyMock.mock.calls.map(
       (call) => (call[0] as { data: Record<string, unknown> }).data.status,
@@ -587,10 +810,9 @@ describe("where generated images are stored", () => {
   });
 
   it("hands the lease back when it refuses for want of a private store", async () => {
-    expectConsole(
-      "error",
-      "[image-studio] settlement deferred: IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN is not set, so the",
-    );
+    expectCoreLogWhys("error", "Deferred storing a generated image", [
+      "IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN is not set, so the image has nowhere private to go",
+    ]);
     getEnvMock.mockReturnValue({
       FAL_KEY: "k",
       BLOB_READ_WRITE_TOKEN: "shared-public-store-token",
@@ -609,7 +831,7 @@ describe("where generated images are stored", () => {
       return { count: 1 };
     });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     const claim = calls.find((call) => call.data.settleLeaseOwner != null);
     const release = calls.find(
@@ -638,7 +860,7 @@ describe("a settlement whose storage write fails", () => {
     jobUpdateMock.mockResolvedValue({ resultUnreachableSince: null });
 
     await expect(
-      settleWithMedia("job-1", "https://v3b.fal.media/files/a.png"),
+      settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png"),
     ).resolves.toBeUndefined();
     expect(enqueueAdEvalMock).not.toHaveBeenCalled();
   });
@@ -659,7 +881,7 @@ describe("a settlement whose storage write fails", () => {
     });
     jobUpdateMock.mockResolvedValue({ resultUnreachableSince: null });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     const claim = calls.find((call) => call.data.settleLeaseOwner != null);
     const release = calls.find(
@@ -675,7 +897,7 @@ describe("a settlement whose storage write fails", () => {
     jobUpdateManyMock.mockResolvedValue({ count: 1 });
     jobUpdateMock.mockResolvedValue({ resultUnreachableSince: null });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.png");
 
     const noted = jobUpdateMock.mock.calls
       .map((call) => (call[0] as { data: Record<string, unknown> }).data)
@@ -711,7 +933,7 @@ describe("settling a video", () => {
       contentType: "video/mp4",
     });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.mp4");
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.mp4");
 
     expect(downloadMediaMock).toHaveBeenCalledWith(
       "https://v3b.fal.media/files/a.mp4",
@@ -736,7 +958,7 @@ describe("settling a video", () => {
       contentType: "application/octet-stream",
     });
 
-    await settleWithMedia("job-1", "https://v3b.fal.media/files/a.mp4", {
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/files/a.mp4", {
       width: 720,
       height: 1280,
     });

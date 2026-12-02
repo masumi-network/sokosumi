@@ -1,7 +1,7 @@
 "use client";
 
-import { useTranslations } from "next-intl";
 import { TableCell } from "@/components/ui/table";
+import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
   type SeoKeywordGroup,
@@ -17,17 +17,20 @@ export const SEO_DIFFICULTY_COLUMN_CLASS = "sm:ps-12!";
 /** How hard the keyword is to rank for, as one word. The map's card and table keep the number of 0 to 100. */
 export function SeoDifficultyCell({
   difficulty,
-}: Pick<SeoKeywordGroup, "difficulty">) {
-  const t = useTranslations("App.Seo");
+  className,
+}: Pick<SeoKeywordGroup, "difficulty"> & { className?: string }) {
+  const t = useSeoResultTranslations("App.Seo");
   const band = seoDifficultyBand(difficulty);
   return (
     <TableCell
+      lang="en"
       // No difficulty is a blank, not "Not available" on most rows; a phone row, which has no column head,
       // leaves the cell out.
       className={cn(
         "whitespace-nowrap",
         SEO_DIFFICULTY_COLUMN_CLASS,
         !band && "max-sm:hidden",
+        className,
       )}
     >
       {band ? (

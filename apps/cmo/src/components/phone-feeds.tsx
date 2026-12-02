@@ -3,14 +3,22 @@
 import "./phone-feeds.css";
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { cmoOfferedFormats, cmoShapedVideoTarget } from "@sokosumi/utils";
 import { ImageIcon, Play } from "lucide-react";
 
-import { channelInfo, channelKey, formatHasVideo } from "../lib/channels";
+import {
+  channelInfo,
+  channelKey,
+  formatHasVideo,
+  formatOn,
+} from "../lib/channels";
 import { BusinessMark, businessDisplayName } from "./business-mark";
 import { ChannelIcon } from "./channel-icon";
+import { plainText } from "./draft-text";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Entry = Strategy["calendar"][number];
+type Media = CmoOverview["media"][number];
 
 /** Every piece of the plan, earliest first, skipped ones left out. */
 export function planPieces(calendar: Entry[]): Entry[] {
@@ -31,7 +39,8 @@ type Screen = {
   entries: Entry[];
   /** A proposed channel: shown as what the month could add, per month. */
   optional?: boolean;
-  perMonth?: number;
+  /** The ads platform the month's ads run on; they need its account. */
+  ads?: "google_ads" | "meta_ads";
 };
 
 const SCREENS: Omit<Screen, "entries">[] = [
@@ -56,6 +65,13 @@ const SCREENS: Omit<Screen, "entries">[] = [
     one: "Instagram post",
     many: "Instagram posts",
   },
+  {
+    key: "tiktok",
+    name: "TikTok",
+    icon: "tiktok",
+    one: "TikTok",
+    many: "TikToks",
+  },
   { key: "x", name: "X", icon: "x", one: "post on X", many: "posts on X" },
   {
     key: "facebook",
@@ -76,8 +92,8 @@ const SCREENS: Omit<Screen, "entries">[] = [
     key: "seo",
     name: "Google",
     icon: "seo",
-    one: "website piece",
-    many: "website pieces",
+    one: "website page",
+    many: "website pages",
   },
 ];
 
@@ -92,18 +108,44 @@ function adsName(channel: string): string {
 }
 
 /**
- * The busiest places first, up to four phones. Ads cost the owner money, so
- * they are always optional, like a proposed channel.
+ * Each piece on every network it goes out on: a talking video planned on one
+ * network also shows on each network in its `alsoOn` (before approval; after
+ * it each copy is its own entry with `videoOf`).
+ */
+function onEveryNetwork(pieces: Entry[]): Entry[] {
+  const split = new Set(pieces.flatMap((entry) => entry.videoOf ?? []));
+  return pieces.flatMap((entry) =>
+    entry.videoOf || split.has(entry.id)
+      ? [entry]
+      : [
+          entry,
+          ...(entry.alsoOn ?? []).map((name) => {
+            // A video in another shape (instagram_feed) shows on its network.
+            const shaped = cmoShapedVideoTarget(name);
+            return {
+              ...entry,
+              id: `${entry.id}@${name}`,
+              channel: shaped?.channel ?? name,
+              format: shaped?.format ?? formatOn(entry, name),
+            };
+          }),
+        ],
+  );
+}
+
+/**
+ * One phone for every place the month shows up, the busiest first. Ads in
+ * the month are planned like every other piece; the caption says when their
+ * account is missing.
  */
 export function feedScreens(calendar: Entry[]): Screen[] {
-  const pieces = planPieces(calendar);
+  const pieces = onEveryNetwork(planPieces(calendar));
   return SCREENS.map((screen) => ({
     ...screen,
     entries: pieces.filter((entry) => screenKey(entry) === screen.key),
   }))
     .filter((screen) => screen.entries.length > 0)
     .sort((a, b) => b.entries.length - a.entries.length)
-    .slice(0, 4)
     .map((screen) => {
       if (screen.key !== "ads") return screen;
       const channel = screen.entries[0]?.channel ?? "meta_ads";
@@ -111,24 +153,66 @@ export function feedScreens(calendar: Entry[]): Screen[] {
         ...screen,
         name: adsName(channel),
         icon: channelKey(channel) ?? channel,
-        optional: true,
-        perMonth: screen.entries.length,
+        ads: channelKey(channel) === "google_ads" ? "google_ads" : "meta_ads",
       };
     });
+}
+
+/** A network's own name for its short videos. */
+const VIDEO_NAMES: Record<string, [string, string]> = {
+  instagram: ["Reel", "Reels"],
+  facebook: ["Reel", "Reels"],
+  youtube: ["YouTube Short", "YouTube Shorts"],
+  tiktok: ["TikTok", "TikToks"],
+};
+
+/** What a phone shows, without counts: "Reels · Instagram posts". */
+function screenKinds(screen: Screen): string[] {
+  const names = VIDEO_NAMES[screen.key];
+  const videos =
+    names &&
+    screen.entries.some((entry) => formatHasVideo(entry.channel, entry.format));
+  const rest = screen.entries.some(
+    (entry) => !names || !formatHasVideo(entry.channel, entry.format),
+  );
+  const kinds = [
+    ...(videos && names ? [names[1]] : []),
+    ...(rest ? [screen.many] : []),
+  ];
+  return kinds.map((kind, index) =>
+    index === 0 ? `${kind.charAt(0).toUpperCase()}${kind.slice(1)}` : kind,
+  );
 }
 
 /**
  * A proposed channel as a phone of stand-in pieces in its own formats, so the
  * founder sees what adding it would bring.
  */
-export function proposalScreens(strategy: Strategy): Screen[] {
+export function proposalScreens(
+  strategy: Strategy,
+  planned: Screen[] = feedScreens(strategy.calendar),
+): Screen[] {
+  const seen = new Set(
+    planned.flatMap((screen) => [
+      screen.key,
+      screen.icon,
+      ...screen.entries.map(
+        (entry) => channelKey(entry.channel) ?? entry.channel,
+      ),
+    ]),
+  );
   return (strategy.proposals ?? []).flatMap((proposal) => {
-    const formats = Object.keys(channelInfo(proposal.channel)?.formats ?? {});
-    const base = SCREENS.find(
-      (screen) =>
-        screen.key === screenKey({ channel: proposal.channel } as Entry),
-    );
+    // A copy-only format (a video in another shape) is no piece of its own.
+    const key = channelKey(proposal.channel);
+    const screenId = screenKey({ channel: proposal.channel } as Entry);
+    const channelId = key ?? proposal.channel;
+    const dedupeKey = screenId === "ads" ? channelId : screenId;
+    if (seen.has(dedupeKey) || seen.has(channelId)) return [];
+    const formats = key ? cmoOfferedFormats(key) : [];
+    const base = SCREENS.find((screen) => screen.key === screenId);
     if (!base || formats.length === 0) return [];
+    seen.add(dedupeKey);
+    seen.add(channelId);
     const count = Math.min(proposal.perMonth, 6);
     const entries = Array.from({ length: count }, (_, index) => ({
       id: `${proposal.channel}-${index}`,
@@ -146,7 +230,6 @@ export function proposalScreens(strategy: Strategy): Screen[] {
         icon: proposal.channel,
         entries,
         optional: true,
-        perMonth: proposal.perMonth,
       },
     ];
   });
@@ -154,7 +237,8 @@ export function proposalScreens(strategy: Strategy): Screen[] {
 
 /**
  * The month on the founder's phones: each feed scrolls through what Cuso
- * makes there, as placeholders in that network's shape.
+ * makes there. A piece he has made shows its real words and picture; one
+ * still to come is a placeholder in that network's shape.
  */
 export function PhoneFeeds({
   overview,
@@ -163,10 +247,8 @@ export function PhoneFeeds({
   overview: CmoOverview;
   strategy: Strategy;
 }) {
-  const screens = [
-    ...feedScreens(strategy.calendar),
-    ...proposalScreens(strategy),
-  ];
+  const planned = feedScreens(strategy.calendar);
+  const screens = [...planned, ...proposalScreens(strategy, planned)];
   if (screens.length === 0) return null;
   return (
     <div className="pf">
@@ -198,7 +280,14 @@ export function PhoneFeeds({
                       className="pf-post"
                       aria-hidden={copy === 1}
                     >
-                      <Mockup entry={entry} overview={overview} seed={at} />
+                      <Mockup
+                        entry={entry}
+                        overview={overview}
+                        seed={at}
+                        media={overview.media.find(
+                          (item) => item.entryId === entry.id,
+                        )}
+                      />
                     </div>
                   )),
                 )}
@@ -208,13 +297,16 @@ export function PhoneFeeds({
           <figcaption>
             {screen.optional ? (
               <>
-                <b className="num">+{screen.perMonth}</b> {screen.many} if you
-                add {screen.name}
+                {screen.many} if you add {screen.name}
               </>
             ) : (
               <>
-                <b className="num">{screen.entries.length}</b>{" "}
-                {screen.entries.length === 1 ? screen.one : screen.many}
+                {screenKinds(screen).join(" · ")}
+                {screen.ads && !overview.adProviders.includes(screen.ads) ? (
+                  <small>
+                    Planned. Connect {screen.name} in Channels to launch them.
+                  </small>
+                ) : null}
               </>
             )}
           </figcaption>
@@ -251,11 +343,46 @@ function Lines({
   );
 }
 
+/** The piece's own words once it is written, else grey bars. */
+function Words({
+  entry,
+  count,
+  seed,
+  big = false,
+}: {
+  entry: Entry;
+  count: number;
+  seed: number;
+  big?: boolean;
+}) {
+  const text = entry.draft ? plainText(entry.draft) : "";
+  return text ? (
+    <span
+      className={big ? "mw-text big" : "mw-text"}
+      style={{ maxHeight: `${(count + 2) * 1.35}em` }}
+    >
+      {text}
+    </span>
+  ) : (
+    <Lines count={count} seed={seed} big={big} />
+  );
+}
+
 function Placeholder({
   shape = "wide",
+  media,
 }: {
   shape?: "wide" | "square" | "tall";
+  /** The picture Cuso made for the piece, once he has. */
+  media?: Media;
 }) {
+  const picture =
+    media?.slides?.[0] ?? (media?.kind === "image" ? media.url : null);
+  if (picture) {
+    return (
+      <img className={`mw-img ${shape}`} src={picture} alt="" loading="lazy" />
+    );
+  }
   return (
     <span className={`mw-img ${shape}`} aria-hidden="true">
       <ImageIcon size={20} strokeWidth={1.5} />
@@ -295,10 +422,12 @@ function Mockup({
   entry,
   overview,
   seed,
+  media,
 }: {
   entry: Entry;
   overview: CmoOverview;
   seed: number;
+  media?: Media;
 }) {
   const channel = channelKey(entry.channel) ?? entry.channel;
   const format = entry.format;
@@ -310,7 +439,7 @@ function Mockup({
         <span className="mw-img tall mw-video" aria-hidden="true">
           <Play size={22} strokeWidth={1.5} />
         </span>
-        <Lines count={1} seed={seed} />
+        <Words entry={entry} count={1} seed={seed} />
       </div>
     );
   }
@@ -412,10 +541,10 @@ function Mockup({
             <Lines count={3} seed={seed} big />
           </span>
         ) : (
-          <Placeholder shape="tall" />
+          <Placeholder shape="tall" media={media} />
         )}
         <Actions />
-        <Lines count={2} seed={seed + 1} />
+        <Words entry={entry} count={2} seed={seed + 1} />
       </div>
     );
   }
@@ -423,8 +552,10 @@ function Mockup({
   return (
     <div className="mw-body">
       <Author overview={overview} />
-      <Lines count={format === "post" ? 4 : 2} seed={seed} />
-      {format === "images" ? (
+      <Words entry={entry} count={format === "post" ? 4 : 2} seed={seed} />
+      {media && format !== "images" && format !== "link" ? (
+        <Placeholder media={media} />
+      ) : format === "images" ? (
         <span className="mw-grid">
           <Placeholder shape="square" />
           <Placeholder shape="square" />

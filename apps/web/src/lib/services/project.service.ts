@@ -5,6 +5,7 @@ import type {
   CancelSocialPostRequest,
   CreateSocialPostRequest,
   DisconnectProjectSocialConnectionResponse,
+  FinalizeProjectSocialConnectionRequest,
   GetProjectsByIdCalendarData,
   GetProjectsData,
   InitiateProjectSocialConnectionRequest,
@@ -30,16 +31,18 @@ import type {
   ReplaceSocialQueueSlotsRequest,
   ResumeSocialPostThreadRequest,
   ScheduleSocialPostRequest,
+  SocialAccountChoices,
   SocialPost,
   SocialPostStatus,
   SocialQueueSlots,
   StarredProject,
   TaskListItem,
   UpdateSocialPostRequest,
-  WorkspaceSocialPost,
 } from "@sokosumi/core-client";
 import type { CoreApiPagination } from "@/lib/clients/core.client";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+
+import { listWorkspaceSocialPosts } from "./workspace-social-posts";
 
 interface ListProjectsParams {
   cursor?: string | null;
@@ -218,6 +221,21 @@ export const projectService = (() => {
     return result.data;
   }
 
+  /** The Project's client progress link, or null when it has none. */
+  async function getProjectShare(projectId: string) {
+    return (await coreClient.getProjectShare(projectId)).data;
+  }
+
+  /** Creates the client progress link, or returns the one the Project has. */
+  async function shareProject(projectId: string) {
+    return (await coreClient.putProjectShare(projectId)).data;
+  }
+
+  /** Stops the client progress link; the old link answers 404 at once. */
+  async function stopProjectShare(projectId: string) {
+    await coreClient.deleteProjectShare(projectId);
+  }
+
   async function showProject(projectId: string): Promise<ProjectHide> {
     const result = await coreClient.showProject(projectId);
 
@@ -331,11 +349,11 @@ export const projectService = (() => {
 
   async function finalizeSocialConnection(
     projectId: string,
-    connectionId: string,
-  ): Promise<ProjectSocialConnection> {
+    input: FinalizeProjectSocialConnectionRequest,
+  ): Promise<ProjectSocialConnection | SocialAccountChoices> {
     const result = await coreClient.postProjectsByIdSocialConnectionsFinalize(
       projectId,
-      { connectionId },
+      input,
     );
     return result.data;
   }
@@ -373,20 +391,6 @@ export const projectService = (() => {
     return {
       posts: result.data,
       nextCursor: result.meta?.pagination?.nextCursor ?? null,
-    };
-  }
-
-  /** Posts of every Project in the active workspace, newest change first. */
-  async function listWorkspaceSocialPosts(
-    statuses: readonly SocialPostStatus[],
-  ): Promise<{ items: WorkspaceSocialPost[]; hasMore: boolean }> {
-    const result = await coreClient.getWorkspacesSocialPosts({
-      status: statuses.join(","),
-      limit: 50,
-    });
-    return {
-      items: result.data,
-      hasMore: Boolean(result.meta?.pagination?.nextCursor),
     };
   }
 
@@ -761,6 +765,9 @@ export const projectService = (() => {
     listPinnedProjects,
     isProjectHidden,
     hideProject,
+    getProjectShare,
+    shareProject,
+    stopProjectShare,
     showProject,
     listRecentActivity,
     patchProject,

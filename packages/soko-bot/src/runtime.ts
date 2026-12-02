@@ -69,6 +69,11 @@ export interface SokoBotContextPacket {
   counts: Record<string, number>;
   omissions: Record<string, number>;
   sourceCoverage?: Record<string, SokoBotSourceCoverage>;
+  /**
+   * A small packet's (v38) list of every source: how many exist, how many
+   * the packet shows, and how to read the rest. Replaces sourceCoverage.
+   */
+  map?: Record<string, unknown>;
 }
 
 export interface SokoBotTurnGrantClaims extends SokoBotActorContext {
@@ -95,6 +100,8 @@ export interface RuntimeTurnInput extends SokoBotActorContext {
   sessionId: string | null;
   turnId: string;
   message: string;
+  /** The launch lease that Core may exchange for a fresh drain lease at close. */
+  reconciliationLeaseToken?: string;
 }
 
 export interface RuntimeTurnRef extends RuntimeSessionRef {
@@ -128,6 +135,8 @@ export interface RuntimeEventStreamInput {
   sessionId: string;
   startIndex: number;
   signal?: AbortSignal;
+  /** Lets a stored-event stream release its owner's heartbeat when idle. */
+  reconciliation?: { turnId: string; leaseToken: string };
 }
 
 export interface RuntimeCancelInput {

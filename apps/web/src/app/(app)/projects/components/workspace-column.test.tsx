@@ -2,9 +2,9 @@ import type {
   NotificationItem,
   ProjectActivityItem,
 } from "@sokosumi/core-client";
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   NeedsYouPanel,
   panelFeed,
@@ -102,6 +102,7 @@ function notification(id: string, projectId?: string): NotificationItem {
     isRead: false,
     readAt: null,
     createdAt: HOURS_AGO,
+    network: null,
   };
 }
 
@@ -254,11 +255,13 @@ describe("NeedsYouPanel", () => {
         feed: Promise.resolve([]),
         projects: {},
         quiet: true,
-        lead: {
-          title: "Pip couldn't finish its last reply",
-          detail: "Open the chat",
-          href: "/chat/rooms/room-1",
-        },
+        leads: [
+          {
+            title: "Pip couldn't finish its last reply",
+            detail: "Open the chat",
+            href: "/chat/rooms/room-1",
+          },
+        ],
       }),
     );
 
@@ -276,6 +279,33 @@ describe("NeedsYouPanel", () => {
         name: "App.Projects.column.needsYou.showAll",
       }),
     ).toBeNull();
+  });
+  it("puts your bot's unread welcome first on Home, with its time", async () => {
+    render(
+      await NeedsYouPanel({
+        feed: Promise.resolve([notification("n1")]),
+        projects: {},
+        quiet: true,
+        leads: [
+          {
+            title: "Pip sent you a welcome",
+            detail: "Open the chat",
+            href: "/chat/rooms/room-1?message=m1",
+            at: HOURS_AGO,
+            kind: "message",
+          },
+        ],
+      }),
+    );
+
+    const [first, second] = screen.getAllByTestId("home-needs-you-row");
+    const link = within(first).getByRole("link", {
+      name: /Pip sent you a welcome.*2h ago.*Open the chat/,
+    });
+    expect(link).toHaveAttribute("href", "/chat/rooms/room-1?message=m1");
+    // A message, not a failure: no red alert glyph.
+    expect(first.querySelector(".text-semantic-destructive")).toBeNull();
+    expect(second).toHaveTextContent("message:");
   });
 });
 
@@ -398,7 +428,7 @@ describe("RecentActivityPanel", () => {
 
 describe("panelFeed", () => {
   it("turns a failed feed into null so the panel can say so", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expectConsole("warn", "Workspace column feed failed");
     await expect(panelFeed(Promise.reject(new Error("down")))).resolves.toBe(
       null,
     );
@@ -410,7 +440,7 @@ describe("requestPanelFeed", () => {
   // A prefetch ends by rejecting `connection()`. Logging that as a failed
   // feed would fill the logs with one false warning per hover.
   it("reads nothing and logs nothing when a prefetch ends", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn");
     const read = vi.fn(async () => [1]);
     connectionMock.mockRejectedValueOnce(new Error("prerender aborted"));
 

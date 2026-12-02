@@ -80,31 +80,6 @@ export async function loadChatListArchivedAndMembers(
 }
 
 /**
- * Testable body for membership-visible rooms + archived + members.
- * Prefer the private-cache wrappers from RSC so sidebar and chats list share
- * slices (React.cache does not cross use-cache).
- *
- * Fail-soft: service errors become empty pages/arrays (same as pre-SOK-779
- * sidebar/page). When used under private cache those empties are shared until
- * revalidate or `invalidatePrivateSidebarChrome` — intentional chrome tradeoff,
- * not a hard fail that would blank the whole layout.
- */
-export async function loadChatListChromeData(
-  activeOrganizationId: string | null,
-): Promise<PrivateCachedChatListChrome> {
-  const [chatRoomsPage, deferred] = await Promise.all([
-    loadMembershipVisibleRooms(),
-    loadChatListArchivedAndMembers(activeOrganizationId),
-  ]);
-
-  return {
-    chatRoomsPage,
-    archivedChatRoomsPage: deferred.archivedChatRoomsPage,
-    members: deferred.members,
-  };
-}
-
-/**
  * Membership-visible rooms chrome (SOK-779). Same private tags/life as the
  * archived+members slice so sidebar + `/chat` share one Core hit for
  * rooms; chats can await this without waiting on archived/members.
@@ -156,6 +131,25 @@ export async function getPrivateCachedChatListChrome(
   };
 }
 
+/**
+ * The reader's pinned rooms of other workspaces, so Pinned is whole on first
+ * paint instead of growing when the client's read lands. Fail-soft: the
+ * client read still fills it.
+ */
+export async function getPrivateCachedElsewherePins(
+  args: PrivateChatListCacheArgs,
+): Promise<ChatRoom[]> {
+  "use cache: private";
+  cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
+  cacheTag(privateSidebarUserTag(args.userId));
+  try {
+    const rooms = await chatRoomService.listElsewhereRooms();
+    return rooms.filter((room) => room.starredAt != null);
+  } catch {
+    return [];
+  }
+}
+
 /** What the sidebar's chat list can render its rows without. */
 export interface SidebarChatListDeferred {
   archivedRooms: ChatRoom[];
@@ -176,6 +170,7 @@ export async function loadSidebarChatList(
   args: PrivateChatListCacheArgs,
 ): Promise<{
   rooms: ChatRoom[];
+  elsewherePins: ChatRoom[];
   deferred: Promise<SidebarChatListDeferred>;
 }> {
   // Started before the rooms are awaited, so the two reads still overlap.
@@ -194,8 +189,11 @@ export async function loadSidebarChatList(
   // it from being unhandled before the list receives it: while the rooms are
   // still being read, or when that read throws.
   deferred.catch(() => undefined);
-  const { rooms } = await getPrivateCachedMembershipVisibleRooms(args);
-  return { rooms, deferred };
+  const [{ rooms }, elsewherePins] = await Promise.all([
+    getPrivateCachedMembershipVisibleRooms(args),
+    getPrivateCachedElsewherePins(args),
+  ]);
+  return { rooms, elsewherePins, deferred };
 }
 
 /**

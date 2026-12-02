@@ -11,6 +11,7 @@ import { CONTACTS_KEY } from "./use-contacts-data";
 
 const f = vi.hoisted(() => ({
   archive: vi.fn(),
+  unarchive: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }));
@@ -23,15 +24,20 @@ vi.mock("sonner", () => ({
 }));
 vi.mock("@/lib/auth/auth.client", () => ({ useSession: () => ({}) }));
 vi.mock("@/lib/services/contacts.client", () => ({
-  contactsService: { archive: f.archive },
+  contactsService: { archive: f.archive, unarchive: f.unarchive },
 }));
 
 const ada = { id: "contact-1", name: "Ada" } as Contact;
 const ben = { id: "contact-2", name: "Ben" } as Contact;
 const key = [...CONTACTS_KEY, "ws", {}];
 
-function setup() {
-  const cache = new QueryClient();
+function setup(options?: { restore: boolean }) {
+  const cache = new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
+  });
   cache.setQueryData(key, {
     pages: [{ contacts: [ada, ben], nextCursor: null, total: 2 }],
     pageParams: [null],
@@ -40,7 +46,9 @@ function setup() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={cache}>{children}</QueryClientProvider>
   );
-  const { result } = renderHook(() => useContactArchive(), { wrapper });
+  const { result } = renderHook(() => useContactArchive(options), {
+    wrapper,
+  });
   const shown = () =>
     cache
       .getQueryData<{ pages: { contacts: Contact[] }[] }>(key)
@@ -69,7 +77,7 @@ describe("useContactArchive", () => {
     expect(f.toastSuccess).not.toHaveBeenCalled();
     expect(invalidate).not.toHaveBeenCalled();
     finish();
-    await act(() => done);
+    await act(async () => done);
     expect(f.toastSuccess).toHaveBeenCalledOnce();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: CONTACTS_KEY });
   });
@@ -77,7 +85,7 @@ describe("useContactArchive", () => {
   it("says so and reloads the contacts when the save fails", async () => {
     f.archive.mockRejectedValueOnce({ message: "No access" });
     const { archive, invalidate } = setup();
-    await act(() => archive(ada, () => {}));
+    await act(async () => archive(ada, () => {}));
     expect(f.toastError).toHaveBeenCalledWith("panel.archiveFailed Ada", {
       description: "No access",
     });
@@ -95,7 +103,7 @@ describe("useContactArchive", () => {
     await act(async () => void (done = archive(ada, () => {})));
     expect(f.toastError).not.toHaveBeenCalled();
     reloaded();
-    await act(() => done);
+    await act(async () => done);
     expect(f.toastError).toHaveBeenCalledOnce();
   });
 
@@ -107,7 +115,7 @@ describe("useContactArchive", () => {
       invalidate.mockImplementation(() => new Promise(() => {}));
       await act(async () => void archive(ada, () => {}));
       expect(f.toastError).not.toHaveBeenCalled();
-      await act(() => vi.advanceTimersByTimeAsync(FAILURE_TOAST_WAIT_MS));
+      await act(async () => vi.advanceTimersByTimeAsync(FAILURE_TOAST_WAIT_MS));
       expect(f.toastError).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
@@ -145,5 +153,27 @@ describe("useContactArchive", () => {
     act(() => void archive(ada, () => {}));
     expect(cache.getQueryData(other)).toBe(without);
     await expect(load).resolves.toBe(without);
+  });
+
+  it("restores an archived contact: off the Archived rows, back in Core", async () => {
+    f.unarchive.mockResolvedValueOnce(undefined);
+    const { archive: restore, shown, invalidate } = setup({ restore: true });
+    const onDone = vi.fn();
+    await act(async () => restore(ada, onDone));
+    expect(f.unarchive).toHaveBeenCalledWith("contact-1");
+    expect(f.archive).not.toHaveBeenCalled();
+    expect(shown()).toEqual(["contact-2"]);
+    expect(onDone).toHaveBeenCalledOnce();
+    expect(f.toastSuccess).toHaveBeenCalledWith("panel.restored Ada");
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: CONTACTS_KEY });
+  });
+
+  it("says a restore failed, after the reload brings the row back", async () => {
+    f.unarchive.mockRejectedValueOnce({ message: "No access" });
+    const { archive: restore } = setup({ restore: true });
+    await act(async () => restore(ada, () => {}));
+    expect(f.toastError).toHaveBeenCalledWith("panel.restoreFailed Ada", {
+      description: "No access",
+    });
   });
 });

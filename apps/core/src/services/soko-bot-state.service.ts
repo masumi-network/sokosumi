@@ -7,6 +7,12 @@ import {
   type SokoBotSelector,
 } from "@/helpers/soko-bot-resolver";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
+import { sokoBotFace } from "@/lib/cuso-face";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   ACTIVE_TURN_STATUSES,
@@ -49,6 +55,11 @@ export async function getSokoBotActivity(
   activeTurnId: string | null;
   lastTurnAt: Date | null;
   lastActivityAt: Date | null;
+  id: string;
+  userId: string | null;
+  avatarSeed: string | null;
+  avatarImageUrl: string | null;
+  avatarCode: string | null;
 } | null> {
   const where = await stateWhere(viewerUserId, workspaceId, selector);
   if (!where) return null;
@@ -62,6 +73,12 @@ export async function getSokoBotActivity(
       status: true,
       lastTurnAt: true,
       lastActivityAt: true,
+      id: true,
+      userId: true,
+      avatarSeed: true,
+      avatarImageUrl: true,
+      avatarCode: true,
+      versionId: true,
       turns: {
         where: {
           ...FOREGROUND_TURN,
@@ -79,7 +96,24 @@ export async function getSokoBotActivity(
     activeTurnId: bot.turns[0]?.id ?? null,
     lastTurnAt: bot.lastTurnAt,
     lastActivityAt: bot.lastActivityAt,
+    id: bot.id,
+    userId: bot.userId,
+    avatarSeed: bot.avatarSeed,
+    ...sokoBotFace(bot),
   };
+}
+
+/** The bot's schedules on the split layout, newest first, as the relation reads them. */
+async function withSchedulesOnSplit<T extends { id: string }>(
+  scope: NetworkScope,
+  bot: T | null,
+) {
+  if (!bot) return null;
+  const schedules = await scope.networkDb.sokoBotSchedule.findMany({
+    where: { sokoBotId: bot.id },
+    orderBy: { createdAt: "desc" },
+  });
+  return { ...bot, schedules };
 }
 
 /** The console's chat state, with whether the viewer may manage the bot. */
@@ -90,26 +124,37 @@ export async function getSokoBotState(
 ) {
   const where = await stateWhere(viewerUserId, workspaceId, selector);
   if (!where) return null;
-  const bot = await prisma.sokoBot.findFirst({
-    where,
-    include: {
-      memoryRevisions: { orderBy: { version: "desc" }, take: 1 },
-      legacyMessages: {
-        orderBy: { createdAt: "desc" },
-        take: 200,
-      },
-      pendingDecisions: {
-        where: { status: "PENDING", expiresAt: { gt: new Date() } },
-        orderBy: { createdAt: "desc" },
-        take: 10,
-      },
-      schedules: { orderBy: { createdAt: "desc" } },
+  const include = {
+    memoryRevisions: { orderBy: { version: "desc" }, take: 1 },
+    legacyMessages: {
+      orderBy: { createdAt: "desc" },
+      take: 200,
     },
-  });
+    pendingDecisions: {
+      where: { status: "PENDING", expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    },
+  } satisfies Prisma.SokoBotInclude;
+  // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+  const scope = createNetworkScope("mainnet");
+  const bot = sharedTxAsNetworkDb(scope, scope.sharedDb)
+    ? await prisma.sokoBot.findFirst({
+        where,
+        include: {
+          ...include,
+          schedules: { orderBy: { createdAt: "desc" } },
+        },
+      })
+    : await withSchedulesOnSplit(
+        scope,
+        await prisma.sokoBot.findFirst({ where, include }),
+      );
   if (!bot) return null;
   const memoryRevisions = (bot.memoryRevisions ?? []).map(safeMemoryRevision);
   return {
     ...bot,
+    ...sokoBotFace(bot),
     memoryHash: memoryRevisions[0]?.hash ?? bot.memoryHash,
     memoryRevisions,
     viewerCanManage: await canManageSokoBot(viewerUserId, bot),
@@ -143,6 +188,7 @@ export async function listSharedSokoBots(
       projectId: true,
       avatarSeed: true,
       avatarImageUrl: true,
+      avatarCode: true,
       status: true,
       archivedAt: true,
       sharedRoomId: true,
@@ -157,6 +203,7 @@ export async function listSharedSokoBots(
   return bots.map(
     ({ userId: _userId, workspaceId: _workspaceId, versionId, ...bot }) => ({
       ...bot,
+      ...sokoBotFace({ ...bot, versionId }),
       // Cuso as `CUSO_BOT_WHERE` finds him: a Project bot on CMO's version.
       cuso:
         bot.projectId !== null &&

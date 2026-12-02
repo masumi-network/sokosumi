@@ -3,13 +3,16 @@
 import "./onboarding.css";
 
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
-import { useCallback, useEffect, useState } from "react";
-
+import { useCallback, useMemo, useState } from "react";
+import { useAnalytics } from "../../hooks/effects/use-analytics";
+import { useOnboardingPoll } from "../../hooks/effects/use-onboarding-poll";
+import { useOnboardingReturnNotice } from "../../hooks/effects/use-onboarding-return-notice";
+import { useOnboardingStepScroll } from "../../hooks/effects/use-onboarding-step-scroll";
+import { commonEvents, withEvents } from "../../lib/analytics";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import type { SkippedStep } from "../../lib/skipped-steps";
 import { AccountMenu } from "../account-menu";
-import { adsReturnError } from "../ads";
 import { subscribeOffer } from "../app/paused";
 import { hostOf } from "../brand-profile";
 import { Logo } from "../logo";
@@ -33,15 +36,10 @@ function canRevisit(step: OnboardingStep, overview: CmoOverview): boolean {
 const POLL_MS = 2_500;
 /** A hidden tab still checks in, so coming back shows where Cuso is now. */
 const HIDDEN_POLL_MS = 20_000;
-/** The change request after a no, once a plan exists. */
-const BRAND_CORRECTED =
-  "I said no to some of your Brand Brain questions. Fit the plan to the corrected Brand Brain.";
 
 interface OnboardingFlowProps {
   overview: CmoOverview;
   messages: CusoMessage[];
-  /** "results" when a measurement connection sends the founder back to it. */
-  initialStep?: "results" | undefined;
   /** What this person skipped in hiring, from CMO's cookie. */
   skipped?: SkippedStep[];
   /** The CMO plans the checkout step offers; empty when Core could not read them. */
@@ -59,36 +57,27 @@ interface OnboardingFlowProps {
 export function OnboardingFlow({
   overview: initialOverview,
   messages: initialMessages,
-  initialStep,
   skipped: initialSkipped = [],
   plans = [],
   returnedFromCheckout = false,
-  actions,
+  actions: untracked,
 }: OnboardingFlowProps) {
+  const actions = useMemo(
+    () => withEvents(untracked, commonEvents("onboarding")),
+    [untracked],
+  );
   const [overview, setOverview] = useState(initialOverview);
+  useAnalytics(overview);
   const [messages, setMessages] = useState(initialMessages);
   const [skipped, setSkipped] = useState(initialSkipped);
   // Back from Polar, until the payment shows or the person says they did not pay.
   const [confirming, setConfirming] = useState(returnedFromCheckout);
-  // A finished step opened again from the markers; Results after a connection.
-  const [viewing, setViewing] = useState<OnboardingStep | null>(
-    initialStep === "results" ? "plan" : null,
-  );
+  // A finished step opened again from the markers.
+  const [viewing, setViewing] = useState<OnboardingStep | null>(null);
+  // Launch celebration screen: hides the onboarding footer and destructive reset.
+  const [launchCelebrating, setLaunchCelebrating] = useState(false);
   // Why a connection came back without an account, read before the query goes.
-  const [returnNotice, setReturnNotice] = useState<string | null>(null);
-
-  // The connection redirect's query has been read; a reload routes from Core.
-  useEffect(() => {
-    const failed =
-      new URLSearchParams(window.location.search).get("connect") === "failed";
-    setReturnNotice(
-      failed ? "That connection didn't finish. Try again." : adsReturnError(),
-    );
-    // Polar's return address stays, so a reload keeps confirming the payment.
-    if (window.location.search && !returnedFromCheckout) {
-      window.history.replaceState(null, "", "/");
-    }
-  }, [returnedFromCheckout]);
+  const returnNotice = useOnboardingReturnNotice(returnedFromCheckout);
 
   const refresh = useCallback(async () => {
     const state = await actions.loadState().catch(() => null);
@@ -110,21 +99,10 @@ export function OnboardingFlow({
     setMessages(state.messages);
   }, [actions, confirming]);
 
-  useEffect(() => {
-    let last = Date.now();
-    const poll = () => {
-      const visible = document.visibilityState === "visible";
-      if (!visible && Date.now() - last < HIDDEN_POLL_MS) return;
-      last = Date.now();
-      void refresh();
-    };
-    const timer = window.setInterval(poll, POLL_MS);
-    document.addEventListener("visibilitychange", poll);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", poll);
-    };
-  }, [refresh]);
+  useOnboardingPoll(refresh, {
+    pollMs: POLL_MS,
+    hiddenPollMs: HIDDEN_POLL_MS,
+  });
 
   const position = onboardingStep(overview, skipped, {
     returnedFromCheckout: confirming,
@@ -148,10 +126,15 @@ export function OnboardingFlow({
     stepIndex(viewing) < reached;
   const step: OnboardingStep =
     revisiting && viewing ? viewing : heldSite ? "site" : derived;
+  const [prevStep, setPrevStep] = useState(step);
+  if (prevStep !== step) {
+    setPrevStep(step);
+    if (step !== "launch" && launchCelebrating) {
+      setLaunchCelebrating(false);
+    }
+  }
   const current = stepIndex(step);
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [step]);
+  useOnboardingStepScroll(step);
 
   // A finished step opened again leads forward to where the founder was.
   const ahead = revisiting
@@ -164,16 +147,14 @@ export function OnboardingFlow({
   // Asked for the plan this session: it is being written, even before Core
   // reports the work, so the button is not offered a second time.
   const [planRequested, setPlanRequested] = useState(false);
-  useEffect(() => {
-    if (
-      planRequested &&
-      (overview.work?.kind === "strategy" || overview.strategy)
-    ) {
-      setPlanRequested(false);
-    }
-  }, [planRequested, overview.work, overview.strategy]);
+  const strategyStarted =
+    overview.work?.kind === "strategy" || Boolean(overview.strategy);
+  if (planRequested && strategyStarted) {
+    setPlanRequested(false);
+  }
   const starting =
     planRequested &&
+    !strategyStarted &&
     position.step === "plan" &&
     position.phase === "writing-needed";
   const planPhase =
@@ -289,6 +270,11 @@ export function OnboardingFlow({
               await actions.sendMessage(text);
               await refresh();
             }}
+            onFix={async (section, note) => {
+              const refused = await actions.fixBrandSection(section, note);
+              await refresh();
+              return refused;
+            }}
             onSave={async (brandBrain) => {
               setOverview(await actions.saveBrandBrain(brandBrain));
             }}
@@ -297,10 +283,10 @@ export function OnboardingFlow({
             }
             onApprove={async () => {
               setOverview(await actions.approveBrandBrain());
-              // Once a plan exists, the corrected Brand Brain changes it.
-              const refused = await request(
-                overview.strategy ? BRAND_CORRECTED : undefined,
-              );
+              // Cuso starts the plan when the research ends, so it is often
+              // written or under way: asking again hands back the one he is
+              // writing. A no is already Core's to fix on its section.
+              const refused = overview.strategy ? null : await request();
               if (!refused) setViewing(null);
               return refused;
             }}
@@ -313,7 +299,6 @@ export function OnboardingFlow({
             overview={overview}
             phase={planPhase}
             starting={starting}
-            initialTab={initialStep === "results" ? "results" : undefined}
             ahead={ahead}
             onRequest={request}
             onSetAds={async (monthly, currency) =>
@@ -330,9 +315,6 @@ export function OnboardingFlow({
               // Approving opens Subscribe, or Launch with Tester credits.
               setViewing(null);
             }}
-            onConnectMeasurement={(provider) =>
-              actions.connectMeasurement(provider, "onboarding")
-            }
             topUp={topUp}
             subscribe={subscribe}
             skip={skip}
@@ -354,25 +336,38 @@ export function OnboardingFlow({
             overview={overview}
             onConnect={actions.connectChannel}
             onConnectAds={actions.connectAds}
+            onConnectMeasurement={(provider) =>
+              actions.connectMeasurement(provider, "launch")
+            }
+            onSetPresenter={actions.setPresenter}
+            onClearPresenter={actions.clearPresenter}
             notice={returnNotice}
+            onCelebratingChange={setLaunchCelebrating}
             // Core is done at the first connection, so the celebration is
             // client-only. Go to Today records the finish in a cookie, and a
             // cookie written in a server action re-renders the page into the
             // app; its redirect is no failure to show.
-            onGoToday={() => {
-              actions.finishAccounts().catch(() => {});
+            onGoToday={async () => {
+              await actions.finishAccounts();
             }}
           />
         )}
       </main>
-      <footer className="ob-foot">
-        <StartOver
-          className="button button-ghost button-small"
-          label="Use another website"
-          startOver={actions.startOver}
-          subscribed={cusoSubscribed(overview)}
-        />
-      </footer>
+      {launchCelebrating ? null : (
+        <footer className="ob-foot">
+          {step === "checkout" ? null : (
+            <p className="ob-small muted">
+              You can close this page and come back any time to continue.
+            </p>
+          )}
+          <StartOver
+            className="button button-ghost button-small"
+            label="Use another website"
+            startOver={actions.startOver}
+            subscribed={cusoSubscribed(overview)}
+          />
+        </footer>
+      )}
     </div>
   );
 }

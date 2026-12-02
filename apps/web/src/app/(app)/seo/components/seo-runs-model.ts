@@ -1,9 +1,18 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { seoFocusSite } from "./seo-focus-pages-model";
+import type { SeoReportVersion } from "./seo-report-files-model";
+import { SEO_CHECK_STALE_MS } from "./seo-setup-model";
 
 /** The checks that test the rules of a page: their issue count is the result of the run. */
-const RULE_KINDS = new Set(["page_check", "audit_lite", "audit_full"]);
+export function isSeoRuleCheck(kind: string) {
+  return (
+    kind === "page_check" || kind === "audit_lite" || kind === "audit_full"
+  );
+}
 /** The newest days in the row. An older day shows only while it is the one in view. */
 const SEO_RUN_DAYS = 5;
+
+type SeoRunsWorkspace = Pick<ProjectSeoWorkspace, "runs">;
 
 export interface SeoRunDay {
   /** The UTC day of the run: the day the period filter compares. */
@@ -13,6 +22,8 @@ export interface SeoRunDay {
   issues: number | null;
   /** The newest check of the day that tested page rules: the check the page shows when this day is picked. */
   check: string | null;
+  /** The newest check of the day of any kind: a day without a page check compares it. */
+  latest: string;
   selected: boolean;
   /** A monitor started a check of the day. */
   scheduled: boolean;
@@ -26,25 +37,29 @@ export interface SeoRunDay {
  * The view of an older run is the period up to its day: the page then shows what was known on that day.
  */
 export function seoRunDays(
-  workspace: Pick<ProjectSeoWorkspace, "runs">,
+  workspace: SeoRunsWorkspace,
   filters: { from: string | null; to: string | null },
 ) {
   const days = new Map<string, SeoRunDay>();
   /** Days whose newest rule check is known: an older check of the day says less about the page that day. */
   const counted = new Set<string>();
+  // The page check of a batch gives a day its count only where no other rule check ran that day: it read the pages
+  // the full audits of its batch did not read.
+  const batchCheckOf = new Map<string, { issues: number | null; id: string }>();
   // Core does not promise an order.
   const runs = (workspace.runs ?? [])
     .map((run) => ({ ...run, at: new Date(run.observedAt) }))
     .sort((a, b) => b.at.getTime() - a.at.getTime());
   for (const run of runs) {
     const day = run.at.toISOString().slice(0, 10);
-    const rule = RULE_KINDS.has(run.kind);
+    const rule = isSeoRuleCheck(run.kind);
     if (!days.has(day))
       days.set(day, {
         day,
         at: run.at,
         issues: null,
         check: null,
+        latest: run.observationId,
         selected: false,
         scheduled: false,
         inRange: false,
@@ -53,12 +68,23 @@ export function seoRunDays(
     if (run.monitorId) days.get(day)!.scheduled = true;
     // The newest check of the day that tested rules gives the count, or none where it read only some pages.
     if (rule && !counted.has(day)) {
+      if (run.batchPageCheck) {
+        if (!batchCheckOf.has(day))
+          batchCheckOf.set(day, { issues: run.issues, id: run.observationId });
+        continue;
+      }
       counted.add(day);
       const entry = days.get(day)!;
       entry.issues = run.issues;
       entry.check = run.observationId;
     }
   }
+  for (const [day, check] of batchCheckOf)
+    if (!counted.has(day)) {
+      const entry = days.get(day)!;
+      entry.issues = check.issues;
+      entry.check = check.id;
+    }
   const all = [...days.values()];
   const { from, to } = filters;
   // A period with a start is a range of days, not the view of one run.
@@ -75,6 +101,18 @@ export function seoRunDays(
     days: all.filter((entry, index) => index < SEO_RUN_DAYS || entry.selected),
     /** The end date is the pick of an older run, not a date the reader set in the date fields. */
     picked: Boolean(selected && !selected.newest && selected.day === to),
+    /**
+     * The newest page check between the two dates, also on a day the row does not show: a range compares it. A range
+     * without one compares its newest check of any kind.
+     */
+    rangeCheck: (() => {
+      const inside = all.filter(
+        (entry) => (!from || entry.day >= from) && (!to || entry.day <= to),
+      );
+      return (
+        inside.find((entry) => entry.check)?.check ?? inside[0]?.latest ?? null
+      );
+    })(),
     /** Every day with a check, newest first: the calendar under "Other dates" marks them. */
     checkDays: all.map((entry) => entry.day),
   };
@@ -92,6 +130,31 @@ export function seoRunCountDays(days: Pick<SeoRunDay, "day" | "issues">[]) {
       shown.add(entry.day);
   });
   return shown.size > 1 ? shown : new Set<string>();
+}
+
+/**
+ * The newest page check observed inside the days of a stop: after the day before it, up to its own day (no end on the
+ * newest stop). It reads the runs, not the events, so a date filter that drops the save event of an older check keeps
+ * the stop on the same check.
+ */
+export function seoStopRuleCheck(
+  workspace: Pick<ProjectSeoWorkspace, "runs">,
+  after: string | null,
+  through: string | null,
+) {
+  return (workspace.runs ?? [])
+    .filter((run) => {
+      const day = new Date(run.observedAt).toISOString().slice(0, 10);
+      return (
+        isSeoRuleCheck(run.kind) &&
+        (after === null || day > after) &&
+        (through === null || day <= through)
+      );
+    })
+    .sort(
+      (a, b) =>
+        new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime(),
+    )[0]?.observationId;
 }
 
 /**
@@ -118,25 +181,9 @@ export function seoRunsRow(days: SeoRunDay[], running: boolean) {
   return days.length > 0 || running;
 }
 
-/**
- * The rule checks that the runs row opens, one per day it shows; none where the row shows no choice.
- * A pick of the day shows that check in the tiles, with its day, its tests and the link to its results.
- */
-export function seoRunChecks(workspace: Pick<ProjectSeoWorkspace, "runs">) {
-  const { days } = seoRunDays(workspace, { from: null, to: null });
-  // A check of some of the pages has no count in the row: only its own History row says what it covered.
-  return new Set(
-    days.length < 2
-      ? []
-      : days.flatMap((entry) =>
-          entry.check && entry.issues !== null ? [entry.check] : [],
-        ),
-  );
-}
-
 /** The runs row names the day of this rule check: it is the run in view, so a line with its date says it twice. */
 export function seoRunsDateCheck(
-  workspace: Pick<ProjectSeoWorkspace, "runs">,
+  workspace: SeoRunsWorkspace,
   filters: { from: string | null; to: string | null },
   checkId: string | null,
 ) {
@@ -159,7 +206,7 @@ export function seoRunsDateCheck(
  * row did not set) name no one day in view. The days are UTC days, as on the row.
  */
 export function seoRunsNameSpan(
-  workspace: Pick<ProjectSeoWorkspace, "runs">,
+  workspace: SeoRunsWorkspace,
   filters: { from: string | null; to: string | null },
   /** The oldest and the newest position check; a time that is not known names no day. */
   oldest: string | Date | null | undefined,
@@ -180,4 +227,170 @@ export function seoRunsNameSpan(
   )
     return 0;
   return inView.day === first.day ? 1 : 2;
+}
+
+type SeoAnalysisBatch = NonNullable<
+  ProjectSeoWorkspace["analysisBatches"]
+>[number];
+type SeoAnalysisBatchCheck = SeoAnalysisBatch["checks"][number];
+
+/** One check of a batch: a full audit of one site, or the free page check of the other pages. */
+export interface SeoRunBatchCheck {
+  analysisId: string;
+  taskId: string | null;
+  status: SeoAnalysisBatchCheck["status"];
+  /** The check's Task waits for its owner: the owner moves it on, so it is not late. */
+  needsAttention: boolean;
+  /** Still open past the time the longest check takes: Core still waits for it, the card says it takes long. */
+  late: boolean;
+  /** The name of a full audit's row: the host of its focus page, with the page's path where two audits share it. */
+  site: string;
+  pageUrls: string[];
+  /** Core's count of the issues on the check's own pages: null until it saved a result, or where it read only some. */
+  issues: number | null;
+  /** The report of the check's Task, whatever the page and date filters show. Null before Core started a Task. */
+  report: SeoReportVersion | null;
+}
+
+/** Running while a check runs; partial when some checks failed and the others finished. */
+export type SeoRunBatchState = SeoAnalysisBatch["state"];
+
+export interface SeoRunBatch {
+  id: string;
+  /** The UTC day of the newest result, else the day the batch started. */
+  day: string;
+  /** Every UTC day with a result of the batch, else the day it started: a batch past midnight shows on each. */
+  days: string[];
+  audits: SeoRunBatchCheck[];
+  pageCheck: SeoRunBatchCheck | null;
+  state: SeoRunBatchState;
+  /** The checks that failed. */
+  failed: number;
+}
+
+const utcDay = (at: number | Date) => new Date(at).toISOString().slice(0, 10);
+
+/**
+ * The checks that one request started together (one full audit per focus page and one page check), as one entry
+ * per batch, newest first. Core sends every check of a batch, whatever the page and date filters show.
+ */
+export function seoRunBatches(
+  workspace: Pick<ProjectSeoWorkspace, "pages" | "analysisBatches">,
+  now: Date,
+): SeoRunBatch[] {
+  const urlOf = new Map(workspace.pages.map((page) => [page.id, page.url]));
+  return (workspace.analysisBatches ?? [])
+    .map((batch) => {
+      const started = new Date(batch.startedAt).getTime();
+      const results = batch.checks.flatMap((check) =>
+        check.savedAt ? [new Date(check.savedAt).getTime()] : [],
+      );
+      // A full audit's site is named as the focus picker names it, among the focus pages of the batch.
+      const focusUrls = batch.checks.flatMap((check) =>
+        check.kind === "audit_full" && check.focusPageId
+          ? (urlOf.get(check.focusPageId) ?? [])
+          : [],
+      );
+      const checkOf = (check: SeoAnalysisBatchCheck): SeoRunBatchCheck => {
+        const pageUrls = check.pageIds.flatMap((pageId) => {
+          const url = urlOf.get(pageId);
+          return url ? [url] : [];
+        });
+        const focusUrl = check.focusPageId
+          ? urlOf.get(check.focusPageId)
+          : undefined;
+        return {
+          analysisId: check.analysisId,
+          taskId: check.taskId,
+          status: check.status,
+          needsAttention: check.needsAttention,
+          late:
+            !check.needsAttention &&
+            (check.status === "requested" || check.status === "running") &&
+            now.getTime() - started >= SEO_CHECK_STALE_MS,
+          site: focusUrl
+            ? seoFocusSite(focusUrl, focusUrls)
+            : (pageUrls[0] ?? ""),
+          pageUrls,
+          issues: check.issues,
+          report: check.taskId
+            ? {
+                taskId: check.taskId,
+                at: check.savedAt ? new Date(check.savedAt) : new Date(started),
+                kind: check.kind,
+                canRecover: !check.savedAt && check.status !== "completed",
+              }
+            : null,
+        };
+      };
+      const audits = batch.checks
+        .filter((check) => check.kind === "audit_full")
+        .map(checkOf)
+        .sort(
+          (a, b) =>
+            a.site.localeCompare(b.site) ||
+            a.analysisId.localeCompare(b.analysisId),
+        );
+      const check = batch.checks.find((item) => item.kind === "page_check");
+      return {
+        id: batch.id,
+        day: utcDay(Math.max(started, ...results)),
+        days: results.length
+          ? [...new Set(results.map(utcDay))].sort().reverse()
+          : [utcDay(started)],
+        audits,
+        pageCheck: check ? checkOf(check) : null,
+        state: batch.state,
+        failed: batch.checks.filter((item) => item.status === "failed").length,
+        started,
+      };
+    })
+    .sort((a, b) => b.started - a.started || a.id.localeCompare(b.id))
+    .map(({ started: _started, ...batch }) => batch);
+}
+
+/**
+ * The batches the runs card sums up, newest first: every batch with a day in view, and each batch that still runs
+ * in time. On the newest view a batch not older than the newest day is in view too (also one with no result, or with
+ * no day on the row yet). A range of dates shows each batch with a day inside it. A batch that runs late shows only
+ * on its days, so it does not hide newer batches. A batch with a check that waits for its owner stays in view, as the
+ * setup card's check does.
+ */
+export function seoRunBatchesInView(
+  batches: readonly SeoRunBatch[],
+  view: {
+    day: string | undefined;
+    latest: boolean;
+    /** The start of a range of dates, with its end. A range has no one day in view. */
+    from?: string | null;
+    to?: string | null;
+  },
+) {
+  const { day, latest, from, to } = view;
+  return batches.filter(
+    (batch) =>
+      (batch.state === "running" &&
+        ![...batch.audits, batch.pageCheck].some((check) => check?.late)) ||
+      [...batch.audits, batch.pageCheck].some(
+        (check) => check?.needsAttention,
+      ) ||
+      (latest
+        ? day === undefined || batch.day >= day
+        : from
+          ? batch.days.some((item) => item >= from && (!to || item <= to))
+          : day !== undefined && batch.days.includes(day)),
+  );
+}
+
+/** The days the runs row marks partly done: the newest batch on each of its days says how that day ended. */
+export function seoRunBatchPartialDays(batches: readonly SeoRunBatch[]) {
+  const seen = new Set<string>();
+  const partial = new Set<string>();
+  for (const batch of batches)
+    for (const day of batch.days) {
+      if (seen.has(day)) continue;
+      seen.add(day);
+      if (batch.state === "partial") partial.add(day);
+    }
+  return partial;
 }

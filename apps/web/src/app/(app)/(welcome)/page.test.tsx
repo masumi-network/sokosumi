@@ -10,9 +10,6 @@ const listImportantMessages = vi.fn();
 const sokoBotHome = vi.fn();
 const needsYouPanel = vi.fn();
 const sokoBotSetup = vi.fn();
-const listAvatars = vi.fn(async (_take: number, _exclude: string[]) => [
-  { id: "owl-1", imageUrl: "https://blob.test/owl-1.png" },
-]);
 const getWorkspaceAccess = vi.fn();
 const getActivitySummary = vi.fn(async (_query: { scope: string }) => ({
   awaitingInput: 2,
@@ -75,8 +72,6 @@ vi.mock("@/lib/services/soko-bot.service", () => ({
       sokoBot: await getMine(),
       lastFailure: lastFailure(),
     }),
-    listAvatars: (take: number, exclude: string[]) =>
-      listAvatars(take, exclude),
   },
 }));
 vi.mock("@/lib/services/chat-room.service", () => ({
@@ -122,7 +117,6 @@ vi.mock("@/app/projects/components/workspace-column", () => ({
   },
 }));
 vi.mock("./components/soko-bot-setup", () => ({
-  SOKO_BOT_SETUP_FACES: 5,
   SokoBotSetup: (props: unknown) => {
     sokoBotSetup(props);
     return <div>soko bot setup</div>;
@@ -135,7 +129,9 @@ vi.mock("./components/soko-bot-home", () => ({
   },
 }));
 
-import WelcomePage, { generateMetadata } from "./page";
+import { composeSokoBotIntroduction } from "@sokosumi/soko-bot";
+import { expectConsole } from "@sokosumi/utils/test-console";
+import WelcomePage, { generateMetadata } from "./home-page";
 
 async function renderPage() {
   render(await WelcomePage({ searchParams: Promise.resolve({}) }));
@@ -209,21 +205,9 @@ describe("WelcomePage", () => {
     getMine.mockResolvedValue(null);
     await renderPage();
     expect(screen.getByText("soko bot setup")).toBeTruthy();
-    // Stock pictures the new bot could wear.
-    expect(listAvatars).toHaveBeenCalledWith(5, []);
-    expect(sokoBotSetup).toHaveBeenCalledWith({
-      avatars: [{ id: "owl-1", imageUrl: "https://blob.test/owl-1.png" }],
-    });
     expect(sokoBotHome).not.toHaveBeenCalled();
     expect(screen.queryByText("my day")).toBeNull();
     expect(screen.queryByText("needs you")).toBeNull();
-  });
-
-  it("still offers the setup when the pictures cannot be read", async () => {
-    getMine.mockResolvedValue(null);
-    listAvatars.mockRejectedValueOnce(new Error("core down"));
-    await renderPage();
-    expect(sokoBotSetup).toHaveBeenCalledWith({ avatars: [] });
   });
 
   it("offers the setup when the bot cannot be read", async () => {
@@ -287,6 +271,7 @@ describe("WelcomePage", () => {
   });
 
   it("leaves the requests count out when Needs you fails to load", async () => {
+    expectConsole("warn", "Workspace column feed failed");
     getActiveOrganizationId.mockResolvedValueOnce("org-1");
     readNeedsYou.mockRejectedValueOnce(new Error("core down"));
     getMine.mockResolvedValue({
@@ -329,10 +314,146 @@ describe("WelcomePage", () => {
       }),
     );
     expect(needsYouPanel).toHaveBeenCalledWith(
-      expect.objectContaining({ lead: undefined, quiet: true }),
+      expect.objectContaining({ leads: [], quiet: true }),
     );
     // The first page of projects is read next to the rows, not after them.
     expect(listProjects).toHaveBeenCalledWith({ limit: 20 });
+  });
+
+  it("lists the reader's latest chat with the bot once it is read", async () => {
+    listImportantMessages.mockResolvedValueOnce([]);
+    getMine.mockResolvedValue({
+      id: "bot-1",
+      name: "Joseph",
+      avatarSeed: null,
+      avatarImageUrl: null,
+    });
+    await renderPage();
+    expect(listMessages).toHaveBeenCalledWith("room-1", { limit: 20 });
+    expect(sokoBotHome).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chats: [
+          expect.objectContaining({
+            roomId: "room-1",
+            messageId: "msg-1",
+            title: "Plan my week",
+            // The reader wrote it, to the bot.
+            from: "App.Chat.Landing.SokoBotHome.youTo",
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("lists the bot's reply to that chat once it answers", async () => {
+    listImportantMessages.mockResolvedValueOnce([]);
+    getMine.mockResolvedValue({
+      id: "bot-1",
+      name: "Joseph",
+      avatarSeed: null,
+      avatarImageUrl: null,
+    });
+    listMessages.mockResolvedValueOnce({
+      messages: [
+        {
+          id: "msg-1",
+          content: "Plan my week",
+          createdAt: new Date(),
+          deletedAt: null,
+          parentMessageId: null,
+          sender: { type: "user", user: { id: "user-1" } },
+        },
+        {
+          id: "msg-2",
+          content: "Here is your week.",
+          createdAt: new Date(),
+          deletedAt: null,
+          parentMessageId: null,
+          sender: { type: "sokoBot", sokoBot: { id: "bot-1" } },
+          metadata: { in_reply_to_message_id: "msg-1" },
+        },
+      ],
+    });
+    await renderPage();
+    expect(sokoBotHome).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chats: [
+          expect.objectContaining({
+            messageId: "msg-2",
+            title: "Here is your week.",
+            from: "App.Chat.Landing.SokoBotHome.replied",
+          }),
+        ],
+      }),
+    );
+  });
+
+  // The summary read returns null when Core fails it; Home still renders
+  // and only the day's section says so.
+  it("renders Home without the day's numbers when their read fails", async () => {
+    getActivitySummary.mockResolvedValueOnce(
+      null as unknown as { awaitingInput: number },
+    );
+    getMine.mockResolvedValue({
+      id: "bot-1",
+      name: "Joseph",
+      avatarSeed: null,
+      avatarImageUrl: null,
+    });
+    await renderPage();
+    expect(screen.getByText("bot home")).toBeTruthy();
+    expect(sokoBotHome).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: null }),
+    );
+  });
+
+  it("puts the bot's unread welcome first in Needs you", async () => {
+    const at = new Date("2026-11-24T09:00:00Z");
+    listMessages.mockResolvedValueOnce({
+      messages: [
+        {
+          id: "welcome-1",
+          // Posted before the owner renamed themselves: the marker, not the
+          // text, makes it the welcome.
+          content: composeSokoBotIntroduction({
+            name: "Pip",
+            ownerName: "Alicia Old",
+          }),
+          metadata: { sokoBotIntroduction: true },
+          createdAt: at,
+          deletedAt: null,
+          parentMessageId: null,
+          sender: { type: "sokoBot", sokoBot: { id: "bot-1" } },
+        },
+      ],
+      nextCursor: null,
+      firstUnreadMessageId: "welcome-1",
+    });
+    getMine.mockResolvedValue({
+      id: "bot-1",
+      name: "Pip",
+      status: "ERROR",
+      avatarSeed: null,
+      avatarImageUrl: null,
+    });
+    lastFailure.mockReturnValue({ roomId: null, messageId: null });
+    await renderPage();
+    expect(needsYouPanel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        leads: [
+          {
+            title: "App.Chat.Landing.SokoBotHome.welcome",
+            detail: "App.Chat.Landing.SokoBotHome.openChat",
+            href: "/chat/rooms/room-1?message=welcome-1",
+            at,
+            kind: "message",
+          },
+          expect.objectContaining({
+            title: "App.Chat.Landing.SokoBotHome.failedWork",
+          }),
+        ],
+      }),
+    );
   });
 
   // The reads are cached, so a link prefetch carries Home.
@@ -402,11 +523,13 @@ describe("WelcomePage", () => {
       await renderPage();
       expect(needsYouPanel).toHaveBeenCalledWith(
         expect.objectContaining({
-          lead: {
-            title: "App.Chat.Landing.SokoBotHome.failedReply",
-            detail: "App.Chat.Landing.SokoBotHome.openChat",
-            href: `/chat/rooms/${roomId}?message=${messageId}`,
-          },
+          leads: [
+            {
+              title: "App.Chat.Landing.SokoBotHome.failedReply",
+              detail: "App.Chat.Landing.SokoBotHome.openChat",
+              href: `/chat/rooms/${roomId}?message=${messageId}`,
+            },
+          ],
         }),
       );
     });
@@ -417,11 +540,13 @@ describe("WelcomePage", () => {
       await renderPage();
       expect(needsYouPanel).toHaveBeenCalledWith(
         expect.objectContaining({
-          lead: {
-            title: "App.Chat.Landing.SokoBotHome.failedWork",
-            detail: "App.Chat.Landing.SokoBotHome.openBot",
-            href: "/personal-assistant",
-          },
+          leads: [
+            {
+              title: "App.Chat.Landing.SokoBotHome.failedWork",
+              detail: "App.Chat.Landing.SokoBotHome.openBot",
+              href: "/personal-assistant",
+            },
+          ],
         }),
       );
     });

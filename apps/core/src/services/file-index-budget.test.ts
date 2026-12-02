@@ -25,6 +25,7 @@ vi.mock("@/lib/files/index-jobs", () => ({
   enqueueFileIndexJob: vi.fn(),
 }));
 
+import { coreLogEvents } from "@/test/core-log";
 import {
   downloadBlob,
   EXTRACTION_JOB_WORST_CASE_MS,
@@ -55,7 +56,6 @@ const RESERVE = EXTRACTION_JOB_WORST_CASE_MS + SYNC_TAIL_RESERVE_MS;
 beforeEach(() => {
   leaseNextFileIndexJob.mockReset().mockResolvedValue(null);
   headMock.mockReset();
-  vi.spyOn(console, "info").mockImplementation(() => {});
 });
 
 describe("the extraction drain stays inside the sync window", () => {
@@ -69,6 +69,15 @@ describe("the extraction drain stays inside the sync window", () => {
 
     expect(leaseNextFileIndexJob).not.toHaveBeenCalled();
     expect(result).toEqual({ processed: 0, indexed: 0, failed: 0 });
+    expect(coreLogEvents()).toEqual([
+      expect.objectContaining({
+        operation: "files_extraction",
+        fileExtraction: expect.objectContaining({
+          processed: 0,
+          reserveMs: RESERVE,
+        }),
+      }),
+    ]);
   });
 
   it("leases when the budget is exactly enough", async () => {
@@ -140,6 +149,37 @@ describe("the extraction drain stays inside the sync window", () => {
 });
 
 describe("every call inside an extraction job is bounded", () => {
+  it("applies a direct read's smaller limit to metadata and received bytes", async () => {
+    headMock.mockResolvedValueOnce({
+      size: 6,
+      url: "https://example.test/brief",
+    });
+    await expect(
+      downloadBlob("drive/users/u/brief.pdf", 5),
+    ).resolves.toBeNull();
+    expect(getMock).not.toHaveBeenCalled();
+    headMock.mockResolvedValueOnce({
+      size: 4,
+      url: "https://example.test/brief",
+    });
+    const cancel = vi.fn();
+    getMock.mockResolvedValueOnce({
+      statusCode: 200,
+      stream: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(6));
+        },
+        cancel,
+      }),
+      headers: new Headers(),
+      blob: { contentType: "application/pdf", size: 4 },
+    });
+    await expect(
+      downloadBlob("drive/users/u/brief.pdf", 5),
+    ).resolves.toBeNull();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("gives the metadata lookup a timeout", async () => {
     /**
      * `head` was called with no signal, so one hung request could hold a

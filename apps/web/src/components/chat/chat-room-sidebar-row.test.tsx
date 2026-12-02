@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ForesightManager } from "js.foresight";
 import {
+  type ComponentProps,
   cloneElement,
   createContext,
   isValidElement,
@@ -44,31 +45,27 @@ vi.mock("next/navigation", () => ({
     refresh: refreshMock,
   }),
   useSearchParams: () => roomSearchParams.current,
+  usePathname: () => "/chat/rooms/room-open",
 }));
 
 vi.mock("next/link", () => ({
   default: ({
     children,
     href,
-    className,
     ref,
-    tabIndex,
-    title,
-  }: {
+    replace: _replace,
+    prefetch: _prefetch,
+    scroll: _scroll,
+    ...props
+  }: ComponentProps<"a"> & {
     children: ReactNode;
     href: string;
-    className?: string;
     ref?: Ref<HTMLAnchorElement>;
-    tabIndex?: number;
-    title?: string;
+    replace?: boolean;
+    prefetch?: boolean;
+    scroll?: boolean;
   }) => (
-    <a
-      href={href}
-      className={className}
-      ref={ref}
-      tabIndex={tabIndex}
-      title={title}
-    >
+    <a href={href} ref={ref} {...props}>
       {children}
     </a>
   ),
@@ -109,6 +106,7 @@ vi.mock("next-intl", () => ({
         unpin: "Unpin",
         mute: "Mute",
         unmute: "Unmute",
+        settings: "Settings",
         roomMenu: `Chat actions for ${values?.name ?? ""}`,
         actionFailed: "Could not update this chat. Try again.",
       };
@@ -250,11 +248,31 @@ vi.mock("@/components/ui/dropdown-menu", () => {
     children,
     onSelect,
     disabled,
+    asChild,
   }: {
     children: ReactNode;
     onSelect?: () => void;
     disabled?: boolean;
+    asChild?: boolean;
   }) {
+    if (asChild && isValidElement(children)) {
+      return cloneElement(
+        children as ReactElement<{
+          role?: string;
+          "aria-disabled"?: boolean;
+          onClick?: () => void;
+        }>,
+        {
+          role: "menuitem",
+          "aria-disabled": disabled || undefined,
+          onClick: () => {
+            if (disabled) return;
+            onSelect?.();
+          },
+        },
+      );
+    }
+
     return (
       <button
         type="button"
@@ -353,6 +371,8 @@ vi.mock("@/components/ui/alert-dialog", () => {
 });
 
 import { toast } from "sonner";
+import { NavigationProgress } from "@/components/navigation-progress.client";
+import { startNavigation } from "@/test/pending-navigation";
 import { ChatRoomSidebarRow } from "./chat-room-sidebar-row";
 import {
   markOrganizationChatRoomUnreadAction,
@@ -407,6 +427,50 @@ describe("ChatRoomSidebarRow leading slot", () => {
   });
 });
 
+describe("ChatRoomSidebarRow trailing link", () => {
+  it("puts its own link between the room and the room menu, at rest", () => {
+    const { container } = render(
+      <ChatRoomSidebarRow
+        room={makeRoom()}
+        href="/chat/rooms/room-1"
+        label="Juno"
+        subtitle={<span aria-hidden>Working now</span>}
+        trailingLink={<a href="/agents">All Soko Bots</a>}
+        isActive={false}
+        leading={<span>J</span>}
+        onRoomUpdated={vi.fn()}
+      />,
+    );
+
+    // Tab order: the room, then the team, then the room's menu.
+    const controls = [
+      ...container.querySelectorAll(
+        '[data-slot="room-row-main"] a, [data-slot="room-row-main"] button',
+      ),
+    ].map((el) => el.getAttribute("href") ?? el.getAttribute("aria-label"));
+    expect(controls).toEqual([
+      "/chat/rooms/room-1",
+      "/agents",
+      "Chat actions for Juno",
+    ]);
+    // Status under the name: a second line, not the name line's end.
+    expect(
+      container
+        .querySelector('[data-testid="sidebar-menu-button"]')
+        ?.getAttribute("data-lines"),
+    ).toBe("2");
+    // The name stops short of the link, which shows at rest.
+    const spacer = container.querySelector(
+      '[data-slot="room-trailing-spacer"]',
+    );
+    // Menu, gap and the link's own 40px box (32px from `md`).
+    expect(spacer?.className).toContain("[@media(hover:hover)]:w-20");
+    expect(spacer?.className).toContain("[@media(hover:hover)]:md:w-14");
+    expect(spacer?.className).toContain("[@media(hover:none)]:w-20");
+    expect(spacer?.className).toContain("[@media(hover:none)]:md:w-14");
+  });
+});
+
 describe("ChatRoomSidebarRow row height", () => {
   function heightTokens(props: { subtitle?: string }) {
     const { container } = render(
@@ -431,6 +495,19 @@ describe("ChatRoomSidebarRow row height", () => {
   }
 
   it("adds nothing to the row primitive's height on an ordinary room", () => {
+    expect(
+      render(
+        <ChatRoomSidebarRow
+          room={makeRoom()}
+          href="/chat/rooms/room-1"
+          label="general"
+          isActive={false}
+          leading={<span>#</span>}
+          onRoomUpdated={vi.fn()}
+        />,
+      ).container.querySelector('[data-slot="room-status-reveal"]'),
+    ).toBeNull();
+
     // `h-11 md:h-7` lives on `sidebarMenuButtonVariants`, pinned by
     // `ui/__tests__/sidebar-geometry.test.tsx`. A room row used to
     // restate it here, which is how the two could drift apart.
@@ -461,6 +538,43 @@ describe("ChatRoomSidebarRow row height", () => {
     expect(lines({ subtitle: "Hosted by Acme" })).toBe("2");
     expect(heightTokens({ subtitle: "Hosted by Acme" })).toEqual([]);
     expect(lines({})).toBe("1");
+  });
+});
+
+describe("ChatRoomSidebarRow status", () => {
+  it("draws a status at the end of the name's line and says it after the name", () => {
+    const { container } = render(
+      <ChatRoomSidebarRow
+        room={makeRoom()}
+        href="/chat/rooms/room-1"
+        label="Juno"
+        status={<span>Active 1m ago</span>}
+        isActive={false}
+        leading={<span>J</span>}
+        onRoomUpdated={vi.fn()}
+      />,
+    );
+
+    const [status] = screen
+      .getAllByText("Active 1m ago")
+      .map((element) => element.parentElement);
+    expect(status).not.toHaveAttribute("aria-hidden");
+    expect(status?.parentElement).toHaveTextContent("Juno, Active 1m ago");
+    // Name first, then the status: "Juno, Active 1m ago". (The test's
+    // leading "J" is a stand-in mark; the test DOM spaces inline spans.)
+    expect(
+      container.querySelector('a[href="/chat/rooms/room-1"]'),
+    ).toHaveAccessibleName(/Juno ?, Active 1m ago$/);
+    // The full words, for keyboard focus to reveal under the row.
+    const reveal = container.querySelector('[data-slot="room-status-reveal"]');
+    expect(reveal).toHaveTextContent("Active 1m ago");
+    expect(reveal).toHaveAttribute("aria-hidden");
+    // One line still: the status shares the name's.
+    expect(
+      container
+        .querySelector('[data-testid="sidebar-menu-button"]')
+        ?.getAttribute("data-lines"),
+    ).toBe("1");
   });
 });
 
@@ -2061,5 +2175,253 @@ describe("ChatRoomSidebarRow Mark unread", () => {
     );
     expect(onRoomUpdated).toHaveBeenLastCalledWith(settled);
     expect(applyRoomReadOverlays([original])[0]).toEqual(settled);
+  });
+});
+
+describe("ChatRoomSidebarRow while a click heads for another page", () => {
+  function renderOpenRoom() {
+    const room = makeRoom({ id: "room-open" });
+    render(
+      <NavigationProgress>
+        <ChatRoomSidebarRow
+          room={room}
+          href={`/chat/rooms/${room.id}`}
+          label="Open room"
+          isActive
+          leading={<span>#</span>}
+          onRoomUpdated={vi.fn()}
+        />
+      </NavigationProgress>,
+    );
+  }
+
+  function isMarked() {
+    return (
+      screen
+        .getByRole("link", { name: /Open room/ })
+        .getAttribute("aria-current") === "page"
+    );
+  }
+
+  it("gives up the current mark for a page outside chat, and takes it back if the page never opens", async () => {
+    renderOpenRoom();
+    expect(isMarked()).toBe(true);
+
+    const arrive = await startNavigation("/tasks");
+    try {
+      expect(isMarked()).toBe(false);
+    } finally {
+      await arrive();
+    }
+
+    expect(isMarked()).toBe(true);
+  });
+
+  // The room is still on screen: only the mark moves.
+  it("still treats the room as the open one while the other page loads", async () => {
+    renderOpenRoom();
+    await openRoomMenu("Open room");
+
+    const arrive = await startNavigation("/tasks");
+    try {
+      expect(
+        screen.getByRole("menuitem", { name: "Mark as unread" }),
+      ).toBeDisabled();
+    } finally {
+      await arrive();
+    }
+  });
+
+  it("leaves the mark to the room selection when the click opens another room", async () => {
+    renderOpenRoom();
+
+    const arrive = await startNavigation("/chat/rooms/room-other");
+    try {
+      expect(isMarked()).toBe(true);
+    } finally {
+      await arrive();
+    }
+  });
+});
+
+describe("ChatRoomSidebarRow Soko Bot settings menu", () => {
+  const ownBot = {
+    id: "bot-own",
+    name: "Joseph",
+    caption: null,
+    image: null,
+    avatarSeed: null,
+    ownerUserId: "me",
+    scope: "personal" as const,
+    sharedRoomId: null,
+    presence: "online" as const,
+  };
+
+  const sharedBot = {
+    ...ownBot,
+    id: "bot-shared",
+    name: "Team Bot",
+    ownerUserId: null,
+    scope: "workspace" as const,
+  };
+
+  it("links caller's own personal Soko Bot DM to /personal-assistant", async () => {
+    const room = makeRoom({
+      id: "dm-joseph",
+      kind: "direct",
+      userMembers: [makeUser("me")],
+      sokoBotMembers: [ownBot],
+    });
+    render(
+      <ChatRoomSidebarRow
+        room={room}
+        href="/chat/rooms/dm-joseph"
+        label="Joseph"
+        isActive={false}
+        leading={<span>J</span>}
+        onRoomUpdated={vi.fn()}
+      />,
+    );
+
+    await openRoomMenu("Joseph");
+
+    const settingsItem = screen.getByRole("menuitem", { name: "Settings" });
+    expect(settingsItem).toHaveAttribute("href", "/personal-assistant");
+    expect(
+      document.querySelector('[data-slot="dropdown-menu-separator"]'),
+    ).toBeInTheDocument();
+  });
+
+  it("links authorized shared Soko Bot DM to /soko-bots/[id]", async () => {
+    const room = makeRoom({
+      id: "dm-shared",
+      kind: "direct",
+      organizationId: "org-1",
+      myAccess: "member",
+      userMembers: [makeUser("me")],
+      sokoBotMembers: [sharedBot],
+    });
+    render(
+      <ChatRoomSidebarRow
+        room={room}
+        href="/chat/rooms/dm-shared"
+        label="Team Bot"
+        isActive={false}
+        leading={<span>T</span>}
+        onRoomUpdated={vi.fn()}
+      />,
+    );
+
+    await openRoomMenu("Team Bot");
+
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveAttribute(
+      "href",
+      "/soko-bots/bot-shared",
+    );
+  });
+
+  it("omits Settings for teammate personal bots, guests, humans, coworkers, groups, and other workspaces", async () => {
+    const cases = [
+      {
+        label: "Ava",
+        room: makeRoom({
+          id: "dm-ava",
+          kind: "direct",
+          userMembers: [makeUser("me")],
+          sokoBotMembers: [{ ...ownBot, id: "bot-ava", ownerUserId: "other" }],
+        }),
+      },
+      {
+        label: "Guest Team Bot",
+        room: makeRoom({
+          id: "dm-guest-shared",
+          kind: "direct",
+          organizationId: "org-1",
+          myAccess: "guest",
+          userMembers: [makeUser("me", "guest")],
+          sokoBotMembers: [sharedBot],
+        }),
+      },
+      {
+        label: "Alice",
+        room: makeRoom({
+          id: "dm-alice",
+          kind: "direct",
+          userMembers: [makeUser("me"), makeUser("alice")],
+        }),
+      },
+      {
+        label: "Copywriter",
+        room: makeRoom({
+          id: "dm-coworker",
+          kind: "direct",
+          userMembers: [makeUser("me")],
+          coworkerMembers: [
+            {
+              id: "cw-1",
+              slug: "copywriter",
+              name: "Copywriter",
+              caption: null,
+              image: null,
+              presence: "online",
+            },
+          ],
+        }),
+      },
+      {
+        label: "Joseph, Alice",
+        room: makeRoom({
+          id: "dm-group",
+          kind: "direct",
+          isGroupDirect: true,
+          userMembers: [makeUser("me"), makeUser("alice")],
+          sokoBotMembers: [ownBot],
+        }),
+      },
+      {
+        label: "Elsewhere Joseph",
+        elsewhere: true,
+        room: makeRoom({
+          id: "dm-elsewhere",
+          kind: "direct",
+          organizationId: "org-2",
+          userMembers: [makeUser("me")],
+          sokoBotMembers: [ownBot],
+        }),
+      },
+      {
+        label: "Pinned Elsewhere Joseph",
+        workspaceName: "Other Org",
+        room: makeRoom({
+          id: "dm-pin-elsewhere",
+          kind: "direct",
+          organizationId: "org-2",
+          starredAt: new Date("2026-01-01T00:00:00.000Z"),
+          userMembers: [makeUser("me")],
+          sokoBotMembers: [ownBot],
+        }),
+      },
+    ];
+
+    for (const testCase of cases) {
+      const view = render(
+        <ChatRoomSidebarRow
+          room={testCase.room}
+          href={`/chat/rooms/${testCase.room.id}`}
+          label={testCase.label}
+          isActive={false}
+          leading={<span>?</span>}
+          onRoomUpdated={vi.fn()}
+          elsewhere={testCase.elsewhere}
+          workspaceName={testCase.workspaceName}
+        />,
+      );
+
+      await openRoomMenu(testCase.label);
+      expect(
+        screen.queryByRole("menuitem", { name: "Settings" }),
+      ).not.toBeInTheDocument();
+      view.unmount();
+    }
   });
 });

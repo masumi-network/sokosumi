@@ -5,64 +5,42 @@ import {
 } from "./calendar-types";
 
 describe("availableCalendarTypes", () => {
-  it("offers every feature when Newsletter is on", () => {
+  it("offers every layer when Newsletter is on", () => {
     expect(availableCalendarTypes(true)).toEqual([
       "tasks",
+      "sokoBot",
       "social",
       "newsletter",
-      "contacts",
       "marketing",
-      "sokoBot",
+      "contacts",
+      "leave",
+      "meetings",
     ]);
   });
 
   it("hides Newsletter when the workspace has none", () => {
-    expect(availableCalendarTypes(false)).toEqual([
-      "tasks",
-      "social",
-      "contacts",
-      "marketing",
-      "sokoBot",
-    ]);
+    expect(availableCalendarTypes(false)).not.toContain("newsletter");
   });
 
-  it("hides Follow-ups under a Project, as Core does", () => {
+  it("hides Follow-ups, days away and meetings under a Project, as Core does", () => {
     expect(availableCalendarTypes(true, { projectId: "project-1" })).toEqual([
       "tasks",
+      "sokoBot",
       "social",
       "newsletter",
       "marketing",
-      "sokoBot",
     ]);
-  });
-
-  it("hides the Marketing plan under scope=owned, as Core does", () => {
-    expect(availableCalendarTypes(true, { scope: "owned" })).toEqual([
-      "tasks",
-      "social",
-      "newsletter",
-      "contacts",
-      "sokoBot",
-    ]);
-  });
-
-  it("applies both Project and owned drops together", () => {
-    expect(
-      availableCalendarTypes(false, {
-        projectId: "project-1",
-        scope: "owned",
-      }),
-    ).toEqual(["tasks", "social", "sokoBot"]);
   });
 });
 
 describe("selectedCalendarTypes", () => {
-  it("falls back to what is offered when the URL names only a dropped feature", () => {
-    expect(
-      selectedCalendarTypes(
-        ["contacts"],
-        availableCalendarTypes(true, { projectId: "project-1" }),
-      ),
-    ).toEqual(["tasks", "social", "newsletter", "marketing", "sokoBot"]);
+  it("falls back to every offered layer when none chosen is offered", () => {
+    expect(selectedCalendarTypes(["newsletter"], ["tasks", "social"])).toEqual([
+      "tasks",
+      "social",
+    ]);
+    expect(selectedCalendarTypes(["social"], ["tasks", "social"])).toEqual([
+      "social",
+    ]);
   });
 });

@@ -1,8 +1,8 @@
+import { PrismaRaw } from "@sokosumi/database/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { expectConsole } from "@/test/console";
+import { expectCoreLogWhys } from "@/test/core-log";
 import mountDeleteChatRoomCoworker from "../[id]/coworkers/[coworkerId]/delete";
 import mountDeleteChatRoomMember from "../[id]/members/[userId]/delete";
 import mountPostChatRoomMembers from "../[id]/members/post";
@@ -139,6 +139,7 @@ function bot(
       name,
       avatarImageUrl: null,
       avatarSeed: null,
+      avatarCode: null,
       userId: ownerUserId,
       projectId: shared.projectId ?? null,
       sharedRoomId: shared.sharedRoomId ?? null,
@@ -739,9 +740,16 @@ describe("channel membership authorization and concurrency", () => {
   );
 
   it("keeps other after-commit effects independent when timeline publication fails", async () => {
-    expectConsole("error", "Failed to publish channel membership change");
+    const errors = expectCoreLogWhys(
+      "error",
+      "Could not publish every effect of a channel membership change",
+      ["A realtime publish failed after the membership change was saved"],
+    );
     asRole("admin");
-    mocks.publishStatus.mockRejectedValue(new Error("timeline unavailable"));
+    // A status message is chat text; the publish error can quote it.
+    mocks.publishStatus.mockRejectedValue(
+      new Error('Payload "Dana left the channel" rejected'),
+    );
     expect(
       (await request(ADMIN_ID, "DELETE", `/members/${MEMBER_ID}`)).status,
     ).toBe(200);
@@ -751,6 +759,11 @@ describe("channel membership authorization and concurrency", () => {
       "removed",
     );
     expect(mocks.publishMentionStatuses).toHaveBeenCalled();
+    expect(errors[0]?.cause).toBeUndefined();
+    expect(errors[0]?.event.failures).toEqual([
+      { effect: "status_messages", failure: { errorName: "Error" } },
+    ]);
+    expect(JSON.stringify(errors[0]?.event)).not.toContain("Dana left");
   });
 
   it("allows an organization owner to remove a host", async () => {
@@ -893,12 +906,14 @@ it("locks actor and target organization membership before the room and eligibili
     (await request(MEMBER_ID, "POST", "/members", { userIds: [NEW_ID] }))
       .status,
   ).toBe(200);
-  const [memberSql, roomId, userIds] = mocks.queryRaw.mock.calls[0];
-  expect(memberSql.join("?")).toContain('FOR SHARE OF "member"');
-  expect(memberSql.join("?")).toContain('JOIN "chat_room"');
-  expect(roomId).toBe(ROOM_ID);
-  expect(userIds).toEqual([MEMBER_ID, NEW_ID]);
-  expect(mocks.queryRaw.mock.calls[1][0].join("?")).toContain("FOR UPDATE");
+  const [memberLock, roomLock] = mocks.queryRaw.mock.calls.map(
+    ([strings, ...values]) =>
+      PrismaRaw.sql(strings as TemplateStringsArray, ...values),
+  );
+  expect(memberLock.sql).toContain('FOR SHARE OF "member"');
+  expect(memberLock.sql).toContain('JOIN "public"."chat_room"');
+  expect(memberLock.values).toEqual([ROOM_ID, [MEMBER_ID, NEW_ID]]);
+  expect(roomLock.sql).toContain("FOR UPDATE");
   expect(mocks.queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
     mocks.roomFindFirst.mock.invocationCallOrder[0],
   );

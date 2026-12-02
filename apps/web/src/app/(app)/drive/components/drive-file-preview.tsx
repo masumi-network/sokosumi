@@ -2,14 +2,15 @@
 
 import { Download, ExternalLink, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
 
 import { GoogleSheetBar } from "@/app/drive/components/google-sheet-bar";
+import { MarkdownDownloadMenu } from "@/app/drive/components/markdown-download-menu";
 import { CapTableFileView } from "@/components/cap-table/cap-table-view";
 import Markdown from "@/components/markdown";
 import { SpreadsheetFileView } from "@/components/spreadsheet/spreadsheet-view";
 import { TeamFileView } from "@/components/team/team-view";
 import { Button } from "@/components/ui/button";
+import { useDriveFilePreviewText } from "@/hooks/effects/use-drive-file-preview-text";
 import { isCapTableFileName } from "@/lib/cap-table-file";
 import { spreadsheetKind } from "@/lib/spreadsheet-file";
 import { isTeamFileName } from "@/lib/team-file";
@@ -88,7 +89,7 @@ export function rendersAsImage(type: string): boolean {
 }
 
 /** Text is read into the page, so it needs a ceiling of its own. */
-const MAX_TEXT_PREVIEW_BYTES = 512 * 1024;
+export const MAX_TEXT_PREVIEW_BYTES = 512 * 1024;
 
 export function contentUrl(input: {
   resourceId: string;
@@ -145,11 +146,6 @@ export function effectiveType(
   return EXTENSION_TYPES[extension] ?? declared;
 }
 
-type TextState =
-  | { kind: "loading" }
-  | { kind: "ready"; text: string }
-  | { kind: "failed" };
-
 export function DriveFilePreview({
   resourceId,
   store,
@@ -178,30 +174,8 @@ export function DriveFilePreview({
   // Played from the same authorized route, so nothing public is handed out.
   const { isVideo, isAudio } = classifyFilePreview(source, displayName, type);
 
-  const [text, setText] = useState<TextState>({ kind: "loading" });
-
-  useEffect(() => {
-    if (!isText) return;
-    let cancelled = false;
-
-    void (async () => {
-      setText({ kind: "loading" });
-      try {
-        const response = await fetch(source);
-        if (!response.ok) throw new Error(String(response.status));
-        const body = await response.text();
-        if (!cancelled) setText({ kind: "ready", text: body });
-      } catch {
-        // A preview that cannot load is not an error screen: the download
-        // below still works, and that is what the reader came for.
-        if (!cancelled) setText({ kind: "failed" });
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isText, source]);
+  const text = useDriveFilePreviewText(isText, source);
+  const downloadUrl = contentUrl({ resourceId, store, download: true });
 
   const actions = (
     <div className="flex flex-wrap gap-2">
@@ -211,15 +185,21 @@ export function DriveFilePreview({
           {t("previewOpen")}
         </a>
       </Button>
-      <Button asChild variant="outline" size="sm">
-        <a
-          href={contentUrl({ resourceId, store, download: true })}
-          download={displayName}
-        >
-          <Download className="size-4" />
-          {t("previewDownload")}
-        </a>
-      </Button>
+      {rendersAsMarkdown(type) ? (
+        <MarkdownDownloadMenu
+          url={source}
+          downloadUrl={downloadUrl}
+          fileName={displayName}
+          sizeBytes={sizeBytes}
+        />
+      ) : (
+        <Button asChild variant="outline" size="sm">
+          <a href={downloadUrl} download={displayName}>
+            <Download className="size-4" />
+            {t("previewDownload")}
+          </a>
+        </Button>
+      )}
     </div>
   );
 
@@ -244,7 +224,6 @@ export function DriveFilePreview({
       ) : rendersAsImage(type) ? (
         // Not `next/image`: the bytes come from an authorized route with a
         // per-request check, not from an optimizable public asset.
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={source}
           alt={displayName}

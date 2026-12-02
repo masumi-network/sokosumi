@@ -1,3 +1,4 @@
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TASK_DETAIL_SHELL_CLASS } from "@/app/tasks/constants";
@@ -116,6 +117,10 @@ vi.mock("@/app/projects/components/project-close-status", () => ({
   ProjectCloseStatusCard: ({ status }: { status: { state: string } }) => (
     <div data-testid="project-close-status">{status.state}</div>
   ),
+}));
+
+vi.mock("@/app/projects/organization-brand-name", () => ({
+  organizationBrandName: async () => null,
 }));
 
 vi.mock("@/app/projects/components/project-brand-card", () => ({
@@ -281,10 +286,10 @@ describe("ProjectDetailPage", () => {
     expect(
       screen.getByRole("heading", { name: "Launch plan" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /example.com/ })).toHaveAttribute(
-      "href",
-      "https://example.com/about",
-    );
+    // The rail from xl, the Properties line below it: both link the site.
+    for (const link of screen.getAllByRole("link", { name: /example.com/ })) {
+      expect(link).toHaveAttribute("href", "https://example.com/about");
+    }
     expect(
       screen.getByRole("heading", { name: "App.Projects.Detail.briefing" }),
     ).toBeInTheDocument();
@@ -484,12 +489,16 @@ describe("ProjectDetailPage", () => {
     expect(done).toHaveTextContent("App.Projects.Detail.stats.done14");
     // Each opens the project's board, where its column shows that number.
     for (const link of [running, waiting, done]) {
-      expect(link).toHaveAttribute("href", "/tasks?projectId=project-1");
+      expect(link).toHaveAttribute(
+        "href",
+        "/tasks?projectId=project-1&scope=workspace",
+      );
     }
     expect(screen.queryByTestId("project-status-open")).toBeNull();
   });
 
   it("leaves the strip out when the counts fail to load", async () => {
+    expectConsole("warn", "Project Overview task counts failed");
     projectServiceMock.getProjectById.mockResolvedValue(buildProject());
     projectServiceMock.getProjectsStats.mockRejectedValue(new Error("down"));
 
@@ -505,6 +514,7 @@ describe("ProjectDetailPage", () => {
   });
 
   it("scopes Needs you and Recent activity to the project", async () => {
+    expectConsole("warn", "Workspace column feed failed");
     projectServiceMock.getProjectById.mockResolvedValue(buildProject());
     notificationServiceMock.listNeedsYou.mockRejectedValue(new Error("down"));
 
@@ -622,5 +632,21 @@ describe("ProjectDetailPage", () => {
     );
     expect(column?.contains(screen.getByTestId("project-briefing"))).toBe(true);
     expect(screen.getByText(/Shipped/)).toBeInTheDocument();
+  });
+});
+
+describe("Overview's title", () => {
+  // Set on the page, not the project layout: a layout's own title stops
+  // the app's "Sokosumi - %s" template from reaching every page below it.
+  it("is the project's name", async () => {
+    projectServiceMock.getProjectById.mockResolvedValue({
+      id: "project-1",
+      name: "Spring launch",
+    });
+    const { generateMetadata } = await import("./page");
+
+    await expect(
+      generateMetadata({ params: Promise.resolve({ projectId: "project-1" }) }),
+    ).resolves.toEqual({ title: "Spring launch" });
   });
 });

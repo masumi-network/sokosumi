@@ -1,12 +1,22 @@
 import { linkifyBareDomainsInMarkdown } from "@sokosumi/utils";
 import Link from "next/link";
-import { type ComponentPropsWithoutRef, type ReactNode, useMemo } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import {
+  type ComponentPropsWithoutRef,
+  type ComponentPropsWithRef,
+  type ReactNode,
+  useMemo,
+} from "react";
+import ReactMarkdown, {
+  type Components,
+  type ExtraProps,
+} from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkEmoji from "remark-emoji";
 import remarkGfm from "remark-gfm";
+import { ContactMentionCard } from "@/components/contact-mention-card";
+import { contactMentionTarget } from "@/components/contact-mention-target";
 import { rehypeSearchTermHighlight } from "@/components/markdown-highlight";
 import { markdownHighlightThemeCss } from "@/components/markdown-highlight-theme";
 import { rehypeMarkdownCodeHighlight } from "@/components/markdown-highlighter";
@@ -159,7 +169,6 @@ function MarkdownImage({
     typeof src === "string" ? src : undefined,
   );
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={typeof src === "string" ? src : undefined}
       alt={alt}
@@ -167,6 +176,28 @@ function MarkdownImage({
       {...props}
       {...size}
     />
+  );
+}
+
+/** A Markdown table that scrolls sideways inside its own frame. A replacement `table` component reuses it. */
+export function MarkdownTable({
+  children,
+  className,
+  node: _node,
+  ...props
+}: ComponentPropsWithRef<"table"> & ExtraProps) {
+  return (
+    <div className="app-scrollbar border-border my-3 overflow-x-auto rounded-md border">
+      <table
+        {...props}
+        className={cn(
+          "w-max min-w-full caption-bottom border-collapse text-sm [&_:is(td,th)]:max-w-md",
+          className,
+        )}
+      >
+        {children}
+      </table>
+    </div>
   );
 }
 
@@ -207,15 +238,12 @@ export default function Markdown({
             <ConnectLinkButton target={connect}>{children}</ConnectLinkButton>
           );
         }
-        if (isInternalAppPath(href)) {
-          return (
-            <Link href={href} className={classNames} {...props}>
-              {children}
-            </Link>
-          );
-        }
         const sameTab = isSokosumiLink(href);
-        return (
+        const link = isInternalAppPath(href) ? (
+          <Link href={href} className={classNames} {...props}>
+            {children}
+          </Link>
+        ) : (
           <a
             href={href}
             {...props}
@@ -226,6 +254,14 @@ export default function Markdown({
           >
             {children}
           </a>
+        );
+        const contact = contactMentionTarget(href);
+        return contact ? (
+          <ContactMentionCard target={contact} fallback={link}>
+            {children}
+          </ContactMentionCard>
+        ) : (
+          link
         );
       },
       img: ({ src, alt, ...props }) => {
@@ -288,19 +324,7 @@ export default function Markdown({
           </audio>
         );
       },
-      table: ({ children, className, ...props }) => (
-        <div className="app-scrollbar border-border my-3 overflow-x-auto rounded-md border">
-          <table
-            {...props}
-            className={cn(
-              "w-full min-w-full caption-bottom border-collapse text-sm",
-              className,
-            )}
-          >
-            {children}
-          </table>
-        </div>
-      ),
+      table: MarkdownTable,
       // Typography plugin paints `content: open-quote` on `blockquote p`.
       // `quotes-none` alone does not kill it; blank the pseudo elements.
       blockquote: ({ children, className, node: _node, ...props }) => (

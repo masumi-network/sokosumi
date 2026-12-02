@@ -1,31 +1,15 @@
 import { createHash } from "node:crypto";
 
 import type { Prisma } from "@sokosumi/database";
-import { SOKO_BOT_SEO_WRITE_CAPABILITIES } from "@sokosumi/soko-bot";
 import { z } from "zod";
 import { enqueueSokoBotEffect } from "@/services/soko-bot-effect-outbox.service";
 
-/** These effects cannot be repeated safely after an ambiguous transport failure. */
-export const EXTERNAL_EFFECT_CAPABILITIES = new Set([
-  "hire_agent",
-  "provide_job_input",
-  "run_integration_tool",
-  "upload_file",
-  "publish_social_post",
-  // Creates a campaign at Google; never repeated after an unclear failure.
-  "create_ad_campaign",
-  // Change or delete a campaign at the provider; never repeated after an unclear failure.
-  "update_ad_campaign",
-  "edit_ad_campaign",
-  "delete_ad_campaign",
-  // A paid provider call: never repeated after an unclear failure.
-  "generate_image",
-  "generate_video",
-  "generate_voiceover",
-  "draft_email",
-  "send_email_draft",
-  "save_email_attachment",
-]);
+export {
+  ACTION_CAPABILITIES,
+  ACTION_RECEIPT_CAPABILITIES,
+  EXTERNAL_EFFECT_CAPABILITIES,
+  isExternalEffectToolCall,
+} from "./tool-effects";
 
 /** A Google campaign id: digits only. */
 const adCampaignIdSchema = z.string().regex(/^\d{1,20}$/);
@@ -49,63 +33,6 @@ const AD_WRITE_RECEIPT_PROOF = {
     deleted: z.literal(true),
   }),
 } as const;
-
-export const ACTION_CAPABILITIES = new Set([
-  ...SOKO_BOT_SEO_WRITE_CAPABILITIES,
-  "newsletter_draft_issue",
-  "create_newsletter_issue",
-  "update_newsletter_issue",
-  "delete_newsletter_issue",
-  "submit_newsletter_issue",
-  "update_newsletter_settings",
-  "save_announcement",
-  "publish_announcement",
-  "add_newsletter_subscriber",
-  "import_newsletter_subscribers",
-  "add_newsletter_subscribers_from_contacts",
-  "update_newsletter_subscriber",
-  "remove_newsletter_subscriber",
-  ...EXTERNAL_EFFECT_CAPABILITIES,
-  "create_task",
-  "create_table",
-  "write_table_rows",
-  "update_table_columns",
-  "update_task",
-  "archive_task",
-  "assign_task",
-  "reply_to_task",
-  "update_assigned_task",
-  "link_tasks",
-  "post_chat",
-  "open_direct_chat",
-  "ask_coworker",
-  "upsert_contact",
-  "update_contact",
-  "log_contact_interaction",
-  "merge_contacts",
-  "manage_contact_lists",
-  "update_company",
-  "bulk_update_contacts",
-  "export_contacts_to_table",
-  "find_people",
-  "enrich_contact",
-  "create_project",
-  "update_project",
-  "create_schedule",
-  "update_schedule",
-  "delete_schedule",
-  "update_memory",
-  "manage_reminder",
-  "create_social_post",
-  "update_social_post",
-  "schedule_social_post",
-  "cancel_social_post",
-  "move_file",
-  "delete_file",
-  "update_emails",
-  "install_skill",
-  "remove_skill",
-]);
 
 /** Object key order is not part of an operation's identity. */
 export function canonicalActionJson(value: unknown): string {
@@ -215,8 +142,12 @@ export async function commitActionReceipt(
       verification: "LOCAL_TRANSACTION",
       actorBotId: input.actorBotId,
       targetId: input.targetId,
-      effectEventId: input.effectEventId,
-      observedVersion: input.observedVersion,
+      ...(input.effectEventId !== undefined && {
+        effectEventId: input.effectEventId,
+      }),
+      ...(input.observedVersion !== undefined && {
+        observedVersion: input.observedVersion,
+      }),
       committedAt: new Date(),
       result: input.result,
     },
@@ -250,7 +181,9 @@ export async function commitActionReceipt(
       await tx.sokoBotIntent.update({
         where: {
           id: turn.intentId,
-          revision: turn.intentRevision ?? undefined,
+          ...(turn.intentRevision !== null && {
+            revision: turn.intentRevision,
+          }),
         },
         data: { targetIds: [...targets, input.targetId] },
       });
@@ -276,6 +209,13 @@ export async function commitActionReceipt(
   return receipt;
 }
 
+/** Tools that start a Content Studio job and answer with its jobId. */
+export const STUDIO_JOB_CAPABILITIES: ReadonlySet<string> = new Set([
+  "generate_image",
+  "generate_video",
+  "generate_talking_video",
+]);
+
 /** Only specific provider acknowledgments prove an external action. Arbitrary
  * integration payloads cannot attest that the user's requested business effect happened.
  */
@@ -283,7 +223,7 @@ export function externalActionReceipt(capability: string, result: unknown) {
   let targetId: string | null = null;
   // The studio refused before sending, and refunded: nothing happened.
   if (
-    (capability === "generate_image" || capability === "generate_video") &&
+    STUDIO_JOB_CAPABILITIES.has(capability) &&
     z.object({ status: z.literal("FAILED") }).safeParse(result).success
   )
     return {
@@ -316,10 +256,7 @@ export function externalActionReceipt(capability: string, result: unknown) {
         capability as keyof typeof AD_WRITE_RECEIPT_PROOF
       ].safeParse(result);
     if (acknowledged.success) targetId = acknowledged.data.campaignId;
-  } else if (
-    capability === "generate_image" ||
-    capability === "generate_video"
-  ) {
+  } else if (STUDIO_JOB_CAPABILITIES.has(capability)) {
     // Only a job the provider took; an uncertain submission stays UNKNOWN.
     const acknowledged = z
       .object({

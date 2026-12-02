@@ -14,7 +14,9 @@ import {
   initials,
   isFollowUpDue,
   matchesContactSearch,
+  nextWeekFollowUp,
   primaryEmail,
+  replaceVisibleSelection,
   STAGE_DOT,
   searchMatchRange,
   smartFilterOf,
@@ -30,9 +32,17 @@ const base: ContactView = {
   kind: null,
   knownBy: null,
   source: null,
+  xFollow: null,
   sort: "updatedAt",
   direction: "desc",
 };
+
+it("keeps a hidden selection when a visible checkbox changes", () => {
+  expect(replaceVisibleSelection(["hidden", "old"], ["old"], ["new"])).toEqual([
+    "hidden",
+    "new",
+  ]);
+});
 
 describe("contactQuery", () => {
   it("narrows to one company inside any view", () => {
@@ -58,6 +68,24 @@ describe("contactQuery", () => {
       sort: "updatedAt",
       direction: "desc",
     });
+  });
+
+  it("asks for people who went quiet: talked to, not in 60 days, no follow-up", () => {
+    expect(contactQuery({ ...base, view: "quiet" })).toMatchObject({
+      hasInteractions: "true",
+      lastContactOlderThanDays: 60,
+      hasFollowUp: "false",
+    });
+  });
+
+  it("asks Core for archived contacts only in the Archived view", () => {
+    expect(contactQuery({ ...base, view: "archived", search: "ada" })).toEqual({
+      archived: "true",
+      search: "ada",
+      sort: "updatedAt",
+      direction: "desc",
+    });
+    expect(contactQuery(base)).not.toHaveProperty("archived");
   });
 
   it("treats any other view as a list id", () => {
@@ -200,6 +228,13 @@ describe("helpers", () => {
     expect(defaultDirection("lastContactAt")).toBe("desc");
   });
 
+  it("sets a follow-up on the Monday of next week", () => {
+    // Wednesday, Monday and Sunday, local time.
+    expect(nextWeekFollowUp(new Date(2026, 10, 25, 15))).toBe("2026-11-30");
+    expect(nextWeekFollowUp(new Date(2026, 10, 30, 9))).toBe("2026-12-07");
+    expect(nextWeekFollowUp(new Date(2026, 10, 29, 23))).toBe("2026-11-30");
+  });
+
   it("counts a follow-up as due on its day and before", () => {
     const today = new Date(2026, 9, 22, 12);
     expect(isFollowUpDue("2026-10-22", today)).toBe(true);
@@ -330,5 +365,15 @@ describe("smartFilterOf", () => {
     expect(
       smartFilterOf({ ...base, view: listId, kind: "PERSON" }, "smart"),
     ).toBeNull();
+  });
+
+  it("offers no smart list from the Archived view, whose filter lists cannot keep", () => {
+    expect(
+      smartFilterOf({ ...base, view: "archived", search: "ada" }),
+    ).toBeNull();
+  });
+
+  it("offers no smart list from Gone quiet, a side room like the archive", () => {
+    expect(smartFilterOf({ ...base, view: "quiet", search: "ada" })).toBeNull();
   });
 });

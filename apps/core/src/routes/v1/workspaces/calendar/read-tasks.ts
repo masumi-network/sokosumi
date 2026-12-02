@@ -15,10 +15,11 @@ import {
   taskScheduleVisibilityWhere,
 } from "@/services/task-schedule-read.service";
 
-import type {
-  CalendarCursor,
-  CalendarReader,
-  WorkspaceCalendarReadOptions,
+import {
+  type CalendarCursor,
+  type CalendarReader,
+  calendarPerson,
+  type WorkspaceCalendarReadOptions,
 } from "./read-shared.js";
 
 /** Run ids are UUID columns; only a UUID can break a tie among Runs. */
@@ -177,6 +178,7 @@ export const readTasks: CalendarReader = async ({
             assigneeId: true,
             assigneeUserId: true,
             assignee: { select: { vendorId: true } },
+            owner: { select: { id: true, name: true, image: true } },
           },
         },
         releasedTask: {
@@ -187,6 +189,8 @@ export const readTasks: CalendarReader = async ({
             status: true,
             assigneeId: true,
             assigneeUserId: true,
+            owner: { select: { id: true, name: true, image: true } },
+            assigneeUser: { select: { id: true, name: true, image: true } },
           },
         },
       },
@@ -209,6 +213,8 @@ export const readTasks: CalendarReader = async ({
             runAt: true,
             workspaceId: true,
             projectId: true,
+            owner: { select: { id: true, name: true, image: true } },
+            assigneeUser: { select: { id: true, name: true, image: true } },
           },
         })
       : [],
@@ -227,6 +233,7 @@ export const readTasks: CalendarReader = async ({
       workspaceCalendarItemSchema.parse({
         id: run.id,
         kind: "RUN",
+        automation: true,
         scheduleId: schedule.id,
         scheduleRevision: schedule.revision,
         // The same Runs PATCH /runs/{runId} accepts from this caller.
@@ -249,6 +256,8 @@ export const readTasks: CalendarReader = async ({
         sourceWorkspaceId: run.sourceWorkspaceId,
         sourceType: run.sourceType,
         sourceProjectId: run.sourceProjectId,
+        // The member the Task is for, else whoever owns the schedule.
+        person: calendarPerson(task?.assigneeUser ?? blueprint.owner),
       }),
     ];
   });
@@ -281,6 +290,7 @@ export const readTasks: CalendarReader = async ({
         state: TaskScheduleRunState.PLANNED,
         sourceId: getCalendarSourceId(source),
         ...source,
+        person: calendarPerson(task.assigneeUser ?? task.owner),
       }),
     ];
   });

@@ -61,6 +61,13 @@ const baseStatusLabels = {
 const baseStatusFieldLabels = {
   status: "Status",
   statusLabels: baseStatusLabels,
+  columnLabels: {
+    backlog: "Backlog",
+    todo: "Todo",
+    "in-progress": "In progress",
+    "input-required": "Input required",
+    done: "Done",
+  },
   changeStatus: "Change status…",
   noStatusMatches: "No status matches",
   reopenToReadyTitle: "Reopen task",
@@ -93,13 +100,14 @@ const baseLabels = {
   status: "Status",
   statusLabels: baseStatusLabels,
   organization: "Organization",
+  organizationReadOnly: "read-only",
   personalWorkspace: "Personal",
   project: "Project",
   noProject: "No project",
   schedule: "Schedule",
   startsAt: "Start time",
   assignee: "Assignee",
-  noAssignee: "No assignee",
+  noAssignee: "Unassigned",
   memberFallback: "Member",
   personalAssistantFallback: "Personal assistant",
 };
@@ -217,7 +225,7 @@ describe("TaskMetadata", () => {
       screen.getByRole("group", { name: "Assignee: Hepha" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("group", { name: "Organization: Personal" }),
+      screen.getByRole("group", { name: "Organization: Personal (read-only)" }),
     ).toBeVisible();
     expect(
       screen.getByRole("group", { name: "Project: No project" }),
@@ -286,8 +294,56 @@ describe("TaskMetadata", () => {
     });
 
     expect(
-      screen.getByRole("group", { name: "Organization: Masumi" }),
+      screen.getByRole("group", { name: "Organization: Masumi (read-only)" }),
     ).toBeInTheDocument();
+  });
+
+  it("puts the read-only Organization row last, with no control", () => {
+    renderTaskMetadata({
+      task: createTask({
+        visibility: "PRIVATE",
+        organization: { id: "org_1", name: "Masumi", slug: "masumi" },
+      }),
+      editable: true,
+      assigneeField: <button type="button">Assignee picker</button>,
+      projectField: <button type="button">Project picker</button>,
+    });
+
+    const rows = screen.getAllByRole("group");
+    const organizationRow = screen.getByRole("group", {
+      name: "Organization: Masumi (read-only)",
+    });
+    expect(rows.at(-1)).toBe(organizationRow);
+    expect(within(organizationRow).queryByRole("button")).toBeNull();
+    expect(within(organizationRow).queryByRole("combobox")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Assignee picker" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Project picker" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("group", { name: /^Assignee:/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: /^Project:/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("puts the workspace credits directly under the Organization row", () => {
+    renderTaskMetadata({
+      task: createTask({
+        organization: { id: "org_1", name: "Masumi", slug: "masumi" },
+      }),
+      credits: <p>3 credits used in this workspace</p>,
+    });
+
+    const organizationRow = screen.getByRole("group", {
+      name: "Organization: Masumi (read-only)",
+    });
+    expect(organizationRow.nextElementSibling).toBe(
+      screen.getByText("3 credits used in this workspace"),
+    );
   });
 
   it("links the project name, or shows a muted No project", () => {
@@ -322,12 +378,10 @@ describe("TaskMetadata", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows a muted No assignee when nobody is assigned", () => {
+  it("shows a muted Unassigned when nobody is assigned", () => {
     renderTaskMetadata({ task: createTask({ assigneeName: null }) });
 
-    expect(screen.getByText("No assignee")).toHaveClass(
-      "text-muted-foreground",
-    );
+    expect(screen.getByText("Unassigned")).toHaveClass("text-muted-foreground");
   });
 
   it("shows the avatar the bot claimed, not a generated orb", () => {
@@ -616,5 +670,42 @@ describe("TaskMetadata participants", () => {
     expect(screen.queryByText("Owner")).not.toBeInTheDocument();
     expect(screen.getByText("Hepha")).toBeInTheDocument();
     expect(screen.queryByText("Participants")).toBeNull();
+  });
+});
+
+describe("TaskMetadata field slots", () => {
+  // The detail page keys each slot by the Task id so it resets on a new
+  // Task. Same-keyed siblings duplicated rows when the status changed.
+  it("shows each slot once after the status changes", () => {
+    const slots = {
+      assigneeField: <div key="task-1">Assignee slot</div>,
+      participants: <div key="task-1">Participants slot</div>,
+      projectField: <div key="task-1">Project slot</div>,
+    };
+    const { rerender } = renderTaskMetadata({
+      task: createTask({ status: TaskStatus.DRAFT }),
+      editable: true,
+      ...slots,
+    });
+
+    for (const status of [TaskStatus.READY, TaskStatus.DRAFT]) {
+      rerender(
+        <TaskMetadata
+          title="Properties"
+          taskId="task-1"
+          editable
+          task={createTask({ status })}
+          project={null}
+          labels={baseLabels}
+          statusFieldLabels={baseStatusFieldLabels}
+          priorityLabels={basePriorityLabels}
+          {...slots}
+        />,
+      );
+    }
+
+    expect(screen.getAllByText("Assignee slot")).toHaveLength(1);
+    expect(screen.getAllByText("Participants slot")).toHaveLength(1);
+    expect(screen.getAllByText("Project slot")).toHaveLength(1);
   });
 });

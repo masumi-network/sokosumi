@@ -9,13 +9,20 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
+import german from "../../../../../messages/de.json";
 import messages from "../../../../../messages/en.json";
+import spanish from "../../../../../messages/es.json";
+import { SeoKeywordIdeas } from "./seo-keyword-ideas";
 import { SeoKeywordMap } from "./seo-keyword-map";
 import { seoKeywordMap } from "./seo-keyword-map-model";
 import { keywordGroups } from "./seo-keyword-rows-model";
 import { seoTestWorkspace } from "./seo-test-fixture";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 
 const wizard = vi.hoisted(() => ({ openNewTaskWizard: vi.fn() }));
 // The New Task wizard is another feature's dialog: the map only hands it a prompt.
@@ -70,13 +77,71 @@ function row(patch: Partial<Keyword>): Keyword {
 
 function renderMap(rows: Keyword[], viewer = model) {
   return render(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoKeywordMap groups={keywordGroups(rows)} model={viewer} />
-    </NextIntlClientProvider>,
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordMap groups={keywordGroups(rows)} model={viewer} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
   );
 }
 
 describe("SEO keyword map", () => {
+  it.each([
+    { locale: "de", chrome: german },
+    { locale: "es", chrome: spanish },
+  ])(
+    "keeps result sentences in English and the keyword verbatim with $locale controls",
+    async ({ locale, chrome }) => {
+      const user = userEvent.setup();
+      const keyword = "寿司教室 東京";
+      const rows = [
+        row({
+          keyword,
+          volume: 1234,
+          difficulty: 12,
+          countryCode: "JP",
+          languageCode: "ja",
+        }),
+        row({
+          keyword: "寿司教室",
+          volume: 9000,
+          difficulty: 65,
+          source: "gap",
+        }),
+      ];
+      render(
+        <NuqsTestingAdapter hasMemory>
+          <NextIntlClientProvider
+            locale={locale}
+            messages={chrome}
+            timeZone="Europe/Berlin"
+          >
+            <SeoResultMessagesProvider messages={messages.App.Seo}>
+              <SeoKeywordMap groups={keywordGroups(rows)} model={model} />
+            </SeoResultMessagesProvider>
+          </NextIntlClientProvider>
+        </NuqsTestingAdapter>,
+      );
+      const map = screen.getByRole("group", {
+        name: chrome.App.Seo.keywords.map.title,
+      });
+      map.focus();
+      await user.keyboard("{ArrowRight}");
+      const card = screen.getByTestId("seo-keyword-card");
+      expect(card).toHaveTextContent(keyword);
+      expect(within(card).getByText(keyword)).toHaveAttribute("lang", "ja");
+      expect(card).toHaveTextContent("1,234 searches/mo · Difficulty 12/100");
+      await user.keyboard("{Enter}");
+      const panel = await screen.findByTestId("seo-keyword-popover");
+      expect(panel).toHaveTextContent("1,234 searches/mo · Difficulty 12/100");
+      expect(
+        within(panel).getByRole("button", {
+          name: chrome.App.Seo.keywords.map.ask,
+        }),
+      ).toBeVisible();
+    },
+  );
+
   it("gives a keyword's numbers from the keyboard, and the same numbers in the table", async () => {
     const user = userEvent.setup();
     renderMap([
@@ -105,24 +170,26 @@ describe("SEO keyword map", () => {
     // The easiest keyword comes first.
     const card = screen.getByTestId("seo-keyword-card");
     expect(card.textContent).toContain("battery app");
-    expect(card.textContent).toContain("1,000 searches a month");
-    expect(card.textContent).toContain("Difficulty 12 of 100");
-    expect(card.textContent).toContain("Position 15");
-    expect(card.textContent).toContain("Top 10: +1 click a month");
-    expect(card.textContent).toContain("Top 3: +53 clicks a month");
-    expect(screen.getByRole("status").textContent).toContain("battery app");
-    await user.keyboard("{ArrowRight}");
-    expect(screen.getByTestId("seo-keyword-card").textContent).toContain(
-      "Top 3: +301 clicks a month",
+    expect(card).toHaveTextContent("1,000 searches/mo · Difficulty 12/100");
+    expect(card).not.toHaveTextContent(/Top 10|Top 3|Position/);
+    expect(screen.getByRole("status")).toHaveTextContent("Position 15");
+    await user.keyboard("{Enter}");
+    const panel = await screen.findByTestId("seo-keyword-popover");
+    expect(panel).toHaveTextContent("Top 10 +1");
+    expect(panel).toHaveTextContent("Top 3 +53");
+    expect(panel).toHaveTextContent("Position 15");
+    await user.keyboard("{Escape}{ArrowRight}");
+    expect(screen.getByTestId("seo-keyword-card")).toHaveTextContent(
+      "battery health",
     );
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("seo-keyword-card")).toBeNull();
     // The table gives every number without a pointer, the most extra clicks first.
     const rows = within(screen.getByRole("table")).getAllByRole("row");
     expect(rows.map((item) => item.textContent)).toEqual([
-      "KeywordSearches a monthDifficultyExtra clicks at top 3",
-      "battery health · Idea5,00070301",
-      "battery app1,0001253",
+      "KeywordSearches a monthDifficultyEst. gain at #10",
+      "battery health · Idea5,0007041",
+      "battery app1,000121",
     ]);
   });
 
@@ -484,12 +551,14 @@ describe("SEO keyword map", () => {
     within(popover).getByRole("button", { name: "Track" }).focus();
     // The save runs: Track is busy and keeps the focus.
     rerender(
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-        <SeoKeywordMap
-          groups={keywordGroups(rows)}
-          model={{ ...model, pending: true } as SeoWorkspaceModel}
-        />
-      </NextIntlClientProvider>,
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+          <SeoKeywordMap
+            groups={keywordGroups(rows)}
+            model={{ ...model, pending: true } as SeoWorkspaceModel}
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
     );
     await user.tab();
     expect(screen.queryByTestId("seo-keyword-popover")).toBeNull();
@@ -513,8 +582,13 @@ describe("SEO keyword map", () => {
     const popover = await screen.findByTestId("seo-keyword-popover");
     // Between its own buttons the Tab stays in the popover.
     await user.tab();
-    expect(within(popover).getAllByRole("button")[0]).toHaveFocus();
-    within(popover).getAllByRole("button").at(-1)?.focus();
+    expect(
+      within(popover).getByRole("button", { name: /content task/i }),
+    ).toHaveFocus();
+    await user.tab();
+    expect(
+      within(popover).getByRole("button", { name: "Ask the SEO agent" }),
+    ).toHaveFocus();
     await user.tab();
     expect(screen.queryByTestId("seo-keyword-popover")).toBeNull();
     expect(map).toHaveFocus();
@@ -538,10 +612,12 @@ describe("SEO keyword map", () => {
       }),
     ];
     const view = (shown: Keyword[]) => (
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-        <input aria-label="Filter keywords" />
-        <SeoKeywordMap groups={keywordGroups(shown)} model={model} />
-      </NextIntlClientProvider>
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+          <input aria-label="Filter keywords" />
+          <SeoKeywordMap groups={keywordGroups(shown)} model={model} />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>
     );
     const { rerender } = render(view(rows));
     const map = screen.getByRole("group", { name: "Keyword opportunities" });
@@ -644,4 +720,288 @@ describe("SEO keyword map", () => {
     ]);
     expect(container.textContent).toBe("");
   });
+});
+
+it("marks recommended ideas in the graph and explains the same marker from the keyboard", async () => {
+  const user = userEvent.setup();
+  renderMap([
+    row({
+      keyword: "low competition",
+      volume: 50,
+      difficulty: 12,
+      conversion: "high",
+      clicks: { now: 2, top10: 10, top3: 20, top1: 45 },
+      source: "opportunity",
+    }),
+    row({ keyword: "unrated", volume: 100, difficulty: 65, source: "gap" }),
+  ]);
+  expect(
+    screen
+      .getAllByTestId("seo-keyword-dot")
+      .filter((dot) => dot.dataset.recommended),
+  ).toHaveLength(1);
+  const featured = screen.getByRole("button", {
+    name: /low competition.*8 clicks/,
+  });
+  await user.click(featured);
+  await user.keyboard("{Escape}");
+  expect(featured).toHaveFocus();
+  const graph = screen.getByRole("group", { name: "Keyword opportunities" });
+  graph.focus();
+  await user.keyboard("{ArrowRight}{Enter}");
+  const details = within(await screen.findByTestId("seo-keyword-popover"));
+  expect(
+    details.getByText(
+      /High chance to convert, low difficulty and at least 5 more clicks/,
+    ),
+  ).toBeVisible();
+  expect(
+    details.getByRole("button", { name: /Draft in Content Studio/ }),
+  ).toBeDisabled();
+});
+
+it("expands the whole idea row, keeps tracking independent, and gives the details a full row", async () => {
+  const user = userEvent.setup();
+  const idea = row({
+    keyword: "ostsee rügen",
+    volume: 14800,
+    difficulty: 13,
+    source: "opportunity",
+    conversion: "medium",
+    clicks: { now: 0, top10: 120, top3: 891, top1: 1500 },
+  });
+  render(
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={keywordGroups([idea]).ideas} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  const toggle = screen.getByRole("button", { name: idea.keyword });
+  expect(screen.queryByText("The chance to convert is medium.")).toBeNull();
+  const summary = toggle.closest("tr")!;
+  await user.click(within(summary).getByRole("button", { name: "Track" }));
+  expect(model.toggleKeyword).toHaveBeenCalledWith(idea);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await user.click(within(summary).getByText("14,800"));
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const panel = screen
+    .getByText("The chance to convert is medium.")
+    .closest("td")!;
+  expect(panel.colSpan).toBe(summary.cells.length);
+  expect(panel).toHaveTextContent("Top 10 +120");
+  expect(panel).toHaveTextContent("Top 3 +891");
+  toggle.focus();
+  await user.keyboard(" ");
+  expect(screen.queryByText("The chance to convert is medium.")).toBeNull();
+});
+
+it("folds exactly ten of eleven keyword ideas and expands the remaining idea", async () => {
+  const user = userEvent.setup();
+  const ideas = keywordGroups(
+    Array.from({ length: 11 }, (_, i) =>
+      row({
+        keyword: "reader idea " + (i + 1),
+        source: "opportunity",
+        ideaRank: i + 1,
+      }),
+    ),
+  ).ideas;
+  render(
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={ideas} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  expect(screen.getAllByRole("button", { name: /^reader idea / })).toHaveLength(
+    10,
+  );
+  // Every idea waits for an estimate: a filter would show the same list.
+  expect(
+    screen.queryByRole("group", { name: "Filter keyword ideas" }),
+  ).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show 1 more idea" }));
+  expect(screen.getByRole("button", { name: "reader idea 11" })).toBeVisible();
+});
+
+it("filters the ideas that need an assessment, folded at ten, and shows all again for a list without the filter", async () => {
+  const user = userEvent.setup();
+  const ideas = keywordGroups([
+    row({ keyword: "assessed a", source: "opportunity", conversion: "low" }),
+    row({ keyword: "assessed b", source: "opportunity", conversion: "medium" }),
+    ...Array.from({ length: 11 }, (_, i) =>
+      row({ keyword: "open idea " + (i + 1), source: "opportunity" }),
+    ),
+  ]).ideas;
+  const view = (list: typeof ideas) => (
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={list} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>
+  );
+  const { rerender } = render(view(ideas));
+  // Ideas without an estimate are no difficult topic: the sentence says why, the filter lists them.
+  expect(document.querySelector("[data-slot=badge]")).toBeNull();
+  expect(
+    screen.getByText(/^No idea is recommended, because most/),
+  ).toBeVisible();
+  const filter = screen.getByRole("group", { name: "Filter keyword ideas" });
+  const all = within(filter).getByRole("button", { name: "All 13" });
+  expect(all).toHaveAttribute("aria-pressed", "true");
+  await user.click(
+    within(filter).getByRole("button", { name: "Needs assessment 11" }),
+  );
+  expect(screen.queryByRole("button", { name: "assessed a" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: /^open idea / })).toHaveLength(
+    10,
+  );
+  await user.click(screen.getByRole("button", { name: "Show 1 more idea" }));
+  expect(screen.getAllByRole("button", { name: /^open idea / })).toHaveLength(
+    11,
+  );
+  // A click on the chosen part keeps the list open.
+  await user.click(
+    within(filter).getByRole("button", { name: "Needs assessment 11" }),
+  );
+  expect(screen.getAllByRole("button", { name: /^open idea / })).toHaveLength(
+    11,
+  );
+  // The filtered list says what the reader can do, and its file says which ideas it holds.
+  const hint =
+    /^No check has estimated the chance to convert for these ideas yet\./;
+  expect(screen.getByText(hint)).toBeVisible();
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ideas");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  await user.click(
+    screen.getByRole("button", { name: "Export: Keyword ideas" }),
+  );
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Download CSV" }),
+  );
+  expect((click.mock.contexts[0] as HTMLAnchorElement).download).toMatch(
+    /^keyword-ideas-needs-assessment-\d{4}-\d{2}-\d{2}\.csv$/,
+  );
+  // Back to every idea: the list folds again.
+  await user.click(all);
+  expect(screen.queryByText(hint)).toBeNull();
+  expect(screen.getByRole("button", { name: "assessed a" })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Show 3 more ideas" }),
+  ).toBeVisible();
+  // A list where every idea waits hides the filter; the next mixed list starts from every idea, not the old choice.
+  await user.click(screen.getByRole("button", { name: "Needs assessment 11" }));
+  rerender(view(ideas.slice(2)));
+  expect(
+    screen.queryByRole("group", { name: "Filter keyword ideas" }),
+  ).toBeNull();
+  rerender(view(ideas));
+  expect(screen.getByRole("button", { name: "All 13" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "assessed a" })).toBeVisible();
+});
+
+it("labels a difficult topic, and an idea that passes needs no label", () => {
+  const assessed = keywordGroups([
+    row({ keyword: "battery a", source: "opportunity", conversion: "low" }),
+    row({ keyword: "battery b", source: "opportunity", conversion: "medium" }),
+  ]).ideas;
+  render(
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={assessed} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  const badge = screen.getByText("Difficult topic", {
+    selector: "[data-slot=badge]",
+  });
+  // The badge and the reason read as two words apart, not one run of text.
+  expect(badge.parentElement).toHaveTextContent(
+    /^Difficult topic No assessed idea has a high chance to convert\./,
+  );
+});
+
+it("marks the recommended keyword itself and keeps group counts out of table rows", () => {
+  const ideas = keywordGroups([
+    row({
+      keyword: "long battery life",
+      source: "opportunity",
+      difficulty: 10,
+      conversion: "high",
+      clicks: { now: 1, top10: 20, top3: 25, top1: 40 },
+    }),
+    row({ keyword: "battery life", source: "gap", difficulty: 70 }),
+  ]).ideas;
+  render(
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={ideas} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  expect(screen.getByText(/^1 idea is recommended/)).toBeVisible();
+  const keyword = screen
+    .getByRole("button", { name: "long battery life" })
+    .closest("tr")!;
+  expect(within(keyword).getByText("Recommended")).toBeVisible();
+  expect(screen.queryByText("Difficult topic")).toBeNull();
+  expect(screen.getAllByRole("row")).toHaveLength(2);
+});
+
+it("says in the popover whether an idea is recommended, and how ideas qualify", async () => {
+  const user = userEvent.setup();
+  renderMap([
+    row({
+      keyword: "mac app battery health",
+      source: "opportunity",
+      volume: 110,
+      difficulty: 4,
+      conversion: "high",
+      clicks: { now: 0, top10: 6, top3: 21, top1: 42 },
+    }),
+    // Easier and more searched, but its fit was never assessed: the reader must see why it is not recommended.
+    row({
+      keyword: "battery cycle count on macbook",
+      source: "gap",
+      volume: 480,
+      difficulty: 0,
+      clicks: { now: 0, top10: 4, top3: 29, top1: 60 },
+    }),
+  ]);
+  const map = screen.getByRole("group", { name: "Keyword opportunities" });
+  const seen = new Map<string, HTMLElement>();
+  for (let step = 1; step <= 2; step++) {
+    map.focus();
+    await user.keyboard(`${"{ArrowRight}".repeat(step)}{Enter}`);
+    const popover = await screen.findByTestId("seo-keyword-popover");
+    seen.set(within(popover).getByRole("heading").textContent!, popover);
+    expect(within(popover).getByText("How recommendations work")).toBeVisible();
+    if (step === 1) await user.keyboard("{Escape}");
+  }
+  const recommended = seen.get("mac app battery health")!;
+  const other = seen.get("battery cycle count on macbook")!;
+  // The fold states the position-3 floor and that the recommended order is only the default.
+  const open = screen.getByTestId("seo-keyword-popover");
+  await user.click(within(open).getByText("How recommendations work"));
+  expect(
+    within(open).getByText(
+      "Reaching position 3 would bring at least 5 more clicks a month.",
+    ),
+  ).toBeVisible();
+  expect(
+    within(open).getByText(
+      "By default, recommended ideas come first. Within each group, ideas with more extra clicks at position 3 come first, then those with more at position 10. Select a column heading, or use Sort by on your phone.",
+    ),
+  ).toBeVisible();
+  expect(recommended).toHaveTextContent("Recommended");
+  expect(recommended).toHaveTextContent("Why this idea is recommended");
+  expect(other).toHaveTextContent("Why this idea is not recommended");
+  expect(other).toHaveTextContent("Needs assessment");
 });

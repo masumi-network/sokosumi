@@ -53,6 +53,7 @@ import {
   listRecentStudioProjects,
   listStudioBatchAssets,
   openAssetStream,
+  readAssetBytes,
   toJobView,
 } from "@/services/image-studio-assets.service";
 
@@ -75,6 +76,24 @@ describe("image studio versions", () => {
     feedbackGroupByMock.mockResolvedValue([]);
     feedbackFindManyMock.mockResolvedValue([]);
     eventGroupByMock.mockResolvedValue([]);
+  });
+
+  it("cancels a private blob stream when it exceeds the byte limit", async () => {
+    const cancel = vi.fn();
+    getMock.mockResolvedValue({
+      statusCode: 200,
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(3));
+          controller.enqueue(new Uint8Array(3));
+        },
+        cancel,
+      }),
+    });
+    await expect(readAssetBytes("private-layout.png", 5)).rejects.toMatchObject(
+      { status: 422 },
+    );
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it("streams bytes only after re-authorizing, and never exposes a storage path", async () => {
@@ -178,6 +197,9 @@ describe("image studio versions", () => {
 
     const jobs = await listJobs({ ...SCOPE, limit: 10 });
 
+    expect(jobFindManyMock.mock.lastCall?.[0]?.where).toStrictEqual({
+      projectId: SCOPE.projectId,
+    });
     expect(jobs[0]!.retryMayDuplicateCharge).toBe(true);
     expect(jobs[1]!.retryMayDuplicateCharge).toBe(false);
   });
@@ -346,6 +368,7 @@ describe("listRecentStudioProjects", () => {
         where: {
           workspaceId: "workspace-1",
           mediaType: "IMAGE",
+          hiddenAt: null,
           project: {
             closedAt: null,
             hides: { none: { userId: "user-1" } },

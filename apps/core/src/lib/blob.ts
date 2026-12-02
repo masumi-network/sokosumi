@@ -30,7 +30,7 @@ import {
   type BlobUploadGrant,
   createBlobUploadGrant,
 } from "@/lib/blob-upload-grant";
-import { attachUploadToLogger } from "@/lib/evlog";
+import { attachUploadToLogger, recordCoreWarning } from "@/lib/evlog";
 import type { BlobFile } from "@/schemas/blob-file.schema";
 import type { TaskFileWorkerBinding } from "@/schemas/task-worker-context.schema";
 import type { UserFileUploadSession } from "@/schemas/user-file-upload.schema";
@@ -243,6 +243,52 @@ export async function createChatRoomFileUploadSession(
   });
 }
 
+const CHAT_ROOM_FILE_UPLOAD_LINK_VALID_MS = 15 * 60 * 1000;
+
+/**
+ * One-use link to attach a file to a room chat message (SOKD-511, for MCP).
+ * Core picks a unique final pathname and turns overwrite off, so Blob refuses
+ * a second PUT and the public URL is known before the upload. No state.
+ */
+export async function createChatRoomFileUploadLink(
+  userId: string,
+  roomId: string,
+  file: { filename: string; contentType: string; size: number },
+  token: string,
+): Promise<{ uploadUrl: string; url: string; expiresAt: string }> {
+  const base = buildUserChatRoomFilePathname(userId, roomId, file.filename);
+  const unique = crypto.randomUUID().replaceAll("-", "");
+  const dot = base.lastIndexOf(".");
+  const pathname =
+    dot > base.lastIndexOf("/") + 1
+      ? `${base.slice(0, dot)}-${unique}${base.slice(dot)}`
+      : `${base}-${unique}`;
+
+  const grant = await createBlobUploadGrant({
+    pathname,
+    contentType: file.contentType,
+    maximumSizeInBytes: file.size,
+    maxSizeBytes: file.size,
+    access: "public",
+    addRandomSuffix: false,
+    allowOverwrite: false,
+    token,
+    tokenValidMs: CHAT_ROOM_FILE_UPLOAD_LINK_VALID_MS,
+    urlValidMs: CHAT_ROOM_FILE_UPLOAD_LINK_VALID_MS,
+  });
+
+  // A read-write token is `vercel_blob_rw_{storeId}_{secret}`.
+  const storeId = token.split("_")[3]?.toLowerCase();
+  if (!storeId) {
+    throw new Error("BLOB_READ_WRITE_TOKEN names no Blob store");
+  }
+  return {
+    uploadUrl: grant.uploadUrl,
+    url: `https://${storeId}.public.blob.vercel-storage.com/${pathname}`,
+    expiresAt: grant.expiresAt,
+  };
+}
+
 export async function listUserUploads(
   userId: string,
   token: string,
@@ -292,6 +338,26 @@ export async function listUserUploads(
     );
 }
 
+/** A skipped upload, on the request's event or its own background event. */
+function warnBlobStorageUnset(
+  upload:
+    | "profile_image"
+    | "organization_logo"
+    | "project_logo"
+    | "coworker_image",
+) {
+  recordCoreWarning(
+    { operation: "blob_upload" },
+    {
+      message:
+        "Skipped an image upload, because blob storage is not configured",
+      why: "BLOB_READ_WRITE_TOKEN is unset",
+      fix: "Set BLOB_READ_WRITE_TOKEN to the read-write token of the Vercel Blob store.",
+    },
+    { skippedUpload: { kind: upload } },
+  );
+}
+
 /**
  * Uploads an image to Vercel Blob storage
  * Uses hash-based filename for automatic deduplication
@@ -311,9 +377,7 @@ export async function uploadProfileImage(
   }
 
   if (!env.BLOB_READ_WRITE_TOKEN) {
-    console.warn(
-      "[Blob] BLOB_READ_WRITE_TOKEN not configured, skipping image upload",
-    );
+    warnBlobStorageUnset("profile_image");
     return null;
   }
 
@@ -372,9 +436,7 @@ export async function uploadOrganizationLogoBytes(params: {
 }): Promise<string | null> {
   const env = getEnv();
   if (!env.BLOB_READ_WRITE_TOKEN) {
-    console.warn(
-      "[Blob] BLOB_READ_WRITE_TOKEN not configured, skipping org logo upload",
-    );
+    warnBlobStorageUnset("organization_logo");
     return null;
   }
 
@@ -421,9 +483,7 @@ export async function uploadProjectLogoBytes(params: {
 }): Promise<string | null> {
   const env = getEnv();
   if (!env.BLOB_READ_WRITE_TOKEN) {
-    console.warn(
-      "[Blob] BLOB_READ_WRITE_TOKEN not configured, skipping project logo upload",
-    );
+    warnBlobStorageUnset("project_logo");
     return null;
   }
 
@@ -533,9 +593,7 @@ export async function uploadCoworkerImage(params: {
 }): Promise<string | null> {
   const env = getEnv();
   if (!env.BLOB_READ_WRITE_TOKEN) {
-    console.warn(
-      "[Blob] BLOB_READ_WRITE_TOKEN not configured, skipping coworker image upload",
-    );
+    warnBlobStorageUnset("coworker_image");
     return null;
   }
 

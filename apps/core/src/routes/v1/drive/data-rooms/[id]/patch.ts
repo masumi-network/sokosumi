@@ -12,6 +12,7 @@ import {
   toDataRoomDto,
   updateDataRoomRequestSchema,
 } from "@/schemas/data-room.schema";
+import { workspaceCompanyLegal } from "@/services/company.service";
 import { updateDataRoomSettings } from "@/services/data-room-members.service";
 
 const route = withCoworkerContextHeaderParameters(
@@ -19,7 +20,7 @@ const route = withCoworkerContextHeaderParameters(
     method: "patch",
     path: "/{id}",
     description:
-      "Change a data room's settings: title, welcome note, logo, allowed email domains, when it closes, downloads, watermark and first-visit notices.",
+      "Change a data room's settings: title, welcome note, Company page, logo, allowed email domains, when it closes, downloads, watermark and first-visit notices.",
     tags: ["Drive"],
     request: {
       params: z.object({ id: z.string().uuid() }),
@@ -57,6 +58,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         ? { expiresAt: expiresAt ? new Date(expiresAt) : null }
         : {}),
     });
-    return ok(c, dataRoomSchema.parse(toDataRoomDto(room)));
+    return ok(
+      c,
+      dataRoomSchema.parse(
+        toDataRoomDto(room, await workspaceCompanyLegal(room.workspaceId)),
+      ),
+    );
   });
 }

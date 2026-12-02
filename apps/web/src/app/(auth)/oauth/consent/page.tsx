@@ -1,7 +1,4 @@
-import {
-  hasCoreApiOAuthScope,
-  hasOfflineAccessOAuthScope,
-} from "@sokosumi/utils";
+import { hasCoreApiOAuthScope, isCmoMcpOnlyOAuthScope } from "@sokosumi/utils";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
@@ -21,6 +18,7 @@ import {
 } from "@/lib/auth/auth.utils";
 
 import { ConsentActions } from "./consent-actions";
+import { ConsentDetails } from "./consent-details";
 
 export const instant = false;
 
@@ -38,7 +36,10 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
     buildSignedOAuthQueryFromSearchParams(oauthSearchParams);
   const scope = oauthSearchParams.get("scope");
   const requestsCoreApi = hasCoreApiOAuthScope(scope);
-  const requestsOfflineAccess = hasOfflineAccessOAuthScope(scope);
+  const requestsCmoMcpOnly = isCmoMcpOnlyOAuthScope(scope);
+  // Read from the signed query, not the raw one. Core verifies the signature
+  // when the person answers; a tampered value fails there.
+  const redirectUri = new URLSearchParams(signedOAuthQuery).get("redirect_uri");
 
   if (!client_id) {
     return (
@@ -94,28 +95,24 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
     <div className="container mx-auto max-w-md py-8">
       <Card>
         <CardHeader>
-          <CardTitle>{t("title")}</CardTitle>
+          <CardTitle>
+            {requestsCmoMcpOnly ? t("cmoTitle") : t("title")}
+          </CardTitle>
           <CardDescription>
-            {requestsCoreApi ? t("descriptionWithApi") : t("description")}
+            {requestsCoreApi
+              ? t("descriptionWithApi")
+              : requestsCmoMcpOnly
+                ? t("descriptionWithCmoMcp")
+                : t("description")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div>
-            <p className="mb-1 font-semibold">
-              {client.client_name || client.client_id}
-            </p>
-            <p className="text-muted-foreground text-sm">{t("wantsAccess")}</p>
-            {requestsCoreApi ? (
-              <p className="text-muted-foreground mt-2 text-sm">
-                {t("apiAccessNotice")}
-              </p>
-            ) : null}
-            {requestsOfflineAccess ? (
-              <p className="text-muted-foreground mt-2 text-sm">
-                {t("offlineAccessNotice")}
-              </p>
-            ) : null}
-          </div>
+          <ConsentDetails
+            clientName={client.client_name || client.client_id || client_id}
+            scope={scope}
+            redirectUri={redirectUri}
+            selfRegistered={client.selfRegistered}
+          />
 
           <ConsentActions oauthQuery={signedOAuthQuery} />
         </CardContent>

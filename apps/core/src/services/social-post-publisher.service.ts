@@ -18,13 +18,18 @@ import {
   SOCIAL_POST_ATTEMPT_TOOL_SLUGS,
 } from "@/clients/social-post-providers";
 import { publishSocialPostFirstComment } from "@/clients/social-post-providers/first-comment";
+import { ZERNIO_LINKEDIN_CREATE_POST } from "@/clients/social-post-providers/linkedin";
 import { socialPostPublishedUrl } from "@/clients/social-post-providers/published-url";
 import { ComposioPublishOutcomeUnknownError } from "@/clients/social-post-providers/tools";
 import type {
   SocialPostPublishContext,
   SocialPostPublishResult,
+  TikTokPostSettings,
 } from "@/clients/social-post-providers/types";
+import { ZERNIO_TIKTOK_CREATE_POST } from "@/clients/social-post-providers/zernio-tiktok";
+import { getZernioAccountId } from "@/clients/zernio.client";
 import {
+  requireOwnTikTokAppAllowed,
   requireSocialProviderEnabled,
   socialProviderProjectSelect,
   socialProviderWorkspaceForProject,
@@ -38,6 +43,8 @@ import {
 } from "@/helpers/social-post-media";
 import {
   classifyPublishError,
+  PLATFORM_PAUSED,
+  type PublishErrorClassification,
   SocialPostTextLimitError,
   shouldRequestReauthorization,
 } from "@/helpers/social-post-publish-errors";
@@ -50,12 +57,19 @@ import {
 } from "@/helpers/social-post-quote";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
-import { EVAL_CONNECTED_ACCOUNT_PREFIX } from "@/lib/evals/eval-guard";
+import { evalWorkspaceIds, isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
+import {
+  EVAL_CONNECTED_ACCOUNT_PREFIX,
+  isEvalSocialAccount,
+} from "@/lib/evals/eval-social-account";
+import { recordCoreError, recordCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { CoworkerAuthenticationContext } from "@/middleware/auth";
 import { isCmoSubscribed } from "@/services/cmo-billing.service";
 import { CMO_PAUSED, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
+import { studioVideoOfMedia } from "@/services/image-studio-drive.service";
 import {
-  projectExecutorUserId,
+  connectionExecutorUserId,
   requireLockedOpenProject,
   requireScopedProject,
 } from "@/services/project-social-connections.service";
@@ -67,12 +81,17 @@ import { recordSocialStudioAdEvents } from "@/services/social-studio-events.serv
 import { resolveXSubscriptionType } from "@/services/x-subscription-tier.service";
 
 export const LEASE_MS = 5 * 60_000;
+const SOCIAL_POST_PUBLISH_OPERATION = "social_post_publish";
 export const MAX_ATTEMPTS = 3;
 /** A retry never lands later than this after the planned time. */
 export const RETRY_WINDOW_MS = 15 * 60_000;
 /** A post first seen this long after its planned time is missed, not published. */
 export const MISSED_AFTER_MS = 60 * 60_000;
 export const RETRY_BACKOFF_MS = [60_000, 180_000] as const;
+/** While a network pauses our posting, a post tries again this much later. */
+export const PAUSED_RETRY_MS = 60 * 60_000;
+/** How long after its first try a paused post keeps waiting before it fails. */
+export const PAUSED_HOLD_MS = 24 * 60 * 60_000;
 
 /** Leave time for session cleanup and durable settlement before runtime/lease expiry. */
 const PUBLISH_BUDGET_MS = 240_000;
@@ -80,6 +99,10 @@ const SETTLEMENT_RESERVE_MS = 20_000;
 
 const REVISION_CONFLICT_MESSAGE = "Social post was modified, reload and retry";
 const CONNECTION_INACTIVE_ERROR = "Social connection needs reconnecting";
+/** A test copy schedules real posts and never sends one (ADR 0073). */
+export const TEST_COPY_NEVER_PUBLISHES = "A test copy never publishes";
+export const EVAL_REAL_ACCOUNT_NEVER_PUBLISHES =
+  "An eval lane publishes only on its stand-in accounts";
 const PROJECT_CLOSED_ERROR =
   "Cannot publish Social posts in a closing or closed Project";
 const AUTHORIZATION_REVOKED_ERROR =
@@ -108,6 +131,7 @@ export interface PublishDueSocialPostsResult {
 }
 
 export interface PublishSocialPostNowInput {
+  tikTokSettings?: TikTokPostSettings;
   projectId: string;
   workspaceId: string;
   userId: string;
@@ -123,6 +147,7 @@ const publisherInclude = {
   socialConnection: {
     select: {
       id: true,
+      executorProjectId: true,
       provider: true,
       status: true,
       composioConnectedAccountId: true,
@@ -169,6 +194,7 @@ type AttemptTrigger = "scheduler" | "publish_now";
 type AttemptOutcome = "published" | "retried" | "failed" | "missed" | "skipped";
 
 interface AttemptOptions {
+  tikTokSettings?: TikTokPostSettings;
   trigger: AttemptTrigger;
   actorUserId?: string;
   execution?: PublishDueSocialPostsInput;
@@ -208,10 +234,18 @@ async function settle(
     },
   });
   if (result.count === 0) {
-    console.warn("[social-post-publisher] Lost lease; leaving post untouched", {
-      postId: post.id,
-      status: data.status,
-    });
+    // The publish-now route awaits this; the cron runs it as background work.
+    recordCoreWarning(
+      {
+        operation: SOCIAL_POST_PUBLISH_OPERATION,
+        socialPost: { id: post.id, status: data.status },
+      },
+      {
+        message: "Left a Social post untouched after losing its publish lease",
+        why: "Another worker took over the post's publish lease first",
+        fix: "Nothing to do: the worker that holds the lease settles the post.",
+      },
+    );
     return false;
   }
   if (
@@ -253,7 +287,9 @@ async function settleRetry(
         {
           status: "FAILED",
           lastError: PROJECT_CLOSED_ERROR,
-          attemptCount: data.attemptCount,
+          ...(data.attemptCount !== undefined
+            ? { attemptCount: data.attemptCount }
+            : {}),
         },
         tx,
       );
@@ -302,10 +338,13 @@ async function checkProjectPublishingAccess(
   attemptId?: string,
 ): Promise<AttemptOutcome | null> {
   try {
-    await requireScopedProject(post, {
+    const project = await requireScopedProject(post, {
       requireOpen: true,
       closedMessage: PROJECT_CLOSED_ERROR,
     });
+    // The last check before the provider: whatever claimed this post, a test
+    // copy's post stays here (ADR 0073).
+    if (project.testCopyOfProjectId) throw conflict(TEST_COPY_NEVER_PUBLISHES);
     return null;
   } catch (error) {
     if (
@@ -324,7 +363,10 @@ async function checkProjectPublishingAccess(
     }
     const settled = await settle(post, {
       status: "FAILED",
-      lastError: PROJECT_CLOSED_ERROR,
+      lastError:
+        error.message === TEST_COPY_NEVER_PUBLISHES
+          ? TEST_COPY_NEVER_PUBLISHES
+          : PROJECT_CLOSED_ERROR,
     });
     return settled ? "failed" : "skipped";
   }
@@ -702,11 +744,28 @@ async function attemptPublish(
         socialProviderWorkspaceForProject(post.project),
       ) !== null,
   );
-  if (disabledProvider) {
-    const message = socialProviderUnavailableMessage(
-      disabledProvider,
-      socialProviderWorkspaceForProject(post.project),
-    );
+  // Our own TikTok app's connections publish only where it is allowed.
+  const ownTikTokApp =
+    provider === "tiktok" &&
+    !!post.socialConnection &&
+    !getZernioAccountId(post.socialConnection.composioConnectedAccountId) &&
+    !isEvalSocialAccount(post.socialConnection.composioConnectedAccountId);
+  let closedMessage = disabledProvider
+    ? socialProviderUnavailableMessage(
+        disabledProvider,
+        socialProviderWorkspaceForProject(post.project),
+      )
+    : null;
+  if (!closedMessage && ownTikTokApp) {
+    try {
+      requireOwnTikTokAppAllowed(post.project);
+    } catch (error) {
+      if (!(error instanceof HTTPException)) throw error;
+      closedMessage = error.message;
+    }
+  }
+  if (closedMessage) {
+    const message = closedMessage;
     await prisma.socialPostPublishAttempt.create({
       data: {
         socialPostId: post.id,
@@ -715,7 +774,7 @@ async function attemptPublish(
         actorUserId: options.actorUserId ?? null,
         finishedAt: now,
         outcome: "failed_permanent",
-        errorKind: `provider_coming_soon:${disabledProvider}`,
+        errorKind: `provider_coming_soon:${disabledProvider ?? provider}`,
         providerOutcome: message,
       },
       select: { id: true },
@@ -820,13 +879,22 @@ async function attemptPublish(
     return settled ? "failed" : "skipped";
   }
 
+  const zernio = Boolean(
+    getZernioAccountId(connection.composioConnectedAccountId),
+  );
+  const toolSlug =
+    zernio && provider === "tiktok"
+      ? ZERNIO_TIKTOK_CREATE_POST
+      : zernio && provider === "linkedin"
+        ? ZERNIO_LINKEDIN_CREATE_POST
+        : SOCIAL_POST_ATTEMPT_TOOL_SLUGS[provider];
   const attempt = await prisma.socialPostPublishAttempt.create({
     data: {
       socialPostId: post.id,
       attempt: await nextAttemptNumber(post.id),
       trigger: options.trigger,
       actorUserId: options.actorUserId ?? null,
-      toolSlug: SOCIAL_POST_ATTEMPT_TOOL_SLUGS[provider],
+      toolSlug,
     },
     select: { id: true },
   });
@@ -897,14 +965,26 @@ async function attemptPublish(
       attempt.id,
     );
     if (projectOutcome) return projectOutcome;
+    const studioVideo = await studioVideoOfMedia(post.projectId, media);
     const context: SocialPostPublishContext = {
+      // Zernio's idempotency key, and the first comment it posts itself.
+      ...(zernio && { postId: post.id }),
+      ...(zernio && post.firstComment
+        ? { firstComment: post.firstComment }
+        : {}),
       provider,
       connectedAccountId: connection.composioConnectedAccountId,
-      executorUserId: projectExecutorUserId(post.projectId),
+      executorUserId: connectionExecutorUserId({
+        projectId: post.projectId,
+        executorProjectId: connection.executorProjectId,
+      }),
       externalAccountId: connection.externalAccountId,
       externalHandle: connection.externalHandle,
       text: post.text,
+      tikTokSettings: options.tikTokSettings,
       ...(quote.externalId ? { quoteExternalId: quote.externalId } : {}),
+      ...(studioVideo.talking ? { aiGenerated: true } : {}),
+      ...(studioVideo.reel ? { reel: true } : {}),
       media,
       signal,
     };
@@ -935,37 +1015,65 @@ async function attemptPublish(
       retryAt !== null &&
       post.scheduledAt !== null &&
       retryAt.getTime() <= retryWindowStart.getTime() + RETRY_WINDOW_MS;
-    console.warn("[social-post-publisher] Publish attempt failed", {
-      postId: post.id,
-      attempt: attemptCount,
-      kind: classified.kind,
-      retrying,
-    });
+    const providerError =
+      error instanceof ThreadPartPublishError ? error.cause : error;
+    // A thread that stopped partway keeps the usual path: moving it could
+    // post its first part again.
+    const paused =
+      classified.kind === PLATFORM_PAUSED && post.threadParts.length === 0;
+    // The provider's error can quote the post, so content-free metadata only.
+    recordCoreWarning(
+      {
+        operation: SOCIAL_POST_PUBLISH_OPERATION,
+        socialPost: { id: post.id, attempt: attemptCount, provider },
+      },
+      {
+        message: "A Social post publish attempt failed",
+        why: retrying
+          ? "The provider call failed with a transient error"
+          : "The provider call failed and the post will not be retried",
+        fix: retrying
+          ? "Nothing to do: the publisher retries the post."
+          : "The post is marked failed with the reason on its publish attempt; the user can reschedule it.",
+      },
+      {
+        failure: messageSafeErrorFields(providerError),
+        publishFailure: { kind: classified.kind, retrying },
+      },
+    );
     await prisma.socialPostPublishAttempt.update({
       where: { id: attempt.id },
       data: {
         finishedAt,
-        outcome: retrying ? "failed_transient" : "failed_permanent",
+        outcome: retrying || paused ? "failed_transient" : "failed_permanent",
         errorKind: classified.kind,
         providerOutcome: classified.summary,
         externalId: null,
       },
     });
-    const providerError =
-      error instanceof ThreadPartPublishError ? error.cause : error;
     if (shouldRequestReauthorization(providerError, classified)) {
       try {
         await prisma.projectSocialConnection.updateMany({
           where: { id: connection.id, status: "active" },
           data: { status: "reauthorization_required" },
         });
-      } catch {
-        console.warn(
-          "[social-post-publisher] Could not flag connection for reconnect",
-          { postId: post.id, connectionId: connection.id },
+      } catch (flagError) {
+        recordCoreWarning(
+          {
+            operation: SOCIAL_POST_PUBLISH_OPERATION,
+            socialPost: { id: post.id },
+            socialConnection: { id: connection.id },
+          },
+          {
+            message: "Could not flag a Social connection for reconnect",
+            why: "The database update failed",
+            fix: "The post still failed; the next publish to this connection flags it again. If this repeats, read the database error under cause.",
+            cause: flagError,
+          },
         );
       }
     }
+    if (paused) return holdPausedPost(post, provider, finishedAt, classified);
     if (retrying) {
       return settleRetry(post, {
         status: "SCHEDULED",
@@ -990,7 +1098,7 @@ async function attemptPublish(
       finishedAt,
       outcome: "succeeded",
       errorKind: null,
-      toolSlug: published.toolSlug ?? SOCIAL_POST_ATTEMPT_TOOL_SLUGS[provider],
+      toolSlug: published.toolSlug ?? toolSlug,
       providerOutcome:
         published.providerOutcome ??
         (media.length > 0 ? `published, ${media.length} media` : "published"),
@@ -1007,26 +1115,91 @@ async function attemptPublish(
     attemptCount,
   });
   const firstComment = post.firstComment?.trim() ?? "";
-  if (settled && firstComment && published.externalId) {
+  if (
+    settled &&
+    firstComment &&
+    published.externalId &&
+    !published.firstCommentIncluded
+  ) {
     try {
       await publishSocialPostFirstComment({
         provider,
         subscriptionType,
         connectedAccountId: connection.composioConnectedAccountId,
-        executorUserId: projectExecutorUserId(post.projectId),
+        executorUserId: connectionExecutorUserId({
+          projectId: post.projectId,
+          executorProjectId: connection.executorProjectId,
+        }),
         externalAccountId: connection.externalAccountId,
         externalId: lastExternalId ?? published.externalId,
         text: firstComment,
         signal,
       });
-    } catch {
-      console.warn("[social-post-publisher] First comment failed", {
-        postId: post.id,
-        provider,
-      });
+    } catch (commentError) {
+      // The provider's error can quote the comment, so content-free metadata only.
+      recordCoreWarning(
+        {
+          operation: SOCIAL_POST_PUBLISH_OPERATION,
+          socialPost: { id: post.id, provider },
+        },
+        {
+          message: "Published a Social post without its first comment",
+          why: "The provider call for the first comment failed",
+          fix: "The post is live; the user can add the comment by hand.",
+        },
+        { failure: messageSafeErrorFields(commentError) },
+      );
     }
   }
   return settled ? "published" : "skipped";
+}
+
+/**
+ * A network paused our app's posting (X's monthly spend cap): our limit, not
+ * the owner's. The post moves an hour on and starts its tries afresh, so it
+ * goes out once posting works again; a day after its first try it fails in
+ * our words. Each pause raises the `x_posting_paused` alert for us.
+ */
+async function holdPausedPost(
+  post: ClaimedPost,
+  provider: SocialPostProvider,
+  finishedAt: Date,
+  classified: PublishErrorClassification,
+): Promise<AttemptOutcome> {
+  const first = await prisma.socialPostPublishAttempt.findFirst({
+    where: { socialPostId: post.id },
+    orderBy: { attempt: "asc" },
+    select: { startedAt: true },
+  });
+  const since = first?.startedAt ?? finishedAt;
+  const holding = finishedAt.getTime() - since.getTime() < PAUSED_HOLD_MS;
+  recordCoreError(
+    {
+      operation: SOCIAL_POST_PUBLISH_OPERATION,
+      socialPost: { id: post.id, provider },
+    },
+    {
+      message: `${socialPostProviderLabel(provider)} paused our posting`,
+      why: "The network answered that our app's monthly spend cap is reached",
+      fix: holding
+        ? "Raise or reset the cap in the network's developer portal; held posts go out within the hour after."
+        : "Raise or reset the cap; this post waited a day and failed, so the owner's Cuso writes it again or the owner reschedules it.",
+    },
+    { alert: `${provider}_posting_paused`, holding },
+  );
+  if (!holding) {
+    const settled = await settle(post, {
+      status: "FAILED",
+      lastError: `${socialPostProviderLabel(provider)} paused our posting for a day, so this post didn't go out.`,
+    });
+    return settled ? "failed" : "skipped";
+  }
+  return settleRetry(post, {
+    status: "SCHEDULED",
+    scheduledAt: new Date(finishedAt.getTime() + PAUSED_RETRY_MS),
+    attemptCount: 0,
+    lastError: classified.summary,
+  });
 }
 
 type ClaimResult = { post: ClaimedPost } | "none" | "lost";
@@ -1070,7 +1243,9 @@ async function claimDuePost(held: string[]): Promise<ClaimResult> {
   const now = new Date();
   const candidate = await prisma.socialPost.findFirst({
     where: {
-      // An eval lane's posts sit on stand-in accounts: never publish them.
+      // An eval lane never publishes: not its stand-in accounts, and not a
+      // real account someone connected inside a lane.
+      workspaceId: { notIn: await evalWorkspaceIds() },
       NOT: {
         socialConnection: {
           is: {
@@ -1083,7 +1258,12 @@ async function claimDuePost(held: string[]): Promise<ClaimResult> {
       OR: [
         {
           status: "SCHEDULED",
-          project: { closingAt: null, closedAt: null },
+          // A test copy's due post is held, never sent (ADR 0073).
+          project: {
+            closingAt: null,
+            closedAt: null,
+            testCopyOfProjectId: null,
+          },
           ...(held.length > 0 && { projectId: { notIn: held } }),
           scheduledAt: { lte: now },
           OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
@@ -1208,9 +1388,12 @@ export async function publishSocialPostNow(
   if (paused.length > 0) throw conflict(CMO_PAUSED);
   const { post, now, leaseToken, movedQuotes } = await serializableTransaction(
     async (tx) => {
-      await requireLockedOpenProject(tx, input, {
+      const project = await requireLockedOpenProject(tx, input, {
         closedMessage: PROJECT_CLOSED_ERROR,
       });
+      if (project.testCopyOfProjectId) {
+        throw conflict(TEST_COPY_NEVER_PUBLISHES);
+      }
       const post = await tx.socialPost.findFirst({
         where: {
           id: input.postId,
@@ -1233,6 +1416,16 @@ export async function publishSocialPostNow(
           `Thread part ${post.publishingThreadPartPosition} has an unconfirmed publishing result. Check X before retrying to avoid a duplicate post.`,
         );
       }
+      // An eval lane publishes on its stand-in accounts only, never a real one.
+      if (
+        (await isEvalWorkspaceNow(tx, input.workspaceId)) &&
+        !(
+          post.socialConnection &&
+          isEvalSocialAccount(post.socialConnection.composioConnectedAccountId)
+        )
+      ) {
+        throw conflict(EVAL_REAL_ACCOUNT_NEVER_PUBLISHES);
+      }
       requireSocialProviderEnabled(post.provider, post.project);
       if (post.socialConnection) {
         requireSocialProviderEnabled(
@@ -1240,6 +1433,10 @@ export async function publishSocialPostNow(
           post.project,
         );
       }
+      if (post.provider === "tiktok" && !input.tikTokSettings)
+        throw badRequest(
+          "Choose the TikTok audience and confirm the music usage before publishing",
+        );
       if (post.status === "DRAFT") {
         if (!post.socialConnection) {
           throw badRequest("A social connection is required to publish a post");
@@ -1321,7 +1518,11 @@ export async function publishSocialPostNow(
       socialConnection: post.socialConnection,
       project: post.project,
     },
-    { trigger: "publish_now", actorUserId: input.userId },
+    {
+      trigger: "publish_now",
+      actorUserId: input.userId,
+      tikTokSettings: input.tikTokSettings,
+    },
   );
   return {
     ...(await getSocialPost({

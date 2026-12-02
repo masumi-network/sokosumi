@@ -1,0 +1,124 @@
+apps/core/scripts/soko-bot-lab.mts | resetLabState | sokoBotDelegation.findMany
+apps/core/scripts/soko-bot-trace.mts | traceTurn | read .delegations
+apps/core/scripts/soko-bot-trace.mts | traceTurn | read .delegations
+apps/core/scripts/soko-bot-trace.mts | traceTurn | read .delegations
+apps/core/scripts/soko-bot-trace.mts | traceTurn | relation delegations
+apps/core/src/helpers/soko-bot-delegation-job.ts | delegationJobLink | scope.networkTable("soko_bot_delegation_job")
+apps/core/src/helpers/soko-bot-delegation-job.ts | delegationJobLink | sharedTable("soko_bot_delegation")
+apps/core/src/helpers/soko-bot-delegation-job.ts | delegationJobReadInclude | relation jobLink
+apps/core/src/helpers/soko-bot-delegation-job.ts | readDelegationReservation | read .jobLink
+apps/core/src/helpers/soko-bot-delegation-job.ts | readDelegationReservation | relation jobLink
+apps/core/src/helpers/soko-bot-delegation-job.ts | readDelegationReservation | scope.networkTable("soko_bot_delegation_job")
+apps/core/src/helpers/soko-bot-delegation-job.ts | readDelegationReservation | sharedTable("soko_bot_delegation")
+apps/core/src/helpers/soko-bot-delegation-job.ts | readDelegationReservation | sokoBotDelegation.findUnique
+apps/core/src/helpers/soko-bot-delegation-job.ts | withDelegationJobIds | read .delegations
+apps/core/src/helpers/soko-bot-delegation-job.ts | withDelegationJobIds | read .delegations
+apps/core/src/helpers/soko-bot-delegation-job.ts | withDelegationJobIds | relation delegations
+apps/core/src/helpers/soko-bot-delegation-job.ts | withDelegationJobIds | scope.networkTable("soko_bot_delegation_job")
+apps/core/src/helpers/task-visibility.ts | buildSokoBotScopeJobWhere | relation delegationJobs
+apps/core/src/lib/soko-bot/decision-receipts.ts | expandEvalTurnChains | sokoBotDelegation.findMany
+apps/core/src/lib/soko-bot/done-check.ts | requestTurnIds | sokoBotDelegation.findMany
+apps/core/src/lib/soko-bot/done-check.ts | waitingOnOthers | sokoBotDelegation.findFirst
+apps/core/src/lib/soko-bot/job-visibility.ts | buildSokoBotReaderJobVisibilitySql | netTable("soko_bot_delegation_job")
+apps/core/src/lib/soko-bot/job-visibility.ts | buildSokoBotReaderJobVisibilitySql | sharedTable("soko_bot_delegation")
+apps/core/src/lib/soko-bot/request-chain.ts | linkedTurnIds | sokoBotDelegation.findMany
+apps/core/src/schemas/soko-bot.schema.ts | (module) | relation delegations
+apps/core/src/services/evals/eval-a2a.ts | loadA2aChain | read .delegations
+apps/core/src/services/evals/eval-a2a.ts | loadA2aChain | relation delegations
+apps/core/src/services/soko-bot-activity-stats.service.ts | ownActivity | relation sokoBotDelegations
+apps/core/src/services/soko-bot-chat.service.ts | loadChatLinkedTurn | read .delegations
+apps/core/src/services/soko-bot-chat.service.ts | loadChatLinkedTurn | relation delegations
+apps/core/src/services/soko-bot-control-plane.service.ts | getForAdmin | relation delegations
+apps/core/src/services/soko-bot-control-plane.service.ts | getTurn | relation delegations
+apps/core/src/services/soko-bot-control-plane.service.ts | listTurns | relation delegations
+apps/core/src/services/soko-bot-control-plane.service.ts | startAdmittedTurn | sokoBotDelegation.updateMany
+apps/core/src/services/soko-bot-control-plane.service.ts | startAdmittedTurn | sokoBotDelegation.updateMany
+apps/core/src/services/soko-bot-events-sync.service.ts | markPreprodSeen | sokoBotDelegation.updateMany
+apps/core/src/services/soko-bot-events-sync.service.ts | markSeen | sokoBotDelegation.update
+apps/core/src/services/soko-bot-events-sync.service.ts | readSharedSchemaPage | relation jobLink
+apps/core/src/services/soko-bot-events-sync.service.ts | readSharedSchemaPage | relation jobLink
+apps/core/src/services/soko-bot-events-sync.service.ts | readSharedSchemaPage | sokoBotDelegation.findMany
+apps/core/src/services/soko-bot-events-sync.service.ts | readSplitDelegationPage | netTable("soko_bot_delegation_job")
+apps/core/src/services/soko-bot-events-sync.service.ts | readSplitDelegationPage | sharedTable("soko_bot_delegation")
+apps/core/src/services/soko-bot-lab-scenario.service.ts | loadLabScenarioTurn | read .delegations
+apps/core/src/services/soko-bot-lab-scenario.service.ts | loadLabScenarioTurn | relation delegations
+apps/core/src/services/soko-bot-lab-scenario.service.ts | loadLabScenarioTurn | relation delegations
+apps/core/src/services/soko-bot-lab-scenario.service.ts | startLabScenarioTurn | sokoBotDelegation.findFirst
+apps/core/src/services/soko-bot-lab.service.ts | simulateSokoBotTaskEvent | sokoBotDelegation.findFirst
+apps/core/src/services/soko-bot-lab.service.ts | simulateSokoBotTaskEvent | sokoBotDelegation.findMany
+apps/core/src/services/soko-bot-lab.service.ts | simulateSokoBotTaskEvent | sokoBotDelegation.findUnique
+apps/core/src/services/soko-bot-lab.service.ts | simulateSokoBotTaskEvent | sokoBotDelegation.update
+apps/core/src/services/soko-bot-lab.service.ts | simulateSokoBotTaskEvent | sokoBotDelegation.update
+apps/core/src/services/soko-bot-proactive.service.ts | findAttentionItems | sokoBotDelegation.findMany
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sharedTable("soko_bot_delegation")
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.create
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.create
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.findUnique
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.findUnique
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.update
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.update
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.update
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.update
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | write delegationJobLink
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | write delegationJobLink
+apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | scope.networkTable("soko_bot_delegation_job")
+apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | sharedTable("soko_bot_delegation")
+apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | sharedTable("soko_bot_delegation")
+apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | sokoBotDelegation.updateMany
+apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | write delegationJobLink
+apps/core/src/services/soko-bot-runtime/delegated-poll.ts | repeatedPollRefusal | relation jobLink
+apps/core/src/services/soko-bot-runtime/delegated-poll.ts | repeatedPollRefusal | sharedTable("soko_bot_delegation")
+apps/core/src/services/soko-bot-runtime/delegated-poll.ts | repeatedPollRefusal | sokoBotDelegation.findFirst
+apps/core/src/services/soko-bot-runtime/delegated-poll.ts | repeatedPollRefusal | work.scope.networkTable("soko_bot_delegation_job")
+apps/core/src/services/soko-bot-runtime/media-checks.ts | mayMakeMediaForOwner | sokoBotDelegation.findMany
+apps/core/src/services/soko-bot-runtime/task-creation.ts | createTask | sokoBotDelegation.create
+apps/core/src/services/soko-bot-runtime/task-mutations.ts | applyTaskMutation | sokoBotDelegation.create
+apps/core/src/services/soko-bot-runtime/task-mutations.ts | applyTaskMutation | sokoBotDelegation.create
+apps/core/src/services/soko-bot-runtime/task-mutations.ts | assignTask | sokoBotDelegation.create
+apps/core/src/services/soko-bot-runtime/task-replies.ts | persist | sokoBotDelegation.create
+apps/core/src/services/soko-bot-runtime/task-replies.ts | updateAssignedTask | sokoBotDelegation.create
+apps/core/src/services/soko-bot-schedule.service.ts | deleteSpentOneTimeSchedules | scope.networkTable("soko_bot_delegation_job")
+apps/core/src/services/soko-bot-schedule.service.ts | deleteSpentOneTimeSchedules | sharedTable("soko_bot_delegation")
+apps/core/src/services/soko-bot-schedule.service.ts | deleteWatchedWorkSchedules | scope.networkTable("soko_bot_delegation_job")
+apps/core/src/services/soko-bot-schedule.service.ts | deleteWatchedWorkSchedules | sharedTable("soko_bot_delegation")
+apps/core/src/services/soko-bot-schedule.service.ts | retireWatchedWorkSchedules | scope.networkTable("soko_bot_delegation_job")
+apps/core/src/services/soko-bot-schedule.service.ts | retireWatchedWorkSchedules | sharedTable("soko_bot_delegation")
+apps/core/src/services/soko-bot-schedule.service.ts | schedulesWithOutstandingChildWork | scope.networkTable("soko_bot_delegation_job")
+apps/core/src/services/soko-bot-schedule.service.ts | schedulesWithOutstandingChildWork | sharedTable("soko_bot_delegation")
+apps/core/src/services/soko-bot-spawned-task-adoption.service.ts | adoptCoworkerSpawnedTasks | relation sokoBotDelegations
+apps/core/src/services/soko-bot-spawned-task-adoption.service.ts | adoptCoworkerSpawnedTasks | sokoBotDelegation.createMany
+apps/core/src/services/soko-bot-spawned-task-adoption.service.ts | adoptCoworkerSpawnedTasks | sokoBotDelegation.createMany
+apps/core/src/services/soko-bot-spawned-task-adoption.service.ts | adoptCoworkerSpawnedTasks | sokoBotDelegation.findMany
+apps/core/src/services/soko-bot-stats.service.ts | getSokoBotDailyStats | sokoBotDelegation.findMany
+apps/core/src/services/soko-bot-taskboard-sync.service.ts | readTaskPage | relation sokoBotDelegations
+apps/core/src/services/soko-bot-taskboard-sync.service.ts | readTaskPage | relation sokoBotDelegations
+apps/core/src/services/soko-bot-taskboard-sync.service.ts | syncBot | read .sokoBotDelegations
+apps/core/src/services/soko-bot-usage.service.ts | delegatedCreditsSpent | relation jobLink
+apps/core/src/services/soko-bot-usage.service.ts | delegatedCreditsSpent | relation jobLink
+apps/core/src/services/soko-bot-usage.service.ts | delegatedCreditsSpent | sokoBotDelegation.findMany
+apps/core/src/services/soko-bot-usage.service.ts | splitDelegatedUnits | scope.networkTable("soko_bot_delegation_job")
+apps/core/src/services/soko-bot-usage.service.ts | splitDelegatedUnits | sharedTable("soko_bot_delegation")
+apps/core/src/services/task-interest-summary.ts | delegationWakeCovers | sokoBotDelegation.findFirst
+apps/core/src/services/team-standup.service.ts | botRecord | relation sokoBotDelegations
+apps/core/src/services/team-standup.service.ts | coworkerTasks | relation sokoBotDelegations
+apps/core/src/services/team-standup.service.ts | speakerOf | read .sokoBotDelegations
+apps/web/src/app/(app)/personal-assistant/components/chat/message-row.tsx | TurnRows | read .delegations
+apps/web/src/components/admin/soko-bots/admin-turns-panel.tsx | AdminTurnsPanel | read .delegations
+apps/web/src/lib/soko-bot/chat-state.ts | toChatTurn | read .delegations
+apps/web/src/lib/soko-bot/chat-state.ts | toChatTurn | relation delegations
+packages/database/scripts/network-rehearsal/move.ts | move | linkNetworkCheckGate("soko_bot_delegation")
+packages/database/scripts/network-rehearsal/runner.ts | rehearse | linkNetworkCheckGate("soko_bot_delegation")
+packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
+packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
+packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
+packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
+packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
+packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
+packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
+packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
+packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
+packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
+packages/soko-bot/src/scenarios.ts | evaluateScenario | relation delegations

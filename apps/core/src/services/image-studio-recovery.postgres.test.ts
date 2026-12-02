@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
-
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { convertCreditsToCents } from "@sokosumi/utils";
+import type { Pool } from "pg";
+import sharp from "sharp";
 import {
   afterAll,
   beforeAll,
@@ -24,17 +26,26 @@ const {
   downloadMediaMock,
   putMock,
   accessMock,
+  publishStudioAssetToFilesMock,
+  ensureStudioAssetDriveFileMock,
+  pools,
 } = vi.hoisted(() => ({
   fetchQueueStatusMock: vi.fn(),
   fetchQueueResultMock: vi.fn(),
   downloadMediaMock: vi.fn(),
   putMock: vi.fn(),
   accessMock: vi.fn(),
+  publishStudioAssetToFilesMock: vi.fn(),
+  ensureStudioAssetDriveFileMock: vi.fn(),
+  pools: [] as Pool[],
 }));
 
+const source =
+  process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  process.env.DATABASE_URL?.startsWith("postgres");
+  source !== undefined &&
+  source.startsWith("postgres");
 
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
@@ -44,6 +55,7 @@ vi.mock("@/config/env", async (importOriginal) => {
     // `getEnv().DATABASE_URL` — and add only what the studio needs.
     getEnv: () => ({
       ...actual.getEnv(),
+      ...(database && { DATABASE_URL: database.url }),
       FAL_KEY: "k",
       BLOB_READ_WRITE_TOKEN: "shared-public-store-token",
       IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "studio-private-store-token",
@@ -52,9 +64,16 @@ vi.mock("@/config/env", async (importOriginal) => {
   };
 });
 vi.mock("@/services/image-studio-drive.service", () => ({
-  publishStudioAssetToFiles: vi.fn(),
+  publishStudioAssetToFiles: publishStudioAssetToFilesMock,
+  ensureStudioAssetDriveFile: ensureStudioAssetDriveFileMock,
 }));
 vi.mock("@vercel/blob", () => ({ put: putMock }));
+vi.mock("@vercel/functions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/functions")>()),
+  attachDatabasePool(pool: Pool) {
+    pools.push(pool);
+  },
+}));
 vi.mock("@/lib/image-studio/access", () => ({
   requireProjectAccess: accessMock,
   requireProjectAccessForUser: accessMock,
@@ -74,23 +93,56 @@ vi.mock("@/services/image-studio-assets.service", async (importOriginal) => ({
   readAssetBytes: vi.fn(),
 }));
 
-import prisma from "@/lib/db/prisma";
+import type { MainnetScope } from "@/lib/db/network-scope";
 import type { EnvVariables } from "@/lib/hono";
-import mountBatchAssets from "@/routes/v1/projects/[id]/image-studio/batch-assets-get";
-import {
-  reconcileJob,
-  reconcileProjectJobs,
-  reconcileStaleJobs,
-  settleWithMedia,
-} from "@/services/image-studio-jobs.service";
+import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
 import { pngBytes } from "@/test/image-bytes";
+import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 
+type Recovery = typeof import("@/services/image-studio-jobs.service");
+type Assets = typeof import("@/services/image-studio-assets.service");
+
+let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>> | undefined;
+let prisma: typeof import("@/lib/db/prisma").default;
+/** The charge's Network, created by name as the entry points do. */
+let scope: MainnetScope;
+let failImageJob: Recovery["failImageJob"];
+let createDrawnSvgJob: Recovery["createDrawnSvgJob"];
+let reconcileJob: Recovery["reconcileJob"];
+let reconcileProjectJobs: Recovery["reconcileProjectJobs"];
+let reconcileStaleJobs: Recovery["reconcileStaleJobs"];
+let settleWithMedia: Recovery["settleWithMedia"];
+let getAsset: Assets["getAsset"];
+let openAssetStream: Assets["openAssetStream"];
+let sweepStalledSubmissions: Recovery["sweepStalledSubmissions"];
 let userId: string;
 let workspaceId: string;
 let projectId: string;
 
 beforeAll(async () => {
   if (!enabled) return;
+  // The cron scans every Project. Other files can leave jobs on the worker DB.
+  database = await copyPostgresTestDatabase(source, "cron_test");
+  ({ default: prisma } = await import("@/lib/db/prisma"));
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
+  scope = createNetworkScope("mainnet");
+  ({
+    failImageJob,
+    createDrawnSvgJob,
+    reconcileJob,
+    reconcileProjectJobs,
+    reconcileStaleJobs,
+    settleWithMedia,
+    sweepStalledSubmissions,
+  } = await import("@/services/image-studio-jobs.service"));
+  ({ getAsset, openAssetStream } = await import(
+    "@/services/image-studio-assets.service"
+  ));
+  const [connection] = await prisma.$queryRaw<{ name: string }[]>`
+    SELECT current_database() AS name
+  `;
+  expect(connection?.name).toBe(database.name);
+
   userId = randomUUID();
   workspaceId = randomUUID();
   await prisma.user.create({
@@ -111,9 +163,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (!enabled) return;
-  await prisma.projectImageAsset.deleteMany({ where: { projectId } });
-  await prisma.projectImageJob.deleteMany({ where: { projectId } });
+  try {
+    await Promise.all(pools.map((pool) => pool.end()));
+  } finally {
+    await database?.drop();
+  }
 });
 
 async function makeJob(overrides: Record<string, unknown> = {}) {
@@ -140,6 +194,8 @@ async function makeJob(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   accessMock.mockResolvedValue({ projectId, workspaceId, userId });
+  ensureStudioAssetDriveFileMock.mockResolvedValue({ id: "restored" });
+  publishStudioAssetToFilesMock.mockResolvedValue(undefined);
   downloadMediaMock.mockResolvedValue({
     bytes: pngBytes(1024, 1024),
     contentType: "image/png",
@@ -148,6 +204,286 @@ beforeEach(() => {
   fetchQueueResultMock.mockResolvedValue({
     kind: "media",
     media: [{ url: "https://v3b.fal.media/files/a.png" }],
+  });
+});
+
+describe.skipIf(!enabled)(
+  "make_realistic settlement racing a failure callback",
+  () => {
+    it.each(["failure", "delivery"] as const)(
+      "keeps only the %s when it finishes first",
+      async (winner) => {
+        const cents = convertCreditsToCents(15);
+        const grant = await scope.networkDb.transaction.create({
+          data: { userId, amount: cents },
+        });
+        await scope.networkDb.creditBucket.create({
+          data: { userId, amount: cents, sourceTransactionId: grant.id },
+        });
+        const first = await makeJob({
+          status: "SUCCEEDED",
+          model: RECRAFT_VECTOR_ENDPOINT,
+          letteringQuoteCents: cents,
+        });
+        const layout = await prisma.projectImageAsset.create({
+          data: {
+            projectId,
+            workspaceId,
+            jobId: first.id,
+            rootId: randomUUID(),
+            version: 1,
+            model: first.model,
+            prompt: first.prompt,
+            settings: {},
+            hiddenAt: new Date(),
+            blobPathname: `projects/${projectId}/${first.id}.png`,
+            contentType: "image/png",
+            width: 32,
+            height: 32,
+            bytes: 42,
+            checksum: first.id,
+          },
+        });
+        const assetScope = {
+          assetId: layout.id,
+          projectId,
+          workspaceId,
+          userId,
+        };
+        await expect(getAsset(assetScope)).rejects.toMatchObject({
+          status: 404,
+        });
+        await expect(openAssetStream(assetScope)).rejects.toMatchObject({
+          status: 404,
+        });
+        const render = await makeJob({
+          kind: "EDIT",
+          parentAssetId: layout.id,
+          chargedCents: cents,
+          settings: { route: "make_realistic" },
+          idempotencyKey: `studio-realistic:${first.id}`,
+        });
+        const bytes = await sharp({
+          create: { width: 32, height: 32, channels: 3, background: "red" },
+        })
+          .png()
+          .toBuffer();
+        downloadMediaMock.mockResolvedValue({
+          bytes,
+          contentType: "image/png",
+        });
+        const barrier = Promise.withResolvers<void>();
+        const reached = Promise.withResolvers<void>();
+        if (winner === "failure") {
+          putMock.mockImplementationOnce(async () => {
+            reached.resolve();
+            await barrier.promise;
+            return { pathname: `projects/${projectId}/${render.id}.png` };
+          });
+        } else {
+          publishStudioAssetToFilesMock.mockImplementationOnce(async () => {
+            reached.resolve();
+            await barrier.promise;
+          });
+        }
+        const settling = settleWithMedia(
+          scope,
+          render.id,
+          "https://v3b.fal.media/render.png",
+        );
+        try {
+          await Promise.race([reached.promise, settling]);
+          await failImageJob(scope, render.id, "provider_error");
+        } finally {
+          barrier.resolve();
+          await settling;
+        }
+        const row = await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: render.id },
+          include: { asset: true },
+        });
+        const parent = await prisma.projectImageAsset.findUniqueOrThrow({
+          where: { id: layout.id },
+        });
+        if (winner === "failure") {
+          expect(row).toMatchObject({
+            status: "FAILED",
+            asset: null,
+            transactionId: null,
+          });
+          expect(parent.hiddenAt).toBeNull();
+          expect(ensureStudioAssetDriveFileMock).toHaveBeenCalledOnce();
+        } else {
+          expect(row).toMatchObject({
+            status: "SUCCEEDED",
+            asset: { parentId: layout.id },
+            transactionId: expect.any(String),
+          });
+          const debit = await scope.networkDb.transaction.findUniqueOrThrow({
+            where: { id: row.transactionId! },
+          });
+          expect(debit.amount).toBe(-cents);
+          expect(parent.hiddenAt).not.toBeNull();
+          expect(ensureStudioAssetDriveFileMock).not.toHaveBeenCalled();
+        }
+      },
+    );
+  },
+);
+describe.skipIf(!enabled)("drawing delivery and stale recovery", () => {
+  it.each(["sweeper", "delivery"])(
+    "charges only when %s wins the job",
+    async (winner) => {
+      const amount = convertCreditsToCents(1);
+      const grant = await scope.networkDb.transaction.create({
+        data: { userId, amount },
+      });
+      await scope.networkDb.creditBucket.create({
+        data: { userId, amount, sourceTransactionId: grant.id },
+      });
+      const debits = () =>
+        scope.networkDb.transaction.count({
+          where: { userId, amount: -amount },
+        });
+      const before = await debits();
+      accessMock.mockResolvedValue({
+        projectId,
+        workspaceId,
+        userId,
+        organizationId: null,
+      });
+      const input = {
+        scope,
+        projectId,
+        workspaceId,
+        userId,
+        aspectRatio: "1:1",
+        prompt: "Square",
+        svg: '<svg width="2" height="2"></svg>',
+        idempotencyKey: randomUUID(),
+      };
+      const uploading = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      putMock.mockImplementationOnce(async (pathname: string) => {
+        uploading.resolve();
+        await resume.promise;
+        return { pathname };
+      });
+      const render = createDrawnSvgJob(input);
+      try {
+        await Promise.race([
+          uploading.promise,
+          render.then(() => {
+            throw new Error("Drawing ended before upload");
+          }),
+        ]);
+        const replay = await createDrawnSvgJob(input);
+        expect(replay.status).toBe("RUNNING");
+        await prisma.projectImageJob.update({
+          where: { id: replay.id },
+          data: { createdAt: new Date(Date.now() - 600_000) },
+        });
+        if (winner === "sweeper") await sweepStalledSubmissions();
+      } finally {
+        resume.resolve();
+      }
+      const drawn = await render;
+      if (winner === "delivery") await sweepStalledSubmissions();
+      const final = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: drawn.id },
+        include: { asset: true },
+      });
+      if (winner === "delivery") {
+        expect(final.status).toBe("SUCCEEDED");
+        expect(final.asset?.contentType).toBe("image/png");
+        expect(await debits()).toBe(before + 1);
+      } else {
+        expect(final.failureReason).toBe("invalid_vector_image");
+        expect(final.asset).toBeNull();
+        expect(await debits()).toBe(before);
+      }
+    },
+  );
+});
+
+describe.skipIf(!enabled)("Talking video history", () => {
+  it("reads older project videos across a timestamp tie without repeating a page", async () => {
+    const createdAt = new Date("2026-10-01T12:00:00.000Z");
+    const project = await prisma.project.create({
+      data: { workspaceId, name: "Talking video history" },
+    });
+    try {
+      const video = {
+        projectId: project.id,
+        workspaceId,
+        requestedByUserId: userId,
+        kind: "TALKING_VIDEO" as const,
+        model: "talking-video",
+        status: "SUCCEEDED" as const,
+        prompt: "Video",
+        settings: {},
+        createdAt,
+      };
+      const ids = Array.from({ length: 31 }, () => randomUUID())
+        .sort()
+        .reverse();
+      await prisma.projectImageJob.createMany({
+        data: [
+          ...ids.map((id) => ({ ...video, id, idempotencyKey: id })),
+          { ...video, kind: "GENERATE", idempotencyKey: randomUUID() },
+          { ...video, projectId, idempotencyKey: randomUUID() },
+        ],
+      });
+      const app = new OpenAPIHono<EnvVariables>();
+      app.use("*", async (c, next) => {
+        c.set("requestId", "talking-video-history");
+        c.set("authContext", {
+          actor: "user",
+          authenticationMethod: "session",
+          userId,
+          organizationId: null,
+          role: "user",
+        });
+        c.set("workspaceContext", {
+          userId,
+          workspaceId,
+          organizationId: null,
+        });
+        await next();
+      });
+      const { default: mountTalkingVideos } = await import(
+        "@/routes/v1/projects/[id]/image-studio/talking-videos-get"
+      );
+      mountTalkingVideos(app);
+      const path = `/${project.id}/image-studio/talking-videos`;
+      const first = await app.request(path);
+      expect(first.status).toBe(200);
+      const { data } = (await first.json()) as {
+        data: { jobs: { id: string }[]; hasMore: boolean };
+      };
+      expect(data.jobs).toHaveLength(30);
+      const params = new URLSearchParams({
+        before: createdAt.toISOString(),
+        beforeId: ids[29]!,
+      });
+      const second = await app.request(`${path}?${params}`);
+      expect(second.status).toBe(200);
+      expect(await second.json()).toMatchObject({
+        data: { jobs: [{ id: ids[30] }], hasMore: false },
+      });
+      expect(data.jobs.map((job) => job.id)).toEqual(ids.slice(0, 30));
+      expect(data.hasMore).toBe(true);
+      expect((await app.request(`${path}?beforeId=${ids[29]}`)).status).toBe(
+        400,
+      );
+      await prisma.projectImageJob.delete({ where: { id: ids[30]! } });
+      const fullLastPage = await app.request(path);
+      expect(await fullLastPage.json()).toMatchObject({
+        data: { hasMore: false },
+      });
+    } finally {
+      await prisma.project.delete({ where: { id: project.id } });
+    }
   });
 });
 
@@ -223,6 +559,9 @@ describe.skipIf(!enabled)("Studio ad batches", () => {
         });
         await next();
       });
+      const { default: mountBatchAssets } = await import(
+        "@/routes/v1/projects/[id]/image-studio/batch-assets-get"
+      );
       mountBatchAssets(app);
       const response = await app.request(
         `/${campaign.id}/image-studio/batches/${batchId}/assets`,
@@ -256,7 +595,7 @@ describe.skipIf(!enabled)("finding 1 — uncertain jobs stay recoverable", () =>
       kind: "unreachable",
       message: "503",
     });
-    for (let n = 0; n < 40; n++) await reconcileJob(job.id);
+    for (let n = 0; n < 40; n++) await reconcileJob(scope, job.id);
 
     let row = await prisma.projectImageJob.findUniqueOrThrow({
       where: { id: job.id },
@@ -265,7 +604,7 @@ describe.skipIf(!enabled)("finding 1 — uncertain jobs stay recoverable", () =>
     expect(row.status).toBe("QUEUED");
 
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
-    await reconcileJob(job.id);
+    await reconcileJob(scope, job.id);
 
     row = await prisma.projectImageJob.findUniqueOrThrow({
       where: { id: job.id },
@@ -282,7 +621,7 @@ describe.skipIf(!enabled)("finding 1 — uncertain jobs stay recoverable", () =>
     });
 
     // The completion callback the webhook drives.
-    await settleWithMedia(job.id, "https://v3b.fal.media/files/a.png");
+    await settleWithMedia(scope, job.id, "https://v3b.fal.media/files/a.png");
 
     const row = await prisma.projectImageJob.findUniqueOrThrow({
       where: { id: job.id },
@@ -303,7 +642,7 @@ describe.skipIf(!enabled)("finding 1 — uncertain jobs stay recoverable", () =>
       message: "503",
     });
 
-    await reconcileJob(job.id);
+    await reconcileJob(scope, job.id);
 
     const row = await prisma.projectImageJob.findUniqueOrThrow({
       where: { id: job.id },
@@ -329,7 +668,11 @@ describe.skipIf(!enabled)(
       );
 
       // One settler, held inside the upload.
-      const settling = settleWithMedia(job.id, "https://v3b.fal.media/a.png");
+      const settling = settleWithMedia(
+        scope,
+        job.id,
+        "https://v3b.fal.media/a.png",
+      );
       await vi.waitFor(() => expect(putMock).toHaveBeenCalled());
 
       const held = await prisma.projectImageJob.findUniqueOrThrow({
@@ -342,7 +685,7 @@ describe.skipIf(!enabled)(
         kind: "unreachable",
         message: "503",
       });
-      await reconcileJob(job.id);
+      await reconcileJob(scope, job.id);
 
       const during = await prisma.projectImageJob.findUniqueOrThrow({
         where: { id: job.id },
@@ -353,7 +696,7 @@ describe.skipIf(!enabled)(
       expect(during.settleLeaseOwner).toBe(held.settleLeaseOwner);
 
       // A second settler is refused while the first still holds it.
-      await settleWithMedia(job.id, "https://v3b.fal.media/a.png");
+      await settleWithMedia(scope, job.id, "https://v3b.fal.media/a.png");
       expect(downloadMediaMock).toHaveBeenCalledTimes(1);
 
       releaseUpload?.();
@@ -366,7 +709,7 @@ describe.skipIf(!enabled)(
         settleLeaseOwner: "dead-worker",
       });
 
-      await settleWithMedia(job.id, "https://v3b.fal.media/a.png");
+      await settleWithMedia(scope, job.id, "https://v3b.fal.media/a.png");
 
       const row = await prisma.projectImageJob.findUniqueOrThrow({
         where: { id: job.id },
@@ -391,7 +734,7 @@ describe.skipIf(!enabled)("outage clocks are per dependency", () => {
       message: "result fetch failed",
     });
 
-    await reconcileJob(job.id);
+    await reconcileJob(scope, job.id);
 
     const row = await prisma.projectImageJob.findUniqueOrThrow({
       where: { id: job.id },
@@ -410,7 +753,7 @@ describe.skipIf(!enabled)("outage clocks are per dependency", () => {
     const job = await makeJob({ authUnreachableSince: startedAt });
     fetchQueueStatusMock.mockResolvedValue({ kind: "in_queue" });
 
-    await reconcileJob(job.id);
+    await reconcileJob(scope, job.id);
 
     let row = await prisma.projectImageJob.findUniqueOrThrow({
       where: { id: job.id },
@@ -419,7 +762,7 @@ describe.skipIf(!enabled)("outage clocks are per dependency", () => {
 
     // Now the ownership lookup fails again, on its own long-running outage.
     accessMock.mockRejectedValue(new Error("P1001 cannot reach database"));
-    await settleWithMedia(job.id, "https://v3b.fal.media/a.png");
+    await settleWithMedia(scope, job.id, "https://v3b.fal.media/a.png");
 
     row = await prisma.projectImageJob.findUniqueOrThrow({
       where: { id: job.id },
@@ -439,7 +782,7 @@ describe.skipIf(!enabled)("outage clocks are per dependency", () => {
       message: "first provider failure",
     });
 
-    await reconcileJob(job.id);
+    await reconcileJob(scope, job.id);
 
     const row = await prisma.projectImageJob.findUniqueOrThrow({
       where: { id: job.id },
@@ -489,7 +832,7 @@ describe.skipIf(!enabled)("bounded recovery sweeps make progress", () => {
     const recoverable = await makeJob();
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
 
-    await reconcileProjectJobs(projectId);
+    await reconcileProjectJobs(scope, projectId);
 
     expect(fetchQueueStatusMock).toHaveBeenCalled();
     const row = await prisma.projectImageJob.findUniqueOrThrow({
@@ -514,7 +857,9 @@ describe.skipIf(!enabled)("bounded recovery sweeps make progress", () => {
     });
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
 
-    await reconcileStaleJobs({ olderThanMs: 60_000, limit: 3 });
+    expect(
+      await reconcileStaleJobs({ scope, olderThanMs: 60_000, limit: 3 }),
+    ).toMatchObject({ reconciled: 1, recovered: 0 });
 
     const row = await prisma.projectImageJob.findUniqueOrThrow({
       where: { id: recoverable.id },
@@ -522,3 +867,97 @@ describe.skipIf(!enabled)("bounded recovery sweeps make progress", () => {
     expect(row.status).toBe("SUCCEEDED");
   });
 });
+
+describe.skipIf(!enabled)(
+  "a studio read sweeps only its own Project's stalled submissions",
+  () => {
+    it("leaves another workspace's job for the cron sweep", async () => {
+      const otherUserId = randomUUID();
+      const otherWorkspaceId = randomUUID();
+      await prisma.user.create({
+        data: {
+          id: otherUserId,
+          name: "Other workspace fixture",
+          email: `${otherUserId}@example.test`,
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          workspace: { create: { id: otherWorkspaceId } },
+        },
+      });
+      const otherProject = await prisma.project.create({
+        data: { workspaceId: otherWorkspaceId, name: "Other workspace" },
+      });
+      const stalled = {
+        status: "SUBMITTING" as const,
+        falRequestId: null,
+        submitLeaseAt: new Date(Date.now() - 10 * 60 * 1000),
+      };
+      const own = await makeJob(stalled);
+      const ownLater = await makeJob(stalled);
+      const other = await makeJob({
+        ...stalled,
+        projectId: otherProject.id,
+        workspaceId: otherWorkspaceId,
+        requestedByUserId: otherUserId,
+      });
+      const statusOf = async (id: string) =>
+        (
+          await prisma.projectImageJob.findUniqueOrThrow({
+            where: { id },
+            select: { status: true },
+          })
+        ).status;
+      try {
+        // The bot's get_image / get_video read.
+        await reconcileProjectJobs(scope, projectId);
+        expect(await statusOf(own.id)).toBe("SUBMISSION_UNCERTAIN");
+        expect(await statusOf(other.id)).toBe("SUBMITTING");
+
+        // The studio page read, through its route.
+        await prisma.projectImageJob.update({
+          where: { id: ownLater.id },
+          data: stalled,
+        });
+        const app = new OpenAPIHono<EnvVariables>();
+        app.use("*", async (c, next) => {
+          c.set("requestId", "studio-read-scope");
+          c.set("authContext", {
+            actor: "user",
+            authenticationMethod: "session",
+            userId,
+            organizationId: null,
+            role: "user",
+          });
+          c.set("workspaceContext", {
+            userId,
+            workspaceId,
+            organizationId: null,
+          });
+          await next();
+        });
+        const { default: mountStudioGet } = await import(
+          "@/routes/v1/projects/[id]/image-studio/get"
+        );
+        mountStudioGet(app);
+        const response = await app.request(`/${projectId}/image-studio`);
+        expect(response.status).toBe(200);
+        expect(await statusOf(ownLater.id)).toBe("SUBMISSION_UNCERTAIN");
+        expect(await statusOf(other.id)).toBe("SUBMITTING");
+
+        // Only the maintenance cron sweeps every Project.
+        await reconcileStaleJobs({
+          scope,
+          olderThanMs: 60 * 60 * 1000,
+          limit: 10,
+        });
+        expect(await statusOf(other.id)).toBe("SUBMISSION_UNCERTAIN");
+      } finally {
+        await prisma.projectImageJob.deleteMany({
+          where: { projectId: otherProject.id },
+        });
+        await prisma.project.delete({ where: { id: otherProject.id } });
+      }
+    });
+  },
+);

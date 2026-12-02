@@ -12,9 +12,15 @@ import {
 import {
   handleOAuthTokenRequest,
   isRefreshTokenRotating,
+  markCmoMcpRegistrationRequest,
 } from "@/lib/auth-oauth-provider.js";
 import { OAUTH_REFRESH_TOKEN_PREFIX } from "@/lib/auth-oauth-token-prefixes.js";
 import prisma from "@/lib/db/prisma";
+import { requireMainnetOnlyFeatureForMethods } from "@/middleware/mainnet-only-feature";
+import {
+  NETWORK_HEADER,
+  requestNetworkMiddleware,
+} from "@/middleware/network-scope";
 import { handleSetPassword } from "@/routes/auth/set-password.route.js";
 
 const app = new Hono();
@@ -24,13 +30,20 @@ app.use(
   "*",
   cors({
     origin: (origin) => resolveCorsAllowOrigin(origin),
-    allowHeaders: ["Content-Type", "Authorization", AUTH_CAPTCHA_HEADER],
+    allowHeaders: [
+      "Content-Type",
+      "Authorization",
+      AUTH_CAPTCHA_HEADER,
+      NETWORK_HEADER,
+    ],
     allowMethods: ["POST", "GET", "OPTIONS"],
     exposeHeaders: ["Content-Length"],
     maxAge: TIME.CORS_MAX_AGE,
     credentials: true,
   }),
 );
+// After CORS, so a browser can read the 400.
+app.use("*", requestNetworkMiddleware);
 
 // Better Auth's setPassword is server-only (no HTTP route). Web's server auth
 // client calls POST /auth/set-password when linking a credential account.
@@ -43,6 +56,25 @@ app.get("/.well-known/oauth-authorization-server", (c) =>
 app.get("/.well-known/openid-configuration", (c) =>
   handleOpenIdConfiguration(c.req.raw),
 );
+
+// Path-based CMO.xyz MCP (`/mcp/cmo`) RFC 7591 registration endpoint: marks
+// the request so scope-omitting clients bind to CMO MCP without any spoofable
+// header, then forwards to Better Auth's `/oauth2/register`.
+app.post("/cmo/oauth2/register", async (c) => {
+  const url = new URL(c.req.url);
+  url.pathname = url.pathname.replace(
+    /\/cmo\/oauth2\/register$/,
+    "/oauth2/register",
+  );
+  const body = await c.req.raw.arrayBuffer();
+  const rewritten = new Request(url, {
+    method: c.req.raw.method,
+    headers: c.req.raw.headers,
+    body,
+  });
+  markCmoMcpRegistrationRequest(rewritten);
+  return auth.handler(rewritten);
+});
 
 // Refresh-rotation retry wraps Better Auth's token handler.
 app.post("/oauth2/token", (c) =>
@@ -67,6 +99,13 @@ app.post("/oauth2/token", (c) =>
           }),
       ),
   ),
+);
+
+// Better Auth authenticates inside its handler, so subscription billing routes
+// refuse Preprod before Better Auth runs (signed in or not, zero session reads).
+app.use(
+  "/subscription/*",
+  requireMainnetOnlyFeatureForMethods(["GET", "POST"]),
 );
 
 app.on(["POST", "GET"], "*", (c) => auth.handler(c.req.raw));

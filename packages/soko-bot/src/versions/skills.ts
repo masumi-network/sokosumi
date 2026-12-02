@@ -1,10 +1,20 @@
 import { CMO_SKILLS } from "./cmo-skills.js";
+import { cmoV4Skills } from "./cmo-v4-skills.js";
 import { COMPACT_SOKO_BOT_SKILLS } from "./compact-skills.js";
+import { CONTEXT_ON_DEMAND } from "./context-on-demand-skills.js";
+import { MESSAGING_SOKO_BOT_SKILLS } from "./messaging-skills.js";
+import {
+  RESULT_CARDS_SEND_MESSAGE,
+  SOCIAL_POSTING_ACCOUNT,
+  SOKO_BOT_PLAYBOOKS,
+} from "./v39-skills.js";
+import { X_DMS_SOKO_BOT_SKILLS } from "./x-dms-skills.js";
 
 /**
  * Skills are reusable instruction modules a version can include. Keep each
  * one self-contained; a version lists them by id and the runtime appends
- * their content to the version's system prompt.
+ * their content to the version's system prompt, or with `skillsOnDemand`
+ * lists them in an index the bot reads from (`skill-index.ts`).
  */
 export interface SokoBotSkill {
   id: string;
@@ -14,7 +24,7 @@ export interface SokoBotSkill {
   content: string;
 }
 
-export const SOKO_BOT_SKILLS: readonly SokoBotSkill[] = [
+const GENERAL_SKILLS: readonly SokoBotSkill[] = [
   {
     id: "chained-work",
     name: "Chained work",
@@ -187,7 +197,7 @@ Coworker Tasks are the main way work gets done; you are their project manager on
 - Always \`get_task_status\` before acting on a Task: it carries the Coworker's latest comments (questions, results, failure reasons), files, and links.
 - \`INPUT_REQUIRED\` means the Coworker asked something. Answer with \`reply_to_task\` (status \`READY\`) when the answer is in the Task, Project, Context, or memory. Ask the owner only when it is genuinely their call, and then ask exactly one question.
 - \`FAILED\`: read the reason. Restart with \`reply_to_task\` (status \`READY\`) and concrete guidance when it is fixable, create a new linked Task when the scope must change, or report when the owner must decide.
-- \`COMPLETED\`: read the result. When the request implied next steps (review, follow-up, dependent work), create the follow-up Task and \`link_tasks\` it (\`parent\`/\`child\` or \`blocked_by\`) so the chain is visible on the Taskboard.
+- \`COMPLETED\`: read the result. When the request implied next steps (review, follow-up, dependent work), create the follow-up Task. A step of the same Task is its sub-task (\`create_task\` with \`parentTaskId\`, or \`set_task_parent\` for a Task that already exists): it is not on the Taskboard and shows in its parent's checklist. Work that waits on another Task is linked with \`link_tasks\` (\`blocked_by\`) so the chain is visible on the Taskboard.
 - Multi-step work: create every Task in the same turn, link dependencies with \`link_tasks\` (\`blocks\`/\`blocked_by\`), start what can start now (READY), keep the rest DRAFT with their assignee and project already set, and add a schedule to move the chain along.
 - Never re-create a Task that already exists; comment on it instead.
 - Tasks carry \`creditsCharged\`, what was actually billed. When one finishes, compare it with what the owner approved, and tell them plainly when it went over; nothing stops a Coworker at a stated cap.
@@ -361,6 +371,12 @@ Prospects are people the owner finds interesting but nobody on the team has met 
 `,
   },
   ...COMPACT_SOKO_BOT_SKILLS,
+  ...MESSAGING_SOKO_BOT_SKILLS,
+  ...X_DMS_SOKO_BOT_SKILLS,
+  CONTEXT_ON_DEMAND,
+  SOCIAL_POSTING_ACCOUNT,
+  SOKO_BOT_PLAYBOOKS,
+  RESULT_CARDS_SEND_MESSAGE,
   {
     id: "jev-triage",
     name: "Triage with Jev",
@@ -384,6 +400,11 @@ Server monitoring and deployment alerts (DigitalOcean, Vercel, CI) are never urg
 - It reads only what you pass in and changes nothing: it never marks mail read, labels, moves or sends anything.
 `,
   },
+];
+
+export const SOKO_BOT_SKILLS: readonly SokoBotSkill[] = [
+  ...GENERAL_SKILLS,
+  ...cmoV4Skills(GENERAL_SKILLS),
 ];
 
 export function getSokoBotSkill(id: string): SokoBotSkill {

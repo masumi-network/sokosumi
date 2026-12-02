@@ -42,6 +42,24 @@ export function composeSokoBotPersona(persona: SokoBotPersona): string {
   ].join("\n");
 }
 
+/**
+ * Metadata Core stores on a bot's introduction, so a reader can tell it from
+ * any later bot message without matching its text, which names the bot and
+ * its owner as they were then.
+ */
+export const SOKO_BOT_INTRODUCTION_METADATA = {
+  sokoBotIntroduction: true,
+} as const;
+
+/** Whether a message's metadata marks it as the bot's introduction. */
+export function isSokoBotIntroduction(metadata: unknown): boolean {
+  return (
+    typeof metadata === "object" &&
+    metadata !== null &&
+    (metadata as Record<string, unknown>).sokoBotIntroduction === true
+  );
+}
+
 export function composeSokoBotIntroduction(persona: SokoBotPersona): string {
   const name = persona.name?.trim() || "Soko Bot";
   const owner = firstName(persona.ownerName);
@@ -51,9 +69,9 @@ export function composeSokoBotIntroduction(persona: SokoBotPersona): string {
       : `Hi${owner ? ` ${owner}` : ""}! I'm **${name}**, your personal assistant here in Sokosumi. 👋`,
     ``,
     `Here's what I can do for you:`,
-    `- **Delegate work** — I turn what you ask into Tasks for your Coworkers and follow up until they're done.`,
+    `- **Delegate work** — I turn what you ask into Tasks for AI coworkers and follow up until they're done.`,
     `- **Hire Agents** — when a job needs a specialist, I find one on the marketplace and run it.`,
-    `- **Keep things moving** — I answer Coworker questions, restart failures, and link follow-up Tasks together.`,
+    `- **Keep things moving** — I answer questions from AI coworkers, restart failures, and link follow-up Tasks together.`,
     `- **Work on a schedule** — daily digests, weekly check-ins, recurring reports; just tell me when.`,
     `- **Remember** — I keep notes on your goals and preferences so you don't have to repeat yourself.`,
     ``,

@@ -1,6 +1,36 @@
 import type { Prisma } from "@sokosumi/database";
-import { SOKO_BOT_SEO_WRITE_CAPABILITIES } from "@sokosumi/soko-bot";
+import {
+  ACTION_LABELS,
+  SOKO_BOT_SEO_WRITE_CAPABILITIES,
+} from "@sokosumi/soko-bot";
+import {
+  SOCIAL_POST_TEXT_LIMITS,
+  type SocialPostProvider,
+  socialPostProviderLabel,
+} from "@sokosumi/utils";
 import { z } from "zod";
+
+/** A comment that also changed the status says which change it was. */
+export function actionLabel(call: {
+  capability: string;
+  result?: unknown;
+}): string {
+  const reply = z
+    .object({ statusChanged: z.literal(true), status: z.string() })
+    .safeParse(call.result);
+  if (call.capability === "reply_to_task" && reply.success)
+    return reply.data.status === "CANCELED"
+      ? "Canceled task"
+      : reply.data.status === "COMPLETED"
+        ? "Completed task"
+        : "Resumed task";
+  if (
+    call.capability === "upload_file" &&
+    z.object({ replaced: z.literal(true) }).safeParse(call.result).success
+  )
+    return "Updated file";
+  return ACTION_LABELS[call.capability] ?? call.capability;
+}
 
 const NEWSLETTER_ISSUE_CAPABILITIES = new Set([
   "create_newsletter_issue",
@@ -68,6 +98,7 @@ export const TASK_TARGET_CAPABILITIES = new Set([
   "assign_task",
   "reply_to_task",
   "update_assigned_task",
+  "set_task_parent",
 ]);
 
 interface TaskLabel {
@@ -160,6 +191,43 @@ export async function seoTaskLabels(
   );
 }
 
+const SOCIAL_POST_SNIPPET_MAX = 48;
+
+function isKnownSocialProvider(value: string): value is SocialPostProvider {
+  return value in SOCIAL_POST_TEXT_LIMITS;
+}
+
+function socialPostSnippet(text: string): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) return "";
+  const chars = [...normalized];
+  if (chars.length <= SOCIAL_POST_SNIPPET_MAX) return normalized;
+  const clipped = chars.slice(0, SOCIAL_POST_SNIPPET_MAX).join("");
+  const boundary = clipped.lastIndexOf(" ");
+  const head =
+    boundary >= Math.floor(SOCIAL_POST_SNIPPET_MAX / 2)
+      ? clipped.slice(0, boundary)
+      : clipped;
+  return `${head.trimEnd()}…`;
+}
+
+function socialPostLinkLabel(post: {
+  provider?: string | null;
+  text?: string | null;
+}): string {
+  const normalizedProvider = post.provider?.toLowerCase();
+  const provider =
+    normalizedProvider && isKnownSocialProvider(normalizedProvider)
+      ? socialPostProviderLabel(normalizedProvider)
+      : null;
+  const snippet =
+    typeof post.text === "string" ? socialPostSnippet(post.text) : "";
+  if (provider && snippet) return `Open ${provider} post: ${snippet}`;
+  if (snippet) return `Open post: ${snippet}`;
+  if (provider) return `Open ${provider} post`;
+  return "Open post";
+}
+
 /** Literal text inside markdown: a Task called "[TEST] Launch" keeps its brackets. */
 export function linkText(value: string): string {
   return value.slice(0, 120).replace(/[[\]\\]/g, "\\$&");
@@ -217,7 +285,7 @@ export function actionTarget(
       : "";
   }
   if (TABLE_CAPABILITIES.has(call.capability))
-    return `([Open table](/drive/tables/${encodeURIComponent(id)}))`;
+    return `([Open table](/tables/${encodeURIComponent(id)}))`;
   if (CONTACT_CAPABILITIES.has(call.capability))
     return contactTarget(call.result);
   if (
@@ -233,11 +301,15 @@ export function actionTarget(
   }
   if (SOCIAL_POST_CAPABILITIES.has(call.capability)) {
     const post = z
-      .object({ projectId: z.string().min(1) })
+      .object({
+        projectId: z.string().min(1),
+        provider: z.string().nullable().optional(),
+        text: z.string().nullable().optional(),
+      })
       .safeParse(call.result);
-    return post.success
-      ? `([Open post](/social?projectId=${encodeURIComponent(post.data.projectId)}&postId=${encodeURIComponent(id)}))`
-      : "";
+    if (!post.success) return "";
+    const label = socialPostLinkLabel(post.data);
+    return `([${linkText(label)}](/social?projectId=${encodeURIComponent(post.data.projectId)}&postId=${encodeURIComponent(id)}))`;
   }
   if (AD_CAMPAIGN_CAPABILITIES.has(call.capability)) {
     const campaign = z
@@ -247,7 +319,8 @@ export function actionTarget(
   }
   if (
     call.capability === "generate_image" ||
-    call.capability === "generate_video"
+    call.capability === "generate_video" ||
+    call.capability === "generate_talking_video"
   ) {
     const studio = z
       .object({ studioUrl: z.string().startsWith("/studio?") })
@@ -336,20 +409,22 @@ export function countedLabel(label: string, count: number): string {
 }
 
 export function collapseActionLines(
-  lines: { head: string; target: string }[],
+  lines: { head: string; target: string; key?: string }[],
 ): string[] {
-  const groups = new Map<string, string[]>();
-  for (const { head, target } of lines) {
-    const targets = groups.get(head) ?? [];
-    if (!targets.includes(target)) targets.push(target);
+  const groups = new Map<string, Map<string, string>>();
+  for (const { head, target, key } of lines) {
+    const targets = groups.get(head) ?? new Map<string, string>();
+    const dedupeKey = key ?? target;
+    if (!targets.has(dedupeKey)) targets.set(dedupeKey, target);
     groups.set(head, targets);
   }
   return [...groups].map(([head, targets]) => {
-    if (targets.length === 1)
-      return `${[head, targets[0]].filter(Boolean).join(" ")}.`;
-    const named = targets.filter(Boolean);
-    const label = countedLabel(head, targets.length);
-    return named.length && targets.length <= MAX_NAMED_TARGETS
+    const values = [...targets.values()];
+    if (values.length === 1)
+      return `${[head, values[0]].filter(Boolean).join(" ")}.`;
+    const named = values.filter(Boolean);
+    const label = countedLabel(head, values.length);
+    return named.length && values.length <= MAX_NAMED_TARGETS
       ? `${label}: ${named.join(", ")}.`
       : `${label}.`;
   });

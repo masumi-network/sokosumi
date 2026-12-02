@@ -9,6 +9,7 @@ import type {
   ChatRoomMessageUnfurl,
   ChatRoomSokoBotParticipant,
 } from "@sokosumi/core-client";
+import { replyBesideCards } from "@sokosumi/soko-bot";
 import {
   type ChannelLinkTarget,
   getExtensionFromUrl,
@@ -23,6 +24,7 @@ import {
   Ellipsis,
   Link2,
   MessageCircle,
+  MessageSquareLock,
   Pencil,
   Pin,
   PinOff,
@@ -35,13 +37,12 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import {
+  Fragment,
   memo,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
-  type RefObject,
   useCallback,
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -49,10 +50,12 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { saveRoomMessageAction } from "@/app/chat/actions";
+import { ChatCsvTable } from "@/app/chat/components/chat-csv-table";
 import {
   CoworkerLiveThought,
   CoworkerThoughtTrace,
 } from "@/app/chat/components/coworker-thought-ui";
+import { RoomMessageTaskLinkCards } from "@/app/chat/components/room-message-task-link-cards";
 import { useClampedOverflow } from "@/app/chat/hooks/use-clamped-overflow";
 import { useClientLocalCalendarReady } from "@/app/chat/hooks/use-client-local-calendar-ready";
 import { CHAT_SAVED_PATH } from "@/app/chat/utils/chat-route-base";
@@ -69,14 +72,10 @@ import {
 } from "@/app/chat/utils/jumbo-emoji";
 import {
   isOutboundLocalMessage,
-  OUTBOUND_PENDING_SPINNER_DELAY_MS,
-  OUTBOUND_SENT_TICK_MS,
   type OutboundDeliveryStatus,
-  outboundPendingAgeMs,
   readClientTurnId,
   readOutboundDeliveryStatus,
   readOutboundErrorMessage,
-  shouldShowOutboundPendingSpinner,
 } from "@/app/chat/utils/outbound-room-message";
 import { isOutboundSentTickActive } from "@/app/chat/utils/outbound-sent-tick";
 import { resolveQuickReactions } from "@/app/chat/utils/quick-reactions";
@@ -98,6 +97,7 @@ import { MessageSignalBar } from "@/components/chat/signals/message-signal-bar";
 import { signalChips } from "@/components/chat/signals/signal-chips";
 import { MessageSkillChips } from "@/components/chat/skill-chip";
 import { COLLAPSED_FADE_CLASS } from "@/components/collapsed-fade-class";
+import { BotFace } from "@/components/soko-bot/bot-face";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -135,7 +135,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { copyTextWithToast } from "@/hooks/use-clipboard";
+import { copyTextWithToast } from "@/hooks/effects/use-clipboard";
+import { useOutboundPendingSpinner } from "@/hooks/effects/use-outbound-pending-spinner";
+import { useOutboundSentTickFade } from "@/hooks/effects/use-outbound-sent-tick-fade";
 import {
   recordEmojiUse,
   useFrequentlyUsedEmojis,
@@ -148,12 +150,14 @@ import { getEmojiShortcodeName } from "@/lib/utils/emoji-shortcodes";
 import { classifyFilePreview } from "@/lib/utils/file-preview";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
 import { getInitials } from "@/lib/utils/text";
-import { ChatParticipantHoverCard } from "./chat-participant-hover-card";
+import {
+  ChatMessageSenderName,
+  ChatParticipantHoverCard,
+} from "./chat-participant-hover-card";
 import { MessageClampToggle } from "./message-clamp-toggle";
 import { MessageEditComposer } from "./message-edit-composer";
 import { participantDirectKey } from "./open-direct-with-participant";
 import { OutboundPendingSpinner } from "./outbound-pending-spinner";
-import { AiCoworkerAvatarBadge } from "./room-draft-shared";
 import {
   type ChatParticipantHoverProfile,
   formatRoomComposerTooLongFailure,
@@ -173,6 +177,7 @@ import { SokoBotChainBadge } from "./soko-bot-chain-badge";
 import {
   hasSokoBotMessageFooter,
   previewedTaskIds,
+  readSokoBotBackgroundFailure,
   SokoBotFeedbackButtons,
   SokoBotMessageFooter,
   SokoBotSourceLabel,
@@ -328,7 +333,6 @@ function MessageQuoteAttachmentThumb({
     case "image":
       return (
         <div className={thumbClassName} aria-hidden>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={attachment.url}
             alt=""
@@ -503,7 +507,6 @@ function MessageUnfurlImage({
   const [loaded, setLoaded] = useState(size.width != null);
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={imageUrl}
       alt={t("imageAlt", { title })}
@@ -793,18 +796,20 @@ export function ChannelMessageText({
                       className="size-40 object-contain"
                     />
                   ) : (
-                    <FileChipMiniPreviewFrame
-                      key={`${link.index}-${link.url}`}
-                      url={link.url}
-                      fileName={link.fileName}
-                      variant={useLargeImage ? "large" : "thumb"}
-                      sizeClass={useLargeImage ? undefined : "size-16"}
-                      onOpenImage={() => {
-                        setOpenImageSrc(link.url);
-                      }}
-                      transcript={link.transcript}
-                      onSaveTranscript={onSaveTranscript}
-                    />
+                    <Fragment key={`${link.index}-${link.url}`}>
+                      <FileChipMiniPreviewFrame
+                        url={link.url}
+                        fileName={link.fileName}
+                        variant={useLargeImage ? "large" : "thumb"}
+                        sizeClass={useLargeImage ? undefined : "size-16"}
+                        onOpenImage={() => {
+                          setOpenImageSrc(link.url);
+                        }}
+                        transcript={link.transcript}
+                        onSaveTranscript={onSaveTranscript}
+                      />
+                      <ChatCsvTable url={link.url} fileName={link.fileName} />
+                    </Fragment>
                   ),
                 )}
               </div>
@@ -1028,6 +1033,7 @@ function MessageActionControls({
   onCopy,
   onCopyLink,
   onSendToSelf,
+  onReplyPrivately,
   onSaveForLater,
   onEdit,
   onDelete,
@@ -1054,6 +1060,8 @@ function MessageActionControls({
   onCopyLink?: () => void;
   /** Absent when the message cannot be sent to the Self Direct. */
   onSendToSelf?: () => void;
+  /** Absent unless another member wrote the message in a Channel. */
+  onReplyPrivately?: () => void;
   /** Absent for a message that is not stored yet. */
   onSaveForLater?: () => void;
   onEdit?: (message: ChatRoomMessage) => void;
@@ -1080,6 +1088,7 @@ function MessageActionControls({
     (showPin ||
       showCopyLink ||
       Boolean(onSendToSelf) ||
+      Boolean(onReplyPrivately) ||
       Boolean(onSaveForLater) ||
       showCopy ||
       showDelete);
@@ -1280,6 +1289,17 @@ function MessageActionControls({
                 {t("Copy.link")}
               </DropdownMenuItem>
             ) : null}
+            {onReplyPrivately ? (
+              <DropdownMenuItem
+                onSelect={() => {
+                  onReplyPrivately();
+                  onAfterAction?.();
+                }}
+              >
+                <MessageSquareLock className="size-4" aria-hidden />
+                {t("ReplyPrivately.action")}
+              </DropdownMenuItem>
+            ) : null}
             {onSendToSelf ? (
               <DropdownMenuItem
                 onSelect={() => {
@@ -1347,12 +1367,19 @@ function MessageActionControls({
 // and covers the tail of the line above instead — one you have finished
 // reading, rather than the first line of the message you are pointing at. The
 // quarter left behind is what keeps it attached to its own row.
+//
+// A header carrying Jev's tags has no empty lane either. It lifts all the
+// way, its bottom on the row's top edge: three quarters would still cover
+// the top of the tags and their actions.
 const MESSAGE_ACTIONS_PILL_CLASS =
   "border-border bg-background absolute top-0 right-2 items-center gap-0.5 rounded-full border p-0.5 shadow-sm";
 
 /** Where the pill rides, by what the row leads with. See the class above. */
-function messageActionsPillLiftClass(isContinuation: boolean): string {
-  return isContinuation ? "-translate-y-3/4" : "-translate-y-1/4";
+function messageActionsPillLiftClass(
+  lead: "header" | "continuation" | "tags",
+): string {
+  if (lead === "tags") return "-translate-y-full";
+  return lead === "continuation" ? "-translate-y-3/4" : "-translate-y-1/4";
 }
 
 // Debounce the reveal: scrolling drags a stationary pointer across row after
@@ -1373,6 +1400,7 @@ function MessageActions({
   onCopy,
   onCopyLink,
   onSendToSelf,
+  onReplyPrivately,
   onSaveForLater,
   onEdit,
   onDelete,
@@ -1384,7 +1412,7 @@ function MessageActions({
   showCopyLinkButton,
   showEditButton,
   showDeleteButton,
-  isContinuation,
+  lead,
 }: {
   message: ChatRoomMessage;
   onToggleReaction?: (message: ChatRoomMessage, emoji: string) => void;
@@ -1395,6 +1423,8 @@ function MessageActions({
   onCopyLink?: () => void;
   /** Absent when the message cannot be sent to the Self Direct. */
   onSendToSelf?: () => void;
+  /** Absent unless another member wrote the message in a Channel. */
+  onReplyPrivately?: () => void;
   /** Absent for a message that is not stored yet. */
   onSaveForLater?: () => void;
   onEdit?: (message: ChatRoomMessage) => void;
@@ -1407,8 +1437,12 @@ function MessageActions({
   showCopyLinkButton: boolean;
   showEditButton: boolean;
   showDeleteButton: boolean;
-  /** No header on the row, so the pill has no empty lane to park in. */
-  isContinuation: boolean;
+  /**
+   * What the row's first line holds, which sets how far the pill lifts.
+   * "continuation": no header on the row, so the pill has no empty lane to
+   * park in.
+   */
+  lead: "header" | "continuation" | "tags";
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const frequentlyUsedEmojis = useFrequentlyUsedEmojis();
@@ -1431,9 +1465,12 @@ function MessageActions({
       data-message-actions="hover"
       className={cn(
         MESSAGE_ACTIONS_PILL_CLASS,
-        messageActionsPillLiftClass(isContinuation),
+        messageActionsPillLiftClass(lead),
         "hidden transition-[opacity,pointer-events] transition-discrete focus-within:opacity-100 [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:flex [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100",
         MESSAGE_ACTIONS_PILL_REVEAL_DELAY_CLASS,
+        // One floating layer at a time: the tag editor's popover opens
+        // beside the pill, so the pill steps away while it is open.
+        "group-has-[[data-testid=message-signal-edit][data-state=open]]:invisible",
         // The upper half covers the row above, and an opacity-0 pill still
         // takes clicks, so it takes the pointer only on row hover or focus.
         // Not while More is open: Radix makes the page inert, and an explicit
@@ -1462,6 +1499,7 @@ function MessageActions({
         onCopy={onCopy}
         onCopyLink={onCopyLink}
         onSendToSelf={onSendToSelf}
+        onReplyPrivately={onReplyPrivately}
         onSaveForLater={onSaveForLater}
         onEdit={onEdit}
         onDelete={onDelete}
@@ -1496,7 +1534,8 @@ function useBottomSheetSwipeDismiss(
   open: boolean,
   onDismiss: () => void,
 ): {
-  contentRef: RefObject<HTMLDivElement | null>;
+  setContentRef: (node: HTMLDivElement | null) => void;
+  resetSwipe: () => void;
   swipeHandlers: {
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
     onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
@@ -1504,7 +1543,7 @@ function useBottomSheetSwipeDismiss(
     onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void;
   };
 } {
-  const contentRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     pointerId: number | null;
     startY: number;
@@ -1524,17 +1563,33 @@ function useBottomSheetSwipeDismiss(
     el.style.transition = "";
   }, []);
 
-  useEffect(() => {
-    if (!open) {
-      dragRef.current = {
-        pointerId: null,
-        startY: 0,
-        dragging: false,
-        dismissing: false,
-      };
-      resetTransform();
-    }
-  }, [open, resetTransform]);
+  const resetSwipe = useCallback(() => {
+    dragRef.current = {
+      pointerId: null,
+      startY: 0,
+      dragging: false,
+      dismissing: false,
+    };
+    resetTransform();
+  }, [resetTransform]);
+
+  const setContentRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (contentRef.current && contentRef.current !== node) {
+        resetTransform();
+      }
+      contentRef.current = node;
+      if (!node) {
+        dragRef.current = {
+          pointerId: null,
+          startY: 0,
+          dragging: false,
+          dismissing: false,
+        };
+      }
+    },
+    [resetTransform],
+  );
 
   function finishPointer(event: ReactPointerEvent<HTMLDivElement>) {
     const drag = dragRef.current;
@@ -1567,9 +1622,11 @@ function useBottomSheetSwipeDismiss(
   }
 
   return {
-    contentRef,
+    setContentRef,
+    resetSwipe,
     swipeHandlers: {
       onPointerDown(event) {
+        if (!open) return;
         if (event.button !== 0) return;
         if (dragRef.current.dismissing) return;
         const fromHandle = Boolean(
@@ -1616,6 +1673,7 @@ function TouchMessageActionsSheet({
   onCopy,
   onCopyLink,
   onSendToSelf,
+  onReplyPrivately,
   onSaveForLater,
   onEdit,
   onDelete,
@@ -1639,6 +1697,8 @@ function TouchMessageActionsSheet({
   onCopyLink?: () => void;
   /** Absent when the message cannot be sent to the Self Direct. */
   onSendToSelf?: () => void;
+  /** Absent unless another member wrote the message in a Channel. */
+  onReplyPrivately?: () => void;
   /** Absent for a message that is not stored yet. */
   onSaveForLater?: () => void;
   onEdit?: (message: ChatRoomMessage) => void;
@@ -1654,15 +1714,23 @@ function TouchMessageActionsSheet({
 }) {
   const t = useTranslations("App.Channels");
   const [portalHost, setPortalHost] = useState<HTMLDivElement | null>(null);
-  const { contentRef, swipeHandlers } = useBottomSheetSwipeDismiss(open, () => {
-    onOpenChange(false);
-  });
+  const { setContentRef, resetSwipe, swipeHandlers } =
+    useBottomSheetSwipeDismiss(open, () => {
+      onOpenChange(false);
+    });
   const setSheetContentRef = useCallback(
     (node: HTMLDivElement | null) => {
-      contentRef.current = node;
+      setContentRef(node);
       setPortalHost(node);
     },
-    [contentRef],
+    [setContentRef],
+  );
+  const handleSheetOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen) resetSwipe();
+      onOpenChange(nextOpen);
+    },
+    [onOpenChange, resetSwipe],
   );
   const whoReactedRows = message.reactions.flatMap((reaction) => {
     const whoReactedLabel = formatWhoReactedLabel(reaction, t);
@@ -1684,7 +1752,7 @@ function TouchMessageActionsSheet({
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={handleSheetOpenChange}>
       <SheetContent
         ref={setSheetContentRef}
         side="bottom"
@@ -1830,6 +1898,19 @@ function TouchMessageActionsSheet({
               {t("Copy.link")}
             </Button>
           ) : null}
+          {onReplyPrivately ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 justify-start gap-3 px-3"
+              onClick={() => {
+                runAndClose(onReplyPrivately);
+              }}
+            >
+              <MessageSquareLock className="size-4 shrink-0" aria-hidden />
+              {t("ReplyPrivately.action")}
+            </Button>
+          ) : null}
           {onSendToSelf ? (
             <Button
               type="button"
@@ -1952,55 +2033,17 @@ function MessageTimeOrOutboundStatus({
   outboundContentLength?: number;
 }) {
   const t = useTranslations("App.Channels");
-  const [sentFading, setSentFading] = useState(false);
-  const [showPendingSpinner, setShowPendingSpinner] = useState(() =>
-    outboundStatus === "pending"
-      ? shouldShowOutboundPendingSpinner(createdAt)
-      : false,
+  const showPendingSpinner = useOutboundPendingSpinner(
+    outboundStatus,
+    createdAt,
   );
+  const sentFading = useOutboundSentTickFade(showSentTick, createdAt);
   const isGutter = !reserveHeaderWidth;
   const markClass = reserveHeaderWidth
     ? OUTBOUND_HEADER_MARK_CLASS
     : OUTBOUND_GUTTER_MARK_CLASS;
   // Smaller icon in the narrow continuation gutter.
   const iconClass = reserveHeaderWidth ? "size-3" : "size-2.5";
-
-  useEffect(() => {
-    if (outboundStatus !== "pending") {
-      setShowPendingSpinner(false);
-      return;
-    }
-    if (shouldShowOutboundPendingSpinner(createdAt)) {
-      setShowPendingSpinner(true);
-      return;
-    }
-    setShowPendingSpinner(false);
-    const remainingMs =
-      OUTBOUND_PENDING_SPINNER_DELAY_MS - outboundPendingAgeMs(createdAt);
-    const timeoutId = window.setTimeout(
-      () => {
-        setShowPendingSpinner(true);
-      },
-      Math.max(0, remainingMs),
-    );
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [outboundStatus, createdAt]);
-
-  useEffect(() => {
-    if (!showSentTick) {
-      setSentFading(false);
-      return;
-    }
-    setSentFading(false);
-    const fadeAt = window.setTimeout(() => {
-      setSentFading(true);
-    }, OUTBOUND_SENT_TICK_MS / 2);
-    return () => {
-      window.clearTimeout(fadeAt);
-    };
-  }, [showSentTick, createdAt]);
 
   if (outboundStatus === "pending") {
     if (!showPendingSpinner) {
@@ -2075,21 +2118,35 @@ function MessageTimeOrOutboundStatus({
 }
 
 /**
- * A reply that did not finish, said in place of it. The cause is not shown:
- * the shell does not carry one the reader can act on. "Your message is saved"
+ * A reply that did not finish, said in place of it. The cause is not shown
+ * for generic failures: the shell does not carry one the reader can act on. "Your message is saved"
  * only when the shell names the message it answers, which Core keeps.
  */
 function FailedMentionCard({
   name,
   metadata,
+  isSokoBot,
   onRetryMention,
 }: {
   name: string;
   metadata: unknown;
+  isSokoBot: boolean;
   onRetryMention?: () => void;
 }) {
   const t = useTranslations("App.Channels");
+  const tFailure = useTranslations("Components.SokoBotTurnFailure");
   const saved = readFailedMentionShellTarget(metadata) !== null;
+  const failure =
+    metadata && typeof metadata === "object" && "mention_failure" in metadata
+      ? metadata.mention_failure
+      : null;
+  const failureKind =
+    failure && typeof failure === "object" && "kind" in failure
+      ? failure.kind
+      : null;
+  const budgetExceeded = failureKind === "ai_budget_exceeded";
+  const showGeneric =
+    isSokoBot && !budgetExceeded && failureKind !== "turn_cancelled";
   return (
     <div
       className="border-border flex w-fit max-w-full flex-col gap-1 rounded-lg border px-3 py-2"
@@ -2104,7 +2161,14 @@ function FailedMentionCard({
         {t("MentionStatus.failed", { name })}
       </p>
       <p className="text-muted-foreground text-sm">
-        {saved ? t("MentionStatus.failedSaved") : t("MentionStatus.failedBody")}
+        {budgetExceeded
+          ? tFailure("aiBudgetExceeded")
+          : showGeneric
+            ? tFailure("generic")
+            : saved
+              ? t("MentionStatus.failedSaved")
+              : t("MentionStatus.failedBody")}
+        {showGeneric && saved ? ` ${tFailure("messageSaved")}` : null}
       </p>
       {onRetryMention ? (
         <button
@@ -2172,8 +2236,14 @@ function SenderFace({
   className,
   fallbackClassName,
   monogram = false,
+  live = false,
+  streaming = false,
 }: {
   sender: MessageSenderProfile;
+  /** A Soko Bot's newest message: its avatar is the live one. */
+  live?: boolean;
+  /** The reply is still being written. */
+  streaming?: boolean;
   /** Rendered pixels for the orb: twice the CSS size, for dense screens. */
   orbSize: number;
   className: string;
@@ -2181,6 +2251,19 @@ function SenderFace({
   /** One initial instead of two, for faces too small to fit both. */
   monogram?: boolean;
 }) {
+  if (live && sender.kind === "sokoBot" && sender.avatarCode) {
+    return (
+      <BotFace
+        imageUrl={sender.image}
+        seed={sender.avatarSeed ?? ""}
+        avatarCode={sender.avatarCode}
+        avatarState={streaming ? "working" : "idle"}
+        avatarSize={orbSize / 2}
+        // A live avatar is a picture, never the orb, so it gets no ring.
+        className={className}
+      />
+    );
+  }
   if (sender.kind === "sokoBot" && sender.avatarSeed && !sender.image) {
     return (
       <AuroraOrb
@@ -2237,7 +2320,14 @@ function ThreadReplyBar({
       aria-label={countLabel}
       aria-describedby={message.threadLastReplyAt ? ageId : undefined}
       className={cn(
-        "text-foreground press underline underline-offset-4 -mx-1 mt-1 inline-flex min-h-9 items-center gap-1.5 px-1 text-xs font-medium sm:mt-1 sm:min-h-0",
+        "text-foreground press underline-offset-4 mx-0.5 mt-1 inline-flex min-h-9 items-center gap-1.5 rounded-md px-1 py-0.5 text-xs font-medium sm:mt-1 sm:min-h-0",
+        // The bar is where focus lands when its thread closes, so its ring
+        // must show whole. The content column's `overflow-x-clip` cuts
+        // anything left of its edge: `mx-0.5` keeps the box, and its 2px
+        // ring, inside the column; `px-1 py-0.5` keep the faces clear of
+        // it. Bespoke-chip ring (DESIGN.md, Focus rings); `outline-hidden`
+        // keeps a mark in forced colors.
+        "outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:inset-ring-1 focus-visible:inset-ring-ring",
         // Unread reads as a bar, not a badge: the tint plus an inset left
         // rule gives the count an edge to sit against without adding a
         // second mark to a row that already carries reactions. The rule
@@ -2245,11 +2335,11 @@ function ThreadReplyBar({
         // `-quaternary` and `-variant` are the sidebar mention pill's pair:
         // the `-quinary` tint sat 6% above the dark background and read as
         // a faint outline round cramped text, not as a bar.
-        // `mx-0`: the plain state's `-mx-1` only lines bare text up with the
-        // message; on a painted bar it pushes the rule and the rounded edge
-        // into the content column's `overflow-x-clip`, which cuts them off.
+        // The painted bar keeps the plain state's `mx-0.5` for the same
+        // reason: a negative margin would push the rule and the rounded edge
+        // into the column's clip.
         unreadReplyCount > 0 &&
-          "bg-quinary text-foreground mx-0 rounded-lg px-2.5 py-1 font-semibold shadow-[inset_2px_0_0]",
+          "bg-quinary text-foreground rounded-lg px-2.5 py-1 font-semibold shadow-[inset_2px_0_0]",
       )}
       onClick={() => onOpenThread(message)}
     >
@@ -2283,13 +2373,18 @@ function ThreadReplyBar({
           })}
         </span>
       ) : null}
-      <span>{countLabel}</span>
+      {/* Underline on the count and age only: on the button it ran under
+          the "·" too, which read as a third link. */}
+      <span className="underline">{countLabel}</span>
       {message.threadLastReplyAt ? (
         <>
           <span aria-hidden className="text-muted-foreground font-normal">
             ·
           </span>
-          <span id={ageId} className="text-muted-foreground font-normal">
+          <span
+            id={ageId}
+            className="text-muted-foreground font-normal underline"
+          >
             {format.relativeTime(message.threadLastReplyAt, {
               now,
               style: "narrow",
@@ -2343,9 +2438,9 @@ function MessageMetaFooter({
                       reaction.reactedByCurrentUser &&
                         "border-border bg-muted text-foreground",
                     )}
-                    aria-label={t("Reactions.toggle", {
-                      emoji: reaction.emoji,
-                    })}
+                    // Named by what it shows (emoji and count); pressed
+                    // when tapping it again takes the reader's reaction back.
+                    aria-pressed={reaction.reactedByCurrentUser}
                   >
                     <span className="text-sm leading-none">
                       {reaction.emoji}
@@ -2396,6 +2491,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   onRemoveOutbound,
   onJumpToQuotedMessage,
   onSendToSelf,
+  onReplyPrivately,
   isSelfDirect = false,
   showOutboundSentTick = false,
   isEditing = false,
@@ -2413,6 +2509,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   isPinned = false,
   isContinuation = false,
   isFirstOfDay = false,
+  liveFace = false,
+  liveFaceStreaming = false,
   newestEndsInAttachment = false,
   seenBy,
 }: {
@@ -2445,6 +2543,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   onJumpToQuotedMessage?: (messageId: string) => void;
   /** Send to yourself. The room omits it inside the Self Direct. */
   onSendToSelf?: (message: ChatRoomMessage) => void;
+  /** Reply privately. The room passes it only in a Channel. */
+  onReplyPrivately?: (message: ChatRoomMessage) => void;
   /** Self Direct: delete copy speaks of a private note, not a shared message. */
   isSelfDirect?: boolean;
   /** Brief check in the timestamp slot after confirm (fades, then wall-clock). */
@@ -2476,6 +2576,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
    * re-renders only the row that loses it.
    */
   newestEndsInAttachment?: boolean;
+  /** The sender's avatar is live: this row heads that Soko Bot's newest group. */
+  liveFace?: boolean;
+  /** That group's newest reply is still being written (it may be a later row). */
+  liveFaceStreaming?: boolean;
   /**
    * Seen by faces, pinned to the bottom-right of the message column. Newest
    * message only.
@@ -2484,6 +2588,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
 }) {
   const tChat = useTranslations("App.Chat.Chat");
   const tChannels = useTranslations("App.Channels");
+  const tFailure = useTranslations("Components.SokoBotTurnFailure");
+  const backgroundFailure =
+    message.sender.type === "sokoBot"
+      ? readSokoBotBackgroundFailure(message.metadata)
+      : null;
+  const noticeMention = backgroundFailure
+    ? /^@\S+(?= )/.exec(message.content)?.[0]
+    : null;
   const router = useRouter();
   const sender = messageSender(message);
   const hoverProfile = sender.kind === "unknown" ? null : sender;
@@ -2583,12 +2695,15 @@ export const ChatMessageRow = memo(function ChatMessageRow({
       (message.resultPreviews ?? []).length > 0);
   const hasSokoBotFooter =
     !isDeleted && hasSokoBotMessageFooter(message.metadata);
-  // Jev's chips draw a row of their own under the text when there is one.
-  const hasSignalRow =
+  // Jev's chips land seconds after the message. They sit on the name line,
+  // so the message keeps its height; a continuation has no name line and
+  // draws them as a row of their own under the text.
+  const hasSignals =
     !isDeleted &&
     message.signal != null &&
     (signalChips(message.signal, currentUserId).length > 0 ||
       message.signal.loopClosedAt != null);
+  const hasSignalRow = hasSignals && isContinuation;
   const contentEndsTheRow =
     !isEditing &&
     !hasReactionRow &&
@@ -2645,6 +2760,12 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   const canCopy = isDurableRoomMessage && message.content.trim().length > 0;
   const canCopyLink = isDurableRoomMessage;
   const canSendToSelf = isDurableRoomMessage && onSendToSelf != null;
+  const canReplyPrivately =
+    isDurableRoomMessage &&
+    onReplyPrivately != null &&
+    message.sender.type === "user" &&
+    Boolean(currentUserId) &&
+    message.sender.user.id !== currentUserId;
 
   function handleCopy() {
     void copyTextWithToast(message.content, {
@@ -2665,6 +2786,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
 
   function handleSendToSelf() {
     onSendToSelf?.(message);
+  }
+
+  function handleReplyPrivately() {
+    onReplyPrivately?.(message);
   }
 
   async function handleSaveForLater() {
@@ -2740,6 +2865,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         // than 16rem that every row gives up forever so that one hovered row
         // has somewhere to put eight buttons.
         "group relative isolate -mx-2 flex min-w-0 max-w-full gap-3.5 overflow-x-clip rounded-md px-2 transition-colors hover:bg-accent",
+        // The actions trigger is screen-reader-only, so a Tab onto it would
+        // show nothing. Mark the whole row instead, the way hover does.
+        "has-[[data-message-actions-trigger]:focus-visible]:bg-accent has-[[data-message-actions-trigger]:focus-visible]:ring-2 has-[[data-message-actions-trigger]:focus-visible]:ring-ring has-[[data-message-actions-trigger]:focus-visible]:ring-inset",
         showActions && TOUCH_MESSAGE_SELECT_NONE_CLASS,
         isSaving && "opacity-60",
         isContinuation
@@ -2798,14 +2926,16 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               orbSize={64}
               className="size-8"
               fallbackClassName="text-xs"
+              live={liveFace}
+              streaming={liveFaceStreaming}
             />
-            {sender.kind === "coworker" ? <AiCoworkerAvatarBadge /> : null}
           </span>
         </ChatParticipantHoverCard>
       )}
       <div
         className={cn(
-          "min-w-0 max-w-full flex-1 overflow-x-clip",
+          // A container, so the name line folds Jev's tags by its own width.
+          "@container min-w-0 max-w-full flex-1 overflow-x-clip",
           isContinuation ? "space-y-1" : "space-y-1.5",
           // No reserve here: padding on the column shortens every line to
           // protect the one that can collide. The reserve is inline, on the
@@ -2818,23 +2948,26 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             <MessagePinnedLabel className="block" />
           ) : null
         ) : (
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <ChatParticipantHoverCard
-              profile={hoverProfile}
-              side="top"
-              align="start"
-              className="w-fit min-w-0 max-w-full"
+          <div
+            className={cn(
+              // One line, with or without tags: the name truncates instead
+              // of the line wrapping, so the message keeps its height when
+              // Jev's tags land. A floor keeps some of the name beside a long
+              // first tag. The name gives way first (shrink 1000), so a short
+              // tag is never cut while the name has room to give; expanded
+              // tags may wrap.
+              "flex min-w-0 flex-nowrap items-baseline gap-x-2.5 gap-y-1 has-[[data-expanded]]:flex-wrap [&>:first-child]:min-w-16 [&>:first-child]:shrink-[1000]",
+            )}
+          >
+            <ChatMessageSenderName
+              sender={sender}
               currentUserId={currentUserId}
               canOpenHumanDirect={canOpenHumanDirect}
               onOpenDirect={onOpenDirectMessage}
               isOpeningDirect={isOpeningDirect}
               isDirectActionBusy={isDirectActionBusy}
               active={interacted}
-            >
-              <span className="truncate text-base font-semibold md:text-sm">
-                {sender.name}
-              </span>
-            </ChatParticipantHoverCard>
+            />
             <MessageTimeOrOutboundStatus
               createdAt={message.createdAt}
               outboundStatus={outboundStatus}
@@ -2842,12 +2975,20 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               reserveHeaderWidth
               outboundErrorMessage={readOutboundErrorMessage(message)}
               outboundContentLength={message.content.length}
-              className="text-muted-foreground text-xs leading-none"
+              className="text-muted-foreground shrink-0 text-xs leading-none whitespace-nowrap"
             />
             {showEdited && editedAt != null ? (
               <MessageEditedLabel editedAt={editedAt} />
             ) : null}
             {showPinned ? <MessagePinnedLabel /> : null}
+            {hasSignals ? (
+              <MessageSignalBar
+                message={message}
+                currentUserId={currentUserId}
+                usersById={usersById}
+                placement="nameLine"
+              />
+            ) : null}
           </div>
         )}
         <div
@@ -2903,6 +3044,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                 <FailedMentionCard
                   name={sender.name}
                   metadata={message.metadata}
+                  isSokoBot={message.sender.type === "sokoBot"}
                   onRetryMention={
                     onRetryMention ? () => onRetryMention(message) : undefined
                   }
@@ -2970,6 +3112,35 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                       />
                       {bodyEndsTheRow ? <SeenByInlineReserve /> : null}
                     </>
+                  ) : backgroundFailure ? (
+                    <>
+                      {noticeMention ? (
+                        <ChannelMessageText
+                          content={noticeMention}
+                          coworkersById={coworkersById}
+                          coworkersBySlug={coworkersBySlug}
+                          sokoBotsById={sokoBotsById}
+                          sokoBotsBySlug={sokoBotsBySlug}
+                          usersById={usersById}
+                          usersBySlug={usersBySlug}
+                          channelLinks={channelLinks}
+                          currentUserId={currentUserId}
+                          canOpenHumanDirect={canOpenHumanDirect}
+                          onOpenDirectMessage={onOpenDirectMessage}
+                          openingDirectParticipantKey={
+                            openingDirectParticipantKey
+                          }
+                        />
+                      ) : null}
+                      <p>
+                        {backgroundFailure.kind === "turn_deadline_exceeded"
+                          ? tFailure("backgroundDeadline", {
+                              title: backgroundFailure.title,
+                            })
+                          : `${tFailure("backgroundFailed", { title: backgroundFailure.title })} ${tFailure(backgroundFailure.kind === "ai_budget_exceeded" ? "aiBudgetExceeded" : "generic")}`}
+                        {bodyEndsTheRow ? <SeenByInlineReserve /> : null}
+                      </p>
+                    </>
                   ) : quote && !message.content.trim() ? (
                     bodyEndsTheRow ? (
                       <SeenByInlineReserve />
@@ -2977,7 +3148,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   ) : (
                     <ChannelMessageBody
                       messageId={message.id}
-                      content={message.content}
+                      content={
+                        message.sender.type === "sokoBot"
+                          ? replyBesideCards(
+                              message.content,
+                              message.resultPreviews?.length ?? 0,
+                            )
+                          : message.content
+                      }
                       onSaveTranscript={
                         canEdit && onSaveTranscript
                           ? (transcript) =>
@@ -3023,6 +3201,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                         : undefined
                     }
                   />
+                  {/* A bot's own result cards already show its Tasks. */}
+                  {message.resultPreviews?.length ? null : (
+                    <RoomMessageTaskLinkCards content={message.content} />
+                  )}
                   <ResultPreviews
                     descriptors={message.resultPreviews ?? []}
                     source={{ roomId: message.roomId, messageId: message.id }}
@@ -3090,6 +3272,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           <button
             type="button"
             className="sr-only"
+            data-message-actions-trigger
             onClick={() => {
               openSheet();
             }}
@@ -3106,6 +3289,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               onCopy={handleCopy}
               onCopyLink={handleCopyLink}
               onSendToSelf={canSendToSelf ? handleSendToSelf : undefined}
+              onReplyPrivately={
+                canReplyPrivately ? handleReplyPrivately : undefined
+              }
               onSaveForLater={
                 isDurableRoomMessage
                   ? () => void handleSaveForLater()
@@ -3121,7 +3307,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               showCopyLinkButton={canCopyLink}
               showEditButton={canEdit}
               showDeleteButton={canDelete}
-              isContinuation={isContinuation}
+              lead={
+                isContinuation ? "continuation" : hasSignals ? "tags" : "header"
+              }
             />
           ) : null}
           {sheetMounted ? (
@@ -3136,6 +3324,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               onCopy={handleCopy}
               onCopyLink={handleCopyLink}
               onSendToSelf={canSendToSelf ? handleSendToSelf : undefined}
+              onReplyPrivately={
+                canReplyPrivately ? handleReplyPrivately : undefined
+              }
               onSaveForLater={
                 isDurableRoomMessage
                   ? () => void handleSaveForLater()

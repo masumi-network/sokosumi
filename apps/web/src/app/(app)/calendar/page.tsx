@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { CalendarCreateTaskModal } from "@/app/calendar/components/calendar-create-task-modal";
@@ -6,6 +7,7 @@ import { WorkspaceCalendar } from "@/app/calendar/components/workspace-calendar"
 import { SocialCalendarPreviewProvider } from "@/app/social/components/social-calendar-preview";
 import { CreateTaskModalProvider } from "@/app/tasks/components/create-task-modal";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
+import { CALENDAR_PREFS_COOKIE, parseCalendarPrefs } from "./calendar-prefs";
 import { calendarUrl } from "./calendar-url";
 import {
   type CalendarPageSearchParams,
@@ -30,8 +32,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * Everything with a date, one feature per filter. It reads its project from
- * `?projectId=`, the scope the sidebar's project switcher sets.
+ * One calendar with layers (docs/adr/0089-one-calendar-with-layers.md): every
+ * dated thing in the workspace, the team and their connected calendars. It
+ * reads its project from `?projectId=`, the scope the sidebar's switcher sets.
  */
 export default async function CalendarPage({
   searchParams,
@@ -43,23 +46,30 @@ export default async function CalendarPage({
     searchParams: Promise.resolve(params),
   });
 
+  const prefs = parseCalendarPrefs(
+    (await cookies()).get(CALENDAR_PREFS_COOKIE)?.value,
+  );
+
   return (
     <CreateTaskModalProvider>
       <RefreshPrefetchedPage />
       <SocialCalendarPreviewProvider>
         <WorkspaceCalendar
           activeOrganizationId={page.activeOrganizationId}
-          coworkers={page.coworkerOptions}
+          calendarKey={page.calendarKey}
+          canViewAs={page.canViewAs}
+          connections={page.connections}
           currentUserId={page.currentUserId}
           initialDate={page.initialDate}
           items={page.items}
-          key={page.calendarKey}
           latestDate={page.latestDate}
+          loadedView={page.view}
           newsletterEnabled={page.newsletterEnabled}
-          pagination={page.pagination}
-          range={page.range}
+          people={page.people}
+          prefs={prefs}
           renderedTimezone={page.renderedTimezone}
           sources={page.sources}
+          todayKey={page.todayKey}
           workspaceId={page.workspaceId}
         />
       </SocialCalendarPreviewProvider>

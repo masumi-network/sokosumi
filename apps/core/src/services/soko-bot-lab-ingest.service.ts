@@ -123,6 +123,7 @@ export async function runSokoBotLabIngest(input: {
   // which is worse than the duplicate it avoids: a repeated nudge is noise,
   // a swallowed one is work nobody hears about.
   const started = await sokoBotControlPlane.startTurn({
+    network: "mainnet",
     userId: input.userId,
     workspaceId: input.workspaceId,
     // `lab:` keeps the run out of the owner's proactive allowance, which is

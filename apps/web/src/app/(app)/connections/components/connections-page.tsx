@@ -1,18 +1,11 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { CoreAuthReadRetry } from "@/components/auth/core-auth-read-retry";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { SearchablePageContent } from "@/components/searchable-page-content";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { getSession, listUserAccounts } from "@/lib/auth/auth.server";
 import { cn } from "@/lib/utils";
 
-import { OAuthAuthorizedClients } from "./authorized-clients";
 import { BuzzSection } from "./buzz-section";
 import { ConnectionsTabs } from "./connections-tabs";
 import { McpActiveKeyView } from "./mcp-active-key-view";
@@ -43,34 +36,40 @@ export async function ConnectionsPage() {
     <div className="min-h-full w-full">
       <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
         <div className="space-y-6">
-          <header className="space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              {tPage("title")}
-            </h1>
-            <p className="text-muted-foreground text-sm">
-              {tPage("description")}
-            </p>
-          </header>
-          <Card data-testid="connections-sign-in">
-            <CardHeader>
-              <CardTitle>
-                <h2>{t("title")}</h2>
-              </CardTitle>
-              <CardDescription>{t("description")}</CardDescription>
-            </CardHeader>
-            <CardContent>{socialAccountsSection}</CardContent>
-          </Card>
-          <Suspense fallback={null}>
-            <BuzzSection />
-          </Suspense>
-          <ConnectionsTabs
-            connectedAppsContent={<OAuthAuthorizedClients />}
-            mcpContent={
-              <Suspense fallback={null}>
-                <McpActiveKeyView />
-              </Suspense>
+          <SearchablePageContent
+            heading={
+              <header className="min-w-0 flex-1 space-y-1">
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  {tPage("title")}
+                </h1>
+                <p className="text-muted-foreground text-sm">
+                  {tPage("description")}
+                </p>
+              </header>
             }
-          />
+          >
+            <div className="space-y-6">
+              <section className="space-y-3" data-testid="connections-sign-in">
+                <div className="space-y-1">
+                  <h2 className="text-lg font-semibold">{t("title")}</h2>
+                  <p className="text-muted-foreground text-sm">
+                    {t("description")}
+                  </p>
+                </div>
+                {socialAccountsSection}
+              </section>
+              <Suspense fallback={null}>
+                <BuzzSection />
+              </Suspense>
+              <ConnectionsTabs
+                mcpContent={
+                  <Suspense fallback={null}>
+                    <McpActiveKeyView />
+                  </Suspense>
+                }
+              />
+            </div>
+          </SearchablePageContent>
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  getCmoCompetitorsForProjectResponseTransformer,
   getProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdResponseTransformer,
   getProjectsByIdAdsMarketAdsResponseTransformer,
   getProjectsByIdAdsMarketResponseTransformer,
@@ -10,6 +11,7 @@ import {
   getStudioComparePairResponseTransformer,
   getWorkspacesCalendarResponseTransformer,
   postProjectsByIdAdsConnectionsFinalizeResponseTransformer,
+  postSeoImpactClaimsResponseTransformer,
 } from "./generated/transformers.gen.js";
 
 const meta = { timestamp: "2026-10-01T00:00:00.000Z" };
@@ -218,8 +220,9 @@ describe("generated response transformers keep nullable objects null-safe", () =
 });
 
 it.each([null, { observedAt: meta.timestamp, rows: [] }])(
-  "keeps an SEO workspace without saved query rows readable (%j)",
+  "keeps nullable SEO workspace data readable (%j)",
   async (searchQueries) => {
+    const activeCheckCreatedAt = "2026-10-01T01:00:00.000Z";
     const empty = {
       pages: [],
       observations: [],
@@ -233,14 +236,36 @@ it.each([null, { observedAt: meta.timestamp, rows: [] }])(
       monitors: [],
     };
     const result = await getSeoAuditWorkspaceResponseTransformer({
-      data: { ...empty, searchQueries },
+      // The speed table is a nullable object with a date as well.
+      // Its own object: the search queries' transformer changes its object in place.
+      data: {
+        ...empty,
+        searchQueries,
+        siteSpeed: searchQueries && { ...searchQueries },
+        activeCheck: searchQueries && {
+          analysisId: "00000000-0000-4000-8000-000000000001",
+          kind: "audit_full",
+          status: "running",
+          pageIds: [],
+          createdAt: activeCheckCreatedAt,
+        },
+      },
       meta: { ...meta },
     });
-    if (searchQueries)
+    expect(result.data.siteSpeed?.observedAt ?? null).toEqual(
+      searchQueries && new Date(meta.timestamp),
+    );
+    if (searchQueries) {
       expect(result.data.searchQueries?.observedAt).toEqual(
         new Date(meta.timestamp),
       );
-    else expect(result.data.searchQueries).toBeNull();
+      expect(result.data.activeCheck?.createdAt).toEqual(
+        new Date(activeCheckCreatedAt),
+      );
+    } else {
+      expect(result.data.searchQueries).toBeNull();
+      expect(result.data.activeCheck).toBeNull();
+    }
   },
 );
 
@@ -268,3 +293,47 @@ it.each([
     );
   },
 );
+
+it("keeps a scoreboard cell without data null and revives the rest of the Competitors page", async () => {
+  const cell = {
+    value: 12,
+    sourceUrl: "https://www.instagram.com/calendly/",
+    observedAt: meta.timestamp,
+  };
+  const row = {
+    competitorId: null,
+    name: "cal.com",
+    postsPerWeek: null,
+    engagementPerPost: null,
+    followers: null,
+    followerGrowth: null,
+  };
+  const result = await getCmoCompetitorsForProjectResponseTransformer({
+    data: {
+      competitors: [],
+      feed: null,
+      limit: 5,
+      signals: [],
+      scoreboard: [row, { ...row, name: "Calendly", followers: cell }],
+      topPosts: [],
+      check: { lastCheckedAt: null, nextCheckAt: null },
+    },
+    meta: { ...meta },
+  });
+  expect(result.data.feed).toBeNull();
+  expect(result.data.scoreboard[0]?.followers).toBeNull();
+  expect(result.data.scoreboard[1]?.followers?.observedAt).toEqual(
+    new Date(meta.timestamp),
+  );
+  expect(result.data.check.lastCheckedAt).toBeNull();
+});
+
+it("SEO impact claim: an empty queue keeps its claim null", async () => {
+  const result = await postSeoImpactClaimsResponseTransformer({
+    data: null,
+    meta: { ...meta },
+  });
+
+  expect(result.data).toBeNull();
+  expect(result.meta.timestamp).toBeInstanceOf(Date);
+});

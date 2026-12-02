@@ -5,12 +5,34 @@ import {
 } from "@sokosumi/utils";
 import { withRelatedProject } from "@vercel/related-projects";
 import { v4 as uuidv4 } from "uuid";
+import { emitCoreWarning, recordCoreWarning } from "@/lib/evlog";
+// The checks below report through Core's logger: started before they run.
+import "@/lib/evlog-init";
+import { invalidVariables } from "@/config/invalid-variables";
+import {
+  masumiConfiguration,
+  masumiEnvShape,
+  PREPROD_MASUMI_WARNING,
+} from "@/config/masumi";
+import {
+  checkNetworkLayout,
+  networkLayoutShape,
+} from "@/config/network-layout";
+import { seoImpactEnvShape } from "@/config/seo-impact-env";
+import { failStartup } from "@/lib/startup-failure";
 
 // Blank means unset, so a copied `KEY=` line does not fail startup.
 const minimumBuildSchema = z.preprocess(
   (value) => (value === "" ? undefined : value),
   z.coerce.number().int().positive().optional(),
 );
+const optionalTrimmedSecretSchema = z
+  .string()
+  .optional()
+  .transform((value) => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : undefined;
+  });
 
 const seoExecutorIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const seoAnalysisExecutorCapabilities = {
@@ -60,6 +82,14 @@ const emailAllowlistSchema = z
       .filter(Boolean),
   );
 
+const jobFailureNotificationEmailsSchema = z
+  .string()
+  .default("")
+  .transform((value) =>
+    value.trim() === "" ? [] : value.split(",").map((email) => email.trim()),
+  )
+  .pipe(z.array(z.email()));
+
 const baseEnvSchema = z.object({
   NETWORK: z.enum(["Preprod", "Mainnet"]).default("Preprod"),
 
@@ -74,6 +104,7 @@ const baseEnvSchema = z.object({
 
   // Database
   DATABASE_URL: z.url(),
+  ...networkLayoutShape,
 
   // Task tags use global Jev routing with enforced retention/no-training options.
   TASK_TAG_CLASSIFICATION_ENABLED: z
@@ -92,6 +123,7 @@ const baseEnvSchema = z.object({
   // A shared service requires explicit global mode; Task authority and billing remain per actor.
   // Omit both SEO overrides to use the built-in live Mainnet service. Preview and Preprod stay opt-in.
   SEO_ANALYSIS_EXECUTOR: seoAnalysisExecutorEnvSchema,
+  ...seoImpactEnvShape,
 
   // Native SEO chat allowance per reader and Workspace, reset at 00:00 UTC.
   SEO_CHAT_DAILY_TURN_LIMIT: z.coerce.number().int().positive().default(100),
@@ -103,6 +135,9 @@ const baseEnvSchema = z.object({
   WEB_APP_BASE_URL: z.url().default("http://localhost:3000"),
   // CMO's origin, for links Core writes into CMO notices (SOKD-246).
   CMO_APP_BASE_URL: z.url().default("https://app.cmo.xyz"),
+
+  AD_EVALS_ADMIN_ORGANIZATION_SLUG: z.string().trim().min(1).optional(),
+  AD_EVALS_ADMIN_ORGANIZATION_ID: z.string().trim().min(1).optional(),
 
   // Vercel (optional; Better Auth base URL on Preview)
   VERCEL_ENV: z.enum(["production", "preview", "development"]).optional(),
@@ -171,6 +206,10 @@ const baseEnvSchema = z.object({
   POLAR_WEBHOOK_SECRET: z.string().min(1).optional(),
   POLAR_ENVIRONMENT: z.enum(["sandbox", "production"]).optional(),
 
+  // Measurement Protocol secret of CMO.xyz's GA4 stream: Polar purchases,
+  // refunds and cancellations go to it. Unset sends nothing; production only.
+  GA4_MP_API_SECRET: z.string().min(1).optional(),
+
   // Project newsletters use a separate sending domain from transactional email.
   NEWSLETTER_FROM_DOMAIN: z.hostname().optional(),
   RESEND_NEWSLETTER_WEBHOOK_SECRET: z.string().min(1).optional(),
@@ -202,13 +241,8 @@ const baseEnvSchema = z.object({
     .enum(["development", "staging", "production"])
     .optional(),
 
-  // Payment
-  PAYMENT_API_URL: z.url(),
-  PAYMENT_API_KEY: z.string().min(1),
-
-  // Registry
-  REGISTRY_API_URL: z.url(),
-  REGISTRY_API_KEY: z.string().min(1),
+  // Payment and Registry
+  ...masumiEnvShape,
 
   // OpenRouter
   OPENROUTER_DEFAULT_API_KEY: z.string().startsWith("sk-or-").optional(),
@@ -225,6 +259,28 @@ const baseEnvSchema = z.object({
   /** Exa search for Cuso's research (search_exa); without it the tool refuses. */
   EXA_API_KEY: z.string().min(1).optional(),
   /**
+   * A Meta user access token with Ad Library API access (an identity-verified
+   * Meta account on an app with the Ad Library API). Without it the
+   * competitor check reads no ads and says so.
+   */
+  META_AD_LIBRARY_ACCESS_TOKEN: z.string().min(1).optional(),
+  /**
+   * ScrapeCreators API key for Trend Radar public social polling (TikTok,
+   * Instagram, X, LinkedIn, Facebook, YouTube fallback) and transcripts.
+   * Optional; without it, social trend providers degrade cleanly.
+   */
+  SCRAPECREATORS_API_KEY: optionalTrimmedSecretSchema,
+  /**
+   * Official YouTube Data API v3 key for Trend Radar YouTube polling.
+   * Optional; without it, YouTube polling falls back when configured or skips.
+   */
+  YOUTUBE_DATA_API_KEY: optionalTrimmedSecretSchema,
+  /**
+   * Optional Apify API token for Trend Radar fallback polling when
+   * ScrapeCreators is unconfigured or tripped open.
+   */
+  APIFY_API_TOKEN: optionalTrimmedSecretSchema,
+  /**
    * Soko Bot ids that may write the announcements every user sees (the
    * sidebar card and popup). Comma-separated; empty, no bot has the tools.
    */
@@ -236,6 +292,28 @@ const baseEnvSchema = z.object({
     )
     .pipe(z.array(z.uuid())),
   /**
+   * Organizations whose workspace has the Fundraising pages and tools
+   * (`/v1/fundraising`). Comma-separated organization ids; empty, nobody has
+   * them.
+   */
+  FUNDRAISING_ORGANIZATION_IDS: z
+    .string()
+    .default("")
+    .transform((value: string) =>
+      value.trim() === ""
+        ? []
+        : value
+            .split(",")
+            .map((id) => id.trim())
+            .filter(Boolean),
+    ),
+  /**
+   * The most Fundraising may spend on Exa research per workspace per
+   * calendar month, in US dollars. Searches past it are refused with the
+   * amount, so a raise never runs up a bill unseen.
+   */
+  FUNDRAISING_EXA_MONTHLY_CAP_USD: z.coerce.number().min(0).default(25),
+  /**
    * A local Chrome or Chromium binary for the CMO site screenshots. Unset,
    * Core downloads the `@sparticuz/chromium-min` pack below (Vercel).
    */
@@ -243,22 +321,42 @@ const baseEnvSchema = z.object({
   CHROMIUM_EXECUTABLE_URL: z
     .url()
     .default(
-      "https://github.com/Sparticuz/chromium/releases/download/v153.0.0/chromium-v153.0.0-pack.x64.tar",
+      "https://github.com/Sparticuz/chromium/releases/download/v158.0.0/chromium-v158.0.0-pack.x64.tar",
     ),
+  /**
+   * A local ffmpeg built with libass and libx264, for the talking video edit.
+   * Unset, Core downloads its pinned linux-x64 build (Vercel).
+   */
+  FFMPEG_PATH: z.string().min(1).optional(),
   /** Optional GitHub token for skill installs (raises the anonymous API rate limit). */
   GITHUB_TOKEN: z.string().min(1).optional(),
   /**
-   * Judge model for lab runs and per-turn quality scores (AI Gateway id).
-   *
-   * The judge grades every settled turn, so its mistakes become the quality
-   * signal. Measured against turns whose outcome was checked by hand, Haiku
-   * and Sonnet score the same once the transcript is complete — the errors
-   * were missing evidence, not model strength. Haiku stays the default
-   * because nothing measured says the more expensive model judges better,
-   * and this runs on every turn. `soko-bot:judge-eval` re-grades with any
-   * model, so a case for changing it can be made with numbers.
+   * Judge model (AI Gateway id) for lab runs and eval runs someone starts.
+   * The weekly eval run uses the cheaper `WEEKLY_JUDGE_MODEL`
+   * (`eval-runs.service.ts`). Production turns are not judged: a turn's
+   * quality score comes only from a lab or eval run.
    */
   SOKO_BOT_JUDGE_MODEL: z.string().min(1).default("anthropic/claude-opus-5.5"),
+  /**
+   * Who runs the judge. `gateway` calls `SOKO_BOT_JUDGE_MODEL` through the AI
+   * Gateway. `claude-code` runs the same prompt through the local `claude`
+   * CLI on the developer's Claude Code subscription. `chatgpt-plan` runs the
+   * same prompt directly on the developer's local ChatGPT plan session
+   * (`~/.sokosumi/chatgpt-plan.json`), spending neither AI Gateway budget nor
+   * Claude quota. Both local runners are refused on Vercel and are not pinned
+   * to the EU as the Gateway judge is. The bots under test keep their own
+   * models either way.
+   */
+  SOKO_BOT_JUDGE_RUNNER: z
+    .enum(["gateway", "claude-code", "chatgpt-plan"])
+    .default("gateway"),
+  /** The `claude --model` value the `claude-code` judge runs on. */
+  SOKO_BOT_JUDGE_CLAUDE_CODE_MODEL: z
+    .string()
+    .min(1)
+    .default("claude-opus-5-5"),
+  /** The ChatGPT plan model slug the `chatgpt-plan` judge runs on. */
+  SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL: z.string().min(1).default("gpt-6.2-astra"),
   /** Immutable operator-issued preview partition; never accepted from API input. */
   SOKO_BOT_EVALUATION_ALLOWANCE: z.string().min(1).optional(),
   /**
@@ -267,8 +365,8 @@ const baseEnvSchema = z.object({
    */
   EVALS_REPORT_EMAILS: z.string().min(1).optional(),
   /**
-   * fal.ai key for Soko Bot avatar generation and the Project image studio.
-   * Neither feature can reach the provider without it; both degrade to a
+   * fal.ai key for the Project image studio.
+   * The studio cannot reach the provider without it; it degrades to a
    * read-only view rather than failing a page render.
    */
   FAL_KEY: z.string().min(1).optional(),
@@ -353,6 +451,7 @@ const baseEnvSchema = z.object({
   COMPOSIO_API_KEY: z.string().min(1).optional(),
   COMPOSIO_API_BASE_URL: z.url().optional(),
   COMPOSIO_X_AUTH_CONFIG_ID: z.string().min(1).optional(),
+  ZERNIO_API_KEY: z.string().trim().min(1).optional(),
   COMPOSIO_TIKTOK_AUTH_CONFIG_ID: z.string().min(1).optional(),
   COMPOSIO_INSTAGRAM_AUTH_CONFIG_ID: z.string().min(1).optional(),
   COMPOSIO_LINKEDIN_AUTH_CONFIG_ID: z.string().min(1).optional(),
@@ -469,6 +568,12 @@ const baseEnvSchema = z.object({
    */
   IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: z.string().min(1).optional(),
   /**
+   * Local eval runs only (ignored on Vercel and when the token above is set):
+   * a directory that stands in for the studio's private store, so the owner
+   * benchmark can make and read images on a laptop.
+   */
+  EVAL_LOCAL_STUDIO_STORE_DIR: z.string().min(1).optional(),
+  /**
    * Read-write token for the **private-access** Blob store data rooms keep
    * their files in, for the same reason the image studio has its own: the
    * shared Drive store is public, and only a private store makes taking
@@ -555,14 +660,10 @@ const baseEnvSchema = z.object({
   WEBHOOK_ACCOUNT_CREATED: z.url().optional(),
 
   // Job failure notifications
-  JOB_FAILURE_NOTIFICATION_EMAILS: z
-    .string()
-    .default("")
-    .transform((value: string) =>
-      value.trim() === "" ? [] : value.split(",").map((email) => email.trim()),
-    )
-    .pipe(z.array(z.email())),
+  JOB_FAILURE_NOTIFICATION_EMAILS: jobFailureNotificationEmailsSchema,
   JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
+  PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS: jobFailureNotificationEmailsSchema,
+  PREPROD_JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
 });
 
 function isDeployedEnvironment(value: z.infer<typeof baseEnvSchema>): boolean {
@@ -600,6 +701,17 @@ export function isProductionEnvironment(
 }
 
 const envSchema = baseEnvSchema.superRefine((value, context) => {
+  checkNetworkLayout(value, context);
+  if (isProductionEnvironment(value)) {
+    for (const name of masumiConfiguration(value, "mainnet").missing ?? []) {
+      context.addIssue({
+        code: "custom",
+        path: [name],
+        message:
+          "Mainnet payment and registry configuration is required in production",
+      });
+    }
+  }
   if (!value.SOKO_BOT_ENABLED) return;
   // A deployed environment needs a runtime that actually runs turns.
   if (!isDeployedEnvironment(value)) return;
@@ -613,7 +725,9 @@ const envSchema = baseEnvSchema.superRefine((value, context) => {
   }
 });
 
-export type EnvConfig = z.infer<typeof envSchema>;
+export type EnvConfig = z.infer<typeof envSchema> & {
+  missingPreprodMasumiVariables?: string[];
+};
 
 let envConfig: EnvConfig | null = null;
 
@@ -684,16 +798,45 @@ export function validateEnv(): EnvConfig {
   const result = envSchema.safeParse(process.env);
 
   if (!result.success) {
-    console.error(
-      "❌ Invalid environment variables:",
-      JSON.stringify(result.error.format(), null, 2),
+    // Outside any request, so its own event, sent to Sentry before Core
+    // stops. Names, codes and messages only, never a value.
+    failStartup(
+      { operation: "env_validation" },
+      {
+        message: "Core cannot start, because environment variables are invalid",
+        why: "One or more environment variables are missing or fail Core's checks",
+        fix: "Set each variable in invalidVariables to a valid value (apps/core/.env.example lists them), then start Core again.",
+      },
+      { invalidVariables: invalidVariables(result.error.issues, process.env) },
     );
-    process.exit(1);
+  }
+
+  const config: EnvConfig = result.data;
+  if (config.NETWORK_PREPROD_ENABLED && isProductionEnvironment(config)) {
+    const { missing } = masumiConfiguration(result.data, "preprod");
+    if (missing) {
+      emitCoreWarning(
+        { operation: "masumi_configuration", missingVariables: missing },
+        {
+          message: PREPROD_MASUMI_WARNING,
+          why: "Preprod was enabled without valid payment and registry settings",
+          fix: "Set the listed Preprod variables and restart Core.",
+        },
+      );
+      config.missingPreprodMasumiVariables = missing;
+      config.NETWORK_PREPROD_ENABLED = false;
+    }
   }
 
   if (!result.data.TURNSTILE_SECRET_KEY && isDeployedEnvironment(result.data)) {
-    console.warn(
-      "TURNSTILE_SECRET_KEY is unset in a deployed environment; Turnstile captcha verification is disabled and auth email endpoints are unprotected from spam",
+    emitCoreWarning(
+      { operation: "env_validation", envVariable: "TURNSTILE_SECRET_KEY" },
+      {
+        message:
+          "Turnstile captcha verification is off in a deployed environment",
+        why: "TURNSTILE_SECRET_KEY is unset, so the auth email endpoints are unprotected from spam",
+        fix: "Set TURNSTILE_SECRET_KEY to the secret key from the Cloudflare Turnstile dashboard.",
+      },
     );
   }
 
@@ -709,28 +852,30 @@ export function validateEnv(): EnvConfig {
   // it lets an agent drive sign-in without answering a human check.
   if (result.data.TURNSTILE_SECRET_KEY === TURNSTILE_ALWAYS_PASS_SECRET) {
     if (isProductionEnvironment(result.data)) {
-      console.error(
-        "❌ TURNSTILE_SECRET_KEY is Cloudflare's published always-passes testing secret. In production this accepts every captcha token, including forged ones, while the auth endpoints appear protected. Set a real secret from the Turnstile dashboard.",
+      failStartup(
+        { operation: "env_validation", envVariable: "TURNSTILE_SECRET_KEY" },
+        {
+          message:
+            "Core cannot start in production with Turnstile's testing secret",
+          why: "TURNSTILE_SECRET_KEY is Cloudflare's published always-passes testing secret. In production this accepts every captcha token, including forged ones, while the auth endpoints appear protected.",
+          fix: "Set TURNSTILE_SECRET_KEY to a real secret from the Cloudflare Turnstile dashboard.",
+        },
       );
-      process.exit(1);
     }
 
     if (isDeployedEnvironment(result.data)) {
-      console.warn(
-        "TURNSTILE_SECRET_KEY is Cloudflare's published always-passes testing secret in a preview environment; captcha verification accepts every token, including forged ones. Intended only for driving sign-in without a human check.",
+      emitCoreWarning(
+        { operation: "env_validation", envVariable: "TURNSTILE_SECRET_KEY" },
+        {
+          message: "Turnstile accepts every captcha token in this preview",
+          why: "TURNSTILE_SECRET_KEY is Cloudflare's published always-passes testing secret, so captcha verification accepts every token, including forged ones",
+          fix: "Nothing, if the preview is meant for driving sign-in without a human check; otherwise set TURNSTILE_SECRET_KEY to a real secret from the Cloudflare Turnstile dashboard.",
+        },
       );
     }
   }
 
-  return result.data;
-}
-
-/**
- * True only when NETWORK is set to Preprod in the process environment.
- * The schema default does not count, so a deploy that omits NETWORK fails closed.
- */
-export function isExplicitPreprod(env: Pick<EnvConfig, "NETWORK">): boolean {
-  return env.NETWORK === "Preprod" && process.env.NETWORK === "Preprod";
+  return config;
 }
 
 export function getEnv(): EnvConfig {
@@ -774,8 +919,15 @@ export function getBetterAuthPublicBaseUrl(): string {
     !env.VERCEL_BRANCH_URL &&
     !env.VERCEL_URL
   ) {
-    console.warn(
-      "Better Auth preview base URL falling back to BETTER_AUTH_URL; VERCEL_BRANCH_URL and VERCEL_URL are unset (email links may point at the wrong host)",
+    // At startup and inside requests: on the request's event when there is one.
+    recordCoreWarning(
+      { operation: "better_auth_base_url", envVariable: "BETTER_AUTH_URL" },
+      {
+        message:
+          "Better Auth on this preview uses BETTER_AUTH_URL as its base URL",
+        why: "VERCEL_BRANCH_URL and VERCEL_URL are unset, so email links may point at the wrong host",
+        fix: "Check that Vercel exposes system environment variables to this project, or set BETTER_AUTH_URL to this preview's URL.",
+      },
     );
   }
 

@@ -1,4 +1,4 @@
-import { apiKey } from "@better-auth/api-key";
+import { API_KEY_ERROR_CODES, apiKey } from "@better-auth/api-key";
 import { i18n } from "@better-auth/i18n";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
@@ -18,13 +18,20 @@ import {
 import { authTranslations } from "@sokosumi/masumi/auth";
 import {
   betterAuthUserAdditionalFields,
+  CORE_API_ERROR_KINDS,
   getEmailLocale,
   OAUTH_PROVIDER_SCOPES,
+  OAUTH_SCOPE_CMO_MCP,
+  OAUTH_SCOPE_MCP,
   resolveBetterAuthCookieName,
   resolveBetterAuthCookiePrefix,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import {
+  APIError,
+  createAuthMiddleware,
+  getSessionFromCtx,
+} from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
 import {
   admin,
@@ -34,6 +41,7 @@ import {
   oAuthProxy,
   openAPI,
 } from "better-auth/plugins";
+import { z } from "zod";
 import { stripeClient, stripe as stripeSdk } from "@/clients/stripe.client";
 import { LIMITS, TIME } from "@/config/constants";
 import {
@@ -55,7 +63,19 @@ import {
 } from "@/helpers/design-md-metadata-auth";
 import { deleteStripeCustomerBestEffort } from "@/helpers/stripe-customer-delete";
 import { prepareTasksForUserDeletion } from "@/helpers/user-deletion-tasks";
+import { canUserUsePreprod } from "@/helpers/user-workspaces";
+import {
+  cmoMcpOAuthResources,
+  cmoMcpResourceIdentifiers,
+} from "@/lib/cmo-mcp/resource";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { runAsBackgroundWork } from "@/lib/evlog";
+import { networksThatAreOn } from "@/lib/network";
+import {
+  mcpOAuthResource,
+  mcpResourceIdentifier,
+} from "@/lib/sokosumi-mcp/resource";
 import { handleStripeAuthWebhookOnEvent } from "@/lib/stripe-auth-webhook-on-event";
 import { resolveActiveOrganizationIdForSession } from "@/services/preferred-workspace.service";
 import { disconnectLeaverSokoBotIntegrationsBestEffort } from "@/services/soko-bot-integration-leaver.service";
@@ -71,12 +91,16 @@ import {
   emailCodeSignIn,
   resolveEmailCodeSignUpLoginMethod,
 } from "./auth-email-code-sign-in";
-import { afterNewSession } from "./auth-new-session";
+import { afterAuthRequest } from "./auth-new-session";
 import {
   acceptCmoPreviewCallback,
+  applyOAuthClientPolicy,
+  clientRegistrationOptions,
   jwtKeyStoreOptions,
+  narrowRegisteredOAuthClientScopes,
   oauthRefreshTokenOptions,
   revokeUserOAuthTokens,
+  signsInToCmo,
 } from "./auth-oauth-provider";
 import { refuseOAuthProxyCompletionOutsidePreview } from "./auth-oauth-proxy";
 import {
@@ -85,6 +109,7 @@ import {
 } from "./auth-oauth-token-prefixes";
 import { createAuthOrganizationPlugin } from "./auth-organization";
 import { pendingEmailChange } from "./auth-pending-email-change";
+import { createAuthRateLimitStorage } from "./auth-rate-limit";
 import { recordSignUpContext } from "./auth-sign-up-context";
 import {
   oauthSignUpOptions,
@@ -100,6 +125,15 @@ import {
   validateUpdatedUserName,
   validateUserNameLength,
 } from "./auth-user-name";
+import {
+  betterAuthLogger,
+  captureBetterAuthOAuthErrorURL,
+} from "./evlog-library-logs";
+import { isPreprodOn, NETWORKS } from "./network";
+import {
+  networkFromUserApiKeyPrefix,
+  USER_API_KEY_PREFIXES,
+} from "./user-api-key";
 import { anchorVerificationCallbackToWebApp } from "./verification-email-callback";
 
 const ORGANIZATION_ENTERPRISE_CONTRACT_EXCLUSIVE =
@@ -109,8 +143,14 @@ const ORGANIZATION_SEATS_CHANGE_NOT_ALLOWED =
 const EMAIL_CODE_EXPIRES_IN_SECONDS = 10 * 60;
 
 const env = getEnv();
+const apiKeyNetwork = z.enum(NETWORKS).optional();
+const apiKeyListBody = z.looseObject({
+  apiKeys: z.array(z.looseObject({ prefix: z.string().nullable() })),
+});
 const webAppBaseUrl = getWebAppBaseUrl();
 const betterAuthBaseUrl = getBetterAuthPublicBaseUrl();
+const mcpResource = mcpResourceIdentifier(betterAuthBaseUrl);
+const cmoMcpResources = cmoMcpResourceIdentifiers(betterAuthBaseUrl);
 const betterAuthCookiePrefixParams = {
   network: env.NETWORK,
   vercelEnv: env.VERCEL_ENV,
@@ -167,6 +207,7 @@ const APP_TOKEN_REVOKING_PATHS = new Set([
 
 export const auth = betterAuth({
   appName: "Sokosumi",
+  logger: betterAuthLogger,
   advanced: {
     database: {
       generateId: "uuid",
@@ -289,7 +330,11 @@ export const auth = betterAuth({
                 });
               }),
           );
-          waitUntil(webhookService.callUserWebhook("userCreated", user));
+          waitUntil(
+            runAsBackgroundWork(() =>
+              webhookService.callUserWebhook("userCreated", user),
+            ),
+          );
         },
       },
       update: {
@@ -302,7 +347,11 @@ export const auth = betterAuth({
           return { data: guarded };
         },
         after: async (user, _ctx) => {
-          waitUntil(webhookService.callUserWebhook("userUpdated", user));
+          waitUntil(
+            runAsBackgroundWork(() =>
+              webhookService.callUserWebhook("userUpdated", user),
+            ),
+          );
           waitUntil(handleUserUpdateStripeEmailSync(user));
         },
       },
@@ -332,10 +381,17 @@ export const auth = betterAuth({
     // Its link can be neither shown nor cancelled; `auth-pending-email-change`
     // replaces it.
     "/change-email",
+    // Deletes the User row directly: none of Core's payment blockers, sweeps
+    // or Stripe clean-up (`user.deleteUser`) run. Nobody uses it by hand.
+    "/admin/remove-user",
   ],
   rateLimit: {
-    storage: "database",
+    storage: "secondary-storage",
   },
+  // Sessions already use storeSessionInDatabase. Keep verification values
+  // there too and use secondary storage only for rate-limit counters.
+  verification: { storeInDatabase: true },
+  secondaryStorage: createAuthRateLimitStorage(betterAuthCookiePrefix),
   trustedOrigins: Array.from(
     new Set([
       "https://app.sokosumi.com",
@@ -362,11 +418,70 @@ export const auth = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       refuseOAuthProxyCompletionOutsidePreview(ctx.path, env.VERCEL_ENV);
 
+      if (
+        ctx.path === "/api-key/create" &&
+        typeof ctx.body === "object" &&
+        ctx.body !== null
+      ) {
+        if (Object.hasOwn(ctx.body, "prefix")) {
+          throw new APIError("BAD_REQUEST", {
+            message: "The API key prefix is set by the server.",
+          });
+        }
+        const network = apiKeyNetwork.safeParse(ctx.body.network);
+        if (!network.success) {
+          throw new APIError("BAD_REQUEST", {
+            message: "Network must be mainnet or preprod.",
+          });
+        }
+        if (network.data === "preprod") {
+          if (!isPreprodOn()) {
+            throw new APIError("FORBIDDEN", {
+              kind: CORE_API_ERROR_KINDS.PREPROD_OFF,
+              message: "Preprod is switched off",
+            });
+          }
+          const session = await getSessionFromCtx(ctx, {
+            disableCookieCache: true,
+          });
+          if (!session?.user.id) {
+            throw APIError.from(
+              "UNAUTHORIZED",
+              API_KEY_ERROR_CODES.UNAUTHORIZED_SESSION,
+            );
+          }
+          if (!(await canUserUsePreprod(session.user.id))) {
+            throw new APIError("FORBIDDEN", {
+              kind: CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+              message: "You have no Preprod access",
+            });
+          }
+          return {
+            context: { body: { prefix: USER_API_KEY_PREFIXES.preprod } },
+          };
+        }
+      }
+
       if (ctx.path === "/update-user") {
         await validateUpdatedUserName(ctx);
       }
+
+      return applyOAuthClientPolicy(ctx, mcpResource, cmoMcpResources);
     }),
     after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/api-key/list") {
+        const list = apiKeyListBody.safeParse(ctx.context.returned);
+        if (list.success) {
+          return ctx.json({
+            ...list.data,
+            apiKeys: list.data.apiKeys.map((key) => ({
+              ...key,
+              network: networkFromUserApiKeyPrefix(key.prefix),
+            })),
+          });
+        }
+      }
+
       if (ctx.path === "/organization/leave") {
         const organizationId = ctx.body?.organizationId;
         const userId = ctx.context.session?.user.id;
@@ -393,13 +508,27 @@ export const auth = betterAuth({
         ctx.context.session &&
         !(ctx.context.returned instanceof APIError)
       ) {
-        await revokeUserOAuthTokens(
-          ctx.context.adapter,
-          ctx.context.session.user.id,
-        );
+        const userId = ctx.context.session.user.id;
+        try {
+          await revokeUserOAuthTokens(ctx.context.adapter, userId);
+        } finally {
+          const { revokeUserCmoAgentTokens } = await import(
+            "@/lib/cmo-mcp/auth"
+          );
+          await revokeUserCmoAgentTokens(userId);
+        }
       }
 
-      await afterNewSession(ctx);
+      const narrowedRegistration = await narrowRegisteredOAuthClientScopes(
+        ctx,
+        cmoMcpResources,
+      );
+      if (narrowedRegistration !== undefined) {
+        return narrowedRegistration;
+      }
+
+      await captureBetterAuthOAuthErrorURL(ctx.path);
+      return await afterAuthRequest(ctx);
     }),
   },
   emailAndPassword: {
@@ -421,7 +550,14 @@ export const auth = betterAuth({
       try {
         await context.internalAdapter.deleteUserSessions(user.id);
       } finally {
-        await revokeUserOAuthTokens(context.adapter, user.id);
+        try {
+          await revokeUserOAuthTokens(context.adapter, user.id);
+        } finally {
+          const { revokeUserCmoAgentTokens } = await import(
+            "@/lib/cmo-mcp/auth"
+          );
+          await revokeUserCmoAgentTokens(user.id);
+        }
       }
     },
     sendResetPassword: async ({ user, url }, request) => {
@@ -485,7 +621,11 @@ export const auth = betterAuth({
     deleteUser: {
       enabled: true,
       beforeDelete: async (user) => {
-        const evaluation = await evaluateUserDeletion(user.id, prisma);
+        const evaluation = await evaluateUserDeletion(
+          user.id,
+          prisma,
+          networksThatAreOn().map(createNetworkScope),
+        );
         throwIfUserDeletionBlocked(user.id, evaluation);
         // Snapshot before the helper: it deletes the User row in the same
         // transaction as the payment/task sweep. afterDelete still best-effort
@@ -503,12 +643,14 @@ export const auth = betterAuth({
       },
       afterDelete: async (user) => {
         waitUntil(
-          deleteStripeCustomerBestEffort({
-            stripeCustomerId: (user as { stripeCustomerId?: string | null })
-              .stripeCustomerId,
-            ownerType: "user",
-            ownerId: user.id,
-          }),
+          runAsBackgroundWork(() =>
+            deleteStripeCustomerBestEffort({
+              stripeCustomerId: (user as { stripeCustomerId?: string | null })
+                .stripeCustomerId,
+              ownerType: "user",
+              ownerId: user.id,
+            }),
+          ),
         );
       },
     },
@@ -551,6 +693,7 @@ export const auth = betterAuth({
           const { renderEmailCodeEmail } = await import("@sokosumi/email");
           const renderedEmail = await renderEmailCodeEmail({
             locale: getEmailLocale(ctx?.request, ctx?.headers),
+            brand: (await signsInToCmo()) ? "cmo" : undefined,
             code: otp,
             expiresInMinutes: EMAIL_CODE_EXPIRES_IN_SECONDS / 60,
           });
@@ -582,6 +725,10 @@ export const auth = betterAuth({
     apiKey({
       configId: "default",
       references: "user",
+      defaultPrefix: USER_API_KEY_PREFIXES.mainnet,
+      startingCharactersConfig: {
+        charactersLength: USER_API_KEY_PREFIXES.mainnet.length + 6,
+      },
       rateLimit: {
         enabled: true,
         // The plugin measures timeWindow in milliseconds; TIME is a seconds
@@ -624,11 +771,23 @@ export const auth = betterAuth({
       // anyone is signed in. Answered only for a request this provider signed.
       allowPublicClientPrelogin: true,
       consentPage: `${webAppBaseUrl}/oauth/consent`,
-      scopes: [...OAUTH_PROVIDER_SCOPES],
-      // Defaults to identity-only; allow-list keeps sokosumi:api opt-in available
-      // for authenticated create-client and for DCR if enabled later.
-      clientRegistrationDefaultScopes: ["openid"],
-      clientRegistrationAllowedScopes: [...OAUTH_PROVIDER_SCOPES],
+      scopes: [...OAUTH_PROVIDER_SCOPES, OAUTH_SCOPE_MCP, OAUTH_SCOPE_CMO_MCP],
+      // A token requested with `resource={origin}/mcp` is a 15-minute JWT
+      // for Core's MCP server, never usable at `/v1` (ADR 0076). Tokens for
+      // `/mcp/cmo` or `https://mcp.cmo.xyz` carry `cmo:mcp` and never work at
+      // `/mcp` or `/v1` (ADR 0088). Per-client resource links stay enforced.
+      resources: [
+        mcpOAuthResource(betterAuthBaseUrl),
+        ...cmoMcpOAuthResources(betterAuthBaseUrl),
+      ],
+      // Each cold start writes the fields `mcpOAuthResource` sets (name,
+      // access-token TTL, allowed scopes) onto the existing row, so a change
+      // to them ships with the deploy. Columns it leaves out, such as
+      // `disabled` or `refreshTokenTtl`, keep any edit made in the database.
+      resourceSeedMode: "merge",
+      // Open self-registration for MCP clients: public PKCE clients capped
+      // at the MCP scopes and linked to the MCP resource (ADR 0076, ADR 0088).
+      ...clientRegistrationOptions(mcpResource, cmoMcpResources),
       grantTypes: ["authorization_code", "refresh_token"],
       // Production keeps exact redirect URI matching (ADR 0045).
       ...(env.VERCEL_ENV === "preview"

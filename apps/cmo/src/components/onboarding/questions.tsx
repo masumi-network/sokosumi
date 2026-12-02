@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { useState, useTransition } from "react";
 
 import { StatusDisc } from "../status";
-import { SubmitButton } from "../submit-button";
 import type { SkipSubscription, StartTopUp } from "../top-up";
 import { Refusal } from "./refusal";
 
@@ -113,30 +112,8 @@ export function useAnswers<
   return [shown, save];
 }
 
-interface NoteFieldProps {
-  initial: string;
-  onSave: (note: string) => void;
-}
-
-/** A no opens a line for what is true instead; it saves with the no. */
-export function NoteField({ initial, onSave }: NoteFieldProps) {
-  const [note, setNote] = useState(initial);
-  return (
-    <form className="ob-note-form" action={() => onSave(note)}>
-      <input
-        value={note}
-        onChange={(event) => setNote(event.target.value)}
-        placeholder="What's true instead? (optional)"
-        maxLength={400}
-        aria-label="What's true instead"
-        autoFocus
-      />
-      <SubmitButton className="button button-secondary button-small">
-        Save
-      </SubmitButton>
-    </form>
-  );
-}
+/** How long a tapped answer stays down before the next question opens. */
+export const PRESS_MS = 250;
 
 const ANSWERS: { value: Answer; label: string }[] = [
   { value: "yes", label: "Yes" },
@@ -168,15 +145,28 @@ export function QuestionCard({
   onSkip,
 }: QuestionCardProps) {
   const [adding, setAdding] = useState(false);
-  const [details, setDetails] = useState("");
+  const [details, setDetails] = useState(question.note ?? "");
   const [failed, setFailed] = useState(false);
+  // The tapped answer stays pressed down for a beat, then the next question
+  // opens: the tap is seen before the card changes.
+  const [down, setDown] = useState<Answer | null>(null);
   const save = (answer: Answer) => {
+    if (down) return;
     setFailed(false);
-    onAnswer(answer, details.trim() || undefined).catch(() => setFailed(true));
+    setDown(answer);
+    setTimeout(() => {
+      const note =
+        adding || answer === question.answer
+          ? details.trim() || undefined
+          : undefined;
+      onAnswer(answer, note)
+        .catch(() => setFailed(true))
+        .finally(() => setDown(null));
+    }, PRESS_MS);
   };
 
   return (
-    <section className="ob-question card card-focus" aria-label="Quick read">
+    <section className="ob-question card" aria-label="Quick read">
       <div className="ob-question-head">
         <span className="ob-question-title">Quick read</span>
         <span className="ob-question-count num">
@@ -199,8 +189,12 @@ export function QuestionCard({
           <button
             key={value}
             type="button"
-            className="button button-secondary"
-            aria-pressed={question.answer === value}
+            className={
+              down === value
+                ? "button button-secondary button-down"
+                : "button button-secondary"
+            }
+            aria-pressed={down ? down === value : question.answer === value}
             onClick={() => save(value)}
           >
             {label}

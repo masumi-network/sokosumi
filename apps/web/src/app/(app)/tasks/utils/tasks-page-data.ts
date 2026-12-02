@@ -14,8 +14,13 @@ import { listTaskAssigneeMemberOptions } from "@/app/tasks/utils/task-assignee-m
 import { listTaskAssigneeOptions } from "@/app/tasks/utils/task-assignee-options";
 import { getTasksColumnPage } from "@/app/tasks/utils/tasks-column-page";
 import {
+  buildTasksFiltersSearchParams,
+  getTaskTagQuery,
   type ProjectFilterOption,
   parseTasksFilters,
+  pickTasksViewQuery,
+  type TasksFiltersSearchParams,
+  tasksQueryScope,
 } from "@/app/tasks/utils/tasks-filters";
 import { getTasksListPage } from "@/app/tasks/utils/tasks-list-page";
 import { TASKS_COLUMN_PAGE_LIMIT } from "@/app/tasks/utils/tasks-pagination";
@@ -28,25 +33,26 @@ import { projectService } from "@/lib/services/project.service";
 import { sokoBotService } from "@/lib/services/soko-bot.service";
 import { taskService } from "@/lib/services/task.service";
 import type { TasksViewMode } from "@/lib/ui-preferences/tasks-view-mode";
-
-type QueryValue = string | string[] | undefined;
+import { effectiveTasksSort } from "./task-sort";
 
 export interface TasksPageDataInput {
-  filterParams: {
-    scope?: QueryValue;
-    assigneeId?: QueryValue;
-    assigneeSokoBotId?: QueryValue;
-    assigneeUserId?: QueryValue;
-    coworkerId?: QueryValue;
-    status?: QueryValue;
-    projectId?: QueryValue;
-    visibility?: QueryValue;
-    stuck?: QueryValue;
-  };
+  filterParams: TasksFiltersSearchParams;
   viewMode: TasksViewMode;
   personalAssistantFallback: string;
   /** Resolves `?assignee=` to an id only when the create dialog opens. */
   createAssigneeSlug: string | null;
+  /** The URL names no view, so the reader's saved view opens. */
+  restoreSavedView: boolean;
+}
+
+/** The saved view, or null when none is saved or Core cannot say. */
+function readSavedTasksView(): Promise<string | null> {
+  return taskService.getSavedTasksViewQuery().catch((error: unknown) => {
+    unstable_rethrow(error);
+    // The defaults beat no page.
+    console.error("Failed to load the saved Tasks view", error);
+    return null;
+  });
 }
 
 const PROJECT_FILTER_OPTIONS_LIMIT = 100;
@@ -77,21 +83,41 @@ async function readTasksPageData(
     viewMode,
     personalAssistantFallback,
     createAssigneeSlug,
+    restoreSavedView,
   }: TasksPageDataInput,
   session: Session | null,
 ) {
   const activeOrganizationId = session?.session.activeOrganizationId ?? null;
-  const [[taskCoworkers, projectsPage, ownerBot], memberOptions] =
+  const [[taskCoworkers, projectsPage, ownerBot], memberOptions, savedView] =
     await Promise.all([
       loadTasksPageOptions(),
       listTaskAssigneeMemberOptions(activeOrganizationId),
+      restoreSavedView ? readSavedTasksView() : null,
     ]);
+  // Runs beside the board reads, not after them.
+  const canCreateTaskPromise =
+    organizationSeatService.hasAssignedSeat(activeOrganizationId);
   // Core decides schedule eligibility; start that request before loading the board.
   const coworkerOptionsPromise = listTaskAssigneeOptions(
     activeOrganizationId,
     memberOptions,
   );
-  const filters = parseTasksFilters(filterParams, activeOrganizationId);
+  // The saved view fills the view keys the URL left out; the project stays
+  // the URL's. The checks below drop assignees and coworkers that went stale
+  // since it was saved. A deleted tag stays and shows as a removable chip.
+  const filters = parseTasksFilters(
+    savedView
+      ? {
+          ...filterParams,
+          ...Object.fromEntries(
+            new URLSearchParams(
+              pickTasksViewQuery(new URLSearchParams(savedView)),
+            ),
+          ),
+        }
+      : filterParams,
+    activeOrganizationId,
+  );
   let projectOptions: ProjectFilterOption[] = projectsPage.projects.map(
     (project) => ({
       id: project.id,
@@ -169,7 +195,13 @@ async function readTasksPageData(
     status: activeFilters.status,
     projectId: activeFilters.projectId,
     visibility: activeFilters.visibility,
+    search: activeFilters.search,
+    tag: activeFilters.tag,
     stuck: activeFilters.stuck,
+    needsMe: activeFilters.needsMe,
+    mentions: activeFilters.mentions,
+    // The order the menu shows, so the first page holds what the board claims.
+    sort: effectiveTasksSort(activeFilters.sort, viewMode),
     coworkersById,
     personalAssistantFallback,
   };
@@ -196,7 +228,10 @@ async function readTasksPageData(
     shouldCountGrantPendingTasks
       ? taskService.listTasks({
           status: TaskStatus.GRANT_PENDING,
-          scope: activeFilters.scope,
+          search: activeFilters.search,
+          ...getTaskTagQuery(activeFilters.tag),
+          scope: tasksQueryScope(activeFilters.scope, activeFilters),
+          ...(activeFilters.mentions ? { unansweredMention: true } : {}),
           assigneeId: activeFilters.assigneeId ?? undefined,
           assigneeSokoBotId: activeFilters.assigneeSokoBotId ?? undefined,
           assigneeUserId: activeFilters.assigneeUserId ?? undefined,
@@ -237,8 +272,7 @@ async function readTasksPageData(
         ) as Record<KanbanColumnId, number>);
 
   const coworkerOptions = await coworkerOptionsPromise;
-  const canCreateTask =
-    await organizationSeatService.hasAssignedSeat(activeOrganizationId);
+  const canCreateTask = await canCreateTaskPromise;
 
   return {
     tasks,
@@ -255,6 +289,14 @@ async function readTasksPageData(
       ? findCoworkerIdBySlug(coworkerOptions, createAssigneeSlug)
       : null,
     parkedTaskCount: parkedTasksPage.pagination?.total ?? 0,
+    // Rebuilt from the checked filters, so a stale value never reaches the URL.
+    restoredQuery: restoreSavedView
+      ? savedView
+        ? pickTasksViewQuery(
+            buildTasksFiltersSearchParams(new URLSearchParams(), activeFilters),
+          )
+        : ""
+      : null,
   };
 }
 

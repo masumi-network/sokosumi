@@ -216,7 +216,12 @@ function catchUpTree(
 }
 
 function renderCatchUp(
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
+  }),
 ) {
   return render(catchUpTree(client));
 }
@@ -224,7 +229,14 @@ function renderCatchUp(
 /** The app's browser client keeps answers fresh for a minute. */
 function appQueryClient() {
   return new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+    defaultOptions: {
+      queries: {
+        retry: false,
+        staleTime: 60_000,
+        gcTime: Number.POSITIVE_INFINITY,
+      },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
 }
 
@@ -378,6 +390,20 @@ describe("CatchUpView's unread rooms elsewhere", () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(within(summary).getByText("A quiet morning")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "App.Channels.Signals.catchUp",
+      }),
+    ).toHaveClass("sr-only");
+    expect(
+      within(summary).getByText("App.Channels.Signals.Briefing.welcomeBack"),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", {
+        name: "App.Channels.Signals.whileYouWereAwayTitle",
+      }),
+    ).toBeNull();
     expect(within(summary).queryByText("launch")).toBeNull();
   });
 
@@ -448,6 +474,40 @@ describe("CatchUpView's unread rooms elsewhere", () => {
 
       expect(await screen.findByTestId("chat-caught-up")).toBeTruthy();
     });
+
+    it("reads the reader's rooms beside the summary, not after it", async () => {
+      summaryActionMock.mockReturnValue(new Promise(() => {}));
+
+      renderCatchUp();
+
+      await waitFor(() => expect(listActiveMock).toHaveBeenCalled());
+    });
+
+    it("keeps the one placeholder until the rooms have answered", async () => {
+      let answer: (page: { rooms: ChatRoom[]; nextCursor: null }) => void =
+        () => {};
+      listActiveMock.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+
+      renderCatchUp();
+      await waitFor(() => expect(summaryActionMock).toHaveBeenCalled());
+      await act(async () => {});
+
+      expect(screen.getAllByTestId("catch-up-placeholder")).toHaveLength(1);
+      expect(screen.queryByTestId("chat-caught-up")).toBeNull();
+
+      await act(async () =>
+        answer({
+          rooms: [elsewhereRoom("mine", { organizationId: "org-1" })],
+          nextCursor: null,
+        }),
+      );
+      expect(await screen.findByTestId("chat-caught-up")).toBeTruthy();
+      expect(screen.queryByTestId("catch-up-placeholder")).toBeNull();
+    });
   });
 
   describe("the first Catch up, before any room", () => {
@@ -464,6 +524,8 @@ describe("CatchUpView's unread rooms elsewhere", () => {
       expect(
         await screen.findByText("App.Channels.Signals.firstCatchUpTitle"),
       ).toBeTruthy();
+      // One read: the first steps shown are the overview's, not read again.
+      expect(listActiveMock).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("button", { name: CREATE })).toBeTruthy();
       expect(screen.getByRole("button", { name: MESSAGE })).toBeTruthy();
       expect(
@@ -753,13 +815,10 @@ describe("CatchUpView's unread rooms elsewhere", () => {
       setLoopMock.mockResolvedValue({ ok: true, value: {} });
 
       renderCatchUp();
-      await act(async () =>
-        (
-          await screen.findByRole("button", {
-            name: "App.Channels.Signals.Briefing.reply",
-          })
-        ).click(),
-      );
+      const reply = await screen.findByRole("button", {
+        name: "App.Channels.Signals.Briefing.reply",
+      });
+      await act(async () => reply.click());
       fireEvent.change(screen.getByRole("textbox"), {
         target: { value: "Yes, go ahead" },
       });

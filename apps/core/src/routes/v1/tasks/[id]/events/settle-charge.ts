@@ -3,15 +3,18 @@ import type { Prisma, TaskStatus } from "@sokosumi/database";
 import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
 
 import { LIMITS } from "@/config/constants";
-import {
-  getCardanoV2ReadySources,
-  getCreditCostsOrThrow,
-  isCardanoV2SourceReady,
-} from "@/helpers/agent";
 import { calculateCentsFromMasumiAmountStrings } from "@/helpers/agent-cost";
 import { unprocessableEntity } from "@/helpers/error";
+import { requireMasumiPaymentWrites } from "@/helpers/mainnet-masumi-payment";
 import { isV2MasumiTaskPayment } from "@/helpers/masumi-task-payment";
 import { chargeTaskCreditsOrMarkOutOfCredits } from "@/helpers/task-event-charge";
+import {
+  cardanoV2ReadySources,
+  isCardanoV2SourceReady,
+  requireRates,
+} from "@/lib/agent-catalog/availability";
+import type { NetworkScope } from "@/lib/db/network-scope";
+import { tryUseLiveLogger } from "@/lib/evlog";
 import type { createTaskEventRequestSchema } from "./schema";
 
 interface SettleTaskEventChargeParams {
@@ -25,6 +28,7 @@ interface SettleTaskEventChargeParams {
   masumiPayment?: z.infer<
     ReturnType<typeof createTaskEventRequestSchema>
   >["masumiPayment"];
+  scope: NetworkScope;
   tx: Prisma.TransactionClient;
 }
 
@@ -40,11 +44,15 @@ export async function settleTaskEventCharge({
   task,
   credits,
   masumiPayment,
+  scope,
   tx,
 }: SettleTaskEventChargeParams): Promise<SettleTaskEventChargeResult> {
   if (masumiPayment) {
-    console.info("[tasks] masumi task payment: using masumiPayment", {
-      masumiPayment,
+    tryUseLiveLogger()?.set({
+      taskPayment: {
+        blockchainIdentifier: masumiPayment.blockchainIdentifier,
+        agentIdentifier: masumiPayment.agentIdentifier,
+      },
     });
     // V2 payments are gated exactly like the job flow: a payment node that
     // recently reported the payload's EXACT policy/contract source as
@@ -52,7 +60,7 @@ export async function settleTaskEventCharge({
     // debit/refund cycle; unexpected node rejection is compensated below.
     const isV2TaskPayment = isV2MasumiTaskPayment(masumiPayment);
     if (isV2TaskPayment) {
-      const readySources = await getCardanoV2ReadySources(tx);
+      const readySources = await cardanoV2ReadySources(scope, tx);
       if (readySources.length === 0) {
         throw unprocessableEntity(
           "Cardano V2 payments are not enabled on this deployment",
@@ -78,7 +86,7 @@ export async function settleTaskEventCharge({
         );
       }
     }
-    const creditCosts = await getCreditCostsOrThrow(tx);
+    const creditCosts = await requireRates(scope, tx);
     const cents = calculateCentsFromMasumiAmountStrings(
       masumiPayment.Amounts,
       creditCosts,
@@ -94,12 +102,14 @@ export async function settleTaskEventCharge({
         `Credit amount is below the minimum chargeable value (${LIMITS.MIN_CHARGEABLE_CREDITS})`,
       );
     }
+    requireMasumiPaymentWrites(scope);
     const charge = await chargeTaskCreditsOrMarkOutOfCredits({
       userId: task.ownerId,
       organizationId: task.organizationId,
       projectId: task.projectId,
       cents,
       currentStatus: task.status,
+      scope,
       tx,
     });
     if (charge.eventStatus != null) {
@@ -131,6 +141,7 @@ export async function settleTaskEventCharge({
       projectId: task.projectId,
       cents,
       currentStatus: task.status,
+      scope,
       tx,
     });
     if (charge.eventStatus != null) {

@@ -6,9 +6,11 @@ import type {
   AdminSokoBotVersionMigrationResult,
   ChatRoomMessage,
   SokoBotAvailability,
+  SokoBotConversation,
   SokoBotDeletionResult,
   SokoBotVersionDetail,
 } from "@sokosumi/core-client";
+import { avatarCodeSchema } from "@sokosumi/soko-bot";
 import { err, ok } from "neverthrow";
 import { revalidatePath } from "next/cache";
 import * as z from "zod";
@@ -62,6 +64,7 @@ const listSchema = z.object({
   query: z.string().trim().max(200).optional(),
   limit: z.number().int().min(1).max(200).optional(),
   kind: z.enum(["all", "assistant", "cmo"]).optional(),
+  evals: z.enum(["exclude", "include", "only"]).optional(),
 });
 
 const versionSlugSchema = z
@@ -110,15 +113,16 @@ interface ListParams extends AuthenticatedRequest {
   query?: unknown;
   limit?: unknown;
   kind?: unknown;
+  evals?: unknown;
 }
 
 export const listAdminSokoBotsAction = withSession<
   ListParams,
   ActionResultDto<AdminSokoBotList, ActionError>
->(async ({ session, query, limit, kind }) => {
+>(async ({ session, query, limit, kind, evals }) => {
   try {
     assertAdminSession(session);
-    const parsed = listSchema.safeParse({ query, limit, kind });
+    const parsed = listSchema.safeParse({ query, limit, kind, evals });
     if (!parsed.success) {
       return toActionResult(
         err({ code: CommonErrorCode.BAD_INPUT, message: "Invalid input" }),
@@ -172,6 +176,26 @@ export const loadAdminSokoBotChatPageAction = withSession<
   }
 });
 
+/** Any bot's conversation around a turn: who asked whom, each step's model, cost and time. */
+export const getAdminSokoBotTurnConversationAction = withSession<
+  AuthenticatedRequest & { turnId: unknown },
+  ActionResultDto<SokoBotConversation, ActionError>
+>(async ({ session, turnId }) => {
+  try {
+    assertAdminSession(session);
+    const parsed = z.string().uuid().safeParse(turnId);
+    if (!parsed.success)
+      return toActionResult(
+        err({ code: CommonErrorCode.BAD_INPUT, message: "Invalid input" }),
+      );
+    return toActionResult(
+      ok(await adminSokoBotService.turnConversation(parsed.data)),
+    );
+  } catch (error) {
+    return toActionResult(err(mapError(error)));
+  }
+});
+
 interface PerformActionParams extends AuthenticatedRequest {
   input: unknown;
 }
@@ -213,26 +237,26 @@ interface DeleteBotParams extends AuthenticatedRequest {
   input: unknown;
 }
 
-const setAvatarSchema = z.object({
+const setAvatarCodeSchema = z.object({
   sokoBotId: z.string().uuid(),
-  avatarId: z.string().uuid(),
+  code: avatarCodeSchema,
 });
 
-/** Gives another user's bot a Soko Bot avatar from the shared pool. */
-export const setAdminSokoBotAvatarAction = withSession<
+/** Gives another user's bot a look from the avatar studio. A look another bot has comes back as `avatar_code_taken`. */
+export const setAdminSokoBotAvatarCodeAction = withSession<
   DeleteBotParams,
-  ActionResultDto<{ avatarImageUrl: string }, ActionError>
+  ActionResultDto<{ avatarCode: string; avatarImageUrl: string }, ActionError>
 >(async ({ session, input }) => {
   try {
     assertAdminSession(session);
-    const parsed = setAvatarSchema.safeParse(input);
+    const parsed = setAvatarCodeSchema.safeParse(input);
     if (!parsed.success) {
       return toActionResult(
         err({ code: CommonErrorCode.BAD_INPUT, message: "Invalid input" }),
       );
     }
-    const { sokoBotId, avatarId } = parsed.data;
-    const result = await adminSokoBotService.setAvatar(sokoBotId, avatarId);
+    const { sokoBotId, code } = parsed.data;
+    const result = await adminSokoBotService.setAvatarCode(sokoBotId, code);
     revalidatePath(`${ADMIN_SOKO_BOTS_ROUTE}/${sokoBotId}`);
     return toActionResult(ok(result));
   } catch (error) {
@@ -331,6 +355,7 @@ interface SetAvailabilityParams extends AuthenticatedRequest {
 const availabilitySchema = z.object({
   disabled: z.boolean(),
   reason: z.string().trim().max(300).optional(),
+  standupPaused: z.boolean().optional(),
 });
 
 export const setSokoBotAvailabilityAction = withSession<
@@ -348,6 +373,7 @@ export const setSokoBotAvailabilityAction = withSession<
     const availability = await adminSokoBotService.setAvailability(
       parsed.data.disabled,
       parsed.data.reason,
+      parsed.data.standupPaused,
     );
     revalidatePath(ADMIN_SOKO_BOTS_ROUTE);
     revalidatePath(SOKO_BOT_ROUTE);

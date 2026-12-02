@@ -1,4 +1,5 @@
 import type { Prisma, VendorGrantStatus } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import { requireTaskCollaboration } from "@/helpers/access-control";
 import { lockTaskRows } from "@/helpers/calendar-locks";
@@ -20,6 +21,7 @@ export async function requireTaskWorkerContext(
   taskId: string,
   expected: TaskWorkerContext,
   tx: Prisma.TransactionClient,
+  contextMismatch = conflict,
 ) {
   const coworker = requireCoworkerAuthContext(authContext);
   if (!(await lockTaskRows(tx, [taskId]))) throw notFound("Task not found");
@@ -30,7 +32,7 @@ export async function requireTaskWorkerContext(
     task.workspaceId !== expected.workspaceId ||
     task.assigneeId !== coworker.coworkerId
   ) {
-    throw conflict(
+    throw contextMismatch(
       "Task context changed. Read the current Task before delivery",
       {
         kind: "task_context_changed",
@@ -58,7 +60,7 @@ export async function requireNativeSeoWorkerAccess(
   // A write, rather than a row lock alone, makes a stale Serializable caller retry.
   // The existing grant stays locked through billing or linking the signed upload.
   const [grant] = await tx.$queryRaw<Array<{ status: VendorGrantStatus }>>`
-    UPDATE "vendor_grant" SET "updatedAt" = "updatedAt"
+    UPDATE ${sharedTable("vendor_grant")} SET "updatedAt" = "updatedAt"
     WHERE "vendorId" = ${authContext.vendorId}::uuid
       AND "workspaceId" = ${task.workspaceId}::uuid
     RETURNING "status"

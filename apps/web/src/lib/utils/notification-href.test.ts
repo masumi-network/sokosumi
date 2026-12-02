@@ -92,6 +92,53 @@ describe("parseChatRoomMessageLink", () => {
 });
 
 describe("getNotificationHref", () => {
+  it("resolves old completion notifications at click time while known ordinary Tasks keep their direct path", () => {
+    const row = {
+      kind: "TASK" as const,
+      referenceId: "old",
+      messageKey: "Notifications.Task.completed",
+    };
+    expect(
+      getNotificationHref({ ...row, metadata: { workspaceId: "ws" } }),
+    ).toBe("/tasks/old/result");
+    expect(
+      getNotificationHref({ ...row, metadata: { seoResult: false } }),
+    ).toBe("/tasks/old");
+  });
+  it("opens the SEO result route only for completed SEO tasks", () => {
+    const item = {
+      kind: "TASK" as const,
+      referenceId: "a/b",
+      metadata: { seoResult: true },
+    };
+    expect(
+      getNotificationHref({
+        ...item,
+        messageKey: "Notifications.Task.completed",
+      }),
+    ).toBe("/tasks/a%2Fb/result");
+    expect(
+      getNotificationHref({ ...item, messageKey: "Notifications.Task.failed" }),
+    ).toBe("/tasks/a%2Fb");
+  });
+
+  it.each([
+    "Notifications.Task.seoMonitorWorse",
+    "Notifications.Task.seoMonitorClicksDrop",
+  ])(
+    "opens the result, where the change shows, from the SEO monitor alert %s",
+    (messageKey) => {
+      expect(
+        getNotificationHref({
+          kind: "TASK",
+          referenceId: "t1",
+          messageKey,
+          metadata: { workspaceId: "ws" },
+        }),
+      ).toBe("/tasks/t1/result");
+    },
+  );
+
   it("returns job href with agentId", () => {
     expect(
       getNotificationHref({
@@ -267,6 +314,17 @@ describe("getNotificationHref", () => {
         metadata: { messageId: "  msg-1  " },
       }),
     ).toBe("/chat/rooms/room-1?message=msg-1");
+  });
+
+  it("opens the admin alert list from a critical SEO alert", () => {
+    expect(
+      getNotificationHref({
+        kind: "SYSTEM",
+        referenceId: "task-1",
+        messageKey: "Notifications.System.seoAdminCritical",
+        metadata: null,
+      }),
+    ).toBe("/admin/seo-alerts");
   });
 
   it("deep-links pending vendor grant SYSTEM to personal review", () => {

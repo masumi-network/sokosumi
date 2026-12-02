@@ -1,4 +1,7 @@
-import { SOKO_BOT_TOOL_INPUT_SCHEMAS } from "@sokosumi/soko-bot";
+import {
+  getSokoBotVersion,
+  SOKO_BOT_TOOL_INPUT_SCHEMAS,
+} from "@sokosumi/soko-bot";
 import {
   createDataTableSchema,
   tableBatchSchema,
@@ -61,6 +64,17 @@ export async function dispatchTablesTools(
             .parse(input.input),
         );
       const complete: TableOperationCompletion = async (tx, operation) => {
+        // Keep the global lock order (advisory -> soko_bot_turn) when a table
+        // creation on an unattended turn may publish a chat link via postChat.
+        if (
+          input.capability === "create_table" &&
+          authorized.turn.source !== "CHAT"
+        ) {
+          const { lockTurnRuntimeEvents } = await import(
+            "@/lib/soko-bot/turn-loop"
+          );
+          await lockTurnRuntimeEvents(tx, authorized.turn.id);
+        }
         await runtime.requireMutationAuthority(
           tx,
           authorized,
@@ -75,7 +89,7 @@ export async function dispatchTablesTools(
         const result = table
           ? {
               table,
-              url: `/drive/tables/${table.id}`,
+              url: `/tables/${table.id}`,
               instruction:
                 "Table created. Present this link now; enrich in bounded batches. Reuse this table ID for follow-ups.",
             }
@@ -89,8 +103,12 @@ export async function dispatchTablesTools(
               },
             },
           });
+          // Cuso's owner reads CMO, where the table itself shows in the
+          // chat and a link into Sokosumi leads nowhere.
+          const linksInChat =
+            getSokoBotVersion(authorized.turn.versionId).profile !== "cmo";
           const publications = [
-            ...(turn?.chatMention
+            ...(turn?.chatMention && linksInChat
               ? [
                   {
                     capability: "post_chat" as const,
@@ -131,8 +149,8 @@ export async function dispatchTablesTools(
             const childToolCallId = `${input.toolCallId}:table-link:${kind}`;
             const content =
               kind === "chat"
-                ? `[${table.title.replaceAll("[", "").replaceAll("]", "")}](/drive/tables/${table.id})`
-                : `[Open table](/drive/tables/${table.id})`;
+                ? `[${table.title.replaceAll("[", "").replaceAll("]", "")}](/tables/${table.id})`
+                : `[Open table](/tables/${table.id})`;
             const childInput =
               publication.capability === "post_chat"
                 ? { roomId: publication.destination, content }
@@ -212,7 +230,7 @@ export async function dispatchTablesTools(
         );
         return {
           table,
-          url: `/drive/tables/${table.id}`,
+          url: `/tables/${table.id}`,
           instruction:
             "Table created. Present this link now; enrich in bounded batches. Reuse this table ID for follow-ups.",
         };

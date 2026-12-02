@@ -7,11 +7,14 @@ import type {
   ProjectSeoPage,
   ProjectSeoScope,
 } from "@sokosumi/database";
+import { seoIssueKey } from "@sokosumi/utils";
 import { internalServerError } from "@/helpers/error";
-import {
-  publicSeoPayloadSchema,
-  seoPayloadCoverage,
-} from "@/helpers/project-seo-report";
+import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
+import { scopedObservationChecks } from "@/helpers/seo-checklist-breakdown";
+import { observationPageSpeed } from "@/helpers/seo-page-speed";
+import { scopedReportEvidence } from "@/helpers/seo-report-plan";
+import { scopedSiteSpeed } from "@/helpers/seo-site-speed";
+import { seoAnalysisBatchFields } from "@/lib/seo/analysis-batch";
 import {
   type ProjectSeoWorkspace,
   projectSeoWorkspaceSchema,
@@ -20,11 +23,24 @@ import {
   saveSeoKeywordSchema,
   seoPageChangePayloadSchema,
 } from "@/schemas/project-seo.schema";
+import { applySeoActionTaskVisibility } from "./project-seo-action-task-visibility";
 import {
   actionVerifiedAt,
   latestDate,
 } from "./project-seo-action-verification";
-import { checkIdentity, issueIdentity } from "./project-seo-check-identity";
+import {
+  checkIdentity,
+  issueIdentity,
+  SEO_ISSUE_SEVERITIES,
+} from "./project-seo-check-identity";
+import {
+  keepNewestSeoFixCards,
+  type SeoFixWork,
+} from "./project-seo-fix-cards";
+import {
+  seoFixIssues,
+  withSeoLastCheckResults,
+} from "./project-seo-fix-results";
 import {
   indexAuditFindings,
   newestIndexStatus,
@@ -39,18 +55,29 @@ import {
   projectSeoMetricsRow,
   type SeoMetricsProjection,
 } from "./project-seo-metrics-projection";
+import { type SeoRunDiffInput, withSeoRunDiffs } from "./project-seo-run-diff";
 import {
   projectSearchEvidence,
   type SearchEvidenceSource,
 } from "./project-seo-search-projection";
+import { projectSiteEvidence } from "./project-seo-site-evidence";
 import {
   canConfirmSeoCompetitor,
   matchesSeoPeriod,
   normalizeSeoUrl,
   SEO_RESULT_LIMIT,
 } from "./project-seo-store";
+import { projectSiteStrategy } from "./project-seo-strategy-projection";
+import { seoAnalysisStatus } from "./seo-analysis-status";
+import { SeoAuditDecisions } from "./seo-audit-decisions";
+import { landingEngagementChange } from "./seo-landing-engagement";
+import type { PrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
+import {
+  type DecisionObservation,
+  projectSeoReviewHistory,
+} from "./seo-recommendation-history";
 
-interface ProjectionInput {
+interface ProjectionInput extends SeoRunDiffInput {
   sharing?: "organization" | "personal";
   project: {
     id: string;
@@ -72,6 +99,8 @@ interface ProjectionInput {
   pages: ProjectSeoPage[];
   scopes: ProjectSeoScope[];
   observations: ProjectSeoObservation[];
+  reviewHistory?: DecisionObservation[];
+  privateReviews?: PrivateRecommendationReviews;
   /** True when the evidence or the metrics load reached its own row cap. */
   historyLimited: boolean;
   /** True when the evidence load (checks and page changes) reached its row cap: an older check can be cut. */
@@ -80,15 +109,20 @@ interface ProjectionInput {
   competitors: ProjectSeoCompetitor[];
   analyses: ProjectSeoAnalysis[];
   actionTasks: ProjectSeoActionTask[];
-  tasks: Array<{ id: string; status: string; completedAt: Date | null }>;
+  tasks: Array<{
+    id: string;
+    status: string;
+    completedAt: Date | null;
+    archivedAt?: Date | null;
+  }>;
+  marketRecoveryTaskIds?: ReadonlySet<string>;
   privateMetricsAllowed: boolean;
   analysisDispatchEnabled?: boolean;
   canUsePaidSearchData?: boolean;
   canSchedule?: boolean;
+  continueCrawlFrom?: string | null;
   monitors?: ProjectSeoWorkspace["monitors"];
 }
-/** Severities that name a problem; notes, tests and measurements do not. */
-const SEO_ISSUE_SEVERITIES = new Set(["critical", "major", "minor"]);
 const key = (...parts: Array<string | null>) => JSON.stringify(parts);
 /** A Task in one of these states does no work on its action any more. */
 const DEAD_TASK_STATUSES = new Set(["FAILED", "CANCELED"]);
@@ -96,11 +130,13 @@ const DEAD_TASK_STATUSES = new Set(["FAILED", "CANCELED"]);
 /** Current views are projections. Historical observations and human choices remain separate. */
 export function projectSeoProjection(
   input: ProjectionInput,
+  now = new Date(),
 ): ProjectSeoWorkspace {
   const { project, scope, query } = input;
   const selectedIds = new Set(scope.pageIds),
     selectedUrls = new Set(scope.pages.map((page) => page.url));
   const overlaps = (ids: string[]) => ids.some((id) => selectedIds.has(id));
+  const selected = (url: string) => selectedUrls.has(normalizeSeoUrl(url));
   const findings: ProjectSeoWorkspace["findings"] = [],
     keywords: ProjectSeoWorkspace["keywords"] = [],
     competitors: ProjectSeoWorkspace["competitors"] = [],
@@ -111,15 +147,12 @@ export function projectSeoProjection(
     observations: ProjectSeoWorkspace["observations"] = [];
   const seenKeywords = new Set<string>(),
     seenCompetitors = new Set<string>(),
-    seenFindings = new Set<string>(),
+    seenFindings = new Map<string, string>(),
     seenMetricGroups = new Set<string>();
   /** The findings that an action of a later check fixes. Rows come newest first. */
   const proposed = new Set<string>();
-  /** Per fix action: the findings it fixes as one key, the time of its check, and whether a Task still works on it. */
-  const fixWork = new Map<
-    ProjectSeoWorkspace["actions"][number],
-    { work: string; observedAt: Date; live: boolean }
-  >();
+  const fixWork: SeoFixWork = new Map();
+  const incompleteRuns = new Set<string>();
   const latestChecked = new Map<
     string,
     { id: string; result: "pass" | "fired"; observedAt: Date }
@@ -137,21 +170,39 @@ export function projectSeoProjection(
   const taskStatuses = new Map(
     input.tasks.map((task) => [task.id, task.status]),
   );
+  const actionTasks = input.actionTasks.filter((link) =>
+    taskStatuses.has(link.taskId),
+  );
   const scopedPublicSources = new Map<string, ProjectSeoObservation>();
+  const diffSources = [] as NonNullable<ProjectionInput["diffBaselines"]>;
   let strategy: ProjectSeoWorkspace["strategy"] = null;
+  let siteSpeed: ProjectSeoWorkspace["siteSpeed"];
+  const decisions = new SeoAuditDecisions(
+    selectedUrls,
+    actionTasks,
+    taskStatuses,
+    now,
+    input.tasks,
+    input.privateReviews,
+  );
+  projectSeoReviewHistory(decisions, input, selectedIds);
   const searchSources: SearchEvidenceSource[] = [];
   const indexSources: Array<{ at: Date; pages: SeoIndexedPage[] }> = [];
   const metricRows: SeoMetricsProjection = {
     metrics,
-    timeline,
+    collections: new Map(),
     searchSources,
     indexSources,
     seenGroups: seenMetricGroups,
-    landingPages: null,
+    landing: { landingPages: null, aiAssistantPages: null },
+    landingSources: [],
   };
   for (const row of input.observations) {
     if (!overlaps(row.pageIds)) continue;
-    if (row.kind === "index_triage") continue;
+    if (
+      ["index_triage", "index_inspection", "site_evidence"].includes(row.kind)
+    )
+      continue;
     if (row.kind === "page_change") {
       if (!matchesSeoPeriod(row.observedAt, query)) continue;
       const event = seoPageChangePayloadSchema.parse(row.payload);
@@ -169,15 +220,22 @@ export function projectSeoProjection(
       continue;
     }
     if (row.kind === "metrics") {
-      projectSeoMetricsRow(row, query, selectedUrls, metricRows);
+      if (input.privateMetricsAllowed)
+        projectSeoMetricsRow(row, query, selectedUrls, metricRows);
       continue;
     }
     const parsed = publicSeoPayloadSchema.safeParse(row.payload);
     if (!parsed.success)
       throw internalServerError("Stored SEO evidence is not readable");
     const data = parsed.data;
-    const coverage = seoPayloadCoverage(data);
+    const { coverage, checklistBreakdown, devices } = scopedObservationChecks(
+      data,
+      (url) => selectedUrls.has(normalizeSeoUrl(url)),
+    );
     scopedPublicSources.set(row.id, row);
+    diffSources.push({ ...row, payload: data });
+    if (!coverage.checked || coverage.failed || coverage.modules?.failed)
+      incompleteRuns.add(row.id);
     // One rule that fails on mobile and on desktop is one issue on that page.
     const issues = new Set(
       data.findings
@@ -186,7 +244,7 @@ export function projectSeoProjection(
             SEO_ISSUE_SEVERITIES.has(item.severity) &&
             selectedUrls.has(normalizeSeoUrl(item.pageUrl)),
         )
-        .map((item) => key(item.rowId, normalizeSeoUrl(item.pageUrl))),
+        .map((item) => seoIssueKey({ observationId: row.id, ...item })),
     ).size;
     const request = row.sourceTaskId
       ? input.analyses.find((item) => item.taskId === row.sourceTaskId)
@@ -228,19 +286,21 @@ export function projectSeoProjection(
           : ""),
     });
     if (!matchesSeoPeriod(row.observedAt, query)) continue;
+    // The newest full audit decides: one without a table hides an older audit's table.
+    if (data.kind === "audit_full" && siteSpeed === undefined)
+      siteSpeed = scopedSiteSpeed(data, row, selectedUrls);
     // Rows come newest first, so the first strategy is the newest site audit's.
-    if (data.strategy && !strategy)
-      strategy = {
-        ...data.strategy,
-        groups: data.strategy.groups.filter(
-          (group) =>
-            !group.pageUrl || selectedUrls.has(normalizeSeoUrl(group.pageUrl)),
-        ),
-        observationId: row.id,
-        observedAt: row.observedAt.toISOString(),
-        countryCode: data.countryCode || null,
-        languageCode: data.languageCode || null,
-      };
+    if (data.strategy && !strategy) {
+      const recover =
+        row.sourceTaskId && input.marketRecoveryTaskIds?.has(row.sourceTaskId);
+      strategy = projectSiteStrategy(
+        data.strategy,
+        data,
+        row,
+        selectedUrls,
+        recover ? row.sourceFileId : null,
+      );
+    }
     observations.push({
       id: row.id,
       kind: row.kind,
@@ -251,16 +311,15 @@ export function projectSeoProjection(
       sourceTaskId: row.sourceTaskId,
       countryCode: data.countryCode || null,
       languageCode: data.languageCode || null,
-      devices: [
-        ...new Set(
-          [...data.checks, ...data.findings, ...data.keywords].flatMap(
-            (item) => (item.device ? [item.device] : []),
-          ),
-        ),
-      ],
+      devices,
       rulebookVersion: data.rulebookVersion,
       artifactHash: row.artifactHash,
       issues,
+      ...(checklistBreakdown && { checklistBreakdown }),
+      ...scopedReportEvidence(data, selectedUrls),
+      ...observationPageSpeed(data, row, selectedUrls, input, observations),
+      ...((data.kind === "audit_full" || data.kind === "crawl_next") &&
+        data.siteCrawl && { siteCrawl: data.siteCrawl }),
       coverage,
     });
     for (const check of data.checks) {
@@ -280,12 +339,12 @@ export function projectSeoProjection(
       const identity = checkIdentity(data, item);
       const issue = issueIdentity(data, item);
       if (
-        seenFindings.has(issue) ||
+        (seenFindings.has(issue) && seenFindings.get(issue) !== row.id) ||
         (latestChecked.has(identity) &&
           latestChecked.get(identity)?.id !== row.id)
       )
         continue;
-      seenFindings.add(issue);
+      seenFindings.set(issue, row.id);
       findings.push({
         ...item,
         id: `${row.id}:${item.id}`,
@@ -445,6 +504,11 @@ export function projectSeoProjection(
       actions.push(action);
       fixWork.set(action, {
         work: [...identities].sort().join("\n"),
+        issues: seoFixIssues(
+          data,
+          fixed.flatMap((finding) => (finding ? [finding] : [])),
+          selected,
+        ),
         observedAt: row.observedAt,
         live,
       });
@@ -452,78 +516,7 @@ export function projectSeoProjection(
     // Only a later check replaces a proposal: two actions of one check can fix one finding.
     for (const identity of rowProposed) proposed.add(identity);
   }
-  // One card per issue. A later check that still finds the issue proposes its fix again: the cards of the newest
-  // check stay, whatever their status, and the older cards for the same findings leave. A Task that still works
-  // on the issue moves to a later card without a Task, the one with the same title first.
-  const byWork = new Map<string, ProjectSeoWorkspace["actions"]>();
-  for (const action of actions) {
-    const work = fixWork.get(action)?.work;
-    if (work) byWork.set(work, [...(byWork.get(work) ?? []), action]);
-  }
-  const replaced = new Set<ProjectSeoWorkspace["actions"][number]>();
-  for (const group of byWork.values()) {
-    const at = (action: ProjectSeoWorkspace["actions"][number]) =>
-      fixWork.get(action)!.observedAt.getTime();
-    // A card whose Task failed, was cancelled or is gone does no work on the issue: it replaces no card, and no
-    // card replaces it.
-    const working = group.filter(
-      (action) => !action.taskId || fixWork.get(action)!.live,
-    );
-    const newest = Math.max(...working.map(at));
-    // The newest check that found the issue, a card with a dead Task included: a Task that ended before it did
-    // not hold the fix.
-    const found = Math.max(...group.map(at));
-    const later = working.filter((action) => at(action) === newest);
-    // Cards of the reader's own Tasks: an older card has no later card to move to.
-    const own = later.every((card) => Boolean(card.taskId));
-    const moving: ProjectSeoWorkspace["actions"] = [];
-    for (const action of working) {
-      if (at(action) === newest) continue;
-      replaced.add(action);
-      if (
-        !fixWork.get(action)!.live ||
-        (action.status !== "task_created" && action.status !== "implemented")
-      )
-        continue;
-      // A Task that ended before the later check did not hold the fix: the later card is an open action again.
-      // A finished Task without an end time gives no proof either way, so the later card stays open too.
-      if (action.status === "implemented") {
-        const done = input.tasks.find(
-          (task) => task.id === action.taskId,
-        )?.completedAt;
-        if (!done || found > done.getTime()) continue;
-      }
-      moving.push(action);
-    }
-    const free = () =>
-      later.filter((card) => !card.taskId && card.status === "recommended");
-    const move = (
-      action: ProjectSeoWorkspace["actions"][number],
-      card: ProjectSeoWorkspace["actions"][number] | undefined,
-    ) => {
-      if (!card) return false;
-      card.taskId = action.taskId;
-      card.status = action.status;
-      return true;
-    };
-    // The same title first for every Task, then any card left.
-    const unmatched = moving.filter(
-      (action) =>
-        !move(
-          action,
-          free().find((card) => card.title === action.title),
-        ),
-    );
-    // A Task that finds no later card keeps its own card, unless the later cards all carry the reader's Tasks.
-    for (const action of unmatched)
-      if (!move(action, free()[0]) && !own) replaced.delete(action);
-  }
-  if (replaced.size)
-    actions.splice(
-      0,
-      actions.length,
-      ...actions.filter((action) => !replaced.has(action)),
-    );
+  keepNewestSeoFixCards(actions, fixWork, input.tasks);
   for (const choice of input.keywords) {
     if (
       !choice.saved ||
@@ -557,17 +550,12 @@ export function projectSeoProjection(
       });
   const search = projectSearchEvidence(
     searchSources,
-    input.actionTasks,
+    actionTasks,
     taskStatuses,
   );
-  actions.push(...search.actions);
-  // The day each Task behind an action completed, so a chart can mark it. A reopened Task is not done.
-  for (const action of actions) {
-    const task = input.tasks.find((item) => item.id === action.taskId);
-    if (task?.status === "COMPLETED" && task.completedAt)
-      action.completedAt = task.completedAt.toISOString();
-  }
-  for (const link of input.actionTasks) {
+  actions.push(...decisions.actions, ...search.actions);
+  applySeoActionTaskVisibility(actions, input.actionTasks, input.tasks);
+  for (const link of actionTasks) {
     const observation =
       scopedPublicSources.get(link.observationId) ??
       searchSources.find((source) => source.row.id === link.observationId)?.row;
@@ -588,25 +576,17 @@ export function projectSeoProjection(
   const analyses = input.analyses
     .filter((row) => overlaps(row.pageIds))
     .map((row) => {
-      const taskStatus = row.taskId ? taskStatuses.get(row.taskId) : undefined;
-      const status =
-        row.status === "completed"
-          ? "completed"
-          : row.status === "failed"
-            ? "failed"
-            : taskStatus === "FAILED" || taskStatus === "CANCELED"
-              ? "failed"
-              : taskStatus === "RUNNING" || taskStatus === "COMPLETED"
-                ? "running"
-                : row.status;
+      const task = input.tasks.find((task) => task.id === row.taskId);
       return {
         id: row.id,
         kind: row.kind,
-        status,
-        taskId: row.taskId,
+        status: seoAnalysisStatus(row.status, task),
+        // A Task the reader cannot open stays hidden: its id names it.
+        taskId: task ? row.taskId : null,
         pageIds: row.pageIds,
         scopeVersion: row.scopeVersion,
         createdAt: row.createdAt.toISOString(),
+        ...seoAnalysisBatchFields(row.request),
       };
     });
   for (const analysis of analyses)
@@ -622,6 +602,7 @@ export function projectSeoProjection(
         status: analysis.status,
         detail: "The requested scope is frozen for this analysis.",
       });
+  timeline.push(...metricRows.collections.values());
   timeline.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   const editable = !project.closedAt && !project.closingAt;
   const indexing = indexAuditFindings(
@@ -629,6 +610,14 @@ export function projectSeoProjection(
     [...scopedPublicSources.values()],
     selectedUrls,
     query,
+  );
+  const runRows = withSeoRunDiffs(
+    withIndexIssueCounts(runs, indexing.counts).map((run) =>
+      run.issues === 0 && incompleteRuns.has(run.observationId)
+        ? { ...run, issues: null }
+        : run,
+    ),
+    { sources: diffSources, ...input, selectedIds, selectedUrls },
   );
   return projectSeoWorkspaceSchema.parse({
     sharing: input.sharing ?? "personal",
@@ -655,14 +644,30 @@ export function projectSeoProjection(
     keywords,
     competitors,
     findings: [...findings, ...indexing.findings],
-    actions,
+    actions: withSeoLastCheckResults(
+      actions,
+      diffSources.filter((source) =>
+        matchesSeoPeriod(source.observedAt, query),
+      ),
+      selected,
+      (action) => fixWork.get(action),
+    ),
     metrics,
     searchQueries: search.searchQueries,
     searchBreakdown: search.searchBreakdown,
-    landingPages: metricRows.landingPages,
+    ...metricRows.landing,
+    landingEngagementChange: landingEngagementChange(
+      metricRows.landingSources,
+      query,
+    ),
     indexStatus: newestIndexStatus(indexSources, selectedUrls),
     indexTriage: indexing.triage,
+    ...(input.privateMetricsAllowed
+      ? projectSiteEvidence(input.observations, selectedUrls, query)
+      : { siteEvidence: null, auditSiteEvidence: [] }),
     strategy,
+    siteSpeed: siteSpeed ?? null,
+    ...decisions.workspaceEvidence,
     metricsStatus: !metrics.length
       ? "unavailable"
       : metrics.some((metric) => metric.coverage !== "complete")
@@ -671,7 +676,7 @@ export function projectSeoProjection(
     timeline: timeline.filter((item) =>
       matchesSeoPeriod(new Date(item.at), query),
     ),
-    runs: withIndexIssueCounts(runs, indexing.counts),
+    runs: runRows,
     analyses,
     monitors: (input.monitors ?? []).filter((monitor) =>
       overlaps(monitor.pageIds),
@@ -691,6 +696,11 @@ export function projectSeoProjection(
         input.analysisDispatchEnabled === true &&
         input.canSchedule === true &&
         scope.pageIds.length > 0,
+      continueCrawlFrom:
+        (editable &&
+          input.analysisDispatchEnabled === true &&
+          input.continueCrawlFrom) ||
+        null,
       canSyncMetrics:
         editable && input.privateMetricsAllowed && scope.pageIds.length > 0,
     },

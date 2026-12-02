@@ -63,7 +63,13 @@ describe("owner result hydration", () => {
       select: { id: true },
     });
     expect(mocks.collect).toHaveBeenCalledWith(turnId);
-    expect(mocks.hydrate).toHaveBeenCalledWith([], "owner");
+    // No turn scope: a Mainnet turn reads as on origin/main.
+    expect(mocks.hydrate).toHaveBeenCalledWith(
+      [],
+      "owner",
+      undefined,
+      undefined,
+    );
   });
   it("does not collect another owner's, missing, or unfinished turn", async () => {
     mocks.turn.mockResolvedValue(null);

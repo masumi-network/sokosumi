@@ -6,6 +6,10 @@ on:
   workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # The merge queue runs the required checks again on its group commit
+  # (`main` plus the queued PRs), under the same check names.
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
   # A new push to the same PR cancels the queued or running run for the old commit.
@@ -69,6 +73,10 @@ jobs:
           # same reason.
           predicate-quantifier: "every"
           filters: .github/js-paths-filter.yml
+          # A merge group diffs its commit against the `main` it was built
+          # on. Both are empty on pull_request, where the PR diff is used.
+          base: ${{ github.event.merge_group.base_sha }}
+          ref: ${{ github.event.merge_group.head_sha }}
 
   # One job, not Vitest shards. The organization's plan runs 20 jobs at once
   # across every repository, and three web shards, three Core shards and the
@@ -97,9 +105,11 @@ jobs:
           turbo_team: ${{ vars.TURBO_TEAM }}
 
       # CMO rides this leg: a small Next.js app, too small for a job of
-      # its own.
+      # its own. So does @sokosumi/mcp-ui: its token test compares its
+      # fallback tokens with apps/web/src/app/globals.css, and the
+      # `packages` filter skips Web-only changes.
       - name: Run Tests
-        run: pnpm exec turbo run test:ci --filter=web --filter=cmo
+        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website
 
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on
@@ -130,7 +140,8 @@ jobs:
       # dependencies; `pnpm --filter core test` below runs vitest directly and
       # builds nothing itself. Same command as `write-openapi-snapshot`. Runs
       # while the database finishes booting.
-      - name: Build Core dependencies
+      - &build-core-dependencies
+        name: Build Core dependencies
         run: pnpm exec turbo run build prisma:generate --filter=@sokosumi/core^... --output-logs=errors-only
 
       # TCP, not the socket: the image's init server listens on the socket
@@ -141,7 +152,8 @@ jobs:
 
       # Apply migrations so Calendar erasure also exercises the actual cascade
       # and outbox triggers, which prisma db push does not install.
-      - name: Apply migrations to PostgreSQL
+      - &apply-migrations
+        name: Apply migrations to PostgreSQL
         env: &migrated-db
           DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
           DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi"
@@ -152,6 +164,11 @@ jobs:
       - name: Check Prisma schema matches migrations
         env: *migrated-db
         run: pnpm prisma:check-drift
+
+      - name: Test the Network rehearsal harness against PostgreSQL
+        env:
+          NETWORK_REHEARSAL_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts --passWithNoTests=false
 
       # `optInDbExclude` in apps/core/vitest.config.ts keeps every
       # `src/**/*.postgres.test.ts` out of `test:ci`, so these files run
@@ -220,6 +237,83 @@ jobs:
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
             --passWithNoTests=false
 
+  # The same PostgreSQL suites on the new layout: one database, its tables in
+  # `shared`, `mainnet` and `preprod`, and Core given those three names. Beside
+  # `Test Core PostgreSQL`, which keeps today's layout (every name `public`),
+  # so neither waits on the other. Not a required check yet.
+  #
+  # Most files cannot pass here until Core reads each Network's tables through
+  # that Network's client and raw SQL names its schema. They are listed, each
+  # with the ticket it waits for, in `apps/core/src/test/split-layout-pending.txt`.
+  # Every other file, a new one included, must pass here as on today's layout;
+  # a listed file that starts passing fails the job until its line goes.
+  # Preprod tests run only here (`onSplitLayout` in
+  # `apps/core/src/test/split-layout.ts`); `SPLIT_LAYOUT_RUN` refuses to start
+  # off the split layout, so they cannot skip here.
+  core-postgres-split:
+    name: Test Core PostgreSQL split layout
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.core != 'false' }}
+    runs-on: ubuntu-latest
+    permissions: *turbo-permissions
+    env: *migrated-db
+    steps:
+      - *start-postgres
+      - *checkout
+      - *setup
+      - *build-core-dependencies
+      - *wait-postgres
+      - *apply-migrations
+
+      # `first-rule.postgres.test.ts` compares today's layout with the split
+      # one in one process: it needs the migrated database as it is before the
+      # split, which the next step cannot give back.
+      - name: Copy the migrated database for the first-rule suite
+        run: docker exec postgres psql --username user --dbname postgres -c 'CREATE DATABASE sokosumi_today TEMPLATE sokosumi'
+
+      # Test only, never a production path. Runs psql and pg_dump in the
+      # container, whose versions match the server.
+      - name: Split the database into shared, mainnet and preprod
+        env:
+          PSQL: docker exec -i postgres psql
+          PG_DUMP: docker exec postgres pg_dump
+        run: packages/database/scripts/split-network-layout.sh "postgresql://user:password@localhost:5432/sokosumi"
+
+      # Every file not on the pending list, as `Test Core PostgreSQL` runs
+      # them: Vitest's exit code is the verdict.
+      - name: Test against PostgreSQL on the split layout
+        env: &split-layout
+          DATABASE_SCHEMA_SHARED: shared
+          DATABASE_SCHEMA_MAINNET: mainnet
+          DATABASE_SCHEMA_PREPROD: preprod
+          FIRST_RULE_TODAY_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi_today"
+        run: |
+          SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
+            pnpm --filter core --fail-if-no-match test .postgres.test.ts \
+            --passWithNoTests=false
+
+      # Only the listed files. They are expected to fail, so Vitest's exit
+      # code is not the verdict: the check after it requires every listed
+      # file to have run and failed. Also runs when the step above failed,
+      # so one run reports both.
+      - name: Check the pending files still fail on the split layout
+        if: ${{ !cancelled() }}
+        env: *split-layout
+        run: |
+          report="$RUNNER_TEMP/split-layout-pending.json"
+          rm -f "$report"
+          SPLIT_LAYOUT_RUN=pending RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
+            pnpm --filter core --fail-if-no-match test .postgres.test.ts \
+            --passWithNoTests=false --reporter=default --reporter=json \
+            --outputFile.json="$report" || true
+          pnpm --filter core exec tsx scripts/split-layout-pending.mts "$report"
+
+      # PREPARE resolves converted SQL against the split schemas without executing it.
+      - name: Prepare raw SQL on the split layout
+        if: ${{ !cancelled() }}
+        env: *split-layout
+        run: pnpm --filter core exec tsx scripts/prepare-raw-sql.ts
+
   # One job for the same reason as `web`: the unit suite, behind the same
   # `Setup`. Its PostgreSQL suites, migrations and drift check run beside it
   # in `Test Core PostgreSQL`, so neither waits on the other.
@@ -271,10 +365,18 @@ jobs:
           JOB_SYNC_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm --filter @sokosumi/database exec vitest run src/helpers/job-sync.postgres.test.ts
 
+      # Creates and drops its own uniquely named fixture databases; leaves
+      # `sokosumi` untouched.
+      - name: Test restricted Prisma client fixtures against PostgreSQL
+        env:
+          PRISMA_SUBSETS_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/prisma-subsets.postgres.test.ts
+
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base
       # branch. On pull_request, HEAD is the PR merge commit. Its first parent
       # is that base, and it holds every base folder the PR did not remove.
+      # A merge group compares with the `main` commit the group was built on.
       # workflow_dispatch has no merge commit, so it compares with the default
       # branch tip. It still runs the check, because its result goes on the
       # same head commit as the PR run's result and could replace a failure.
@@ -283,6 +385,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ] || ! git rev-parse --verify --quiet "HEAD^2" >/dev/null; then
@@ -290,6 +393,9 @@ jobs:
               exit 1
             fi
             base="HEAD^1"
+          elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
+            base="$MERGE_GROUP_BASE_SHA"
           else
             git fetch --no-tags --depth=1 origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
             echo "::notice::Compared with origin/$DEFAULT_BRANCH. If this branch is behind it, its newer folders show as removed. Merge it first."
@@ -312,8 +418,8 @@ jobs:
 
       # apps/cli is excluded from the `js` filter, so Typecheck, Biome and
       # Build all skip on a CLI-only PR. These three steps carry that
-      # coverage instead — without them the CLI would merge on `tsx --test`
-      # alone, which strips types rather than checking them.
+      # coverage instead. Vitest transforms the CLI's TypeScript source without
+      # typechecking it, so keep the dedicated typecheck step.
       - name: Typecheck the CLI
         run: pnpm --filter @masumi_network/sokosumi typecheck
 
@@ -322,7 +428,7 @@ jobs:
 
       # Build and launch the compiled binary: the Build job never runs it, and
       # skips it outright on a CLI-only PR, while the CLI test suite exercises
-      # source via tsx rather than dist.
+      # source through Vitest rather than dist.
       - name: Smoke the built CLI
         run: |
           pnpm --filter @masumi_network/sokosumi build
@@ -350,6 +456,9 @@ jobs:
     steps:
       - *checkout
       - *setup
+
+      - name: Generate clients for the import inventory
+        run: pnpm exec turbo run prisma:generate --filter=@sokosumi/database
 
       - name: Run Tests
         run: pnpm ci:test
@@ -442,19 +551,53 @@ jobs:
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.js != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - *checkout
+      # Depth 2 fetches the PR merge commit's base parent (`HEAD^1`) so the
+      # effect baseline check below can reject baseline increases.
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
-      # Biome is one binary with no workspace dependencies: nested
-      # biome.json files extend the root and the Grit plugin is a repo
-      # file. So no Setup and no workspace install: npm installs the exact
-      # version from package.json, its binary from the npm registry.
-      # setup-biome downloaded it from GitHub Releases, which answered 504
-      # for over an hour (2026-11-08) and failed this job.
-      - name: Install Biome
-        run: npm install --global --no-fund --no-audit "@biomejs/biome@$(node -p "require('./package.json').devDependencies['@biomejs/biome']")"
+      # Nested Biome configs and the Grit plugins use repo files. Install the
+      # locked root tooling for Biome and Vitest from the npm registry. The
+      # setup-biome GitHub Releases download failed for over an hour on 2026-11-08.
+      - uses: pnpm/setup@v2
+        with:
+          install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install root check tools
+        run: pnpm install --filter sokosumi --frozen-lockfile
 
       - name: Run Biome checks
-        run: biome check .
+        run: pnpm check
+
+      # Required here because `Test CI config` is advisory. Apple-only PRs get
+      # the same rule from SwiftLint.
+      - name: Check for sparkle icons
+        run: pnpm exec vitest run scripts/ci/__tests__/no-sparkles.test.mjs
+
+      - name: Check direct effect baseline
+        env:
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            if ! git rev-parse --verify --quiet HEAD^1 >/dev/null; then
+              echo "::error::HEAD^1 is missing on pull_request (fetch-depth: 2 is required so the effect baseline can compare against the base branch)."
+              exit 1
+            fi
+            export EFFECT_BASELINE_BASE_REF="HEAD^1"
+          elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            if [ -z "$MERGE_GROUP_BASE_SHA" ]; then
+              echo "::error::MERGE_GROUP_BASE_SHA is empty on merge_group."
+              exit 1
+            fi
+            git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
+            export EFFECT_BASELINE_BASE_REF="$MERGE_GROUP_BASE_SHA"
+          fi
+          pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs
 
   typecheck:
     name: Typecheck

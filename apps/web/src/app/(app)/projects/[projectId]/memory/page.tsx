@@ -1,11 +1,14 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getFormatter } from "next-intl/server";
+import { getFormatter, getTranslations } from "next-intl/server";
+import { projectPageMetadata } from "@/app/projects/[projectId]/project-page-metadata";
 import { ProjectHeaderActions } from "@/app/projects/components/project-header-actions";
 import { ProjectMemoryPanel } from "@/app/projects/components/project-memory-panel";
 import {
   getProjectWorkspaceLabels,
   ProjectWorkspaceShell,
 } from "@/app/projects/components/project-workspace-shell";
+import { PROJECT_LINE_DATE } from "@/app/projects/constants";
 import { projectService } from "@/lib/services/project.service";
 
 // Wait for the current session and project access before rendering, as the
@@ -14,6 +17,19 @@ export const instant = false;
 
 interface ProjectMemoryPageProps {
   params: Promise<{ projectId: string }>;
+}
+
+/** The section's name, then the project's, as the tab title. */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ projectId: string }>;
+}): Promise<Metadata> {
+  const [{ projectId }, t] = await Promise.all([
+    params,
+    getTranslations("App.Projects.Detail"),
+  ]);
+  return projectPageMetadata(projectId, t("tabs.memory"));
 }
 
 /**
@@ -59,6 +75,8 @@ export default async function ProjectMemoryPage({
       cmo={project.cmo}
       createdAt={formatter.dateTime(project.createdAt, "dateTime")}
       updatedAt={formatter.dateTime(project.updatedAt, "dateTime")}
+      createdOn={formatter.dateTime(project.createdAt, PROJECT_LINE_DATE)}
+      updatedOn={formatter.dateTime(project.updatedAt, PROJECT_LINE_DATE)}
       labels={workspaceLabels}
       identifier={project.identifier}
       projectId={project.id}

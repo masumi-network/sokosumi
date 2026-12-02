@@ -3,7 +3,12 @@ import { CreditBucketReferenceType } from "@sokosumi/database";
 import { getNextMonthlyPeriodEnd } from "@sokosumi/database/helpers";
 import { convertCreditsToCents } from "@sokosumi/utils";
 
+import {
+  createNetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { emitCoreError } from "@/lib/evlog";
 import { getCmoCatalog } from "@/services/cmo-catalog.service";
 import { grantPolarCredits } from "@/services/polar-credit-grant.service";
 
@@ -11,8 +16,6 @@ import { grantPolarCredits } from "@/services/polar-credit-grant.service";
  * A yearly CMO plan is paid once a year and granted month by month (ADR 0068).
  * The paid order grants month 0; this job grants months 1 to 11.
  */
-
-const LOG_PREFIX = "[sync/polar-yearly-grants]";
 
 /** The last month a yearly order pays for. */
 const LAST_MONTH_INDEX = 11;
@@ -81,12 +84,14 @@ export async function grantStartedPolarYearlyMonths(
   plan: { credits: number; name: string },
 ): Promise<void> {
   const paidOrderId = subscription.lastPaidOrderId;
+  const scope = createNetworkScope("mainnet");
   for (const month of startedMonths(
     subscription.currentPeriodStart,
     paidOrderId,
     new Date(),
   )) {
     await grantPolarCredits({
+      scope,
       amount: convertCreditsToCents(plan.credits),
       expiresAt: month.expiresAt,
       organizationId: subscription.organizationId,
@@ -142,9 +147,12 @@ export async function syncPolarYearlyGrants(
   if (due.length === 0) return result;
 
   const referenceType = CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH;
+  const scope = createNetworkScope("mainnet");
+  const creditBucketDb =
+    sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
   const granted = new Set(
     (
-      await prisma.creditBucket.findMany({
+      await creditBucketDb.creditBucket.findMany({
         where: {
           referenceType,
           referenceId: { in: due.map((grant) => grant.referenceId) },
@@ -178,6 +186,7 @@ export async function syncPolarYearlyGrants(
     }
     try {
       const granted = await grantPolarCredits({
+        scope,
         amount: convertCreditsToCents(plan.credits),
         expiresAt: grant.expiresAt,
         organizationId: grant.organizationId,
@@ -195,9 +204,25 @@ export async function syncPolarYearlyGrants(
       if (granted === "granted") result.granted += 1;
     } catch (error) {
       result.errors += 1;
-      console.error(
-        `${LOG_PREFIX} Failed to grant ${grant.referenceId} to CMO subscription ${grant.id}:`,
-        error,
+      // The polar-yearly-grants cron, after its response.
+      emitCoreError(
+        {
+          operation: "polar_yearly_grant_sync",
+          polarSubscription: { subscriptionRowId: grant.id },
+          creditGrant: {
+            referenceId: grant.referenceId,
+            paidOrderId: grant.paidOrderId,
+            projectId: grant.projectId,
+            credits: plan.credits,
+          },
+        },
+        {
+          message:
+            "Could not grant a CMO yearly subscription its month of credits",
+          why: "Writing the month's credit bucket failed",
+          fix: "The next polar-yearly-grants sync grants the month again; a subscriber loses no paid month.",
+          cause: error,
+        },
       );
     }
   }

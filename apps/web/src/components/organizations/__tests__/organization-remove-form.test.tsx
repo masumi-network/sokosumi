@@ -3,12 +3,18 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OrganizationRemoveForm from "@/components/organizations/organization-remove/form";
+import de from "@/messages/de.json";
 
+const claimMessages = de.Components.Organizations.RemoveModal.Blocked;
 const deleteOrganizationMock = vi.fn();
 const mockRouterPush = vi.fn();
 const mockRouterRefresh = vi.fn();
 
 const translations: Record<string, string> = {
+  "Components.Organizations.RemoveModal.Blocked.taskPaymentClaimPending":
+    claimMessages.taskPaymentClaimPending,
+  "Components.Organizations.RemoveModal.Blocked.taskPaymentClaimReviewRequired":
+    claimMessages.taskPaymentClaimReviewRequired,
   "Components.Organizations.RemoveModal.cancel": "Cancel",
   "Components.Organizations.RemoveModal.confirm": "Confirm",
   "Components.Organizations.RemoveModal.confirmLabelPrefix": "Type",
@@ -17,8 +23,6 @@ const translations: Record<string, string> = {
   "Components.Organizations.RemoveModal.error": "Failed to remove organization",
   "Components.Organizations.RemoveModal.success":
     "Organization removed successfully",
-  "Components.Organizations.RemoveModal.blockersTitle":
-    "You cannot remove this organization until these are resolved:",
   "Components.Organizations.RemoveModal.preflightError":
     "Could not check whether this organization can be removed.",
   "Components.Organizations.RemoveModal.retry": "Try again",
@@ -37,9 +41,6 @@ const translations: Record<string, string> = {
     "Cancel your running subscription and wait until the paid period ends.",
   "Components.Organizations.RemoveModal.Errors.enterpriseContractActive":
     "This organization has an active enterprise contract and cannot be deleted.",
-  "Components.Organizations.RemoveModal.Errors.billingLink": "Go to billing",
-  "Components.Organizations.RemoveModal.Links.jobs": "Jobs",
-  "Components.Organizations.RemoveModal.Links.tasks": "Tasks",
   "Components.Organizations.RemoveModal.Schema.ConfirmOrganization.invalid":
     "Invalid organization name",
   "Components.Organizations.RemoveModal.Schema.ConfirmOrganization.required":
@@ -120,96 +121,6 @@ describe("OrganizationRemoveForm", () => {
     vi.clearAllMocks();
   });
 
-  it("lists mapped blockers and disables confirm while any remain", () => {
-    render(
-      <OrganizationRemoveForm
-        organization={createOrganization({})}
-        setIsLoading={vi.fn()}
-        onOpenChange={vi.fn()}
-        blockers={["ORGANIZATION_HAS_ADDITIONAL_MEMBERS", "LAST_WORKSPACE"]}
-      />,
-    );
-
-    expect(
-      screen.getByText(
-        "You cannot remove this organization until these are resolved:",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Remove all other members before deleting this organization.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("You cannot delete your last workspace."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
-  });
-
-  it("lists billing blockers with a billing link and disables confirm", () => {
-    render(
-      <OrganizationRemoveForm
-        organization={createOrganization({})}
-        setIsLoading={vi.fn()}
-        onOpenChange={vi.fn()}
-        blockers={["RUNNING_SUBSCRIPTION", "ENTERPRISE_CONTRACT_ACTIVE"]}
-      />,
-    );
-
-    expect(
-      screen.getByText(
-        "Cancel your running subscription and wait until the paid period ends.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "This organization has an active enterprise contract and cannot be deleted.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to billing" })).toHaveAttribute(
-      "href",
-      "/billing",
-    );
-    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
-  });
-
-  it("lists in-flight work blockers with way-out links", () => {
-    render(
-      <OrganizationRemoveForm
-        organization={createOrganization({})}
-        setIsLoading={vi.fn()}
-        onOpenChange={vi.fn()}
-        blockers={["IN_FLIGHT_JOB", "UNSETTLED_ON_CHAIN_JOB", "IN_FLIGHT_TASK"]}
-      />,
-    );
-
-    expect(
-      screen.getByText(
-        "Wait for in-flight jobs on this organization to finish before deleting it.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Wait for on-chain job purchases on this organization to settle before deleting it.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Jobs" })).toHaveLength(2);
-    expect(screen.getAllByRole("link", { name: "Jobs" })[0]).toHaveAttribute(
-      "href",
-      "/history",
-    );
-    expect(
-      screen.getByText(
-        "Wait for in-flight tasks on this organization to finish before deleting it.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Tasks" })).toHaveAttribute(
-      "href",
-      "/tasks",
-    );
-    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
-  });
-
   it("disables confirm and retries preflight when load failed", async () => {
     const user = userEvent.setup();
     render(
@@ -217,7 +128,6 @@ describe("OrganizationRemoveForm", () => {
         organization={createOrganization({})}
         setIsLoading={vi.fn()}
         onOpenChange={vi.fn()}
-        blockers={[]}
         preflightFailed
       />,
     );
@@ -233,38 +143,45 @@ describe("OrganizationRemoveForm", () => {
     expect(mockRouterRefresh).toHaveBeenCalledOnce();
   });
 
-  it("maps LAST_WORKSPACE if delete is refused after load", async () => {
-    const user = userEvent.setup();
-    const { toast } = await import("sonner");
+  it.each([
+    ["LAST_WORKSPACE", "You cannot delete your last workspace."],
+    ["TASK_PAYMENT_CLAIM_PENDING", claimMessages.taskPaymentClaimPending],
+    [
+      "TASK_PAYMENT_CLAIM_REVIEW_REQUIRED",
+      claimMessages.taskPaymentClaimReviewRequired,
+    ],
+  ])(
+    "shows the translated reason when deletion is refused with %s",
+    async (code, message) => {
+      const user = userEvent.setup();
+      const { toast } = await import("sonner");
 
-    deleteOrganizationMock.mockResolvedValue({
-      data: null,
-      error: {
-        code: "LAST_WORKSPACE",
-        message: "Backend fallback",
-        status: 400,
-        statusText: "Bad Request",
-      },
-    });
+      deleteOrganizationMock.mockResolvedValue({
+        data: null,
+        error: {
+          code,
+          message: "Backend fallback",
+          status: 400,
+          statusText: "Bad Request",
+        },
+      });
 
-    const { container } = render(
-      <OrganizationRemoveForm
-        organization={createOrganization({})}
-        setIsLoading={vi.fn()}
-        onOpenChange={vi.fn()}
-        blockers={[]}
-      />,
-    );
-
-    await user.type(screen.getByRole("textbox"), "Acme");
-    fireEvent.submit(container.querySelector("form")!);
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "You cannot delete your last workspace.",
+      const { container } = render(
+        <OrganizationRemoveForm
+          organization={createOrganization({})}
+          setIsLoading={vi.fn()}
+          onOpenChange={vi.fn()}
+        />,
       );
-    });
-  });
+
+      await user.type(screen.getByRole("textbox"), "Acme");
+      fireEvent.submit(container.querySelector("form")!);
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(message);
+      });
+    },
+  );
 
   it("shows a clear action message when deletion is blocked by additional members", async () => {
     const user = userEvent.setup();

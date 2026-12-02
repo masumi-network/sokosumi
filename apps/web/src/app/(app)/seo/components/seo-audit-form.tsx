@@ -30,7 +30,9 @@ export function SeoAuditForm({
         <Input
           id="seo-audit-url"
           name="url"
-          type="url"
+          // Not type="url": it refuses "example.com", which submit completes to https://.
+          inputMode="url"
+          autoComplete="url"
           placeholder={t("audits.urlPlaceholder")}
           maxLength={4096}
           required
@@ -56,6 +58,8 @@ export function SeoAuditForm({
           {form.error}
         </p>
       ) : null}
+      {/* The one line of cost and consent, right above the button that creates the audit. */}
+      <p className="text-muted-foreground text-sm">{t("audits.disclosure")}</p>
       {/* Outside a dialog the button sits on the edge the fields start on. */}
       <DialogFooter className={showCancel ? undefined : "sm:justify-start"}>
         {showCancel ? (
@@ -74,8 +78,9 @@ export function SeoAuditForm({
           loading={form.pending}
           disabled={form.pending}
         >
-          <Plus />
-          {t(showCancel ? "audits.create" : "audits.continue")}
+          {/* Plus reads as add: the dialog adds an audit, onboarding moves on. */}
+          {showCancel ? <Plus /> : null}
+          {t("audits.create")}
         </Button>
       </DialogFooter>
     </form>

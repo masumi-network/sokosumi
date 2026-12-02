@@ -2,6 +2,8 @@ import { waitUntil } from "@vercel/functions";
 import type { Hono } from "hono";
 
 import { getBetterAuthPublicBaseUrl } from "@/config/env";
+import { createCoreLogger, emitCoreError } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { buzzConfig } from "@/services/buzz-bridge.service";
 import {
   coreRequester,
@@ -17,8 +19,12 @@ const RUN_MS = 240_000;
 const HANDOVER_WAIT_MS = 55_000;
 
 function log(message: string, extra?: unknown) {
-  if (extra === undefined) console.info(`[sync/buzz] ${message}`);
-  else console.info(`[sync/buzz] ${message}`, extra);
+  const logger = createCoreLogger({ operation: "buzz_sync" });
+  logger.set({
+    message,
+    ...(extra === undefined ? {} : { failure: messageSafeErrorFields(extra) }),
+  });
+  logger.emit();
 }
 
 export default function mount(app: Hono) {
@@ -38,7 +44,12 @@ export default function mount(app: Hono) {
         (ran) => {
           if (!ran) log("another run holds the lease");
         },
-        (error) => console.error("[sync/buzz] run failed", error),
+        (error) =>
+          emitCoreError(
+            { operation: "buzz_sync" },
+            { message: "Buzz bridge run failed" },
+            { failure: messageSafeErrorFields(error) },
+          ),
       ),
     );
     return c.json({ message: "Buzz bridge started" });

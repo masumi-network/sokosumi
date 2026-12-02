@@ -5,7 +5,9 @@ import {
   type Prisma,
 } from "@sokosumi/database";
 import { getNextMonthlyPeriodEnd } from "@sokosumi/database/helpers";
+import { netTable, netType, sharedTable } from "@sokosumi/database/sql-tables";
 import { convertCreditsToCents } from "@sokosumi/utils";
+import { waitUntil } from "@vercel/functions";
 import { err, ok, type Result } from "neverthrow";
 import { z } from "zod";
 
@@ -13,10 +15,16 @@ import {
   type PolarWebhookEvent,
   revokePolarSubscription,
 } from "@/clients/polar.client";
-import { writeOffCreditBucketsById } from "@/helpers/cuso-project-credits";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
+import { escapeLikeText } from "@/helpers/query-params";
+import { writeOff } from "@/lib/credits/write-off";
+import {
+  createNetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { runAsBackgroundWork } from "@/lib/evlog";
 import { cmoProductMetadataSchema } from "@/services/cmo-catalog.service";
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { grantPolarCredits } from "@/services/polar-credit-grant.service";
@@ -150,7 +158,7 @@ export function reportUnusableEvent(
   });
 }
 
-function planOfProduct(
+export function planOfProduct(
   metadata: Record<string, unknown>,
   interval: string | null,
 ): CmoPlanOfProduct | null {
@@ -438,6 +446,7 @@ export async function handlePolarOrderPaid(
   );
   const granted = await grantPolarCredits(
     {
+      scope: createNetworkScope("mainnet"),
       amount,
       // One month after the grant month starts; a monthly plan's month is
       // the period Polar billed.
@@ -455,6 +464,25 @@ export async function handlePolarOrderPaid(
     (tx) => recordLastPaidOrder(tx, null),
   );
   if (granted === "not_live") reportNotLive(event, extra);
+  if (
+    granted === "granted" ||
+    (granted === "already_granted" && row.endedAt === null)
+  ) {
+    // Polar-first MCP registrations wait in PAUSED state until the first paid
+    // order lands (ADR 0088). Kick off deferred Brand Brain research and
+    // activate pending MCP agent tokens now that subscription + credits are
+    // recorded; also runs on duplicate deliveries so transient startup failures
+    // recover cleanly.
+    waitUntil(
+      runAsBackgroundWork(() =>
+        import("@/services/cmo-hiring.service")
+          .then(({ startDeferredCmoResearchForProject }) =>
+            startDeferredCmoResearchForProject(row.projectId),
+          )
+          .catch(() => undefined),
+      ),
+    );
+  }
   if (granted === "refunded") {
     // Polar refunded it before its payment arrived: still the last paid
     // order, marked refunded, so a yearly plan grants no month of it.
@@ -565,6 +593,7 @@ export async function handlePolarPlanChangePaid(
   );
   if (credits <= 0) return;
   const granted = await grantPolarCredits({
+    scope: createNetworkScope("mainnet"),
     amount: convertCreditsToCents(credits),
     expiresAt: month.expiresAt,
     organizationId: row.organizationId,
@@ -595,26 +624,44 @@ export async function handlePolarOrderRefunded(
   await serializableTransaction(async (tx) => {
     // The row every grant of this order writes first (`grantPolarCredits`).
     await tx.$executeRaw`
-      INSERT INTO "polar_order" ("polarOrderId", "refundedAt")
+      INSERT INTO ${sharedTable("polar_order")} ("polarOrderId", "refundedAt")
       VALUES (${order.id}, ${new Date(event.timestamp)})
       ON CONFLICT ("polarOrderId") DO UPDATE
       SET "refundedAt" = COALESCE("polar_order"."refundedAt", EXCLUDED."refundedAt")`;
-    const buckets = await tx.creditBucket.findMany({
-      where: {
-        referenceId: { startsWith: `${order.id}:` },
-        referenceType: {
-          in: [
+    const mainnetScope = createNetworkScope("mainnet");
+    const txNetworkDb = sharedTxAsNetworkDb(mainnetScope, tx);
+    const buckets = txNetworkDb
+      ? await txNetworkDb.creditBucket.findMany({
+          where: {
+            // Escaped: an underscore in an order id must not match any character.
+            referenceId: { startsWith: `${escapeLikeText(order.id)}:` },
+            referenceType: {
+              in: [
+                CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+                CreditBucketReferenceType.PROJECT_TOP_UP,
+              ],
+            },
+          },
+          select: { id: true },
+        })
+      : await (async () => {
+          const referencePrefix = `${order.id}:`;
+          const refundableTypes: CreditBucketReferenceType[] = [
             CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
             CreditBucketReferenceType.PROJECT_TOP_UP,
-          ],
-        },
-      },
-      select: { id: true },
-    });
-    await writeOffCreditBucketsById(
-      buckets.map((bucket) => bucket.id),
+          ];
+          return tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id
+            FROM ${netTable("mainnet", "credit_bucket")}
+            WHERE starts_with("referenceId", ${referencePrefix})
+              AND "referenceType" = ANY(CAST(${refundableTypes}::text[] AS ${netType("mainnet", "CreditBucketReferenceType")}[]))
+          `;
+        })();
+    await writeOff({
+      scope: mainnetScope,
       tx,
-    );
+      of: { bucketIds: buckets.map((bucket) => bucket.id) },
+    });
     // A refund does not cancel at Polar (an operator who refunds cancels
     // there if wanted), so the yearly grant job must stop granting the order.
     await tx.polarSubscription.updateMany({

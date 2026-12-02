@@ -1,14 +1,10 @@
-import { createRoute, z } from "@hono/zod-openapi";
 import * as Sentry from "@sentry/node";
 import { Prisma, TaskStatus } from "@sokosumi/database";
 import {
   CORE_API_ERROR_KINDS,
   userTaskStatusTransitionRequiresComment,
 } from "@sokosumi/utils";
-
 import { waitUntil } from "@vercel/functions";
-
-import { getEnv } from "@/config/env";
 import {
   readWorkspaceOrganizationId,
   requireTaskCommentAccess,
@@ -18,142 +14,121 @@ import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import {
   conflict,
-  errorResponseWithExtensionsSchema,
   internalServerError,
   unprocessableEntity,
 } from "@/helpers/error";
+import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { isV2MasumiTaskPayment } from "@/helpers/masumi-task-payment";
-import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
 import { requireOwnerSeat } from "@/helpers/owner-seat";
+import { networkStamp } from "@/helpers/preprod-control";
 import { isBlockchainIdentifierUniqueConstraintError } from "@/helpers/prisma";
 import { created, unprocessableWithData } from "@/helpers/response";
 import {
-  mapTaskEvent,
   validateQueuedRequiresRunAt,
   validateStatusTransition,
   validateTaskAssigneeAssignment,
 } from "@/helpers/task";
 import { resolveTaskEventActorFields } from "@/helpers/task-event-actor";
-import { applyGuardedTaskStatusUpdate } from "@/helpers/task-event-charge";
+import {
+  applyGuardedTaskStatusUpdate,
+  linkTaskEventCharge,
+} from "@/helpers/task-event-charge";
+import { recordTaskCommentMentions } from "@/helpers/task-event-mentions";
 import {
   notifyTaskParticipantsAdded,
   notifyTaskStatusEvent,
 } from "@/helpers/task-notifications";
-import { addTaskParticipantsFromComment } from "@/helpers/task-participants";
+import {
+  addTaskParticipantsFromComment,
+  resolveTaskCommentMentionedUserIds,
+} from "@/helpers/task-participants";
 import { getSelectableTaskStatuses } from "@/helpers/task-selectable-statuses";
 import {
   requireNativeSeoWorkerAccess,
   requireTaskWorkerContext,
 } from "@/helpers/task-worker-context";
 import { publishTaskEventData } from "@/lib/ably/publish";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import { serializableTransaction } from "@/lib/db/transaction";
+import {
+  createCoreLogger,
+  emitCoreError,
+  emitCoreWarning,
+  recordCoreError,
+  runAsBackgroundWork,
+  tryUseLiveLogger,
+} from "@/lib/evlog";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { getEnvSecrets, redactDeep } from "@/lib/secret-redaction";
-import { requireSeoTaskStartBalance } from "@/lib/seo/analysis-price";
+import { isNetworkRoutingEnabled, NETWORK_BY_NAME } from "@/lib/network";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { prepareAuditSettlement } from "@/lib/seo/audit-settlement";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
 import { isAgentAuthContext, requireUserContext } from "@/middleware/auth";
-import { taskStatusSchema } from "@/schemas/domain-enums.schema";
+import { paymentScope } from "@/middleware/network-scope";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
 import { projectMemoryService } from "@/services/project-memory.service";
+import { collectSeoAuditPerformance } from "@/services/seo-audit-performance";
+import {
+  requiredSeoAuditStartCheck,
+  verifySeoAuditStart,
+} from "@/services/seo-audit-worker-start";
 import { sourceImportService } from "@/services/source-import.service";
 import {
   createTaskPaymentClaim,
+  preprodClaimFence,
   processTaskPaymentClaim,
 } from "@/services/task-payment-claim.service";
-import { taskEventApiInclude } from "@/types/task";
-
-import { createTaskEventRequestSchema } from "./schema";
+import { createTaskEventRoute, type TaskEventRouteMode } from "./event-route";
+import { mapCreatedTaskEventForResponse } from "./map-created-event";
+import { requireSeoAdmission } from "./seo-admission";
 import { settleTaskEventCharge } from "./settle-charge";
 
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
-
-async function mapCreatedTaskEventForResponse(
-  tx: Prisma.TransactionClient,
-  eventId: string,
-): Promise<ReturnType<typeof mapTaskEvent>> {
-  const row = await tx.taskEvent.findUnique({
-    where: { id: eventId },
-    include: taskEventApiInclude,
-  });
-  if (!row) {
-    throw internalServerError(`Task event not found after create: ${eventId}`);
-  }
-  return mapTaskEvent(row);
-}
-
 export default function mount(app: OpenAPIHonoWithAuth) {
-  mountTaskEventRoute(app, false);
-  mountTaskEventRoute(app, true);
+  mountTaskEventRoute(app, "standard");
+  mountTaskEventRoute(app, "context");
+  mountTaskEventRoute(app, "failed-admission");
+  mountTaskEventRoute(app, "start-admission");
+  mountTaskEventRoute(app, "seo-settlement");
 }
 
-function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
-  const baseSchema = createTaskEventRequestSchema({
-    serverNetwork: getEnv().NETWORK,
-  });
-  const taskEventRequestBodySchema = contextBound
-    ? baseSchema.and(z.object({ expectedContext: taskWorkerContextSchema }))
-    : baseSchema;
-
-  const route = createRoute({
-    method: "post",
-    path: contextBound ? "/{id}/events/context-v1" : "/{id}/events",
-    description: contextBound
-      ? "Create an assigned Coworker event only for the asserted owner, billing organization and Workspace"
-      : "Create task event",
-    tags: ["Tasks"],
-    request: {
-      params: paramsSchema,
-      body: {
-        content: {
-          "application/json": {
-            schema: taskEventRequestBodySchema,
-          },
-        },
-      },
-    },
-    responses: {
-      201: jsonSuccessResponse(taskEventSchema, "Create task event"),
-      400: jsonErrorResponse("Bad Request"),
-      401: jsonErrorResponse("Unauthorized"),
-      403: jsonErrorResponse("Forbidden"),
-      404: jsonErrorResponse("Not Found"),
-      409: jsonErrorResponse("Conflict"),
-      422: {
-        description:
-          "Unprocessable Entity. Branch on `kind`: insufficient_balance (mid-run balance shortfall pauses the task to OUT_OF_CREDITS; `data` is that event; may include `attemptedCredits` and `requestedStatus`), or queued_requires_run_at (Queued requested on a Task without a Run at; no pause event in `data`).",
-        content: {
-          "application/json": {
-            schema: errorResponseWithExtensionsSchema({
-              data: taskEventSchema.optional(),
-              attemptedCredits: z.number().optional().openapi({ example: 2 }),
-              requestedStatus: z.union([taskStatusSchema, z.null()]).optional(),
-            }),
-          },
-        },
-      },
-      500: jsonErrorResponse("Internal Server Error"),
-    },
-  });
+function mountTaskEventRoute(
+  app: OpenAPIHonoWithAuth,
+  mode: TaskEventRouteMode,
+) {
+  const { baseSchema, route } = createTaskEventRoute(mode);
 
   app.openapi(route, async (c) => {
     const { authContext } = c.var;
     const { id: taskId } = c.req.valid("param");
-    const body = c.req.valid("json");
-    const expectedContext = contextBound
-      ? taskWorkerContextSchema.parse(
-          "expectedContext" in body ? body.expectedContext : undefined,
-        )
-      : null;
+    const payload = c.req.valid("json");
+    const admission =
+      "expectedLastStatusEventId" in payload || "admission" in payload
+        ? payload
+        : null;
+    const body =
+      "expectedLastStatusEventId" in payload || "admission" in payload
+        ? baseSchema.parse({
+            status:
+              "admission" in payload ? TaskStatus.RUNNING : TaskStatus.FAILED,
+            comment: payload.comment,
+          })
+        : payload;
+    const expectedContext =
+      mode === "standard"
+        ? null
+        : taskWorkerContextSchema.parse(
+            "expectedContext" in payload ? payload.expectedContext : undefined,
+          );
 
-    const transactionResult = await serializableTransaction(async (tx) => {
-      if (expectedContext)
+    const writeEvent = async (
+      tx: Prisma.TransactionClient,
+      checkedStart?: string,
+    ) => {
+      if (admission)
+        await requireSeoAdmission(authContext, taskId, admission, tx);
+      else if (expectedContext)
         await requireTaskWorkerContext(
           authContext,
           taskId,
@@ -184,8 +159,8 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
         task =
           (await requireNativeSeoWorkerAccess(authContext, taskId, tx)) ?? task;
       const isAgent = isAgentAuthContext(authContext);
-      if (isAgent && status === TaskStatus.RUNNING)
-        await requireSeoTaskStartBalance(tx, task);
+      const requestsCharge =
+        isAgent && (masumiPayment != null || (credits != null && credits > 0));
 
       if (!isCancelOnlyWrite) {
         if (isAgent) {
@@ -252,36 +227,86 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
           userTaskStatusTransitionRequiresComment(
             task.status as Exclude<TaskStatus, "CREATED">,
             status,
+            task.assigneeId !== null || task.assigneeSokoBotId !== null,
           )
         ) {
           const trimmedComment = comment?.trim();
           if (!trimmedComment) {
             throw unprocessableEntity(
-              "A comment is required when reopening a canceled or completed task to ready",
+              "Tell the assignee what to do: a comment is required when sending a Task back to ready",
             );
           }
           comment = trimmedComment;
         }
       }
 
+      if (status === TaskStatus.RUNNING) {
+        const auditStart = await requiredSeoAuditStartCheck(
+          tx,
+          task,
+          authContext,
+          checkedStart,
+        );
+        if (auditStart) return { auditStart };
+      }
       let cents: bigint | undefined;
       let transactionId: string | null = null;
+      let approvedAuditCompletion = false;
+      let seoAnalysisTask = false;
+      const recordAuditCost = await prepareAuditSettlement(
+        tx,
+        task,
+        body,
+        isAgent && mode === "seo-settlement",
+        () => {
+          approvedAuditCompletion = true;
+        },
+        () => {
+          seoAnalysisTask = true;
+        },
+        isAgent && (mode === "context" || mode === "seo-settlement"),
+      );
       let eventStatus: TaskStatus | null = status ?? null;
       let chargedMasumiPayment = false;
       let pausedForInsufficientBalance = false;
+      let chargedScope: NetworkScope | undefined;
+      /** Preprod's generation at admission: the claim's fence. */
+      let preprodGeneration: number | undefined;
 
-      if (
-        isAgent &&
-        (masumiPayment != null || (credits != null && credits > 0))
-      ) {
+      if (requestsCharge) {
+        const namedNetwork = masumiPayment?.PaymentSource?.network;
+        const scope = await paymentScope(c, {
+          payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
+          billed: { userId: task.ownerId, organizationId: task.organizationId },
+          db: tx,
+        });
+        // SEO audits are Mainnet's: their billing reads Mainnet's ledger
+        // only. `prepareAuditSettlement`'s read above tells (a settlement
+        // without an analysis never gets here), so this reads nothing; never
+        // throws while routing is off.
+        if (seoAnalysisTask) requireMainnetMasumiPayment(scope);
+        // Preprod's admission, before the charge's first write: the pause row
+        // is locked FOR SHARE until this transaction commits, so an operator's
+        // pause or raise waits for it or makes it retry; paused or unreadable
+        // is the retryable 503. Mainnet reads nothing. While routing is off
+        // the scope is Mainnet's or the request's refused one, which the
+        // charge answers below as on `origin/main`.
+        const admitted = isNetworkRoutingEnabled()
+          ? await networkStamp(scope.network, tx)
+          : undefined;
         const settled = await settleTaskEventCharge({
           task,
           credits,
           masumiPayment,
+          scope,
           tx,
         });
         cents = settled.cents;
         transactionId = settled.transactionId;
+        if (transactionId) {
+          chargedScope = scope;
+          preprodGeneration = admitted?.preprodGeneration;
+        }
         chargedMasumiPayment = settled.chargedMasumiPayment;
         if (settled.eventStatus != null) {
           eventStatus = settled.eventStatus;
@@ -290,30 +315,50 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
         }
       }
 
+      const recoveryCompletion =
+        eventStatus === TaskStatus.COMPLETED &&
+        isAgent &&
+        (mode === "context" || mode === "seo-settlement") &&
+        body.fullAuditRecovery !== undefined;
+      if (
+        eventStatus === TaskStatus.OUT_OF_CREDITS ||
+        transactionId ||
+        recoveryCompletion
+      )
+        await recordAuditCost?.(eventStatus);
+
       const actorData = resolveTaskEventActorFields(authContext);
 
       const createdEvent = await tx.taskEvent.create({
         data: {
           taskId,
           status: eventStatus,
-          comment,
-          authenticationUrl,
+          ...(comment !== undefined && { comment }),
+          ...(authenticationUrl !== undefined && { authenticationUrl }),
           channel,
-          cents,
-          transactionId,
+          ...(cents !== undefined && { cents }),
+          ...(chargedScope && { network: chargedScope.network }),
           ...actorData,
         },
       });
+      if (transactionId && chargedScope) {
+        await linkTaskEventCharge({
+          scope: chargedScope,
+          tx,
+          taskEventId: createdEvent.id,
+          transactionId,
+        });
+      }
 
       let taskPaymentClaimId: string | null = null;
       if (chargedMasumiPayment && masumiPayment !== undefined) {
-        if (!transactionId) {
+        if (!transactionId || !chargedScope) {
           throw internalServerError(
             "Charged Masumi task payment has no transaction",
           );
         }
         taskPaymentClaimId = await createTaskPaymentClaim({
-          network: getEnv().NETWORK,
+          scope: chargedScope,
           // Dedupe key only. Lowercased so the (network, blockchainIdentifier)
           // unique index catches a resubmission that differs solely in casing
           // — without it that payment would claim a second row, and the outbox
@@ -376,8 +421,7 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
           comment,
           tx,
         );
-        addedParticipantUserIds = await addTaskParticipantsFromComment(tx, {
-          taskId,
+        const mentionedUserIds = await resolveTaskCommentMentionedUserIds(tx, {
           workspaceId: task.workspaceId,
           comment,
           visibility: task.visibility,
@@ -385,10 +429,33 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
           excludeUserId: actorData.userId,
           mentionedUserIds: body.mentionedUserIds,
         });
+        addedParticipantUserIds = await addTaskParticipantsFromComment(tx, {
+          taskId,
+          workspaceId: task.workspaceId,
+          comment,
+          visibility: task.visibility,
+          ownerId: task.ownerId,
+          excludeUserId: actorData.userId,
+          resolvedMentionedUserIds: mentionedUserIds,
+        });
+        await recordTaskCommentMentions(tx, {
+          taskId,
+          taskEventId: createdEvent.id,
+          authorUserId: actorData.userId ?? null,
+          mentionedUserIds,
+          now: new Date(),
+        });
       }
 
       return {
-        event: await mapCreatedTaskEventForResponse(tx, createdEvent.id),
+        event: await mapCreatedTaskEventForResponse(
+          tx,
+          createdEvent.id,
+          // The SEO settlement receipt takes its credits and transactionId from
+          // the shared event. Its debit lives in the billing network's ledger.
+          requestsCharge && mode !== "seo-settlement",
+          chargedScope,
+        ),
         addedParticipantUserIds,
         userId: task.ownerId,
         organizationId: task.organizationId,
@@ -397,19 +464,32 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
         masumiPayment: payment,
         taskPaymentClaimId,
         pausedForInsufficientBalance,
-        charged: transactionId !== null,
+        chargedScope,
+        preprodGeneration,
+        approvedAuditCompletion,
       };
-    }, "Task changed by a concurrent request. Please retry.").catch((error) => {
-      if (
-        body.masumiPayment &&
-        isBlockchainIdentifierUniqueConstraintError(error)
-      ) {
-        throw conflict(
-          "A task payment with this blockchainIdentifier already exists",
-        );
-      }
-      throw error;
-    });
+    };
+    const commitEvent = (checkedStart?: string) =>
+      serializableTransaction(
+        (tx) => writeEvent(tx, checkedStart),
+        "Task changed by a concurrent request. Please retry.",
+      ).catch((error) => {
+        if (
+          body.masumiPayment &&
+          isBlockchainIdentifierUniqueConstraintError(error)
+        ) {
+          throw conflict(
+            "A task payment with this blockchainIdentifier already exists",
+          );
+        }
+        throw error;
+      });
+    const first = await commitEvent();
+    const transactionResult = first.auditStart
+      ? await commitEvent(await verifySeoAuditStart(first.auditStart))
+      : first;
+    if (transactionResult.auditStart)
+      throw conflict("The audit changed before start. Try again.");
     const {
       event,
       addedParticipantUserIds,
@@ -420,24 +500,54 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
       masumiPayment,
       taskPaymentClaimId,
       pausedForInsufficientBalance,
-      charged,
+      chargedScope,
+      preprodGeneration,
     } = transactionResult;
+
+    // Retry the original page and date selection at settlement if Google was unavailable at start.
+    if (
+      (event.status === TaskStatus.RUNNING && first.auditStart) ||
+      (event.status === TaskStatus.COMPLETED &&
+        transactionResult.approvedAuditCompletion)
+    ) {
+      waitUntil(
+        runAsBackgroundWork(() => collectSeoAuditPerformance(taskId)).catch(
+          (error) => {
+            emitCoreWarning(
+              { operation: "seo_audit_performance", taskId },
+              {
+                message:
+                  "Could not collect the audit’s Search Console performance",
+                why: "The approved statistics collection did not finish.",
+                details: { failure: messageSafeErrorFields(error) },
+              },
+            );
+          },
+        ),
+      );
+    }
 
     if (event.status === TaskStatus.COMPLETED && projectId) {
       waitUntil(
-        projectMemoryService
-          .refreshAfterTaskCompleted({ projectId, taskId })
-          .catch((error) => {
-            console.error("Project memory refresh failed", {
-              projectId,
-              taskId,
-              error,
-            });
-            Sentry.captureException(error, {
-              tags: { error_type: "project_memory_refresh_failed" },
-              extra: { projectId, taskId },
-            });
-          }),
+        runAsBackgroundWork(() =>
+          projectMemoryService.refreshAfterTaskCompleted({ projectId, taskId }),
+        ).catch((error) => {
+          // The memory is written from the task's text, which a database
+          // error can quote: content-free fields only.
+          emitCoreError(
+            { operation: "project_memory_refresh", projectId, taskId },
+            {
+              message: "Could not refresh a project's memory after a task",
+              why: "Refreshing the memory from the completed task failed",
+              fix: "The project's memory misses this task until its next refresh. If it repeats, look up the error name and code under failure.",
+            },
+            { failure: messageSafeErrorFields(error) },
+          );
+          Sentry.captureException(error, {
+            tags: { error_type: "project_memory_refresh_failed" },
+            extra: { projectId, taskId },
+          });
+        }),
       );
     }
 
@@ -447,7 +557,7 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
 
     if (event.status || addedParticipantUserIds.length > 0) {
       waitUntil(
-        (async () => {
+        runAsBackgroundWork(async () => {
           if (addedParticipantUserIds.length > 0) {
             await notifyTaskParticipantsAdded(
               taskId,
@@ -463,23 +573,35 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
               event.userId,
             );
           }
-        })(),
+        }),
       );
     }
 
-    if (charged) {
-      waitUntil(notifyLowBalanceAfterCharge({ userId, organizationId }));
+    if (chargedScope) {
+      waitUntil(
+        runAsBackgroundWork(() =>
+          notifyLowBalanceAfterCharge({ userId, organizationId }, chargedScope),
+        ),
+      );
     }
 
     // Unreachable by construction (a charged payment always writes its claim
     // in the same transaction). Never throw on it: the event and its debit are
     // already committed, so throwing would answer 500 for work that succeeded.
     if (masumiPayment != null && !taskPaymentClaimId) {
-      console.error("[tasks] masumi task payment: no durable claim", {
-        taskId,
-        taskEventId: event.id,
-        blockchainIdentifier: masumiPayment.blockchainIdentifier,
-      });
+      recordCoreError(
+        {
+          operation: "task_event_create",
+          taskId,
+          taskEventId: event.id,
+          blockchainIdentifier: masumiPayment.blockchainIdentifier,
+        },
+        {
+          message: "A Masumi task payment has no durable claim",
+          why: "The charged event was saved without its payment claim, which the transaction should make impossible",
+          fix: "No purchase is made for this payment. Find the payment by its blockchainIdentifier and buy or refund it by hand.",
+        },
+      );
       Sentry.captureMessage("Masumi task payment has no durable claim", {
         level: "error",
         tags: { error_type: "task_payment_claim_missing" },
@@ -491,7 +613,7 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
       });
     }
 
-    if (masumiPayment != null && taskPaymentClaimId) {
+    if (masumiPayment != null && taskPaymentClaimId && chargedScope) {
       const taskEventId = event.id;
 
       Sentry.addBreadcrumb({
@@ -505,23 +627,33 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
         },
       });
 
-      console.info("[tasks] masumi task payment: scheduling async purchase", {
-        taskId,
-        taskEventId,
-        blockchainIdentifier: masumiPayment.blockchainIdentifier,
-        agentIdentifier: masumiPayment.agentIdentifier,
+      tryUseLiveLogger()?.set({
+        taskPurchase: { scheduled: true, taskEventId },
       });
 
-      const masumiPurchasePromise = (async () => {
+      const purchaseContext = {
+        operation: "task_masumi_purchase",
+        taskId,
+        taskEventId,
+        claimId: taskPaymentClaimId,
+        blockchainIdentifier: masumiPayment.blockchainIdentifier,
+      };
+      // Starts before the response: background work, so nothing it logs
+      // lands on this request's event.
+      const masumiPurchasePromise = runAsBackgroundWork(async () => {
         try {
-          const result = await processTaskPaymentClaim(taskPaymentClaimId);
+          // A Preprod claim's writes take the fence of the generation it was
+          // admitted at; Mainnet's run as before.
+          const result = await (preprodGeneration === undefined
+            ? processTaskPaymentClaim(chargedScope, taskPaymentClaimId)
+            : processTaskPaymentClaim(chargedScope, taskPaymentClaimId, {
+                fence: preprodClaimFence(preprodGeneration),
+              }));
           if (result.status === "purchased") {
-            console.info("[tasks] masumi task payment: purchase created", {
-              taskId,
-              taskEventId,
+            createCoreLogger({
+              ...purchaseContext,
               purchaseId: result.purchaseId,
-              blockchainIdentifier: masumiPayment.blockchainIdentifier,
-            });
+            }).emit();
             Sentry.addBreadcrumb({
               category: "task_masumi_purchase",
               message: "Task purchase created",
@@ -550,37 +682,35 @@ function mountTaskEventRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
             return;
           }
           if (result.status === "retry_scheduled") {
-            // The processor returns the full reason. Redact it before applying
-            // the stdout cap; the database cap does not protect this log.
-            console.warn(
-              "[tasks] masumi task payment: retry scheduled",
-              redactDeep(
-                {
-                  taskId,
-                  taskEventId,
-                  claimId: taskPaymentClaimId,
-                  reason: formatUpstreamErrorForLog(result.reason),
-                },
-                getEnvSecrets(),
-              ),
-            );
+            // The processor returns the payment node's full reason: capped,
+            // and only in `cause`, where redaction runs.
+            emitCoreWarning(purchaseContext, {
+              message: "Scheduled a retry of a Masumi task purchase",
+              why: "The payment node did not accept the purchase yet",
+              fix: "The task-payment-claims sync retries it. If it keeps retrying, read the payment node's reason in cause.",
+              cause: formatUpstreamErrorForLog(result.reason),
+            });
           }
         } catch (error) {
           // Durable PENDING claim remains recoverable by cron. Never refund an
           // ambiguous branch: remote purchase may already exist.
-          console.error("[tasks] masumi task payment: processor failed", {
-            taskId,
-            taskEventId,
-            claimId: taskPaymentClaimId,
-            blockchainIdentifier: masumiPayment.blockchainIdentifier,
-            error,
-          });
+          // Scheduling a retry writes the payment node's reason, and a Prisma
+          // validation error quotes it: content-free fields only.
+          emitCoreError(
+            purchaseContext,
+            {
+              message: "A Masumi task purchase failed before it finished",
+              why: "Processing the payment claim threw",
+              fix: "The claim stays PENDING and the task-payment-claims sync recovers it; never refund it by hand, the purchase may exist. Look up the error name and code under failure.",
+            },
+            { failure: messageSafeErrorFields(error) },
+          );
           Sentry.captureException(error, {
             tags: { error_type: "task_purchase_processor_failed" },
             extra: { taskId, taskEventId, claimId: taskPaymentClaimId },
           });
         }
-      })();
+      });
 
       waitUntil(masumiPurchasePromise);
     }

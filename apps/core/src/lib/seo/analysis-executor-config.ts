@@ -13,8 +13,7 @@ const MAINNET_SEO_EXECUTOR = Object.freeze({
 export function getSeoAnalysisExecution() {
   const env = getEnv();
   // Preview databases must not enqueue work to a worker polling canonical Mainnet.
-  const liveMainnet =
-    env.NETWORK === "Mainnet" && env.VERCEL_ENV === "production";
+  const liveMainnet = env.VERCEL_ENV === "production";
   const useMainnetDefault = liveMainnet && !env.SEO_ANALYSIS_EXECUTOR;
   return {
     enabled:
@@ -25,4 +24,42 @@ export function getSeoAnalysisExecution() {
       env.SEO_ANALYSIS_EXECUTOR ??
       (liveMainnet ? MAINNET_SEO_EXECUTOR : undefined),
   };
+}
+
+/** The configured SEO worker, and for a scoped executor only inside its own Task context. */
+export function isConfiguredSeoExecutor(
+  coworker: { coworkerId: string; context?: unknown },
+  context: {
+    ownerId: string;
+    organizationId: string | null;
+    workspaceId: string;
+  },
+) {
+  const { executor } = getSeoAnalysisExecution();
+  return (
+    !coworker.context &&
+    !!executor &&
+    executor.coworkerId === coworker.coworkerId &&
+    ("mode" in executor ||
+      (executor.workspaceId === context.workspaceId &&
+        executor.ownerId === context.ownerId &&
+        executor.organizationId === context.organizationId))
+  );
+}
+
+/**
+ * The configured global SEO worker on a direct call. A scoped executor serves
+ * one customer's Tasks only, so it never reads work across customers.
+ */
+export function isGlobalSeoExecutor(coworker: {
+  coworkerId: string;
+  context?: unknown;
+}) {
+  const { executor } = getSeoAnalysisExecution();
+  return (
+    !coworker.context &&
+    !!executor &&
+    "mode" in executor &&
+    executor.coworkerId === coworker.coworkerId
+  );
 }

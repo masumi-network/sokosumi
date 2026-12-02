@@ -4,6 +4,7 @@ import {
   getSokoBotVersion,
 } from "@sokosumi/soko-bot";
 import { RESULT_SNAPSHOTS_KEY } from "@/helpers/chat-result-metadata";
+import { networkStamp } from "@/helpers/preprod-control";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -24,6 +25,7 @@ import {
   resolveMentionedSokoBotIds,
 } from "@/routes/v1/chats/rooms/helpers";
 import { resolveChatResultReference } from "@/services/chat-result-preview.service";
+import type { NewChatRoomMention } from "@/services/chat-room-mention-state";
 import { approvedMarketingStrategy } from "@/services/marketing-strategy.service";
 import { enqueueSokoBotEffect } from "@/services/soko-bot-effect-outbox.service";
 import {
@@ -75,7 +77,12 @@ export async function requireUnattendedPostIsAllowed(
 
 /** Post into a room the bot belongs to, as the bot's Soko Bot identity. */
 export async function postChat(
-  runtime: RuntimeOperations,
+  runtime: Pick<
+    RuntimeOperations,
+    | "requireMutationAuthority"
+    | "requireChatMembership"
+    | "requireUnattendedPostIsAllowed"
+  >,
   authorized: AuthorizedSokoBotRuntime,
   input: {
     roomId: string;
@@ -84,7 +91,7 @@ export async function postChat(
     resultReferences?: ChatResultReference[];
     /** The tool that posted when it was not post_chat, and what it adds to the result. */
     via?: {
-      capability: "open_direct_chat" | "ask_coworker";
+      capability: "open_direct_chat" | "ask_coworker" | "send_message";
       result: Record<string, unknown>;
     };
     publicationId?: string;
@@ -101,6 +108,7 @@ export async function postChat(
   for (const reference of input.resultReferences ?? []) {
     snapshots.push(
       await resolveChatResultReference({
+        networkScope: authorized.scope,
         reference,
         actor: {
           userId: actingMemberOf(authorized),
@@ -111,6 +119,17 @@ export async function postChat(
     );
   }
   const persist = async (tx: Prisma.TransactionClient) => {
+    // Take the turn's runtime-event advisory lock BEFORE requireMutationAuthority
+    // (which locks soko_bot_turn FOR UPDATE) so chat writes and RuntimeEventLog
+    // taint appends always acquire locks in the exact same order (advisory ->
+    // soko_bot_turn -> soko_bot) and can never deadlock.
+    let webTaintedUnattended = false;
+    if (authorized.turn.source !== "CHAT") {
+      const { lockTurnRuntimeEvents } = await import(
+        "@/lib/soko-bot/turn-loop"
+      );
+      await lockTurnRuntimeEvents(tx, authorized.turn.id);
+    }
     await runtime.requireMutationAuthority(
       tx,
       authorized,
@@ -146,11 +165,36 @@ export async function postChat(
     // Who this post summons. A bot may address another bot, but every hop is
     // counted: past the ceiling the message still posts and simply stops being
     // a summons, so an unattended exchange cannot run for ever.
+    // On a web-tainted unattended turn (SCHEDULE / schedule ADMIN_RETRY),
+    // recheck the pinned schedule grant, live revocation, and internal-channel
+    // membership inside this write transaction, and never summon Coworkers or
+    // other Soko Bots from fetched/untrusted text.
     const chainDepth = nextChatChainDepth(authorized.turn.chainDepth);
+    if (authorized.turn.source !== "CHAT") {
+      const { isTainted, SokoBotTaintedActionError } = await import(
+        "@/lib/soko-bot/turn-loop"
+      );
+      webTaintedUnattended = await isTainted(authorized.turn.id, tx);
+      if (webTaintedUnattended) {
+        const { requireTaintedSchedulePostAllowed } = await import(
+          "@/lib/soko-bot/owner-schedule-taint"
+        );
+        const check = await requireTaintedSchedulePostAllowed(
+          tx,
+          authorized.turn.id,
+          room.id,
+        );
+        if (!check.allowed) {
+          throw new SokoBotTaintedActionError("post_chat", check.detail);
+        }
+      }
+    }
+    const mayWakeMentions =
+      chatChainMayWake(chainDepth) && !webTaintedUnattended;
     // Backstop the hop counter cannot provide: it reasons pairwise, so three
     // bots in a triangle could defeat it. This does not care who produced the
     // traffic, only how much of it a room has taken lately.
-    const roomCoworkers = chatChainMayWake(chainDepth)
+    const roomCoworkers = mayWakeMentions
       ? await tx.chatRoomCoworkerMember.findMany({
           where: { roomId: room.id },
           select: {
@@ -158,7 +202,7 @@ export async function postChat(
           },
         })
       : [];
-    const roomSokoBots = chatChainMayWake(chainDepth)
+    const roomSokoBots = mayWakeMentions
       ? await tx.chatRoomSokoBotMember.findMany({
           where: {
             roomId: room.id,
@@ -183,9 +227,11 @@ export async function postChat(
     // A chat turn's answer already appears where it was asked, in the thread
     // when it was asked in one. Posting it into that room as well put the
     // same answer in the thread and in the channel. A post that summons a
-    // Coworker or another assistant is a message of its own and still goes.
+    // Coworker or another assistant is a message of its own and still goes,
+    // and so does a link Core itself posts for a table the turn created.
     if (
       !input.via &&
+      !input.publicationId &&
       authorized.turn.source === "CHAT" &&
       authorized.turn.chainDepth === 0 &&
       mentionedCoworkerIds.length === 0 &&
@@ -285,9 +331,11 @@ export async function postChat(
         select: { id: true, createdAt: true },
       });
       if (mentionedCoworkerIds.length > 0 || mentionedSokoBotIds.length > 0) {
+        const stamp = await networkStamp(authorized.provenance, tx);
         await tx.chatRoomMention.createMany({
           data: [
             ...mentionedCoworkerIds.map((coworkerId) => ({
+              ...stamp,
               messageId: created.id,
               coworkerId,
               sokoBotId: null,
@@ -295,13 +343,14 @@ export async function postChat(
               status: "staged",
             })),
             ...mentionedSokoBotIds.map((sokoBotId) => ({
+              ...stamp,
               messageId: created.id,
               coworkerId: null,
               sokoBotId: sokoBotId,
               chainDepth,
               status: "staged",
             })),
-          ],
+          ] satisfies NewChatRoomMention[],
           skipDuplicates: true,
         });
       }

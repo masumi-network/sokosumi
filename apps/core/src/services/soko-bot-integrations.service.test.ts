@@ -1,3 +1,6 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import {
   Composio,
   ComposioToolFetchError,
@@ -28,7 +31,7 @@ const mocks = vi.hoisted(() => ({
 // The follow-up runs after the response; each test awaits it so its import
 // cannot finish in the next file, without this file's mocks.
 vi.mock("@vercel/functions", () => ({
-  waitUntil: (work: Promise<unknown>) => mocks.pending.push(work),
+  waitUntil: vi.fn((work: Promise<unknown>) => mocks.pending.push(work)),
 }));
 vi.mock("@/services/soko-bot-watches.service", () => ({
   followUpConnectedApp: mocks.followUpConnectedApp,
@@ -74,13 +77,18 @@ vi.mock("@/config/env", () => ({
   getEnv: () => ({ COMPOSIO_API_KEY: "ak_test" }),
 }));
 
+import { composioLogger } from "@/lib/evlog-library-logs";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
+  integrationToolSearchResult,
   listIntegrationTools,
   runIntegrationTool,
+  SokoBotIntegrationError,
 } from "@/services/composio-integration-tools.service";
 import {
   activeIntegrationsForBot,
   createInboxDraft,
+  fetchCalendarEvents,
   fetchInboxAttachment,
   fetchInboxMessage,
   fetchInboxMessages,
@@ -90,7 +98,9 @@ import {
   searchSokoBotIntegrationCatalog,
   withOwnerReplies,
 } from "@/services/soko-bot-integrations.service";
-import { expectConsole } from "@/test/console";
+import { restoreComposioSdkLoggerAfterFile } from "@/test/composio-sdk-logger";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { inRequest } from "@/test/in-request";
 import {
   connectSokoBotIntegration,
   disconnectSokoBotIntegration,
@@ -117,6 +127,8 @@ afterEach(async () => {
   await Promise.all(mocks.pending);
   mocks.pending.length = 0;
 });
+
+restoreComposioSdkLoggerAfterFile();
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -150,6 +162,229 @@ beforeEach(() => {
   mocks.remove.mockResolvedValue({});
   mocks.toolkitGet.mockResolvedValue({ name: "Gmail", meta: {} });
   mocks.getRawComposioTools.mockResolvedValue([]);
+});
+
+describe("ordinary calendar reads", () => {
+  it("uses the address for both invite roles when their names conflict", async () => {
+    const start = { dateTime: "2026-11-19T15:00:00Z" };
+    const email = "shared@studio.example";
+    const organizer = { email, displayName: "Mira" };
+    const otherName = { email, displayName: "Avery" };
+    const raw = [
+      { id: "organizer-conflict", start, organizer, attendees: [otherName] },
+      {
+        id: "duplicate-conflict",
+        start,
+        organizer,
+        attendees: [organizer, otherName],
+      },
+    ];
+    mocks.findMany.mockResolvedValue([
+      { ...existing, provider: "googlecalendar" },
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ successful: true, data: { items: raw } }),
+      }),
+    );
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    const events = await fetchCalendarEvents(integration, {
+      from: new Date("2026-11-19T00:00:00Z"),
+      to: new Date("2026-11-20T00:00:00Z"),
+      limit: 10,
+    });
+    expect(
+      events.map(({ organizer, attendees }) => ({ organizer, attendees })),
+    ).toEqual([
+      { organizer: email, attendees: [email] },
+      { organizer: email, attendees: [email] },
+    ]);
+  });
+
+  it.each([
+    {
+      provider: "googlecalendar",
+      organizer: { displayName: "Jules", email: "jules@studio.example" },
+      attendees: [
+        { displayName: "Alex", email: "alex@studio.example" },
+        { displayName: "Ren", email: "ren#office@studio.example" },
+        { email: "müller@studio.example" },
+        { email: "guest@studio.example" },
+        { email: "shared@studio.example", displayName: "Robin" },
+        { email: "shared@studio.example", displayName: "Lee" },
+      ],
+    },
+    {
+      provider: "outlook",
+      organizer: {
+        emailAddress: { name: "Jules", address: "jules@studio.example" },
+      },
+      attendees: [
+        { emailAddress: { name: "Alex", address: "alex@studio.example" } },
+        { emailAddress: { name: "Ren", address: "ren#office@studio.example" } },
+        { emailAddress: { address: "müller@studio.example" } },
+        { emailAddress: "guest@studio.example" },
+        { emailAddress: { address: "shared@studio.example", name: "Robin" } },
+        { emailAddress: { address: "shared@studio.example", name: "Lee" } },
+      ],
+    },
+  ])(
+    "returns explicit $provider invite names and uses the address for missing or conflicting names",
+    async ({ provider, organizer, attendees }) => {
+      mocks.findMany.mockResolvedValue([{ ...existing, provider }]);
+      const startsAt = "2026-11-19T15:00:00.000Z";
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            successful: true,
+            data: {
+              items: [
+                {
+                  id: "review",
+                  start: { dateTime: startsAt },
+                  organizer,
+                  attendees,
+                },
+                {
+                  id: "partial",
+                  start: { dateTime: startsAt },
+                  ...(provider === "googlecalendar"
+                    ? {
+                        attendeesOmitted: true,
+                        attendees: attendees.slice(0, 1),
+                      }
+                    : {
+                        attendees: Array.from({ length: 21 }, (_, index) => ({
+                          emailAddress: {
+                            address: `guest${index}@studio.example`,
+                          },
+                        })),
+                      }),
+                },
+              ],
+            },
+          }),
+        }),
+      );
+      const [integration] = await activeIntegrationsForBot("bot", "calendar");
+      const events = await fetchCalendarEvents(integration, {
+        from: new Date("2026-11-19T00:00:00Z"),
+        to: new Date("2026-11-20T00:00:00Z"),
+        limit: 10,
+      });
+
+      expect(events).toMatchObject([
+        {
+          id: "review",
+          organizer: "Jules <jules@studio.example>",
+          attendees: [
+            "Alex <alex@studio.example>",
+            "Ren <ren#office@studio.example>",
+            "müller@studio.example",
+            "guest@studio.example",
+            "shared@studio.example",
+          ],
+        },
+        { id: "partial", attendeesIncomplete: true },
+      ]);
+      expect(events[0]?.attendeesIncomplete).toBeFalsy();
+      expect(events[1]?.attendees).toHaveLength(
+        provider === "googlecalendar" ? 1 : 20,
+      );
+    },
+  );
+
+  it("extracts calendar visibility, status, and declined flags from Google and Outlook events", async () => {
+    mocks.findMany.mockResolvedValue([
+      { ...existing, provider: "googlecalendar" },
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          successful: true,
+          data: {
+            items: [
+              {
+                id: "google-private",
+                summary: "Private Block",
+                start: { dateTime: "2026-11-19T15:00:00Z" },
+                visibility: "Private",
+                status: "confirmed",
+                attendees: [
+                  {
+                    email: "owner@studio.example",
+                    self: true,
+                    responseStatus: "declined",
+                  },
+                ],
+              },
+              {
+                id: "google-plain",
+                summary: "Team Sync",
+                start: { dateTime: "2026-11-19T16:00:00Z" },
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    const [google] = await activeIntegrationsForBot("bot", "calendar");
+    const googleEvents = await fetchCalendarEvents(google, {
+      from: new Date("2026-11-19T00:00:00Z"),
+      to: new Date("2026-11-20T00:00:00Z"),
+      limit: 10,
+    });
+    expect(googleEvents[0]).toMatchObject({
+      id: "google-private",
+      visibility: "private",
+      status: "confirmed",
+      declined: true,
+    });
+    expect(googleEvents[1]).not.toHaveProperty("visibility");
+    expect(googleEvents[1]).not.toHaveProperty("status");
+    expect(googleEvents[1]).not.toHaveProperty("declined");
+
+    mocks.findMany.mockResolvedValue([{ ...existing, provider: "outlook" }]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          successful: true,
+          data: {
+            value: [
+              {
+                id: "outlook-cancelled",
+                subject: "Partner Call",
+                start: { dateTime: "2026-11-19T17:00:00Z" },
+                sensitivity: "Confidential",
+                isCancelled: true,
+                responseStatus: { response: "declined" },
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    const [outlook] = await activeIntegrationsForBot("bot", "calendar");
+    const outlookEvents = await fetchCalendarEvents(outlook, {
+      from: new Date("2026-11-19T00:00:00Z"),
+      to: new Date("2026-11-20T00:00:00Z"),
+      limit: 10,
+    });
+    expect(outlookEvents[0]).toMatchObject({
+      id: "outlook-cancelled",
+      visibility: "confidential",
+      status: "cancelled",
+      declined: true,
+    });
+  });
 });
 
 describe("Soko Bot OAuth replacement", () => {
@@ -193,6 +428,39 @@ describe("Soko Bot OAuth replacement", () => {
     ).rejects.toThrow("changed");
     expect(mocks.get).not.toHaveBeenCalled();
     expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("finishes the first attempt Composio verified when a second click left another pending", async () => {
+    mocks.find.mockResolvedValue({
+      ...existing,
+      status: "PENDING",
+      pendingComposioAccountId: "second-click",
+    });
+    mocks.get.mockResolvedValue({
+      id: "selected",
+      status: "ACTIVE",
+      toolkit: { slug: "gmail" },
+      isDisabled: false,
+    });
+    await expect(
+      finalizeSokoBotIntegration({
+        ...input,
+        expectedComposioAccountId: "selected",
+      }),
+    ).resolves.toBe("ACTIVE");
+    expect(mocks.get).toHaveBeenCalledWith("selected");
+    const update = mocks.updateMany.mock.calls[0][0];
+    expect(update.where).toEqual({
+      id: "integration",
+      composioAccountId: "selected",
+      pendingComposioAccountId: "second-click",
+    });
+    expect(update.data).toMatchObject({
+      status: "ACTIVE",
+      pendingComposioAccountId: null,
+    });
+    expect(update.data).not.toHaveProperty("composioAccountId");
+    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("second-click");
   });
 
   it("switches only to the pending ID after verification and resets mailbox ingest state", async () => {
@@ -558,6 +826,65 @@ describe("Soko Bot OAuth replacement", () => {
     expect(bytes.toString()).toBe("hello?");
   });
 
+  it("keeps the HTTP status of a tool call Composio answers 200 but failed", async () => {
+    mocks.findMany.mockResolvedValue([existing]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          successful: false,
+          error: 'Gmail refused "Subject: Confidential merger" sk_live_abc123',
+        }),
+      }),
+    );
+    const [integration] = await activeIntegrationsForBot("bot", "email");
+    const failure = await fetchInboxAttachment(integration, {
+      messageId: "m1",
+      attachmentId: "att-1",
+      filename: "a.txt",
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SokoBotIntegrationError);
+    expect(messageSafeErrorFields(failure)).toEqual({
+      errorName: "Error",
+      operation: "GMAIL_GET_ATTACHMENT",
+      status: 200,
+    });
+  });
+
+  it("logs an unreadable attachment without the result's keys, which can quote a mail", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "A mailbox returned an attachment Sokosumi cannot read",
+    );
+    mocks.findMany.mockResolvedValue([existing]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          successful: true,
+          data: { "Confidential merger with Acme": { sk_live_abc123: 1 } },
+        }),
+      }),
+    );
+    const [integration] = await activeIntegrationsForBot("bot", "email");
+    await expect(
+      fetchInboxAttachment(integration, {
+        messageId: "m1",
+        attachmentId: "att-1",
+        filename: "a.txt",
+      }),
+    ).rejects.toThrow("cannot read");
+    expect(warnings[0]?.event).toMatchObject({
+      integration: { provider: "gmail", operation: "GMAIL_GET_ATTACHMENT" },
+    });
+    const drained = JSON.stringify(warnings[0]?.event);
+    expect(drained).not.toContain("Confidential merger");
+    expect(drained).not.toContain("sk_live");
+  });
+
   it("searches Outlook without $filter or $orderby and applies since itself", async () => {
     mocks.findMany.mockResolvedValue([{ ...existing, provider: "outlook" }]);
     const fetchMock = vi.fn().mockResolvedValue({
@@ -618,7 +945,11 @@ it("attempts both account revocations and reports a provider once on partial fai
     { ...existing, pendingComposioAccountId: "replacement" },
   ]);
   mocks.remove.mockRejectedValue(new Error("upstream unavailable"));
-  expectConsole("error", "Soko Bot integration revoke failed", 2);
+  // One event per revoke, listing every account Composio kept.
+  const errors = expectCoreLog(
+    "error",
+    "Could not revoke a Soko Bot's integration accounts at Composio",
+  );
   expect(
     await revokeSokoBotIntegrationAccounts("bot", [
       { ...existing, pendingComposioAccountId: "replacement" },
@@ -628,6 +959,63 @@ it("attempts both account revocations and reports a provider once on partial fai
     failed: ["gmail"],
   });
   expect(mocks.remove.mock.calls).toEqual([["selected"], ["replacement"]]);
+  expect(errors[0]).toMatchObject({ why: "Composio refused the delete" });
+  expect(errors[0]?.event.error).toMatchObject({
+    cause: { message: "upstream unavailable" },
+  });
+  expect(errors[0]?.event).toMatchObject({
+    integrationRevoke: {
+      failures: [
+        {
+          sokoBotId: "bot",
+          provider: "gmail",
+          accountId: "selected",
+          cause: { message: "upstream unavailable" },
+        },
+        {
+          sokoBotId: "bot",
+          provider: "gmail",
+          accountId: "replacement",
+          cause: { message: "upstream unavailable" },
+        },
+      ],
+    },
+  });
+});
+
+it("keeps every bot's failed accounts when one request revokes for several bots", async () => {
+  // A member removal revokes per shared bot on the same request event.
+  const errors = expectCoreLog(
+    "error",
+    "Could not revoke a Soko Bot's integration accounts at Composio",
+  );
+  mocks.remove.mockImplementation(async (accountId: string) => {
+    throw new Error(`refused ${accountId}`);
+  });
+  await inRequest(async () => {
+    await revokeSokoBotIntegrationAccounts("bot-a", [
+      { ...existing, composioAccountId: "account-a" },
+    ]);
+    await revokeSokoBotIntegrationAccounts("bot-b", [
+      { ...existing, composioAccountId: "account-b" },
+    ]);
+  });
+  expect(errors[0]?.event).toMatchObject({
+    integrationRevoke: {
+      failures: [
+        {
+          sokoBotId: "bot-a",
+          accountId: "account-a",
+          cause: { message: "refused account-a" },
+        },
+        {
+          sokoBotId: "bot-b",
+          accountId: "account-b",
+          cause: { message: "refused account-b" },
+        },
+      ],
+    },
+  });
 });
 
 describe("OAuth retries and failures", () => {
@@ -798,6 +1186,7 @@ describe("installed Composio link contract", () => {
         baseURL: "https://composio.example",
         allowTracking: false,
         disableVersionCheck: true,
+        logger: composioLogger,
       });
       const list = vi.spyOn(sdk.connectedAccounts, "list").mockResolvedValue({
         items: statuses
@@ -827,20 +1216,33 @@ describe("installed Composio link contract", () => {
         ).rejects.toThrow("Multiple connected accounts found");
         expect(transport).not.toHaveBeenCalled();
       }
-      // Core links with allowMultiple: true, and the SDK warns on that branch
-      // whenever an active account exists (pending: patch the SDK or ticket 10).
-      if (statuses.includes("ACTIVE")) {
-        expectConsole(
-          "warn",
-          /^\S+ - \[Warn:AllowMultiple\] Multiple connected accounts found/,
-        );
-      }
       mocks.link.mockImplementation(
         sdk.connectedAccounts.link.bind(sdk.connectedAccounts),
       );
       await expect(connectSokoBotIntegration(input)).resolves.toEqual({
         redirectUrl: "https://connect.example/oauth",
       });
+      // Core links with allowMultiple: true, and the SDK warns on that branch
+      // whenever an active account exists; Core logs that warning as info
+      // (pending: the upstream Composio report drafted in the core-logging
+      // notes, after which the mapping goes).
+      expect(
+        coreLogEvents().flatMap((event) =>
+          Array.isArray(event.libraryLogs) ? event.libraryLogs : [],
+        ),
+      ).toEqual(
+        statuses.includes("ACTIVE")
+          ? [
+              expect.objectContaining({
+                source: "composio",
+                level: "info",
+                message: expect.stringMatching(
+                  /^\[Warn:AllowMultiple\] Multiple connected accounts found/,
+                ),
+              }),
+            ]
+          : [],
+      );
       expect(list).toHaveBeenCalledWith(
         {
           userIds: ["sokobot:bot"],
@@ -1066,6 +1468,132 @@ describe("Composio 401/5xx vs not-found", () => {
   });
 });
 
+describe("GitHub pull request reads", () => {
+  const tool = (slug: string, readOnly = true) => ({
+    slug,
+    name: slug,
+    description: null,
+    inputParameters: {},
+    tags: readOnly ? ["readOnlyHint"] : [],
+  });
+  const pullRequestTools = [
+    "GITHUB_LIST_PULL_REQUESTS",
+    "GITHUB_FIND_PULL_REQUESTS",
+    "GITHUB_GET_A_PULL_REQUEST",
+  ];
+  // Composio returns a tool only when it has every word of the search.
+  const composioSearch = (query: { tools?: string[]; search?: string }) =>
+    Promise.resolve(
+      query.tools
+        ? query.tools.map((slug) => tool(slug))
+        : query.search?.includes("merged")
+          ? []
+          : [
+              tool("GITHUB_GENERATE_RELEASE_NOTES"),
+              tool("GITHUB_LIST_PULL_REQUESTS"),
+            ],
+    );
+
+  it("lists the pull request read tools when the search matches nothing", async () => {
+    mocks.getRawComposioTools.mockImplementation(composioSearch);
+    const tools = await listIntegrationTools(githubIntegration, {
+      query: "pull request merged list repository",
+      limit: 50,
+    });
+    expect(tools.map((entry) => entry.slug)).toEqual(pullRequestTools);
+    expect(tools.every((entry) => entry.readOnly)).toBe(true);
+  });
+
+  it("lists them first, once, ahead of what the search found", async () => {
+    mocks.getRawComposioTools.mockImplementation(composioSearch);
+    const tools = await listIntegrationTools(githubIntegration, {
+      query: "list PRs",
+      limit: 50,
+    });
+    expect(tools.map((entry) => entry.slug)).toEqual([
+      ...pullRequestTools,
+      "GITHUB_GENERATE_RELEASE_NOTES",
+    ]);
+  });
+
+  it("leaves out a pinned tool Composio no longer marks read-only", async () => {
+    mocks.getRawComposioTools.mockImplementation(
+      (query: { tools?: string[] }) =>
+        Promise.resolve(
+          (query.tools ?? []).map((slug) =>
+            tool(slug, slug !== "GITHUB_FIND_PULL_REQUESTS"),
+          ),
+        ),
+    );
+    const tools = await listIntegrationTools(githubIntegration, {
+      query: "merged pull requests",
+      limit: 50,
+    });
+    expect(tools.map((entry) => entry.slug)).toEqual([
+      "GITHUB_LIST_PULL_REQUESTS",
+      "GITHUB_GET_A_PULL_REQUEST",
+    ]);
+  });
+
+  it("keeps the search when Composio cannot fetch the pinned tools", async () => {
+    mocks.getRawComposioTools.mockImplementation(
+      (query: { tools?: string[] }) =>
+        query.tools
+          ? Promise.reject(new ComposioToolNotFoundError("Tool not found"))
+          : Promise.resolve([tool("GITHUB_LIST_PULL_REQUESTS")]),
+    );
+    const tools = await listIntegrationTools(githubIntegration, {
+      query: "pull requests",
+      limit: 50,
+    });
+    expect(tools.map((entry) => entry.slug)).toEqual([
+      "GITHUB_LIST_PULL_REQUESTS",
+    ]);
+  });
+
+  it("asks Composio only for the search when the query is about something else", async () => {
+    mocks.getRawComposioTools.mockResolvedValue([]);
+    await listIntegrationTools(githubIntegration, {
+      query: "create issue",
+      limit: 20,
+    });
+    await listIntegrationTools(
+      {
+        ...githubIntegration,
+        provider: { ...githubIntegration.provider, id: "slack" },
+      },
+      { query: "pull request", limit: 20 },
+    );
+    expect(
+      mocks.getRawComposioTools.mock.calls.map(([query]) => query),
+    ).toEqual([
+      { toolkits: ["github"], search: "create issue", limit: 20 },
+      { toolkits: ["slack"], search: "pull request", limit: 20 },
+    ]);
+  });
+
+  it("says an empty search is not a missing tool", () => {
+    expect(
+      integrationToolSearchResult([], "recent commits by me").note,
+    ).toMatch(/search again with one or two words/);
+    expect(integrationToolSearchResult([], undefined)).toEqual({ tools: [] });
+    expect(
+      integrationToolSearchResult(
+        [
+          {
+            slug: "GITHUB_LIST_COMMITS",
+            name: "List commits",
+            description: null,
+            inputSchema: {},
+            readOnly: true,
+          },
+        ],
+        "commits",
+      ).note,
+    ).toBeUndefined();
+  });
+});
+
 describe("ad toolkits stay off the Soko Bot", () => {
   const googleAdsIntegration = {
     ...githubIntegration,
@@ -1081,14 +1609,44 @@ describe("ad toolkits stay off the Soko Bot", () => {
   it("leaves ad toolkits out of the catalog", async () => {
     const managed = { composioManagedAuthSchemes: ["OAUTH2"] };
     mocks.toolkitGet.mockResolvedValue([
+      { slug: "TIKTOK", name: "TikTok", ...managed },
       { slug: "GOOGLEADS", name: "Google Ads", ...managed },
       { slug: "metaads", name: "Meta Ads", ...managed },
+      {
+        slug: "webhooks",
+        name: "Webhooks",
+        meta: { description: "Works with GitHub" },
+        ...managed,
+      },
       { slug: "github", name: "GitHub", ...managed },
       // Needs the owner's own OAuth app or API key: no one-click connect.
       { slug: "selfhosted", name: "Self-hosted", authSchemes: ["API_KEY"] },
     ]);
     const entries = await searchSokoBotIntegrationCatalog("");
+    expect(entries.map((entry) => entry.provider)).toEqual([
+      "webhooks",
+      "github",
+    ]);
+    const matched = await searchSokoBotIntegrationCatalog("github", 1);
+    expect(matched.map((entry) => entry.provider)).toEqual(["github"]);
+  });
+
+  it("lists the fixed curated toolkits in an eval lane, never the live catalog or its cache", async () => {
+    const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
+    mocks.toolkitGet.mockClear();
+    const entries = await runInEvalWorld("ws-eval", () =>
+      searchSokoBotIntegrationCatalog("github"),
+    );
+    expect(mocks.toolkitGet).not.toHaveBeenCalled();
+    // The curated list, not the cached live entries above ("webhooks").
     expect(entries.map((entry) => entry.provider)).toEqual(["github"]);
+    expect(
+      (
+        await runInEvalWorld("ws-eval", () =>
+          searchSokoBotIntegrationCatalog(""),
+        )
+      ).some((entry) => entry.provider === "webhooks"),
+    ).toBe(false);
   });
 
   it("refuses to list an ad toolkit's tools", async () => {
@@ -1123,5 +1681,268 @@ describe("ad toolkits stay off the Soko Bot", () => {
     await expect(
       runIntegrationTool(githubIntegration, "GITHUB_LIST_REPOS", {}),
     ).resolves.toEqual({ ok: true });
+  });
+});
+
+describe("GitHub search UTC normalization and response compaction", () => {
+  it("normalizes timezone offsets to UTC Z before calling Composio and compacts search results", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({
+        successful: true,
+        data: {
+          total_count: 1,
+          incomplete_results: false,
+          items: [
+            {
+              number: 42,
+              title: "Ship GitHub compaction",
+              state: "closed",
+              draft: false,
+              user: {
+                login: "patricktobler",
+                avatar_url: "https://example.com",
+              },
+              created_at: "2026-12-01T08:00:00Z",
+              updated_at: "2026-12-01T10:00:00Z",
+              closed_at: "2026-12-01T10:00:00Z",
+              html_url: "https://github.com/masumi-network/sokosumi/pull/42",
+              labels: [{ name: "core", color: "0e8a16" }],
+              pull_request: {
+                url: "https://api.github.com/repos/masumi-network/sokosumi/pulls/42",
+                merged_at: "2026-12-01T09:55:00Z",
+              },
+              body: "Full body text",
+              timeline_url: "https://api.github.com/timeline",
+            },
+          ],
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const callerArgs = {
+      q: "repo:masumi-network/sokosumi is:pr merged:2026-12-01T00:00:00+01:00..2026-12-01T23:59:59+01:00",
+      per_page: 50,
+    };
+    const result = await runIntegrationTool(
+      githubIntegration,
+      "GITHUB_FIND_PULL_REQUESTS",
+      callerArgs,
+    );
+
+    expect(callerArgs.q).toContain("+01:00");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const requestInit = fetchMock.mock.calls[0]?.[1];
+    const sentBody = JSON.parse(String(requestInit?.body ?? "{}"));
+    expect(sentBody.arguments).toEqual({
+      q: "repo:masumi-network/sokosumi is:pr merged:2026-11-30T23:00:00Z..2026-12-01T22:59:59Z",
+      per_page: 50,
+    });
+    expect(result).toEqual({
+      total_count: 1,
+      incomplete_results: false,
+      items: [
+        {
+          number: 42,
+          title: "Ship GitHub compaction",
+          state: "closed",
+          draft: false,
+          author: "patricktobler",
+          merged_at: "2026-12-01T09:55:00Z",
+          created_at: "2026-12-01T08:00:00Z",
+          updated_at: "2026-12-01T10:00:00Z",
+          closed_at: "2026-12-01T10:00:00Z",
+          html_url: "https://github.com/masumi-network/sokosumi/pull/42",
+          labels: ["core"],
+          bodyPreview: "Full body text",
+          isPullRequest: true,
+        },
+      ],
+    });
+  });
+
+  it("compacts raw arrays and wrapped PR/commit lists while leaving GITHUB_GET_A_PULL_REQUEST untouched", async () => {
+    const rawPr = {
+      number: 99,
+      title: "Fix queue backoff",
+      state: "open",
+      draft: true,
+      user: { login: "codepat", followers_url: "https://api.github.com/f" },
+      html_url: "https://github.com/masumi-network/sokosumi/pull/99",
+      base: { ref: "main", repo: { full_name: "masumi-network/sokosumi" } },
+      head: {
+        ref: "fix/backoff",
+        repo: { full_name: "masumi-network/sokosumi" },
+      },
+      _links: { self: { href: "https://api.github.com/pulls/99" } },
+      body: "Detailed PR description.",
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ successful: true, data: [rawPr] })),
+    );
+    await expect(
+      runIntegrationTool(githubIntegration, "GITHUB_LIST_PULL_REQUESTS", {}),
+    ).resolves.toEqual([
+      {
+        number: 99,
+        title: "Fix queue backoff",
+        state: "open",
+        draft: true,
+        author: "codepat",
+        html_url: "https://github.com/masumi-network/sokosumi/pull/99",
+        base: "main",
+        head: "fix/backoff",
+        bodyPreview: "Detailed PR description.",
+      },
+    ]);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          successful: true,
+          data: {
+            details: [
+              {
+                sha: "1234567890abcdef1234567890abcdef12345678",
+                commit: {
+                  author: { name: "Patrick", date: "2026-12-01T12:00:00Z" },
+                  message: "fix(core): compact commits",
+                  tree: { sha: "0000" },
+                  verification: { signature: "PGP" },
+                },
+                author: {
+                  login: "patricktobler",
+                  repos_url: "https://api.github.com/r",
+                },
+                parents: [{ sha: "1111" }],
+                html_url:
+                  "https://github.com/masumi-network/sokosumi/commit/1234",
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    await expect(
+      runIntegrationTool(githubIntegration, "GITHUB_LIST_COMMITS", {}),
+    ).resolves.toEqual({
+      details: [
+        {
+          sha: "1234567890abcdef1234567890abcdef12345678",
+          message: "fix(core): compact commits",
+          author: "patricktobler",
+          date: "2026-12-01T12:00:00Z",
+          html_url: "https://github.com/masumi-network/sokosumi/commit/1234",
+        },
+      ],
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ successful: true, data: rawPr })),
+    );
+    await expect(
+      runIntegrationTool(githubIntegration, "GITHUB_GET_A_PULL_REQUEST", {
+        pull_number: 99,
+      }),
+    ).resolves.toEqual(rawPr);
+  });
+
+  it("records raw Composio payloads to fixtures while returning compacted GitHub data on both record and replay", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "github-compact-"));
+    const prevMode = process.env.SOKO_BOT_INTEGRATION_FIXTURES;
+    const prevDir = process.env.SOKO_BOT_INTEGRATION_FIXTURE_DIR;
+    const rawPr = {
+      number: 77,
+      title: "Compact replay fixtures",
+      state: "closed",
+      draft: false,
+      user: { login: "patricktobler", avatar_url: "https://example.com/a.png" },
+      merged_at: "2026-12-01T15:00:00Z",
+      html_url: "https://github.com/masumi-network/sokosumi/pull/77",
+      base: { ref: "main", repo: { full_name: "masumi-network/sokosumi" } },
+      head: {
+        ref: "fix/replay",
+        repo: { full_name: "masumi-network/sokosumi" },
+      },
+      _links: { self: { href: "https://api.github.com/pulls/77" } },
+      body: "Body text",
+    };
+
+    try {
+      process.env.SOKO_BOT_INTEGRATION_FIXTURES = "record";
+      process.env.SOKO_BOT_INTEGRATION_FIXTURE_DIR = dir;
+      const fetchMock = vi.fn(async () =>
+        Response.json({
+          successful: true,
+          data: { total_count: 1, incomplete_results: false, items: [rawPr] },
+        }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const queryArgs = {
+        q: "repo:masumi-network/sokosumi merged:2026-12-01T00:00:00+01:00..2026-12-01T23:59:59+01:00",
+      };
+      const expectedCompacted = {
+        total_count: 1,
+        incomplete_results: false,
+        items: [
+          {
+            number: 77,
+            title: "Compact replay fixtures",
+            state: "closed",
+            draft: false,
+            author: "patricktobler",
+            merged_at: "2026-12-01T15:00:00Z",
+            html_url: "https://github.com/masumi-network/sokosumi/pull/77",
+            base: "main",
+            head: "fix/replay",
+            bodyPreview: "Body text",
+          },
+        ],
+      };
+
+      const recordedResult = await runIntegrationTool(
+        githubIntegration,
+        "GITHUB_FIND_PULL_REQUESTS",
+        queryArgs,
+      );
+      expect(recordedResult).toEqual(expectedCompacted);
+
+      const files = await fs.readdir(dir);
+      expect(files).toHaveLength(1);
+      const saved = JSON.parse(
+        await fs.readFile(path.join(dir, files[0]), "utf8"),
+      );
+      expect(saved.args.q).toBe(
+        "repo:masumi-network/sokosumi merged:2026-11-30T23:00:00Z..2026-12-01T22:59:59Z",
+      );
+      expect(saved.data.items[0]).toEqual(rawPr);
+
+      process.env.SOKO_BOT_INTEGRATION_FIXTURES = "replay";
+      fetchMock.mockClear();
+      const replayedResult = await runIntegrationTool(
+        githubIntegration,
+        "GITHUB_FIND_PULL_REQUESTS",
+        queryArgs,
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(replayedResult).toEqual(expectedCompacted);
+    } finally {
+      if (prevMode === undefined) {
+        delete process.env.SOKO_BOT_INTEGRATION_FIXTURES;
+      } else {
+        process.env.SOKO_BOT_INTEGRATION_FIXTURES = prevMode;
+      }
+      if (prevDir === undefined) {
+        delete process.env.SOKO_BOT_INTEGRATION_FIXTURE_DIR;
+      } else {
+        process.env.SOKO_BOT_INTEGRATION_FIXTURE_DIR = prevDir;
+      }
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });

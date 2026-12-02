@@ -5,7 +5,9 @@ import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
+import german from "../../../../messages/de.json";
 import messages from "../../../../messages/en.json";
+import { SEO_AUDIT_LIST_PAGE_MAX } from "./components/seo-audit-status";
 import {
   SEO_TEST_AUDIT,
   SEO_TEST_PAGE,
@@ -20,6 +22,7 @@ const m = vi.hoisted(() => ({
   coworkers: vi.fn(),
   createAudit: vi.fn(),
   push: vi.fn(),
+  locale: vi.fn<() => Promise<"en" | "de">>(),
   connection: vi.fn(async () => {}),
 }));
 vi.mock("next/server", async (importOriginal) => ({
@@ -30,10 +33,12 @@ vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useRouter: () => ({ push: m.push, refresh: vi.fn() }),
 }));
+vi.mock("next/headers", () => ({ cookies: async () => new Map() }));
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 vi.mock("next-intl/server", () => ({
-  getTranslations: async () =>
-    createTranslator({ locale: "en", messages, namespace: "App.Seo" }),
+  getLocale: m.locale,
+  getTranslations: async (namespace: "App.Seo" | "App.PageSearch") =>
+    createTranslator({ locale: "en", messages, namespace }),
 }));
 vi.mock("@/lib/services/seo.service", () => ({
   seoService: { listAudits: m.listAudits, getWorkspace: m.getWorkspace },
@@ -51,19 +56,26 @@ vi.mock("@/lib/auth/auth.client", () => ({
 }));
 
 const clients: QueryClient[] = [];
-async function show(params: Record<string, string> = {}) {
+async function show(
+  params: Record<string, string> = {},
+  locale: "en" | "de" = "en",
+) {
+  m.locale.mockResolvedValue(locale);
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   clients.push(client);
   const page = await SeoPage({ searchParams: Promise.resolve(params) });
   return render(
     <QueryClientProvider client={client}>
       <NextIntlClientProvider
-        locale="en"
+        locale={locale}
         timeZone="UTC"
         formats={createFormats()}
-        messages={messages}
+        messages={locale === "en" ? messages : german}
       >
         <NuqsTestingAdapter
           searchParams={new URLSearchParams(params)}
@@ -104,19 +116,17 @@ afterEach(() => {
 describe("native SEO audit entry", () => {
   it("opens the audit index without a selected Project or assistant", async () => {
     await show();
-    expect(screen.getByRole("button", { name: "Continue" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Create audit" })).toBeVisible();
     expect(
       screen.getByRole("heading", { name: "Start your first SEO audit" }),
     ).toBeVisible();
-    const steps = within(
-      screen.getByRole("list", { name: "Setup steps" }),
-    ).getAllByRole("listitem");
-    expect(steps.map((step) => step.getAttribute("aria-current"))).toEqual([
-      "step",
-    ]);
-    expect(
-      within(steps[0]).getByRole("form", { name: "Create audit" }),
-    ).toBeVisible();
+    // One form under the title: no eyebrow, no single-step list around it.
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+    expect(screen.getByRole("form", { name: "Create audit" })).toBeVisible();
+    expect(screen.getByText(/requests a free page check/)).toBeVisible();
+    expect(screen.getAllByText(/free/)).toHaveLength(1);
+    // One heading for the first run: the list's own title waits for a first audit.
+    expect(screen.queryByRole("heading", { name: "Saved audits" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: /Select project|Create project/ }),
     ).toBeNull();
@@ -131,6 +141,124 @@ describe("native SEO audit entry", () => {
     });
     expect(m.getWorkspace).not.toHaveBeenCalled();
     expect(m.coworkers).not.toHaveBeenCalled();
+  });
+
+  it("clears invalid audit filters without changing a valid project selection", async () => {
+    await show({
+      projectId: SEO_TEST_PROJECT,
+      auditId: SEO_TEST_AUDIT,
+      tab: "invalid",
+    });
+    expect(
+      screen.getByRole("link", { name: messages.App.Seo.resetFilters }),
+    ).toHaveAttribute("href", `/seo?projectId=${SEO_TEST_PROJECT}`);
+    expect(m.getWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("finds archived reports across pages when search starts from a later page", async () => {
+    const audit = (id: string, name: string) => ({
+      id,
+      name,
+      projectId: SEO_TEST_PROJECT,
+      pageCount: 1,
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+    });
+    m.listAudits
+      .mockResolvedValueOnce({
+        audits: [audit("unrelated", "Unrelated report")],
+        pagination: { nextCursor: "second" },
+      })
+      .mockResolvedValueOnce({
+        audits: [audit("matching", "Launch pages")],
+        pagination: { nextCursor: null },
+      });
+    await show({
+      view: "archived",
+      projectId: SEO_TEST_PROJECT,
+      cursor: "previous",
+      q: "Launch",
+    });
+    expect(screen.getByRole("heading", { name: "Launch pages" })).toBeVisible();
+    expect(screen.queryByText("Unrelated report")).toBeNull();
+    // Every match fits: no note says some were left out.
+    expect(screen.queryByText(/Refine your search/)).toBeNull();
+    expect(
+      m.listAudits.mock.calls.map(([input]) => [
+        input.cursor,
+        input.projectId,
+        input.status,
+      ]),
+    ).toEqual([
+      [undefined, SEO_TEST_PROJECT, "archived"],
+      ["second", SEO_TEST_PROJECT, "archived"],
+    ]);
+  });
+
+  it("shows a search's best matches up to one list page", async () => {
+    m.listAudits.mockResolvedValueOnce({
+      audits: Array.from(
+        { length: SEO_AUDIT_LIST_PAGE_MAX + 1 },
+        (_, index) => ({
+          id: `audit-${index}`,
+          name: `Launch ${index}`,
+          projectId: null,
+          pageCount: 1,
+          createdAt: new Date("2026-01-02T12:00:00Z"),
+        }),
+      ),
+      pagination: { nextCursor: null },
+    });
+    await show({ q: "Launch" });
+    expect(screen.getByRole("heading", { name: "Launch 0" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        name: `Launch ${SEO_AUDIT_LIST_PAGE_MAX - 1}`,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", {
+        name: `Launch ${SEO_AUDIT_LIST_PAGE_MAX}`,
+      }),
+    ).toBeNull();
+    // The match it leaves out is not dropped in silence.
+    const note = screen.getByText(
+      messages.App.Seo.audits.searchTruncated.replace(
+        "{count}",
+        String(SEO_AUDIT_LIST_PAGE_MAX),
+      ),
+    );
+    expect(note).toBeVisible();
+    expect(note).toHaveAttribute("role", "status");
+    // Above the list, where the reader refines the search.
+    expect(
+      note.compareDocumentPosition(
+        screen.getByRole("heading", { name: "Launch 0" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("reads archived reports in the chosen project and keeps the cursor in the archive", async () => {
+    m.listAudits.mockResolvedValue({
+      audits: [],
+      pagination: { nextCursor: SEO_TEST_AUDIT },
+    });
+    await show({
+      view: "archived",
+      projectId: SEO_TEST_PROJECT,
+      cursor: SEO_TEST_PAGE,
+    });
+    expect(m.listAudits).toHaveBeenCalledWith({
+      projectId: SEO_TEST_PROJECT,
+      cursor: SEO_TEST_PAGE,
+      status: "archived",
+    });
+    expect(
+      screen.getByRole("link", { name: messages.App.Seo.more }),
+    ).toHaveAttribute(
+      "href",
+      `/seo?projectId=${SEO_TEST_PROJECT}&view=archived&cursor=${SEO_TEST_AUDIT}`,
+    );
+    expect(m.getWorkspace).not.toHaveBeenCalled();
   });
 
   it("opens the form for a new Audit from the workspace switch prompt's link", async () => {
@@ -154,19 +282,66 @@ describe("native SEO audit entry", () => {
     const user = userEvent.setup();
     await show();
     const form = screen.getByRole("form", { name: "Create audit" });
-    await user.type(within(form).getByLabelText("Audit name"), "Launch pages");
+    await user.type(within(form).getByLabelText(/Audit name/), "Launch pages");
     await user.type(
       within(form).getByLabelText("First page URL"),
       "https://example.test/launch",
     );
-    await user.click(within(form).getByRole("button", { name: "Continue" }));
+    await user.click(
+      within(form).getByRole("button", { name: "Create audit" }),
+    );
     expect(m.createAudit).toHaveBeenCalledExactlyOnceWith({
       body: {
         name: "Launch pages",
         firstPage: { url: "https://example.test/launch" },
+        idempotencyKey: expect.any(String),
       },
     });
     expect(m.push).toHaveBeenCalledWith(`/seo?auditId=${SEO_TEST_AUDIT}`);
+  });
+
+  it("loads a German SEO workspace with English audit results and German tabs", async () => {
+    const workspace = seoTestWorkspace();
+    workspace.auditId = SEO_TEST_AUDIT;
+    workspace.seasonalIdeas = [
+      {
+        keyword: "Pièces détachées",
+        audience: "repair shops",
+        country: "FR",
+        language: "fr",
+        url: workspace.pages[0].url,
+        asOf: new Date("2026-11-01"),
+        pageQuote: "Pièces détachées pour vélos",
+        action: "investigate_angle",
+        limitations: [],
+        event: null,
+        comparison: null,
+        windows: [],
+      },
+    ];
+    m.getWorkspace.mockResolvedValue(workspace);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    await show(
+      { auditId: SEO_TEST_AUDIT, projectId: SEO_TEST_PROJECT, tab: "rankings" },
+      "de",
+    );
+    expect(
+      screen.getByRole("heading", { name: "Pièces détachées" }),
+    ).toBeVisible();
+    await userEvent
+      .setup()
+      .click(screen.getByText(german.App.Seo.keywords.seasonal.evidence));
+    expect(
+      screen.getByText(
+        /Outline the reader’s question behind “Pièces détachées”/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: german.App.Seo.keywords.ideas.short }),
+    ).toBeVisible();
   });
 
   it("opens an existing Audit without consulting a generic Coworker catalog", async () => {
@@ -183,6 +358,33 @@ describe("native SEO audit entry", () => {
     await show({ auditId: SEO_TEST_AUDIT, projectId: SEO_TEST_PROJECT });
     expect(screen.getByRole("heading", { name: "Launch pages" })).toBeVisible();
     expect(m.coworkers).not.toHaveBeenCalled();
+  });
+
+  it("loads a channel only on Traffic and drops a stale one from the URL", async () => {
+    m.getWorkspace.mockResolvedValue({
+      ...seoTestWorkspace(),
+      auditId: SEO_TEST_AUDIT,
+    });
+    const open = { auditId: SEO_TEST_AUDIT, projectId: SEO_TEST_PROJECT };
+    await expect(
+      SeoPage({ searchParams: Promise.resolve({ ...open, channel: "all" }) }),
+    ).rejects.toMatchObject({
+      digest: expect.stringContaining(
+        `/seo?auditId=${SEO_TEST_AUDIT}&projectId=${SEO_TEST_PROJECT};`,
+      ),
+    });
+    expect(m.getWorkspace).not.toHaveBeenCalled();
+    await SeoPage({
+      searchParams: Promise.resolve({
+        ...open,
+        tab: "traffic",
+        channel: "all",
+      }),
+    });
+    expect(m.getWorkspace).toHaveBeenCalledWith(
+      { kind: "audit", id: SEO_TEST_AUDIT },
+      { channel: "all" },
+    );
   });
 
   it("loads a search type only on Traffic and drops a stale one from the URL", async () => {
@@ -218,56 +420,40 @@ describe("native SEO audit entry", () => {
     );
   });
 
-  it("opens an Audit in its own Project scope, so the header names that Project", async () => {
-    m.getWorkspace.mockResolvedValue({
-      ...seoTestWorkspace(),
-      auditId: SEO_TEST_AUDIT,
-    });
-    await expect(
-      SeoPage({ searchParams: Promise.resolve({ auditId: SEO_TEST_AUDIT }) }),
-    ).rejects.toMatchObject({
-      digest: expect.stringContaining(
-        `/seo?projectId=${SEO_TEST_PROJECT}&auditId=${SEO_TEST_AUDIT};`,
-      ),
-    });
-  });
-
-  it("moves an open Audit to its own scope and keeps its tab and page filter", async () => {
-    const other = "01951111-1111-7111-8111-999999999999";
-    m.getWorkspace.mockResolvedValue({
-      ...seoTestWorkspace(),
-      auditId: SEO_TEST_AUDIT,
-    });
-    await expect(
-      SeoPage({
-        searchParams: Promise.resolve({
-          projectId: other,
-          auditId: SEO_TEST_AUDIT,
-          tab: "rankings",
-          pageId: SEO_TEST_PAGE,
-        }),
-      }),
-    ).rejects.toMatchObject({
-      digest: expect.stringContaining(
-        `/seo?projectId=${SEO_TEST_PROJECT}&auditId=${SEO_TEST_AUDIT}&tab=rankings&pageId=${SEO_TEST_PAGE};`,
-      ),
-    });
-    m.getWorkspace.mockResolvedValue({
-      ...seoTestWorkspace(),
-      auditId: SEO_TEST_AUDIT,
-      projectId: null,
-    });
-    await expect(
-      SeoPage({
-        searchParams: Promise.resolve({
-          projectId: SEO_TEST_PROJECT,
-          auditId: SEO_TEST_AUDIT,
-        }),
-      }),
-    ).rejects.toMatchObject({
-      digest: expect.stringContaining(`/seo?auditId=${SEO_TEST_AUDIT};`),
-    });
-  });
+  it.each([
+    [undefined, SEO_TEST_PROJECT],
+    ["01951111-1111-7111-8111-999999999999", SEO_TEST_PROJECT],
+    [SEO_TEST_PROJECT, null],
+  ] as const)(
+    "keeps the list scope %s when opening an audit owned by %s",
+    async (listProjectId, ownerProjectId) => {
+      const workspace = {
+        ...seoTestWorkspace(),
+        auditId: SEO_TEST_AUDIT,
+        auditName: "Battery health",
+        projectId: ownerProjectId,
+      };
+      m.getWorkspace.mockResolvedValue(workspace);
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json(workspace)),
+      );
+      await show({
+        auditId: SEO_TEST_AUDIT,
+        ...(listProjectId && { projectId: listProjectId }),
+        tab: "rankings",
+        pageId: SEO_TEST_PAGE,
+      });
+      expect(m.getWorkspace).toHaveBeenCalledWith(
+        { kind: "audit", id: SEO_TEST_AUDIT },
+        { pageId: SEO_TEST_PAGE },
+      );
+      expect(screen.getByRole("link", { name: "All audits" })).toHaveAttribute(
+        "href",
+        listProjectId ? `/seo?projectId=${listProjectId}` : "/seo",
+      );
+    },
+  );
 
   it("opens the Project's own SEO workspace, where its Soko Bot keeps pages, and links to it from the Project's Audits", async () => {
     m.getWorkspace.mockResolvedValue(seoTestWorkspace());
@@ -304,17 +490,20 @@ describe("native SEO audit entry", () => {
       }),
     ).toBeVisible();
     const form = screen.getByRole("form", { name: "Create audit" });
-    await user.type(within(form).getByLabelText("Audit name"), "Launch pages");
+    await user.type(within(form).getByLabelText(/Audit name/), "Launch pages");
     await user.type(
       within(form).getByLabelText("First page URL"),
       "https://example.test/launch",
     );
-    await user.click(within(form).getByRole("button", { name: "Continue" }));
+    await user.click(
+      within(form).getByRole("button", { name: "Create audit" }),
+    );
     expect(m.createAudit).toHaveBeenCalledExactlyOnceWith({
       body: {
         name: "Launch pages",
         firstPage: { url: "https://example.test/launch" },
         projectId: SEO_TEST_PROJECT,
+        idempotencyKey: expect.any(String),
       },
     });
     expect(m.push).toHaveBeenCalledWith(
@@ -330,11 +519,14 @@ describe("native SEO audit entry", () => {
       within(form).getByLabelText("First page URL"),
       "https://www.example.test/launch",
     );
-    await user.click(within(form).getByRole("button", { name: "Continue" }));
+    await user.click(
+      within(form).getByRole("button", { name: "Create audit" }),
+    );
     expect(m.createAudit).toHaveBeenCalledExactlyOnceWith({
       body: {
         name: "example.test",
         firstPage: { url: "https://www.example.test/launch" },
+        idempotencyKey: expect.any(String),
       },
     });
   });
@@ -347,12 +539,14 @@ describe("native SEO audit entry", () => {
     const user = userEvent.setup();
     await show();
     const form = screen.getByRole("form", { name: "Create audit" });
-    await user.type(within(form).getByLabelText("Audit name"), "Launch pages");
+    await user.type(within(form).getByLabelText(/Audit name/), "Launch pages");
     await user.type(
       within(form).getByLabelText("First page URL"),
       "https://example.test/launch",
     );
-    await user.click(within(form).getByRole("button", { name: "Continue" }));
+    await user.click(
+      within(form).getByRole("button", { name: "Create audit" }),
+    );
     expect(await within(form).findByRole("alert")).toHaveTextContent(
       "Could not create the audit",
     );

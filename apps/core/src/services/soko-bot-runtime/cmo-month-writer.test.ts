@@ -1,0 +1,3359 @@
+import {
+  cmoGtmChannelTierGuidance,
+  getSokoBotVersion,
+  marketingStrategyPlanSchema,
+  normalizeCmoChannelKey,
+} from "@sokosumi/soko-bot";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { type CmoPiece } from "@/services/cmo-production.service";
+import { expectCoreLog } from "@/test/core-log";
+
+const m = vi.hoisted(() => ({
+  generateText: vi.fn(),
+  modelRequest: vi.fn(),
+  evaluateWithJev: vi.fn(),
+  append: vi.fn(),
+  turnFindUnique: vi.fn(),
+  toolCallFindMany: vi.fn(),
+  readCmoProduction: vi.fn(),
+  findStyleReferences: vi.fn(),
+  getSocialPost: vi.fn(),
+  startCmoProduction: vi.fn(),
+  draftProblems: vi.fn(),
+  chargeCheck: vi.fn(),
+  loadCmoProductionTurnSnapshot: vi.fn(),
+  referenceFindMany: vi.fn(),
+  styles: { on: true },
+  brain: null as Record<string, unknown> | null,
+  toolTimeoutMs: 115_000,
+}));
+
+vi.mock("node:timers/promises", () => ({ setTimeout: async () => undefined }));
+vi.mock("ai", async (original) => ({
+  ...(await original<typeof import("ai")>()),
+  generateText: m.generateText,
+}));
+vi.mock("@/lib/soko-bot/model-policy", () => ({
+  sokoBotModelRequest: (opts: unknown) => {
+    m.modelRequest(opts);
+    return { model: "test-model" };
+  },
+}));
+vi.mock("@/lib/soko-bot/jev", async (original) => ({
+  ...(await original<typeof import("@/lib/soko-bot/jev")>()),
+  evaluateWithJev: m.evaluateWithJev,
+}));
+vi.mock("@/lib/soko-bot/turn-loop", () => ({
+  RuntimeEventLog: class {
+    append = m.append;
+  },
+  runtimeEvent: (type: string, data: unknown) => ({ type, data }),
+  sokoBotToolCallTimeoutMs: () => m.toolTimeoutMs,
+}));
+vi.mock("@/lib/db/prisma", () => ({
+  default: {
+    sokoBotTurn: { findUnique: m.turnFindUnique },
+    sokoBotToolCall: { findMany: m.toolCallFindMany },
+    referenceImage: { findMany: m.referenceFindMany },
+  },
+}));
+vi.mock("@/services/brand-brain.service", () => ({
+  getBrandBrain: async () => (m.brain ? { body: m.brain } : null),
+  parseBrandBrain: (body: unknown) => body ?? null,
+  compactBrandBrain: () => null,
+}));
+vi.mock("@/services/cmo-brand-media.service", () => ({
+  listCmoBrandPictures: async () => [{ fileId: "file-home", alt: "Home" }],
+}));
+vi.mock("@/services/cmo-cuso.service", () => ({
+  startCmoProduction: m.startCmoProduction,
+  findCusoForBot: async () => ({
+    sokoBotId: "bot-1",
+    projectId: "project-1",
+    businessName: "nmkr.io",
+    websiteUrl: "https://nmkr.io",
+  }),
+}));
+vi.mock("@/services/cmo-production.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-production.service")>()),
+  cmoConnectedChannels: async () => new Set(["x"]),
+  readCmoProduction: m.readCmoProduction,
+}));
+vi.mock("@/services/reference-library.service", async (original) => ({
+  ...(await original<typeof import("@/services/reference-library.service")>()),
+  findStyleReferences: m.findStyleReferences,
+  referenceLibraryAvailable: () => m.styles.on,
+}));
+vi.mock("@/services/cmo-plan-review.service", () => ({
+  cmoDraftProblems: m.draftProblems,
+}));
+vi.mock("./cmo", () => ({
+  chargeCheck: m.chargeCheck,
+  loadCmoProductionTurnSnapshot: m.loadCmoProductionTurnSnapshot,
+}));
+// No site captured and no industry research yet.
+vi.mock("@/services/cmo-site-pages.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-site-pages.service")>()),
+  readCmoSitePages: async () => null,
+}));
+vi.mock("@/services/cmo-industry.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-industry.service")>()),
+  readCmoIndustry: async () => null,
+}));
+vi.mock("@/services/social-posts.service", () => ({
+  getSocialPost: m.getSocialPost,
+}));
+
+import {
+  cmoChunkPrompt,
+  cmoChunkProof,
+  cmoHandedBackIds,
+  cmoMonthWriterBudgetMs,
+  cmoShortOf,
+  cmoWriterChunks,
+  cmoWriterModelConfig,
+  cmoWriterModelTimeoutMs,
+  cmoWriterSystem,
+  cmoWrittenChunkSchema,
+  writeCmoMonthPieces,
+} from "./cmo-month-writer";
+import { type RuntimeOperations } from "./operations";
+
+const strategy = {
+  summary: "Launch on Cardano",
+  contentLanguage: "English",
+  pillars: [{ name: "Launch", share: 100 }],
+  mix: [{ approach: "educational", share: 100 }],
+  campaigns: [],
+  calendar: [] as unknown[],
+};
+
+function piece(id: string, extra: Partial<CmoPiece> = {}): CmoPiece {
+  return {
+    id,
+    date: "2026-11-21",
+    channel: "x",
+    format: "post",
+    title: `Title ${id}`,
+    status: "idea",
+    approach: "educational",
+    pillar: "Launch",
+    media: [],
+    ...extra,
+  } as CmoPiece;
+}
+
+function written(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id,
+    onlyUs: "NMKR Studio",
+    draft: `Words of ${id}`,
+    firstComment: null,
+    visual: null,
+    visualFileIds: null,
+    slides: null,
+    styleLook: null,
+    pictureKind: null,
+    purpose: null,
+    headline: null,
+    slideHeadlines: null,
+    script: null,
+    presenter: null,
+    voice: null,
+    languageCode: null,
+    shortFormat: null,
+    hookLine: null,
+    ...extra,
+  };
+}
+
+const input = {
+  turnId: "turn-1",
+  sessionId: "session-1",
+  toolCallId: "call-1",
+  capability: "write_month_pieces",
+  input: {},
+} as never;
+const authorized = {
+  turn: {
+    id: "turn-1",
+    sokoBotId: "bot-1",
+    workspaceId: "ws-1",
+    versionId: "cmo-v6",
+  },
+} as never;
+
+function runtime(
+  refuse: (capability: string, body: any) => string | null = () => null,
+) {
+  const executeTool = vi.fn(async (call: any) => {
+    const reason = refuse(call.capability, call.input);
+    if (reason) throw new Error(reason);
+    return {};
+  });
+  return { executeTool } as never as { executeTool: typeof executeTool };
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  m.styles.on = true;
+  m.brain = null;
+  m.toolTimeoutMs = 115_000;
+  m.turnFindUnique.mockResolvedValue({
+    clientTurnId: "cmo:production:bot-1:1:1:0",
+  });
+  m.toolCallFindMany.mockResolvedValue([]);
+  m.getSocialPost.mockResolvedValue({ revision: 3 });
+  m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+  m.evaluateWithJev.mockImplementation(
+    async ({ state }: { state: { points?: { index: number }[] } }) => ({
+      answers: new Map(
+        (state.points ?? []).map(({ index }) => [
+          `p${index}`,
+          { type: "boolean", probability: 1 },
+        ]),
+      ),
+      costUsd: 0,
+    }),
+  );
+  m.referenceFindMany.mockResolvedValue([]);
+  m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
+  m.findStyleReferences.mockResolvedValue([
+    { id: "ref-used" },
+    { id: "ref-a" },
+    { id: "ref-b" },
+  ]);
+  // The month as read for its checks and at the end, unless a test says.
+  m.readCmoProduction.mockResolvedValue({
+    strategy,
+    pending: [],
+    failedMedia: new Set(),
+  });
+});
+
+describe("cmoWriterChunks", () => {
+  it("chunks pieces per network in date order, three at most", () => {
+    const pieces = [
+      ...Array.from({ length: 12 }, (_, n) =>
+        piece(`x${n}`, { date: `2026-11-${String(30 - n).padStart(2, "0")}` }),
+      ),
+      piece("li", { channel: "linkedin" }),
+    ];
+    const chunks = cmoWriterChunks(pieces);
+    expect(chunks.map((chunk) => chunk.length)).toEqual([3, 3, 3, 3, 1]);
+    expect(chunks[0]![0]!.id).toBe("x11");
+    expect(new Set(chunks[4]!.map((one) => one.channel))).toEqual(
+      new Set(["linkedin"]),
+    );
+  });
+});
+
+describe("cmoChunkProof", () => {
+  it("gives each chunk its own named proof, so chunks written at once do not repeat a customer", () => {
+    const proof = ["Deel", "Mintlify", "Ramp", "Linear", "Vercel"];
+    const shares = [0, 1, 2].map((chunk) => cmoChunkProof(proof, chunk, 3));
+    expect(shares).toEqual([
+      ["Deel", "Linear"],
+      ["Mintlify", "Vercel"],
+      ["Ramp"],
+    ]);
+    expect(new Set(shares.flat()).size).toBe(proof.length);
+    // More chunks than proof: each still gets one, shared as little as can be.
+    expect(cmoChunkProof(["Deel", "Mintlify"], 3, 4)).toEqual(["Mintlify"]);
+    expect(cmoChunkProof([], 0, 2)).toEqual([]);
+  });
+});
+
+describe("writeCmoMonthPieces", () => {
+  it("works in a production run only", async () => {
+    m.turnFindUnique.mockResolvedValue({ clientTurnId: "chat:1" });
+    await expect(
+      writeCmoMonthPieces(runtime() as never, input, authorized),
+    ).rejects.toThrow("production run only");
+  });
+
+  it("writes every chunk at once and saves each piece through Cuso's own tools", async () => {
+    const pieces = [
+      piece("p1"),
+      piece("p2", { format: "image" }),
+      piece("p3", { format: "image" }),
+    ];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [{ styleReferenceId: "ref-used" }] },
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({ strategy, pending: [], failedMedia: new Set() });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written("p1"),
+          written("p2", {
+            visual: "A mint screen",
+            styleLook: "poster",
+            headline: "Mint in minutes",
+          }),
+          written("p3", {
+            visual: "A wallet",
+            styleLook: "label",
+            visualFileIds: ["file-home"],
+          }),
+        ],
+      },
+      usage: { inputTokens: 12_000, outputTokens: 2_000 },
+      providerMetadata: { gateway: { cost: "0.002" } },
+    });
+    const tools = runtime();
+    const result = await writeCmoMonthPieces(tools as never, input, authorized);
+
+    expect(result).toMatchObject({ written: 3, refused: [], left: 0 });
+    const calls = tools.executeTool.mock.calls.map(([call]) => call);
+    const visuals = calls.filter((call) => call.capability === "save_strategy");
+    expect(visuals).toHaveLength(1);
+    const saved = visuals[0]!.input.strategy.calendar;
+    // A style per piece, never one the month already uses.
+    expect(
+      saved.map((entry: any) => [
+        entry.id,
+        entry.styleReferenceId,
+        entry.headline,
+      ]),
+    ).toEqual([
+      ["p2", "ref-a", "Mint in minutes"],
+      ["p3", "ref-b", undefined],
+    ]);
+    expect(saved[1].visualFileIds).toEqual(["file-home"]);
+    const texts = calls.filter(
+      (call) => call.capability === "update_social_post",
+    );
+    expect(
+      texts.map((call) => [
+        call.input.postId,
+        call.input.revision,
+        call.input.text,
+      ]),
+    ).toEqual([
+      ["p1", 3, "Words of p1"],
+      ["p2", 3, "Words of p2"],
+      ["p3", 3, "Words of p3"],
+    ]);
+    // Core schedules and starts the pictures at once.
+    expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1");
+    // Each save is its own child call of this one.
+    expect(new Set(calls.map((call) => call.toolCallId)).size).toBe(
+      calls.length,
+    );
+    expect(calls.every((call) => call.toolCallId.startsWith("call-1:"))).toBe(
+      true,
+    );
+    // The writer's tokens are charged to the turn.
+    expect(m.append).toHaveBeenCalledWith({
+      type: "step.completed",
+      data: expect.objectContaining({
+        modelId: "openai/gpt-6-luna",
+        usage: expect.objectContaining({ inputTokens: 12_000, costUsd: 0.002 }),
+      }),
+    });
+  });
+
+  // cmo-v8: NMKR's how-to month took an infographic for 56 of 69 pictures.
+  it("picks each cmo-v8 picture's print among the kinds that keep the month varied", async () => {
+    const pieces = [
+      piece("v1", { format: "image", date: "2026-11-21", time: "09:00" }),
+      piece("v2", { format: "image", date: "2026-11-22", time: "09:00" }),
+    ];
+    m.referenceFindMany.mockResolvedValue([{ id: "ref-used", kind: "poster" }]);
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: {
+          ...strategy,
+          calendar: [
+            ...pieces,
+            {
+              ...piece("v0", { format: "image", date: "2026-11-20" }),
+              styleReferenceId: "ref-used",
+            },
+          ],
+        },
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({ strategy, pending: [], failedMedia: new Set() });
+    m.findStyleReferences
+      .mockResolvedValueOnce([{ id: "ref-label", kind: "label" }])
+      .mockResolvedValueOnce([{ id: "ref-chart", kind: "infographic" }]);
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written("v1", {
+            visual: "Three steps of a mint",
+            styleLook: "steps",
+            purpose: "how-to",
+          }),
+          written("v2", {
+            visual: "Fees by plan",
+            styleLook: "a chart",
+            purpose: "data",
+          }),
+        ],
+      },
+      usage: { inputTokens: 1_000, outputTokens: 200 },
+      providerMetadata: { gateway: { cost: "0.001" } },
+    });
+    await writeCmoMonthPieces(runtime() as never, input, {
+      turn: { ...(authorized as any).turn, versionId: "cmo-v8" },
+    } as never);
+
+    const [first, second] = m.findStyleReferences.mock.calls.map(
+      ([query]) => query,
+    );
+    // After a poster on x, a how-to piece takes neither a poster nor an
+    // infographic; a piece of numbers may take one, but not the label
+    // its neighbour just took.
+    expect(first).toMatchObject({ purpose: "how-to", exclude: ["ref-used"] });
+    expect(first.kinds).not.toContain("poster");
+    expect(first.kinds).not.toContain("infographic");
+    expect(second).toMatchObject({ purpose: "data" });
+    expect(second.kinds).toContain("infographic");
+    expect(second.kinds).not.toContain("label");
+    expect(second.exclude).toEqual(["ref-used", "ref-label"]);
+  });
+
+  it("leaves a cmo-v7 Cuso's search as it was", async () => {
+    const pieces = [piece("v1", { format: "image" })];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({ strategy, pending: [], failedMedia: new Set() });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written("v1", {
+            visual: "Steps",
+            styleLook: "steps",
+            purpose: "how-to",
+          }),
+        ],
+      },
+      usage: { inputTokens: 1_000, outputTokens: 200 },
+      providerMetadata: { gateway: { cost: "0.001" } },
+    });
+    await writeCmoMonthPieces(runtime() as never, input, authorized);
+    const [query] = m.findStyleReferences.mock.calls[0]!;
+    expect(query.kinds).toBeUndefined();
+    expect(query.purpose).toBeUndefined();
+  });
+
+  it("asks once more with Core's reason, then hands back what still fails", async () => {
+    const pieces = [piece("p1"), piece("p2")];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({ strategy, pending: [], failedMedia: new Set() })
+      .mockResolvedValueOnce({
+        strategy,
+        pending: [pieces[1]],
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: { pieces: [written("p1"), written("p2")] },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p1", { draft: "Fresh p1" }),
+            written("p2", { draft: "Again p2" }),
+          ],
+        },
+      });
+    const tools = runtime((capability, body) =>
+      capability === "update_social_post" &&
+      (body.text === "Words of p1" || body.postId === "p2")
+        ? "Rewrite the post: it says nearly what another post says."
+        : null,
+    );
+    const result = await writeCmoMonthPieces(tools as never, input, authorized);
+
+    const repair = m.generateText.mock.calls[1]![0].prompt as string;
+    expect(repair).toContain(
+      "Core refused your last version: Rewrite the post",
+    );
+    expect(repair).toContain("Last version: Words of p1");
+    expect(result.written).toBe(1);
+    expect(result.refused).toEqual([
+      {
+        id: "p2",
+        title: "Title p2",
+        reason: "Rewrite the post: it says nearly what another post says.",
+      },
+    ]);
+    expect(result.left).toBe(0);
+    expect(result.next).toContain("Fix each refused piece yourself");
+    expect(result.next).toContain("at most 10 a call");
+    expect(result.next).not.toContain("in one");
+  });
+
+  it("moves past the pieces it handed back earlier in the turn", async () => {
+    const month = Array.from({ length: 40 }, (_, index) =>
+      piece(`p${index + 1}`),
+    );
+    const handedBack = month.slice(0, 30);
+    m.toolCallFindMany.mockResolvedValue([
+      {
+        result: {
+          refused: handedBack.map((each) => ({ id: each.id, reason: "x" })),
+        },
+      },
+    ]);
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: month,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy,
+        pending: handedBack,
+        failedMedia: new Set(),
+      });
+    const named = (id: string, prompt: string) =>
+      new RegExp(`\\b${id}\\b`).test(prompt);
+    m.generateText.mockImplementation(
+      async ({ prompt }: { prompt: string }) => ({
+        output: {
+          pieces: month
+            .filter((each) => named(each.id, prompt))
+            .map((each) => written(each.id)),
+        },
+      }),
+    );
+    const result = await writeCmoMonthPieces(
+      runtime() as never,
+      input,
+      authorized,
+    );
+
+    const prompts = m.generateText.mock.calls.map(
+      (call) => (call[0] as { prompt: string }).prompt,
+    );
+    expect(prompts.some((prompt) => named("p5", prompt))).toBe(false);
+    expect(prompts.some((prompt) => named("p31", prompt))).toBe(true);
+    expect(result.written).toBe(10);
+    expect(result.left).toBe(0);
+    expect(result.next).toContain("Fix each refused piece yourself");
+  });
+
+  it("keeps a 30-piece receipt's handed-back ids when its row is cut to 16 KB", async () => {
+    const { persistedToolResult } = await import(
+      "@/lib/soko-bot/persisted-value"
+    );
+    const ids = Array.from(
+      { length: 30 },
+      (_, n) => `0193f0c2-7d1e-7a00-8000-${String(n).padStart(12, "0")}`,
+    );
+    const receipt = {
+      written: 0,
+      handedBack: ids,
+      refused: ids.map((id, n) => ({
+        id,
+        title: `Ein Beitrag über Ökosysteme 日本語のタイトル ${n}`,
+        reason:
+          "Rewrite the post: Dieser Beitrag sagt fast dasselbe wie ein anderer, 同じ書き出しです。 ".repeat(
+            4,
+          ),
+      })),
+      left: 0,
+      next: "Fix each refused piece yourself.",
+    };
+    const stored = persistedToolResult(receipt, "write_month_pieces");
+
+    expect(Buffer.byteLength(JSON.stringify(receipt))).toBeGreaterThan(16_384);
+    expect((stored as { truncated?: boolean }).truncated).toBe(true);
+    expect(cmoHandedBackIds(stored)).toEqual(ids);
+  });
+
+  it("says what is Cuso's when only handed-back pieces are left", async () => {
+    const month = [piece("p1"), piece("p2")];
+    m.toolCallFindMany.mockResolvedValue([
+      { result: { refused: [{ id: "p1" }, { id: "p2" }] } },
+    ]);
+    m.readCmoProduction.mockResolvedValue({
+      strategy,
+      pending: month,
+      failedMedia: new Set(),
+    });
+    const result = await writeCmoMonthPieces(
+      runtime() as never,
+      input,
+      authorized,
+    );
+
+    expect(m.generateText).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ written: 0, left: 0 });
+    expect(result.next).toContain("Fix each refused piece yourself");
+  });
+
+  it("unblocks dependent videoOf copies and drops stale FIX_REFUSED once a handed-back parent is fixed", async () => {
+    const v26 = {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v26",
+      },
+    } as never;
+    const script =
+      "Every cup leaves our kiln after forty-eight hours of slow cooling so the glaze never crazes in daily service.";
+    const parent = piece("parent", {
+      channel: "instagram",
+      format: "reel",
+      claim: "Slow-cooled glaze lasts daily service.",
+      shortFormat: "voiceover",
+      script,
+      visual: "Finished replacement studio scene.",
+      draft: "Fixed parent caption.",
+    });
+    const copy1 = piece("copy1", {
+      channel: "youtube",
+      format: "short",
+      videoOf: "parent",
+      claim: parent.claim,
+    });
+    const copy2 = piece("copy2", {
+      channel: "x",
+      format: "video",
+      videoOf: "parent",
+      claim: parent.claim,
+    });
+    m.toolCallFindMany.mockResolvedValue([
+      { result: { handedBack: ["parent"] } },
+    ]);
+    const calendar = [parent, copy1, copy2];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar },
+        pending: [copy1, copy2],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: { ...strategy, calendar },
+        pending: [copy2],
+        failedMedia: new Set(),
+      });
+    m.generateText.mockImplementation(
+      async ({ prompt }: { prompt: string }) => ({
+        output: {
+          pieces: [copy1, copy2]
+            .filter((each) => prompt.includes(`- ${each.id} `))
+            .map((each) => written(each.id)),
+        },
+      }),
+    );
+
+    const partial = await writeCmoMonthPieces(runtime() as never, input, v26);
+
+    expect(partial.blocked).toBeUndefined();
+    expect(partial.left).toBe(1);
+    expect(partial.next).not.toContain("Fix each refused piece yourself");
+
+    // Once copy2 finishes too, no handed-back pieces remain in `after`, so `next` has no stale FIX_REFUSED.
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar },
+        pending: [copy2],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: { ...strategy, calendar },
+        pending: [],
+        failedMedia: new Set(),
+      });
+
+    const done = await writeCmoMonthPieces(runtime() as never, input, v26);
+
+    expect(done.blocked).toBeUndefined();
+    expect(done.left).toBe(0);
+    expect(done.next).not.toContain("Fix each refused piece yourself");
+  });
+
+  it("short-circuits before cmoPraiseOnly when only an unfixed handed-back parent and its videoOf child remain", async () => {
+    const v26 = {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v26",
+      },
+    } as never;
+    m.brain = {
+      profile: {
+        customers: {
+          answer: "Customer results.",
+          findings: [
+            { point: "A partner shipped 12,000 passes.", evidence: "fact" },
+          ],
+          openQuestions: [],
+        },
+      },
+    };
+    const parent = piece("parent", {
+      channel: "instagram",
+      format: "reel",
+      claim: "See the studio.",
+    });
+    const copy = piece("copy", {
+      channel: "youtube",
+      format: "short",
+      videoOf: "parent",
+      claim: "See the studio.",
+    });
+    m.toolCallFindMany.mockResolvedValue([
+      { result: { handedBack: ["parent"] } },
+    ]);
+    m.readCmoProduction.mockResolvedValue({
+      strategy: { ...strategy, calendar: [parent, copy] },
+      pending: [parent, copy],
+      failedMedia: new Set(),
+    });
+
+    const result = await writeCmoMonthPieces(runtime() as never, input, v26);
+
+    expect(m.evaluateWithJev).not.toHaveBeenCalled();
+    expect(m.generateText).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      written: 0,
+      refused: [],
+      left: 0,
+      blocked: [{ id: "copy", title: "Title copy", waitingOn: "parent" }],
+    });
+    expect(result.next).toContain("Fix each refused piece yourself");
+    expect(result.next).toContain("dependent video copies");
+  });
+
+  it("rewrites what the month's own checks find before anything goes back to Cuso", async () => {
+    const pieces = [piece("p1"), piece("p2")];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy: {
+          ...strategy,
+          calendar: [
+            { id: "p1", draft: "Words of p1" },
+            { id: "p2", draft: "Words of p2" },
+          ],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: {
+          ...strategy,
+          calendar: [
+            { id: "p1", draft: "Words of p1" },
+            { id: "p2", draft: "Fresh p2" },
+          ],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.draftProblems
+      .mockResolvedValueOnce({
+        problems: [
+          'p2 opens like p1 ("Words of p…"); give it its own first line.',
+          '"team booking" is in 3 drafts (x9, p1, p2); keep it in at most 2 and say something new in the rest.',
+        ],
+        costUsd: 0.0001,
+      })
+      .mockResolvedValueOnce({ problems: [], costUsd: 0 });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: { pieces: [written("p1"), written("p2")] },
+      })
+      .mockResolvedValueOnce({
+        output: { pieces: [written("p2", { draft: "Fresh p2" })] },
+      });
+    const tools = runtime();
+    const result = await writeCmoMonthPieces(tools as never, input, authorized);
+
+    const repair = m.generateText.mock.calls[1]![0].prompt as string;
+    expect(repair).toContain("p2 opens like p1");
+    expect(repair).toContain("Last version: Words of p2");
+    expect(m.chargeCheck).toHaveBeenCalledWith(
+      input,
+      expect.any(String),
+      0.0001,
+    );
+    expect(result.refused).toEqual([]);
+    const texts = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post")
+      .map((call) => call.input.text);
+    expect(texts).toEqual(["Words of p1", "Words of p2", "Fresh p2"]);
+  });
+
+  it("answers inside its tool timeout when the chunks were slow", async () => {
+    // NMKR's test copy, 2026-11-21: calls took 96 to 119 s against a 90 s
+    // limit, so Cuso read "timed out twice" and ended the run.
+    let now = Date.parse("2026-11-21T08:31:49Z");
+    const start = now;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: [piece("p1")],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({ strategy, pending: [], failedMedia: new Set() });
+    m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
+    m.generateText.mockImplementation(async () => {
+      now += 90_000;
+      return { output: { pieces: [written("p1")] } };
+    });
+    await writeCmoMonthPieces(runtime() as never, input, authorized);
+    clock.mockRestore();
+
+    // The month's checks would have run past the deadline: the next call does them.
+    expect(m.draftProblems).not.toHaveBeenCalled();
+    expect(now - start).toBeLessThan(115_000);
+  });
+
+  it("writes a 24-piece month in chunks of three, each answered in time", async () => {
+    // cmo-month-timed, 2026-11-25: chunks of ten ran past 75 s, and the
+    // month wrote nothing.
+    const pieces = Array.from({ length: 24 }, (_, n) =>
+      piece(`p${n}`, { date: `2026-12-${String(n + 1).padStart(2, "0")}` }),
+    );
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({ strategy, pending: [], failedMedia: new Set() });
+    m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
+    m.generateText.mockImplementation(
+      async ({ prompt }: { prompt: string }) => ({
+        output: {
+          pieces: pieces
+            .filter((one) => new RegExp(`\\b${one.id}\\b`).test(prompt))
+            .map((one) => written(one.id)),
+        },
+        usage: { inputTokens: 1_000, outputTokens: 200 },
+      }),
+    );
+    const result = await writeCmoMonthPieces(
+      runtime() as never,
+      input,
+      authorized,
+    );
+
+    expect(m.generateText).toHaveBeenCalledTimes(8);
+    expect(result).toMatchObject({ written: 24, refused: [], left: 0 });
+    // Low effort: at the default a 3-piece chunk reasoned past 75 s.
+    expect(m.generateText.mock.calls[0]![0].providerOptions.openai).toEqual({
+      reasoningEffort: "low",
+    });
+  });
+
+  it("writes a chunk again once when its call failed fast", async () => {
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: [piece("p1")],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({ strategy, pending: [], failedMedia: new Set() });
+    m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
+    m.generateText
+      .mockRejectedValueOnce(new Error("Gateway answered 502"))
+      .mockResolvedValue({
+        output: { pieces: [written("p1")] },
+        usage: { inputTokens: 1_000, outputTokens: 200 },
+      });
+    const result = await writeCmoMonthPieces(
+      runtime() as never,
+      input,
+      authorized,
+    );
+
+    expect(m.generateText).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ written: 1, refused: [], left: 0 });
+  });
+
+  it("leaves a chunk that ran out its time to the next call", async () => {
+    m.readCmoProduction.mockResolvedValue({
+      strategy,
+      pending: [piece("p1")],
+      failedMedia: new Set(),
+    });
+    m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
+    m.generateText.mockRejectedValue(
+      Object.assign(new Error("The operation was aborted due to timeout"), {
+        name: "TimeoutError",
+      }),
+    );
+    expectCoreLog("warn", "A chunk of the month wrote nothing");
+    expectCoreLog("error", "Core's month writer wrote nothing");
+    await writeCmoMonthPieces(runtime() as never, input, authorized);
+
+    expect(m.generateText).toHaveBeenCalledTimes(1);
+  });
+
+  it("says plainly that Core failed when every chunk wrote nothing", async () => {
+    // entry.fyi, 2026-11-23 to 25: every call answered "written 0, call again".
+    m.readCmoProduction.mockResolvedValue({
+      strategy,
+      pending: [piece("p1")],
+      failedMedia: new Set(),
+    });
+    m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
+    m.generateText.mockRejectedValue(new Error("Invalid schema"));
+    expectCoreLog("warn", "A chunk of the month wrote nothing");
+    expectCoreLog("error", "Core's month writer wrote nothing");
+    const result = await writeCmoMonthPieces(
+      runtime() as never,
+      input,
+      authorized,
+    );
+
+    expect(result).toMatchObject({ written: 0, refused: [], left: 1 });
+    expect(result.next).toContain("fault on our side");
+    expect(result.next).toContain("Do not call write_month_pieces again");
+  });
+
+  it("gives a model call only what the deadline leaves", () => {
+    expect(cmoWriterModelTimeoutMs(100_000, 0)).toBe(75_000);
+    expect(cmoWriterModelTimeoutMs(100_000, 50_000)).toBe(35_000);
+    expect(cmoWriterModelTimeoutMs(100_000, 90_000)).toBe(0);
+    expect(cmoMonthWriterBudgetMs()).toBe(100_000);
+  });
+
+  it("leaves pictures to the brand's own pictures where no library is set up", async () => {
+    m.styles.on = false;
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: [piece("p1", { format: "image" })],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({ strategy, pending: [], failedMedia: new Set() });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written("p1", {
+            visual: "A wallet",
+            styleLook: "poster",
+            headline: "Hi",
+          }),
+        ],
+      },
+    });
+    const tools = runtime();
+    await writeCmoMonthPieces(tools as never, input, authorized);
+    const entry =
+      tools.executeTool.mock.calls[0]![0].input.strategy.calendar[0];
+    expect(entry.styleReferenceId).toBeUndefined();
+    expect(entry.headline).toBeUndefined();
+    expect(m.findStyleReferences).not.toHaveBeenCalled();
+  });
+
+  it("scopes write_month_pieces strictly to turnSnapshot.entryIds and leaves untouched pre-existing posts alone", async () => {
+    const untouched = piece("post-untouched-row", {
+      title: "Untouched pre-existing post",
+    });
+    const added = piece("post-new-row", {
+      title: "New patch post",
+    });
+    const pieceEntryIds = new Map([
+      ["post-untouched-row", "entry-untouched"],
+      ["post-new-row", "entry-new"],
+    ]);
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.getSocialPost.mockResolvedValueOnce({
+      revision: 1,
+      marketingStrategyId: "ver-2",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-2",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { "post-new-row": 1 },
+      entryIds: ["entry-new"],
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: { ...strategy, calendar: [untouched, added] },
+        pending: [untouched, added],
+        pieceEntryIds,
+        postRevisions: new Map([
+          ["post-untouched-row", 1],
+          ["post-new-row", 1],
+        ]),
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: {
+          ...strategy,
+          calendar: [untouched, { ...added, draft: "New patch draft." }],
+        },
+        pending: [untouched],
+        pieceEntryIds,
+        postRevisions: new Map([
+          ["post-untouched-row", 1],
+          ["post-new-row", 2],
+        ]),
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [written("post-new-row", { draft: "New patch draft." })],
+      },
+      usage: { inputTokens: 800, outputTokens: 200 },
+    });
+
+    const writerRuntime = (
+      tools: ReturnType<typeof runtime>,
+    ): Pick<RuntimeOperations, "executeTool"> => ({
+      executeTool: async (call) => tools.executeTool(call),
+    });
+
+    const rt = runtime();
+    const out = await writeCmoMonthPieces(writerRuntime(rt), input, authorized);
+
+    expect(out.written).toBe(1);
+    expect(out.left).toBe(0);
+    expect(out.next).toBe(
+      "All scoped pieces are written. Report with report_update kind production and end with DONE:. Leave all other calendar entries untouched.",
+    );
+    expect(m.generateText).toHaveBeenCalledTimes(1);
+    const prompt = String(m.generateText.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(prompt).toContain("New patch post");
+    expect(prompt).not.toContain("Untouched pre-existing post");
+    expect(rt.executeTool).toHaveBeenCalledTimes(1);
+    expect(rt.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: "update_social_post",
+        input: expect.objectContaining({ postId: "post-new-row" }),
+      }),
+    );
+    expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1", {
+      onlyForEntryIds: ["entry-new"],
+    });
+  });
+
+  it("tells scoped runs when non-writer pieces remain for Cuso and handles empty scoped writer batches", async () => {
+    const addedPost = piece("post-new-row", {
+      title: "New patch post",
+    });
+    const addedAd = piece("ad-new", {
+      channel: "google_ads",
+      format: "search",
+      title: "New search ad",
+    });
+    const pieceEntryIds = new Map([["post-new-row", "entry-new"]]);
+
+    // Case 1: another in-scope non-writer piece remains for Cuso after write_month_pieces
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.getSocialPost.mockResolvedValueOnce({
+      revision: 1,
+      marketingStrategyId: "ver-2",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-2",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { "post-new-row": 1 },
+      entryIds: ["entry-new", "ad-new"],
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: { ...strategy, calendar: [addedPost, addedAd] },
+        pending: [addedPost, addedAd],
+        pieceEntryIds,
+        postRevisions: new Map([["post-new-row", 1]]),
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: {
+          ...strategy,
+          calendar: [{ ...addedPost, draft: "New patch draft." }, addedAd],
+        },
+        pending: [addedAd],
+        pieceEntryIds,
+        postRevisions: new Map([["post-new-row", 2]]),
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [written("post-new-row", { draft: "New patch draft." })],
+      },
+      usage: { inputTokens: 800, outputTokens: 200 },
+    });
+
+    const writerRuntime = (
+      tools: ReturnType<typeof runtime>,
+    ): Pick<RuntimeOperations, "executeTool"> => ({
+      executeTool: async (call) => tools.executeTool(call),
+    });
+
+    const rt = runtime();
+    const withCusoWork = await writeCmoMonthPieces(
+      writerRuntime(rt),
+      input,
+      authorized,
+    );
+    expect(withCusoWork.left).toBe(0);
+    expect(withCusoWork.next).toBe(
+      "Write the pieces your brief lists as yours, then report.",
+    );
+
+    // Case 2: batch.length === 0 in scoped run with no Cuso pieces left
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-2",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: {},
+      entryIds: ["entry-new"],
+    });
+    m.readCmoProduction.mockReset().mockResolvedValueOnce({
+      version: { id: "ver-2" },
+      approvedAt: new Date(1_795_249_520_088),
+      strategy: { ...strategy, calendar: [] },
+      pending: [],
+      pieceEntryIds: new Map(),
+      postRevisions: new Map(),
+      failedMedia: new Set(),
+    });
+    const alreadyDone = await writeCmoMonthPieces(
+      writerRuntime(rt),
+      input,
+      authorized,
+    );
+    expect(alreadyDone.left).toBe(0);
+    expect(alreadyDone.next).toBe(
+      "All scoped pieces are written. Report with report_update kind production and end with DONE:. Leave all other calendar entries untouched.",
+    );
+  });
+
+  it("ignores already-written social posts waiting on Core media/scheduling when checking remaining Cuso pieces and gates brief instructions on refused scoped runs", async () => {
+    const writerRuntime = (
+      tools: ReturnType<typeof runtime>,
+    ): Pick<RuntimeOperations, "executeTool"> => ({
+      executeTool: async (call) => tools.executeTool(call),
+    });
+
+    const addedMediaPost = piece("post-media-row", {
+      channel: "linkedin",
+      format: "post",
+      title: "Launch visual post",
+      visual: "Clean team workflow screenshot",
+    });
+    const writtenMediaPost: CmoPiece = {
+      ...addedMediaPost,
+      draft: "Written caption waiting on Core image rendering.",
+    };
+    const pieceEntryIds = new Map([["post-media-row", "entry-media"]]);
+
+    // Case 1: post still sits in pending awaiting Core image/scheduling (has draft + visual, not failedMedia)
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.getSocialPost.mockResolvedValueOnce({
+      revision: 1,
+      marketingStrategyId: "ver-2",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-2",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { "post-media-row": 1 },
+      entryIds: ["entry-media"],
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: { ...strategy, calendar: [addedMediaPost] },
+        pending: [addedMediaPost],
+        pieceEntryIds,
+        postRevisions: new Map([["post-media-row", 1]]),
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: { ...strategy, calendar: [writtenMediaPost] },
+        pending: [writtenMediaPost],
+        pieceEntryIds,
+        postRevisions: new Map([["post-media-row", 2]]),
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [
+          written("post-media-row", {
+            draft: "Written caption waiting on Core image rendering.",
+            visual: "Clean team workflow screenshot",
+          }),
+        ],
+      },
+      usage: { inputTokens: 800, outputTokens: 200 },
+    });
+
+    const rt = runtime();
+    const coreWaitingResult = await writeCmoMonthPieces(
+      writerRuntime(rt),
+      input,
+      authorized,
+    );
+    expect(coreWaitingResult.left).toBe(0);
+    expect(coreWaitingResult.next).toBe(
+      "All scoped pieces are written. Report with report_update kind production and end with DONE:. Leave all other calendar entries untouched.",
+    );
+
+    // Case 2: scoped run with refused piece and no remaining Cuso brief work omits brief-piece instructions
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.getSocialPost.mockResolvedValueOnce({
+      revision: 1,
+      marketingStrategyId: "ver-2",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-2",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { "post-media-row": 1 },
+      entryIds: ["entry-media"],
+    });
+    m.readCmoProduction.mockReset().mockResolvedValue({
+      version: { id: "ver-2" },
+      approvedAt: new Date(1_795_249_520_088),
+      strategy: { ...strategy, calendar: [addedMediaPost] },
+      pending: [addedMediaPost],
+      pieceEntryIds,
+      postRevisions: new Map([["post-media-row", 1]]),
+      failedMedia: new Set(),
+    });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written("post-media-row", {
+            draft: "Banned draft text",
+          }),
+        ],
+      },
+      usage: { inputTokens: 800, outputTokens: 200 },
+    });
+    const refusingTools = runtime((capability) =>
+      capability === "update_social_post" ? "Use specific proof." : null,
+    );
+    const refusedResult = await writeCmoMonthPieces(
+      writerRuntime(refusingTools),
+      input,
+      authorized,
+    );
+    expect(refusedResult.refused).toHaveLength(1);
+    expect(refusedResult.next).toMatch(/Then report\.$/);
+    expect(refusedResult.next).not.toContain(
+      "write the pieces your brief lists as yours",
+    );
+  });
+});
+
+describe("writeCmoMonthPieces on cmo-v20", () => {
+  const v17 = {
+    turn: { ...(authorized as any).turn, versionId: "cmo-v20" },
+  } as never;
+  const month = {
+    ...strategy,
+    offer: {
+      what: "Studio",
+      why: "w",
+      proof: [],
+      action: "Open a free Studio account",
+    },
+    funnel: [
+      { stage: "action", goal: "g", owner: "cuso", channels: ["x"], plays: [] },
+    ],
+  };
+  const usage = { inputTokens: 1_000, outputTokens: 200 };
+  beforeEach(() => {
+    m.referenceFindMany.mockResolvedValue([]);
+  });
+
+  it("first gives the batch its points, in a call of their own, saved as claims", async () => {
+    const pieces = [piece("p1"), piece("p2", { date: "2026-11-22" })];
+    m.readCmoProduction.mockResolvedValue({
+      strategy: { ...month, calendar: pieces },
+      pending: pieces,
+      failedMedia: new Set(),
+    });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        facts: [
+          { id: "f1", fact: "3% a token" },
+          { id: "f2", fact: "No monthly fee" },
+        ],
+        points: [
+          {
+            id: "a",
+            pillar: "Launch",
+            factId: "f1",
+            point: "Studio mints at 3% a token",
+          },
+          {
+            id: "b",
+            pillar: "Launch",
+            factId: "f2",
+            point: "Studio has no monthly fee",
+          },
+        ],
+        pieces: [
+          { id: "p1", point: "a" },
+          { id: "p2", point: "b" },
+        ],
+      },
+      usage,
+    });
+    const tools = runtime();
+    const result = await writeCmoMonthPieces(tools as never, input, v17);
+
+    expect(result).toMatchObject({ written: 0, left: 2 });
+    expect(result.next).toMatch(/again/);
+    expect(m.generateText).toHaveBeenCalledTimes(1);
+    const [save] = tools.executeTool.mock.calls.map(([call]) => call);
+    expect(save!.capability).toBe("save_strategy");
+    expect(
+      save!.input.strategy.calendar.map((entry: any) => [
+        entry.id,
+        entry.claim,
+      ]),
+    ).toEqual([
+      ["p1", "Studio mints at 3% a token"],
+      ["p2", "Studio has no monthly fee"],
+    ]);
+  });
+
+  it("writes claimed pieces with their network's skill and the offer line, and sends an offer piece back without its link", async () => {
+    const pieces = [
+      piece("p1", {
+        approach: "product-led",
+        claim: "Studio mints at 3% a token",
+      }),
+      piece("p2", { date: "2026-11-22", claim: "Studio has no monthly fee" }),
+    ];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...month, calendar: pieces },
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: month,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p1"),
+            written("p2", { firstComment: "https://nmkr.io/studio" }),
+          ],
+        },
+        usage,
+      })
+      // The repair round, told why p1 was refused.
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [written("p1", { firstComment: "https://nmkr.io" })],
+        },
+        usage,
+      });
+    const tools = runtime();
+    const result = await writeCmoMonthPieces(tools as never, input, v17);
+
+    const prompts = m.generateText.mock.calls.map(
+      ([call]) => call.prompt as string,
+    );
+    const systems = m.generateText.mock.calls.map(
+      ([call]) => call.system as string,
+    );
+    expect(systems[0]).toContain("claim: Studio has no monthly fee");
+    expect(systems[0]).not.toContain('<skill id="x">');
+    expect(prompts[0]).toContain('<skill id="x">');
+    expect(prompts[0]).toMatch(/p1 .*claim: Studio mints at 3% a token/);
+    expect(prompts[0]).toContain(
+      'offer piece: it ends with "Open a free Studio account"',
+    );
+    // Both are offer pieces (two a week); p1 came back without its link,
+    // and the repair round was told so.
+    expect(prompts[1]).toMatch(/p1 .*It is an offer piece: put the link/);
+    expect(result.refused).toEqual([]);
+    expect(
+      tools.executeTool.mock.calls
+        .map(([call]) => call)
+        .filter((call) => call.capability === "update_social_post")
+        .map((call) => call.input.postId),
+    ).toEqual(["p2", "p1"]);
+  });
+
+  it("skips forced offer lines on scoped non-promotional pieces while keeping them on scoped promotional pieces", async () => {
+    const story = piece("p-story", {
+      approach: "educational",
+      brief: "Share how Maya cut reporting from 6 hours to 45 minutes",
+      claim: "Maya cut weekly reporting from 6 hours to 45 minutes",
+    });
+    const promo = piece("p-promo", {
+      date: "2026-11-22",
+      approach: "promotional",
+      brief: "Launch spotlight",
+      claim: "Studio has no monthly fee",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-scoped",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { "p-story": 1, "p-promo": 1 },
+      entryIds: ["p-story", "p-promo"],
+    });
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.getSocialPost.mockResolvedValue({
+      revision: 1,
+      marketingStrategyId: "ver-scoped",
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "ver-scoped" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: { ...month, calendar: [story, promo] },
+        pending: [story, promo],
+        postRevisions: new Map([
+          ["p-story", 1],
+          ["p-promo", 1],
+        ]),
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "ver-scoped" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: { ...month, calendar: [story, promo] },
+        pending: [],
+        postRevisions: new Map([
+          ["p-story", 2],
+          ["p-promo", 2],
+        ]),
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            // Non-promotional story omits firstComment and must save on pass 1.
+            written("p-story", {
+              draft:
+                "Maya replaced six hours of weekly manual rollups with one automated Friday view.",
+              firstComment: null,
+            }),
+            // Promotional piece omits firstComment and must route to repair.
+            written("p-promo", {
+              draft: "Studio runs with zero monthly fee on every workspace.",
+              firstComment: null,
+            }),
+          ],
+        },
+        usage,
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p-promo", {
+              draft:
+                "Studio runs with zero monthly fee on every workspace. Open a free Studio account. Link below.",
+              firstComment: "https://nmkr.io",
+            }),
+          ],
+        },
+        usage,
+      });
+
+    const rt = runtime();
+    const writerRuntime: Pick<RuntimeOperations, "executeTool"> = {
+      executeTool: async (call) => rt.executeTool(call),
+    };
+    const result = await writeCmoMonthPieces(writerRuntime, input, v17);
+
+    const prompts = m.generateText.mock.calls.map(([call]) =>
+      String(call.prompt ?? ""),
+    );
+    expect(prompts[0]).not.toMatch(/p-story[^\n]*offer piece:/);
+    expect(prompts[0]).toMatch(/p-promo[^\n]*offer piece:/);
+    expect(prompts[1]).not.toContain("p-story");
+    expect(prompts[1]).toMatch(/p-promo .*It is an offer piece: put the link/);
+    expect(result.refused).toEqual([]);
+    expect(
+      rt.executeTool.mock.calls
+        .map(([call]) => call)
+        .filter((call) => call.capability === "update_social_post")
+        .map((call) => call.input.postId),
+    ).toEqual(["p-story", "p-promo"]);
+  });
+
+  it("pre-validates formatting and stacked caveats before calling update_social_post so repair leaves zero failed child tool calls", async () => {
+    const p1 = piece("p-bad-format", {
+      claim: "Studio runs with zero monthly fee",
+    });
+    const p2 = piece("p-bad-caveats", {
+      date: "2026-11-22",
+      claim: "Studio settles in seconds",
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [p1, p2] },
+        pending: [p1, p2],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: { ...strategy, calendar: [p1, p2] },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p-bad-format", {
+              draft: `Check the details on our site \u2014 Studio runs free.`,
+            }),
+            written("p-bad-caveats", {
+              draft:
+                "Results depend on setup and are subject to network timing.",
+            }),
+          ],
+        },
+        usage,
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p-bad-format", {
+              draft: "Studio has zero monthly fee for every workspace.",
+            }),
+            written("p-bad-caveats", {
+              draft: "Studio settles workspace jobs in under ten seconds.",
+            }),
+          ],
+        },
+        usage,
+      });
+
+    const rt = runtime();
+    const writerRuntime: Pick<RuntimeOperations, "executeTool"> = {
+      executeTool: async (call) => rt.executeTool(call),
+    };
+    const result = await writeCmoMonthPieces(writerRuntime, input, v17);
+
+    expect(result.refused).toEqual([]);
+    const prompts = m.generateText.mock.calls.map(([call]) =>
+      String(call.prompt ?? ""),
+    );
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toMatch(/p-bad-format .*em dash/);
+    expect(prompts[1]).toMatch(/p-bad-caveats .*stacks caveats/);
+    const postCalls = rt.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post");
+    // Only the clean repaired drafts hit update_social_post; bad drafts never
+    // wrote FAILED child tool-call rows.
+    expect(postCalls).toHaveLength(2);
+    expect(
+      postCalls.map((call) => [call.input.postId, call.input.text]),
+    ).toEqual([
+      ["p-bad-format", "Studio has zero monthly fee for every workspace."],
+      ["p-bad-caveats", "Studio settles workspace jobs in under ten seconds."],
+    ]);
+  });
+
+  it("pre-validates over-length X drafts against account limits and honors existing post.firstComment on offer pieces", async () => {
+    const overLongX = piece("p-long-x", {
+      channel: "x",
+      claim: "Studio runs with zero monthly fee",
+    });
+    const premiumX = piece("p-premium-x", {
+      date: "2026-11-22",
+      channel: "x",
+      claim: "Studio supports long posts on Premium",
+    });
+    const offerWithExistingComment = piece("p-existing-comment", {
+      date: "2026-11-23",
+      channel: "x",
+      approach: "promotional",
+      claim: "Studio starts free",
+    });
+    const longDraft = "Studio keeps every workflow clear. ".repeat(10).trim();
+    expect(longDraft.length).toBeGreaterThan(280);
+
+    m.getSocialPost.mockImplementation(
+      async ({ postId }: { postId: string }) => {
+        if (postId === "p-premium-x") {
+          return {
+            revision: 3,
+            provider: "x",
+            socialConnection: { subscriptionType: "Premium" },
+          };
+        }
+        if (postId === "p-existing-comment") {
+          return {
+            revision: 3,
+            provider: "x",
+            firstComment: "https://nmkr.io/studio",
+          };
+        }
+        return { revision: 3, provider: "x", socialConnection: null };
+      },
+    );
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: {
+          ...month,
+          calendar: [overLongX, premiumX, offerWithExistingComment],
+        },
+        pending: [overLongX, premiumX, offerWithExistingComment],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: {
+          ...month,
+          calendar: [overLongX, premiumX, offerWithExistingComment],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p-long-x", {
+              draft: longDraft,
+              firstComment: "https://nmkr.io/studio",
+            }),
+            written("p-premium-x", { draft: longDraft }),
+            // Offer piece omits firstComment in output, satisfied by existing post.firstComment.
+            written("p-existing-comment", {
+              draft: "Studio starts free with zero monthly fee.",
+              firstComment: null,
+            }),
+          ],
+        },
+        usage,
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p-long-x", {
+              draft: "Studio keeps every workflow clear under 280 chars.",
+              firstComment: "https://nmkr.io/studio",
+            }),
+          ],
+        },
+        usage,
+      });
+
+    const rt = runtime();
+    const writerRuntime: Pick<RuntimeOperations, "executeTool"> = {
+      executeTool: async (call) => rt.executeTool(call),
+    };
+    const result = await writeCmoMonthPieces(writerRuntime, input, v17);
+
+    expect(result.refused).toEqual([]);
+    const prompts = m.generateText.mock.calls.map(([call]) =>
+      String(call.prompt ?? ""),
+    );
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toMatch(/p-long-x .*at most 280 characters/);
+    expect(prompts[1]).not.toContain("p-premium-x");
+    expect(prompts[1]).not.toContain("p-existing-comment");
+    const postCalls = rt.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post");
+    // Over-length p-long-x never called update_social_post before repair.
+    expect(postCalls.map((call) => call.input.postId)).toEqual([
+      "p-premium-x",
+      "p-existing-comment",
+      "p-long-x",
+    ]);
+  });
+
+  it("writes as before when the points call fails, and says it went on without them", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "The month writer went on without one of its inputs",
+    );
+    const pieces = [piece("p1")];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...month, calendar: pieces },
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: month,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValue({
+        output: {
+          pieces: [written("p1", { firstComment: "https://nmkr.io" })],
+        },
+        usage,
+      });
+    const result = await writeCmoMonthPieces(runtime() as never, input, v17);
+    expect(result).toMatchObject({ written: 1, refused: [] });
+    expect(warnings[0]?.event).toMatchObject({ writerInput: "points" });
+  });
+
+  it("carries source strategy version and post revisions through batch/per-piece retries and refuses stale draft writes", async () => {
+    const pieces = [
+      piece("p1", { format: "image" }),
+      piece("p2", { format: "image" }),
+    ];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "strat-v1", monthReview: null },
+        strategy: { ...strategy, calendar: pieces },
+        pending: pieces,
+        postRevisions: new Map([
+          ["p1", 4],
+          ["p2", 7],
+        ]),
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "strat-v1", monthReview: null },
+        strategy,
+        pending: [],
+        postRevisions: new Map(),
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written("p1", {
+            visual: "Desk calendar view",
+            styleLook: "poster",
+            headline: "Ship on time",
+          }),
+          written("p2", {
+            visual: "Studio desk",
+            styleLook: "label",
+          }),
+        ],
+      },
+      usage: { inputTokens: 1_000, outputTokens: 200 },
+    });
+    const tools = runtime();
+    // Batch save fails -> retries piece by piece; p1 succeeds (rev 4 -> 5), p2 conflicts.
+    let saveAttempt = 0;
+    tools.executeTool.mockImplementation(
+      async (call: { capability: string; input: any }) => {
+        if (call.capability === "save_strategy") {
+          saveAttempt += 1;
+          if (saveAttempt === 1) throw new Error("chunk conflict");
+          if (
+            call.input.strategy.calendar.some(
+              (entry: { id: string }) => entry.id === "p2",
+            )
+          ) {
+            throw new Error("The approved strategy changed");
+          }
+        }
+        return {};
+      },
+    );
+    // p1 was moved to a newer approved strategy before draft write; p2 drifted revision.
+    m.getSocialPost.mockImplementation(
+      async ({ postId }: { postId: string }) =>
+        postId === "p1"
+          ? { revision: 5, marketingStrategyId: "strat-v2" }
+          : { revision: 8, marketingStrategyId: "strat-v1" },
+    );
+
+    const result = await writeCmoMonthPieces(tools as never, input, authorized);
+    const saveCalls = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "save_strategy");
+    // 1 batch + 2 per-piece retries + repair round: every single save carries
+    // cmoBaseVersionId + cmoExpectedPostRevisions.
+    expect(saveCalls.length).toBeGreaterThanOrEqual(3);
+    expect(
+      saveCalls.every((call) => call.cmoBaseVersionId === "strat-v1"),
+    ).toBe(true);
+    expect(saveCalls[0]).toMatchObject({
+      cmoBaseVersionId: "strat-v1",
+      cmoExpectedPostRevisions: { p1: 4, p2: 7 },
+    });
+    expect(saveCalls[1]).toMatchObject({
+      cmoBaseVersionId: "strat-v1",
+      cmoExpectedPostRevisions: { p1: 4 },
+    });
+    expect(saveCalls[2]).toMatchObject({
+      cmoBaseVersionId: "strat-v1",
+      cmoExpectedPostRevisions: { p2: 7 },
+    });
+    // Neither stale post gets an update_social_post call.
+    const draftCalls = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post");
+    expect(draftCalls).toHaveLength(0);
+    expect(result.refused.map((item) => item.id).sort()).toEqual(["p1", "p2"]);
+  });
+
+  it("excludes FAILED/PUBLISHING copies from copyIdsOf when unpublishedCopyIdsByParent is provided", async () => {
+    const parentPiece = {
+      ...piece("vid-1"),
+      channel: "youtube",
+      format: "talking_video",
+      media: [] as string[],
+    };
+    const failedCopy = {
+      ...piece("copy-failed"),
+      channel: "linkedin",
+      format: "talking_video",
+      videoOf: "vid-1",
+      status: "draft" as const,
+      notSent: "LinkedIn refused it.",
+    };
+    const draftCopy = {
+      ...piece("copy-draft"),
+      channel: "instagram",
+      format: "talking_video",
+      videoOf: "vid-1",
+      status: "draft" as const,
+    };
+    const stratWithCopies = {
+      ...strategy,
+      calendar: [parentPiece, failedCopy, draftCopy],
+    };
+    const baseRead = {
+      version: { id: "strat-v1", monthReview: null },
+      approvedAt: new Date("2026-11-29T00:00:00Z"),
+      strategy: stratWithCopies,
+      postRevisions: new Map([
+        ["vid-1", 1],
+        ["copy-failed", 2],
+        ["copy-draft", 3],
+      ]),
+      unpublishedCopyIdsByParent: new Map([["vid-1", ["copy-draft"]]]),
+      failedMedia: new Set(),
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce({ ...baseRead, pending: [parentPiece] })
+      .mockResolvedValue({ ...baseRead, pending: [] });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [
+          written("vid-1", {
+            script:
+              "Name the asset, map the buyer path, then pick a mint route cleanly.",
+            draft:
+              "How to map a buyer path and choose a clean mint route in 60s",
+          }),
+        ],
+      },
+    });
+    m.getSocialPost.mockResolvedValue({
+      revision: 2,
+      marketingStrategyId: "strat-v1",
+    });
+    const tools = runtime();
+    await writeCmoMonthPieces(tools as never, input, authorized);
+    const saveCall = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy");
+    expect(saveCall?.cmoExpectedPostRevisions).toEqual({
+      "vid-1": 1,
+      "copy-draft": 3,
+    });
+    expect(saveCall?.cmoExpectedPostRevisions).not.toHaveProperty(
+      "copy-failed",
+    );
+  });
+
+  it("refuses a stale production turn at entry when approval was replaced and binds update_social_post to sourceVersionId", async () => {
+    const oldApprovalMs = 1_795_900_000_000;
+    const newApprovalMs = 1_795_900_060_000;
+    m.turnFindUnique.mockResolvedValue({
+      clientTurnId: `cmo:production:bot-1:${oldApprovalMs}:1:0`,
+    });
+    m.readCmoProduction.mockResolvedValueOnce({
+      version: { id: "strat-v2", monthReview: null },
+      approvedAt: new Date(newApprovalMs),
+      strategy,
+      pending: [piece("p1")],
+      postRevisions: new Map([["p1", 0]]),
+      failedMedia: new Set(),
+    });
+    const tools = runtime();
+    await expect(
+      writeCmoMonthPieces(tools as never, input, authorized),
+    ).rejects.toThrow(/approved strategy changed before production ran/);
+    expect(m.generateText).not.toHaveBeenCalled();
+    expect(tools.executeTool).not.toHaveBeenCalled();
+
+    // When the turn's approval matches, update_social_post receives cmoBaseVersionId.
+    m.turnFindUnique.mockResolvedValue({
+      clientTurnId: `cmo:production:bot-1:${newApprovalMs}:1:0`,
+    });
+    m.readCmoProduction.mockResolvedValueOnce({
+      version: { id: "strat-v2", monthReview: null },
+      approvedAt: new Date(newApprovalMs),
+      strategy,
+      pending: [piece("p1")],
+      postRevisions: new Map([["p1", 3]]),
+      failedMedia: new Set(),
+    });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [written("p1", { draft: "Fresh approved caption." })],
+      },
+      usage: { inputTokens: 100, outputTokens: 50 },
+    });
+    m.getSocialPost.mockResolvedValueOnce({
+      revision: 3,
+      marketingStrategyId: "strat-v2",
+    });
+    await writeCmoMonthPieces(tools as never, input, authorized);
+    const updateCalls = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post");
+    expect(updateCalls).toHaveLength(1);
+    expect(updateCalls[0]).toMatchObject({
+      cmoBaseVersionId: "strat-v2",
+      input: expect.objectContaining({ postId: "p1", revision: 3 }),
+    });
+  });
+});
+
+describe("a cmo-v20 short video", () => {
+  const script =
+    "Your GitHub says a lot about you. Nobody reads it. Entry turns it into one clear page.";
+
+  it("keeps its kind, script and hook line", () => {
+    expect(
+      cmoShortOf(
+        {
+          shortFormat: "top_three",
+          script: ` ${script} `,
+          hookLine: " One  page ",
+        },
+        true,
+      ),
+    ).toEqual({ shortFormat: "top_three", script, hookLine: "One page" });
+  });
+
+  it("tells a website tour as a story when the brand has no website", () => {
+    expect(
+      cmoShortOf({ shortFormat: "site_tour", script, hookLine: null }, false),
+    ).toEqual({ shortFormat: "voiceover", script });
+  });
+
+  it("keeps no hook line on a slideshow and drops one too long to show", () => {
+    expect(
+      cmoShortOf({ shortFormat: "slideshow", script, hookLine: "Hi" }, true),
+    ).toEqual({ shortFormat: "slideshow", script });
+    expect(
+      cmoShortOf(
+        { shortFormat: "voiceover", script, hookLine: "x".repeat(49) },
+        true,
+      ),
+    ).toEqual({ shortFormat: "voiceover", script });
+  });
+
+  it("is not a short without a kind or a script Core can speak", () => {
+    expect(
+      cmoShortOf({ shortFormat: null, script, hookLine: null }, true),
+    ).toBe(null);
+    expect(
+      cmoShortOf(
+        { shortFormat: "voiceover", script: "Too short", hookLine: null },
+        true,
+      ),
+    ).toBe(null);
+  });
+
+  it("is briefed only to a cmo-v20 writer, without a tour for a brand with no site", () => {
+    const base = {
+      businessName: "Entry",
+      strategy: strategy as never,
+      brain: null,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+    };
+    const v16 = cmoWriterSystem({ ...base, shorts: { website: false } });
+    expect(v16).toContain("## Short videos");
+    expect(v16).toContain("This brand has no website: never site_tour.");
+    expect(cmoWriterSystem(base)).toContain(
+      "Leave shortFormat and hookLine null.",
+    );
+    expect(cmoWriterSystem(base)).not.toContain("## Short videos");
+    expect(v16).toContain(
+      'Always write in Entry\'s own first-person voice ("we"/"our"',
+    );
+    expect(v16).toContain("Never write in third-person brand self-citation");
+    expect(v16).toContain(
+      'Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:")',
+    );
+    expect(v16).toContain("Never add meta or compliance disclaimers");
+
+    const v20Prompt = cmoWriterSystem({
+      ...base,
+      shorts: { website: true },
+      versionSkills: getSokoBotVersion("cmo-v20").skills,
+    });
+    expect(v20Prompt).toContain("and every kind is used");
+    expect(v20Prompt).not.toContain("searchable 40 to 70 character title");
+
+    const v23Prompt = cmoWriterSystem({
+      ...base,
+      shorts: { website: true },
+      versionSkills: getSokoBotVersion("cmo-v23").skills,
+    });
+    expect(v23Prompt).toContain("searchable 40 to 70 character title");
+    expect(v23Prompt).toContain(
+      "never force website tours onto restaurants, venues or physical shops",
+    );
+    expect(v23Prompt).not.toContain("and every kind is used");
+  });
+
+  it("refuses a short video with an unusable script instead of dropping it, and repairs cleanly", async () => {
+    const v20 = {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v20",
+      },
+    } as never;
+    const shortPiece = piece("s1", {
+      channel: "tiktok",
+      format: "video",
+      claim: "Studio launches collections in minutes.",
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [shortPiece] },
+        pending: [shortPiece],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [shortPiece] },
+        pending: [shortPiece],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [shortPiece] },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("s1", {
+              draft: "Orphaned caption that must not save before script.",
+              visual: "Screen recording of upload flow.",
+              shortFormat: null,
+              script: "Too short",
+            }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("s1", {
+              draft: "Upload your files once and launch in three minutes.",
+              visual: "Phone tour of the NMKR Studio upload screen.",
+              shortFormat: "voiceover",
+              script,
+            }),
+          ],
+        },
+      });
+    const tools = runtime();
+    const result = await writeCmoMonthPieces(tools as never, input, v20);
+
+    expect(result.refused).toEqual([]);
+    expect(result.written).toBe(1);
+    const repairPrompt = m.generateText.mock.calls[1]![0].prompt as string;
+    expect(repairPrompt).toContain("Short video needs shortFormat");
+    const postUpdates = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post");
+    // Only the repaired valid short video saved a caption; the invalid pass-1 caption was skipped.
+    expect(postUpdates.map((call) => call.input.text)).toEqual([
+      "Upload your files once and launch in three minutes.",
+    ]);
+    const strategySaves = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "save_strategy");
+    expect(strategySaves).toHaveLength(1);
+    expect(strategySaves[0]!.input.strategy.calendar[0]).toMatchObject({
+      id: "s1",
+      shortFormat: "voiceover",
+      script,
+    });
+  });
+
+  it("writes parent video chunks before videoOf children so child captions see script and visual", async () => {
+    const v20 = {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v20",
+      },
+    } as never;
+    // Deliberately put the videoOf child BEFORE its parent in pending.
+    const childPiece = piece("v1-yt", {
+      channel: "youtube",
+      format: "short",
+      videoOf: "v1",
+      claim: "Studio turns files into a minted drop.",
+    });
+    const parentPiece = piece("v1", {
+      channel: "instagram",
+      format: "reel",
+      claim: "Studio turns files into a minted drop.",
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [childPiece, parentPiece] },
+        pending: [childPiece, parentPiece],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: { ...strategy, calendar: [childPiece, parentPiece] },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("v1", {
+              draft: "We built Studio so creators skip custom mint scripts.",
+              visual: "Close-up phone tour of the live mint dashboard.",
+              shortFormat: "voiceover",
+              script,
+            }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("v1-yt", {
+              draft: "Watch how one upload turns into a live page.",
+            }),
+          ],
+        },
+      });
+    const tools = runtime();
+    const result = await writeCmoMonthPieces(tools as never, input, v20);
+
+    expect(result).toMatchObject({ written: 2, refused: [], left: 0 });
+    expect(m.generateText).toHaveBeenCalledTimes(2);
+    const parentPrompt = m.generateText.mock.calls[0]![0].prompt as string;
+    const childPrompt = m.generateText.mock.calls[1]![0].prompt as string;
+    expect(parentPrompt).toContain("- v1 ");
+    expect(parentPrompt).not.toContain("- v1-yt ");
+    expect(childPrompt).toContain("- v1-yt ");
+    expect(childPrompt).toContain(`says: "${script}"`);
+    expect(childPrompt).toContain(
+      "shows: Close-up phone tour of the live mint dashboard.",
+    );
+  });
+});
+
+describe("repair prompt grounding and remaining-deadline guard", () => {
+  it("passes proof lead, written openings, and batch-scoped options to repair when enough deadline remains", async () => {
+    m.brain = {
+      profile: {
+        proof: {
+          answer: "Milestones.",
+          findings: [
+            {
+              point: "Book.io sold over 130,000 NFT books with NMKR.",
+              evidence: "fact",
+              confidence: "high",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+    };
+    // Longer tool timeout: pass 1 takes 65 s, leaving 100 s (> 60 s repair threshold).
+    m.toolTimeoutMs = 180_000;
+    let now = Date.parse("2026-11-21T08:00:00Z");
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const pieces = [piece("p1"), piece("p2")];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: {
+          ...strategy,
+          calendar: [
+            { id: "prev-1", draft: "Earlier opening line from batch one." },
+            ...pieces,
+          ],
+        },
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy: {
+          ...strategy,
+          calendar: [
+            { id: "prev-1", draft: "Earlier opening line from batch one." },
+            { id: "p1", draft: "Opening line from pass one p1." },
+            { id: "p2", draft: "Opening line from pass one p2." },
+          ],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.draftProblems
+      .mockResolvedValueOnce({
+        problems: [
+          'p2 opens like p1 ("opening line from pass…"); give it its own first line.',
+        ],
+        costUsd: 0,
+      })
+      .mockResolvedValueOnce({ problems: [], costUsd: 0 });
+    m.generateText
+      .mockImplementationOnce(async () => {
+        now += 65_000;
+        return {
+          output: {
+            pieces: [
+              written("p1", { draft: "Opening line from pass one p1." }),
+              written("p2", { draft: "Opening line from pass one p2." }),
+            ],
+          },
+        };
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p2", { draft: "Completely fresh opening for p2." }),
+          ],
+        },
+      });
+    try {
+      await writeCmoMonthPieces(runtime() as never, input, authorized);
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(m.draftProblems).toHaveBeenCalledWith(expect.any(Array), undefined, {
+      only: new Set(["p1", "p2"]),
+    });
+    expect(m.generateText).toHaveBeenCalledTimes(2);
+    const repairPrompt = m.generateText.mock.calls[1]![0].prompt as string;
+    expect(repairPrompt).toContain(
+      "Book.io sold over 130,000 NFT books with NMKR.",
+    );
+    expect(repairPrompt).toContain("Opening line from pass one p1.");
+  });
+
+  it("skips the repair round when remaining time is at or below REPAIR_START_MS", async () => {
+    // Standard 115 s timeout => 100 s budget; 45 s elapsed leaves 55 s (<= 60 s).
+    m.toolTimeoutMs = 115_000;
+    let now = Date.parse("2026-11-21T08:00:00Z");
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const pieces = [piece("p1")];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: {
+          ...strategy,
+          calendar: [{ id: "p1", draft: "Words of p1" }],
+        },
+        pending: pieces,
+        failedMedia: new Set(),
+      });
+    m.draftProblems.mockResolvedValue({
+      problems: ["p1 uses banned copy."],
+      costUsd: 0,
+    });
+    m.generateText.mockImplementationOnce(async () => {
+      now += 45_000;
+      return { output: { pieces: [written("p1")] } };
+    });
+    try {
+      const result = await writeCmoMonthPieces(
+        runtime() as never,
+        input,
+        authorized,
+      );
+      expect(result.refused).toEqual([
+        { id: "p1", title: "Title p1", reason: "p1 uses banned copy." },
+      ]);
+    } finally {
+      clock.mockRestore();
+    }
+
+    // Checks ran (55 s > 15 s reserve), but repair was skipped (55 s <= 60 s).
+    expect(m.draftProblems).toHaveBeenCalledTimes(1);
+    expect(m.generateText).toHaveBeenCalledTimes(1);
+  });
+
+  it("gates proof through cmoPraiseOnly even on older writer versions", async () => {
+    const complaint = "Support tickets waited ten days on an older version.";
+    const win = "A partner launched 12,000 passes on day one.";
+    m.brain = {
+      profile: {
+        customers: {
+          answer: "Customer results.",
+          findings: [
+            { point: complaint, evidence: "fact", confidence: "high" },
+            { point: win, evidence: "fact", confidence: "high" },
+          ],
+          openQuestions: [],
+        },
+      },
+    };
+    m.evaluateWithJev.mockResolvedValueOnce({
+      answers: new Map([
+        ["p0", { type: "boolean", probability: 0 }],
+        ["p1", { type: "boolean", probability: 1 }],
+      ]),
+      costUsd: 0.0001,
+    });
+    const entry = piece("p1");
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [entry] },
+        pending: [entry],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({ strategy, pending: [], failedMedia: new Set() });
+    m.generateText.mockResolvedValueOnce({
+      output: { pieces: [written("p1")] },
+    });
+
+    await writeCmoMonthPieces(runtime() as never, input, authorized);
+
+    const call = m.generateText.mock.calls[0]![0];
+    expect(call.system).toContain(win);
+    expect(call.system).not.toContain(complaint);
+    expect(call.prompt).toContain(win);
+    expect(call.prompt).not.toContain(complaint);
+  });
+
+  it("holds a videoOf copy when a parent with a pre-existing visual fails short-video script validation", async () => {
+    const v20 = {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v20",
+      },
+    } as never;
+    const parent = piece("parent", {
+      channel: "instagram",
+      format: "reel",
+      claim: "See the studio.",
+      visual: "Initial storyboard.",
+    });
+    const copy = piece("copy", {
+      channel: "youtube",
+      format: "short",
+      videoOf: "parent",
+      claim: "See the studio.",
+    });
+    m.readCmoProduction.mockResolvedValue({
+      strategy: { ...strategy, calendar: [parent, copy] },
+      pending: [parent, copy],
+      failedMedia: new Set(),
+    });
+    m.generateText.mockImplementation(async ({ prompt }) => ({
+      output: {
+        pieces: prompt.includes("- copy ")
+          ? [written("copy")]
+          : [
+              written("parent", {
+                shortFormat: "voiceover",
+                script: "Too short.",
+              }),
+            ],
+      },
+    }));
+
+    const result = await writeCmoMonthPieces(runtime() as never, input, v20);
+
+    expect(
+      m.generateText.mock.calls.some(([req]) =>
+        (req.prompt as string).includes("- copy "),
+      ),
+    ).toBe(false);
+    expect(result.refused.map((item) => item.id)).toContain("parent");
+    expect(result.left).toBe(0);
+    expect(result.blocked).toEqual([
+      { id: "copy", title: "Title copy", waitingOn: "parent" },
+    ]);
+  });
+
+  it("replaces a child's stale visual snapshot with Phase 1's newly saved visual and passes Phase 1 openings into Phase 2 said", async () => {
+    const v20 = {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v20",
+      },
+    } as never;
+    const script =
+      "Our studio shows every detail of the process, from the first sketch to the finished print. ".repeat(
+        2,
+      );
+    const parent = piece("parent", {
+      channel: "instagram",
+      format: "reel",
+      claim: "See the studio.",
+      visual: "Former mountain scene.",
+    });
+    const copy = piece("copy", {
+      channel: "youtube",
+      format: "short",
+      videoOf: "parent",
+      claim: "See the studio.",
+      visual: "Former mountain scene.",
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [parent, copy] },
+        pending: [parent, copy],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: { ...strategy, calendar: [parent, copy] },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("parent", {
+              draft: "First line from the parent reel\nBody text.",
+              script,
+              shortFormat: "voiceover",
+              visual: "New studio scene.",
+            }),
+          ],
+        },
+      })
+      .mockResolvedValue({ output: { pieces: [written("copy")] } });
+
+    await writeCmoMonthPieces(runtime() as never, input, v20);
+
+    const prompt = m.generateText.mock.calls.find(([req]) =>
+      (req.prompt as string).includes("- copy "),
+    )?.[0].prompt as string;
+    expect(prompt).toContain("shows: New studio scene.");
+    expect(prompt).not.toContain("Former mountain scene.");
+    expect(prompt).toContain("First line from the parent reel");
+  });
+
+  it("ignores unrequested Phase 2 child IDs returned during Phase 1", async () => {
+    const v20 = {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v20",
+      },
+    } as never;
+    const parent = piece("parent", {
+      channel: "instagram",
+      format: "reel",
+      claim: "See the studio.",
+    });
+    const copy = piece("copy", {
+      channel: "youtube",
+      format: "short",
+      videoOf: "parent",
+      claim: "See the studio.",
+    });
+    m.readCmoProduction.mockResolvedValue({
+      strategy: { ...strategy, calendar: [parent, copy] },
+      pending: [parent, copy],
+      failedMedia: new Set(),
+    });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("copy", { draft: "Premature caption." }),
+            written("parent", {
+              shortFormat: "voiceover",
+              script: "Too short.",
+            }),
+          ],
+        },
+      })
+      .mockResolvedValue({ output: { pieces: [] } });
+    const tools = runtime();
+
+    await writeCmoMonthPieces(tools as never, input, v20);
+
+    expect(
+      tools.executeTool.mock.calls.some(
+        ([call]) =>
+          call.capability === "update_social_post" &&
+          call.input.postId === "copy",
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps a month-quality refusal when repair returns no new caption", async () => {
+    const original = piece("repair");
+    const saved = { ...original, draft: "Opening shared with another post." };
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [original] },
+        pending: [original],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: { ...strategy, calendar: [saved] },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.draftProblems.mockResolvedValue({
+      problems: [
+        "repair opens like an earlier post; give it its own first line.",
+      ],
+      costUsd: 0,
+    });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: { pieces: [written("repair", { draft: saved.draft })] },
+      })
+      .mockResolvedValueOnce({
+        output: { pieces: [written("repair", { draft: null })] },
+      });
+    const tools = runtime();
+
+    const result = await writeCmoMonthPieces(tools as never, input, authorized);
+
+    expect(
+      tools.executeTool.mock.calls.filter(
+        ([call]) => call.capability === "update_social_post",
+      ),
+    ).toHaveLength(1);
+    expect(result.refused.map((item) => item.id)).toContain("repair");
+  });
+
+  it("ignores unrequested batch IDs returned during repair and keeps refusal when repair echoes the rejected draft", async () => {
+    const p1 = piece("p1");
+    const p2 = piece("p2");
+    const saved = [
+      { ...p1, draft: "Healthy first post." },
+      { ...p2, draft: "Opening shared with another post." },
+    ];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [p1, p2] },
+        pending: [p1, p2],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: { ...strategy, calendar: saved },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.draftProblems.mockResolvedValue({
+      problems: ["p2 opens like p1; give it its own first line."],
+      costUsd: 0,
+    });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p1", { draft: "Healthy first post." }),
+            written("p2", { draft: "Opening shared with another post." }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p1", { draft: "Unrequested overwrite of p1." }),
+            written("p2", { draft: "Opening shared with another post." }),
+          ],
+        },
+      });
+    const tools = runtime();
+
+    const result = await writeCmoMonthPieces(tools as never, input, authorized);
+
+    const p1Updates = tools.executeTool.mock.calls.filter(
+      ([call]) =>
+        call.capability === "update_social_post" && call.input.postId === "p1",
+    );
+    expect(p1Updates).toHaveLength(1);
+    expect(p1Updates[0]![0].input.text).toBe("Healthy first post.");
+    expect(result.refused.map((item) => item.id)).toContain("p2");
+  });
+
+  it("preserves each piece's original chunk proof lead when repairing a subset of chunks", async () => {
+    const leads = [
+      "Our brick was used at Oak Hall.",
+      "Our tile was used at Bay Market.",
+      "Our glaze was used at Sun Gallery.",
+    ];
+    m.brain = {
+      profile: {
+        proof: {
+          findings: leads.map((point) => ({
+            point,
+            evidence: "fact",
+            confidence: "high",
+          })),
+        },
+      },
+    };
+    const entries = ["x", "facebook", "linkedin"].map((channel, index) =>
+      piece(`p${index}`, { channel, format: "post" }),
+    );
+    const initial = {
+      strategy: { ...strategy, calendar: entries },
+      pending: entries,
+      failedMedia: new Set(),
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValue({ ...initial, pending: [] });
+    m.draftProblems.mockResolvedValue({
+      problems: ["p1 opens like p0.", "p2 opens like p0."],
+      costUsd: 0,
+    });
+    m.generateText.mockImplementation(async ({ prompt }) => {
+      const id = entries.find((entry) =>
+        (prompt as string).includes(`- ${entry.id} `),
+      )!.id;
+      return { output: { pieces: [written(id)] } };
+    });
+
+    await writeCmoMonthPieces(runtime() as never, input, authorized);
+
+    for (const id of ["p1", "p2"]) {
+      const prompts = m.generateText.mock.calls
+        .map(([req]) => req.prompt as string)
+        .filter((prompt) => prompt.includes(`- ${id} `));
+      expect(prompts).toHaveLength(2);
+      const extractLead = (prompt: string) =>
+        prompt
+          .slice(
+            prompt.indexOf("Lead with this proof"),
+            prompt.indexOf("Write these"),
+          )
+          .split("\n")
+          .filter((line) => line.startsWith("- Our "));
+      expect(extractLead(prompts[1]!)).toEqual(extractLead(prompts[0]!));
+    }
+  });
+
+  it("re-runs cmoDraftProblems on repaired drafts and keeps the refusal when a repair still repeats the opening", async () => {
+    const p1 = piece("p1");
+    const p2 = piece("p2");
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [p1, p2] },
+        pending: [p1, p2],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy: {
+          ...strategy,
+          calendar: [
+            { ...p1, draft: "Stop guessing your prices on every launch." },
+            { ...p2, draft: "Stop guessing your prices before shipping." },
+          ],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: {
+          ...strategy,
+          calendar: [
+            { ...p1, draft: "Stop guessing your prices on every launch." },
+            {
+              ...p2,
+              draft: "Stop guessing your prices today with fixed fees.",
+            },
+          ],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.draftProblems
+      .mockResolvedValueOnce({
+        problems: [
+          'p2 opens like p1 ("stop guessing your prices…"); give it its own first line.',
+        ],
+        costUsd: 0.0001,
+      })
+      .mockResolvedValueOnce({
+        problems: [
+          'p2 opens like p1 ("stop guessing your prices…"); give it its own first line.',
+        ],
+        costUsd: 0.0002,
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p1", {
+              draft: "Stop guessing your prices on every launch.",
+            }),
+            written("p2", {
+              draft: "Stop guessing your prices before shipping.",
+            }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("p2", {
+              draft: "Stop guessing your prices today with fixed fees.",
+            }),
+          ],
+        },
+      });
+    const tools = runtime();
+
+    const result = await writeCmoMonthPieces(tools as never, input, authorized);
+
+    expect(m.draftProblems).toHaveBeenCalledTimes(2);
+    expect(m.draftProblems).toHaveBeenNthCalledWith(
+      2,
+      expect.any(Array),
+      undefined,
+      { only: new Set(["p2"]) },
+    );
+    expect(m.chargeCheck).toHaveBeenCalledWith(
+      input,
+      expect.any(String),
+      0.0002,
+    );
+    expect(result.refused).toEqual([
+      {
+        id: "p2",
+        title: "Title p2",
+        reason:
+          'p2 opens like p1 ("stop guessing your prices…"); give it its own first line.',
+      },
+    ]);
+  });
+
+  it("unlocks Phase 2 videoOf copies when a failedMedia short-video parent updates only visual", async () => {
+    const v20 = {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v20",
+      },
+    } as never;
+    const savedScript =
+      "Every cup leaves our kiln after forty-eight hours of slow cooling so the glaze never crazes in daily service.";
+    const parent = piece("parent", {
+      channel: "instagram",
+      format: "reel",
+      claim: "Slow-cooled glaze lasts daily service.",
+      shortFormat: "voiceover",
+      script: savedScript,
+      visual: "Old failed studio visual",
+    });
+    const copy = piece("copy", {
+      channel: "youtube",
+      format: "short",
+      videoOf: "parent",
+      claim: "Slow-cooled glaze lasts daily service.",
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [parent, copy] },
+        pending: [parent, copy],
+        failedMedia: new Set(["parent"]),
+      })
+      .mockResolvedValue({
+        strategy: {
+          ...strategy,
+          calendar: [
+            {
+              ...parent,
+              visual: "Warm close-up of the stoneware rim beside a kiln shelf.",
+              draft: "Parent caption.",
+            },
+            {
+              ...copy,
+              draft:
+                "How slow-cooled stoneware glaze survives daily cafe service",
+            },
+          ],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("parent", {
+              shortFormat: null,
+              script: null,
+              visual: "Warm close-up of the stoneware rim beside a kiln shelf.",
+              draft: "Parent caption.",
+            }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("copy", {
+              draft:
+                "How slow-cooled stoneware glaze survives daily cafe service",
+            }),
+          ],
+        },
+      });
+    const tools = runtime();
+
+    const result = await writeCmoMonthPieces(tools as never, input, v20);
+
+    expect(m.generateText).toHaveBeenCalledTimes(2);
+    const phase2Prompt = m.generateText.mock.calls[1]![0].prompt as string;
+    expect(phase2Prompt).toContain(savedScript);
+    expect(phase2Prompt).toContain(
+      "Warm close-up of the stoneware rim beside a kiln shelf.",
+    );
+    expect(
+      tools.executeTool.mock.calls.some(
+        ([call]) =>
+          call.capability === "update_social_post" &&
+          call.input.postId === "copy" &&
+          call.input.text ===
+            "How slow-cooled stoneware glaze survives daily cafe service",
+      ),
+    ).toBe(true);
+    expect(result.refused).toEqual([]);
+    expect(result.blocked).toBeUndefined();
+  });
+
+  it("keeps the known quality refusal when a slow repair leaves no time for post-repair recheck", async () => {
+    const first = piece("p1", {
+      draft: "Stop guessing your prices on every launch.",
+    });
+    const target = piece("p2");
+    const bad = "Stop guessing your prices before shipping.";
+    const stillBad = "Stop guessing your prices today with fixed fees.";
+    const view = (caption: string | null) => ({
+      strategy: {
+        ...strategy,
+        calendar: [first, { ...target, draft: caption }],
+      },
+      pending: caption ? [] : [target],
+      failedMedia: new Set<string>(),
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce(view(null))
+      .mockResolvedValueOnce(view(bad))
+      .mockResolvedValue(view(stillBad));
+    m.draftProblems.mockResolvedValue({
+      problems: ["p2 opens like p1; give it its own first line."],
+      costUsd: 0,
+    });
+    let now = Date.parse("2026-11-21T08:00:00Z");
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    m.generateText
+      .mockImplementationOnce(async () => {
+        now += 30_000;
+        return { output: { pieces: [written("p2", { draft: bad })] } };
+      })
+      .mockImplementationOnce(async () => {
+        now += 52_000;
+        return { output: { pieces: [written("p2", { draft: stillBad })] } };
+      });
+    const tools = runtime((capability, args) => {
+      if (capability === "update_social_post" && args.text === stillBad)
+        now += 4_000;
+      return null;
+    });
+    try {
+      const result = await writeCmoMonthPieces(
+        tools as never,
+        input,
+        authorized,
+      );
+      expect(m.generateText).toHaveBeenCalledTimes(2);
+      expect(
+        tools.executeTool.mock.calls.some(([c]) => c.input.text === stillBad),
+      ).toBe(true);
+      expect(m.draftProblems).toHaveBeenCalledTimes(1);
+      expect(result.refused.map((item) => item.id)).toContain("p2");
+      expect(result.refused[0]?.reason).toMatch(/could not be rechecked/);
+      expect(result.next).toContain("Fix each refused piece");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each([
+    { alreadyDrafted: false, returnedVisual: null },
+    {
+      alreadyDrafted: false,
+      returnedVisual: "Rejected visual of the potter's kiln.",
+    },
+    { alreadyDrafted: true, returnedVisual: null },
+  ])(
+    "holds dependent child captions until a failed parent visual is replaced (alreadyDrafted=$alreadyDrafted, returnedVisual=$returnedVisual)",
+    async ({ alreadyDrafted, returnedVisual }) => {
+      const script =
+        "Every cup leaves our kiln after forty-eight hours of slow cooling so the glaze never crazes in daily service.";
+      const parent = piece("parent", {
+        channel: "instagram",
+        format: "reel",
+        claim: "Slow-cooled glaze lasts daily service.",
+        shortFormat: "voiceover",
+        script,
+        visual: "Rejected visual of the potter's kiln.",
+        ...(alreadyDrafted ? { draft: "Parent's saved caption." } : {}),
+      });
+      const child = piece("copy", {
+        channel: "youtube",
+        format: "short",
+        videoOf: "parent",
+        claim: parent.claim,
+      });
+      const calendar = [parent, child];
+      m.readCmoProduction.mockResolvedValue({
+        strategy: { ...strategy, calendar },
+        pending: calendar,
+        failedMedia: new Set(["parent"]),
+      });
+      m.generateText.mockImplementation(async ({ prompt }) => ({
+        output: {
+          pieces: prompt.includes("- copy ")
+            ? [
+                written("copy", {
+                  draft: "Child caption for the rejected visual.",
+                }),
+              ]
+            : [
+                written("parent", {
+                  shortFormat: "voiceover",
+                  script,
+                  visual: returnedVisual,
+                  draft: "Parent's saved caption.",
+                }),
+              ],
+        },
+      }));
+      const tools = runtime();
+      const result = await writeCmoMonthPieces(tools as never, input, {
+        turn: {
+          id: "turn-1",
+          sokoBotId: "bot-1",
+          workspaceId: "ws-1",
+          versionId: "cmo-v20",
+        },
+      } as never);
+      const childCaptions = tools.executeTool.mock.calls.filter(
+        ([call]) =>
+          call.capability === "update_social_post" &&
+          call.input.postId === "copy",
+      );
+      expect(childCaptions).toHaveLength(0);
+      expect(result.blocked).toEqual([
+        expect.objectContaining({ id: "copy", waitingOn: "parent" }),
+      ]);
+      if (!alreadyDrafted) {
+        expect(result.refused.map((item) => item.id)).toContain("parent");
+      }
+    },
+  );
+
+  it("does not clear a still-failing repair hidden behind the six-message display cap", async () => {
+    const { cmoDraftProblems: realCheck } = await vi.importActual<
+      typeof import("../cmo-plan-review.service")
+    >("../cmo-plan-review.service");
+    const anchor = piece("older", {
+      draft:
+        "Our studio prints on paper made from cotton. A visit to the kiln.",
+    });
+    const targets = Array.from({ length: 6 }, (_, i) => piece(`p${i + 1}`));
+    const first = (id: string) =>
+      `Our studio prints on recycled pulp for ${id}.`;
+    const fixed = (id: string) =>
+      id === "p6"
+        ? "Cotton paper comes from the mill and goes to the kiln."
+        : `Our studio prints on paper made from cotton in run ${id}.`;
+    const snapshot = (caption?: (id: string) => string) => ({
+      strategy: {
+        ...strategy,
+        calendar: [
+          anchor,
+          ...targets.map((p) => (caption ? { ...p, draft: caption(p.id) } : p)),
+        ],
+      },
+      pending: caption ? [] : targets,
+      failedMedia: new Set<string>(),
+    });
+    const last = snapshot(fixed);
+    const embed = async (texts: readonly string[]) => ({
+      costUsd: 0,
+      embeddings: texts.map((t, i) => {
+        const v = Array<number>(68).fill(0);
+        v[t.toLowerCase().includes("kiln") ? 0 : i + 1] = 1;
+        return v;
+      }),
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce(snapshot())
+      .mockResolvedValueOnce(snapshot(first))
+      .mockResolvedValue(last);
+    m.draftProblems.mockImplementation((calendar, _embed, opts) =>
+      realCheck(calendar, embed, opts),
+    );
+    const writtenIds = new Set<string>();
+    m.generateText.mockImplementation(async ({ prompt }) => ({
+      output: {
+        pieces: targets
+          .filter((p) => prompt.includes(`- ${p.id} `))
+          .map((p) => {
+            const text = writtenIds.has(p.id) ? fixed(p.id) : first(p.id);
+            writtenIds.add(p.id);
+            return written(p.id, { draft: text });
+          }),
+      },
+    }));
+    const run = await writeCmoMonthPieces(
+      runtime() as never,
+      input,
+      authorized,
+    );
+    expect(m.draftProblems).toHaveBeenCalledTimes(2);
+    expect(m.draftProblems.mock.calls[1]![2].only.has("p6")).toBe(true);
+    const hidden = await realCheck(
+      last.strategy.calendar as Parameters<typeof realCheck>[0],
+      embed,
+      { only: new Set(["p6"]) },
+    );
+    expect(
+      hidden.problems.some((x) =>
+        x.startsWith("p6 says nearly what older says"),
+      ),
+    ).toBe(true);
+    expect(run.refused.map((r) => r.id)).toContain("p6");
+  });
+});
+
+describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
+  it("keeps frozen shipped versions on version.model at low effort and upgrades opted-in strongPostWriter to strongModel at medium", () => {
+    const frozen = cmoWriterModelConfig({
+      profile: "cmo",
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+    });
+    expect(frozen).toEqual({
+      modelId: "openai/gpt-6-luna",
+      reasoningEffort: "low",
+      chunkTimeoutMs: 75_000,
+    });
+
+    const optedIn = cmoWriterModelConfig({
+      profile: "cmo",
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true,
+    });
+    expect(optedIn).toEqual({
+      modelId: "openai/gpt-6.2-sol",
+      reasoningEffort: "medium",
+      chunkTimeoutMs: 85_000,
+    });
+    expect(
+      cmoWriterModelTimeoutMs(
+        cmoMonthWriterBudgetMs(),
+        0,
+        optedIn.chunkTimeoutMs,
+      ),
+    ).toBe(85_000);
+
+    // Non-CMO or missing strongModel never upgrades.
+    expect(
+      cmoWriterModelConfig({
+        model: "openai/gpt-6-luna",
+        strongModel: "openai/gpt-6.2-sol",
+        strongPostWriter: true,
+      }).modelId,
+    ).toBe("openai/gpt-6-luna");
+    expect(
+      cmoWriterModelConfig({
+        profile: "cmo",
+        model: "openai/gpt-6-luna",
+        strongPostWriter: true,
+      }).modelId,
+    ).toBe("openai/gpt-6-luna");
+  });
+
+  it("runs writeCmoMonthPieces chunks on strongModel at medium reasoningEffort when strongPostWriter is enabled", async () => {
+    const sokoBot = await import("@sokosumi/soko-bot");
+    const baseVersion = sokoBot.getSokoBotVersion("cmo-v25");
+    const spy = vi.spyOn(sokoBot, "getSokoBotVersion").mockReturnValue({
+      ...baseVersion,
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true,
+    });
+    try {
+      m.referenceFindMany.mockResolvedValue([]);
+      const p1 = piece("sol-1", { claim: "Unique industry angle." });
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: { ...strategy, calendar: [p1] },
+          pending: [p1],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: { ...strategy, calendar: [{ ...p1, draft: "Sol draft." }] },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: { pieces: [written("sol-1", { draft: "Sol draft." })] },
+        usage: { inputTokens: 1200, outputTokens: 400 },
+      });
+
+      await writeCmoMonthPieces(runtime() as never, input, {
+        turn: {
+          id: "turn-1",
+          sokoBotId: "bot-1",
+          workspaceId: "ws-1",
+          versionId: "cmo-v25",
+        },
+      } as never);
+
+      expect(m.modelRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          role: "agent",
+          model: "openai/gpt-6.2-sol",
+        }),
+      );
+      expect(m.generateText).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerOptions: expect.objectContaining({
+            openai: { reasoningEffort: "medium" },
+          }),
+        }),
+      );
+      expect(m.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: expect.objectContaining({ modelId: "openai/gpt-6.2-sol" }),
+        }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+// 2026-11-25: an optional key made OpenAI's strict structured output refuse
+// the schema, and every chunk of every month wrote nothing for two days.
+describe("cmoWrittenChunkSchema", () => {
+  it("requires every key, as strict structured output demands", () => {
+    const schema = z.toJSONSchema(cmoWrittenChunkSchema) as unknown as {
+      properties: {
+        pieces: {
+          items: { properties: Record<string, unknown>; required?: string[] };
+        };
+      };
+    };
+    const piece = schema.properties.pieces.items;
+    expect([...(piece.required ?? [])].sort()).toEqual(
+      Object.keys(piece.properties).sort(),
+    );
+  });
+});
+
+describe("GTM channel-weighting injection in cmoWriterSystem and cmoChunkPrompt", () => {
+  it("keeps prompts byte-identical when gtmChannelWeighting is off and injects archetype + channel role when on", () => {
+    const gtmStrategy = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "Developer webhook API growth plan",
+      goals: ["More API sign-ups"],
+      contentLanguage: "English",
+      pillars: [{ name: "Launch", share: 100 }],
+      mix: [
+        {
+          approach: "educational",
+          share: 100,
+          why: "Show engineers real webhook architecture patterns",
+        },
+      ],
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "primary" },
+        { channel: "linkedin", cadence: "1 a day", role: "supporting" },
+        { channel: "tiktok", cadence: "3 a day", role: "syndicated" },
+      ],
+      calendar: [],
+    });
+    const devtoolBrain = {
+      summary: "Webhook infrastructure API for engineering teams.",
+      voice: { tone: "Technical and direct", do: [], dont: [], examples: [] },
+      audience: ["Backend engineers"],
+      products: ["HookStream"],
+      offers: [],
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      profile: {},
+      questions: [],
+      gtmModel: "devtool" as const,
+    };
+
+    const offSystem = cmoWriterSystem({
+      businessName: "HookStream",
+      strategy: gtmStrategy,
+      brain: devtoolBrain,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+    });
+    expect(offSystem).not.toContain("Channel weighting and buyer focus:");
+    expect(offSystem).toContain("Customer-story grounding:");
+    expect(offSystem).toContain(
+      "Never extrapolate general product mechanics, features, or outcomes onto a named customer's story.",
+    );
+
+    const onSystem = cmoWriterSystem({
+      businessName: "HookStream",
+      strategy: gtmStrategy,
+      brain: devtoolBrain,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+      gtmChannelWeighting: true,
+    });
+    expect(onSystem).toContain("Channel weighting and buyer focus:");
+    expect(onSystem).toContain("Business model: devtool (Developer tool).");
+    expect(onSystem).toContain("technical proof");
+    expect(onSystem).toContain(
+      "Channel tiers: x: primary; linkedin: supporting; tiktok: syndicated.",
+    );
+
+    const chunk = [piece("p1", { channel: "x" })];
+    const offChunk = cmoChunkPrompt(chunk, new Set(), new Map(), [], []);
+    expect(offChunk).not.toContain("Channel x (primary):");
+
+    const channelRoleOf = new Map(
+      gtmStrategy.channels.map((channel) => [
+        normalizeCmoChannelKey(channel.channel),
+        channel.role,
+      ]),
+    );
+    const onChunk = cmoChunkPrompt(chunk, new Set(), new Map(), [], [], {
+      gtmGuidance: cmoGtmChannelTierGuidance({
+        gtmModel: "devtool",
+        channel: "x",
+        role: channelRoleOf.get(normalizeCmoChannelKey("x")),
+      }),
+    });
+    expect(onChunk).toContain("Channel x (primary): Primary channel:");
+    expect(onChunk).not.toContain("Business model");
+
+    // Legacy "twitter" normalizes to "x" and picks up the planned x role without repeating business-model text.
+    const twitterChunk = cmoChunkPrompt(
+      [piece("p2", { channel: "twitter" })],
+      new Set(),
+      new Map(),
+      [],
+      [],
+      {
+        gtmGuidance: cmoGtmChannelTierGuidance({
+          gtmModel: "devtool",
+          channel: "twitter",
+          role: channelRoleOf.get(normalizeCmoChannelKey("twitter")),
+        }),
+      },
+    );
+    expect(twitterChunk).toContain("Channel x (primary): Primary channel:");
+    expect(twitterChunk).not.toContain("Business model");
+
+    const localChunk = cmoChunkPrompt(
+      [piece("p3", { channel: "instagram" })],
+      new Set(),
+      new Map(),
+      [],
+      [],
+      {
+        gtmGuidance: cmoGtmChannelTierGuidance({
+          gtmModel: "local_service",
+          channel: "instagram",
+          role: "main",
+        }),
+      },
+    );
+    expect(localChunk).toContain("Channel instagram (primary):");
+    expect(localChunk).not.toContain("Business model");
+  });
+});

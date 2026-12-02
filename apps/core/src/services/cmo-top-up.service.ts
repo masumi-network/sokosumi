@@ -3,12 +3,16 @@ import { CORE_API_ERROR_KINDS, convertCreditsToCents } from "@sokosumi/utils";
 
 import type { PolarWebhookEvent } from "@/clients/polar.client";
 import { serviceUnavailable } from "@/helpers/error";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   cmoProductMetadataSchema,
   getCmoCatalog,
 } from "@/services/cmo-catalog.service";
-import { startCmoCheckout } from "@/services/cmo-checkout.service";
+import {
+  type CheckoutAnalytics,
+  startCmoCheckout,
+} from "@/services/cmo-checkout.service";
 import { CmoConflictError, type CusoTarget } from "@/services/cmo-cuso.service";
 import { grantPolarCredits } from "@/services/polar-credit-grant.service";
 import {
@@ -24,7 +28,7 @@ import {
  * subscription is paused, so credits for him are not sold.
  */
 export async function startCmoTopUpCheckout(
-  input: CusoTarget & { returnUrl: string },
+  input: CusoTarget & { returnUrl: string; analytics?: CheckoutAnalytics },
 ): Promise<{ url: string }> {
   // A top-up's return address carries no success marker, so "back" leads to
   // the same place.
@@ -87,6 +91,7 @@ export async function handlePolarTopUpPaid(
   const expiresAt = new Date(event.timestamp);
   expiresAt.setUTCFullYear(expiresAt.getUTCFullYear() + 1);
   const granted = await grantPolarCredits({
+    scope: createNetworkScope("mainnet"),
     amount,
     expiresAt,
     organizationId,

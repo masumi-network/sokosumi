@@ -1,28 +1,32 @@
 import {
   CORE_API_ERROR_KINDS,
   hasAdminRole as checkAdminRole,
-  hasCoreApiOAuthScope,
   OAUTH_SCOPE_CORE_API,
 } from "@sokosumi/utils";
 import type { Context, MiddlewareHandler } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { createMiddleware } from "hono/factory";
+import { getWebAppBaseUrl } from "@/config/env";
 import { resolveAgentApiKeyAuthContext } from "@/helpers/agent-api-key-auth";
 import { forbidden, unauthorized } from "@/helpers/error";
 import {
   hashStoredOAuthToken,
   OAUTH_ACCESS_TOKEN_PREFIX,
 } from "@/lib/auth-oauth-token-prefixes";
+import { CMO_AGENT_TOKEN_PREFIX } from "@/lib/cmo-mcp/token-prefix";
 import {
   COWORKER_API_KEY_PREFIX,
   isSokoBotApiKeyToken,
 } from "@/lib/coworker-api-key";
 import prisma from "@/lib/db/prisma";
+import { isNetworkRoutingEnabled, type Network } from "@/lib/network";
+import { networkFromUserApiKeyPrefix } from "@/lib/user-api-key";
 
 import { BEARER_USER_SELECT, isActiveUser } from "./auth-active-user";
+import { checkOAuthGrant, OAUTH_GRANT_CLIENT_SELECT } from "./auth-oauth-grant";
 import { syncAuthObservers } from "./auth-observability";
 
-const DEFAULT_USER_ROLE = "user";
+export const DEFAULT_USER_ROLE = "user";
 
 export interface UserAuthenticationContext {
   actor: "user";
@@ -41,11 +45,19 @@ export interface UserAuthenticationContext {
   /** The OAuth client that issued the token, for `authenticationMethod: "oauth"`. */
   oauthClientId?: string;
   /**
+   * The Network of the API key's stored prefix, for `authenticationMethod:
+   * "api_key"`, set only while Preprod is on: the Network scope holds it
+   * against `X-Sokosumi-Network` (`src/middleware/network-scope.ts`).
+   */
+  apiKeyNetwork?: Network;
+  /**
    * Admin user id when this session impersonates another user (Better Auth
    * `impersonatedBy`). Absent otherwise. `userId`/`role` always describe the
    * effective (target) user.
    */
   impersonatedBy?: string;
+  /** Better Auth session id, for `authenticationMethod: "session"`. */
+  sessionId?: string;
 }
 
 /**
@@ -210,7 +222,7 @@ export function isAgentAuthContext(
  * | {@link requireUserContext} | Session or **coworker+context (unbound)** | Task/job grant-gated flows only (e.g. first-contact delegated create → `GRANT_PENDING`). Does **not** check vendor grants. |
  * | `requireAuthorizedUserContext` (`@/helpers/coworker-user-context-binding`) | Session or coworker+context **after** grant/baseline binding | Default for **user-scoped** reads/writes (profile, credits, projects, org metadata, …). DENIED/REVOKED grants win over assignment. |
  * | {@link requireOwnerUserContext} | Session only | Human/owner surfaces: notifications, history, billing, member lists, … **No coworker.** |
- * | {@link requireUserAuthContext} | Interactive session only | Must be the real session user (admin role check, consent, …). Rejects coworker. |
+ * | {@link requireUserAuthContext} | A person by any sign-in: session, API key, OAuth or MCP token | Must be the person, not an agent acting for them (admin role check, a person's own data). Rejects coworker and Soko Bot. For a browser session only, use {@link requireInteractiveUserAuthContext}. |
  * | {@link resolveUserContext} | Session, personal Soko Bot, or coworker+context → effective user; standalone coworker → `null` | Routes where Task collaboration already decides access, but user-scoped gates (organization seat) must follow the effective user. |
  *
  * Middleware (`coworkerContextMiddleware`) only **attaches** validated
@@ -295,10 +307,11 @@ export function resolveUserContext(
 }
 
 /**
- * Requires an interactive user session (Better Auth). Rejects coworker keys,
- * including contextual ones — use for PII, session-bound
- * operations, and any handler that must read the real session user (e.g.
- * before an admin-role check).
+ * Requires a person: a Better Auth session, a personal API key, or an OAuth
+ * or MCP token. Rejects coworker keys (contextual ones too) and Soko Bots —
+ * use for PII and any handler that must read the real user (e.g. before an
+ * admin-role check). It does not require a browser: for that, use
+ * {@link requireInteractiveUserAuthContext}.
  *
  * For the effective user (session or contextual coworker), use
  * {@link requireUserContext}, `requireAuthorizedUserContext`, or
@@ -329,9 +342,9 @@ export function forbidAgentActor(
 }
 
 /**
- * Owner-mutation / human-only user context: session user. Rejects agent
- * actors so
- * `X-Context-User-Id` cannot impersonate the resource owner.
+ * Owner-mutation user context: a person by any sign-in (session, API key or
+ * OAuth token). Rejects Coworker and Soko Bot actors so `X-Context-User-Id`
+ * cannot impersonate the resource owner.
  *
  * Use for notifications, history, billing, org member lists, and similar
  * surfaces. See the handler actor menu on {@link UserContext}.
@@ -416,6 +429,35 @@ export function requireInteractiveUserAuthContext(
   return userAuthContext;
 }
 
+/** A person at the keyboard: a browser session, never an agent's credential. */
+export function isPersonSession(
+  authContext: AuthenticationContext,
+): authContext is UserAuthenticationContext {
+  return (
+    isUserAuthContext(authContext) &&
+    authContext.authenticationMethod === "session"
+  );
+}
+
+/**
+ * A person approves, publishes and sends (ADR 0077), so only a browser
+ * session passes. Every agent (API key, OAuth or MCP token, Coworker, Soko
+ * Bot) gets 403 `person_approval_required` with the item's Web link, so it
+ * can send its user there.
+ */
+export function requirePersonApproval(
+  authContext: AuthenticationContext,
+  webPath: string,
+): UserAuthenticationContext {
+  if (isPersonSession(authContext)) {
+    return authContext;
+  }
+  throw forbidden("A person approves this in Sokosumi", {
+    kind: CORE_API_ERROR_KINDS.PERSON_APPROVAL_REQUIRED,
+    extensions: { webUrl: new URL(webPath, getWebAppBaseUrl()).toString() },
+  });
+}
+
 /**
  * Like {@link requireInteractiveUserAuthContext}, but a first-party client's
  * OAuth token passes too. Routes opt in one by one, so a stolen CMO or Apple
@@ -485,6 +527,15 @@ async function verifyApiKey(
         organizationId: null,
         role: dbUser.role,
         authenticationMethod: "api_key",
+        // From the row the plugin verified, so no read. While Preprod is off
+        // the prefix is not read: every key is a Mainnet key, as before.
+        ...(isNetworkRoutingEnabled()
+          ? {
+              apiKeyNetwork: networkFromUserApiKeyPrefix(
+                apiKeyResult.key.prefix,
+              ),
+            }
+          : {}),
       },
     });
     return true;
@@ -549,13 +600,7 @@ async function verifyOAuthToken(
       user: {
         select: BEARER_USER_SELECT,
       },
-      client: {
-        select: {
-          disabled: true,
-          scopes: true,
-          skipConsent: true,
-        },
-      },
+      client: { select: OAUTH_GRANT_CLIENT_SELECT },
     },
   });
 
@@ -577,54 +622,27 @@ async function verifyOAuthToken(
     return false;
   }
 
-  // A ban clears sessions but leaves bearer tokens usable until they expire.
-  if (!isActiveUser(oauthToken.user)) {
-    return false;
-  }
-
   if (oauthToken.refreshId && oauthToken.refreshToken) {
     if (oauthToken.refreshToken.revoked) {
       return false;
     }
   }
 
-  const client = oauthToken.client;
-  if (!client || client.disabled) {
+  const status = await checkOAuthGrant(
+    {
+      userId: oauthToken.userId,
+      clientId: oauthToken.clientId,
+      tokenScopes: oauthToken.scopes,
+      user: oauthToken.user,
+      client: oauthToken.client,
+    },
+    OAUTH_SCOPE_CORE_API,
+  );
+  if (status === "insufficient_scope") {
+    throw insufficientOAuthScope();
+  }
+  if (status === "inactive") {
     return false;
-  }
-
-  // The token is valid from here; what remains is whether it may call Core.
-  // Identity-only tokens (openid without sokosumi:api) cannot call Core API.
-  if (!hasCoreApiOAuthScope(oauthToken.scopes)) {
-    throw insufficientOAuthScope();
-  }
-
-  // Client allow-list must still include Core API (e.g. after privilege reduction).
-  // Check before consent so reduced clients skip the consent query.
-  if (!hasCoreApiOAuthScope(client.scopes)) {
-    throw insufficientOAuthScope();
-  }
-
-  // A first-party client skips consent, so it has no consent row (ADR 0046).
-  if (!client.skipConsent) {
-    const consent = await prisma.oauthConsent.findFirst({
-      where: {
-        userId: oauthToken.userId,
-        clientId: oauthToken.clientId,
-      },
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true,
-        scopes: true,
-      },
-    });
-
-    if (!consent) {
-      return false;
-    }
-    if (!hasCoreApiOAuthScope(consent.scopes)) {
-      throw insufficientOAuthScope();
-    }
   }
 
   setAuthContext(c, {
@@ -633,10 +651,10 @@ async function verifyOAuthToken(
       actor: "user",
       userId: oauthToken.userId,
       organizationId: null,
-      role: oauthToken.user.role ?? DEFAULT_USER_ROLE,
+      role: oauthToken.user?.role ?? DEFAULT_USER_ROLE,
       authenticationMethod: "oauth",
       oauthClientId: oauthToken.clientId,
-      ...(client.skipConsent ? { firstPartyClient: true } : {}),
+      ...(oauthToken.client?.skipConsent ? { firstPartyClient: true } : {}),
     },
   });
   return true;
@@ -644,6 +662,11 @@ async function verifyOAuthToken(
 
 const bearerMiddleware: MiddlewareHandler<AuthEnv> = bearerAuth({
   verifyToken: async (token, c) => {
+    // CMO.xyz MCP agent tokens are strictly isolated to `/mcp/cmo` (ADR 0088).
+    if (token.startsWith(CMO_AGENT_TOKEN_PREFIX)) {
+      throw unauthorized("Invalid or expired token");
+    }
+
     // Dedicated agent-prefixed tokens must not fall back to user auth schemes.
     if (
       token.startsWith(COWORKER_API_KEY_PREFIX) ||
@@ -707,6 +730,7 @@ const sessionMiddleware: MiddlewareHandler<AuthEnv> = async (c, next) => {
       organizationId: session.activeOrganizationId ?? null,
       role: user.role ?? DEFAULT_USER_ROLE,
       authenticationMethod: "session",
+      sessionId: session.id,
       ...(session.impersonatedBy
         ? { impersonatedBy: session.impersonatedBy }
         : {}),
@@ -714,7 +738,21 @@ const sessionMiddleware: MiddlewareHandler<AuthEnv> = async (c, next) => {
   });
   return await next();
 };
+/**
+ * Requests Core builds itself and runs in process, with the caller they act
+ * for: the MCP server dispatches a tool call to `/v1` this way
+ * (`lib/sokosumi-mcp/dispatch.ts`) after it verified the caller's own token.
+ * Only a `Request` object Core holds can be a key, so no header can forge one.
+ */
+export const preAuthenticatedRequests = new WeakMap<Request, AuthVariables>();
+
 export const authMiddleware = createMiddleware<AuthEnv>(async (c, next) => {
+  const preAuthenticated = preAuthenticatedRequests.get(c.req.raw);
+  if (preAuthenticated) {
+    setAuthContext(c, preAuthenticated);
+    return await next();
+  }
+
   const authHeader = c.req.header("authorization");
 
   if (authHeader) {

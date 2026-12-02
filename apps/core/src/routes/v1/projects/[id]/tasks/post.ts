@@ -6,6 +6,10 @@ import { conflict, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import { requireSeoTaskExecutionUnchanged } from "@/helpers/seo-task-execution";
+import {
+  requireNotSubtask,
+  requireSubtreeCanChangeProject,
+} from "@/helpers/task-subtasks";
 import { buildHumanTaskVisibilityWhere } from "@/helpers/task-visibility";
 import { requireTaskNotParked } from "@/helpers/vendor-grants";
 import prisma from "@/lib/db/prisma";
@@ -37,7 +41,7 @@ const route = withOrganizationSlugHeaderParameter(
     method: "post",
     path: "/{id}/tasks",
     description:
-      "Add an existing task to a project. Parked tasks awaiting vendor create approval cannot be linked. Interactive session user only; coworker keys are rejected.",
+      "Add an existing task to a project. Parked tasks awaiting vendor create approval cannot be linked. A person by any sign-in (browser, API key or OAuth token); Coworker and Soko Bot keys are rejected.",
     tags: ["Projects"],
     request: {
       params: paramsSchema,
@@ -84,6 +88,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
       select: {
         projectId: true,
+        parentTaskId: true,
         pendingVendorGrantId: true,
         status: true,
         workspaceId: true,
@@ -94,6 +99,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
 
     requireTaskNotParked(task);
+    if (task.projectId !== projectId) requireNotSubtask(task);
 
     if (task.projectId !== null && task.projectId !== projectId) {
       throw conflict("Task is already assigned to a project");
@@ -124,6 +130,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         });
         if (!current) throw notFound("Task not found");
         await requireSeoTaskExecutionUnchanged(tx, current, { projectId });
+        await requireSubtreeCanChangeProject(tx, current.id);
         const projectAssignment = await tx.task.updateMany({
           where: {
             id: body.taskId,

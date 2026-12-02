@@ -74,6 +74,8 @@ import {
   hashApiKey,
 } from "@/lib/coworker-api-key";
 import prisma from "@/lib/db/prisma";
+import { emitCoreError } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { isActiveUser } from "@/middleware/auth-active-user";
 import { publishChannelMembershipEffects } from "@/routes/v1/chats/rooms/channel-membership";
 import { readQuoteFromMetadata } from "@/routes/v1/chats/rooms/helpers";
@@ -741,7 +743,11 @@ export async function syncBuzzAgents(
         // need it to work, so it fails for them, to be retried.
         if (scope.identityId) throw error;
         unread.add(relayUrl);
-        console.error(`Buzz agents on ${relayUrl} not read`, error);
+        emitCoreError(
+          { operation: "buzz_sync_agents" },
+          { message: "Could not read Buzz agents from the relay" },
+          { failure: messageSafeErrorFields(error) },
+        );
         continue;
       }
       for (const [pubkey, agent] of agents) {
@@ -1218,7 +1224,11 @@ export async function linkBuzzApp(userId: string, input: string) {
   if (linked.count === 0) throw otherLinked;
   await resyncRoomsOf(userId);
   await syncBuzzAgents({ identityId: identity.id }).catch((error) =>
-    console.error("Buzz agent sync failed", error),
+    emitCoreError(
+      { operation: "buzz_sync_agents" },
+      { message: "Buzz agent sync failed" },
+      { failure: messageSafeErrorFields(error) },
+    ),
   );
   return invites;
 }
@@ -1567,7 +1577,11 @@ export async function enqueueBuzzSync(input: {
       data: { roomId: input.roomId, messageId: input.messageId },
     });
   } catch (error) {
-    console.error("Failed to enqueue Buzz sync", error);
+    emitCoreError(
+      { operation: "buzz_enqueue", roomId: input.roomId },
+      { message: "Failed to enqueue Buzz sync" },
+      { failure: messageSafeErrorFields(error) },
+    );
   }
 }
 
@@ -4667,9 +4681,10 @@ export async function deleteChannelsOfDeletedRooms(
       await prisma.buzzChannel
         .update({ where: { id: channel.id }, data: { updatedAt: new Date() } })
         .catch(() => {});
-      console.error(
-        `Buzz channel ${channel.channelId.slice(0, 8)} of a deleted room not deleted`,
-        error,
+      emitCoreError(
+        { operation: "buzz_delete_channel", channelId: channel.channelId },
+        { message: "Could not delete the Buzz channel of a deleted room" },
+        { failure: messageSafeErrorFields(error) },
       );
     }
   }

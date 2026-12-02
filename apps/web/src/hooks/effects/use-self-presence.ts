@@ -1,0 +1,67 @@
+"use client";
+
+import type { ChatRoomPresence } from "@sokosumi/core-client";
+import { useEffect, useState } from "react";
+import {
+  CHAT_ACTIVITY_EVENTS,
+  hasRecentChatActivity,
+} from "@/lib/chat/reader-activity";
+
+/**
+ * Local self-approx for account chrome (navigator.onLine / document.hidden /
+ * activity). Teammate dots use Ably org Presence (ADR-0003); shares the same
+ * online idle window constant for Online vs AFK.
+ */
+const TICK_INTERVAL_MS = 30 * 1000;
+
+export function useSelfPresence(): ChatRoomPresence {
+  const [presence, setPresence] = useState<ChatRoomPresence>("online");
+
+  useEffect(() => {
+    let lastActivityAt = Date.now();
+
+    function resolvePresence(): ChatRoomPresence {
+      if (!navigator.onLine) {
+        return "offline";
+      }
+      if (document.hidden) {
+        return "afk";
+      }
+
+      return hasRecentChatActivity(lastActivityAt) ? "online" : "afk";
+    }
+
+    function sync() {
+      setPresence(resolvePresence());
+    }
+
+    function handleActivity() {
+      lastActivityAt = Date.now();
+      sync();
+    }
+
+    for (const event of CHAT_ACTIVITY_EVENTS) {
+      window.addEventListener(event, handleActivity, { passive: true });
+    }
+    window.addEventListener("focus", handleActivity);
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    document.addEventListener("visibilitychange", handleActivity);
+
+    const intervalId = window.setInterval(sync, TICK_INTERVAL_MS);
+    sync();
+
+    return () => {
+      for (const event of CHAT_ACTIVITY_EVENTS) {
+        window.removeEventListener(event, handleActivity);
+      }
+      window.removeEventListener("focus", handleActivity);
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+      document.removeEventListener("visibilitychange", handleActivity);
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  return presence;
+}

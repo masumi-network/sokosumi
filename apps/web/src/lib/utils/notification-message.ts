@@ -13,6 +13,7 @@ import {
   CHAT_ROOM_MESSAGES_GROUP_MESSAGE_KEY,
   CHAT_ROOM_MESSAGES_MESSAGE_KEY,
   isMentionNotification,
+  isSeoTaskCompletion,
   localizeChatMentionAllPreview,
 } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
@@ -90,13 +91,31 @@ export function getNotificationMessageTranslationKey(
   messageKey: string,
   messageParams: Record<string, unknown> = {},
 ): string {
-  const key = countedMessageKey(messageKey, messageParams);
+  const key = isSeoTaskCompletion(messageKey, messageParams)
+    ? "Notifications.Task.seoCompleted"
+    : countedMessageKey(messageKey, messageParams);
 
   if (key.startsWith("Notifications.")) {
     return `Library.${key}`;
   }
 
   return key;
+}
+
+const SEO_MONITOR_WORSE_MESSAGE_KEY = "Notifications.Task.seoMonitorWorse";
+
+/**
+ * The params a stored notification renders with. An SEO monitor alert stored
+ * before it named the site and the lost citations has neither: it reads with
+ * the task name and 0, never with a raw placeholder.
+ */
+export function notificationMessageParams(
+  messageKey: string,
+  messageParams: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return messageKey === SEO_MONITOR_WORSE_MESSAGE_KEY
+    ? { site: messageParams.taskName, lostCitations: 0, ...messageParams }
+    : messageParams;
 }
 
 export function useNotificationMessage() {
@@ -110,7 +129,7 @@ export function useNotificationMessage() {
             messageKey,
             messageParams,
           ) as never,
-          messageParams as never,
+          notificationMessageParams(messageKey, messageParams) as never,
         );
       } catch {
         return messageKey;

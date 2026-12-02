@@ -3,7 +3,6 @@
 import type { ChatCatchUpSummary } from "@sokosumi/core-client";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { ChatUnreadViewHeader } from "@/app/chat/components/chat-unread-view-header";
 import { isCatchUpSummaryEmpty } from "@/components/chat/signals/catch-up-summary-body";
 import { fetchCatchUpSummary } from "@/components/chat/signals/fetch-catch-up-summary";
 import { useOtherWorkspaceRooms } from "@/components/chat/use-other-workspace-rooms";
@@ -12,17 +11,18 @@ import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
 } from "@/components/ui/holder-surface";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { chatQueryKeys } from "@/queries/chat";
 import {
   BriefingHeader,
   BriefingTopics,
-  CATCH_UP_SUMMARY_QUERY_KEY,
   OpenLoopsList,
   QuietRooms,
 } from "./catch-up-briefing";
 import { CatchUpElsewhereRooms } from "./catch-up-elsewhere-rooms";
 import { CatchUpEmpty } from "./catch-up-empty";
+import { catchUpFirstStepsQuery } from "./catch-up-first-steps";
+import { CatchUpPlaceholder } from "./catch-up-placeholder";
 
 interface CatchUpViewProps {
   currentUserId: string;
@@ -49,16 +49,26 @@ export function CatchUpView({
       enabled: true,
     });
   const { data, isError, refetch, isFetching } = useQuery({
-    queryKey: CATCH_UP_SUMMARY_QUERY_KEY,
+    queryKey: chatQueryKeys.catchUpSummary(),
     queryFn: (): Promise<ChatCatchUpSummary> => fetchCatchUpSummary(),
     refetchOnWindowFocus: false,
     retry: false,
   });
+  // Read beside the summary, not after it: an empty summary needs this answer
+  // to choose its message, and asked only then it cost a second wait and a
+  // second placeholder.
+  // ponytail: one active-rooms read per visit even when the summary has
+  // content and the answer goes unused; the roster action still runs only for
+  // a reader with no room. Gate on the summary only if that read gets costly.
+  const { data: firstSteps, isPending: firstStepsPending } = useQuery(
+    catchUpFirstStepsQuery(currentUserId, organizationId),
+  );
   const reload = () => void refetch();
   const empty = data != null && isCatchUpSummaryEmpty(data);
   // Nothing written is not "caught up" until the list beside it has answered:
   // said sooner, the claim could stand over rooms still on their way.
-  const showsSummary = data != null && (!empty || elsewhereAnswered);
+  const showsSummary =
+    data != null && (!empty || (elsewhereAnswered && !firstStepsPending));
   const elsewhere = (
     <CatchUpElsewhereRooms
       rooms={elsewhereRooms}
@@ -68,12 +78,12 @@ export function CatchUpView({
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 pb-4">
-      <ChatUnreadViewHeader title={t("whileYouWereAwayTitle")} />
+      <h1 className="sr-only">{t("catchUp")}</h1>
       {!showsSummary ? (
         <>
-          <div className={HOLDER_CLASS}>
-            <div className={cn(HOLDER_ITEM_CLASS, "p-4 md:p-5")}>
-              {isError ? (
+          {isError ? (
+            <div className={HOLDER_CLASS}>
+              <div className={cn(HOLDER_ITEM_CLASS, "p-4 md:p-5")}>
                 <div className="flex flex-col items-start gap-2">
                   <p className="text-muted-foreground text-sm">{t("error")}</p>
                   <Button
@@ -85,27 +95,20 @@ export function CatchUpView({
                     {t("retry")}
                   </Button>
                 </div>
-              ) : (
-                <div className="flex flex-col gap-2" aria-busy>
-                  <span className="sr-only">{t("summarizing")}</span>
-                  <Skeleton className="h-5 w-full" />
-                  <Skeleton className="h-5 w-4/5" />
-                  <Skeleton className="mt-4 h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                </div>
-              )}
+              </div>
             </div>
-          </div>
+          ) : (
+            <CatchUpPlaceholder>
+              <span className="sr-only">{t("summarizing")}</span>
+            </CatchUpPlaceholder>
+          )}
           {elsewhere}
         </>
       ) : empty ? (
         elsewhereRooms.length > 0 ? (
           elsewhere
         ) : (
-          <CatchUpEmpty
-            currentUserId={currentUserId}
-            organizationId={organizationId}
-          />
+          <CatchUpEmpty firstSteps={firstSteps} />
         )
       ) : (
         <>

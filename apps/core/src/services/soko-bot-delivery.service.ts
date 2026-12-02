@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
-import { isSokoBotSilentAnswer } from "@sokosumi/soko-bot";
+import {
+  CMO_PRODUCTION_TURN_PREFIX,
+  CMO_SOKO_BOT_VERSION_IDS,
+  isSokoBotSilentAnswer,
+} from "@sokosumi/soko-bot";
+import { taskNotificationHref } from "@sokosumi/utils";
 import { z } from "zod";
-import { RESULT_SNAPSHOTS_KEY } from "@/helpers/chat-result-metadata";
+import {
+  preprodTag,
+  RESULT_SNAPSHOTS_KEY,
+} from "@/helpers/chat-result-metadata";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
+import { seoTaskResultHint } from "@/helpers/seo-task-notification";
 import { writableAssistantRoomWhere } from "@/helpers/shared-soko-bot-room";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import {
@@ -11,11 +20,23 @@ import {
   withNoticeMention,
 } from "@/helpers/soko-bot-notice-room";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
+import { buildHumanTaskVisibilityWhere } from "@/helpers/task-visibility";
+import { AI_BUDGET_EXCEEDED } from "@/lib/ai-gateway-budget";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
+import { backgroundFailureText } from "@/lib/soko-bot/background-failure";
 import { sanitizePersistedValue } from "@/lib/soko-bot/persisted-value";
+import { TASK_SUMMARY_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/system-routes";
+import { parseBrandBrain } from "@/services/brand-brain.service";
 import { collectTurnResultSnapshots } from "@/services/chat-result-preview.service";
+import { ONBOARDING_TURN_PREFIX } from "@/services/cmo-cuso.service";
+import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
 import { persistSokoBotChatTurn } from "./soko-bot-chat.service";
 import { deliverSokoBotEffect } from "./soko-bot-effect-outbox.service";
 
@@ -32,14 +53,15 @@ const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000];
 /** What a background run that ended without an answer posts instead. */
 function backgroundStopNote(turn: {
   backgroundTitle: string | null;
-  status: string;
   errorKind: string | null;
-  errorDetail: string | null;
-}): string {
-  if (!turn.backgroundTitle) return "";
-  const how =
-    turn.errorKind === "turn_deadline_exceeded" ? "ran out of time" : "failed";
-  return `Background run "${turn.backgroundTitle}" ${how} before it could report.${turn.errorDetail ? ` (${turn.errorDetail.slice(0, 300)})` : ""}`;
+}) {
+  if (!turn.backgroundTitle) return null;
+  const kind =
+    turn.errorKind === AI_BUDGET_EXCEEDED ||
+    turn.errorKind === "turn_deadline_exceeded"
+      ? turn.errorKind
+      : "unknown";
+  return { kind, text: backgroundFailureText(turn.backgroundTitle, kind) };
 }
 
 /**
@@ -51,6 +73,23 @@ function fillsChatPlaceholder(turn: {
   parentTurnId: string | null;
 }): boolean {
   return turn.source === "CHAT" && !turn.parentTurnId;
+}
+
+async function hasCompleteBrandBrain(
+  tx: Prisma.TransactionClient,
+  sokoBotId: string,
+): Promise<boolean> {
+  const bot = await tx.sokoBot.findFirst({
+    where: { id: sokoBotId },
+    select: {
+      project: {
+        select: {
+          brandBrain: { select: { body: true } },
+        },
+      },
+    },
+  } satisfies Prisma.SokoBotFindFirstArgs);
+  return parseBrandBrain(bot?.project?.brandBrain?.body) !== null;
 }
 
 /** Called inside the settlement transaction; no historical turn backfill. */
@@ -69,23 +108,51 @@ export async function enqueueSokoBotDelivery(
   // A background run reports wherever it ends, failure included: the owner
   // was told it would.
   const background = Boolean(turn.parentTurnId);
+  const onboarding = Boolean(
+    turn.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX),
+  );
+  // Suppress foreground onboarding delivery only once a complete Brand Brain
+  // exists: if research finishes without one to ask a clarifying question,
+  // SiteStep reads that question from the room's messages.
+  const suppressForegroundOnboarding =
+    !background &&
+    onboarding &&
+    turn.status === "COMPLETED" &&
+    !(turn.source === "CHAT" && !isChat) &&
+    (await hasCompleteBrandBrain(tx, turn.sokoBotId));
   // A stopped run stays quiet: whoever stopped it already said so, and the
   // note arrived an hour later when the cancellation finally settled.
+  // A Cuso's month is one progress card in CMO; a production run's answer
+  // (receipts, "timed out") is not for the owner. Nor is a strategy turn's:
+  // a first round read as the finished plan, so Core says once when it is.
+  // Nor is an onboarding research turn's once the Brand Brain is saved: CMO
+  // onboarding shows the Brand Brain and progress directly instead of posting
+  // a raw summary to chat.
   const reason = background
     ? !turn.destinationRoomId
       ? "NO_DESTINATION"
       : turn.status === "CANCELLED"
         ? "CANCELLED"
-        : null
+        : turn.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)
+          ? "CMO_PRODUCTION"
+          : onboarding
+            ? "CMO_ONBOARDING"
+            : silent
+              ? "SILENT"
+              : null
     : turn.source === "CHAT" && !isChat
       ? "ASSISTANT_PAGE"
-      : !turn.destinationRoomId
-        ? "NO_DESTINATION"
-        : silent
-          ? "SILENT"
-          : !isChat && turn.status !== "COMPLETED"
-            ? turn.status
-            : null;
+      : turn.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX)
+        ? "CMO_STRATEGY"
+        : suppressForegroundOnboarding
+          ? "CMO_ONBOARDING"
+          : !turn.destinationRoomId
+            ? "NO_DESTINATION"
+            : silent
+              ? "SILENT"
+              : !isChat && turn.status !== "COMPLETED"
+                ? turn.status
+                : null;
   await tx.sokoBotDelivery.upsert({
     where: {
       turnId_destinationKind_destinationId_purpose: {
@@ -137,6 +204,7 @@ async function destinationStillAuthorized(
     askedByUserId?: string | null;
     workspaceId: string;
     source: string;
+    versionId: string | null;
     destinationAudience: Prisma.JsonValue;
   },
   roomId: string,
@@ -208,8 +276,13 @@ async function destinationStillAuthorized(
     const present = room.userMembers.some(
       (member) => member.userId === recipientId,
     );
+    // Cuso's room is the owner's: his reports never ping anyone.
+    const cuso =
+      turn.versionId !== null &&
+      CMO_SOKO_BOT_VERSION_IDS.includes(turn.versionId);
     return {
-      mentionUserId: turn.source !== "CHAT" && present ? actingUserId : null,
+      mentionUserId:
+        turn.source !== "CHAT" && present && !cuso ? actingUserId : null,
       shared,
     };
   }
@@ -228,6 +301,81 @@ async function destinationStillAuthorized(
   return {
     mentionUserId: shared && turn.source !== "CHAT" ? actingUserId : null,
     shared,
+  };
+}
+
+const FOLLOWED_TASK_COMPLETION = `${TASK_SUMMARY_CLIENT_TURN_PREFIX}status:`;
+
+/** Resolve the event from the server-created turn, never an ID from the model's answer. */
+async function withFollowerSeoResult(
+  tx: Prisma.TransactionClient,
+  turn: {
+    clientTurnId: string;
+    source: string;
+    status: string;
+    workspaceId: string;
+  },
+  userId: string | null,
+  content: string,
+): Promise<string> {
+  if (
+    !content ||
+    !userId ||
+    turn.status !== "COMPLETED" ||
+    turn.source !== "EVENT" ||
+    !turn.clientTurnId.startsWith(FOLLOWED_TASK_COMPLETION)
+  )
+    return content;
+  const event = await tx.taskEvent.findFirst({
+    where: {
+      id: turn.clientTurnId.slice(FOLLOWED_TASK_COMPLETION.length),
+      status: "COMPLETED",
+      task: {
+        workspaceId: turn.workspaceId,
+        archivedAt: null,
+        status: "COMPLETED",
+        ...buildHumanTaskVisibilityWhere(userId),
+      },
+    },
+    select: { taskId: true },
+  });
+  if (!event || !(await seoTaskResultHint(tx, turn.workspaceId, event.taskId)))
+    return content;
+  const href = taskNotificationHref({
+    referenceId: event.taskId,
+    messageKey: "Notifications.Task.completed",
+    metadata: { seoResult: true },
+  });
+  return content.includes(`](${href})`)
+    ? content
+    : `${content}\n\n[Open SEO results](${href})`;
+}
+
+/**
+ * The delivery with its turn, on the split layout: the turn's schedule name
+ * and key by one raw read on the delivery's transaction. Exported for its
+ * twin test only.
+ */
+export async function readDeliveryOnSplitTx(
+  scope: NetworkScope,
+  tx: Prisma.TransactionClient,
+  id: string,
+) {
+  const delivery = await tx.sokoBotDelivery.findUniqueOrThrow({
+    where: { id },
+    include: { turn: { include: { sokoBot: { select: { userId: true } } } } },
+  });
+  const [schedule] = await tx.$queryRaw<
+    { name: string; systemKey: string | null }[]
+  >`
+    SELECT s."name", s."systemKey"
+    FROM ${scope.networkTable("soko_bot_schedule_run")} r
+    JOIN ${scope.networkTable("soko_bot_schedule")} s ON s."id" = r."scheduleId"
+    WHERE r."turnId" = ${delivery.turn.id}::uuid
+  `;
+  return {
+    ...delivery,
+    turn: { ...delivery.turn, scheduleRun: schedule ? { schedule } : null },
   };
 }
 
@@ -265,21 +413,25 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
       });
       if (owned.count !== 1) return null;
-      const delivery = await tx.sokoBotDelivery.findUniqueOrThrow({
-        where: { id },
-        include: {
-          turn: {
+      // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+      const scheduleScope = createNetworkScope("mainnet");
+      const delivery = !sharedTxAsNetworkDb(scheduleScope, tx)
+        ? await readDeliveryOnSplitTx(scheduleScope, tx, id)
+        : await tx.sokoBotDelivery.findUniqueOrThrow({
+            where: { id },
             include: {
-              sokoBot: { select: { userId: true } },
-              scheduleRun: {
-                select: {
-                  schedule: { select: { name: true, systemKey: true } },
+              turn: {
+                include: {
+                  sokoBot: { select: { userId: true } },
+                  scheduleRun: {
+                    select: {
+                      schedule: { select: { name: true, systemKey: true } },
+                    },
+                  },
                 },
               },
             },
-          },
-        },
-      });
+          });
       const turn = delivery.turn;
       const destination = delivery.roomId
         ? await destinationStillAuthorized(tx, turn, delivery.roomId)
@@ -353,6 +505,19 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         // A background run's report carries the cards of what it made, as a
         // chat reply does.
         const snapshots = await collectTurnResultSnapshots(turn.id, tx);
+        const answer = turn.finalAnswer?.trim();
+        const failure = answer ? null : backgroundStopNote(turn);
+        const content =
+          answer &&
+          delivery.purpose === "FINAL" &&
+          delivery.destinationId === turn.destinationRoomId
+            ? await withFollowerSeoResult(
+                tx,
+                turn,
+                sokoBotActingUserId(turn),
+                answer,
+              )
+            : answer || failure?.text || "";
         const message = await tx.chatRoomMessage.upsert({
           where: {
             roomId_clientMessageId: {
@@ -364,20 +529,19 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
             roomId: delivery.roomId,
             clientMessageId: `soko-bot:${turn.id}:${delivery.purpose === "FINAL" ? "final" : delivery.id}`,
             senderSokoBotId: turn.sokoBotId,
-            content: withNoticeMention(
-              turn.finalAnswer?.trim() || backgroundStopNote(turn),
-              destination.mentionUserId,
-            ),
+            content: withNoticeMention(content, destination.mentionUserId),
             metadata: {
               ...(snapshots.length
                 ? { [RESULT_SNAPSHOTS_KEY]: sanitizePersistedValue(snapshots) }
                 : {}),
               soko_bot: {
                 turn_id: turn.id,
+                ...preprodTag(turn),
                 source: turn.source,
                 ...(turn.backgroundTitle
                   ? { background_run_title: turn.backgroundTitle }
                   : {}),
+                ...(failure ? { background_failure_kind: failure.kind } : {}),
                 // Lets the chat say where an unprompted message came from.
                 ...(turn.scheduleRun
                   ? {
@@ -478,6 +642,11 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
       await emitChatMessageNotifications({
         messageId: persisted.messageId,
         mentionedUserIds: mentions.map((mention) => mention.userId),
+        ...(persisted.turn.clientTurnId.startsWith(
+          TASK_SUMMARY_CLIENT_TURN_PREFIX,
+        )
+          ? { osBannerDefaultOn: true }
+          : {}),
         throwOnError: true,
       });
     }

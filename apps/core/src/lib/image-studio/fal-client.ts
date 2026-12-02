@@ -4,7 +4,9 @@ import {
   imageModelForEndpoint,
   resolveImageSettings,
 } from "./catalog";
+import { RECRAFT_VECTOR_ENDPOINT } from "./catalog-overrides";
 import { imageDimensions } from "./image-model";
+import { studioRgbColors } from "./palette";
 
 /**
  * The fal queue protocol, and nothing else.
@@ -65,6 +67,7 @@ export interface FalMedia {
 
 export interface FalGenerationInput {
   prompt: string;
+  brandColors?: string[];
   aspectRatio: string;
   resolution: string;
   outputFormat: string;
@@ -149,6 +152,27 @@ function isRefineEndpoint(
   );
 }
 
+/** Recraft V3's schema caps prompts at 1000 characters, including brand context. */
+function fitRecraftV3Prompt(prompt: string): string {
+  const maxChars = 1000;
+  const characters = Array.from(prompt);
+  if (characters.length <= maxChars) return prompt;
+
+  const separator = "\n\nBrief:\n";
+  const briefIndex = prompt.startsWith("Follow this project's brand.\n\n")
+    ? prompt.lastIndexOf(separator)
+    : -1;
+  const brief =
+    briefIndex < 0 ? prompt : prompt.slice(briefIndex + separator.length);
+  const briefCharacters = Array.from(brief);
+  if (briefIndex < 0 || briefCharacters.length >= maxChars) {
+    return briefCharacters.slice(0, maxChars).join("");
+  }
+  const brandBudget = maxChars - separator.length - briefCharacters.length;
+  if (brandBudget <= 0) return brief;
+  return `${Array.from(prompt.slice(0, briefIndex)).slice(0, brandBudget).join("")}${separator}${brief}`;
+}
+
 /**
  * The id the queue's per-request routes are mounted under.
  *
@@ -189,7 +213,18 @@ export function buildFalInput(
     model.providerFields.includes(field);
   const inpaint = model.inpaintEndpoint === endpoint;
 
-  const body: Record<string, unknown> = { prompt: input.prompt };
+  const body: Record<string, unknown> = {
+    prompt:
+      endpoint === "fal-ai/recraft/v3/text-to-image"
+        ? fitRecraftV3Prompt(input.prompt)
+        : endpoint === RECRAFT_VECTOR_ENDPOINT
+          ? Array.from(input.prompt).slice(0, 10_000).join("")
+          : input.prompt,
+  };
+  if (endpoint === RECRAFT_VECTOR_ENDPOINT && input.brandColors) {
+    const colors = studioRgbColors(input.brandColors);
+    if (colors.length) body.colors = colors;
+  }
   if (accepts("output_format")) body.output_format = input.outputFormat;
   // fal-ai/ideogram/v3/edit has no image_size: the output is the input size.
   // Sending one is a 422. Remix and the generate endpoint do take it.
@@ -461,15 +496,30 @@ export async function fetchQueueResult(options: {
 
 /**
  * Reads the produced media out of a payload without trusting its shape: an
- * image model's `images[]`, or a video model's single `video`.
+ * image model's `images[]`, a video model's `video`, which is one file or,
+ * for a cut-out, a list of them (colour, then alpha), or a music model's
+ * `audio`.
  */
 export function parseMedia(payload: unknown): FalMedia[] {
   if (typeof payload !== "object" || payload === null) return [];
-  const { images: rawImages, video } = payload as {
+  const {
+    images: rawImages,
+    video,
+    audio,
+  } = payload as {
     images?: unknown;
     video?: unknown;
+    audio?: unknown;
   };
-  const raw = Array.isArray(rawImages) ? rawImages : video ? [video] : [];
+  const raw = Array.isArray(rawImages)
+    ? rawImages
+    : Array.isArray(video)
+      ? video
+      : video
+        ? [video]
+        : audio
+          ? [audio]
+          : [];
   const images: FalMedia[] = [];
   for (const entry of raw) {
     if (typeof entry !== "object" || entry === null) continue;
@@ -517,6 +567,24 @@ export async function cancelQueued(options: {
  * copy, on its own CDN, for as long as it keeps it.
  */
 export async function uploadReference(options: {
+  bytes: Uint8Array;
+  contentType: string;
+  fileName: string;
+}): Promise<string> {
+  // One more try after a pause: a cmo-v11 month starts fifteen pictures at
+  // once, and 9 of 70 failed here on a local month (2026-11-21) while the
+  // same references went through a moment later.
+  try {
+    return await uploadReferenceOnce(options);
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, UPLOAD_RETRY_MS));
+    return uploadReferenceOnce(options);
+  }
+}
+
+const UPLOAD_RETRY_MS = 1_500;
+
+async function uploadReferenceOnce(options: {
   bytes: Uint8Array;
   contentType: string;
   fileName: string;

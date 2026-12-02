@@ -1,12 +1,9 @@
 import type {
   OrganizationDeletionEvaluation,
-  OrganizationInviteLink,
   OrganizationRecord,
-  PendingInvitation,
   StripeCustomerBillingDetails,
 } from "@sokosumi/core-client";
 import { MemberRole } from "@sokosumi/core-client";
-import { ResultAsync } from "neverthrow";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { type ReactNode, Suspense } from "react";
@@ -15,18 +12,25 @@ import OrganizationBillingDetails from "@/app/organizations/[organizationSlug]/c
 import { OrganizationBuzz } from "@/app/organizations/[organizationSlug]/components/organization-buzz";
 import { OrganizationCoworkerAccess } from "@/app/organizations/[organizationSlug]/components/organization-coworker-access";
 import { OrganizationCreditSpendCard } from "@/app/organizations/[organizationSlug]/components/organization-credit-spend";
-import OrganizationInformation from "@/app/organizations/[organizationSlug]/components/organization-information";
-import OrganizationInviteButton from "@/app/organizations/[organizationSlug]/components/organization-invite-button";
-import { OrganizationInviteLinks } from "@/app/organizations/[organizationSlug]/components/organization-invite-links";
+import OrganizationRemoveButton from "@/app/organizations/[organizationSlug]/components/organization-remove-button";
 import { OrganizationSeatSummaryCard } from "@/app/organizations/[organizationSlug]/components/organization-seat-summary";
 import { OrganizationVendorGrants } from "@/app/organizations/[organizationSlug]/components/organization-vendor-grants";
+import { AdDataConsentSettings } from "@/components/ad-data-consent/ad-data-consent-settings";
 import { CoreAuthReadRetry } from "@/components/auth/core-auth-read-retry";
 import { BillingPortalErrorToast } from "@/components/billing/billing-portal-error-toast";
-import MembersTable from "@/components/members-table/members-table";
+import { OrganizationLogo } from "@/components/organizations/organization-logo";
 import { OrganizationRoleBadge } from "@/components/organizations/role-badge";
+import { TeamStandupSettings } from "@/components/team-standup/team-standup-settings";
+import { Avatar } from "@/components/ui/avatar";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { coreClient } from "@/lib/clients/core.client";
-import { organizationService } from "@/lib/services/organization.service";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { userService } from "@/lib/services/user.service";
 import { cn } from "@/lib/utils";
@@ -39,6 +43,9 @@ interface OrganizationSettingsContentProps {
  * Shared organization settings body for `/organization` (active workspace)
  * and `/organizations/[slug]` (deep link). Callers resolve membership and
  * pass the organization record — no redirect between those routes.
+ *
+ * Billing, seats, spend, access and deletion live here. The name, logo and
+ * DESIGN.md are on Company › Profile; members and invitations on Company › Team.
  */
 export async function OrganizationSettingsContent({
   organization,
@@ -46,9 +53,6 @@ export async function OrganizationSettingsContent({
   const t = await getTranslations("App.Organizations.OrganizationDetail");
   const tBilling = await getTranslations(
     "App.Organizations.OrganizationDetail.BillingDetails",
-  );
-  const tInviteLinks = await getTranslations(
-    "App.Organizations.OrganizationDetail.InviteLinks",
   );
   const tDeletion = await getTranslations(
     "Components.Organizations.RemoveModal",
@@ -61,45 +65,6 @@ export async function OrganizationSettingsContent({
 
   const isOwnerOrAdmin =
     member.role === MemberRole.OWNER || member.role === MemberRole.ADMIN;
-  let pendingInvitations: PendingInvitation[] = [];
-  let inviteLinks: OrganizationInviteLink[] = [];
-  let inviteLinksLoadError: ReactNode | undefined;
-
-  if (isOwnerOrAdmin) {
-    const [pendingResult, inviteLinksResult] = await Promise.all([
-      ResultAsync.fromPromise(
-        organizationService.getPendingInvitations(organization.id),
-        (error: unknown) => error,
-      ),
-      ResultAsync.fromPromise(
-        organizationService.getOrganizationInviteLinks(organization.id),
-        (error: unknown) => error,
-      ),
-    ]);
-
-    if (pendingResult.isOk()) {
-      pendingInvitations = pendingResult.value;
-    } else {
-      console.error("Failed to get pending invitations", pendingResult.error);
-    }
-
-    if (inviteLinksResult.isOk()) {
-      inviteLinks = inviteLinksResult.value;
-    } else {
-      console.error(
-        "Failed to get organization invite links",
-        inviteLinksResult.error,
-      );
-      inviteLinksLoadError = (
-        <CoreAuthReadRetry
-          description={tInviteLinks("loadError")}
-          retryLabel={tInviteLinks("retry")}
-          title={tInviteLinks("loadErrorTitle")}
-        />
-      );
-    }
-  }
-
   let deletionBlockers: OrganizationDeletionEvaluation["blockers"] = [];
   let deletionPreflightFailed = false;
   let deletionPreflightLoadError: ReactNode | undefined;
@@ -125,6 +90,9 @@ export async function OrganizationSettingsContent({
   const { data: members } = await coreClient.getOrganizationMembers(
     organization.id,
   );
+  // `/organizations/[slug]` can show a workspace other than the active one.
+  const isActiveOrganization =
+    (await userService.getActiveOrganizationId()) === organization.id;
   const seatSummary = isOwnerOrAdmin
     ? await organizationSeatService.getSeatSummary(organization.id)
     : null;
@@ -156,16 +124,24 @@ export async function OrganizationSettingsContent({
         unauthorizedMessage={tBilling("Errors.unauthorized")}
       />
       <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
-        <div className="flex items-center gap-2">
-          <p className="text-muted-foreground">{t("roleIndicator")}</p>
-          <OrganizationRoleBadge role={member.role} />
+        <div className="flex items-center gap-3 px-1">
+          <Avatar className="bg-muted size-10 items-center justify-center rounded-xl">
+            <OrganizationLogo organization={organization} size={20} />
+          </Avatar>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-lg font-semibold tracking-tight">
+              {organization.name}
+            </h1>
+            <div className="text-muted-foreground flex items-center gap-2 text-sm">
+              <span>{t("roleIndicator")}</span>
+              <OrganizationRoleBadge role={member.role} />
+            </div>
+          </div>
         </div>
-        <OrganizationInformation
-          organization={organization}
-          member={member}
-          deletionBlockers={deletionBlockers}
-          deletionPreflightFailed={deletionPreflightFailed}
-          deletionPreflightLoadError={deletionPreflightLoadError}
+        <AdDataConsentSettings organizationId={organization.id} />
+        <TeamStandupSettings
+          organizationId={organization.id}
+          canEdit={isOwnerOrAdmin}
         />
         {isOwnerOrAdmin ? (
           <OrganizationBillingDetails
@@ -192,30 +168,27 @@ export async function OrganizationSettingsContent({
         <Suspense fallback={null}>
           <OrganizationBuzz organizationId={organization.id} />
         </Suspense>
-        {isOwnerOrAdmin ? (
-          <OrganizationInviteLinks
-            organizationId={organization.id}
-            inviteLinks={inviteLinks}
-            inviteLinksLoadError={inviteLinksLoadError}
-          />
-        ) : null}
-        <div className="space-y-4">
-          {isOwnerOrAdmin ? (
-            <div className="flex items-center justify-end gap-1.5">
-              <OrganizationInviteButton
-                organizationId={organization.id}
-                className="h-7 px-2.5 text-xs"
+        {member.role === MemberRole.OWNER ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("Deletion.title")}</CardTitle>
+              <CardDescription>{t("Deletion.description")}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {deletionPreflightLoadError}
+              <OrganizationRemoveButton
+                organization={organization}
+                className="h-8 gap-1.5 px-3 text-xs"
+                blockers={deletionBlockers}
+                preflightFailed={deletionPreflightFailed}
+                otherMemberCount={
+                  members.filter((entry) => entry.id !== member.id).length
+                }
+                isActiveOrganization={isActiveOrganization}
               />
-            </div>
-          ) : null}
-          <MembersTable
-            me={member}
-            members={members}
-            pendingInvitations={pendingInvitations}
-            showSeatManagement={isOwnerOrAdmin && seatSummary?.paidPlan != null}
-            unusedSeats={seatSummary?.unusedSeats ?? 0}
-          />
-        </div>
+            </CardContent>
+          </Card>
+        ) : null}
         <div aria-hidden className="h-12 shrink-0" />
       </div>
     </div>

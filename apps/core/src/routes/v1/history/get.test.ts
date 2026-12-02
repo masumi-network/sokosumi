@@ -1,13 +1,12 @@
 import { HistoryKind, TaskStatus } from "@sokosumi/database";
 import { SokosumiJobStatus } from "@sokosumi/utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LIMITS } from "@/config/constants";
 import type { HistoryRowForApi } from "@/helpers/history";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceVariables } from "@/middleware/workspace";
-import { expectConsole } from "@/test/console";
+import { expectCoreLogWhys } from "@/test/core-log";
 import mountGetHistory from "./get";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
@@ -144,7 +143,7 @@ describe("GET /history", () => {
     const response = await app.request("http://localhost/");
 
     expect(response.status).toBe(200);
-    expect(historyFindManyMock).toHaveBeenCalledWith({
+    expect(historyFindManyMock.mock.lastCall?.[0]).toStrictEqual({
       where: {
         AND: [
           { archivedAt: null },
@@ -162,8 +161,6 @@ describe("GET /history", () => {
         ],
       },
       take: LIMITS.DEFAULT_PAGINATION_LIMIT + 1,
-      skip: undefined,
-      cursor: undefined,
       orderBy: [{ sortAt: "desc" }, { id: "desc" }],
     });
     expect(historyCountMock).toHaveBeenCalledWith({
@@ -183,6 +180,34 @@ describe("GET /history", () => {
     ]);
     expect(body.meta.pagination.total).toBe(1);
     expect(body.meta.pagination.nextCursor).toBeNull();
+  });
+
+  it("answers the same whether or not a row has a Network", async () => {
+    // The body carries the time of the answer.
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-11-26T12:00:00Z"),
+    });
+    onTestFinished(() => void vi.useRealTimers());
+    const bodies: string[] = [];
+    for (const network of [null, "mainnet"]) {
+      historyFindManyMock.mockResolvedValue([
+        {
+          ...createHistoryRow({
+            kind: HistoryKind.JOB,
+            agentId: "agent_1",
+            status: SokosumiJobStatus.COMPLETED,
+          }),
+          network,
+        },
+      ]);
+      historyCountMock.mockResolvedValue(1);
+      const response = await createApp().request("http://localhost/");
+      expect(response.status).toBe(200);
+      bodies.push(await response.text());
+    }
+    expect(bodies[1]).toBe(bodies[0]);
+    expect(bodies[0]).not.toContain("network");
   });
 
   it("uses workspace scope without user filter when scope=workspace", async () => {
@@ -431,10 +456,40 @@ describe("GET /history", () => {
                   },
                 },
                 {
-                  description: {
-                    contains: "onboarding",
-                    mode: "insensitive",
-                  },
+                  // A hit only in a full audit's hidden `seo_audit` line is no hit.
+                  // The same rule applies to the continuation's `seo_crawl_next` line.
+                  // `seo_job` rows need a visible-text check for Light audits.
+                  OR: [
+                    {
+                      description: {
+                        contains: "onboarding",
+                        mode: "insensitive",
+                        not: null,
+                      },
+                      NOT: {
+                        OR: [
+                          {
+                            description: {
+                              contains: "seo\\_audit",
+                              mode: "insensitive",
+                            },
+                          },
+                          {
+                            description: {
+                              contains: "seo\\_crawl\\_next",
+                              mode: "insensitive",
+                            },
+                          },
+                          {
+                            description: {
+                              contains: "seo\\_job",
+                              mode: "insensitive",
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
                 },
               ],
             },
@@ -568,9 +623,11 @@ describe("GET /history", () => {
     ]);
     historyCountMock.mockResolvedValue(1);
     agentFindManyMock.mockRejectedValue(new Error("db down"));
-    const warnings = expectConsole(
+    const warnings = expectCoreLogWhys(
       "warn",
       "Failed to load agent previews for history feed",
+      ["Reading the agents behind the history rows failed"],
+      ["db down"],
     );
 
     const app = createApp();
@@ -589,6 +646,6 @@ describe("GET /history", () => {
       agentName: null,
       agentIcon: null,
     });
-    expect(warnings).not.toHaveLength(0);
+    expect(warnings[0]?.event).toMatchObject({ agentIdCount: 1 });
   });
 });

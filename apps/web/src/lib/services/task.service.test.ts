@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { TaskStatus } from "@sokosumi/core-client";
+import { expectConsole } from "@sokosumi/utils/test-console";
 
 const coreClientMock = {
   createTaskLink: vi.fn(),
@@ -184,20 +185,27 @@ describe("task.service", () => {
           },
         ],
         features: ["tasks", "social", "contacts", "marketing"],
+        people: [],
+        canViewAs: false,
       },
     });
     const { taskService } = await import("./task.service");
 
-    await expect(taskService.getWorkspaceCalendarSources()).resolves.toEqual([
-      {
-        sourceId: "workspace:workspace-1",
-        sourceType: "WORKSPACE",
-        displayName: "Ada's workspace",
-        logoUrl: null,
-        paletteToken: "blue",
-        isSchedulable: true,
-      },
-    ]);
+    await expect(taskService.getWorkspaceCalendarSources()).resolves.toEqual({
+      sources: [
+        {
+          sourceId: "workspace:workspace-1",
+          sourceType: "WORKSPACE",
+          displayName: "Ada's workspace",
+          logoUrl: null,
+          paletteToken: "blue",
+          isSchedulable: true,
+        },
+      ],
+      features: ["tasks", "social", "contacts", "marketing"],
+      people: [],
+      canViewAs: false,
+    });
     expect(coreClientMock.getWorkspaceCalendarSources).toHaveBeenCalledOnce();
   });
 
@@ -209,14 +217,19 @@ describe("task.service", () => {
       },
     ];
     coreClientMock.getWorkspaceCalendarSources.mockResolvedValue({
-      data: { sources, features: ["tasks", "social"] },
+      data: {
+        sources,
+        features: ["tasks", "social"],
+        people: [],
+        canViewAs: false,
+      },
     });
     const { taskService } = await import("./task.service");
     const query = { includeSocialPosts: "true", scope: "owned" } as const;
 
     await expect(
       taskService.getWorkspaceCalendarSources(query),
-    ).resolves.toEqual(sources);
+    ).resolves.toMatchObject({ sources });
     expect(coreClientMock.getWorkspaceCalendarSources).toHaveBeenCalledWith(
       query,
     );
@@ -546,6 +559,7 @@ describe("task.service", () => {
 
   // Null, not zeros: the landing hides chips rather than claiming idle activity.
   it("returns null when the activity summary request fails", async () => {
+    expectConsole("error", "Failed to load task activity summary");
     coreClientMock.getTasksSummary.mockRejectedValue(new Error("core down"));
 
     const { taskService } = await import("./task.service");

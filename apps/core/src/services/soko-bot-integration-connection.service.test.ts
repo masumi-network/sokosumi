@@ -24,7 +24,7 @@ vi.mock("@/config/env", () => ({ getEnv: () => mocks.env }));
 // The follow-up runs after the response; each test awaits it so its import
 // cannot finish in the next file, without this file's mocks.
 vi.mock("@vercel/functions", () => ({
-  waitUntil: (work: Promise<unknown>) => mocks.pending.push(work),
+  waitUntil: vi.fn((work: Promise<unknown>) => mocks.pending.push(work)),
 }));
 vi.mock("@/services/soko-bot-watches.service", () => ({
   followUpConnectedApp: mocks.followUpConnectedApp,
@@ -285,6 +285,13 @@ describe("a personal Soko Bot", () => {
 
 describe("choosing the Composio auth config", () => {
   const linkedAuthConfigId = () => mocks.link.mock.calls[0][1];
+
+  it("keeps TikTok OAuth in workspace-gated Project Social", async () => {
+    await expect(connect("connector", "TikTok")).rejects.toThrow(
+      "Connect TikTok in Project Social",
+    );
+    expect(mocks.link).not.toHaveBeenCalled();
+  });
 
   it("reuses the managed config for other toolkits", async () => {
     await connect("connector");

@@ -19,12 +19,15 @@ const PROPER_PHRASES = [
   "Soko Bot",
   "Soko Bots",
   "Content Studio",
+  "TikTok Studio",
   "Sokosumi Projects",
-  "Agent Identities",
+  "Agent Marketplace",
   // Ad platforms.
   "Google Ads",
   "Google Search",
   "Google Analytics",
+  "Google Trends",
+  "Core Web Vitals",
   "Search Console",
   "Display Network",
   // Google's spreadsheet product, which Files links.
@@ -33,8 +36,20 @@ const PROPER_PHRASES = [
   "Meta Ads",
   // The Files area, named as a destination ("Copy to Files").
   "to Files",
+  "in Files",
   "from Files",
   "From Files",
+  // The You tab, named as a destination ("Back to You").
+  "to You",
+  // Catch up's Decisions tab, named as a destination ("Open in Decisions").
+  "in Decisions",
+  // Company › Holidays, Schedules and Social, named as destinations from the Calendar.
+  "in Holidays",
+  "Open Schedules",
+  "Open Social",
+  "Company › Holidays",
+  // The Calendar's five views, listed in its keyboard help.
+  "Day · Week · Month · Team · Agenda",
   // The Ads Market tab, named as a destination ("Add from Market").
   "from Market",
   // Legal documents, capitalised as titles in the sign-up consent copy too.
@@ -67,6 +82,9 @@ const PROPER_PHRASES = [
   "Field Notes",
   "Studio Weekly",
   "Advanced Web Ranking",
+  // SEO page recovery providers.
+  "Bright Data",
+  "Internet Archive",
 ];
 
 /** Longest first, so "Soko Bots" is not stripped as "Soko Bot" plus a stray "s". */
@@ -88,6 +106,10 @@ const PROPER_WORDS = new Set([
   "Claude",
   "Eve",
   "YouTube",
+  "TikTok",
+  // Networks named in the Files crop shapes.
+  "Instagram",
+  "Facebook",
   // AI assistants that GA4 counts in its AI Assistant channel.
   "ChatGPT",
   "Gemini",
@@ -100,6 +122,8 @@ const PROPER_WORDS = new Set([
   "Office",
   "Drive",
   "Social",
+  // The rank data provider, named in the rank source line.
+  "DataForSEO",
   // Task status, quoted as the board column's name ("Reopen to Ready").
   "Ready",
 ]);

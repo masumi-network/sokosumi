@@ -9,8 +9,8 @@ import {
 import { NextIntlClientProvider } from "next-intl";
 import { StrictMode, useRef, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import messages from "@/../messages/en.json";
+import { createFormats } from "@/i18n/time-format";
 
 import { canCompareStudioAsset } from "./studio-batch";
 import { StudioCompare } from "./studio-compare";
@@ -67,12 +67,20 @@ const B: StudioAsset = {
 
 function mount(strict = false) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   const onClose = vi.fn();
   const content = (
     <QueryClientProvider client={client}>
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <NextIntlClientProvider
+        locale="en"
+        messages={messages}
+        timeZone="UTC"
+        formats={createFormats()}
+      >
         <StudioCompare
           batchId="batch"
           catalog={TEST_CATALOG}
@@ -241,11 +249,21 @@ describe("batch comparisons", () => {
         );
       }
       render(
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider
+          client={
+            new QueryClient({
+              defaultOptions: {
+                queries: { gcTime: Number.POSITIVE_INFINITY },
+                mutations: { gcTime: Number.POSITIVE_INFINITY },
+              },
+            })
+          }
+        >
           <NextIntlClientProvider
             locale="en"
             messages={messages}
             timeZone="UTC"
+            formats={createFormats()}
           >
             <Harness />
           </NextIntlClientProvider>
@@ -265,11 +283,21 @@ describe("batch comparisons", () => {
 
 describe("compare entry", () => {
   function mountLightbox() {
-    const client = new QueryClient();
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
+    });
     const onCompare = vi.fn();
     render(
       <QueryClientProvider client={client}>
-        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <NextIntlClientProvider
+          locale="en"
+          messages={messages}
+          timeZone="UTC"
+          formats={createFormats()}
+        >
           <StudioLightbox
             assets={[A]}
             catalog={TEST_CATALOG}
@@ -347,7 +375,12 @@ describe("compare entry", () => {
   it("opens the compatible batch from a gallery tile", () => {
     const onCompare = vi.fn();
     render(
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <NextIntlClientProvider
+        locale="en"
+        messages={messages}
+        timeZone="UTC"
+        formats={createFormats()}
+      >
         <StudioGallery
           activeJobs={[]}
           assets={[A, B]}

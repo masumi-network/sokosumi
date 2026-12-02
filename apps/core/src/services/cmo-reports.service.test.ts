@@ -12,6 +12,7 @@ import {
   sokoBotFindUnique,
   strategy,
   strategyRows,
+  turnFindMany,
 } from "@/test-fixtures/cmo-service";
 
 vi.mock(
@@ -47,7 +48,7 @@ vi.mock(
       .userWorkspaces,
 );
 vi.mock(
-  "@/helpers/subscription",
+  "@/lib/credits/funding",
   async () =>
     (await import("@/test-fixtures/cmo-service")).cmoServiceMocks.subscription,
 );
@@ -82,13 +83,25 @@ vi.mock("@/services/cmo-production.service", async (importOriginal) => ({
   kickCmoProduction: vi.fn(),
 }));
 
+const undoAppliedCmoChangeMock = vi.hoisted(() => vi.fn());
+vi.mock("@/services/cmo-apply-changes.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-apply-changes.service")
+  >()),
+  undoAppliedCmoChange: undoAppliedCmoChangeMock,
+}));
+
+import { cmoReportForOwner } from "@/helpers/cmo-report-card";
 import {
   listCmoReports,
   reportCmoUpdate,
   revertCmoUpdate,
 } from "./cmo-reports.service";
 
-beforeEach(resetCmoServiceMocks);
+beforeEach(() => {
+  resetCmoServiceMocks();
+  undoAppliedCmoChangeMock.mockReset();
+});
 
 const MESSAGE_ID = "0196a000-0000-7000-8000-000000000001";
 const HIRE = {
@@ -152,6 +165,108 @@ describe("report_update", () => {
     });
   });
 
+  it("rewrites the turn's card when the same turn reports again", async () => {
+    sokoBotFindUnique.mockResolvedValue(cuso());
+    messageFindMany.mockResolvedValue([
+      {
+        id: MESSAGE_ID,
+        clientMessageId: "cmo-report:turn-1:call-1",
+        metadata: reportMessage({ kind: "request" }).metadata,
+      },
+    ]);
+    messageUpdate.mockImplementation(async (args) => ({
+      id: args.where.id,
+      createdAt: new Date("2026-10-05T09:03:00Z"),
+      metadata: args.data.metadata,
+    }));
+
+    const record = await reportCmoUpdate({
+      sokoBotId: "bot-1",
+      turnId: "turn-1",
+      toolCallId: "call-2",
+      update: {
+        kind: "request",
+        headline: "Video and X draft ready",
+        done: ["Checked the draft again"],
+        upNext: [],
+        changes: [],
+      },
+    });
+
+    expect(messageUpsert).not.toHaveBeenCalled();
+    expect(messageUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: MESSAGE_ID },
+        data: expect.objectContaining({ content: "Video and X draft ready" }),
+      }),
+    );
+    expect(record).toMatchObject({ id: MESSAGE_ID, turnId: "turn-1" });
+  });
+
+  it("rewrites the card its background run filed instead of relaying it", async () => {
+    // Local e2e, 2026-11-25: the run carded "Saturday's X draft features the
+    // gift set", then the chat turn carded "Saturday's X post now features it".
+    sokoBotFindUnique.mockResolvedValue(cuso());
+    turnFindMany.mockResolvedValue([{ id: "run-1" }]);
+    messageFindMany.mockResolvedValue([
+      {
+        id: MESSAGE_ID,
+        clientMessageId: "cmo-report:run-1:call-9",
+        metadata: reportMessage({ kind: "production" }).metadata,
+      },
+    ]);
+    messageUpdate.mockImplementation(async (args) => ({
+      id: args.where.id,
+      createdAt: new Date("2026-10-05T09:03:00Z"),
+      metadata: args.data.metadata,
+    }));
+
+    await reportCmoUpdate({
+      sokoBotId: "bot-1",
+      turnId: "turn-1",
+      toolCallId: "call-2",
+      update: {
+        kind: "request",
+        headline: "Saturday's X post now features the gift set",
+        done: [],
+        upNext: [],
+        changes: [],
+      },
+    });
+
+    expect(messageUpsert).not.toHaveBeenCalled();
+    expect(messageUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: MESSAGE_ID } }),
+    );
+  });
+
+  it("posts a second card for the same turn's report of another kind", async () => {
+    sokoBotFindUnique.mockResolvedValue(cuso());
+    messageFindMany.mockResolvedValue([
+      {
+        id: MESSAGE_ID,
+        clientMessageId: "cmo-report:turn-1:call-1",
+        metadata: reportMessage({ kind: "weekly" }).metadata,
+      },
+    ]);
+
+    await reportCmoUpdate({
+      sokoBotId: "bot-1",
+      turnId: "turn-1",
+      toolCallId: "call-2",
+      update: {
+        kind: "request",
+        headline: "Paused Instagram",
+        done: [],
+        upNext: [],
+        changes: [],
+      },
+    });
+
+    expect(messageUpsert).toHaveBeenCalledTimes(1);
+    expect(messageUpdate).not.toHaveBeenCalled();
+  });
+
   it("posts the report as a result card in Cuso's shared room", async () => {
     sokoBotFindUnique.mockResolvedValue(cuso());
     const record = await reportCmoUpdate({
@@ -196,6 +311,133 @@ describe("report_update", () => {
     ]);
     expect(record).toMatchObject({ id: create.id, kind: "daily" });
     expect(record.previousVersionId).toBeUndefined();
+  });
+
+  it("shows a chat change that waits for approval as proposed, not done", async () => {
+    // Run 01a2186c: the card said the Friday posts moved; none had.
+    seedStrategy(strategy, { approvedAt: new Date("2026-11-01T09:00:00Z") });
+    seedStrategy(revised, { authorTurnId: "turn-1" });
+    sokoBotFindUnique.mockResolvedValue(cuso());
+    const update = {
+      kind: "request" as const,
+      headline: "Your Friday posts moved to Thursday",
+      results: "Upcoming content now matches the new cadence.",
+      done: ["Moved the Friday posts to Thursday"],
+      upNext: [],
+      changes: ["More X, less LinkedIn"],
+    };
+    const record = await reportCmoUpdate({
+      sokoBotId: "bot-1",
+      turnId: "turn-1",
+      toolCallId: "call-1",
+      update,
+    });
+    expect(record.awaitsApproval).toBe(true);
+    const { create } = messageUpsert.mock.calls[0]?.[0];
+    // Core's words lead; none of Cuso's claims reads as done.
+    expect(create.content).toBe("A strategy change waits for your approval");
+    expect(create.metadata.result_preview_snapshots[0].data).toMatchObject({
+      title: "A strategy change waits for your approval",
+      status: "Waits for your approval",
+      summary: null,
+      details: [
+        {
+          label: "Not yet",
+          value:
+            "Your upcoming posts change once you approve the new strategy.",
+        },
+        { label: "Proposed", value: "Your Friday posts moved to Thursday" },
+        {
+          label: "Proposed",
+          value: "Upcoming content now matches the new cadence.",
+        },
+        { label: "Proposed", value: "More X, less LinkedIn" },
+        { label: "Proposed", value: "Moved the Friday posts to Thursday" },
+      ],
+    });
+    const markdown: string =
+      projectUpdateMany.mock.calls[0]?.[0].data.latestUpdateMd;
+    expect(markdown).toContain(
+      "## TL;DR\n\nA strategy change waits for your approval",
+    );
+    expect(markdown).not.toContain("## Done");
+    expect(markdown).not.toContain("## Results");
+    // CMO's own update list ticks nothing off either.
+    expect(cmoReportForOwner(record)).toMatchObject({
+      headline: "A strategy change waits for your approval",
+      done: [],
+      changes: [],
+      results: undefined,
+    });
+
+    // A request that saved no new version, or Cuso claiming the flag, is a report as before.
+    messageUpsert.mockClear();
+    const plain = await reportCmoUpdate({
+      sokoBotId: "bot-1",
+      turnId: "turn-2",
+      toolCallId: "call-1",
+      update: { ...update, awaitsApproval: true } as typeof update,
+    });
+    expect(plain.awaitsApproval).toBeUndefined();
+    expect(
+      messageUpsert.mock.calls[0]?.[0].create.metadata
+        .result_preview_snapshots[0].data.status,
+    ).toBe("Request");
+  });
+
+  it("keeps waiting for approval when the chat rewrites its run's card", async () => {
+    // The background run wrote the version; the parent chat turn rewrites
+    // the run's card.
+    seedStrategy(strategy, { approvedAt: new Date("2026-11-01T09:00:00Z") });
+    const proposed = seedStrategy(revised, { authorTurnId: "run-1" });
+    sokoBotFindUnique.mockResolvedValue(cuso());
+    turnFindMany.mockResolvedValue([{ id: "run-1" }]);
+    messageFindMany.mockResolvedValue([
+      {
+        id: MESSAGE_ID,
+        clientMessageId: "cmo-report:run-1:call-9",
+        metadata: reportMessage({ kind: "request", awaitsApproval: true })
+          .metadata,
+      },
+    ]);
+    messageUpdate.mockImplementation(async (args) => ({
+      id: args.where.id,
+      createdAt: new Date("2026-10-05T09:03:00Z"),
+      metadata: args.data.metadata,
+    }));
+    const update = {
+      kind: "request" as const,
+      headline: "Fridays are off now",
+      done: [],
+      upNext: [],
+      changes: [],
+    };
+    const record = await reportCmoUpdate({
+      sokoBotId: "bot-1",
+      turnId: "turn-1",
+      toolCallId: "call-2",
+      update,
+    });
+    expect(record.awaitsApproval).toBe(true);
+    const { data } = messageUpdate.mock.calls[0]?.[0];
+    expect(data.content).toBe("A strategy change waits for your approval");
+    expect(data.metadata.result_preview_snapshots[0].data.status).toBe(
+      "Waits for your approval",
+    );
+
+    // Once the owner approved the run's version, the rewrite is a report.
+    Object.assign(proposed, { approvedAt: new Date("2026-11-26T09:00:00Z") });
+    messageUpdate.mockClear();
+    await reportCmoUpdate({
+      sokoBotId: "bot-1",
+      turnId: "turn-1",
+      toolCallId: "call-3",
+      update,
+    });
+    expect(
+      messageUpdate.mock.calls[0]?.[0].data.metadata.result_preview_snapshots[0]
+        .data.status,
+    ).toBe("Request");
   });
 
   it("makes the newest report the Project's latest update, unless Project memory holds it", async () => {
@@ -423,5 +665,156 @@ describe("weekly change and revert", () => {
         updateId: MESSAGE_ID,
       }),
     ).rejects.toThrow("Nothing to revert");
+  });
+
+  it("marks a directly applied mid-month request update revertible and replays undoAppliedCmoChange on revert", async () => {
+    const before = seedStrategy(strategy, {
+      approvedAt: null,
+    });
+    const applied = seedStrategy(
+      {
+        ...revised,
+        applyLog: {
+          state: "applied",
+          baseVersionId: before.id,
+          baseUpdatedAt: before.updatedAt.toISOString(),
+          candidateDigest: "digest-1",
+          actorUserId: "user-1",
+          startedAt: "2026-10-05T09:00:00.000Z",
+          updatedAt: "2026-10-05T09:00:05.000Z",
+          endedAt: "2026-10-05T09:00:05.000Z",
+          ops: [],
+        },
+      },
+      {
+        authorTurnId: "turn-direct-1",
+        approvedAt: new Date("2026-10-05T09:00:05.000Z"),
+        approvedByUserId: "user-1",
+      },
+    );
+    sokoBotFindUnique.mockResolvedValue(cuso());
+
+    const record = await reportCmoUpdate({
+      sokoBotId: "bot-1",
+      turnId: "turn-direct-1",
+      toolCallId: "call-1",
+      update: {
+        kind: "request",
+        headline: "Updated Tuesday pricing copy",
+        done: ["Applied strategy patch and updated upcoming posts"],
+        upNext: [],
+        changes: ["Updated offer pricing"],
+      },
+    });
+    expect(record.awaitsApproval).toBeUndefined();
+    expect(record.previousVersionId).toBe(before.id);
+    expect(record.versionId).toBe(applied.id);
+
+    undoAppliedCmoChangeMock.mockResolvedValue({
+      undone: true,
+      baseVersionId: before.id,
+    });
+    cusoFind.mockResolvedValue(HIRE);
+    messageFindFirst.mockResolvedValue(
+      reportMessage({
+        kind: "request",
+        previousVersionId: before.id,
+        versionId: applied.id,
+      }),
+    );
+
+    await revertCmoUpdate({
+      projectId: "project-1",
+      userId: "user-1",
+      updateId: MESSAGE_ID,
+    });
+
+    expect(undoAppliedCmoChangeMock).toHaveBeenCalledWith({
+      candidateId: applied.id,
+      userId: "user-1",
+    });
+    const { data } = messageUpdate.mock.calls[0]?.[0];
+    expect(data.metadata.cmo_report.revertedAt).toBeTruthy();
+  });
+
+  it("refuses to delete history when reverting a superseded mid-month applied version", async () => {
+    const before = seedStrategy(strategy, { approvedAt: null });
+    const superseded = seedStrategy(
+      {
+        ...revised,
+        applyLog: {
+          state: "applied",
+          baseVersionId: before.id,
+          baseUpdatedAt: before.updatedAt.toISOString(),
+          candidateDigest: "digest-2",
+          actorUserId: "user-1",
+          startedAt: "2026-10-05T09:00:00.000Z",
+          updatedAt: "2026-10-05T09:00:05.000Z",
+          endedAt: "2026-10-05T09:00:05.000Z",
+          ops: [],
+        },
+      },
+      { authorTurnId: "turn-old", approvedAt: null },
+    );
+    cusoFind.mockResolvedValue(HIRE);
+    messageFindFirst.mockResolvedValue(
+      reportMessage({
+        kind: "request",
+        previousVersionId: before.id,
+        versionId: superseded.id,
+      }),
+    );
+
+    await expect(
+      revertCmoUpdate({
+        projectId: "project-1",
+        userId: "user-1",
+        updateId: MESSAGE_ID,
+      }),
+    ).rejects.toThrow("A newer strategy is already active");
+    expect(strategyRows.some((row) => row.id === superseded.id)).toBe(true);
+    expect(messageUpdate).not.toHaveBeenCalled();
+  });
+
+  it("refuses to discard superseded applying or undoing strategy rows (P1 #2)", async () => {
+    for (const state of ["applying", "undoing"] as const) {
+      resetCmoServiceMocks();
+      undoAppliedCmoChangeMock.mockReset();
+      const before = seedStrategy(strategy, { approvedAt: null });
+      const inFlight = seedStrategy(
+        {
+          ...revised,
+          applyLog: {
+            state,
+            baseVersionId: before.id,
+            baseUpdatedAt: before.updatedAt.toISOString(),
+            candidateDigest: `digest-${state}`,
+            actorUserId: "user-1",
+            startedAt: "2026-10-05T09:00:00.000Z",
+            updatedAt: "2026-10-05T09:00:05.000Z",
+            ops: [],
+          },
+        },
+        { authorTurnId: `turn-${state}`, approvedAt: null },
+      );
+      cusoFind.mockResolvedValue(HIRE);
+      messageFindFirst.mockResolvedValue(
+        reportMessage({
+          kind: "request",
+          previousVersionId: before.id,
+          versionId: inFlight.id,
+        }),
+      );
+
+      await expect(
+        revertCmoUpdate({
+          projectId: "project-1",
+          userId: "user-1",
+          updateId: MESSAGE_ID,
+        }),
+      ).rejects.toThrow("currently in progress");
+      expect(strategyRows.some((row) => row.id === inFlight.id)).toBe(true);
+      expect(messageUpdate).not.toHaveBeenCalled();
+    }
   });
 });

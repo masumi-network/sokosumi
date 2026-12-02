@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 import type { AuthorizedSokoBotRuntime } from "../soko-bot-runtime.service";
 
 const mocks = vi.hoisted(() => ({
@@ -42,6 +43,8 @@ const sokoBotId = randomUUID();
 const turnId = randomUUID();
 const sessionId = "tables-test";
 const authorized: AuthorizedSokoBotRuntime = {
+  provenance: { network: "mainnet" },
+  scope: testNetworkScope(),
   toolCallLimit: 64,
   turn: {
     id: turnId,
@@ -173,13 +176,58 @@ describe("Soko Bot table dispatch", () => {
       authorized,
       {
         roomId: "room-test",
-        content: `[Company research](/drive/tables/${table.id})`,
+        content: `[Company research](/tables/${table.id})`,
         toolCallId: "create:table-link:chat",
         publicationId: expect.any(String),
       },
       prisma,
     );
-    expect(result).toMatchObject({ table, url: `/drive/tables/${table.id}` });
+    expect(result).toMatchObject({ table, url: `/tables/${table.id}` });
+  });
+  it("posts no table link for Cuso, whose owner sees the table in CMO's chat", async () => {
+    const runtime = service();
+    vi.spyOn(runtime, "authorize").mockResolvedValue({
+      ...authorized,
+      turn: { ...authorized.turn, versionId: "cmo-v2" },
+    });
+    const post = vi.fn<SokoBotRuntimeService["postChat"]>();
+    runtime["postChat"] = post;
+    const table = { id: randomUUID(), title: "Content tracker" };
+    mocks.create.mockImplementation(async (_actor, _input, complete) => {
+      await complete(prisma, {
+        tableId: table.id,
+        result: {
+          ...table,
+          workspaceId,
+          projectId: null,
+          description: "",
+          createdBy: sokoBotId,
+          version: 1,
+          archivedAt: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          columns: [],
+          views: [],
+        },
+        replayed: false,
+      });
+      return table;
+    });
+
+    const result = await runtime["executeAuthorizedTool"]({
+      sessionId,
+      turnId,
+      toolCallId: "create",
+      capability: "create_table",
+      input: {
+        key: randomUUID(),
+        title: table.title,
+        columns: [{ id: randomUUID(), name: "Post", type: "text" }],
+      },
+    });
+
+    expect(result).toMatchObject({ table });
+    expect(post).not.toHaveBeenCalled();
   });
   it("reuses the operation key and publication identity across tool receipts", async () => {
     const runtime = service();
@@ -420,7 +468,7 @@ describe("Soko Bot table dispatch", () => {
       }),
       {
         taskId: body.taskId,
-        comment: `[Open table](/drive/tables/${table.id})`,
+        comment: `[Open table](/tables/${table.id})`,
       },
       "task-create-0:table-link:task",
       { transaction: prisma, publicationId: expect.any(String) },

@@ -1,38 +1,26 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useSyncExternalStore } from "react";
-
-function subscribeToNothing() {
-  return () => {};
-}
+import { useRefreshPrefetchedPage } from "@/hooks/effects/use-refresh-prefetched-page";
 
 /**
- * Renders the page again after a client navigation, so a page that opened
- * from its link prefetch swaps in fresh data in place. A document load is
- * already fresh, so the first effect after hydration does nothing. Next keeps
- * recent pages in a hidden `<Activity>` and shows them again with their state,
- * so each later effect run is a new visit and refreshes.
+ * Renders the page again when it may show an old copy: after back or
+ * forward, on a return to a page first visited, since its last refresh,
+ * longer than the prefetch stale time ago, or when the shared layouts are
+ * older than `LAYOUT_REFRESH_MS`. A click opens page data that is fresh or at
+ * most `PREFETCHED_CONTENT_STALE_SECONDS` old, so it does not refresh on every
+ * arrival. The refresh runs as a Server Action, which keeps the pages loaded
+ * for the next click. A document load is already fresh, so the first effect
+ * after hydration does nothing. Next keeps recent pages in a hidden
+ * `<Activity>` and shows them again with their state, so each later effect run
+ * is a new visit, and hiding the page cancels a refresh still waiting.
  */
-export function RefreshPrefetchedPage() {
-  const router = useRouter();
-  // The server snapshot answers only during hydration.
-  const mountedByHydration = useSyncExternalStore(
-    subscribeToNothing,
-    () => false,
-    () => true,
-  );
-  const skipNextRefresh = useRef(mountedByHydration);
-
-  useEffect(() => {
-    if (skipNextRefresh.current) {
-      skipNextRefresh.current = false;
-      return;
-    }
-    // Full route refresh: the prefetched page holds several private-cached
-    // reads, and no single tag or path invalidates only them.
-    router.refresh();
-  }, [router]);
+export function RefreshPrefetchedPage({
+  everyVisit = false,
+}: {
+  /** Refresh on each arrival, for a page whose cached copy must not linger. */
+  everyVisit?: boolean;
+}) {
+  useRefreshPrefetchedPage(everyVisit);
 
   return null;
 }

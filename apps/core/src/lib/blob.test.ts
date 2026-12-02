@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { expectConsole } from "@/test/console";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { expectCoreLogWhys } from "@/test/core-log";
 import {
+  createChatRoomFileUploadLink,
   createOrganizationLogoUploadSession,
   createUserFileUploadSession,
   createVendorLogoUploadSession,
@@ -15,6 +16,17 @@ import {
   uploadProfileImage,
   uploadProjectLogoBytes,
 } from "./blob";
+
+function expectBlobStorageUnset(kind: string): void {
+  const warnings = expectCoreLogWhys(
+    "warn",
+    "Skipped an image upload, because blob storage is not configured",
+    ["BLOB_READ_WRITE_TOKEN is unset"],
+  );
+  onTestFinished(() => {
+    expect(warnings[0]?.event).toMatchObject({ skippedUpload: { kind } });
+  });
+}
 
 const {
   listMock,
@@ -330,10 +342,7 @@ describe("uploadCoworkerImage", () => {
   });
 
   it("returns null when blob storage is not configured", async () => {
-    expectConsole(
-      "warn",
-      "[Blob] BLOB_READ_WRITE_TOKEN not configured, skipping coworker image upload",
-    );
+    expectBlobStorageUnset("coworker_image");
     getEnvMock.mockReturnValue({});
 
     await expect(
@@ -489,10 +498,7 @@ describe("uploadOrganizationLogoBytes", () => {
   });
 
   it("returns null when blob storage is not configured", async () => {
-    expectConsole(
-      "warn",
-      "[Blob] BLOB_READ_WRITE_TOKEN not configured, skipping org logo upload",
-    );
+    expectBlobStorageUnset("organization_logo");
     getEnvMock.mockReturnValue({});
 
     await expect(
@@ -807,5 +813,74 @@ describe("deleteChatRoomFilesIfOwned", () => {
       ),
     ).resolves.toBeUndefined();
     expect(captureExceptionMock).toHaveBeenCalled();
+  });
+});
+
+describe("createChatRoomFileUploadLink", () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  function mockSigning() {
+    issueSignedTokenMock.mockResolvedValue({
+      delegationToken: "delegation",
+      clientSigningToken: "signing",
+      validUntil: Date.now() + 60_000,
+    });
+    presignUrlMock.mockResolvedValue({
+      presignedUrl: "https://vercel.com/api/blob/?pathname=x&sig=1",
+    });
+  }
+
+  it("signs a one-use PUT for a pathname Core picks, so the public URL is known", async () => {
+    mockSigning();
+    const before = Date.now();
+
+    const link = await createChatRoomFileUploadLink(
+      "user_1",
+      "room_1",
+      { filename: "Launch shot.png", contentType: "image/png", size: 2048 },
+      "vercel_blob_rw_StoreAbc123_secret",
+    );
+
+    const [, options] = presignUrlMock.mock.calls[0] ?? [];
+    expect(options).toMatchObject({
+      operation: "put",
+      access: "public",
+      allowedContentTypes: ["image/png"],
+      maximumSizeInBytes: 2048,
+      addRandomSuffix: false,
+      allowOverwrite: false,
+    });
+    expect(options.pathname).toMatch(
+      /^users\/user_1\/chats\/room_1\/Launch_shot-[0-9a-f]{32}\.png$/,
+    );
+    expect(options.validUntil).toBeGreaterThanOrEqual(before + 15 * 60_000);
+    expect(options.validUntil).toBeLessThanOrEqual(Date.now() + 15 * 60_000);
+    expect(link).toEqual({
+      uploadUrl: "https://vercel.com/api/blob/?pathname=x&sig=1",
+      url: `https://storeabc123.public.blob.vercel-storage.com/${options.pathname}`,
+      expiresAt: new Date(options.validUntil).toISOString(),
+    });
+  });
+
+  it("picks a new pathname for every link", async () => {
+    mockSigning();
+    const file = { filename: "a.png", contentType: "image/png", size: 1 };
+
+    const first = await createChatRoomFileUploadLink(
+      "u",
+      "r",
+      file,
+      "vercel_blob_rw_S_x",
+    );
+    const second = await createChatRoomFileUploadLink(
+      "u",
+      "r",
+      file,
+      "vercel_blob_rw_S_x",
+    );
+
+    expect(first.url).not.toBe(second.url);
   });
 });

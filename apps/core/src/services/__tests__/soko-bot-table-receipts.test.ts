@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 const mocks = vi.hoisted(() => ({
   receipt: vi.fn(),
@@ -47,6 +48,8 @@ const sokoBotId = randomUUID();
 const turnId = randomUUID();
 const sessionId = "tables-test";
 const authorized: AuthorizedSokoBotRuntime = {
+  provenance: { network: "mainnet" },
+  scope: testNetworkScope(),
   toolCallLimit: 64,
   turn: {
     id: turnId,
@@ -161,7 +164,7 @@ it.each(["write_table_rows", "create_table", "update_table_columns"] as const)(
       capability === "create_table"
         ? {
             table: result,
-            url: `/drive/tables/${tableId}`,
+            url: `/tables/${tableId}`,
             instruction:
               "Table created. Present this link now; enrich in bounded batches. Reuse this table ID for follow-ups.",
           }

@@ -11,6 +11,7 @@ import {
 } from "../proactive.js";
 import {
   composeSystemPrompt,
+  composeTurnPreamble,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotVersion,
   SHARED_SOKO_BOT_GUIDANCE,
@@ -49,24 +50,53 @@ describe("shared Soko Bot rhythms", () => {
       ).toBe(true);
     }
   });
+
+  it("has monthly-review cite the pre-counted packet sections directly in both personal and shared prompts", () => {
+    const monthly = SOKO_BOT_SYSTEM_SCHEDULES.find(
+      (schedule) => schedule.key === "monthly-review",
+    );
+    expect(monthly).toBeDefined();
+    for (const shared of [false, true]) {
+      const prompt = monthly && sokoBotSystemSchedulePrompt(monthly, shared);
+      expect(prompt).toContain("From the packet below");
+      expect(prompt).toContain('"Last 31 days in numbers"');
+      expect(prompt).toContain('"Invoices and subscriptions in mail"');
+      expect(prompt).toContain("pre-counted across the full 31-day window");
+      expect(prompt).not.toMatch(/[\u2013\u2014]/);
+    }
+  });
 });
 
 describe("shared Soko Bot system prompt", () => {
   const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
+  const inlineVersion = getSokoBotVersion("v34");
 
   it("tells a shared bot how to read owner wording, last", () => {
-    const prompt = composeSystemPrompt(version, {
+    const sharedPersona = {
       name: "Atlas",
       ownerName: null,
       shared: true,
-    });
-    expect(prompt.endsWith(SHARED_SOKO_BOT_GUIDANCE)).toBe(true);
+    };
+    const inlinePrompt = composeSystemPrompt(inlineVersion, sharedPersona);
+    expect(inlinePrompt.endsWith(SHARED_SOKO_BOT_GUIDANCE)).toBe(true);
+    expect(composeSystemPrompt(version, sharedPersona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
+    const preamble = composeTurnPreamble(version, sharedPersona);
+    expect(preamble.endsWith(SHARED_SOKO_BOT_GUIDANCE)).toBe(true);
   });
 
   it("leaves a personal bot's prompt unchanged", () => {
     const persona = { name: "Jarvis", ownerName: "Ana Example" };
-    const prompt = composeSystemPrompt(version, persona);
-    expect(prompt).not.toContain(SHARED_SOKO_BOT_GUIDANCE);
+    expect(composeSystemPrompt(version, persona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
+    expect(composeTurnPreamble(version, persona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
+    expect(composeSystemPrompt(inlineVersion, persona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
     expect(composeSystemPrompt(version)).not.toContain(
       SHARED_SOKO_BOT_GUIDANCE,
     );

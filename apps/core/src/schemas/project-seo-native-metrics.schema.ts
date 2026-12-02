@@ -17,6 +17,14 @@ import {
   seoSearchTypeSchema,
   seoTrafficChannelSchema,
 } from "./project-seo-traffic.schema";
+import {
+  auditClickHistorySchema,
+  auditMeasuredPageSchema,
+  auditTotalsSchema,
+} from "./seo-audit-performance.schema";
+
+import { seoPageDiscoverySchema } from "./seo-page-discovery.schema";
+import { auditDiscoverySchema } from "./seo-sitemap-evidence.schema";
 
 /** Native metrics are owner-only, never part of a public Coworker result. */
 export const nativeSeoMetricsSchema = z
@@ -24,6 +32,8 @@ export const nativeSeoMetricsSchema = z
     provider: z.enum(["ga4", "search_console"]),
     propertyId: z.string().min(1).max(500),
     pageUrls: z.array(seoUrlSchema).min(1).max(SEO_MAX_PAGES),
+    /** Dashboard pages whose Search Analytics filter used a verified www alias. Older snapshots measured the selected URLs. */
+    trafficPageAliases: z.record(seoUrlSchema, seoUrlSchema).optional(),
     channel: seoTrafficChannelSchema,
     /** Search Console search type. Absent on web search reads and on older observations. */
     searchType: seoSearchTypeSchema.optional(),
@@ -38,6 +48,15 @@ export const nativeSeoMetricsSchema = z
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
+    auditMeasuredPages: z
+      .array(auditMeasuredPageSchema)
+      .max(SEO_MAX_PAGES)
+      .optional(),
+    auditPropertyTotals: auditTotalsSchema.optional(),
+    auditPageDiscovery: seoPageDiscoverySchema.optional(),
+    auditDiscovery: auditDiscoverySchema.optional(),
+    auditClickHistory: auditClickHistorySchema.optional(),
+    auditPerformanceComplete: z.boolean().optional(),
     coverage: z.enum(["complete", "partial", "unavailable"]),
     notes: z.array(z.string().max(2000)).max(50),
     metrics: z
@@ -70,6 +89,11 @@ export const nativeSeoMetricsSchema = z
       .optional(),
     /** Daily positions of tracked keywords for the same pages and period. Absent when none were requested. */
     keywordSeries: seoKeywordSeriesSchema.optional(),
+    /**
+     * The keywords of the series after the first 25. Kept apart so that a build from before
+     * 50 keywords skips the sync as unknown keys instead of failing on a longer series.
+     */
+    keywordSeriesMore: seoKeywordSeriesSchema.shape.keywords.optional(),
     /** Search Console totals by country and by device. Absent when the read failed or on Discover and Google News. */
     countries: seoPositionedSearchBreakdownSchema.optional(),
     devices: seoPositionedSearchBreakdownSchema.optional(),
@@ -82,8 +106,32 @@ export const nativeSeoMetricsSchema = z
     feedDevices: seoSearchBreakdownSchema.optional(),
     /** Google Analytics organic key events per selected landing page. Absent when the read failed or on older observations. */
     landingPages: seoLandingPagesSchema.optional(),
+    /** Private collection authority and optional independently verified preceding landing read. */
+    landingEngagementEvidence: z
+      .object({
+        connectionVersion: z.string().regex(/^[a-f0-9]{64}$/),
+        previousUnavailable: z.literal(true).optional(),
+        previous: z
+          .object({
+            from: seoDateSchema,
+            to: seoDateSchema,
+            landingPages: seoLandingPagesSchema,
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
     /** URL Inspection results for the selected pages Google answered for. Absent when none answered. */
     indexedPages: z.array(seoIndexedPageSchema).max(SEO_MAX_PAGES).optional(),
+    /** Original attempt times, including failures. Only actual reads may seed another report. */
+    inspectionCache: z
+      .object({
+        key: z.string().regex(/^[a-f0-9]{64}$/),
+        readUrls: z.array(seoUrlSchema).max(SEO_MAX_PAGES),
+        checkedAt: z.record(seoUrlSchema, dateTimeSchema),
+      })
+      .optional(),
   })
   .strict()
   .refine((input) => input.from <= input.to, "Period ends before it starts")

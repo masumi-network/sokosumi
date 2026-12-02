@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { PassThrough } from "node:stream";
-import test from "node:test";
-
 import { type Instance, render as inkRender } from "ink";
+import { test } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import type { CoreHttpClient } from "../../src/api/http-client.js";
 import {
@@ -54,7 +53,7 @@ test("TUI display values derive from package, config, and OAuth sources", () => 
     apiKeyCreationHint({
       SOKOSUMI_WEB_URL: "https://user:secret@example.test///",
     }),
-    "Create one at https://example.test/connections.",
+    "Create one at https://example.test/developer/api-keys.",
   );
   assert.equal(
     oauthCallbackDisplayUri(),
@@ -296,6 +295,7 @@ test("signed-in home lists Vendors and Workspaces, not a fake Register flow", as
   const cliPromise = runCli([], {
     env: {},
     authManager: signedInAuthManager,
+    interactive: true,
     tuiFn: (options) =>
       renderStatusApp({
         ...options,
@@ -381,6 +381,7 @@ test("Ink solely owns API-key input and Esc/arrow navigation", async () => {
   const cliPromise = runCli([], {
     env: {},
     authManager: createTestAuthManager(),
+    interactive: true,
     tuiFn: (options) => renderStatusApp({ ...options, render }),
   });
   try {
@@ -454,6 +455,7 @@ test("OAuth Escape returns to confirm and allows retry", async () => {
       loginResolvers.push(deferred.resolve);
       return deferred.promise;
     },
+    interactive: true,
     tuiFn: (options) =>
       renderStatusApp({
         ...options,
@@ -595,6 +597,7 @@ test("explicit preprod target skips OAuth target picker", async () => {
     env: {},
     authManager: createTestAuthManager(),
     loginFn: async () => new Promise<never>(() => {}),
+    interactive: true,
     tuiFn: (options) => renderStatusApp({ ...options, render }),
   });
   try {
@@ -604,6 +607,8 @@ test("explicit preprod target skips OAuth target picker", async () => {
     await waitForOutput(terminal.stdout, () => output, "Open browser sign-in?");
     assert.doesNotMatch(output, /Choose OAuth target/);
     assert.match(output, /Target: preprod/);
+    // SOKD-574: the screen says where the commands are.
+    assert.match(output, /sokosumi help lists commands/);
     await sendInput(terminal.stdin, "\t");
     await waitForNextImmediate();
     await waitForNextImmediate();
@@ -663,6 +668,7 @@ test("runCli TUI selection preserves explicit client ID", async () => {
           expiresAt: "2030-01-01T00:00:00.000Z",
         };
       },
+      interactive: true,
       tuiFn: (options) =>
         renderStatusApp({
           ...options,

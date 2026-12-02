@@ -5,12 +5,46 @@ import { SOKO_BOT_NEWSLETTER_SUBSCRIBER_BATCH_MAX } from "../tool-contracts.js";
 import {
   applyVersionCapabilities,
   composeSystemPrompt,
+  composeTurnPreamble,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkill,
+  getSokoBotSkillForVersion,
   getSokoBotVersion,
+  SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_VERSIONS,
   versionShowsResultCards,
 } from "../versions/index.js";
+
+describe("cmo-v3", () => {
+  it("is cmo-v2 with the weekly strategy skill, leaving cmo-v2's untouched", () => {
+    const v2 = getSokoBotVersion("cmo-v2");
+    const v3 = getSokoBotVersion("cmo-v3");
+    expect(v3.skills).toEqual(
+      v2.skills.map((skill) =>
+        skill === "cmo-strategy-patches"
+          ? "cmo-strategy-weekly"
+          : skill === "cmo-production"
+            ? "cmo-production-styles"
+            : skill,
+      ),
+    );
+    // cmo-production carries picture styles itself, so cmo-v1 and cmo-v2 use
+    // the reference library too; cmo-v3's skill never repeats the section.
+    const styles = getSokoBotSkill("cmo-production-styles")?.content ?? "";
+    const production = getSokoBotSkill("cmo-production")?.content ?? "";
+    expect(production).toContain("call find_style_references");
+    expect(styles).toBe(production);
+    expect(styles.split("## Picture styles")).toHaveLength(2);
+    const weekly = getSokoBotSkill("cmo-strategy-weekly")?.content ?? "";
+    const patches = getSokoBotSkill("cmo-strategy-patches")?.content ?? "";
+    expect(weekly).toContain("Do you want to try Google Ads");
+    expect(weekly).toContain("all_in: three a day on X");
+    expect(weekly).toContain("Build every piece from concrete material");
+    expect(weekly).toContain("then each later week with part patch");
+    expect(patches).not.toContain("Do you want to try Google Ads");
+    expect(patches).toContain("all_in: 15 or more a week");
+  });
+});
 
 describe("versions", () => {
   it("have unique ids, known skills, and an existing default", () => {
@@ -51,15 +85,18 @@ describe("versions", () => {
     // The social write tools shipped without prompt coverage: a bot asked
     // "can you post this?" on a read-only turn answered that its social tools
     // were read-only, then created the post when asked directly.
-    const prompt = composeSystemPrompt(
-      getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID),
-    );
-    expect(prompt).toContain("# Social posts");
-    expect(prompt).toMatch(/create_social_post/);
-    expect(prompt).toMatch(
+    const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
+    expect(composeSystemPrompt(version)).toContain("social-posting-account");
+    const skill = getSokoBotSkillForVersion(
+      "social-posting-account",
+      version,
+    ).content;
+    expect(skill).toContain("# Social posts");
+    expect(skill).toMatch(/create_social_post/);
+    expect(skill).toMatch(
       /Reads alone do not mean the capability is read-only/,
     );
-    expect(prompt).toMatch(/ask me to create the post and I will/i);
+    expect(skill).toMatch(/ask me to create the post and I will/i);
   });
 
   it.each(["social-posts", "social", "social-posting-instructions"])(
@@ -116,21 +153,25 @@ describe("versions", () => {
   });
 
   it("tell the default version it can publish to enabled providers", () => {
-    const prompt = composeSystemPrompt(
-      getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID),
-    );
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v33");
-    expect(prompt).toMatch(/Instagram/);
-    expect(prompt).toMatch(/TikTok/);
-    expect(prompt).toContain("enabledProviders");
+    const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
+    const skill = getSokoBotSkillForVersion(
+      "social-posting-account",
+      version,
+    ).content;
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
+    expect(skill).toMatch(/Instagram/);
+    expect(skill).toMatch(/TikTok/);
+    expect(skill).toContain("enabledProviders");
   });
 
   it("teaches the default to take on bulk work instead of declining it", () => {
-    const prompt = composeSystemPrompt(
+    const preamble = composeTurnPreamble(
       getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID),
+      undefined,
+      { clientTurnId: null, occasions: ["MIXED"] },
     );
-    expect(prompt).toContain("start_background_run");
-    expect(prompt).toContain("nextPageToken");
+    expect(preamble).toContain("start_background_run");
+    expect(preamble).toContain("nextPageToken");
     expect(composeSystemPrompt(getSokoBotVersion("v23"))).not.toContain(
       "# Long and bulk work",
     );
@@ -164,10 +205,20 @@ describe("versions", () => {
     );
   });
 
+  it("gives v34 v33's prompt and skills with a stronger model for hard work", () => {
+    const v33 = getSokoBotVersion("v33");
+    const v34 = getSokoBotVersion("v34");
+    expect(v34.model).toBe(v33.model);
+    expect(v34.systemPrompt).toBe(v33.systemPrompt);
+    expect(v34.skills).toEqual(v33.skills);
+    expect(v34.strongModel).toBe("openai/gpt-6.1-terra");
+    expect(v33.strongModel).toBeUndefined();
+  });
+
   it("lets v33 read and follow a Project's posting instructions before drafting", () => {
     const v32 = getSokoBotVersion("v32");
     const v33 = getSokoBotVersion("v33");
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v33");
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
     expect(v33.model).toBe(v32.model);
     expect(v33.systemPrompt).toBe(v32.systemPrompt);
     expect(v33.skills).toEqual(
@@ -335,6 +386,17 @@ describe("versions", () => {
     ).toContain("A lab prompt.");
   });
 
+  it("make a follow-up step a sub-task, not a parent link", () => {
+    const content = getSokoBotSkill("coworker-coordination").content;
+    expect(content).not.toMatch(/`parent`|`child`/);
+    expect(content).toContain("set_task_parent");
+    // A sub-task is hidden from the Taskboard; its parent's checklist shows it.
+    const subtaskSentence = content
+      .split(/(?<=\.)\s/)
+      .find((sentence) => sentence.includes("set_task_parent"));
+    expect(subtaskSentence).toContain("not on the Taskboard");
+  });
+
   it("fall back to the default for unknown ids", () => {
     expect(getSokoBotVersion(null).id).toBe(DEFAULT_SOKO_BOT_VERSION_ID);
     expect(getSokoBotVersion("nope").id).toBe(DEFAULT_SOKO_BOT_VERSION_ID);
@@ -359,5 +421,13 @@ describe("versions", () => {
         "read_memory",
       ]),
     ).toEqual(["create_task"]);
+  });
+
+  it("keeps cmoRouting opt-in and enabled only on cmo-v29 and cmo-v30", () => {
+    expect(
+      [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS]
+        .filter((version) => version.cmoRouting === true)
+        .map((version) => version.id),
+    ).toEqual(["cmo-v29", "cmo-v30"]);
   });
 });

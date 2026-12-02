@@ -12,6 +12,18 @@ import {
 import { getComposio } from "@/clients/composio.client";
 import { adProviderForToolkit } from "@/config/ads-providers";
 import { getEnv } from "@/config/env";
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
+import {
+  compactGitHubToolResult,
+  normalizeGitHubSearchArgs,
+} from "@/lib/soko-bot/github-tool-compact";
+import {
+  EvalWorldRefusal,
+  isEvalIntegrationAccount,
+  isEvalIntegrationToolReadOnly,
+  listEvalIntegrationTools,
+  runEvalIntegrationTool,
+} from "@/services/evals/eval-integration-world";
 
 /** The account and its actual Composio execution identity, independent of UI. */
 export interface ComposioIntegrationAccount {
@@ -37,6 +49,8 @@ export class SokoBotIntegrationError extends Error {
       | "NOT_FOUND"
       | "UNKNOWN_PROVIDER"
       | "UPSTREAM" = "UPSTREAM",
+    /** The Composio call and its HTTP status, for logs that must not carry the message. */
+    readonly details: { operation?: string; status?: number } = {},
   ) {
     super(message);
   }
@@ -75,9 +89,14 @@ export async function withComposio<T>(
         // Not JSON after all; keep the raw text.
       }
     }
+    const status = (error as { status?: unknown } | null)?.status;
     throw new SokoBotIntegrationError(
       `Composio (${what}): ${message}`,
       isComposioMissingResource(error) ? "NOT_FOUND" : "UPSTREAM",
+      {
+        operation: what,
+        ...(typeof status === "number" ? { status } : {}),
+      },
     );
   }
 }
@@ -121,6 +140,29 @@ export function adToolkitRefusal(
     : null;
 }
 
+/**
+ * Read tools a query about their subject always lists first. Composio's search
+ * returns a tool only when it has every word of the query, and at most `limit`
+ * of a toolkit's hundreds, so "pull request merged list repository" found
+ * nothing on GitHub. Slugs are checked against Composio's toolkit.
+ */
+const PINNED_READ_TOOLS: Record<string, { subject: RegExp; slugs: string[] }> =
+  {
+    github: {
+      subject: /\b(pull|prs?|merged?)\b/i,
+      slugs: [
+        "GITHUB_LIST_PULL_REQUESTS",
+        "GITHUB_FIND_PULL_REQUESTS",
+        "GITHUB_GET_A_PULL_REQUEST",
+      ],
+    },
+  };
+
+function pinnedReadToolSlugs(providerId: string, query?: string): string[] {
+  const pinned = PINNED_READ_TOOLS[providerId];
+  return pinned && query && pinned.subject.test(query) ? pinned.slugs : [];
+}
+
 /** Tool descriptors of one toolkit, optionally narrowed by intent words. */
 export async function listIntegrationTools(
   integration: ComposioIntegrationAccount,
@@ -128,14 +170,36 @@ export async function listIntegrationTools(
 ): Promise<SokoBotIntegrationTool[]> {
   const refusal = adToolkitRefusal(integration.provider.id);
   if (refusal) throw new SokoBotIntegrationError(refusal);
+  if (inEvalWorld(integration))
+    return listEvalIntegrationTools(integration.provider.id, options);
   const composio = requireComposio();
-  const tools = await withComposio("list tools", () =>
-    composio.tools.getRawComposioTools({
-      toolkits: [integration.provider.id],
-      search: options.query?.trim() || undefined,
-      limit: options.limit,
-    }),
+  const query = options.query?.trim() || undefined;
+  const pinnedSlugs = pinnedReadToolSlugs(integration.provider.id, query);
+  const [pinned, found] = await withComposio("list tools", () =>
+    Promise.all([
+      pinnedSlugs.length
+        ? // A slug Composio renamed must not take the search down with it.
+          composio.tools
+            .getRawComposioTools({ tools: pinnedSlugs })
+            .catch(() => [])
+        : [],
+      composio.tools.getRawComposioTools({
+        toolkits: [integration.provider.id],
+        search: query,
+        limit: options.limit,
+      }),
+    ]),
   );
+  const first = pinnedSlugs.flatMap(
+    (slug) =>
+      pinned.find(
+        (tool) => tool.slug === slug && tool.tags?.includes(READ_ONLY_TAG),
+      ) ?? [],
+  );
+  const tools = [
+    ...first,
+    ...found.filter((tool) => !first.some((pin) => pin.slug === tool.slug)),
+  ].slice(0, options.limit);
   return tools.map((tool) => ({
     slug: tool.slug,
     name: tool.name,
@@ -143,6 +207,19 @@ export async function listIntegrationTools(
     inputSchema: tool.inputParameters ?? null,
     readOnly: tool.tags?.includes(READ_ONLY_TAG) ?? false,
   }));
+}
+
+/** An empty search once read to a bot as "the account has no such tool". */
+export function integrationToolSearchResult(
+  tools: SokoBotIntegrationTool[],
+  query?: string,
+): { tools: SokoBotIntegrationTool[]; note?: string } {
+  return tools.length || !query?.trim()
+    ? { tools }
+    : {
+        tools,
+        note: "No tool has every word of this query. The account may still have the tool: search again with one or two words, or without a query.",
+      };
 }
 
 /** Runs one toolkit tool as the connected account; mailboxes and ad toolkits are refused. */
@@ -165,11 +242,14 @@ export async function readIntegrationTool(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const slug = integrationToolSlug(integration, tool);
-  const composio = requireComposio();
-  const described = await withComposio("describe tool", () =>
-    composio.tools.getRawComposioToolBySlug(slug),
-  );
-  if (!described.tags?.includes(READ_ONLY_TAG))
+  const readOnly = inEvalWorld(integration)
+    ? evalWorldTool(() =>
+        isEvalIntegrationToolReadOnly(integration.provider.id, slug),
+      )
+    : await withComposio("describe tool", () =>
+        requireComposio().tools.getRawComposioToolBySlug(slug),
+      ).then((described) => described.tags?.includes(READ_ONLY_TAG) ?? false);
+  if (!readOnly)
     throw new SokoBotIntegrationError(
       `${slug} is not marked read-only; a tool that changes something runs through run_integration_tool`,
     );
@@ -209,6 +289,7 @@ async function executeViaRest(
   successful: boolean;
   error: string | null;
   data: Record<string, unknown>;
+  status: number;
 }> {
   const env = getEnv();
   const base = (
@@ -249,7 +330,11 @@ async function executeViaRest(
       typeof body.error === "string"
         ? body.error
         : (body.error?.message ?? `HTTP ${response.status}`);
-    throw new SokoBotIntegrationError(`Composio (${slug}): ${message}`);
+    throw new SokoBotIntegrationError(
+      `Composio (${slug}): ${message}`,
+      "UPSTREAM",
+      { operation: slug, status: response.status },
+    );
   }
   return {
     successful: body.successful ?? false,
@@ -258,6 +343,7 @@ async function executeViaRest(
         ? body.error
         : (body.error?.message ?? null),
     data: body.data ?? {},
+    status: response.status,
   };
 }
 
@@ -267,7 +353,7 @@ async function executeViaRest(
  * were never recorded. Keys drop time-window arguments so a recording made
  * today still matches tomorrow's request.
  */
-function fixtureMode(): "record" | "replay" | null {
+export function integrationFixtureMode(): "record" | "replay" | null {
   const mode = process.env.SOKO_BOT_INTEGRATION_FIXTURES;
   return mode === "record" || mode === "replay" ? mode : null;
 }
@@ -304,20 +390,54 @@ function fixtureKey(slug: string, args: Record<string, unknown>): string {
   return `${slug}.${hash}`;
 }
 
+/**
+ * Whether this account belongs to the eval world. An eval account is never
+ * sent to Composio, wherever the call comes from, and an eval lane's turn
+ * may never use a real account: either would reach outside the benchmark.
+ */
+function inEvalWorld(integration: ComposioIntegrationAccount): boolean {
+  if (isEvalIntegrationAccount(integration.composioAccountId)) return true;
+  if (evalWorldWorkspace())
+    throw new SokoBotIntegrationError(
+      "An eval lane cannot use a real connected account",
+      "IDENTITY_MISMATCH",
+    );
+  return false;
+}
+
+function evalWorldTool<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    throw new SokoBotIntegrationError(
+      error instanceof Error ? error.message : "Not available",
+      error instanceof EvalWorldRefusal ? "NOT_FOUND" : "UPSTREAM",
+    );
+  }
+}
+
 export async function executeIntegrationTool(
   integration: ComposioIntegrationAccount,
   slug: string,
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  const mode = fixtureMode();
-  const key = fixtureKey(slug, args);
+  const normalizedArgs = normalizeGitHubSearchArgs(slug, args);
+  if (inEvalWorld(integration))
+    return compactGitHubToolResult(
+      slug,
+      evalWorldTool(() =>
+        runEvalIntegrationTool(integration.provider.id, slug, normalizedArgs),
+      ),
+    );
+  const mode = integrationFixtureMode();
+  const key = fixtureKey(slug, normalizedArgs);
   const file = path.join(fixtureDir(), `${key}.json`);
   if (mode === "replay") {
     try {
       const recorded = JSON.parse(await fs.readFile(file, "utf8")) as {
         data: Record<string, unknown>;
       };
-      return recorded.data;
+      return compactGitHubToolResult(slug, recorded.data);
     } catch {
       // A listing may fall back to any recording of the same tool — the bot
       // phrases queries freely — but fetching one id must not, or replay
@@ -331,7 +451,7 @@ export async function executeIntegrationTool(
         const recorded = JSON.parse(
           await fs.readFile(path.join(fixtureDir(), sibling), "utf8"),
         ) as { data: Record<string, unknown> };
-        return recorded.data;
+        return compactGitHubToolResult(slug, recorded.data);
       }
       throw new SokoBotIntegrationError(
         `No recording for ${slug} (${key}); run the lab with --record first`,
@@ -342,11 +462,13 @@ export async function executeIntegrationTool(
   // The SDK refuses `version: "latest"` for manual execution; the REST API
   // accepts it, so call it directly with the same key.
   const result = await withComposio(slug, () =>
-    executeViaRest(integration, slug, args),
+    executeViaRest(integration, slug, normalizedArgs),
   );
   if (!result.successful) {
     throw new SokoBotIntegrationError(
       `${integration.provider.name}: ${result.error ?? "request failed"}`,
+      "UPSTREAM",
+      { operation: slug, status: result.status },
     );
   }
   if (mode === "record") {
@@ -354,11 +476,16 @@ export async function executeIntegrationTool(
     await fs.writeFile(
       file,
       JSON.stringify(
-        { slug, args, recordedAt: new Date().toISOString(), data: result.data },
+        {
+          slug,
+          args: normalizedArgs,
+          recordedAt: new Date().toISOString(),
+          data: result.data,
+        },
         null,
         2,
       ),
     );
   }
-  return result.data;
+  return compactGitHubToolResult(slug, result.data);
 }

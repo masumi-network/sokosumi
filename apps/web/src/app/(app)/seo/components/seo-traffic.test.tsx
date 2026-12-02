@@ -1,4 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { SEO_STATISTICS_SEARCH_CONSOLE_FINAL_DATA_NOTE } from "@sokosumi/utils";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -13,7 +14,13 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
-import { seoTestMetric, seoTestWorkspace } from "./seo-test-fixture";
+import { SeoSiteTrafficReportView } from "./seo-site-traffic";
+import {
+  SEO_TEST_PROJECT,
+  seoTestMetric,
+  seoTestWorkspace,
+} from "./seo-test-fixture";
+import { seoKeyEvents } from "./seo-traffic-model";
 import { SeoWorkspace } from "./seo-workspace";
 
 const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }));
@@ -31,19 +38,108 @@ vi.mock("next/navigation", async () => ({
 }));
 
 const clients: QueryClient[] = [];
+/** Workspace reads of the current test, and a wait the traffic route does before it answers. */
+let workspaceReads = 0;
+let beforeTraffic: (() => Promise<void>) | undefined;
 function renderTraffic(
   workspace: ProjectSeoWorkspace,
   searchParams = "",
   searchConnected = false,
+  searchConsoleStatus?: Promise<Response>,
+  propertyIds?: string[],
 ) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 0 } },
+    defaultOptions: {
+      queries: { retry: false, staleTime: 0, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   clients.push(client);
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input, "https://web.test");
+      if (
+        searchConsoleStatus &&
+        url.pathname.endsWith("/connections/search_console")
+      )
+        return searchConsoleStatus;
+      if (url.pathname.endsWith("/statistics/traffic")) {
+        await beforeTraffic?.();
+        const { scope, from, to, pageUrls, propertyId } = JSON.parse(
+          String(init?.body),
+        );
+        const site = scope === "site";
+        const noDays = Boolean(workspace.brandTerms?.includes("nodays"));
+        // The term "older" stands for a list that another tab replaced after this one loaded:
+        // Core splits by the saved list, and the next workspace read returns that list.
+        const replaced = Boolean(workspace.brandTerms?.includes("older"));
+        if (replaced) workspace.brandTerms = ["newer"];
+        const madeWith = replaced
+          ? ["newer"]
+          : workspace.brandTerms?.includes("other-list")
+            ? ["never saved here"]
+            : // One term of two lines is not the list of its two lines.
+              workspace.brandTerms?.flatMap((term) => term.split("\n"));
+        const home = {
+          url: "https://www.example.com/",
+          clicks: 3,
+          impressions: 78,
+        };
+        const about = {
+          url: "https://example.com/about",
+          clicks: 6,
+          impressions: 12,
+        };
+        const aboutOnly = pageUrls?.length === 1 && pageUrls[0] === about.url;
+        const totals = site
+          ? { clicks: 9, impressions: 90 }
+          : aboutOnly
+            ? { clicks: 6, impressions: 12 }
+            : { clicks: 3, impressions: 78 };
+        return Response.json({
+          site: "example.com",
+          propertyId,
+          from,
+          to,
+          limited: false,
+          totals,
+          // The term "nodays" stands for a report whose daily read failed.
+          ...(!noDays && { daily: [{ date: from, ...totals }] }),
+          ...(workspace.brandTerms?.length && {
+            brand: {
+              limited: false,
+              // The term "legacy" stands for a Core from before the split named its terms.
+              ...(!workspace.brandTerms?.includes("legacy") && {
+                terms: madeWith,
+              }),
+              daily: noDays
+                ? []
+                : [
+                    {
+                      date: from,
+                      branded: { clicks: 2, impressions: 20 },
+                      nonBranded: { clicks: 1, impressions: 10 },
+                    },
+                  ],
+            },
+          }),
+          pages: [
+            ...(!aboutOnly
+              ? [
+                  {
+                    ...home,
+                    submitted: ["https://example.com/"],
+                    variants: [home],
+                  },
+                ]
+              : []),
+            ...(site || aboutOnly
+              ? [{ ...about, submitted: [], variants: [about] }]
+              : []),
+          ],
+        });
+      }
       if (init?.method === "POST" && url.pathname.endsWith("/statistics"))
         return Response.json(null);
       if (searchConnected && url.pathname.includes("/connections/")) {
@@ -60,8 +156,12 @@ function renderTraffic(
           provider: "search_console",
           status: "available",
           reason: null,
-          properties: [{ id: "sc-domain:example.com", name: "example.com" }],
+          properties: propertyIds?.map((id) => ({ id, name: id })) ?? [
+            { id: "sc-domain:second-site.test", name: "second-site.test" },
+            { id: "sc-domain:example.com", name: "example.com" },
+          ],
         });
+      workspaceReads++;
       return Response.json(workspace);
     }),
   );
@@ -85,14 +185,428 @@ function renderTraffic(
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  workspaceReads = 0;
+  beforeTraffic = undefined;
 });
 afterEach(() => {
+  sessionStorage.clear();
   cleanup();
   for (const client of clients.splice(0)) client.clear();
   vi.unstubAllGlobals();
 });
 
+it("ranks five pages at a time and keeps Google's total when only some pages were returned", async () => {
+  const pages = Array.from({ length: 7 }, (_, i) => {
+    const row = {
+      url: `https://www.example.com/page-${i}`,
+      clicks: 6 - i,
+      impressions: i * 10,
+    };
+    return { ...row, submitted: [], variants: [row] };
+  });
+  render(
+    <NextIntlClientProvider
+      locale="en"
+      timeZone="UTC"
+      messages={messages}
+      formats={createFormats()}
+    >
+      <SeoSiteTrafficReportView
+        report={{
+          site: "example.com",
+          propertyId: "sc-domain:example.com",
+          from: "2026-08-22",
+          to: "2026-11-19",
+          totals: { clicks: 50, impressions: 800 },
+          limited: true,
+          pages,
+        }}
+      />
+    </NextIntlClientProvider>,
+  );
+  expect(screen.getByText("800", { selector: "dd" })).toBeVisible();
+  expect(screen.getAllByRole("row")).toHaveLength(6);
+  expect(within(screen.getByRole("table")).queryByText("/page-6")).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Show more pages" }),
+  );
+  expect(within(screen.getByRole("table")).getByText("/page-6")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Show more pages" })).toBeNull();
+});
+
+it("opens a daily chart when the newest provider only has totals", () => {
+  const workspace = seoTestWorkspace();
+  workspace.metrics = [
+    { ...seoTestMetric(), points: [] },
+    {
+      ...seoTestMetric(),
+      id: "ga4:sessions",
+      source: "ga4",
+      key: "sessions",
+      label: "Sessions",
+      observedAt: new Date("2026-01-02T00:00:00Z"),
+    },
+  ];
+  renderTraffic(workspace);
+  expect(screen.getByText("Sessions per day")).toBeVisible();
+});
+
+it("keeps the setup prompt out of view while the first Search Console report loads", async () => {
+  const report = Promise.withResolvers<void>();
+  beforeTraffic = () => report.promise;
+  const status = Promise.withResolvers<Response>();
+  renderTraffic(seoTestWorkspace(), "", true, status.promise);
+  expect(screen.queryByText("See how these pages perform")).toBeNull();
+  status.resolve(
+    Response.json({
+      provider: "search_console",
+      status: "connected",
+      source: "native",
+      name: "Google",
+    }),
+  );
+  await screen.findByRole("combobox", { name: "Traffic filter" });
+
+  await screen.findByText("Loading Search Console traffic.");
+  expect(screen.queryByText("See how these pages perform")).toBeNull();
+
+  report.resolve();
+  expect(
+    await screen.findByRole("heading", { name: "Daily search traffic" }),
+  ).toBeVisible();
+  expect(screen.queryByText("Loading Search Console traffic.")).toBeNull();
+});
+
+it("loads the whole website when the workspace also tracks a different domain and more than ten pages", async () => {
+  const workspace = seoTestWorkspace();
+  const home = workspace.pages[0];
+  const extra = Array.from({ length: 12 }, (_, i) => ({
+    ...home,
+    id: crypto.randomUUID(),
+    url: i === 0 ? "https://second-site.test/" : home.url + i,
+  }));
+  workspace.pages.push(...extra);
+  workspace.scope.pageIds.push(...extra.map((page) => page.id));
+  renderTraffic(workspace, "", true);
+  expect(await screen.findByText("90", { selector: "dd" })).toBeVisible();
+  const call = vi
+    .mocked(fetch)
+    .mock.calls.find(([url]) => String(url).endsWith("/statistics/traffic"));
+  const body = JSON.parse(String(call?.[1]?.body));
+  expect(body.propertyId).toBe("sc-domain:example.com");
+  expect(body.pageIds).toHaveLength(10);
+  expect(body.pageIds).not.toContain(extra[0].id);
+});
+it("opens traffic for the current website and narrows it to the selected page and its verified URL", async () => {
+  const workspace = seoTestWorkspace();
+  renderTraffic(workspace, "&to=2024-03-01", true);
+  const user = userEvent.setup();
+  const filter = await screen.findByRole("combobox", {
+    name: "Traffic filter",
+  });
+  expect(filter).toHaveTextContent("Whole site");
+  const ranking = () =>
+    screen
+      .getByRole("heading", { name: "Traffic by page" })
+      .closest("section")!;
+  const daily = () =>
+    screen
+      .getByRole("heading", { name: "Daily search traffic" })
+      .closest("section")!;
+  expect(await screen.findByText("90", { selector: "dd" })).toBeVisible();
+  expect(within(ranking()).getAllByRole("row")[1]).toHaveTextContent("/about");
+  await user.click(
+    within(ranking()).getByRole("button", { name: "Times shown" }),
+  );
+  expect(within(ranking()).getAllByRole("row")[1]).toHaveTextContent(
+    "Home page",
+  );
+  await user.click(filter);
+  await user.click(screen.getByRole("option", { name: "Selected pages" }));
+  expect(await screen.findByText("78", { selector: "dd" })).toBeVisible();
+  await user.click(ranking().querySelector("summary")!);
+  expect(
+    within(ranking()).getByRole("link", { name: "https://example.com/" }),
+  ).toBeVisible();
+  expect(
+    within(ranking()).queryByRole("link", {
+      name: "https://example.com/about",
+    }),
+  ).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Choose pages (1)" }));
+  await user.click(
+    screen.getByRole("checkbox", { name: "https://www.example.com/" }),
+  );
+  await user.click(
+    screen.getByRole("checkbox", { name: "https://example.com/about" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Apply filter" }));
+  expect(await screen.findByText("12", { selector: "dd" })).toBeVisible();
+  expect(within(daily()).getByRole("table")).toHaveTextContent("12");
+  expect(
+    within(ranking()).getByRole("link", { name: "https://example.com/about" }),
+  ).toBeVisible();
+  expect(
+    within(ranking()).queryByRole("link", { name: "https://www.example.com/" }),
+  ).toBeNull();
+  const calls = vi
+    .mocked(fetch)
+    .mock.calls.filter(([url]) => String(url).endsWith("/statistics/traffic"))
+    .map(([, init]) => JSON.parse(String(init?.body)));
+  expect(calls[0]).toMatchObject({ from: "2023-12-03", to: "2024-03-01" });
+  expect(calls.map(({ scope, propertyId }) => [scope, propertyId])).toEqual([
+    ["site", "sc-domain:example.com"],
+    ["selected", "sc-domain:example.com"],
+    ["selected", "sc-domain:example.com"],
+  ]);
+  expect(calls.at(-1)).toMatchObject({
+    pageUrls: ["https://example.com/about"],
+    includeDaily: true,
+  });
+  cleanup();
+  renderTraffic(workspace, "&to=2024-03-01&trafficScope=selected", true);
+  expect(await screen.findByText("12", { selector: "dd" })).toBeVisible();
+  expect(within(daily()).getByRole("table")).toHaveTextContent("12");
+});
+
+it("keeps a property covering both a tracked and a discovered page in a mixed selection", async () => {
+  const user = userEvent.setup();
+  const workspace = seoTestWorkspace();
+  const root = "https://example.com/";
+  const blog = root + "blog/";
+  workspace.pages[0].url = blog + "post";
+  workspace.pages.push({
+    ...workspace.pages[0],
+    id: crypto.randomUUID(),
+    url: root,
+  });
+  renderTraffic(workspace, "", true, undefined, [root, blog]);
+  await screen.findByText("90", { selector: "dd" });
+  await user.click(screen.getByRole("combobox", { name: "Traffic filter" }));
+  await user.click(screen.getByRole("option", { name: "Selected pages" }));
+  await user.click(screen.getByRole("button", { name: "Choose pages (1)" }));
+  await user.click(screen.getByRole("checkbox", { name: root + "about" }));
+  await user.click(screen.getByRole("button", { name: "Apply filter" }));
+  await waitFor(() =>
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) =>
+          String(url).endsWith("/statistics/traffic"),
+        )
+        .map(([, init]) => JSON.parse(String(init?.body)))
+        .at(-1),
+    ).toMatchObject({
+      scope: "selected",
+      propertyId: root,
+      pageUrls: [root + "about", blog + "post"],
+    }),
+  );
+});
+
 describe("SEO Traffic search type", () => {
+  it("keeps an unfinished or failed connection check distinct from a disconnected account", async () => {
+    const response = Promise.withResolvers<Response>();
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [
+      {
+        ...seoTestMetric(),
+        source: "ga4",
+        key: "sessions",
+        propertyId: "properties/1",
+      },
+    ];
+    renderTraffic(workspace, "", false, response.promise);
+    const section = screen
+      .getByRole("heading", { name: "Search Console queries" })
+      .closest("section");
+    if (!section) throw new Error("Missing search queries section");
+    const queries = within(section);
+    expect(queries.queryByText("Search Console is not connected")).toBeNull();
+    response.resolve(new Response(null, { status: 503 }));
+    expect(
+      await screen.findByText("Could not read traffic for this selection."),
+    ).toBeVisible();
+    await userEvent.click(screen.getByText("Saved reports for tracked pages"));
+    const failed = await screen.findByText("Could not check this connection.");
+    expect(failed).toBeVisible();
+    // One owner for the one failed read: the Traffic report's button, not a second one here.
+    expect(within(failed.closest("section")!).queryByRole("button")).toBeNull();
+    const connectionReads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) =>
+          String(url).endsWith("/connections/search_console"),
+        ).length;
+    const before = connectionReads();
+    const report = screen
+      .getByText("Could not read traffic for this selection.")
+      .closest<HTMLElement>("[role='status']");
+    if (!report) throw new Error("Missing failed traffic report");
+    await userEvent.click(
+      within(report).getByRole("button", { name: "Try again" }),
+    );
+    await waitFor(() => expect(connectionReads()).toBe(before + 1));
+  });
+
+  it("shows the queries as loading, not as a setup prompt, while the connection is read", async () => {
+    const response = Promise.withResolvers<Response>();
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [
+      {
+        ...seoTestMetric(),
+        source: "ga4",
+        key: "sessions",
+        propertyId: "properties/1",
+      },
+    ];
+    renderTraffic(workspace, "", false, response.promise);
+    const section = screen
+      .getByRole("heading", { name: "Search Console queries" })
+      .closest("section");
+    if (!section) throw new Error("Missing search queries section");
+    const queries = within(section);
+    const loading = queries.getByRole("status");
+    expect(loading).not.toHaveAttribute("aria-busy", "true");
+    expect(loading).toHaveTextContent("Loading Search Console queries.");
+    expect(loading.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    // No cause is named and no connection is offered: the connection is not read yet.
+    expect(queries.queryByRole("button")).toBeNull();
+    expect(queries.queryByText("Search Console", { exact: true })).toBeNull();
+    response.resolve(
+      Response.json({
+        provider: "search_console",
+        name: "Search Console",
+        status: "not_connected",
+        source: "none",
+        canResume: false,
+        pendingConnectionId: null,
+      }),
+    );
+    expect(
+      await queries.findByText("Search Console is not connected"),
+    ).toBeVisible();
+    expect(queries.queryByRole("status")).toBeNull();
+  });
+
+  it("shows a scoped Search Console investigation only for complete matched weeks from the personal workspace", async () => {
+    const workspace = seoTestWorkspace();
+    workspace.sharing = "personal";
+    workspace.metrics = (["clicks", "impressions", "position"] as const).map(
+      (key) => ({
+        ...seoTestMetric(),
+        id: "verified-read:" + key,
+        coverage: "partial",
+        notes: [SEO_STATISTICS_SEARCH_CONSOLE_FINAL_DATA_NOTE],
+        key,
+        unit: key === "position" ? "position" : "count",
+        source: "search_console",
+        from: "2026-01-01",
+        to: "2026-01-14",
+        timeZone: "America/Los_Angeles",
+        observedAt: new Date("2026-01-18T12:00:00Z"),
+        propertyId: "sc-domain:example.com",
+        points: Array.from({ length: 14 }, (_, i) => ({
+          date: "2026-01-" + String(i + 1).padStart(2, "0"),
+          value:
+            key === "clicks"
+              ? i < 7
+                ? 10
+                : 6
+              : key === "impressions"
+                ? 100
+                : 5,
+        })),
+      }),
+    );
+    const headline = "Clicks fell while impressions held up";
+    const ui = renderTraffic(workspace);
+    expect(
+      await screen.findByRole("heading", { name: headline }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/1 selected page on sc-domain:example.com/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/70 clicks, 700 impressions, average position 5/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/42 clicks, 700 impressions, average position 5/),
+    ).toBeVisible();
+    ui.unmount();
+    workspace.sharing = "organization";
+    const shared = renderTraffic(workspace);
+    expect(
+      screen.queryByRole("heading", { name: headline }),
+    ).not.toBeInTheDocument();
+    shared.unmount();
+    workspace.sharing = "personal";
+    workspace.metrics[2].points[10].value = null;
+    const missing = renderTraffic(workspace);
+    expect(
+      screen.queryByRole("heading", { name: headline }),
+    ).not.toBeInTheDocument();
+    missing.unmount();
+    workspace.metrics[2].points[10].value = 5;
+    workspace.metrics[2].id = "different-read:position";
+    renderTraffic(workspace);
+    expect(
+      screen.queryByRole("heading", { name: headline }),
+    ).not.toBeInTheDocument();
+  });
+  it("explains a shift in organic landing mix without reporting better engagement on individual pages", async () => {
+    const workspace = seoTestWorkspace();
+    workspace.landingEngagementChange = {
+      propertyId: "properties/31",
+      timeZone: "Europe/Madrid",
+      pageCount: 2,
+      before: {
+        from: "2025-05-01",
+        to: "2025-05-28",
+        sessions: 100,
+        observationId: "f1111111-1111-4111-8111-111111111111",
+      },
+      after: {
+        from: "2025-05-29",
+        to: "2025-06-25",
+        sessions: 100,
+        observationId: "f2222222-2222-4222-8222-222222222222",
+      },
+      engagementSecondsPerSession: {
+        before: 72,
+        after: 132,
+        withinPageChange: 0,
+        mixChange: 60,
+      },
+      viewsPerSession: {
+        before: 1.2,
+        after: 2.2,
+        withinPageChange: 0,
+        mixChange: 1,
+      },
+    };
+    renderTraffic(workspace, "&channel=organic");
+    expect(
+      await screen.findByRole("heading", {
+        name: "What changed in organic visits",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        /distribution of visits across landing pages accounted for the change/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Compare which entry pages gained visits/),
+    ).toBeVisible();
+    await userEvent.setup().click(screen.getByText("Why this recommendation"));
+    const row = screen.getByRole("row", {
+      name: /Engagement seconds per session/,
+    });
+    expect(within(row).getByText("72")).toBeVisible();
+    expect(within(row).getByText("132")).toBeVisible();
+    expect(within(row).getByText("+60")).toBeVisible();
+  });
   it.each(["ga4", "search_console"] as const)(
     "labels the full %s aggregate period when the last day had no traffic",
     (source) => {
@@ -109,7 +623,7 @@ describe("SEO Traffic search type", () => {
       ];
       renderTraffic(workspace);
       const section = screen
-        .getByRole("heading", { name: "Traffic" })
+        .getByRole("heading", { name: "Traffic for selected pages" })
         .closest("section");
       if (!section) throw new Error("Measurements section missing");
       expect(within(section).getByText(/Jan 1.*2, 2026/)).toBeVisible();
@@ -136,6 +650,30 @@ describe("SEO Traffic search type", () => {
     analytics.metrics = [{ ...seoTestMetric(), source: "ga4" }];
     renderTraffic(analytics);
     expect(screen.queryByRole("combobox", { name: "Search type" })).toBeNull();
+  });
+
+  it("keeps the channel on Traffic: another tab hides and clears it", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [{ ...seoTestMetric(), source: "ga4", channel: "all" }];
+    renderTraffic(workspace, "&channel=all");
+    expect(screen.getByRole("combobox", { name: "Traffic" })).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Actions" }));
+    // The workspace read: the only call with a query right after the owner's SEO path.
+    const reads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([url]) => String(url))
+        .filter((url) =>
+          url.includes(`/api/projects/${SEO_TEST_PROJECT}/seo?`),
+        );
+    await waitFor(() => expect(reads().at(-1)).not.toContain("channel"));
+    expect(reads().some((url) => url.includes("channel=all"))).toBe(true);
+    expect(screen.queryByRole("combobox", { name: "Traffic" })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Traffic" }));
+    expect(
+      await screen.findByRole("combobox", { name: "Traffic" }),
+    ).toHaveTextContent("All measured segments");
   });
 
   it("keeps the search type on Traffic: another tab reads web search and clears it", async () => {
@@ -282,9 +820,14 @@ function twoPageWorkspace() {
   };
   return workspace;
 }
-function landingPages(rows: Array<{ pageUrl: string; keyEvents: number }>) {
+function landingPages(
+  rows: Array<{ pageUrl: string; keyEvents: number }>,
+  // The pages the read asked for: both pages of the workspace.
+  pageUrls = ["https://example.com/", "https://example.com/shop"],
+) {
   return {
     channel: "organic" as const,
+    pageUrls,
     observationId: "0b6f6a3e-1c55-4b1a-9a43-1f3d2c4b5a69",
     propertyId: "properties/123",
     from: "2026-01-01",
@@ -314,9 +857,30 @@ describe("SEO Traffic key events", () => {
     ).toBeVisible();
     const shop = table.getByRole("row", { name: /example\.com\/shop/ });
     expect(within(shop).getAllByRole("cell").at(-2)).toHaveTextContent("3");
+    // The read asked for the home page and Google Analytics has no row for it: no organic session, so 0.
+    const home = table.getByRole("row", { name: /example\.com\/(?!shop)/ });
+    expect(within(home).getAllByRole("cell").at(-2)).toHaveTextContent(/^0$/);
     expect(topPagesTable()).not.toHaveTextContent("recorded no key events");
     // The key events read names its own period beside the Search Console one.
     expect(topPagesTable()).toHaveTextContent(/Key events \(organic\) Jan 1/);
+  });
+
+  it("gives no number to a page the read did not ask for, and joins a page written with www and a slash", () => {
+    const workspace = twoPageWorkspace();
+    workspace.landingPages = landingPages(
+      // Google Analytics names the page with "www." and a trailing slash; Search Console does not.
+      [{ pageUrl: "https://www.example.com/shop/", keyEvents: 3 }],
+      ["https://www.example.com/shop/"],
+    );
+    renderTraffic(workspace);
+    const table = within(topPagesTable());
+    const shop = table.getByRole("row", { name: /example\.com\/shop/ });
+    expect(within(shop).getAllByRole("cell").at(-2)).toHaveTextContent("3");
+    // The home page was not in the read: 0 would claim a measurement nobody made.
+    const home = table.getByRole("row", { name: /example\.com\/(?!shop)/ });
+    expect(within(home).getAllByRole("cell").at(-2)).toHaveTextContent(
+      "Not in this read",
+    );
   });
 
   it("says a page left out of the landing read was not read", () => {
@@ -333,6 +897,47 @@ describe("SEO Traffic key events", () => {
     );
     const shop = table.getByRole("row", { name: /example\.com\/shop/ });
     expect(within(shop).getAllByRole("cell").at(-2)).toHaveTextContent("3");
+  });
+
+  it("reads a page by its URL as written before another spelling, and takes a value that is no URL", () => {
+    const read = seoKeyEvents({
+      ...landingPages(
+        [{ pageUrl: "https://example.com/shop", keyEvents: 3 }],
+        ["https://example.com/shop", "https://example.com/blog/"],
+      ),
+      skippedUrls: ["https://example.com/shop/"],
+    });
+    // The row's own spelling keeps its number; the spelling the read left out says so.
+    expect(read?.cell("https://example.com/shop")).toBe(3);
+    expect(read?.cell("https://example.com/shop/")).toBe(
+      "traffic.keyEventsNotRead",
+    );
+    // Another spelling of a selected page with no row is the same page: a measured 0.
+    expect(read?.cell("https://www.example.com/blog")).toBe(0);
+    // A selected page whose row has another spelling keeps the row's number.
+    expect(read?.cell("https://www.example.com/shop")).toBe(3);
+    expect(read?.cell("/shop")).toBe("traffic.keyEventsNotSelected");
+    // A page the read left out, under another spelling and with no row, is not read: 0 would be a claim.
+    const left = seoKeyEvents({
+      ...landingPages([], ["https://example.com/shop/"]),
+      skippedUrls: ["https://example.com/shop/"],
+    });
+    expect(left?.cell("https://www.example.com/shop")).toBe(
+      "traffic.keyEventsNotRead",
+    );
+    // An AI assistant read from an older Core version is no organic count.
+    expect(
+      seoKeyEvents({ ...landingPages([]), channel: "ai_assistant" as never }),
+    ).toBeNull();
+    // A response of an older Core version has no pageUrls: the row keeps its number, no page gets a 0.
+    const { pageUrls: _, ...older } = landingPages([
+      { pageUrl: "https://example.com/shop", keyEvents: 3 },
+    ]);
+    const old = seoKeyEvents(older as ReturnType<typeof landingPages>);
+    expect(old?.cell("https://example.com/shop/")).toBe(3);
+    expect(old?.cell("https://example.com/")).toBe(
+      "traffic.keyEventsNotSelected",
+    );
   });
 
   it("says when Google Analytics recorded no key events and shows no column without a read", () => {
@@ -355,20 +960,21 @@ describe("SEO Traffic key events", () => {
 });
 
 describe("SEO Traffic AI assistant channel", () => {
-  it("reads AI assistant traffic when that channel is chosen and names its key events", async () => {
+  it("reads AI assistant traffic when that channel is chosen, and keeps its key events out of the organic column", async () => {
     const user = userEvent.setup();
     const workspace = twoPageWorkspace();
     workspace.metrics.push({ ...seoTestMetric(), source: "ga4" });
-    workspace.landingPages = {
+    workspace.aiAssistantPages = {
       ...landingPages([{ pageUrl: "https://example.com/", keyEvents: 1 }]),
       channel: "ai_assistant",
     };
     renderTraffic(workspace);
+    // The Top pages rows are organic search: an AI assistant read gives them no key events column.
     expect(
-      within(topPagesTable()).getByRole("columnheader", {
-        name: "Key events (AI assistants)",
+      within(topPagesTable()).queryByRole("columnheader", {
+        name: /Key events/,
       }),
-    ).toBeVisible();
+    ).toBeNull();
     await user.click(screen.getByRole("combobox", { name: "Traffic" }));
     await user.click(
       screen.getByRole("option", {
@@ -390,9 +996,9 @@ describe("SEO Traffic AI assistants", () => {
     workspace.metrics = [
       { ...seoTestMetric(), source: "ga4", channel: "ai_assistant" },
     ];
-    workspace.landingPages = {
+    const assistants = {
       ...landingPages([{ pageUrl: "https://example.com/", keyEvents: 1 }]),
-      channel: "ai_assistant",
+      channel: "ai_assistant" as const,
       sources: [
         {
           pageUrl: "https://example.com/",
@@ -409,6 +1015,7 @@ describe("SEO Traffic AI assistants", () => {
       ],
       truncated: false,
     };
+    workspace.aiAssistantPages = assistants;
     renderTraffic(workspace, "&channel=ai_assistant");
     const section = screen
       .getByRole("heading", { name: "AI assistants" })
@@ -420,11 +1027,7 @@ describe("SEO Traffic AI assistants", () => {
       within(section).getByRole("row", { name: /perplexity\.ai/ }),
     ).toBeVisible();
     cleanup();
-    workspace.landingPages = {
-      ...workspace.landingPages,
-      rows: [],
-      sources: [],
-    };
+    workspace.aiAssistantPages = { ...assistants, rows: [], sources: [] };
     renderTraffic(workspace, "&channel=ai_assistant");
     expect(screen.getByText("No AI Assistant channel data")).toBeVisible();
     // An empty read is no key events claim either.
@@ -447,6 +1050,16 @@ describe("SEO Traffic branded split", () => {
     if (terms) workspace.brandTerms = terms;
     return workspace;
   }
+  /** The term editor opens on the list the workspace holds. */
+  async function expectTermEditor(
+    section: ReturnType<typeof within>,
+    terms: string,
+  ) {
+    await userEvent.click(
+      section.getByRole("button", { name: "Edit brand terms" }),
+    );
+    expect(section.getByLabelText("Brand terms")).toHaveValue(terms);
+  }
   const queriesSection = () => {
     const section = screen
       .getByRole("heading", { name: "Search Console queries" })
@@ -459,7 +1072,7 @@ describe("SEO Traffic branded split", () => {
     const user = userEvent.setup();
     renderTraffic(brandWorkspace(["acme"]));
     expect(screen.getByTestId("seo-brand-totals")).toHaveTextContent(
-      "Listed queries: 9 clicks branded, 6 clicks non-branded",
+      "Listed queries: 9 clicks branded (60%), 6 clicks non-branded (40%)",
     );
     await user.click(screen.getByRole("button", { name: "Branded" }));
     expect(queriesSection().getByText("Acmé shoes")).toBeVisible();
@@ -467,6 +1080,149 @@ describe("SEO Traffic branded split", () => {
     await user.click(screen.getByRole("button", { name: "Non-branded" }));
     expect(queriesSection().queryByText("Acmé shoes")).toBeNull();
     expect(queriesSection().getByText("example shop")).toBeVisible();
+  });
+
+  it("shows the site split with the traffic that has no listed query", async () => {
+    const user = userEvent.setup();
+    renderTraffic(brandWorkspace(["acme"]), "", true);
+    const heading = await screen.findByRole("heading", { name: "Brand split" });
+    const section = within(heading.closest("section") as HTMLElement);
+    // 90 impressions in total: 20 branded, 10 non-branded, 60 under no query.
+    const part = (name: string) =>
+      section.getByRole("button", { name }).closest("div");
+    expect(part("Branded")).toHaveTextContent("20 22%");
+    expect(part("Non-branded")).toHaveTextContent("10 11%");
+    expect(part("No query listed")).toHaveTextContent("60 67%");
+    await user.click(section.getByRole("button", { name: "No query listed" }));
+    expect(section.getByRole("table")).toHaveTextContent(
+      "No query listed · Times shown",
+    );
+    expect(section.getByRole("table")).toHaveTextContent("60");
+  });
+
+  it("shows the split without a chart when no day has data", async () => {
+    renderTraffic(brandWorkspace(["nodays"]), "", true);
+    const heading = await screen.findByRole("heading", { name: "Brand split" });
+    const section = within(heading.closest("section") as HTMLElement);
+    expect(section.getByRole("button", { name: "Branded" })).toBeVisible();
+    expect(section.queryByRole("table")).toBeNull();
+  });
+
+  it("reads the term list again when Core split by a newer one", async () => {
+    // The reads of the first render end before the report answers. Only the report can
+    // then start the workspace read that brings the newer list.
+    let readsBefore = -1;
+    beforeTraffic = async () => {
+      if (readsBefore >= 0) return;
+      await waitFor(() => expect(workspaceReads).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      readsBefore = workspaceReads;
+    };
+    renderTraffic(brandWorkspace(["older"]), "", true);
+    const heading = await screen.findByRole("heading", { name: "Brand split" });
+    const section = within(heading.closest("section") as HTMLElement);
+    expect(
+      await section.findByRole("button", { name: "Branded" }),
+    ).toBeVisible();
+    expect(workspaceReads).toBeGreaterThan(readsBefore);
+    await expectTermEditor(section, "newer");
+  });
+
+  it.each(["other-list", "legacy", "two\nlines"])(
+    "shows the report without a split that is not proved for this list (%s)",
+    async (term) => {
+      renderTraffic(brandWorkspace([term]), "", true);
+      const heading = await screen.findByRole("heading", {
+        name: "Brand split",
+      });
+      const section = within(heading.closest("section") as HTMLElement);
+      await screen.findByRole("heading", { name: "Traffic by page" });
+      expect(
+        section.getByText(
+          "Could not read the queries for this period, so there is no brand split.",
+        ),
+      ).toBeVisible();
+      expect(section.queryByRole("button", { name: "Branded" })).toBeNull();
+    },
+  );
+
+  it("reads the report again for a saved term list and keeps the totals in view", async () => {
+    const user = userEvent.setup();
+    const workspace = brandWorkspace(["acme"]);
+    renderTraffic(workspace, "", true);
+    const heading = await screen.findByRole("heading", { name: "Brand split" });
+    const section = within(heading.closest("section") as HTMLElement);
+    await section.findByRole("button", { name: "Branded" });
+    // The read for the new list waits, so the page shows what it holds meanwhile.
+    const read = vi.mocked(fetch).getMockImplementation() as typeof fetch;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const trafficBodies: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/statistics/traffic")) {
+        trafficBodies.push(String(init?.body));
+        await held;
+      }
+      return read(input, init);
+    });
+    mutate.mockImplementation(async () => {
+      workspace.brandTerms = ["acme", "acme shop"];
+      return { ok: true, value: null };
+    });
+    await user.click(section.getByRole("button", { name: "Edit brand terms" }));
+    await user.type(section.getByLabelText("Brand terms"), "{enter}acme shop");
+    await user.click(section.getByRole("button", { name: "Save brand terms" }));
+    expect(await section.findByText("Reading the brand split…")).toBeVisible();
+    expect(trafficBodies).toHaveLength(1);
+    expect(section.queryByRole("button", { name: "Branded" })).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Traffic by page" }),
+    ).toBeVisible();
+    release();
+    expect(
+      await section.findByRole("button", { name: "Branded" }),
+    ).toBeVisible();
+  });
+
+  it("shows no share when the listed queries have no click", async () => {
+    const workspace = brandWorkspace(["acme"]);
+    for (const row of workspace.searchQueries?.rows ?? []) row.clicks = 0;
+    renderTraffic(workspace);
+    expect(await screen.findByTestId("seo-brand-totals")).toHaveTextContent(
+      "Listed queries: 0 clicks branded, 0 clicks non-branded",
+    );
+  });
+
+  it("reads a report with the split of another list again at the next chance", async () => {
+    renderTraffic(brandWorkspace(["other-list"]), "", true);
+    await screen.findByRole("heading", { name: "Traffic by page" });
+    const reads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([input]) =>
+          String(input).endsWith("/statistics/traffic"),
+        ).length;
+    expect(reads()).toBe(1);
+    // A fresh report waits five minutes. This one does not: the window gets the focus again.
+    window.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+
+  it("shows no split for a feed, which has no queries", async () => {
+    renderTraffic(brandWorkspace(["acme"]), "&searchType=discover", true);
+    await screen.findByRole("heading", { name: "Traffic by page" });
+    expect(screen.queryByRole("heading", { name: "Brand split" })).toBeNull();
+  });
+
+  it("offers the site name as the first brand terms", async () => {
+    const user = userEvent.setup();
+    renderTraffic(brandWorkspace(), "", true);
+    const heading = await screen.findByRole("heading", { name: "Brand split" });
+    const section = within(heading.closest("section") as HTMLElement);
+    await user.click(section.getByRole("button", { name: "Add brand terms" }));
+    expect(section.getByLabelText("Brand terms")).toHaveValue("example");
   });
 
   it("counts only the queries the search filter lists", async () => {
@@ -486,7 +1242,7 @@ describe("SEO Traffic branded split", () => {
     renderTraffic(workspace);
     await user.type(await screen.findByRole("searchbox"), "acm");
     expect(screen.getByTestId("seo-brand-totals")).toHaveTextContent(
-      "Listed queries: 9 clicks branded, 0 clicks non-branded",
+      "Listed queries: 9 clicks branded (100%), 0 clicks non-branded (0%)",
     );
   });
 

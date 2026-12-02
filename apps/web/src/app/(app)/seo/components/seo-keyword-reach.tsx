@@ -1,7 +1,10 @@
 "use client";
 
 import type { ProjectSeoStrategy } from "@sokosumi/core-client";
-import { useFormatter, useTranslations } from "next-intl";
+import {
+  useSeoResultFormatter,
+  useSeoResultTranslations,
+} from "@/i18n/use-seo-result-translations";
 import {
   seoFeatureSearches,
   seoReachKey,
@@ -20,19 +23,22 @@ type RivalHost = NonNullable<Strategy["rivalKeywords"]>[number];
  */
 export function SeoKeywordReach({ strategy }: { strategy: Strategy | null }) {
   if (!strategy) return null;
-  const { featureReach, rivalKeywords, articleIdeas } = strategy;
+  const { featureReach, rivalKeywords, articleIdeas, articleIdeasCause } =
+    strategy;
   return (
     <>
       {featureReach?.length ? <FeatureReach rows={featureReach} /> : null}
       {rivalKeywords?.length ? <RivalKeywords hosts={rivalKeywords} /> : null}
-      {articleIdeas?.length ? <ArticleIdeas ideas={articleIdeas} /> : null}
+      {articleIdeas?.length ? (
+        <ArticleIdeas ideas={articleIdeas} cause={articleIdeasCause} />
+      ) : null}
     </>
   );
 }
 
 /** "50 searches a month · Forum in the results": the numbers and the reach of one keyword. */
 function useReachLine() {
-  const t = useTranslations("App.Seo.keywordReach");
+  const t = useSeoResultTranslations("App.Seo.keywordReach");
   return (searches: string | null, reach: string, position: number | null) => {
     const key = seoReachKey(reach);
     return [
@@ -45,19 +51,37 @@ function useReachLine() {
   };
 }
 
+/** The fold of the article ideas: the keyword ideas list leads to it. */
+const ARTICLE_IDEAS_ID = "seo-article-ideas";
+
+/** Opens the article ideas and each fold around them, and moves the focus to their title. */
+export function seoOpenArticleIdeas() {
+  const fold = document.getElementById(ARTICLE_IDEAS_ID);
+  if (!fold) return;
+  for (
+    let details = fold.closest("details");
+    details;
+    details = details.parentElement?.closest("details") ?? null
+  )
+    details.open = true;
+  fold.querySelector("summary")?.focus();
+}
+
 function Fold({
   title,
   help,
   testId,
+  id,
   children,
 }: {
   title: string;
   help: string;
   testId: string;
+  id?: string;
   children: React.ReactNode;
 }) {
   return (
-    <details className="px-2 text-sm" data-testid={testId}>
+    <details lang="en" className="px-2 text-sm" data-testid={testId} id={id}>
       <SeoFoldSummary className="py-2.5">
         <span className="min-w-0 break-words">{title}</span>
       </SeoFoldSummary>
@@ -74,7 +98,7 @@ function FeatureReach({
 }: {
   rows: NonNullable<Strategy["featureReach"]>;
 }) {
-  const t = useTranslations("App.Seo.keywordReach");
+  const t = useSeoResultTranslations("App.Seo.keywordReach");
   const reachLine = useReachLine();
   return (
     <Fold
@@ -87,7 +111,9 @@ function FeatureReach({
           const { searches, suggested } = seoFeatureSearches(row);
           return (
             <li key={`${row.feature}:${row.keyword}`} className="break-words">
-              <span dir="auto">{row.keyword}</span>
+              <span lang="" dir="auto">
+                {row.keyword}
+              </span>
               <span className="text-muted-foreground"> · </span>
               <span className="text-muted-foreground" dir="auto">
                 {row.feature}
@@ -110,7 +136,7 @@ function FeatureReach({
 }
 
 function RivalKeywords({ hosts }: { hosts: RivalHost[] }) {
-  const t = useTranslations("App.Seo.keywordReach");
+  const t = useSeoResultTranslations("App.Seo.keywordReach");
   return (
     <Fold
       title={t("rivals.title")}
@@ -125,8 +151,8 @@ function RivalKeywords({ hosts }: { hosts: RivalHost[] }) {
 }
 
 function RivalHostRows({ host }: { host: RivalHost }) {
-  const t = useTranslations("App.Seo.keywordReach");
-  const format = useFormatter();
+  const t = useSeoResultTranslations("App.Seo.keywordReach");
+  const format = useSeoResultFormatter();
   const lists = seoRivalLists(host);
   // A row is a topic row when it holds any of the words, so the list reads "a, b or c".
   const words = format.list(
@@ -162,8 +188,8 @@ function RivalHostRows({ host }: { host: RivalHost }) {
 }
 
 function RivalRows({ rows, more }: { rows: RivalHost["rows"]; more: number }) {
-  const t = useTranslations("App.Seo.keywordReach");
-  const format = useFormatter();
+  const t = useSeoResultTranslations("App.Seo.keywordReach");
+  const format = useSeoResultFormatter();
   if (!rows.length) return null;
   return (
     <ul role="list" className="space-y-1">
@@ -199,17 +225,24 @@ function RivalRows({ rows, more }: { rows: RivalHost["rows"]; more: number }) {
 
 function ArticleIdeas({
   ideas,
+  cause,
 }: {
   ideas: NonNullable<Strategy["articleIdeas"]>;
+  /** The keyword verdict that started the search, when one did. */
+  cause: Strategy["articleIdeasCause"];
 }) {
-  const t = useTranslations("App.Seo.keywordReach");
+  const t = useSeoResultTranslations("App.Seo.keywordReach");
   const reachLine = useReachLine();
   return (
     <Fold
       title={t("ideas.title")}
       help={t("ideas.help")}
       testId="seo-article-ideas"
+      id={ARTICLE_IDEAS_ID}
     >
+      {cause ? (
+        <p className="text-muted-foreground">{t("ideas.cause", { cause })}</p>
+      ) : null}
       <ul role="list" className="space-y-2">
         {ideas.map((idea) => (
           <li key={idea.topic} className="break-words">

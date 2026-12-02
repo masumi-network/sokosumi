@@ -1,7 +1,9 @@
 import { type Prisma } from "@sokosumi/database";
 import {
   isSokoBotCapability,
+  isSokoBotPreprodCapability,
   SOKO_BOT_SEO_CAPABILITIES,
+  type SokoBotCapability,
   type SokoBotTurnGrantClaims,
 } from "@sokosumi/soko-bot";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
@@ -20,6 +22,7 @@ export const PROJECT_SCOPED_TOOLS: ReadonlySet<string> = new Set([
   "get_social_post",
   "create_social_post",
   "update_social_post",
+  "update_social_posts",
   "schedule_social_post",
   "cancel_social_post",
   "publish_social_post",
@@ -37,6 +40,7 @@ export function buildTurnGrant(
     id: string;
     sokoBotId: string;
     workspaceId: string;
+    network: string | null;
     capabilityNames: string[];
     contextSnapshot: { id: string; packet: Prisma.JsonValue } | null;
     requestedByUserId: string | null;
@@ -71,7 +75,12 @@ export function buildTurnGrant(
     contextSnapshotId: turn.contextSnapshot.id,
     memoryRevisionId: null,
     memoryVersion: typeof memoryVersion === "number" ? memoryVersion : 0,
-    capabilities: turn.capabilityNames.filter(isSokoBotCapability),
+    // Default deny on Preprod: a stored name outside its list grants nothing.
+    capabilities: turn.capabilityNames.filter(
+      (name): name is SokoBotCapability =>
+        isSokoBotCapability(name) &&
+        (turn.network !== "preprod" || isSokoBotPreprodCapability(name)),
+    ),
     issuedAt: 0,
     expiresAt: 0,
   };

@@ -12,28 +12,49 @@
  * connection; fixtures are committed and deleted after. On PGlite (one
  * backend) the two transactions take turns instead of blocking on the lock.
  */
+
 import { randomUUID } from "node:crypto";
 import { CreditBucketReferenceType } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
+import {
+  createSqlTables,
+  sqlTableLayoutFromEnv,
+} from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-
-import { writeOffProjectCredits } from "@/helpers/cuso-project-credits";
+import { writeOff } from "@/lib/credits/write-off";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import { serializableTransaction } from "@/lib/db/transaction";
+import { testSchemaNames } from "@/test/split-layout";
 import { grantPolarCredits } from "./polar-credit-grant.service";
 import { handlePolarOrderRefunded } from "./polar-subscription.service";
+
+const { sharedTable } = createSqlTables(sqlTableLayoutFromEnv(process.env));
 
 const url = process.env.DATABASE_URL;
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   url?.startsWith("postgres");
-const db = enabled && url ? createPrismaClient(url) : null;
+const schemas = testSchemaNames();
+const db =
+  enabled && url
+    ? createPrismaClient(url, { schema: schemas.DATABASE_SCHEMA_SHARED })
+    : null;
+const mainnet =
+  enabled && url
+    ? createPrismaClient(url, { schema: schemas.DATABASE_SCHEMA_MAINNET })
+    : null;
 
 const ORGANIZATION = `org-${randomUUID()}`;
 const WORKSPACE = randomUUID();
 /** 10^10 ledger units are one credit. */
 const CREDIT = 10_000_000_000n;
 const DAY_MS = 86_400_000;
+
+function networkDatabase() {
+  if (!mainnet) throw new Error("Missing integration database");
+  return mainnet;
+}
 
 function database() {
   if (!db) throw new Error("Missing integration database");
@@ -44,7 +65,7 @@ function database() {
 async function subscribedCuso() {
   const projectId = randomUUID();
   await database()
-    .$executeRaw`INSERT INTO "project" ("id", "createdAt", "updatedAt", "workspaceId", "name") VALUES (${projectId}::uuid, NOW(), NOW(), ${WORKSPACE}::uuid, 'Cuso project')`;
+    .$executeRaw`INSERT INTO ${sharedTable("project")} ("id", "createdAt", "updatedAt", "workspaceId", "name") VALUES (${projectId}::uuid, NOW(), NOW(), ${WORKSPACE}::uuid, 'Cuso project')`;
   const bot = await database().sokoBot.create({
     data: {
       workspaceId: WORKSPACE,
@@ -76,6 +97,7 @@ async function subscribedCuso() {
 
 function grantFor(cuso: { projectId: string; subscriptionId: string }) {
   return {
+    scope: createNetworkScope("mainnet"),
     amount: 25_000n * CREDIT,
     expiresAt: new Date(Date.now() + 30 * DAY_MS),
     organizationId: ORGANIZATION,
@@ -103,13 +125,17 @@ async function endCuso(cuso: { botId: string; projectId: string }) {
       where: { id: cuso.botId },
       data: { archivedAt: new Date() },
     });
-    await writeOffProjectCredits(cuso.projectId, tx);
+    await writeOff({
+      scope: createNetworkScope("mainnet"),
+      tx,
+      of: { projectId: cuso.projectId },
+    });
   });
 }
 
 /** What is left of the Project's credits. */
 async function left(projectId: string): Promise<bigint> {
-  const buckets = await database().creditBucket.findMany({
+  const buckets = await networkDatabase().creditBucket.findMany({
     where: { projectId },
     select: { amount: true, consumptions: { select: { amount: true } } },
   });
@@ -126,19 +152,20 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
   beforeEach(async () => {
     if (!db) return;
     if ((await db.workspace.count({ where: { id: WORKSPACE } })) > 0) return;
-    await db.$executeRaw`INSERT INTO "organization" ("id", "name", "slug", "createdAt") VALUES (${ORGANIZATION}, 'Polar Org', ${ORGANIZATION}, NOW())`;
-    await db.$executeRaw`INSERT INTO "workspace" ("id", "createdAt", "updatedAt", "userId", "organizationId") VALUES (${WORKSPACE}::uuid, NOW(), NOW(), NULL, ${ORGANIZATION})`;
+    await db.$executeRaw`INSERT INTO ${sharedTable("organization")} ("id", "name", "slug", "createdAt") VALUES (${ORGANIZATION}, 'Polar Org', ${ORGANIZATION}, NOW())`;
+    await db.$executeRaw`INSERT INTO ${sharedTable("workspace")} ("id", "createdAt", "updatedAt", "userId", "organizationId") VALUES (${WORKSPACE}::uuid, NOW(), NOW(), NULL, ${ORGANIZATION})`;
   });
 
   afterAll(async () => {
     if (!db) return;
-    await db.transaction.deleteMany({
+    await mainnet?.transaction.deleteMany({
       where: { organizationId: ORGANIZATION },
     });
-    await db.$executeRaw`DELETE FROM "project" WHERE "workspaceId" = ${WORKSPACE}::uuid`;
-    await db.$executeRaw`DELETE FROM "workspace" WHERE "id" = ${WORKSPACE}::uuid`;
-    await db.$executeRaw`DELETE FROM "organization" WHERE "id" = ${ORGANIZATION}`;
+    await db.$executeRaw`DELETE FROM ${sharedTable("project")} WHERE "workspaceId" = ${WORKSPACE}::uuid`;
+    await db.$executeRaw`DELETE FROM ${sharedTable("workspace")} WHERE "id" = ${WORKSPACE}::uuid`;
+    await db.$executeRaw`DELETE FROM ${sharedTable("organization")} WHERE "id" = ${ORGANIZATION}`;
     await db.$disconnect();
+    await mainnet?.$disconnect();
   });
 
   it("grants nothing when the revoke comes first", async () => {
@@ -169,7 +196,7 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
 
     expect(await granted).toBe("not_live");
     expect(
-      await database().creditBucket.count({
+      await networkDatabase().creditBucket.count({
         where: { projectId: cuso.projectId },
       }),
     ).toBe(0);
@@ -215,7 +242,11 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
         where: { id: cuso.botId },
         data: { archivedAt: new Date() },
       });
-      await writeOffProjectCredits(cuso.projectId, tx);
+      await writeOff({
+        scope: createNetworkScope("mainnet"),
+        tx,
+        of: { projectId: cuso.projectId },
+      });
       locked();
       await held;
     }, "archive");
@@ -247,7 +278,11 @@ describe.skipIf(!db)("a CMO grant racing a Cuso ending", () => {
     // The archive's snapshot predates the grant: its write of the Cuso's
     // row fails and it runs again, finding the bucket.
     const ending = serializableTransaction(async (tx) => {
-      await writeOffProjectCredits(cuso.projectId, tx);
+      await writeOff({
+        scope: createNetworkScope("mainnet"),
+        tx,
+        of: { projectId: cuso.projectId },
+      });
       await tx.sokoBot.update({
         where: { id: cuso.botId },
         data: { archivedAt: new Date() },

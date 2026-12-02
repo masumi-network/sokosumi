@@ -1,10 +1,16 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
 import { badRequest, notFound } from "@/helpers/error";
+import { requestJobScope } from "@/helpers/job-projection";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import { mapTask } from "@/helpers/task";
+import {
+  taskJobProjectionInclude,
+  withTaskResponseJobs,
+} from "@/helpers/task-job-projection";
 import { resolveTaskRefToId } from "@/helpers/task-ref";
+import { loadTaskAncestors } from "@/helpers/task-subtasks";
 import { buildHumanTaskVisibilityWhere } from "@/helpers/task-visibility";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -15,6 +21,7 @@ import {
 } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { taskSchema } from "@/schemas/task.schema";
+import { loadTaskSeoAuditLink } from "@/services/seo-task-audit-link";
 import { buildTaskIncludeForViewer } from "@/types/task";
 
 const paramsSchema = z.object({
@@ -69,6 +76,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       const { userId } = requireUserContext(authContext);
       const { workspaceId: archivedWorkspaceId } =
         requireWorkspaceContext(workspaceContext);
+      const jobScope = requestJobScope(c.var.networkScope);
       // Same rows as GET /tasks?archived=true lists.
       const archivedTask = await prisma.task.findFirst({
         where: {
@@ -77,12 +85,28 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           workspaceId: archivedWorkspaceId,
           ...buildHumanTaskVisibilityWhere(userId),
         },
-        include: buildTaskIncludeForViewer(authContext, archivedWorkspaceId),
+        include: taskJobProjectionInclude(
+          buildTaskIncludeForViewer(
+            authContext,
+            archivedWorkspaceId,
+            c.var.workspaceContext?.workspaceId,
+          ),
+          jobScope,
+        ),
       });
       if (!archivedTask) {
         throw notFound("Task not found");
       }
-      return ok(c, taskSchema.parse(mapTask(archivedTask, authContext)));
+      return ok(
+        c,
+        taskSchema.parse({
+          ...mapTask(
+            await withTaskResponseJobs(archivedTask, jobScope),
+            authContext,
+          ),
+          ancestors: await loadTaskAncestors(archivedTask.parentTaskId, prisma),
+        }),
+      );
     }
 
     const workspaceId =
@@ -91,7 +115,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         ? requireWorkspaceContext(workspaceContext).workspaceId
         : null;
 
-    const include = buildTaskIncludeForViewer(authContext, workspaceId);
+    const jobScope = requestJobScope(c.var.networkScope);
+    const include = taskJobProjectionInclude(
+      buildTaskIncludeForViewer(
+        authContext,
+        workspaceId,
+        c.var.workspaceContext?.workspaceId,
+      ),
+      jobScope,
+    );
     const taskId = workspaceId
       ? await resolveTaskRefToId(id, workspaceId, prisma)
       : id;
@@ -102,6 +134,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       include,
     );
 
-    return ok(c, taskSchema.parse(mapTask(task, authContext)));
+    // A coworker reads only what it is assigned; parent names would leak.
+    const [ancestors, seoAudit] = await Promise.all([
+      isCoworkerAuthContext(authContext)
+        ? []
+        : loadTaskAncestors(task.parentTaskId, prisma),
+      loadTaskSeoAuditLink(c.var, task.id),
+    ]);
+    return ok(
+      c,
+      taskSchema.parse({
+        ...mapTask(await withTaskResponseJobs(task, jobScope), authContext),
+        ancestors,
+        seoAudit,
+      }),
+    );
   });
 }

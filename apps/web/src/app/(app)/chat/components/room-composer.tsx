@@ -4,6 +4,7 @@ import type {
   ChatRoomCoworkerParticipant,
   ChatRoomMessageSkill,
   ChatRoomSokoBotParticipant,
+  ChatSticker,
   DriveFile,
 } from "@sokosumi/core-client";
 import {
@@ -15,7 +16,9 @@ import {
   ALargeSmall,
   AtSign,
   FileText,
+  HardDrive,
   Paperclip,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -27,18 +30,12 @@ import {
   type Ref,
   type SetStateAction,
   useCallback,
-  useEffect,
   useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { toast } from "sonner";
-import {
-  getFormatToolbarOpenPreference,
-  setFormatToolbarOpenPreference,
-} from "@/app/chat/utils/format-toolbar-preference-storage";
 import { getTaskAttachmentUploadLabelTemplate } from "@/app/tasks/components/task-attachment-upload-labels";
 import { ComposerAddLinkDialog } from "@/components/chat/composer-add-link-dialog";
 import { ComposerFormatToolbar } from "@/components/chat/composer-format-toolbar";
@@ -56,7 +53,11 @@ import {
   type RoomMessageComposerAttachment,
 } from "@/components/chat/room-message-composer";
 import { ComposerSkillChips } from "@/components/chat/skill-chip";
-import { SkillPicker } from "@/components/chat/skill-picker";
+import {
+  MAX_SKILLS_PER_MESSAGE,
+  SkillPicker,
+  SkillPickerPanel,
+} from "@/components/chat/skill-picker";
 import { StickerPicker } from "@/components/chat/sticker-picker";
 import { AttachmentSubmenu } from "@/components/drive/attachment-submenu";
 import { DriveFilePicker } from "@/components/drive/drive-file-picker";
@@ -67,6 +68,11 @@ import {
   type MentionRecordEntry,
   type NormalizedMention,
 } from "@/components/ui/mention-textarea-utils";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
+import { useFormatToolbarOpenPreference } from "@/hooks/effects/use-format-toolbar-open-preference";
+import { useIsMobileMedia } from "@/hooks/effects/use-mobile";
+import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
 import { transcribeVoiceRecording } from "@/lib/services/voice-transcription.browser";
 import { cn } from "@/lib/utils";
 import { uploadComposeAttachments } from "@/lib/utils/compose-upload.client";
@@ -76,6 +82,10 @@ import {
   EMPTY_COMPOSER_ACTIVE_FORMATS,
 } from "@/lib/utils/composer-active-formats";
 import { getInitials } from "@/lib/utils/text";
+import {
+  MobileRoomComposerTools,
+  MobileRoomMediaPicker,
+} from "./mobile-room-composer-controls";
 import {
   mentionLookupMapsFromCatalog,
   type UserMentionLookup,
@@ -111,6 +121,8 @@ export interface RoomComposerEditHandle extends RoomComposerHandle {
   /** Focus with the caret after the text, to keep typing on from it. */
   focusAtEnd: () => void;
   insertText: (text: string) => void;
+  /** Add `text` after the whole draft, with a space after a word. */
+  addText: (text: string) => void;
   /** Remove the last occurrence of `text`; false when it is not in the editor. */
   removeLastText: (text: string) => boolean;
 }
@@ -287,7 +299,6 @@ export function RoomComposer({
   sokoBotsBySlug,
   channels = [],
   channelLinks = [],
-  onSelectedKeysChange,
   placeholder,
   attachments,
   onAttachmentsChange,
@@ -305,8 +316,11 @@ export function RoomComposer({
   openingDirectParticipantKey = null,
   skills = [],
   onSkillsChange,
+  className,
 }: {
   ref?: Ref<RoomComposerEditHandle>;
+  /** Overrides the composer's outer gutter where the page already pads it. */
+  className?: string;
   /** When set, attaches mint via room chat file endpoint. */
   roomId?: string;
   value: string;
@@ -332,7 +346,6 @@ export function RoomComposer({
   sokoBotsBySlug?: Map<string, ChatRoomSokoBotParticipant>;
   channels?: readonly ComposerChannelOption[];
   channelLinks?: readonly ChannelLinkTarget[];
-  onSelectedKeysChange: (selectedKeys: string[]) => void;
   placeholder: string;
   attachments: RoomComposerAttachment[];
   onAttachmentsChange: Dispatch<SetStateAction<RoomComposerAttachment[]>>;
@@ -357,9 +370,23 @@ export function RoomComposer({
   /** Shows the skill button; omit where a send cannot carry skills. */
   onSkillsChange?: (skills: ChatRoomMessageSkill[]) => void;
 }) {
+  const isMobile = useIsMobileMedia();
   const t = useTranslations("App.Channels");
   const tToolbar = useTranslations("App.Channels.Toolbar");
+  const tDrive = useTranslations("App.Drive");
+  const tSkills = useTranslations("App.Channels.Skills");
   const formRef = useRef<HTMLFormElement | null>(null);
+  const [form, setForm] = useState<HTMLFormElement | null>(null);
+  const attachForm = useCallback((node: HTMLFormElement | null) => {
+    formRef.current = node;
+    setForm(node);
+    if (!node) return;
+    return () => {
+      formRef.current = null;
+      setForm(null);
+      document.documentElement.style.removeProperty("--toast-bottom-offset");
+    };
+  }, []);
   const editorRef = useRef<ComposerWysiwygEditorHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isUploadingFilesRef = useRef(false);
@@ -369,11 +396,8 @@ export function RoomComposer({
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkInitialText, setLinkInitialText] = useState("");
   const [linkInitialUrl, setLinkInitialUrl] = useState("");
-  /**
-   * Slack Aa toggle: formatting strip above the editor.
-   * SSR + first paint start closed (hydration-safe). Preference persisted via localStorage on Aa.
-   */
-  const [formatToolbarOpen, setFormatToolbarOpen] = useState(false);
+  const [formatToolbarOpen, setFormatToolbarOpen] =
+    useFormatToolbarOpenPreference();
   const [activeFormats, setActiveFormats] = useState<ComposerActiveFormats>(
     EMPTY_COMPOSER_ACTIVE_FORMATS,
   );
@@ -386,9 +410,6 @@ export function RoomComposer({
   const contentOverLimit = isRoomComposerContentOverLimit(composedContent);
   const showContentCount = isRoomComposerContentCountVisible(composedContent);
   const composerMentions = showMentionShortcut ? mentions : {};
-  const handleSelectedKeysChange = showMentionShortcut
-    ? onSelectedKeysChange
-    : undefined;
   const mentionDisplay = useMemo(
     () =>
       composerMentionDisplayNames({
@@ -411,56 +432,32 @@ export function RoomComposer({
     ],
   );
 
-  // Stored pref wins; else closed until the reader opens it with Aa.
-  // useLayoutEffect: apply before paint so Instant → real composer does not
-  // grow a second time when the format strip opens after first paint.
-  useLayoutEffect(() => {
-    setFormatToolbarOpen(getFormatToolbarOpenPreference() ?? false);
-  }, []);
-
   // Keep toasts just above the composer (incl. mobile keyboard).
-  useEffect(() => {
-    const form = formRef.current;
-    if (!form) {
+  const updateToastOffset = () => {
+    if (!form || formRef.current !== form || !form.isConnected) {
       return;
     }
-    const root = document.documentElement;
-    const update = () => {
-      const top = form.getBoundingClientRect().top;
-      root.style.setProperty(
-        "--toast-bottom-offset",
-        `${Math.max(0, window.innerHeight - top) + 8}px`,
-      );
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(form);
-    window.addEventListener("resize", update);
-    window.visualViewport?.addEventListener("resize", update);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", update);
-      window.visualViewport?.removeEventListener("resize", update);
-      root.style.removeProperty("--toast-bottom-offset");
-    };
-  }, []);
+    const top = form.getBoundingClientRect().top;
+    document.documentElement.style.setProperty(
+      "--toast-bottom-offset",
+      `${Math.max(0, window.innerHeight - top) + 8}px`,
+    );
+  };
+  useResizeObserver(form, updateToastOffset, { immediate: true });
+  useEventListener(form ? "window" : null, "resize", updateToastOffset);
+  useEventListener(
+    form ? window.visualViewport : null,
+    "resize",
+    updateToastOffset,
+  );
 
   // Re-run when focusOnMount flips true (e.g. progressive history ready).
-  useEffect(() => {
-    if (!focusOnMount) {
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      editorRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [focusOnMount]);
-
-  useEffect(() => {
-    if (!formatToolbarOpen) {
-      setActiveFormats(EMPTY_COMPOSER_ACTIVE_FORMATS);
-    }
-  }, [formatToolbarOpen]);
+  // At the end, so a restored draft is continued rather than typed before.
+  useFocusWhen(
+    () => editorRef.current && { focus: () => editorRef.current?.focusAtEnd() },
+    focusOnMount,
+    { deferToFrame: true },
+  );
 
   const handleActiveFormatsChange = useCallback(
     (formats: ComposerActiveFormats) => {
@@ -588,6 +585,9 @@ export function RoomComposer({
       insertText: (text) => {
         editorRef.current?.insertText(text);
       },
+      addText: (text) => {
+        editorRef.current?.appendText(text);
+      },
       removeLastText: (text) =>
         editorRef.current?.removeLastText(text) ?? false,
     }),
@@ -639,16 +639,93 @@ export function RoomComposer({
     editorRef.current?.focus();
   }
 
+  const formatLabel = formatToolbarOpen
+    ? tToolbar("hideFormatting")
+    : tToolbar("showFormatting");
+  const keepMic = isRecordingVoice || isTranscribing;
+  const showSend = (!sendDisabled || isSending) && !keepMic;
+
+  function toggleFormatting() {
+    setFormatToolbarOpen(!formatToolbarOpen);
+    if (formatToolbarOpen) setActiveFormats(EMPTY_COMPOSER_ACTIVE_FORMATS);
+  }
+
+  function insertEmoji(emoji: string) {
+    onToolbarInsert?.();
+    editorRef.current?.insertText(emoji);
+  }
+
+  function attachSticker(sticker: ChatSticker) {
+    onAttachmentsChange((current) => [
+      ...current,
+      { url: sticker.url, fileName: sticker.name, mediaType: null },
+    ]);
+    editorRef.current?.focus();
+  }
+
+  function attachSkill(skill: ChatRoomMessageSkill) {
+    if (skills.some((item) => item.id === skill.id)) return;
+    onSkillsChange?.([...skills, skill]);
+    editorRef.current?.focus();
+  }
+
+  const characterCount = showContentCount ? (
+    <span
+      className={cn(
+        "text-xs tabular-nums",
+        contentOverLimit ? "text-destructive" : "text-muted-foreground",
+      )}
+      aria-live="polite"
+    >
+      {t("composerCharacterCount", {
+        count: composedContent.length,
+        max: CHAT_ROOM_MESSAGE_CONTENT_MAX_LENGTH,
+      })}
+    </span>
+  ) : null;
+  const stickerUserId =
+    allowAttachments && currentUserId ? currentUserId : undefined;
+  const mobileActions = [
+    ...(allowAttachments
+      ? [
+          {
+            label: tDrive("uploadFile"),
+            icon: Upload,
+            disabled: isUploadingFiles,
+            select: () => fileInputRef.current?.click(),
+          },
+          {
+            label: tDrive("fromDrive"),
+            icon: HardDrive,
+            disabled: isUploadingFiles,
+            select: () => setDrivePickerOpen(true),
+            movesFocus: true,
+          },
+        ]
+      : []),
+    { label: formatLabel, icon: ALargeSmall, select: toggleFormatting },
+    ...(showMentionShortcut
+      ? [
+          {
+            label: tToolbar("mention"),
+            icon: AtSign,
+            select: () => editorRef.current?.openMentions(),
+            movesFocus: true,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <>
       <RoomMessageComposer
         typingLine={typingLine}
         aboveCard={aboveCard}
-        formRef={formRef}
+        formRef={attachForm}
         onSubmit={onSubmit}
         withOuterPadding={false}
         withSafeAreaPadding
-        className="px-3 md:px-5"
+        className={cn("px-3 md:px-5", className)}
         attachments={attachments}
         onRemoveAttachment={(attachment) =>
           removeAttachment({
@@ -668,58 +745,80 @@ export function RoomComposer({
           sendDisabled ||
           contentOverLimit
         }
+        mobileControls={{
+          tools: (
+            <MobileRoomComposerTools
+              actions={mobileActions}
+              skills={
+                onSkillsChange
+                  ? {
+                      label: tSkills("add"),
+                      disabled: skills.length >= MAX_SKILLS_PER_MESSAGE,
+                      render: (pick) => (
+                        <SkillPickerPanel
+                          selectedIds={new Set(skills.map((skill) => skill.id))}
+                          onPick={(item) => pick(() => attachSkill(item))}
+                        />
+                      ),
+                    }
+                  : undefined
+              }
+            />
+          ),
+          picker: (
+            <MobileRoomMediaPicker
+              stickerUserId={stickerUserId}
+              stickersDisabled={isSending}
+              onEmoji={insertEmoji}
+              onSticker={attachSticker}
+            />
+          ),
+          showSend,
+        }}
         toolbarEnd={
           <>
-            {showContentCount ? (
-              <span
-                className={cn(
-                  "text-xs tabular-nums",
-                  contentOverLimit
-                    ? "text-destructive"
-                    : "text-muted-foreground",
-                )}
-                aria-live="polite"
-              >
-                {t("composerCharacterCount", {
-                  count: composedContent.length,
-                  max: CHAT_ROOM_MESSAGE_CONTENT_MAX_LENGTH,
-                })}
-              </span>
-            ) : null}
-            <DictationButton
-              buttonClassName={ROOM_COMPOSER_TOOL_BUTTON_CLASSNAME}
-              disabled={isTranscribing}
-              loading={isTranscribing}
-              onRecordingChange={setIsRecordingVoice}
-              onRecorded={(file) => {
-                void dictate(file);
-              }}
-            />
+            {!isMobile && characterCount}
+            <div className={showSend ? "hidden md:contents" : "contents"}>
+              <DictationButton
+                buttonClassName={ROOM_COMPOSER_TOOL_BUTTON_CLASSNAME}
+                disabled={isTranscribing}
+                loading={isTranscribing}
+                onRecordingChange={setIsRecordingVoice}
+                onRecorded={(file) => {
+                  void dictate(file);
+                }}
+              />
+            </div>
           </>
         }
         belowEditor={
-          contentOverLimit ? (
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 pb-1">
-              <p className="text-destructive text-xs" role="alert">
-                {t("composerTooLongHint")}
-              </p>
-              {allowAttachments ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 gap-1.5 text-xs"
-                  loading={isUploadingFiles}
-                  onClick={() => {
-                    void handleAttachOverflowAsMarkdown();
-                  }}
-                >
-                  <FileText className="size-3.5" aria-hidden />
-                  {t("composerConvertToFile")}
-                </Button>
-              ) : null}
-            </div>
-          ) : undefined
+          <>
+            {isMobile && characterCount ? (
+              <div className="px-2 pb-1">{characterCount}</div>
+            ) : null}
+            {contentOverLimit ? (
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 pb-1">
+                <p className="text-destructive text-xs" role="alert">
+                  {t("composerTooLongHint")}
+                </p>
+                {allowAttachments ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1.5 text-xs"
+                    loading={isUploadingFiles}
+                    onClick={() => {
+                      void handleAttachOverflowAsMarkdown();
+                    }}
+                  >
+                    <FileText className="size-3.5" aria-hidden />
+                    {t("composerConvertToFile")}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </>
         }
         sendAriaLabel={t("send")}
         onPrepareSubmit={() => editorRef.current?.flushTrailingEmoticon()}
@@ -757,6 +856,7 @@ export function RoomComposer({
                 onFormat={handleFormat}
                 onLink={openLinkDialog}
                 activeFormats={activeFormats}
+                className="max-md:flex-wrap max-md:overflow-x-visible"
               />
             ) : null}
           </>
@@ -802,62 +902,31 @@ export function RoomComposer({
                 ROOM_COMPOSER_TOOL_BUTTON_CLASSNAME,
                 formatToolbarOpen && "bg-muted text-foreground",
               )}
-              title={
-                formatToolbarOpen
-                  ? t("Toolbar.hideFormatting")
-                  : t("Toolbar.showFormatting")
-              }
-              aria-label={
-                formatToolbarOpen
-                  ? t("Toolbar.hideFormatting")
-                  : t("Toolbar.showFormatting")
-              }
+              title={formatLabel}
+              aria-label={formatLabel}
               aria-pressed={formatToolbarOpen}
-              onClick={() => {
-                setFormatToolbarOpen((open) => {
-                  const next = !open;
-                  setFormatToolbarOpenPreference(next);
-                  return next;
-                });
-              }}
+              onClick={toggleFormatting}
             >
               <ALargeSmall className="size-4" aria-hidden />
             </Button>
             <RoomComposerEmojiPicker
-              title={t("Toolbar.emoji")}
-              ariaLabel={t("Toolbar.emoji")}
-              onPick={(emoji) => {
-                onToolbarInsert?.();
-                editorRef.current?.insertText(emoji);
-              }}
+              title={tToolbar("emoji")}
+              ariaLabel={tToolbar("emoji")}
+              onPick={insertEmoji}
             />
-            {allowAttachments && currentUserId ? (
+            {stickerUserId ? (
               <StickerPicker
-                userId={currentUserId}
+                userId={stickerUserId}
                 triggerClassName={ROOM_COMPOSER_TOOL_BUTTON_CLASSNAME}
                 disabled={isSending}
-                onPick={(sticker) => {
-                  onAttachmentsChange((current) => [
-                    ...current,
-                    {
-                      url: sticker.url,
-                      fileName: sticker.name,
-                      mediaType: null,
-                    },
-                  ]);
-                  editorRef.current?.focus();
-                }}
+                onPick={attachSticker}
               />
             ) : null}
             {onSkillsChange ? (
               <SkillPicker
                 selected={skills}
                 triggerClassName={ROOM_COMPOSER_TOOL_BUTTON_CLASSNAME}
-                onPick={(skill) => {
-                  if (skills.some((item) => item.id === skill.id)) return;
-                  onSkillsChange([...skills, skill]);
-                  editorRef.current?.focus();
-                }}
+                onPick={attachSkill}
               />
             ) : null}
             {showMentionShortcut ? (
@@ -882,7 +951,6 @@ export function RoomComposer({
           value={value}
           onChange={onValueChange}
           onBlur={onEditorBlur}
-          onSelectedKeysChange={handleSelectedKeysChange}
           mentions={composerMentions}
           mentionDisplayByKey={mentionDisplay.byKey}
           mentionDisplayBySlug={mentionDisplay.bySlug}
@@ -897,7 +965,10 @@ export function RoomComposer({
           onActiveFormatsChange={
             formatToolbarOpen ? handleActiveFormatsChange : undefined
           }
-          className={ROOM_COMPOSER_TEXTAREA_CLASSNAME}
+          className={cn(
+            ROOM_COMPOSER_TEXTAREA_CLASSNAME,
+            "max-md:min-w-0 max-md:px-1",
+          )}
           groupMentions={(filtered) =>
             partitionRoomMentionSuggestions(filtered, {
               peopleLabel: t("MentionSections.people"),

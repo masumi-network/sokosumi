@@ -23,6 +23,7 @@ import {
   type AuthorizedSokoBotRuntime,
   SokoBotRuntimeService,
 } from "@/services/soko-bot-runtime.service";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 const pending = vi.hoisted(() => [] as Promise<unknown>[]);
 
@@ -126,6 +127,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         },
       });
       const authorized: AuthorizedSokoBotRuntime = {
+        provenance: { network: "mainnet" },
+        scope: testNetworkScope(),
         toolCallLimit: 64,
         turn: { ...turn, actingUserId: userId },
         classificationConfidence: 1,
@@ -254,7 +257,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         ).toBe("COMPLETED");
         if (capability === "create_table") {
           const recovered = createdSchema.parse(result);
-          expect(recovered.url).toBe(`/drive/tables/${recovered.table.id}`);
+          expect(recovered.url).toBe(`/tables/${recovered.table.id}`);
           expect(
             await prisma.dataTable.findUnique({
               where: { id: recovered.table.id },
@@ -435,7 +438,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           taskId,
           sokoBotId,
           channel: "SOKOSUMI",
-          comment: `[Open table](/drive/tables/${tableId})\n`,
+          comment: `[Open table](/tables/${tableId})\n`,
         },
       });
       for (let i = 0; i < 2; i++)

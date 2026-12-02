@@ -1,4 +1,6 @@
 import { TaskStatus } from "@sokosumi/core-client";
+import { expectConsole } from "@sokosumi/utils/test-console";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -12,7 +14,14 @@ import { type ComponentProps, forwardRef, useImperativeHandle } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskForm } from "@/app/tasks/components/task-form";
 import { createTask, updateTask } from "@/lib/actions/task/action";
+import { loadTaskWorkspaceTags } from "@/lib/actions/task/load-workspace-tags";
+import {
+  createWorkspaceTag,
+  fetchWorkspaceLabels,
+  setWorkspaceTagColor,
+} from "@/lib/utils/file-search.client";
 import { TASK_STATUS_DISPLAY_ORDER } from "@/lib/utils/task-status-order";
+import { workspaceTagsQueryKey } from "@/queries/workspace-tags";
 import { mockCoworkerOption } from "@/test-fixtures/coworker";
 
 const {
@@ -29,6 +38,12 @@ const {
   toastErrorMock: vi.fn(),
 }));
 
+vi.mock("@/lib/utils/file-search.client", () => ({
+  createWorkspaceTag: vi.fn(),
+  setWorkspaceTagColor: vi.fn(),
+  fetchWorkspaceLabels: vi.fn(),
+}));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push: vi.fn(),
@@ -43,6 +58,9 @@ vi.mock("@/hooks/use-os-detection", () => ({
   }),
 }));
 
+vi.mock("@/lib/actions/task/load-workspace-tags", () => ({
+  loadTaskWorkspaceTags: vi.fn(),
+}));
 vi.mock("@/lib/actions/task/action", () => ({
   createTask: vi.fn(),
   updateTask: vi.fn(),
@@ -122,6 +140,25 @@ vi.mock("next-intl", () => ({
   }),
 }));
 
+// Lists Tables through react-query; covered by its own test.
+vi.mock("@/app/drive/tables/table-attach-dialog", () => ({
+  TableAttachDialog: ({ onPick }: { onPick: (file: File) => void }) => (
+    <button
+      type="button"
+      onClick={() => onPick(new File(["a"], "Leads (2026-11-23).csv"))}
+    >
+      Pick Leads
+    </button>
+  ),
+}));
+
+// Reads Core through react-query; covered by its own test.
+vi.mock("./similar-tasks-hint", () => ({
+  SimilarTasksHint: ({ brief }: { brief: string }) => (
+    <div data-testid="similar-tasks-hint">{brief}</div>
+  ),
+}));
+
 vi.mock("./markdown-editor", () => ({
   MarkdownEditor: forwardRef(function MockMarkdownEditor(
     {
@@ -156,6 +193,7 @@ vi.mock("./markdown-editor", () => ({
       insertLink: (label: string, url: string) =>
         onChange(`${value}[${label}](${url})`),
       openDrivePicker: () => undefined,
+      focus: () => document.getElementById(id)?.focus(),
     }));
     return (
       <div>
@@ -210,7 +248,8 @@ vi.mock("@/app/projects/components/inline-create-project-modal", () => ({
     ) : null,
 }));
 
-vi.mock("./task-context-attachments", () => ({
+vi.mock("./task-context-attachments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./task-context-attachments")>()),
   getDefaultTaskContextSelection: (project?: { designMd?: unknown }) => ({
     brand: {
       enabled: true,
@@ -387,7 +426,11 @@ const baseLabels = {
   cancel: "Cancel",
   ctrl: "Ctrl",
   taskCreated: "Task created",
-  taskCreatedHint: "Everything's set up and ready to go.",
+  taskCreatedHint: {
+    DRAFT: "Draft hint",
+    QUEUED: "Scheduled hint",
+    READY: "Ready hint",
+  },
   goToTask: "Bring me to the task",
   createAnother: "Create another task",
   uploadingFile: "Uploading {fileName}",
@@ -444,7 +487,7 @@ async function selectTaskStatus(
   user: ReturnType<typeof userEvent.setup>,
   statusLabel: string,
 ) {
-  await user.click(screen.getByRole("combobox", { name: "Status" }));
+  await user.click(screen.getByRole("combobox", { name: /^Status/ }));
   await user.click(
     screen.getByRole("option", { name: new RegExp(`^${statusLabel}`) }),
   );
@@ -458,11 +501,22 @@ async function setRunAt(
   user: ReturnType<typeof userEvent.setup>,
   localValue = RUN_AT_LOCAL,
 ) {
-  await user.click(screen.getByRole("button", { name: "Set start time" }));
-  fireEvent.change(screen.getByLabelText("label"), {
+  await user.click(screen.getByRole("button", { name: /^Set start time/ }));
+  fireEvent.change(screen.getByLabelText("label", { selector: "input" }), {
     target: { value: localValue },
   });
   await user.click(screen.getByRole("button", { name: "apply" }));
+}
+
+async function chooseTagColor(
+  user: ReturnType<typeof userEvent.setup>,
+  hex: string,
+) {
+  await user.click(await screen.findByRole("button", { name: "changeColor" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "colorHex" }), {
+    target: { value: hex },
+  });
+  await user.click(screen.getByRole("button", { name: "applyColor" }));
 }
 
 describe("TaskForm", () => {
@@ -496,7 +550,7 @@ describe("TaskForm", () => {
     return render(renderToast("task-upload-toast"));
   }
 
-  it("shows the wizard when only a prompt is prefilled without a coworker", () => {
+  it("opens on the composer when only a prompt is prefilled", () => {
     render(
       <TaskForm
         mode="create"
@@ -508,9 +562,10 @@ describe("TaskForm", () => {
       />,
     );
 
-    expect(screen.queryByTestId("markdown-editor")).not.toBeInTheDocument();
+    expect(screen.getByTestId("markdown-editor")).toBeInTheDocument();
+    expect(screen.getByLabelText("Task name")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Start from scratch/i }),
+      screen.getByRole("combobox", { name: /^assignee: Elena/i }),
     ).toBeInTheDocument();
   });
 
@@ -528,16 +583,10 @@ describe("TaskForm", () => {
 
     expect(screen.getByTestId("markdown-editor")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "What should Elena do?" }),
-    ).toBeInTheDocument();
-    expect(
       screen
         .getAllByRole("button", { name: "Upload File" })
         .some((button) => !button.classList.contains("sr-only")),
     ).toBe(true);
-    expect(
-      screen.queryByRole("button", { name: /Start from scratch/i }),
-    ).not.toBeInTheDocument();
   });
 
   it("renders attachment previews from description links", () => {
@@ -566,7 +615,7 @@ describe("TaskForm", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not create a task from Ctrl+Enter on wizard step 1", async () => {
+  it("does not create an empty task from Ctrl+Enter", async () => {
     const createTaskMock = vi.mocked(createTask);
     createTaskMock.mockResolvedValue(createTaskSuccess("task-1", "Task one"));
 
@@ -585,8 +634,6 @@ describe("TaskForm", () => {
       />,
     );
 
-    expect(screen.queryByTestId("markdown-editor")).not.toBeInTheDocument();
-
     await act(async () => {
       window.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -600,7 +647,41 @@ describe("TaskForm", () => {
     expect(createTaskMock).not.toHaveBeenCalled();
   });
 
-  it("hides the title field on create and shows it on edit", () => {
+  it("checks the brief for similar open Tasks on create only", () => {
+    const { rerender } = render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{
+          assigneeUserId: "user-1",
+          description: "Launch newsletter",
+        }}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("similar-tasks-hint")).toHaveTextContent(
+      "Launch newsletter",
+    );
+
+    rerender(
+      <TaskForm
+        mode="edit"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        taskId="task-1"
+        initialValues={{ name: "Task name", description: "Launch newsletter" }}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId("similar-tasks-hint")).not.toBeInTheDocument();
+  });
+
+  it("shows the title field on create and on edit", () => {
     const { rerender } = render(
       <TaskForm
         mode="create"
@@ -612,7 +693,7 @@ describe("TaskForm", () => {
       />,
     );
 
-    expect(screen.queryByLabelText("Task name")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Task name")).toHaveClass("text-xl");
 
     rerender(
       <TaskForm
@@ -635,6 +716,51 @@ describe("TaskForm", () => {
       "font-semibold",
       "tracking-tight",
     );
+  });
+
+  it.each(["create", "edit"] as const)(
+    "moves Tab from the title straight to the details on %s",
+    async (mode) => {
+      const user = userEvent.setup();
+      render(
+        <TaskForm
+          mode={mode}
+          showCancel={false}
+          labels={baseLabels}
+          coworkerOptions={coworkerOptions}
+          taskId="task-1"
+          initialValues={{ name: "Task name", assigneeUserId: "user-1" }}
+          onSuccess={vi.fn()}
+        />,
+      );
+
+      await user.click(screen.getByLabelText("Task name"));
+      await user.tab();
+
+      expect(screen.getByTestId("markdown-editor")).toHaveFocus();
+    },
+  );
+
+  it("marks the Edit title's focus with a field border clear of the text", () => {
+    render(
+      <TaskForm
+        mode="edit"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        taskId="task-1"
+        initialValues={{ name: "Task name", assigneeUserId: "user-1" }}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    const title = screen.getByLabelText("Task name");
+    // DESIGN.md: form fields mark focus with their border, not a ring.
+    expect(title).toHaveClass(
+      "border-transparent",
+      "focus-visible:border-ring",
+    );
+    expect(title).not.toHaveClass("focus-visible:ring-2", "p-0");
   });
 
   it("wraps a long title over lines and keeps it one line of text", async () => {
@@ -665,7 +791,7 @@ describe("TaskForm", () => {
     expect(nameField).toHaveValue("Plan November newsletter launch chef note");
   });
 
-  it("places project and context controls above the footer status row", () => {
+  it("leads with the project and keeps context beside attachments in the footer", () => {
     render(
       <TaskForm
         mode="create"
@@ -678,12 +804,12 @@ describe("TaskForm", () => {
       />,
     );
 
-    const statusControl = screen.getByRole("combobox", { name: "Status" });
+    const statusControl = screen.getByRole("combobox", { name: /^Status/ });
     const contextAttachments = screen.getByTestId("context-attachments");
     const projectSelect = screen.getByRole("combobox", { name: "Project" });
 
     expect(
-      contextAttachments.compareDocumentPosition(statusControl) &
+      statusControl.compareDocumentPosition(contextAttachments) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
@@ -692,7 +818,7 @@ describe("TaskForm", () => {
     ).toBeTruthy();
   });
 
-  it("puts visibility on the same chip row as project", () => {
+  it("puts visibility in the property row and the project in the breadcrumb", () => {
     render(
       <TaskForm
         mode="create"
@@ -709,11 +835,390 @@ describe("TaskForm", () => {
     const projectSelect = screen.getByRole("combobox", { name: "Project" });
     const privateButton = screen.getByLabelText("Private");
 
-    expect(row).toContainElement(projectSelect);
+    expect(row).not.toContainElement(projectSelect);
     expect(row).toContainElement(privateButton);
     expect(row).toHaveClass("flex");
     expect(privateButton).not.toHaveClass("w-full");
   });
+
+  it("submits new and existing workspace tags together when creating a Task", async () => {
+    const user = userEvent.setup();
+    const tag = {
+      kind: "TAG" as const,
+      description: null,
+      archived: false,
+      vocabularyVersion: 1,
+      id: "one",
+      displayName: "Release",
+    };
+    const createdTag = {
+      ...tag,
+      color: "purple" as const,
+      customColor: "#6341A2",
+      id: "two",
+      displayName: "Finance",
+    };
+    vi.mocked(fetchWorkspaceLabels)
+      .mockResolvedValueOnce([tag])
+      .mockResolvedValue([tag, createdTag]);
+    vi.mocked(createWorkspaceTag).mockResolvedValue(createdTag);
+    vi.mocked(createTask).mockResolvedValue(
+      createTaskSuccess("task-1", "Title"),
+    );
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <TaskForm
+          mode="create"
+          labels={baseLabels}
+          coworkerOptions={coworkerOptions}
+          initialValues={{
+            assigneeUserId: "user-1",
+            description: "A short brief",
+          }}
+        />
+      </QueryClientProvider>,
+    );
+    // The composer's tag pill reads "Tags" until a tag is picked.
+    await user.click(screen.getByRole("button", { name: "Tags" }));
+    await user.click(await screen.findByRole("button", { name: "Release" }));
+    await user.type(screen.getByRole("textbox", { name: "search" }), "Finance");
+    expect(
+      screen
+        .getByRole("button", { name: "changeColor" })
+        .querySelector("[data-tag-color]"),
+    ).toBeNull();
+    await chooseTagColor(user, "#6341a2");
+    await user.click(screen.getByRole("button", { name: "create" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Finance", pressed: true }),
+      ).toBeInTheDocument(),
+    );
+    expect(createWorkspaceTag).toHaveBeenCalledWith({
+      activeOrganizationId: "org-1",
+      color: "#6341A2",
+      displayName: "Finance",
+    });
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Create Task" }));
+    expect(createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceTagIds: ["one", "two"] }),
+    );
+  });
+
+  it("updates a workspace tag’s color on already selected tags without replacing the selection", async () => {
+    const user = userEvent.setup();
+    const tag = {
+      id: "existing",
+      kind: "TAG" as const,
+      description: null,
+      archived: false,
+      vocabularyVersion: 1,
+      displayName: "Payroll",
+      color: "blue" as const,
+    };
+    vi.mocked(fetchWorkspaceLabels).mockResolvedValue([tag]);
+    vi.mocked(setWorkspaceTagColor).mockResolvedValue({
+      ...tag,
+      color: "green",
+      customColor: "#248F76",
+    });
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <TaskForm
+          mode="edit"
+          labels={baseLabels}
+          coworkerOptions={coworkerOptions}
+          initialValues={{
+            name: "Task",
+            description: "A short brief",
+            tags: {
+              manual: ["design"],
+              automatic: ["research"],
+              rejected: ["writing"],
+            },
+            workspaceTags: [{ ...tag, source: "jev" }],
+          }}
+        />
+      </QueryClientProvider>,
+    );
+    const chip = screen.getByText("Payroll").closest("[data-slot=badge]");
+    expect(chip).toHaveAttribute("data-tag-color", "blue");
+    const tags = screen.getByRole("region", { name: "Tags" });
+    expect(within(tags).getByText("vocabulary.design")).toBeVisible();
+    expect(within(tags).getByText("vocabulary.research")).toBeVisible();
+    expect(
+      within(tags).queryByText("vocabulary.writing"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(tags).queryByRole("img", { name: "appliedByJev" }),
+    ).not.toBeInTheDocument();
+    expect(within(tags).queryByText("appliedByJev")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "add" }));
+    await user.click(
+      await screen.findByRole("button", { name: "changeColor" }),
+    );
+    fireEvent.change(screen.getByRole("slider", { name: "colorBrightness" }), {
+      target: { value: "20" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "colorHex" }), {
+      target: { value: "#248f" },
+    });
+    expect(screen.getByRole("button", { name: "applyColor" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(setWorkspaceTagColor).not.toHaveBeenCalled();
+    expect(chip).toHaveAttribute("data-tag-color", "blue");
+    await chooseTagColor(user, "#248f76");
+    await waitFor(() =>
+      expect(chip).toHaveAttribute("data-tag-color", "#248F76"),
+    );
+    expect(setWorkspaceTagColor).toHaveBeenCalledWith({
+      activeOrganizationId: "org-1",
+      id: "existing",
+      color: "#248F76",
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "changeColor" }),
+    );
+    expect(screen.getByRole("textbox", { name: "colorHex" })).toHaveValue(
+      "#248F76",
+    );
+    vi.mocked(setWorkspaceTagColor).mockResolvedValue({
+      ...tag,
+      color: null,
+      customColor: null,
+    });
+    await user.click(screen.getByRole("button", { name: "colors.auto" }));
+    expect(setWorkspaceTagColor).toHaveBeenCalledTimes(2);
+    expect(setWorkspaceTagColor).toHaveBeenLastCalledWith({
+      activeOrganizationId: "org-1",
+      id: tag.id,
+      color: null,
+    });
+    await waitFor(() =>
+      expect(chip).not.toHaveAttribute("data-tag-color", "#248F76"),
+    );
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it("removes both parts of a merged preset badge without dismissing a same-named custom topic", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    const label = {
+      kind: "TAG" as const,
+      archived: false,
+      description: null,
+      vocabularyVersion: 1,
+    };
+    const preset = {
+      ...label,
+      id: "preset",
+      displayName: "Design",
+      taskTopicId: "design" as const,
+    };
+    const custom = { ...label, id: "custom", displayName: "Research" };
+    client.setQueryData(workspaceTagsQueryKey("org-1"), [preset, custom]);
+    vi.mocked(updateTask).mockResolvedValue(updateTaskSuccess("t"));
+    render(
+      <TaskForm
+        mode="edit"
+        taskId="t"
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{
+          name: "Design task",
+          description: "Research the latest design",
+          tags: { manual: [], automatic: ["design", "research"], rejected: [] },
+          workspaceTags: [preset, custom],
+        }}
+      />,
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    const tags = within(screen.getByRole("region", { name: "Tags" }));
+    expect(tags.queryByText("vocabulary.design")).not.toBeInTheDocument();
+    expect(tags.getByText("vocabulary.research")).toBeVisible();
+    const badge = tags.getByText("Design").closest("[data-slot=badge]");
+    if (!(badge instanceof HTMLElement))
+      throw new Error("Expected the preset badge");
+    await user.click(within(badge).getByRole("button", { name: "remove" }));
+    expect(tags.queryByText("vocabulary.design")).not.toBeInTheDocument();
+    expect(tags.getByText("Research")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceTagIds: ["custom"],
+        expectedWorkspaceTagIds: ["preset", "custom"],
+        dismissedTopicIds: ["design"],
+      }),
+    );
+  });
+
+  it("keeps the newer confirmed tag color when a closed picker’s earlier change fails", async () => {
+    const user = userEvent.setup();
+    const tag = {
+      id: "label",
+      displayName: "Payments",
+      kind: "TAG" as const,
+      archived: false,
+      description: null,
+      vocabularyVersion: 1,
+    };
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    const first =
+      Promise.withResolvers<Awaited<ReturnType<typeof setWorkspaceTagColor>>>();
+    let saved: string | null = null;
+    vi.mocked(fetchWorkspaceLabels).mockImplementation(async () => [
+      { ...tag, color: "blue", customColor: saved },
+    ]);
+    vi.mocked(setWorkspaceTagColor)
+      .mockReturnValueOnce(first.promise)
+      .mockImplementationOnce(async () => {
+        saved = "#248F76";
+        return { ...tag, color: "blue", customColor: saved };
+      });
+    render(
+      <TaskForm
+        mode="edit"
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{
+          name: "Task",
+          description: "A short brief",
+          workspaceTags: [{ ...tag, color: "blue" }],
+        }}
+      />,
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    const chip = screen.getByText("Payments").closest("[data-slot=badge]");
+    await user.click(screen.getByRole("button", { name: "add" }));
+    await chooseTagColor(user, "#D71260");
+    await waitFor(() =>
+      expect(chip).toHaveAttribute("data-tag-color", "#D71260"),
+    );
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "add" }));
+    await chooseTagColor(user, "#248F76");
+    await waitFor(() =>
+      expect(chip).toHaveAttribute("data-tag-color", "#248F76"),
+    );
+    await act(async () => {
+      first.reject(new Error("Write failed"));
+    });
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith("colorError"),
+    );
+    expect(chip).toHaveAttribute("data-tag-color", "#248F76");
+  });
+
+  it.each([
+    { selectAgain: true, retry: "the user's new tag choice" },
+    { selectAgain: false, retry: "only the unsaved description" },
+  ])(
+    "reloads a conflicting tag selection and saves $retry",
+    async ({ selectAgain }) => {
+      const user = userEvent.setup();
+      const original = {
+        id: "original",
+        displayName: "Design",
+        taskTopicId: "design" as const,
+      };
+      const concurrent = { id: "later", displayName: "Later" };
+      vi.mocked(loadTaskWorkspaceTags).mockResolvedValue({
+        tags: { manual: [], automatic: ["design", "research"], rejected: [] },
+        workspaceTags: [original, concurrent],
+        workspaceTagSuggestions: [],
+      });
+      vi.mocked(updateTask)
+        .mockResolvedValueOnce({
+          ok: false,
+          error: { kind: "task_workspace_tags_changed" },
+        })
+        .mockResolvedValueOnce({ ok: true, value: { taskId: "task" } });
+      render(
+        <TaskForm
+          mode="edit"
+          taskId="task"
+          labels={baseLabels}
+          coworkerOptions={coworkerOptions}
+          initialValues={{
+            name: "Edit task",
+            description: "Initial brief",
+            workspaceTags: [original],
+            tags: { manual: [], automatic: ["design"], rejected: [] },
+          }}
+        />,
+      );
+      fireEvent.change(screen.getByTestId("markdown-editor"), {
+        target: { value: "New unsaved brief" },
+      });
+      await user.click(screen.getByRole("button", { name: "remove" }));
+      await user.click(screen.getByRole("button", { name: baseLabels.submit }));
+      expect(updateTask).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          dismissedTopicIds: ["design"],
+          expectedWorkspaceTagIds: ["original"],
+          workspaceTagIds: [],
+        }),
+      );
+      expect(screen.getByText("Design")).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "reloadTags" }));
+      expect(screen.getByText("Later")).toBeVisible();
+      expect(screen.getByText("vocabulary.research")).toBeVisible();
+      if (selectAgain) {
+        await user.click(
+          within(screen.getByText("Design").parentElement!).getByRole(
+            "button",
+            {
+              name: "remove",
+            },
+          ),
+        );
+      }
+      await user.click(screen.getByRole("button", { name: baseLabels.submit }));
+      const retry = vi.mocked(updateTask).mock.lastCall?.[0];
+      expect(retry?.description).toBe("New unsaved brief");
+      if (selectAgain) {
+        expect(retry).toMatchObject({
+          expectedWorkspaceTagIds: ["original", "later"],
+          workspaceTagIds: ["later"],
+          dismissedTopicIds: ["design"],
+        });
+      } else {
+        expect(retry).not.toHaveProperty("workspaceTagIds");
+        expect(retry).not.toHaveProperty("dismissedTopicIds");
+      }
+    },
+  );
 
   it("omits name on create", async () => {
     const user = userEvent.setup();
@@ -747,6 +1252,12 @@ describe("TaskForm", () => {
     });
 
     function renderCopy(initialValues: Record<string, unknown>) {
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: Number.POSITIVE_INFINITY },
+          mutations: { gcTime: Number.POSITIVE_INFINITY },
+        },
+      });
       render(
         <TaskForm
           mode="create"
@@ -764,6 +1275,13 @@ describe("TaskForm", () => {
           }}
           onSuccess={vi.fn()}
         />,
+        {
+          wrapper: ({ children }) => (
+            <QueryClientProvider client={client}>
+              {children}
+            </QueryClientProvider>
+          ),
+        },
       );
     }
 
@@ -771,6 +1289,78 @@ describe("TaskForm", () => {
       vi.mocked(createTask)
         .mockReset()
         .mockResolvedValue(createTaskSuccess("task-2", "Weekly"));
+    });
+
+    it("shows inherited topics when an older copy has no workspace tag snapshot", async () => {
+      vi.mocked(fetchWorkspaceLabels).mockResolvedValue([]);
+      renderCopy({ tags: { manual: [], automatic: ["design"], rejected: [] } });
+      const tags = within(screen.getByRole("region", { name: "Tags" }));
+      expect(tags.getByText("vocabulary.design")).toBeVisible();
+      expect(
+        tags.queryByRole("button", { name: "add" }),
+      ).not.toBeInTheDocument();
+      expect(
+        tags.queryByRole("img", { name: "appliedByJev" }),
+      ).not.toBeInTheDocument();
+      const user = userEvent.setup();
+      await user.click(tags.getByRole("button", { name: "remove" }));
+      await user.click(screen.getByRole("button", { name: "Create Task" }));
+      expect(createTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          copyOfTaskId: "source-task",
+          dismissedTopicIds: ["design"],
+        }),
+      );
+      expect(vi.mocked(createTask).mock.calls[0]?.[0]).not.toHaveProperty(
+        "workspaceTagIds",
+      );
+    });
+
+    it("retains live workspace tags and skips archived tags when editing a copy", async () => {
+      const user = userEvent.setup();
+      const active = {
+        kind: "TAG" as const,
+        archived: false,
+        vocabularyVersion: 1,
+        description: null,
+        id: "a",
+        displayName: "Current",
+      };
+      vi.mocked(fetchWorkspaceLabels).mockResolvedValue([
+        active,
+        { ...active, id: "b", displayName: "Next" },
+      ]);
+      renderCopy({
+        tags: { manual: ["design"], automatic: ["research"], rejected: [] },
+        workspaceTags: [
+          { ...active, source: "jev" },
+          {
+            id: "old",
+            displayName: "Archived",
+            source: "jev",
+            taskTopicId: "design",
+          },
+        ],
+      });
+      expect(await screen.findByText("Current")).toBeInTheDocument();
+      expect(screen.queryByText("Archived")).not.toBeInTheDocument();
+      const tags = screen.getByRole("region", { name: "Tags" });
+      expect(within(tags).getByText("vocabulary.research")).toBeVisible();
+      expect(within(tags).getByText("vocabulary.design")).toBeVisible();
+      expect(
+        within(tags).queryByRole("img", { name: "appliedByJev" }),
+      ).not.toBeInTheDocument();
+      expect(within(tags).queryByText("appliedByJev")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "add" }));
+      await user.click(await screen.findByRole("button", { name: "Next" }));
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "Create Task" }));
+      expect(createTask).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceTagIds: ["a", "b"] }),
+      );
+      expect(vi.mocked(createTask).mock.calls[0]?.[0]).not.toHaveProperty(
+        "dismissedWorkspaceTagIds",
+      );
     });
 
     it("creates a reviewed private Draft and drops a project the viewer cannot pick", async () => {
@@ -847,7 +1437,7 @@ describe("TaskForm", () => {
         renderCopy(initial);
 
         expect(
-          screen.getByRole("combobox", { name: /^Coworker/ }),
+          screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
         ).toHaveTextContent("Unavailable assignee");
         await user.click(screen.getByRole("button", { name: "Create Task" }));
 
@@ -866,7 +1456,9 @@ describe("TaskForm", () => {
         const user = userEvent.setup();
         renderCopy({ assigneeSokoBotId: "gone-bot" });
 
-        await user.click(screen.getByRole("combobox", { name: /^Coworker/ }));
+        await user.click(
+          screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+        );
         await user.click(screen.getByRole("option", { name: pick }));
         await user.click(screen.getByRole("button", { name: "Create Task" }));
 
@@ -886,8 +1478,8 @@ describe("TaskForm", () => {
       renderCopy({});
 
       expect(
-        screen.getByRole("combobox", { name: /^Coworker/ }),
-      ).toHaveTextContent("Unassigned");
+        screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+      ).toHaveAccessibleName(/: Unassigned$/);
       await user.click(screen.getByRole("button", { name: "Create Task" }));
 
       expect(createTask).toHaveBeenCalledWith(
@@ -910,7 +1502,9 @@ describe("TaskForm", () => {
       expect(
         screen.getByText("Private tasks cannot go to other people."),
       ).toBeInTheDocument();
-      await user.click(screen.getByRole("combobox", { name: /^Coworker/ }));
+      await user.click(
+        screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+      );
       expect(screen.getByRole("option", { name: "Bob" })).toHaveAttribute(
         "aria-disabled",
         "true",
@@ -933,7 +1527,9 @@ describe("TaskForm", () => {
       renderCopy({ assigneeId: "coworker-2", visibility: "PRIVATE" });
 
       await user.click(screen.getByLabelText("Private"));
-      await user.click(screen.getByRole("combobox", { name: /^Coworker/ }));
+      await user.click(
+        screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+      );
       await user.click(screen.getByRole("option", { name: "Bob" }));
       await user.click(screen.getByRole("button", { name: "Create Task" }));
 
@@ -966,7 +1562,7 @@ describe("TaskForm", () => {
       vi.stubGlobal("fetch", suggest);
       try {
         renderCopy({ assigneeId: "coworker-2" });
-        await act(() => vi.advanceTimersByTimeAsync(15_000));
+        await act(async () => vi.advanceTimersByTimeAsync(15_000));
         expect(suggest).not.toHaveBeenCalled();
       } finally {
         vi.useRealTimers();
@@ -992,7 +1588,7 @@ describe("TaskForm", () => {
       0,
     );
 
-    const statusControl = screen.getByRole("combobox", { name: "Status" });
+    const statusControl = screen.getByRole("combobox", { name: /^Status/ });
     expect(statusControl).toHaveTextContent("Draft");
     expect(
       screen
@@ -1002,7 +1598,7 @@ describe("TaskForm", () => {
     ).toBeTruthy();
     expect(
       statusControl.compareDocumentPosition(
-        screen.getByRole("button", { name: "Set start time" }),
+        screen.getByRole("button", { name: /^Set start time/ }),
       ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
@@ -1029,7 +1625,7 @@ describe("TaskForm", () => {
 
     await setRunAt(user);
 
-    const statusControl = screen.getByRole("combobox", { name: "Status" });
+    const statusControl = screen.getByRole("combobox", { name: /^Status/ });
     const runAtLabel = screen.getByText("footer");
     expect(
       statusControl.compareDocumentPosition(runAtLabel) &
@@ -1037,7 +1633,7 @@ describe("TaskForm", () => {
     ).toBeTruthy();
   });
 
-  it("hides status on the assignee wizard step", () => {
+  it("shows status and the editor together from the start", () => {
     render(
       <TaskForm
         mode="create"
@@ -1048,10 +1644,10 @@ describe("TaskForm", () => {
       />,
     );
 
-    expect(screen.queryByTestId("markdown-editor")).not.toBeInTheDocument();
+    expect(screen.getByTestId("markdown-editor")).toBeInTheDocument();
     expect(
-      screen.queryByRole("combobox", { name: "Status" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("combobox", { name: /^Status/ }),
+    ).toBeInTheDocument();
   });
 
   it("defaults status to Ready when selecting a coworker", async () => {
@@ -1067,12 +1663,12 @@ describe("TaskForm", () => {
       />,
     );
 
-    await user.click(screen.getAllByRole("button", { name: /Soko/ })[0]!);
     await user.click(
-      screen.getByRole("button", { name: /Start from scratch/i }),
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
     );
+    await user.click(screen.getAllByRole("option", { name: /Soko/ })[0]!);
 
-    expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent(
+    expect(screen.getByRole("combobox", { name: /^Status/ })).toHaveTextContent(
       "Ready",
     );
   });
@@ -1247,16 +1843,15 @@ describe("TaskForm", () => {
       />,
     );
 
-    const trigger = screen.getByRole("button", { name: "Set start time" });
+    const trigger = screen.getByRole("button", { name: /^Set start time/ });
     expect(trigger).toHaveAttribute("aria-pressed", "false");
 
     await user.click(trigger);
 
     expect(screen.getByRole("dialog")).toHaveTextContent("title");
-    expect(screen.getByLabelText("label")).toHaveAttribute(
-      "type",
-      "datetime-local",
-    );
+    expect(
+      screen.getByLabelText("label", { selector: "input" }),
+    ).toHaveAttribute("type", "datetime-local");
   });
 
   it("creates a Queued Task with its Run at", async () => {
@@ -1275,18 +1870,18 @@ describe("TaskForm", () => {
       />,
     );
 
-    expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent(
+    expect(screen.getByRole("combobox", { name: /^Status/ })).toHaveTextContent(
       "Ready",
     );
 
     await setRunAt(user);
 
-    expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent(
+    expect(screen.getByRole("combobox", { name: /^Status/ })).toHaveTextContent(
       "Queued",
     );
     expect(screen.getByText("footer")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Set start time" }),
+      screen.getByRole("button", { name: /^Set start time/ }),
     ).toHaveAttribute("aria-pressed", "true");
 
     await user.type(screen.getByTestId("markdown-editor"), "Write docs");
@@ -1317,10 +1912,10 @@ describe("TaskForm", () => {
     );
 
     await setRunAt(user);
-    await user.click(screen.getByRole("button", { name: "Set start time" }));
+    await user.click(screen.getByRole("button", { name: /^Set start time/ }));
     await user.click(screen.getByRole("button", { name: "clear" }));
 
-    expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent(
+    expect(screen.getByRole("combobox", { name: /^Status/ })).toHaveTextContent(
       "Ready",
     );
     expect(screen.queryByText("footer")).not.toBeInTheDocument();
@@ -1355,7 +1950,7 @@ describe("TaskForm", () => {
       />,
     );
 
-    const trigger = screen.getByRole("button", { name: "Set start time" });
+    const trigger = screen.getByRole("button", { name: /^Set start time/ });
     expect(trigger).toHaveAttribute("aria-disabled", "true");
 
     await user.hover(trigger);
@@ -1391,7 +1986,7 @@ describe("TaskForm", () => {
 
     expect(screen.queryByText("footer")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Set start time" }),
+      screen.getByRole("button", { name: /^Set start time/ }),
     ).toHaveAttribute("aria-pressed", "false");
 
     await user.type(screen.getByTestId("markdown-editor"), "Write docs");
@@ -1417,7 +2012,7 @@ describe("TaskForm", () => {
       />,
     );
 
-    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    await user.click(screen.getByRole("combobox", { name: /^Status/ }));
     expect(screen.getByRole("option", { name: /^Queued/ })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -1426,7 +2021,7 @@ describe("TaskForm", () => {
     await user.keyboard("{Escape}");
     await setRunAt(user);
 
-    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    await user.click(screen.getByRole("combobox", { name: /^Status/ }));
     expect(screen.getByRole("option", { name: /^Queued/ })).not.toHaveAttribute(
       "aria-disabled",
       "true",
@@ -1454,7 +2049,7 @@ describe("TaskForm", () => {
       />,
     );
 
-    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    await user.click(screen.getByRole("combobox", { name: /^Status/ }));
     expect(screen.getByRole("option", { name: /Queued/ })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -1490,7 +2085,7 @@ describe("TaskForm", () => {
       />,
     );
 
-    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    await user.click(screen.getByRole("combobox", { name: /^Status/ }));
     expect(screen.getByRole("option", { name: /Queued/ })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -1525,7 +2120,7 @@ describe("TaskForm", () => {
       />,
     );
 
-    await user.click(screen.getByRole("combobox", { name: "Status" }));
+    await user.click(screen.getByRole("combobox", { name: /^Status/ }));
     expect(
       screen.getAllByRole("option").map((option) => option.textContent),
     ).toEqual(["Draft1", "Ready2", "Completed3"]);
@@ -1550,9 +2145,56 @@ describe("TaskForm", () => {
       screen.getByRole("button", { name: /Schedule Task/ }),
     ).toBeInTheDocument();
     expect(screen.getByText("footer")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent(
+    expect(screen.getByRole("combobox", { name: /^Status/ })).toHaveTextContent(
       "Queued",
     );
+  });
+
+  it("clears a Calendar-provided Run at permanently when an untouched default becomes a member", () => {
+    const bob = mockCoworkerOption({
+      id: "user-bob",
+      slug: "bob",
+      name: "Bob",
+      kind: "user",
+    });
+    const fullOptions = [...coworkerOptions, bob];
+    const renderProps = (options: typeof fullOptions) => (
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={options}
+        initialValues={{ runAt: RUN_AT_ISO }}
+        onSuccess={vi.fn()}
+      />
+    );
+
+    const { rerender } = render(renderProps(fullOptions));
+
+    expect(
+      screen.getByRole("button", { name: /Schedule Task/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("footer")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Status/ })).toHaveTextContent(
+      "Queued",
+    );
+
+    // Agent lookup briefly degrades to member-only options.
+    rerender(renderProps([bob]));
+    expect(screen.queryByText("footer")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Status/ })).toHaveTextContent(
+      "Draft",
+    );
+
+    // Agent options recover: the cleared Run at must not resurrect.
+    rerender(renderProps(fullOptions));
+    expect(screen.queryByText("footer")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Status/ })).toHaveTextContent(
+      "Ready",
+    );
+    expect(
+      screen.getByRole("button", { name: "Create Task" }),
+    ).toBeInTheDocument();
   });
 
   it("names the Task and keeps the input when Core refuses the create", async () => {
@@ -1585,9 +2227,7 @@ describe("TaskForm", () => {
 
   it("keeps the general save error when the Task was created", async () => {
     const user = userEvent.setup();
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Failed to save task");
     vi.mocked(createTask).mockResolvedValue(
       createTaskSuccess("task-1", "Write docs"),
     );
@@ -1611,7 +2251,6 @@ describe("TaskForm", () => {
     await waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith(baseLabels.saveError),
     );
-    consoleError.mockRestore();
   });
 
   it("shows a queued celebration with the Run at after creating", async () => {
@@ -1674,17 +2313,21 @@ describe("TaskForm", () => {
     await setRunAt(user);
     expect(screen.getByText("footer")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("combobox", { name: /^Coworker/ }));
+    await user.click(
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+    );
     expect(
       screen.queryByRole("option", { name: "Bob" }),
     ).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Set start time" }));
+    await user.click(screen.getByRole("button", { name: /^Set start time/ }));
     await user.click(screen.getByRole("button", { name: "clear" }));
-    await user.click(screen.getByRole("combobox", { name: /^Coworker/ }));
+    await user.click(
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+    );
     await user.click(screen.getByRole("option", { name: "Bob" }));
     expect(screen.queryByText("footer")).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent(
+    expect(screen.getByRole("combobox", { name: /^Status/ })).toHaveTextContent(
       "Draft",
     );
 
@@ -1749,15 +2392,19 @@ describe("TaskForm", () => {
     );
 
     await setRunAt(user);
-    await user.click(screen.getByRole("combobox", { name: /^Coworker/ }));
+    await user.click(
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+    );
     expect(screen.getByRole("option", { name: "Unassigned" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Set start time" }));
+    await user.click(screen.getByRole("button", { name: /^Set start time/ }));
     await user.click(screen.getByRole("button", { name: "clear" }));
-    await user.click(screen.getByRole("combobox", { name: /^Coworker/ }));
+    await user.click(
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+    );
     await user.click(screen.getByRole("option", { name: "Unassigned" }));
     expect(screen.queryByText("footer")).not.toBeInTheDocument();
 
@@ -1839,7 +2486,9 @@ describe("TaskForm", () => {
       />,
     );
 
-    await user.click(screen.getByRole("combobox", { name: /^Coworker/ }));
+    await user.click(
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+    );
 
     expect(screen.getByRole("option", { name: "Unassigned" })).toHaveAttribute(
       "aria-disabled",
@@ -1881,7 +2530,9 @@ describe("TaskForm", () => {
       />,
     );
 
-    await user.click(screen.getByRole("combobox", { name: /^Coworker/ }));
+    await user.click(
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+    );
 
     expect(screen.queryByRole("option", { name: "Bob" })).toBeNull();
     expect(screen.getByRole("option", { name: "Unassigned" })).toHaveAttribute(
@@ -1924,9 +2575,11 @@ describe("TaskForm", () => {
         />,
       );
 
-      await user.click(screen.getByRole("button", { name: "Set start time" }));
+      await user.click(screen.getByRole("button", { name: /^Set start time/ }));
       await user.click(screen.getByRole("button", { name: "clear" }));
-      await user.click(screen.getByRole("combobox", { name: /^Coworker/ }));
+      await user.click(
+        screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+      );
       await user.click(screen.getByRole("option", { name: "Bob" }));
       if (desiredStatus === TaskStatus.READY) {
         await selectTaskStatus(user, "Ready");
@@ -1968,7 +2621,7 @@ describe("TaskForm", () => {
 
     expect(screen.getAllByText("Soko").length).toBeGreaterThanOrEqual(1);
     expect(
-      screen.getByRole("combobox", { name: /^Coworker/ }),
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
     ).toBeInTheDocument();
 
     await selectTaskStatus(user, "Ready");
@@ -2105,7 +2758,7 @@ describe("TaskForm", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Set start time" }));
+    await user.click(screen.getByRole("button", { name: /^Set start time/ }));
     await user.click(screen.getByRole("button", { name: "clear" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
@@ -2174,7 +2827,7 @@ describe("TaskForm", () => {
 
     expect(screen.getByText("Unassigned")).toBeInTheDocument();
     expect(
-      screen.getByRole("combobox", { name: /^Coworker/ }),
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -2961,13 +3614,10 @@ describe("TaskForm", () => {
     );
 
     // The create modal defaults to Elena (matched by slug/name), not the first
-    // option. The rail renders twice (mobile + desktop), so assert all matches.
-    for (const button of screen.getAllByRole("button", { name: /Elena/ })) {
-      expect(button).toHaveAttribute("aria-pressed", "true");
-    }
-    for (const button of screen.getAllByRole("button", { name: /Soko/ })) {
-      expect(button).toHaveAttribute("aria-pressed", "false");
-    }
+    // option.
+    expect(
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+    ).toHaveAccessibleName(/: Elena$/);
   });
 
   it("passes agent mention options to MarkdownEditor", () => {
@@ -3342,6 +3992,41 @@ describe("TaskForm", () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
+  it("uploads a picked Table for the brief like any attached file", async () => {
+    const user = userEvent.setup();
+    uploadUserFileDirectMock.mockResolvedValue({
+      publicUrl: "https://blob.example/users/u1/Leads.csv",
+    });
+
+    render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{ assigneeId: "coworker-2" }}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    const attach = screen
+      .getAllByRole("button", { name: "Upload File" })
+      .find((button) => !button.classList.contains("sr-only"));
+    await user.click(attach as HTMLElement);
+    await user.click(
+      await screen.findByRole("menuitem", { name: "fromTable" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Pick Leads" }));
+
+    await waitFor(() =>
+      expect(uploadUserFileDirectMock).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Leads (2026-11-23).csv" }),
+        expect.objectContaining({ abortSignal: expect.any(AbortSignal) }),
+      ),
+    );
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
   it("uploads edit-mode description attachments via user files, not task files", async () => {
     const user = userEvent.setup();
     const file = new File(["notes"], "notes.pdf", {
@@ -3442,9 +4127,7 @@ describe("TaskForm", () => {
 
   it("names the Task when the create throws", async () => {
     const user = userEvent.setup();
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    expectConsole("error", "Failed to save task");
     const onCreateTask = vi.fn().mockRejectedValue(new Error("boom"));
 
     render(
@@ -3465,7 +4148,6 @@ describe("TaskForm", () => {
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith("createError: Write docs");
     });
-    consoleError.mockRestore();
   });
 
   it("does not create a duplicate task when Ctrl+Enter is pressed on the success step", async () => {
@@ -3513,6 +4195,7 @@ describe("TaskForm draft tags", () => {
 
   function renderComposer(
     onCreateTask?: ComponentProps<typeof TaskForm>["onCreateTask"],
+    client?: QueryClient,
   ) {
     render(
       <TaskForm
@@ -3522,11 +4205,279 @@ describe("TaskForm draft tags", () => {
         initialValues={{ assigneeId: "coworker-2" }}
         {...(onCreateTask ? { onCreateTask } : {})}
       />,
+      client
+        ? {
+            wrapper: ({ children }) => (
+              <QueryClientProvider client={client}>
+                {children}
+              </QueryClientProvider>
+            ),
+          }
+        : undefined,
     );
     fireEvent.change(screen.getByTestId("markdown-editor"), {
       target: { value: description },
     });
   }
+
+  it("scores an unchanged draft again after the catalog meaning changes, and keeps its score after a recolor", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: Number.POSITIVE_INFINITY },
+          mutations: { gcTime: Number.POSITIVE_INFINITY },
+        },
+      });
+      const label = {
+        id: "label",
+        displayName: "Procurement",
+        kind: "TAG" as const,
+        archived: false,
+        description: "Purchasing office supplies",
+        vocabularyVersion: 1,
+      };
+      const catalog = Promise.withResolvers<[typeof label]>();
+      vi.mocked(fetchWorkspaceLabels).mockReturnValueOnce(catalog.promise);
+      const queryKey = workspaceTagsQueryKey("org-1");
+      vi.stubGlobal("fetch", suggestTaskTags);
+      suggestTaskTags.mockReset().mockImplementation(async () =>
+        Response.json({
+          receipt: "receipt",
+          tags: [],
+          workspaceSuggestions: [{ ...label, autoApply: true }],
+        }),
+      );
+      renderComposer(undefined, client);
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(suggestTaskTags).not.toHaveBeenCalled();
+      await act(async () => {
+        catalog.resolve([label]);
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      await act(async () => vi.advanceTimersByTimeAsync(1200));
+      expect(suggestTaskTags).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(label.displayName)).toBeVisible();
+      client.setQueryData(queryKey, [{ ...label, color: "pink" }]);
+      await act(async () => vi.advanceTimersByTimeAsync(11000));
+      expect(suggestTaskTags).toHaveBeenCalledTimes(1);
+      client.setQueryData(queryKey, [
+        {
+          ...label,
+          description: "Purchasing manufacturing equipment",
+          vocabularyVersion: 2,
+        },
+      ]);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(screen.queryByText(label.displayName)).not.toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTimeAsync(1200));
+      expect(suggestTaskTags).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a retired draft workspace veto while keeping its built-in topic veto", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: Number.POSITIVE_INFINITY },
+          mutations: { gcTime: Number.POSITIVE_INFINITY },
+        },
+      });
+      const label = {
+        id: "preset",
+        displayName: "Design",
+        taskTopicId: "design",
+        kind: "TAG",
+        archived: false,
+        description: null,
+        vocabularyVersion: 1,
+      };
+      const queryKey = workspaceTagsQueryKey("org-1");
+      client.setQueryData(queryKey, [label]);
+      vi.stubGlobal("fetch", suggestTaskTags);
+      suggestTaskTags.mockReset().mockImplementation(async () =>
+        Response.json({
+          tags: ["design"],
+          receipt: "receipt",
+          workspaceSuggestions: [{ ...label, autoApply: true }],
+        }),
+      );
+      const onCreateTask = vi
+        .fn()
+        .mockResolvedValue(createTaskSuccess("t", "Task"));
+      renderComposer(onCreateTask, client);
+      await act(async () => vi.advanceTimersByTimeAsync(1200));
+      fireEvent.click(screen.getByRole("button", { name: "remove" }));
+      client.setQueryData(queryKey, [{ ...label, archived: true }], {
+        updatedAt: Date.now() + 1,
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(1200));
+      expect(screen.queryByText("vocabulary.design")).not.toBeInTheDocument();
+      await act(async () =>
+        fireEvent.click(screen.getByRole("button", { name: "Create Task" })),
+      );
+      expect(onCreateTask.mock.lastCall?.[0]).toMatchObject({
+        dismissedTopicIds: ["design"],
+      });
+      expect(onCreateTask.mock.lastCall?.[0]).not.toHaveProperty(
+        "dismissedWorkspaceTagIds",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("wraps the property row and shows Jev's tags without an attribution line", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", suggestTaskTags);
+    try {
+      suggestTaskTags.mockReset().mockResolvedValue(
+        Response.json({
+          tags: ["design"],
+          receipt: "receipt",
+          workspaceSuggestions: [],
+        }),
+      );
+      renderComposer();
+      const row = screen.getByTestId("task-compose-meta-row");
+      expect(row).toHaveClass("flex-wrap");
+      expect(row).not.toHaveClass("overflow-x-auto");
+      // Let the title's first-frame focus land, then type in the details.
+      await act(async () => vi.advanceTimersByTimeAsync(50));
+      screen.getByTestId("markdown-editor").focus();
+      await act(async () => vi.advanceTimersByTimeAsync(1150));
+      expect(within(row).getByText("vocabulary.design")).toBeVisible();
+      expect(screen.queryByText("appliedByJev")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("img", { name: "appliedByJev" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("markdown-editor")).toHaveFocus();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps Jev workspace matches removable after a punctuation or case edit without sending the old receipt", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", suggestTaskTags);
+    try {
+      suggestTaskTags.mockReset().mockResolvedValue(
+        Response.json({
+          tags: [],
+          receipt: "old-receipt",
+          workspaceSuggestions: [
+            { id: "buy", displayName: "Procurement", autoApply: true },
+          ],
+        }),
+      );
+      const onCreateTask = vi
+        .fn()
+        .mockResolvedValue(createTaskSuccess("t", "Task"));
+      renderComposer(onCreateTask);
+      await act(async () => vi.advanceTimersByTimeAsync(1200));
+      for (const value of [`${description}.`, description.toUpperCase()]) {
+        fireEvent.change(screen.getByTestId("markdown-editor"), {
+          target: { value },
+        });
+        expect(screen.getByText("Procurement")).toBeVisible();
+      }
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(suggestTaskTags).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole("button", { name: "remove" }));
+      await act(async () =>
+        fireEvent.click(screen.getByRole("button", { name: "Create Task" })),
+      );
+      expect(onCreateTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dismissedWorkspaceTagIds: ["buy"],
+        }),
+      );
+      expect(onCreateTask.mock.calls[0]?.[0]).not.toHaveProperty(
+        "tagSuggestionReceipt",
+      );
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("adds a moderate workspace suggestion by choice and submits a declined strong match", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", suggestTaskTags);
+      suggestTaskTags.mockReset().mockResolvedValue(
+        Response.json({
+          tags: ["research"],
+          receipt: "receipt",
+          workspaceSuggestions: [
+            {
+              id: "high",
+              displayName: "Procurement",
+              color: "blue",
+              autoApply: true,
+            },
+            {
+              id: "maybe",
+              displayName: "Vendors",
+              color: "orange",
+              autoApply: false,
+            },
+          ],
+        }),
+      );
+      const onCreate = vi
+        .fn()
+        .mockResolvedValue(createTaskSuccess("t", "Task"));
+      renderComposer(onCreate);
+      await act(async () => vi.advanceTimersByTimeAsync(1200));
+      const tags = within(screen.getByRole("region", { name: "Tags" }));
+      const topic = tags
+        .getByText("vocabulary.research")
+        .closest("[data-slot=badge]");
+      const workspace = tags
+        .getByText("Procurement")
+        .closest("[data-slot=badge]");
+      expect(topic?.parentElement).toBe(workspace?.parentElement);
+      expect(
+        tags.queryByRole("img", { name: "appliedByJev" }),
+      ).not.toBeInTheDocument();
+      expect(tags.queryByText("appliedByJev")).not.toBeInTheDocument();
+      expect(tags.queryByText("autoGeneratedTitle")).not.toBeInTheDocument();
+      const offer = tags.getByRole("button", { name: "acceptSuggestion" });
+      expect(workspace?.parentElement).not.toContainElement(offer);
+      fireEvent.click(offer);
+      expect(
+        tags.getByText("Vendors").closest("[data-slot=badge]")?.parentElement,
+      ).toBe(topic?.parentElement);
+      fireEvent.click(
+        screen
+          .getAllByRole("button", { name: "remove" })
+          .find((button) =>
+            button
+              .closest("[data-slot=badge]")
+              ?.textContent?.includes("Procurement"),
+          )!,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Create Task" }));
+      await act(async () => {});
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tagSuggestionReceipt: "receipt",
+          workspaceTagIds: ["maybe"],
+          dismissedWorkspaceTagIds: ["high"],
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 
   /**
    * Item 3 acceptance, composer side: a Gateway outage, a policy rejection, a
@@ -3565,10 +4516,13 @@ describe("TaskForm draft tags", () => {
           .mockReset()
           .mockResolvedValue(createTaskSuccess("task-1", "Task one"));
         renderComposer();
-        await act(() => vi.advanceTimersByTimeAsync(1200));
+        await act(async () => vi.advanceTimersByTimeAsync(1200));
         expect(suggestTaskTags).toHaveBeenCalledOnce();
         expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-        const submit = screen.getByRole("button", { name: "Create Task" });
+        const submit = screen.getByRole("button", {
+          name: "Create Task",
+          busy: false,
+        });
         expect(submit).toBeEnabled();
         await act(async () => fireEvent.click(submit));
         expect(createTask).toHaveBeenCalledOnce();
@@ -3586,30 +4540,44 @@ describe("TaskForm draft tags", () => {
     },
   );
 
-  it("shows suggested tags read-only and submits the reusable receipt", async () => {
+  it("keeps a dismissed suggested topic off a rescored draft and submits its receipt and dismissal", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", suggestTaskTags);
     try {
       vi.mocked(suggestTaskTags)
         .mockReset()
-        .mockResolvedValue(
+        .mockImplementation(async () =>
           Response.json({ tags: ["research"], receipt: "receipt-1" }),
         );
       const onCreateTask = vi
         .fn()
         .mockResolvedValue(createTaskSuccess("task-1", "Task one"));
       renderComposer(onCreateTask);
-      await act(() => vi.advanceTimersByTimeAsync(1200));
-      const tags = screen.getByRole("region", { name: "autoGenerated" });
-      expect(tags).toHaveTextContent("vocabulary.research");
-      // Item 1: no per-badge X, no "Edit tags" popover, nothing to toggle.
-      expect(within(tags).queryByRole("button")).not.toBeInTheDocument();
-      expect(within(tags).queryByRole("checkbox")).not.toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTimeAsync(1200));
+      const tags = screen.getByRole("region", { name: "Tags" });
+      const topic = within(tags)
+        .getByText("vocabulary.research")
+        .closest("[data-slot=badge]");
+      if (!(topic instanceof HTMLElement))
+        throw new Error("Expected the topic badge");
+      // Dismissals act directly on each badge and leave the current receipt reusable.
+      fireEvent.click(within(topic).getByRole("button", { name: "remove" }));
+      fireEvent.change(screen.getByTestId("markdown-editor"), {
+        target: { value: `${description} before Friday` },
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(10000));
+      expect(suggestTaskTags).toHaveBeenCalledTimes(2);
+      expect(
+        within(tags).queryByText("vocabulary.research"),
+      ).not.toBeInTheDocument();
       await act(async () =>
         fireEvent.click(screen.getByRole("button", { name: "Create Task" })),
       );
       expect(onCreateTask).toHaveBeenCalledWith(
-        expect.objectContaining({ tagSuggestionReceipt: "receipt-1" }),
+        expect.objectContaining({
+          tagSuggestionReceipt: "receipt-1",
+          dismissedTopicIds: ["research"],
+        }),
       );
       expect(vi.mocked(onCreateTask).mock.calls[0]?.[0]).not.toHaveProperty(
         "tagCorrections",
@@ -3638,7 +4606,7 @@ describe("TaskForm draft tags", () => {
           }),
       );
       renderComposer(onCreateTask);
-      await act(() => vi.advanceTimersByTimeAsync(1200));
+      await act(async () => vi.advanceTimersByTimeAsync(1200));
       await act(async () =>
         fireEvent.click(screen.getByRole("button", { name: "Create Task" })),
       );
@@ -3646,9 +4614,9 @@ describe("TaskForm draft tags", () => {
       expect(onCreateTask).toHaveBeenCalledWith(
         expect.objectContaining({ tagSuggestionReceipt: "receipt-1" }),
       );
-      const progress = within(screen.getByRole("status")).getAllByRole(
-        "listitem",
-      );
+      const progress = screen
+        .getAllByRole("status")
+        .flatMap((status) => within(status).queryAllByRole("listitem"));
       expect(progress.map((item) => item.textContent)).toEqual([
         "naming",
         "tagsReady",
@@ -3669,7 +4637,7 @@ describe("TaskForm draft tags", () => {
 
   // Items 4/5: the suggestion request has to start from the wizard's first step,
   // where an offer or a deep-linked prompt has already filled the description.
-  it("asks for suggestions on wizard step 1, before the editor is reached", async () => {
+  it("asks for suggestions for a prefilled brief before anything is typed", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", suggestTaskTags);
     try {
@@ -3686,13 +4654,182 @@ describe("TaskForm draft tags", () => {
           initialValues={{ description }}
         />,
       );
-      // No assignee is prefilled, so this is the wizard and step 1 is on screen.
-      expect(screen.queryByTestId("markdown-editor")).not.toBeInTheDocument();
-      await act(() => vi.advanceTimersByTimeAsync(1200));
+      await act(async () => vi.advanceTimersByTimeAsync(1200));
       expect(suggestTaskTags).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("TaskForm composer", () => {
+  const withOffers = [
+    coworkerOptions[0]!,
+    mockCoworkerOption({
+      id: "coworker-2",
+      slug: "elena",
+      name: "Elena",
+      offers: [
+        {
+          title: "Competitive analysis",
+          prompt: "Compare my top 3 competitors.",
+        },
+      ],
+    }),
+  ];
+
+  beforeEach(() => {
+    vi.mocked(createTask)
+      .mockReset()
+      .mockResolvedValue(createTaskSuccess("task-1", "Task one"));
+  });
+
+  it("sends the priority and due date it was given", async () => {
+    const user = userEvent.setup();
+    render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{ description: "Ship the launch email" }}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: /^title:/ }));
+    await user.click(screen.getByRole("option", { name: "levels.HIGH" }));
+    await user.click(screen.getByRole("button", { name: "set" }));
+    fireEvent.change(screen.getByLabelText("label", { selector: "input" }), {
+      target: { value: "2026-12-04" },
+    });
+    await user.click(screen.getByRole("button", { name: "save" }));
+    await user.click(screen.getByRole("button", { name: "Create Task" }));
+
+    expect(createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ priority: "HIGH", dueOn: "2026-12-04" }),
+    );
+  });
+
+  it("leaves priority and due date out when none was set", async () => {
+    const user = userEvent.setup();
+    render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{ description: "Ship the launch email" }}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Create Task" }));
+
+    const input = vi.mocked(createTask).mock.calls[0]?.[0];
+    expect(input).not.toHaveProperty("priority");
+    expect(input).not.toHaveProperty("dueOn");
+  });
+
+  it("creates a Task from a title alone, sending the title as its brief", async () => {
+    const user = userEvent.setup();
+    render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    const create = screen.getByRole("button", { name: "Create Task" });
+    expect(create).toBeDisabled();
+    await user.type(screen.getByLabelText("Task name"), "Review the contract");
+    await user.click(create);
+
+    expect(createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Review the contract",
+        description: "Review the contract",
+      }),
+    );
+  });
+
+  it("moves from the title to the description on Enter", async () => {
+    const user = userEvent.setup();
+    render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("Task name"), "One line{Enter}");
+
+    expect(screen.getByLabelText("Task name")).toHaveValue("One line");
+    expect(screen.getByTestId("markdown-editor")).toHaveFocus();
+  });
+
+  it("fills the title and brief from the assignee's template", async () => {
+    const user = userEvent.setup();
+    render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={withOffers}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    const templates = screen.getByRole("button", { name: "templates" });
+    expect(screen.getByTestId("task-compose-meta-row")).not.toContainElement(
+      templates,
+    );
+    await user.click(templates);
+    await user.click(
+      screen.getByRole("button", { name: /^Competitive analysis/ }),
+    );
+
+    expect(screen.getByLabelText("Task name")).toHaveValue(
+      "Competitive analysis",
+    );
+    expect(screen.getByTestId("markdown-editor")).toHaveValue(
+      "Compare my top 3 competitors.",
+    );
+  });
+
+  it("with Create more on, stays open, keeps the properties and clears the text", async () => {
+    const user = userEvent.setup();
+    const onDirtyChange = vi.fn();
+    render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        onSuccess={vi.fn()}
+        onDirtyChange={onDirtyChange}
+      />,
+    );
+
+    await user.click(screen.getByRole("switch", { name: "createMore" }));
+    await user.type(screen.getByLabelText("Task name"), "First of two");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    await user.click(screen.getByRole("button", { name: "Create Task" }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Task name")).toHaveValue(""),
+    );
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(
+      screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+    ).toHaveAccessibleName(/: Elena$/);
+    expect(screen.queryByText("taskCreatedHint")).not.toBeInTheDocument();
   });
 });

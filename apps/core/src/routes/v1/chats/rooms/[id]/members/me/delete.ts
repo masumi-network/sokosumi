@@ -1,4 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import {
   expireStalePendingInvitations,
@@ -18,7 +19,10 @@ import {
 import { requireUserAuthContext } from "@/middleware/auth";
 import { leftChatRoomSchema } from "@/schemas/chat-room.schema";
 
-import { removeOwnedSokoBotsFromChannel } from "../../../channel-membership";
+import {
+  recordMembershipPublishFailures,
+  removeOwnedSokoBotsFromChannel,
+} from "../../../channel-membership";
 import {
   membershipAccessForUser,
   requireChatRoomUserAccess,
@@ -86,7 +90,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       const lockedRooms = await tx.$queryRaw<
         Array<{ id: string; archivedAt: Date | null }>
       >`
-        SELECT "id", "archivedAt" FROM "chat_room"
+        SELECT "id", "archivedAt" FROM ${sharedTable("chat_room")}
         WHERE "id" = ${existing.id}::uuid
         FOR UPDATE
       `;
@@ -233,18 +237,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         reason: "left",
       }),
     ]);
-    if (statusResults.status === "rejected") {
-      console.error(
-        "Failed to publish chat membership status after leave",
-        statusResults.reason,
-      );
-    }
-    if (revokeResult.status === "rejected") {
-      console.error(
-        "Failed to publish chat membership revoke after leave",
-        revokeResult.reason,
-      );
-    }
+    recordMembershipPublishFailures(
+      { operation: "chat_room_leave", roomId: result.id },
+      [
+        ["status_messages", statusResults],
+        ["membership_revoked", revokeResult],
+      ],
+    );
 
     return ok(c, leftChatRoomSchema.parse(result));
   });

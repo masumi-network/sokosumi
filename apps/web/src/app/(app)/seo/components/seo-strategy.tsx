@@ -1,25 +1,21 @@
 "use client";
 
 import type { ProjectSeoStrategy } from "@sokosumi/core-client";
-import { Check, Copy, WandSparkles } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Bot, Check, Copy } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
-import { useClipboard } from "@/hooks/use-clipboard";
+import { useClipboard } from "@/hooks/effects/use-clipboard";
+import {
+  useSeoResultFormatter,
+  useSeoResultTranslations,
+} from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoActionCardHead } from "./seo-card-head";
-import { seoPlaces } from "./seo-places-model";
-import {
-  SEO_ROW_LIST_CLASS,
-  SeoDate,
-  SeoFoldSummary,
-  SeoPageLink,
-  SeoSection,
-  SeoShowMore,
-  SeoSource,
-  seoFoldCount,
-} from "./seo-shared";
+import type { SeoReviewTarget } from "./seo-review-dismissals";
+import { SeoDate, SeoFoldSummary, SeoPageLink, SeoSource } from "./seo-shared";
+import { SeoStrategyForumQuestions } from "./seo-strategy-forum-questions";
 import {
   SEO_STRATEGY_PLACE_FORMS,
   SEO_STRATEGY_REACHES,
@@ -32,12 +28,11 @@ import {
   seoStrategyReason,
   seoStrategyTargetNotes,
 } from "./seo-strategy-model";
+import { SeoStrategyPurpose } from "./seo-strategy-purpose";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-/** Under the fixes the list starts with this many actions: eight rows after five fix rows read as one long list. */
-const SEO_STRATEGY_ACTIONS_AFTER_FIXES = 3;
 function useStrategyLabels() {
-  const t = useTranslations("App.Seo");
+  const t = useSeoResultTranslations("App.Seo");
   return {
     verdict: (word: string) => {
       const key = seoStrategyKey(SEO_STRATEGY_VERDICTS, word);
@@ -76,7 +71,7 @@ export function SeoStrategyLine({
 }: {
   strategy: ProjectSeoStrategy | null | undefined;
 }) {
-  const t = useTranslations("App.Seo");
+  const t = useSeoResultTranslations("App.Seo");
   const labels = useStrategyLabels();
   if (
     !strategy ||
@@ -84,7 +79,7 @@ export function SeoStrategyLine({
   )
     return null;
   return (
-    <p className="text-sm" data-testid="seo-agent-strategy">
+    <p lang="en" className="text-sm" data-testid="seo-agent-strategy">
       <span className="text-muted-foreground">{t("strategy.title")}: </span>
       {labels.verdict(strategy.verdict)}
     </p>
@@ -108,7 +103,7 @@ export function SeoStrategyFold({
   /** The reach folds of the same audit: inside the strategy, so the list ends on one closed line. */
   children?: ReactNode;
 }) {
-  const t = useTranslations("App.Seo");
+  const t = useSeoResultTranslations("App.Seo");
   const labels = useStrategyLabels();
   const strategy = model.data.strategy;
   if (!strategy) return null;
@@ -121,7 +116,7 @@ export function SeoStrategyFold({
   return (
     <details className="px-2 text-sm">
       <SeoFoldSummary className="py-2.5">
-        <span className="min-w-0 break-words">
+        <span lang="en" className="min-w-0 break-words">
           <span className="text-muted-foreground">{t("strategy.title")}: </span>
           <span className="font-medium" data-testid="seo-strategy-verdict">
             {labels.verdict(strategy.verdict)}
@@ -129,9 +124,9 @@ export function SeoStrategyFold({
         </span>
       </SeoFoldSummary>
       <div className="max-w-prose space-y-2 pb-2">
-        {/* The counts lead: they are the reader's own words. The sentence of the audit follows them, quieter. */}
+        <SeoStrategyPurpose strategy={strategy} />
         {counts.reaches.length || reason.moving.length ? (
-          <ul role="list" className="space-y-1.5">
+          <ul lang="en" role="list" className="space-y-1.5">
             {counts.reaches.map(({ reach, count }, index) => {
               const key = seoStrategyKey(SEO_STRATEGY_REACHES, reach);
               return (
@@ -162,6 +157,7 @@ export function SeoStrategyFold({
           </ul>
         ) : null}
         <p
+          lang="en"
           className={cn(
             "break-words",
             counts.reaches.length > 0 && "text-muted-foreground",
@@ -169,7 +165,15 @@ export function SeoStrategyFold({
         >
           {reason.lead}
         </p>
-        {reason.niche ? <p className="break-words">{reason.niche}</p> : null}
+        <SeoStrategyForumQuestions
+          workspace={model.data}
+          selectedPageId={model.filters.pageId}
+        />
+        {reason.niche ? (
+          <p lang="en" className="break-words">
+            {reason.niche}
+          </p>
+        ) : null}
         <StrategyLines lines={reason.notes} />
         {dated ? null : (
           <p className="text-muted-foreground">
@@ -178,7 +182,8 @@ export function SeoStrategyFold({
               observationId={strategy.observationId}
               workspace={model.data}
             >
-              {t("strategy.from")} <SeoDate day value={strategy.observedAt} />
+              {t("strategy.from")}{" "}
+              <SeoDate day report value={strategy.observedAt} />
             </SeoSource>
           </p>
         )}
@@ -192,7 +197,7 @@ export function SeoStrategyFold({
 function StrategyLines({ lines }: { lines: string[] }) {
   if (!lines.length) return null;
   return (
-    <ul className="text-muted-foreground list-disc space-y-1 ps-4">
+    <ul lang="en" className="text-muted-foreground list-disc space-y-1 ps-4">
       {lines.map((line, index) => (
         <li key={`${index}:${line}`} className="break-words">
           {line}
@@ -213,7 +218,7 @@ export function SeoKeywordDemand({
   group: SeoStrategyGroup | undefined;
   keyword: string;
 }) {
-  const t = useTranslations("App.Seo");
+  const t = useSeoResultTranslations("App.Seo");
   const labels = useStrategyLabels();
   const demand = seoKeywordDemand(group, keyword);
   if (!demand) return null;
@@ -222,7 +227,9 @@ export function SeoKeywordDemand({
     demand.trend ? t(`strategy.trend.${demand.trend}`) : null,
   ].filter((part): part is string => part !== null);
   return (
-    <p className="text-muted-foreground mt-1 text-xs">{parts.join(" · ")}</p>
+    <p lang="en" className="text-muted-foreground mt-1 text-xs">
+      {parts.join(" · ")}
+    </p>
   );
 }
 
@@ -251,6 +258,7 @@ function StrategyDraft({ text, titleId }: { text: string; titleId: string }) {
       {/* A model wrote the text, so it shows as plain text. Its line breaks are part of the post. It is in the site's language, which can read from right to left. */}
       <p
         dir="auto"
+        lang=""
         className="bg-muted rounded-md p-3 break-words whitespace-pre-wrap"
         data-testid="seo-strategy-draft"
       >
@@ -264,8 +272,9 @@ function StrategyDraft({ text, titleId }: { text: string; titleId: string }) {
  * One action of the keyword strategy. Closed, it is one row: the title and the effort, so a list of
  * actions reads as a list. Open, it adds the reason, the places, the limit, the suggested text and the button.
  */
-function StrategyActionCard({
+export function StrategyActionCard({
   action,
+  review,
   model,
   startOpen,
   title = action.title,
@@ -274,6 +283,8 @@ function StrategyActionCard({
   note,
 }: {
   action: ProjectSeoStrategy["actions"][number];
+  /** What a Dismiss of this card names at Core; absent on a card that is not a row of the Actions tab. */
+  review?: SeoReviewTarget;
   model: SeoWorkspaceModel;
   /** The one action of a list has nothing to choose from, so it starts open. So does the first action after a row that led here. */
   startOpen: boolean;
@@ -286,7 +297,7 @@ function StrategyActionCard({
   /** The first line of the open card. */
   note?: string;
 }) {
-  const t = useTranslations("App.Seo");
+  const result = useSeoResultTranslations("App.Seo");
   // Every card has the same button name; the card's title tells them apart.
   const titleId = useId();
   const bodyId = useId();
@@ -321,7 +332,7 @@ function StrategyActionCard({
                 list of labels, and the title already says what kind of action it is. */}
             <span className="text-muted-foreground block text-xs font-normal whitespace-nowrap max-sm:mt-0.5">
               {meta ??
-                `${t("actions.effort")}: ${t(`priority.${action.effort}`)}`}
+                `${result("actions.effort")}: ${result(`priority.${action.effort}`)}`}
             </span>
           </span>
         </SeoActionCardHead>
@@ -329,6 +340,7 @@ function StrategyActionCard({
       {open ? (
         <StrategyActionBody
           action={action}
+          review={review}
           model={model}
           bodyId={bodyId}
           titleId={titleId}
@@ -342,26 +354,29 @@ function StrategyActionCard({
 /** What an open strategy action adds under its title row. */
 function StrategyActionBody({
   action,
+  review,
   model,
   bodyId,
   titleId,
   note,
 }: {
   action: ProjectSeoStrategy["actions"][number];
+  review?: SeoReviewTarget;
   model: SeoWorkspaceModel;
   bodyId: string;
   titleId: string;
   note?: string;
 }) {
   const t = useTranslations("App.Seo");
-  const format = useFormatter();
+  const result = useSeoResultTranslations("App.Seo");
+  const format = useSeoResultFormatter();
   const placeForm = action.place
     ? seoStrategyKey(SEO_STRATEGY_PLACE_FORMS, action.place.form)
     : null;
   // The name is the bot's word, so the site the link opens shows beside it.
   const placeNotes = action.place
     ? [
-        placeForm ? t(`strategy.placeForm.${placeForm}`) : null,
+        placeForm ? result(`strategy.placeForm.${placeForm}`) : null,
         seoStrategyPlaceHost(action.place),
       ].filter((note): note is string => note !== null)
     : [];
@@ -375,9 +390,16 @@ function StrategyActionBody({
     new Set(action.targets.map((target) => target.type)).size === 1;
   return (
     <div id={bodyId} className="content-rise space-y-3 px-4 pt-1 pb-4">
-      {note ? <p className="max-w-prose text-sm font-medium">{note}</p> : null}
+      {note ? (
+        <p lang="en" className="max-w-prose text-sm font-medium">
+          {note}
+        </p>
+      ) : null}
       {action.why ? (
-        <p className="text-muted-foreground max-w-prose text-sm break-words">
+        <p
+          lang="en"
+          className="text-muted-foreground max-w-prose text-sm break-words"
+        >
           {action.why}
         </p>
       ) : null}
@@ -400,9 +422,9 @@ function StrategyActionBody({
             const keys = seoStrategyTargetNotes(target);
             const notes = [
               keys.type && !oneType
-                ? t(`strategy.targetType.${keys.type}`)
+                ? result(`strategy.targetType.${keys.type}`)
                 : null,
-              keys.state ? t(`strategy.targetState.${keys.state}`) : null,
+              keys.state ? result(`strategy.targetState.${keys.state}`) : null,
             ].filter((note): note is string => note !== null);
             return (
               <li
@@ -422,16 +444,20 @@ function StrategyActionBody({
       ) : null}
       <dl className="max-w-prose space-y-2 text-sm">
         <div>
-          <dt className="font-medium">{t("actions.effect")}</dt>
-          <dd className="text-muted-foreground break-words">
+          <dt lang="en" className="font-medium">
+            {result("actions.effect")}
+          </dt>
+          <dd lang="en" className="text-muted-foreground break-words">
             {action.expectedEffect}
           </dd>
         </div>
         {action.limit ? (
           // The limit is part of the advice: the action is only right inside it.
           <div>
-            <dt className="font-medium">{t("strategy.actions.limit")}</dt>
-            <dd className="text-muted-foreground break-words">
+            <dt lang="en" className="font-medium">
+              {result("strategy.actions.limit")}
+            </dt>
+            <dd lang="en" className="text-muted-foreground break-words">
               {action.limit}
             </dd>
           </div>
@@ -458,165 +484,21 @@ function StrategyActionBody({
             );
           }}
         >
-          <WandSparkles />
+          <Bot />
           {t("agent.askHow")}
         </Button>
       ) : null}
-    </div>
-  );
-}
-
-/**
- * Why the audit has no action or no ready text for a promotion place: a call that failed, a community whose terms
- * ban promotion. A section of its own, so it shows also when the audit has no action.
- */
-export function SeoStrategyPlaceNotes({ model }: { model: SeoWorkspaceModel }) {
-  const t = useTranslations("App.Seo");
-  const notes = model.data.strategy?.placesNotes ?? [];
-  if (!notes.length) return null;
-  return (
-    <SeoSection
-      title={t("strategy.places.title")}
-      description={t("strategy.places.help")}
-    >
-      <div
-        className="max-w-prose px-2 pb-2 text-sm"
-        data-testid="seo-strategy-place-notes"
-      >
-        <StrategyLines lines={notes} />
-      </div>
-    </SeoSection>
-  );
-}
-
-/**
- * The actions of the audit's keyword strategy: a listing on another site, a new page, a page with a new target,
- * a place to promote the product in.
- * None is one page edit, so none has a draft Task. The button puts a question in the chat field and sends nothing.
- */
-export function SeoStrategyActions({
-  model,
-  afterFixes = false,
-}: {
-  model: SeoWorkspaceModel;
-  /** The list stands under the fixes of the tab. Alone on the tab, it is the page and shows a full list. */
-  afterFixes?: boolean;
-}) {
-  const t = useTranslations("App.Seo");
-  // A row that names these actions (Agent tab, Competitors list) leads here: the reader sees the count it named.
-  const { shownStrategy, setShownStrategy } = model;
-  // The list is open on its first paint then, so the group scrolls into view at its full height.
-  const [expanded, setExpanded] = useState(shownStrategy);
-  const [placesOpen, setPlacesOpen] = useState(shownStrategy);
-  // The reader came for these actions: the first one is open, as the first fix is, so eight equal rows have a
-  // lead. The longer group also has room to scroll up to the top of a desktop screen.
-  const [led, setLed] = useState(shownStrategy);
-  const group = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!shownStrategy) return;
-    setExpanded(true);
-    setPlacesOpen(true);
-    setLed(true);
-    group.current?.scrollIntoView({ block: "start" });
-    group.current?.focus({ preventScroll: true });
-    setShownStrategy(false);
-  }, [shownStrategy, setShownStrategy]);
-  const { places, rest: actions } = seoPlaces(
-    model.data.strategy?.actions ?? [],
-  );
-  if (!actions.length && !places.length) return null;
-  const fold = afterFixes ? SEO_STRATEGY_ACTIONS_AFTER_FIXES : undefined;
-  const visible = seoFoldCount(actions.length, fold);
-  const placesVisible = seoFoldCount(places.length, fold);
-  return (
-    <div
-      ref={group}
-      // It takes the focus after such a row, so a screen reader names it.
-      role="group"
-      aria-label={t("strategy.title")}
-      tabIndex={-1}
-      // On a phone the app header lies over the top of the scroll area.
-      className="focus-visible:outline-ring scroll-mt-20 space-y-5 rounded-xl focus-visible:outline-2 md:scroll-mt-4"
-    >
-      {/* The title says where the actions come from: a sentence under it said the same. */}
-      {actions.length ? (
-        <SeoSection title={t("strategy.actions.title")}>
-          <ul role="list" className={SEO_ROW_LIST_CLASS}>
-            {(expanded ? actions : actions.slice(0, visible)).map(
-              (action, index) => (
-                <li key={`${index}:${action.title}`}>
-                  <StrategyActionCard
-                    action={action}
-                    model={model}
-                    startOpen={actions.length === 1 || (led && index === 0)}
-                  />
-                </li>
-              ),
-            )}
-          </ul>
-          {actions.length > visible ? (
-            <SeoShowMore
-              more={t("strategy.actions.more", {
-                count: actions.length - visible,
-              })}
-              expanded={expanded}
-              onToggle={() => setExpanded((open) => !open)}
-            />
-          ) : null}
-        </SeoSection>
-      ) : null}
-      {places.length ? (
-        // Communities, lists, directories and stores in one list, easiest first: each is a place to get a link. No
-        // line says the order: each row reads "Easy · Seen in 11 Google results", in that order.
-        <SeoSection title={t("strategy.links.title")}>
-          <ul
-            role="list"
-            className={SEO_ROW_LIST_CLASS}
-            data-testid="seo-strategy-places"
-          >
-            {(placesOpen ? places : places.slice(0, placesVisible)).map(
-              (place, index) => (
-                <li key={place.key}>
-                  <StrategyActionCard
-                    action={place.action}
-                    model={model}
-                    title={
-                      place.task
-                        ? t(`strategy.links.task.${place.task}`, {
-                            site: place.name,
-                          })
-                        : place.name
-                    }
-                    page={place.page}
-                    // The ease in words, with no coloured dot: the accent is a fill, orange means impact.
-                    meta={[
-                      t(`strategy.links.ease.${place.ease}`),
-                      place.reads
-                        ? t("strategy.links.reach", place.reads)
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    note={t(`strategy.links.reason.${place.reason}`)}
-                    startOpen={
-                      places.length === 1 ||
-                      (led && !actions.length && index === 0)
-                    }
-                  />
-                </li>
-              ),
-            )}
-          </ul>
-          {places.length > placesVisible ? (
-            <SeoShowMore
-              more={t("strategy.links.more", {
-                count: places.length - placesVisible,
-              })}
-              expanded={placesOpen}
-              onToggle={() => setPlacesOpen((open) => !open)}
-            />
-          ) : null}
-        </SeoSection>
+      {review && model.data.availableActions.canEdit ? (
+        // A quiet word under the card's controls: the card's own buttons are for the work.
+        <Button
+          size="sm"
+          variant="link"
+          className="text-muted-foreground px-0"
+          loading={model.pending}
+          onClick={() => void model.setReviewDismissed(review, true)}
+        >
+          {t("actions.dismiss")}
+        </Button>
       ) : null}
     </div>
   );

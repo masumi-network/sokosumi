@@ -39,10 +39,10 @@ interface UpdateJobPurchaseData {
   errorNoteKey?: string | null;
 }
 
-function buildUpdateData(
+function definedPurchaseFields(
   data: UpdateJobPurchaseData,
-): Prisma.JobPurchaseUpdateInput {
-  const updateData: Prisma.JobPurchaseUpdateInput = {};
+): UpdateJobPurchaseData {
+  const updateData: UpdateJobPurchaseData = {};
 
   if (data.externalId !== undefined) {
     updateData.externalId = data.externalId;
@@ -81,21 +81,15 @@ function buildUpdateData(
 export const jobPurchaseRepository = {
   async createJobPurchase(
     data: CreateJobPurchaseData,
-    tx: Prisma.TransactionClient,
+    // Any client of the Job's Network: today's default one, or a scope's.
+    tx: Pick<Prisma.TransactionClient, "jobPurchase">,
   ): Promise<JobPurchase> {
     return await tx.jobPurchase.create({
       data: {
+        ...definedPurchaseFields(data),
         externalId: data.externalId,
         job: { connect: { id: data.jobId } },
-        onChainStatus: data.onChainStatus,
-        onChainTransactionHash: data.onChainTransactionHash,
-        onChainTransactionStatus: data.onChainTransactionStatus,
-        resultHash: data.resultHash,
         nextAction: data.nextAction ?? "NONE",
-        nextActionErrorType: data.nextActionErrorType,
-        nextActionErrorNote: data.nextActionErrorNote,
-        errorNote: data.errorNote,
-        errorNoteKey: data.errorNoteKey,
       },
     });
   },
@@ -103,22 +97,22 @@ export const jobPurchaseRepository = {
   async updateJobPurchaseByJobId(
     jobId: string,
     data: UpdateJobPurchaseData,
-    tx: Prisma.TransactionClient,
+    tx: Pick<Prisma.TransactionClient, "jobPurchase">,
   ): Promise<JobPurchase> {
     return await tx.jobPurchase.update({
       where: { jobId },
-      data: buildUpdateData(data),
+      data: definedPurchaseFields(data),
     });
   },
 
   async updateJobPurchaseByExternalId(
     externalId: string,
     data: UpdateJobPurchaseData,
-    tx: Prisma.TransactionClient,
+    tx: Pick<Prisma.TransactionClient, "jobPurchase">,
   ): Promise<JobPurchase> {
     return await tx.jobPurchase.update({
       where: { externalId },
-      data: buildUpdateData(data),
+      data: definedPurchaseFields(data),
     });
   },
 };

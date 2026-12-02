@@ -10,13 +10,15 @@ const { authorize, createJob, listAssets, listJobs, getJob, getAsset } =
     getAsset: vi.fn(),
   }));
 vi.mock("./authorize", () => ({ authorizeAgentGrant: authorize }));
-const { readCatalog, copyPhoto, findJob } = vi.hoisted(() => ({
+const { readCatalog, copyPhoto, findJob, findProject } = vi.hoisted(() => ({
   readCatalog: vi.fn(),
   copyPhoto: vi.fn(),
+  findProject: vi.fn(),
   findJob: vi.fn(),
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    project: { findUniqueOrThrow: findProject },
     projectImageJob: { findUnique: findJob },
     // Only "cmo-project" has a live Cuso.
     sokoBot: {
@@ -56,6 +58,7 @@ vi.mock("@/lib/image-studio/fal-catalog-refresh", () => ({
 }));
 
 import { getImageCatalog } from "@/lib/image-studio/catalog";
+import { createImageJobRequestSchema } from "@/schemas/project-image-studio.schema";
 import app from "./index";
 
 beforeEach(() => {
@@ -80,13 +83,15 @@ describe("agent catalog and generation HTTP contract", () => {
     price: "EUR 19",
   };
 
-  function swapProduct(catalogProductId = productId) {
+  function swapProduct(catalogProductId = productId, route = "edit") {
     return app.request("/generations", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
+        route,
+        experimentArm: "router:opus-5.5",
         prompt: "Switch the product and keep the layout",
-        modelId: "flux-2-pro",
+        modelId: "ideogram-v3",
         idempotencyKey: "valid-key",
         parentAssetId: sourceId,
         referenceAssetIds: [sourceId],
@@ -94,6 +99,41 @@ describe("agent catalog and generation HTTP contract", () => {
       }),
     });
   }
+
+  it("sends only selected references from the granted project's brand kit", async () => {
+    const request = (ids: string[]) =>
+      app.request("/generations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          prompt: "Use our mascot",
+          idempotencyKey: "mascot-test",
+          brandAssetIds: ids,
+        }),
+      });
+    const project = { studioBrandAssets: [{ id: fileId, name: "mascot.png" }] };
+    findProject.mockResolvedValue(project);
+    createJob.mockResolvedValueOnce({ id: "job", status: "QUEUED" });
+    expect((await request([fileId])).status).toBe(200);
+    expect(findProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "project", workspaceId: "workspace" },
+      }),
+    );
+    expect(createJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        brandReferenceCount: 1,
+        referenceFileIds: [fileId],
+        referenceFileActor: {
+          kind: "interactive",
+          userId: "user",
+          organizationId: "org",
+        },
+      }),
+    );
+    expect((await request([sourceId])).status).toBe(404);
+    expect(createJob).toHaveBeenCalledTimes(1);
+  });
 
   it("refuses a generation in a CMO Project in the agent's own shape", async () => {
     authorize.mockResolvedValueOnce({
@@ -127,6 +167,8 @@ describe("agent catalog and generation HTTP contract", () => {
     expect(readCatalog).toHaveBeenCalledWith("project");
     expect(createJob).toHaveBeenCalledWith(
       expect.objectContaining({
+        route: "edit",
+        experimentArm: "router:opus-5.5",
         product: { id: productId, name: "Clay mug" },
         parentAssetId: sourceId,
         referenceAssetIds: [sourceId],
@@ -145,6 +187,20 @@ describe("agent catalog and generation HTTP contract", () => {
     expect(copyPhoto).not.toHaveBeenCalled();
   });
 
+  it("rejects an unknown route before reserving a job", async () => {
+    const response = await app.request("/generations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        prompt: "A product photo",
+        route: "other",
+        idempotencyKey: "valid-key",
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(createJob).not.toHaveBeenCalled();
+  });
+
   it("allows a regular edit to reuse the original product photo", async () => {
     createJob.mockResolvedValueOnce({ id: "new-job", status: "QUEUED" });
 
@@ -153,7 +209,7 @@ describe("agent catalog and generation HTTP contract", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         prompt: "Change the headline",
-        modelId: "flux-2-pro",
+        modelId: "ideogram-v3",
         idempotencyKey: "valid-key",
         parentAssetId: sourceId,
         referenceAssetIds: [sourceId],
@@ -200,6 +256,39 @@ describe("agent catalog and generation HTTP contract", () => {
     );
   });
 
+  it("uses the catalog brief without importing a remote photo for make_realistic", async () => {
+    readCatalog.mockResolvedValueOnce({
+      products: [
+        { ...selectedProduct, imageUrl: "https://example.test/mug.png" },
+      ],
+    });
+    createJob.mockResolvedValueOnce({ id: "job", status: "QUEUED" });
+    expect((await swapProduct(productId, "make_realistic")).status).toBe(200);
+    expect(copyPhoto).not.toHaveBeenCalled();
+    expect(createJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: expect.stringContaining("Glazed stoneware"),
+      }),
+    );
+  });
+
+  it("reports the render's progress on a replay of the original tool call", async () => {
+    findJob
+      .mockResolvedValueOnce({
+        id: "layout-job",
+        kind: "GENERATE",
+        status: "SUCCEEDED",
+        settings: { route: "make_realistic" },
+      })
+      .mockResolvedValueOnce({ id: "render" });
+    getJob.mockResolvedValueOnce({ id: "render", status: "RUNNING" });
+    const response = await swapProduct(productId, "make_realistic");
+    expect(await response.json()).toMatchObject({
+      job: { id: "layout-job", status: "RUNNING" },
+    });
+    expect(createJob).not.toHaveBeenCalled();
+  });
+
   it("refuses a missing product before queueing any work", async () => {
     readCatalog.mockResolvedValueOnce({ products: [] });
     const response = await swapProduct();
@@ -226,17 +315,49 @@ describe("agent catalog and generation HTTP contract", () => {
     expect(createJob).not.toHaveBeenCalled();
   });
 
-  it("returns the same non-empty catalog the browser reads, after authorization", async () => {
+  it("includes the vector model only in the authorized agent catalog", async () => {
     const response = await app.request("/options");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
-      catalog: JSON.parse(JSON.stringify(getImageCatalog())),
+      catalog: JSON.parse(JSON.stringify(getImageCatalog("agent"))),
     });
-    expect(getImageCatalog().models.length).toBeGreaterThan(0);
+    const vector = expect.objectContaining({
+      id: "recraft-v4-1-text-to-vector",
+    });
+    expect(getImageCatalog("agent").models).toContainEqual(vector);
+    expect(getImageCatalog().models).not.toContainEqual(vector);
     expect(authorize).toHaveBeenCalledOnce();
     expect(createJob).not.toHaveBeenCalled();
   });
+
+  it.each(["vector", "make_realistic"])(
+    "accepts %s only through the agent route",
+    async (route) => {
+      const input = {
+        route,
+        modelId: "recraft-v4-1-text-to-vector",
+        prompt: "A fox icon",
+        idempotencyKey: "vector-job",
+      };
+      // Public create no longer takes modelId; the browser never chooses Recraft.
+      const publicParse = createImageJobRequestSchema.safeParse(input);
+      expect(publicParse.success).toBe(true);
+      expect(publicParse.data).not.toHaveProperty("modelId");
+      expect(publicParse.data).not.toHaveProperty("route");
+      expect(getImageCatalog().models.map((model) => model.id)).not.toContain(
+        "recraft-v4-1-text-to-vector",
+      );
+      createJob.mockResolvedValueOnce({ id: "job-id", status: "QUEUED" });
+      const response = await app.request("/generations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      expect(response.status).toBe(200);
+      expect(createJob).toHaveBeenCalledWith(expect.objectContaining(input));
+    },
+  );
 
   it("does not expose the catalog through the agent surface without authorization", async () => {
     authorize.mockResolvedValue(new Response(null, { status: 401 }));
@@ -253,7 +374,7 @@ describe("agent catalog and generation HTTP contract", () => {
     createJob.mockResolvedValue({
       id: "job",
       status: "QUEUED",
-      model: "fal-ai/flux-2-pro",
+      model: "fal-ai/ideogram/v3",
       settings,
     });
     const response = await app.request("/generations", {
@@ -261,7 +382,7 @@ describe("agent catalog and generation HTTP contract", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         prompt: "A cup",
-        modelId: "flux-2-pro",
+        modelId: "ideogram-v3",
         ...settings,
         idempotencyKey: "valid-key",
       }),
@@ -269,18 +390,19 @@ describe("agent catalog and generation HTTP contract", () => {
     expect(response.status).toBe(200);
     expect(createJob).toHaveBeenCalledWith(
       expect.objectContaining({
-        modelId: "flux-2-pro",
+        modelId: "ideogram-v3",
         settings,
         projectId: "project",
         userId: "user",
       }),
     );
     expect(await response.json()).toMatchObject({
-      job: { model: "fal-ai/flux-2-pro", settings },
+      job: { model: "fal-ai/ideogram/v3", settings },
     });
   });
 
   it.each([
+    { modelId: "flux-2-pro" },
     { modelId: "fal-ai/arbitrary" },
     { resolution: 2000 },
     { aspectRatio: false },
@@ -301,12 +423,67 @@ describe("agent catalog and generation HTTP contract", () => {
     },
   );
 
+  it.each([
+    ["RUNNING", null],
+    ["SUCCEEDED", "final"],
+    ["FAILED", "layout"],
+  ])(
+    "checks the automatic render from its first job when %s",
+    async (status, expectedAsset) => {
+      getJob
+        .mockResolvedValueOnce({
+          id: "first",
+          kind: "GENERATE",
+          status: "SUCCEEDED",
+          settings: { route: "make_realistic" },
+          assetId: "layout",
+        })
+        .mockResolvedValueOnce({
+          id: "child",
+          kind: "EDIT",
+          settings: { route: "make_realistic" },
+          parentAssetId: "layout",
+          status,
+          assetId: status === "SUCCEEDED" ? "final" : null,
+        });
+      findJob.mockResolvedValue({ id: "child", parentAssetId: "layout" });
+      getAsset.mockResolvedValue({ id: expectedAsset });
+      const response = await app.request("/generations/first");
+      expect(await response.json()).toMatchObject({
+        job: { id: "child", status },
+        version: expectedAsset ? { id: expectedAsset } : null,
+      });
+      if (expectedAsset)
+        expect(getAsset).toHaveBeenCalledWith(
+          expect.objectContaining({ assetId: expectedAsset }),
+        );
+      else expect(getAsset).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns the restored layout when polling a failed render by its own ID", async () => {
+    getJob.mockResolvedValueOnce({
+      id: "child",
+      kind: "EDIT",
+      status: "FAILED",
+      settings: { route: "make_realistic" },
+      parentAssetId: "layout",
+      assetId: null,
+    });
+    getAsset.mockResolvedValueOnce({ id: "layout" });
+    const response = await app.request("/generations/child");
+    expect(await response.json()).toMatchObject({
+      job: { id: "child", status: "FAILED" },
+      version: { id: "layout" },
+    });
+  });
+
   it("includes model metadata for completed jobs and their versions", async () => {
     const settings = { aspectRatio: "1:1" };
     getJob.mockResolvedValue({
       id: "job",
       status: "SUCCEEDED",
-      model: "fal-ai/flux-2-pro",
+      model: "fal-ai/ideogram/v3",
       settings,
       assetId: "asset",
       error: null,
@@ -316,13 +493,13 @@ describe("agent catalog and generation HTTP contract", () => {
       id: "asset",
       version: 1,
       rootId: "asset",
-      model: "fal-ai/flux-2-pro",
+      model: "fal-ai/ideogram/v3",
       settings,
     });
     const response = await app.request("/generations/job");
     expect(await response.json()).toMatchObject({
-      job: { model: "fal-ai/flux-2-pro", settings },
-      version: { model: "fal-ai/flux-2-pro", settings },
+      job: { model: "fal-ai/ideogram/v3", settings },
+      version: { model: "fal-ai/ideogram/v3", settings },
     });
   });
 

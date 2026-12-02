@@ -1,37 +1,10 @@
 "use client";
 
-import { AnnouncedFeature } from "@sokosumi/core-client";
-import {
-  Bot,
-  CalendarDays,
-  FolderKanban,
-  HardDrive,
-  House,
-  ImagePlus,
-  ListTodo,
-  Mail,
-  Megaphone,
-  Repeat,
-  SearchCheck,
-  Share2,
-  Users,
-} from "lucide-react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import {
-  type ComponentType,
-  type ReactNode,
-  Suspense,
-  type SVGProps,
-  useState,
-} from "react";
+import { type ReactNode, Suspense, useState } from "react";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
-import {
-  useIsUnknownScopeProject,
-  useSelectedScopeProject,
-} from "@/app/components/project-scope/use-scope-projects";
-import { ProjectAvatar } from "@/app/projects/components/project-avatar";
-import { TASK_SCHEDULES_PATH } from "@/app/tasks/utils/task-schedule-view";
+import { useNavPathname } from "@/components/navigation-progress.client";
 import { RestingIntentLink } from "@/components/resting-intent-link";
 import { Collapsible } from "@/components/ui/collapsible";
 import { SheetClose } from "@/components/ui/sheet";
@@ -55,41 +28,14 @@ import {
 } from "@/components/ui/sidebar-section";
 import { cn } from "@/lib/utils";
 import { isPathActive } from "@/lib/utils/is-path-active";
+import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
 import { useMarkFeatureSeen } from "./feature-badges";
+import { useSidebarPanel } from "./sidebar-context-panel";
 import {
   SIDEBAR_FEATURE_LABEL_CLASS,
   SidebarFeatureLabel,
 } from "./sidebar-feature-label";
-
-interface MenuItemConfig {
-  key: string;
-  href: string;
-  label: string;
-  Icon: ComponentType<SVGProps<SVGSVGElement>>;
-  /** An avatar drawn in the slot instead of `Icon`, sized like it. */
-  tile?: ReactNode;
-  /** The Badge campaign row this is, when the feature has one. */
-  feature?: AnnouncedFeature;
-  /** Current only on `href` itself, not on the pages under it. */
-  exact?: true | undefined;
-  /**
-   * A resting hover loads the page's content, not only its shell. Only for a
-   * page whose reads are private-cached, or the prefetch renders for nothing.
-   */
-  prefetchContent?: true | undefined;
-}
-
-/** The headings the nav's destinations sit under, in the order they show. */
-const NAV_GROUPS = ["work", "records", "marketing"] as const;
-
-type NavGroup = (typeof NAV_GROUPS)[number];
-
-/** A page the nav leads to. Each one says which heading it sits under. */
-interface NavDestination extends MenuItemConfig {
-  group: NavGroup;
-  /** Left off the phone sheet, which reaches the page another way. */
-  desktopOnly?: true;
-}
+import { NAV_DESTINATIONS, type SidebarDestination } from "./sidebar-sections";
 
 /**
  * `newsletterEnabled` is off by default so the Instant Nav shell, which has
@@ -99,200 +45,76 @@ interface NavDestination extends MenuItemConfig {
  */
 export default function MenuItems({
   newsletterEnabled = false,
+  companyManage = false,
 }: {
   newsletterEnabled?: boolean;
+  /** The reader owns or administers the organization: the Company rows that are theirs show. */
+  companyManage?: boolean;
 } = {}) {
   return (
     <Suspense fallback={null}>
-      <ScopedMenuItems newsletterEnabled={newsletterEnabled} />
+      <ScopedMenuItems
+        newsletterEnabled={newsletterEnabled}
+        companyManage={companyManage}
+      />
     </Suspense>
   );
 }
 
+const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
+
 function ScopedMenuItems({
   newsletterEnabled,
+  companyManage,
 }: {
   newsletterEnabled: boolean;
+  companyManage: boolean;
 }) {
-  const { projectId, hrefFor } = useProjectScope();
-  const selectedProject = useSelectedScopeProject(projectId);
-  // A deleted or foreign project has no page to open.
-  const isUnknownProject = useIsUnknownScopeProject(projectId);
-  const hasProjectPage = projectId !== null && !isUnknownProject;
+  const { hrefFor } = useProjectScope();
   const t = useTranslations("App.Sidebar.Content.MenuItems");
   const pathname = usePathname();
+  const navPathname = useNavPathname();
+  const searchParams = useSearchParams();
   const { isMobile } = useSidebar();
   const markFeatureSeen = useMarkFeatureSeen();
 
-  const allDestinations: NavDestination[] = [
-    // Desktop only: the phone's top bar leads to Home from its Sokosumi icon.
-    {
-      key: "home",
-      href: "/",
-      label: t("home"),
-      Icon: House,
-      group: "work",
-      desktopOnly: true,
-      prefetchContent: true,
-    },
-    // Under Home: Home answers what needs you, Projects browses the work.
-    // Projects stays while a project is selected, so the list is always one
-    // click away; the selected project's own page follows it as Overview.
-    {
-      key: "projects",
-      href: "/projects",
-      label: t("projects"),
-      Icon: FolderKanban,
-      group: "work",
-      // Inside a project, Overview is the current row, not the list.
-      exact: hasProjectPage || undefined,
-      prefetchContent: true,
-    },
-    ...(hasProjectPage
-      ? [
-          {
-            key: "overview",
-            href: `/projects/${encodeURIComponent(projectId)}`,
-            label: t("overview"),
-            // The glyph holds the slot until the project's name and logo load.
-            Icon: FolderKanban,
-            tile: selectedProject ? (
-              <ProjectAvatar
-                name={selectedProject.name}
-                logo={selectedProject.logo}
-              />
-            ) : undefined,
-            group: "work",
-            prefetchContent: true,
-          } satisfies NavDestination,
-        ]
-      : []),
-    {
-      key: "explore-agents",
-      href: "/agents",
-      label: t("exploreAgents"),
-      Icon: Bot,
-      feature: AnnouncedFeature.AGENTS,
-      group: "work",
-      prefetchContent: true,
-    },
-    {
-      key: "task-manager",
-      href: "/tasks",
-      label: t("taskManager"),
-      Icon: ListTodo,
-      feature: AnnouncedFeature.TASKS,
-      group: "work",
-      prefetchContent: true,
-    },
-    {
-      key: "schedules",
-      href: TASK_SCHEDULES_PATH,
-      label: t("schedules"),
-      Icon: Repeat,
-      feature: AnnouncedFeature.SCHEDULES,
-      group: "work",
-      prefetchContent: true,
-    },
-    // Every dated feature is a filter on this one page.
-    {
-      key: "calendar",
-      href: "/calendar",
-      label: t("calendar"),
-      Icon: CalendarDays,
-      group: "work",
-      prefetchContent: true,
-    },
-    // Workspace-wide like Files, so it is not scoped to the reader's project.
-    {
-      key: "contacts",
-      href: "/contacts",
-      label: t("contacts"),
-      Icon: Users,
-      group: "records",
-    },
-    // Scoped by `?projectId=` like the rows above it, so `hrefFor` carries the
-    // reader's project across without the studio knowing about the switcher.
-    {
-      key: "studio",
-      href: "/studio",
-      label: t("contentStudio"),
-      Icon: ImagePlus,
-      feature: AnnouncedFeature.CONTENT_STUDIO,
-      group: "marketing",
-      prefetchContent: true,
-    },
-    // Social scheduling is public and follows the studio's project scope.
-    {
-      key: "social",
-      href: "/social",
-      label: t("social"),
-      Icon: Share2,
-      feature: AnnouncedFeature.SOCIAL,
-      group: "marketing",
-      prefetchContent: true,
-    },
-    {
-      key: "seo",
-      href: "/seo",
-      label: t("seo"),
-      Icon: SearchCheck,
-      group: "marketing",
-      prefetchContent: true,
-    },
-    {
-      key: "ads",
-      href: "/ads",
-      label: t("ads"),
-      Icon: Megaphone,
-      feature: AnnouncedFeature.SOCIAL,
-      group: "marketing",
-      prefetchContent: true,
-    },
-    ...(newsletterEnabled
-      ? [
-          {
-            key: "newsletter",
-            href: "/newsletter",
-            label: t("newsletter"),
-            Icon: Mail,
-            group: "marketing",
-          } satisfies NavDestination,
-        ]
-      : []),
-    // Desktop only: mobile keeps Files on the You page account surface.
-    {
-      key: "drive",
-      href: "/drive",
-      label: t("drive"),
-      Icon: HardDrive,
-      feature: AnnouncedFeature.DRIVE,
-      group: "records",
-      desktopOnly: true,
-    },
-  ];
-  const destinations = isMobile
-    ? allDestinations.filter(({ desktopOnly }) => !desktopOnly)
-    : allDestinations;
+  const { section: group } = useSidebarPanel();
 
   function renderItem({
     key,
     href,
-    label,
+    labelKey,
     Icon,
-    tile,
     feature,
-    exact,
     prefetchContent,
-  }: MenuItemConfig) {
-    const isActive = exact ? pathname === href : isPathActive(pathname, href);
+    exact,
+    query,
+    defaultForHref,
+  }: SidebarDestination) {
+    const label = t(labelKey);
+    // A query row is one view of its page, so a child path is another row.
+    const onPath =
+      exact || query ? navPathname === href : isPathActive(navPathname, href);
+    // A row with a query is one view of a shared page: current only for its view.
+    const isActive =
+      onPath &&
+      (!query ||
+        Object.entries(query).every(
+          ([key, value]) =>
+            searchParams.get(key) === value ||
+            (defaultForHref === true && searchParams.get(key) === null),
+        ));
+    const scoped = hrefFor(href);
+    const target = query
+      ? `${scoped}${scoped.includes("?") ? "&" : "?"}${new URLSearchParams(query)}`
+      : scoped;
 
     return (
       <SidebarMenuItem key={key}>
         <SidebarMenuButton asChild isActive={isActive}>
           <SheetClose asChild>
             <RestingIntentLink
-              href={hrefFor(href)}
+              href={target}
               // The list on screen needs no prefetch of its own content. A
               // task detail page still marks Tasks active, so match exactly.
               prefetchContent={prefetchContent === true && pathname !== href}
@@ -304,8 +126,8 @@ function ScopedMenuItems({
                   : SIDEBAR_ROW_LINK_CLASS,
               )}
             >
-              <SidebarRowSlot aria-hidden tile={tile !== undefined}>
-                {tile ?? <Icon aria-hidden />}
+              <SidebarRowSlot aria-hidden>
+                <Icon aria-hidden />
               </SidebarRowSlot>
               <span
                 className={cn(
@@ -336,13 +158,20 @@ function ScopedMenuItems({
           project-scoped nav from the workspace-wide chats from md, where the
           scope's hairline is gone. */}
       <SidebarGroupContent className="pt-1 pb-2">
-        {NAV_GROUPS.map((group) => (
+        {group !== "chats" ? (
           <MenuGroup key={group} title={t(`groups.${group}`)}>
             {destinations
-              .filter((destination) => destination.group === group)
+              .filter(
+                (destination) =>
+                  destination.group === group &&
+                  !(isMobile && destination.desktopOnly) &&
+                  (newsletterEnabled || !destination.requiresNewsletter) &&
+                  (companyManage || !destination.requiresCompanyManage),
+              )
               .map(renderItem)}
           </MenuGroup>
-        ))}
+        ) : null}
+        {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
       </SidebarGroupContent>
     </SidebarGroup>
   );

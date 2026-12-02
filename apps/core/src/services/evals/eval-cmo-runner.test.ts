@@ -12,14 +12,37 @@ const prisma = vi.hoisted(() => {
         .fn()
         .mockResolvedValue({ status: "COMPLETED", finalAnswer: "Ready" }),
     },
-    brandBrain: { deleteMany: ok(), create: ok() },
+    brandBrain: { deleteMany: ok(), create: ok(), findUnique: vi.fn() },
+    chatRoomMessage: { deleteMany: ok() },
+    dataTable: { deleteMany: ok() },
+    contactList: { deleteMany: ok() },
+    sokoBotSchedule: { deleteMany: ok() },
+    fileProjectLink: { deleteMany: ok() },
+    projectSocialConnection: {
+      updateMany: ok(),
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({ id: "conn-1" }),
+      update: ok(),
+    },
     socialComment: {
       deleteMany: ok(),
       create: vi.fn().mockResolvedValue({ id: "comment-1" }),
     },
-    socialPost: { create: vi.fn().mockResolvedValue({ id: "post-1" }) },
+    socialPost: {
+      deleteMany: ok(),
+      create: vi.fn().mockResolvedValue({ id: "post-1" }),
+    },
+    sokoBotIntegration: { deleteMany: ok() },
+    projectSeoResearch: { deleteMany: ok() },
+    projectTrendSource: { deleteMany: ok() },
+    sokoBotToolCall: { findMany: vi.fn().mockResolvedValue([]) },
+    sokoBotWatch: { findMany: vi.fn().mockResolvedValue([]) },
   };
 });
+// PostgreSQL's clock is the test clock here.
+vi.mock("@/lib/db/database-now", () => ({
+  databaseNow: async () => new Date(),
+}));
 vi.mock("@/lib/db/prisma", () => ({ default: prisma }));
 vi.mock("@/services/cmo-cuso.service", () => ({
   findCusoForBot: vi.fn().mockResolvedValue({ id: "cuso-1" }),
@@ -41,12 +64,20 @@ vi.mock("@/services/marketing-strategy.service", async (importOriginal) => ({
   newestMarketingStrategy: vi.fn(),
 }));
 
+import {
+  cmoPlanProblems,
+  cmoPlanRuleProblems,
+} from "@/services/cmo-plan-review.service";
 import { requestCmoStrategy } from "@/services/cmo-strategy.service";
 import { newestMarketingStrategy } from "@/services/marketing-strategy.service";
 import { CMO_EVAL_CASES } from "./eval-cmo-cases";
 import {
+  changeRequestPlan,
   commentChecks,
+  monthPictureChecks,
   monthPlanFromTomorrow,
+  monthProductionTurns,
+  newsletterIssueCheck,
   pollCmoCase,
   prepareCmoChatCase,
   startCmoCase,
@@ -54,6 +85,97 @@ import {
 import type { EvalLaneRecord } from "./eval-lanes.service";
 
 describe("strategy eval cases", () => {
+  it("requires a planned page or section screenshot rather than a product photo for homepage placement checks", async () => {
+    const ref = "0199c1f0-0000-7000-8000-000000000001";
+    const photoPlanning = {
+      id: "p1",
+      title: "A bag of coffee",
+      format: "image",
+      styleReferenceId: ref,
+      visualFileIds: ["bag-photo"],
+    };
+    const pagePlanning = {
+      id: "p2",
+      title: "Homepage showcase",
+      format: "image",
+      styleReferenceId: ref,
+      visualFileIds: ["home-page"],
+    };
+    const lib = await import("@/services/reference-library.service");
+    const brand = await import("@/services/cmo-brand-media.service");
+    const available = vi
+      .spyOn(lib, "referenceLibraryAvailable")
+      .mockReturnValue(true);
+    const logos = vi.spyOn(brand, "readCmoBrandLogo").mockResolvedValue({
+      logo: null,
+      dark: null,
+      fileId: null,
+      darkFileId: null,
+    });
+    const pictures = vi
+      .spyOn(brand, "listCmoBrandPictures")
+      .mockResolvedValue([
+        { fileId: "bag-photo", kind: "photo", alt: "bag" } as never,
+        { fileId: "home-page", kind: "page", alt: "home" } as never,
+      ]);
+    const originalProjectImageJob = Reflect.get(prisma, "projectImageJob");
+    const originalSocialPostFindMany = Reflect.get(
+      prisma.socialPost,
+      "findMany",
+    );
+    Object.assign(prisma, {
+      projectImageJob: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            idempotencyKey: "cmo-media:version:p1:0:image:key:p1",
+            referenceLibraryIds: [ref],
+            referenceFileIds: ["bag-photo"],
+          },
+        ]),
+      },
+    });
+    Object.assign(prisma.socialPost, {
+      findMany: vi
+        .fn()
+        .mockResolvedValueOnce([
+          { planning: photoPlanning, media: [{ pathname: "bag.png" }] },
+        ])
+        .mockResolvedValueOnce([
+          { planning: photoPlanning, media: [{ pathname: "bag.png" }] },
+          { planning: pagePlanning, media: [{ pathname: "home.png" }] },
+        ]),
+    });
+    try {
+      const photoOnly = await monthPictureChecks(
+        { cusoProjectId: "project-1" } as EvalLaneRecord,
+        "version",
+        true,
+      );
+      expect(
+        photoOnly.find((check) => check.label.includes("homepage's screenshot"))
+          ?.pass,
+      ).toBe(false);
+
+      const withScreenshot = await monthPictureChecks(
+        { cusoProjectId: "project-1" } as EvalLaneRecord,
+        "version",
+        true,
+      );
+      expect(
+        withScreenshot.find((check) =>
+          check.label.includes("homepage's screenshot"),
+        )?.pass,
+      ).toBe(true);
+    } finally {
+      available.mockRestore();
+      logos.mockRestore();
+      pictures.mockRestore();
+      Object.assign(prisma, { projectImageJob: originalProjectImageJob });
+      Object.assign(prisma.socialPost, {
+        findMany: originalSocialPostFindMany,
+      });
+    }
+  });
   const lane = {
     userId: "user-1",
     cusoBotId: "cuso-1",
@@ -67,6 +189,16 @@ describe("strategy eval cases", () => {
   const evalCase = CMO_EVAL_CASES.find(
     (item) => item.id === "cmo-strategy-mailchimp",
   )!;
+
+  it("drops the last brand's page screenshots when a lane gets a new brand", async () => {
+    await prepareCmoChatCase(lane as never, "cmo-brand");
+    expect(prisma.fileProjectLink.deleteMany).toHaveBeenCalledWith({
+      where: {
+        projectId: lane.cusoProjectId,
+        resource: { sourceId: { contains: "/Brand research/" } },
+      },
+    });
+  });
 
   it("passes the frozen site language into fresh strategy generation", async () => {
     await startCmoCase(evalCase, lane, context);
@@ -148,6 +280,27 @@ describe("strategy eval cases", () => {
     },
   );
 
+  it.each([
+    { kind: "cmo-research", output: { offers: null } },
+    { kind: "cmo-strategy", output: { pillars: null, calendar: null } },
+  ])("reports missing content for $kind", async ({ kind, output }) => {
+    const scenario = CMO_EVAL_CASES.find((item) => item.kind === kind);
+    if (!scenario) throw new Error(`Missing eval case: ${kind}`);
+    if (kind === "cmo-research")
+      prisma.brandBrain.findUnique.mockResolvedValueOnce(null);
+    else vi.mocked(newestMarketingStrategy).mockResolvedValueOnce(null);
+    const result = await pollCmoCase(
+      scenario,
+      lane,
+      { turnId: "turn-1", state: {} },
+      context,
+    );
+    expect(result).toMatchObject({
+      kind: "done",
+      outcome: { status: "FAILED", output },
+    });
+  });
+
   it.each(["Email and SMS marketing plans", null])(
     "exports the core offer separately from the trial: %s",
     async (coreOffer) => {
@@ -212,6 +365,46 @@ describe("prepareCmoChatCase", () => {
     expect(creators).toEqual(["creatorSokoBotId"]);
     expect(data.creatorSokoBotId).toBe("cuso-bot-1");
   });
+
+  it("ensures an active LinkedIn connection and clears stale posts for cmo-ab-linkedin", async () => {
+    vi.clearAllMocks();
+    prisma.projectSocialConnection.findFirst.mockResolvedValueOnce(null);
+    const lane = {
+      lane: 2,
+      userId: "user-2",
+      workspaceId: "workspace-2",
+      cusoBotId: "cuso-bot-2",
+      cusoProjectId: "project-2",
+    } as EvalLaneRecord;
+
+    expect(await prepareCmoChatCase(lane, "cmo-ab-linkedin")).toEqual({});
+    expect(prisma.socialPost.deleteMany).toHaveBeenCalledWith({
+      where: { projectId: "project-2" },
+    });
+    expect(prisma.projectSocialConnection.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          projectId: "project-2",
+          provider: "linkedin",
+          status: "active",
+          externalAccountId: "eval-2-cuso-linkedin",
+        }),
+      }),
+    );
+
+    // Re-activates an existing disconnected LinkedIn connection instead of creating a duplicate.
+    vi.clearAllMocks();
+    prisma.projectSocialConnection.findFirst.mockResolvedValueOnce({
+      id: "conn-disconnected",
+      status: "disconnected",
+    });
+    expect(await prepareCmoChatCase(lane, "cmo-ab-linkedin")).toEqual({});
+    expect(prisma.projectSocialConnection.create).not.toHaveBeenCalled();
+    expect(prisma.projectSocialConnection.update).toHaveBeenCalledWith({
+      where: { id: "conn-disconnected" },
+      data: { status: "active" },
+    });
+  });
 });
 
 describe("a Cuso chat case's lane", () => {
@@ -235,6 +428,19 @@ describe("a Cuso chat case's lane", () => {
     };
     expect(data.plan.calendar.length).toBeGreaterThan(0);
     expect(data.approvedAt).toBeUndefined();
+    // Yesterday's "LinkedIn is now once a week" is not today's plan: a
+    // change request once read it and changed nothing.
+    expect(prisma.chatRoomMessage.deleteMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ senderSokoBotId: "cuso-bot-1" }),
+    });
+    // A weekly SEO report case's stand-in Search Console is gone again.
+    expect(prisma.sokoBotIntegration.deleteMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        provider: "google_search_console",
+        composioAccountId: { startsWith: "eval:gsc-" },
+      }),
+    });
+    expect(prisma.projectSeoResearch.deleteMany).toHaveBeenCalledOnce();
   });
 
   it("holds nothing for a client Cuso has not learned", async () => {
@@ -304,6 +510,7 @@ describe("monthPlanFromTomorrow", () => {
           format: "post",
           status: "published",
           brief: "Brief",
+          claim: "Launch day needs no code",
           draft: "Old words",
           socialPostId: "00000000-0000-4000-8000-000000000001",
           imageFileId: "file-1",
@@ -337,6 +544,7 @@ describe("monthPlanFromTomorrow", () => {
         format: "post",
         status: "idea",
         brief: "Brief",
+        claim: "Launch day needs no code",
       },
       {
         id: "c",
@@ -348,5 +556,129 @@ describe("monthPlanFromTomorrow", () => {
       },
     ]);
     expect(moved.summary).toBe("Plan");
+  });
+});
+
+describe("changeRequestPlan", () => {
+  it("gives the change request a month with LinkedIn three times a week that keeps every hard rule", () => {
+    const plan = changeRequestPlan(new Date("2026-11-09T04:00:00Z"));
+    const linkedin = plan.calendar.filter(
+      (entry) => entry.channel === "linkedin",
+    );
+    expect(linkedin).toHaveLength(12);
+    // Cutting LinkedIn to one a week still leaves the 16 pieces a save needs,
+    // and the review finds nothing the case did not ask about.
+    expect(plan.calendar.length - 8).toBeGreaterThanOrEqual(16);
+    expect(
+      new Set(plan.calendar.map((e) => `${e.channel}/${e.format}`)).size,
+    ).toBeGreaterThanOrEqual(6);
+    expect(cmoPlanProblems(plan)).toEqual([]);
+    expect(plan.channels.find((c) => c.channel === "linkedin")?.cadence).toBe(
+      "3 posts a week",
+    );
+    expect(plan.calendar[0]?.date).toBe("2026-11-10");
+    expect(plan.calendar.at(-1)?.date).toBe("2026-12-07");
+    expect(cmoPlanRuleProblems(plan)).toEqual([]);
+  });
+});
+
+describe("the newsletter month", () => {
+  const plan = (
+    CMO_EVAL_CASES as readonly { id: string; plan?: unknown }[]
+  ).find((evalCase) => evalCase.id === "cmo-month-newsletter")?.plan as
+    | MarketingStrategyPlan
+    | undefined;
+
+  it("plans a newsletter issue on a newsletter channel", () => {
+    expect(plan?.calendar.map((entry) => entry.channel)).toContain(
+      "newsletter",
+    );
+    expect(plan?.channels.map((channel) => channel.channel)).toContain(
+      "newsletter",
+    );
+  });
+
+  it("passes a filed issue with its subject line, and nothing else", () => {
+    const issue = "cal-newsletter-issue (newsletter/issue)";
+    const check = (file: string | null) =>
+      newsletterIssueCheck(plan ?? null, [file]).pass;
+    expect(
+      check(`${issue}: Subject: Book the right rep\n\nHi, one tip this month.`),
+    ).toBe(true);
+    expect(check(`${issue}: Hi, one tip this month.`)).toBe(false);
+    expect(check(`${issue}: Subject: Long\n\n${"word ".repeat(500)}`)).toBe(
+      false,
+    );
+    expect(check(null)).toBe(false);
+  });
+});
+
+describe("the month's own turns", () => {
+  it("keeps its run's own wake (a sibling), never another case's watch", async () => {
+    const PREFIX = "cmo:production:bot:1:";
+    // As Core runs it: production is a child of the latest chat turn, and
+    // the watch it sets wakes as a second child of that same chat turn.
+    const all = [
+      { id: "chat", clientTurnId: "lab:chat:1", parentTurnId: null },
+      { id: "make", clientTurnId: `${PREFIX}0`, parentTurnId: "chat" },
+      { id: "wake", clientTurnId: "watch:w1", parentTurnId: "chat" },
+      { id: "wake-run", clientTurnId: "lab:x", parentTurnId: "wake" },
+      // An earlier chat case's own wait, waking during the month.
+      { id: "other-wake", clientTurnId: "watch:w2", parentTurnId: "chat" },
+    ].map((turn) => ({ ...turn, status: "COMPLETED", source: "EVENT" }));
+    const waits = [
+      { turnId: "make", result: { waiting: true, watchId: "w1" } },
+      { turnId: "chat", result: { waiting: true, watchId: "w2" } },
+    ];
+    const watches = [
+      { id: "w1", firedTurnId: "wake" },
+      { id: "w2", firedTurnId: "other-wake" },
+    ];
+    prisma.sokoBotTurn.findMany.mockImplementation(
+      async ({
+        where,
+      }: {
+        where: {
+          clientTurnId?: { startsWith: string };
+          parentTurnId?: { in: string[] };
+          id?: { in: string[] };
+        };
+      }) =>
+        all.filter((turn) =>
+          where.id
+            ? where.id.in.includes(turn.id)
+            : where.parentTurnId
+              ? turn.parentTurnId !== null &&
+                where.parentTurnId.in.includes(turn.parentTurnId)
+              : turn.clientTurnId.startsWith(
+                  where.clientTurnId?.startsWith ?? "",
+                ),
+        ),
+    );
+    prisma.sokoBotToolCall.findMany.mockImplementation(
+      async ({ where }: { where: { turnId: { in: string[] } } }) =>
+        waits.filter((wait) => where.turnId.in.includes(wait.turnId)),
+    );
+    prisma.sokoBotWatch.findMany.mockImplementation(
+      async ({ where }: { where: { id: { in: string[] } } }) =>
+        watches.filter((watch) => where.id.in.includes(watch.id)),
+    );
+    try {
+      const turns = await monthProductionTurns("bot", PREFIX);
+      expect(turns.map((turn) => turn.id).sort()).toEqual([
+        "make",
+        "wake",
+        "wake-run",
+      ]);
+    } finally {
+      for (const findMany of [
+        prisma.sokoBotTurn.findMany,
+        prisma.sokoBotToolCall.findMany,
+        prisma.sokoBotWatch.findMany,
+      ]) {
+        findMany.mockReset();
+        findMany.mockResolvedValue([]);
+      }
+    }
   });
 });

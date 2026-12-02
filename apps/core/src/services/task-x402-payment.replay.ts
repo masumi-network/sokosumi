@@ -1,11 +1,11 @@
 import { type Prisma, TaskX402PaymentStatus } from "@sokosumi/database";
+import { netTable } from "@sokosumi/database/sql-tables";
 import {
   normalizeX402PaymentRequiredWithSources,
   X402_MAX_TIMEOUT_SECONDS,
   X402_MIN_TIMEOUT_SECONDS,
   type X402PaymentRequired,
 } from "@sokosumi/masumi/schemas";
-
 import {
   conflict,
   internalServerError,
@@ -16,6 +16,7 @@ import {
   type X402ReadySource,
 } from "@/helpers/x402-readiness";
 import { describeX402PaymentHeader } from "@/helpers/x402-settlement";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import type { TaskX402PaymentSigned } from "@/schemas/x402-payment.schema";
 import {
   assertReplayAgentIdentity,
@@ -154,6 +155,7 @@ function isSignLeaseHeld(processingAt: Date | null, now: Date): boolean {
 
 /** Everything a replay needs; only PENDING re-signing consumes readiness. */
 export interface X402ReplayInput extends X402ReplayVerification {
+  catalogScope: NetworkScope;
   /**
    * Buy-side readiness, read OUTSIDE the charge transaction. It is
    * configuration (a `SyncMetadata` row a cron rewrites) that the charge
@@ -163,6 +165,16 @@ export interface X402ReplayInput extends X402ReplayVerification {
    * service for the full trade).
    */
   readySources?: readonly X402ReadySource[];
+  /**
+   * Refuses a replay the request may not make on the stored payment's Network
+   * (`paymentScope`): a header that names the other one, or a billed party
+   * without Preprod access. Called once the supplied 402 is proven to be the
+   * stored demand, before a lease, a sign attempt or a stored authorization.
+   */
+  requireNetwork: (
+    caip2Network: string,
+    tx: Prisma.TransactionClient,
+  ) => Promise<unknown>;
 }
 
 export type StoredTaskX402Payment = Pick<
@@ -198,7 +210,7 @@ export type ChargePhaseOutcome =
       /** Who the live update and the notification reach; null for nobody. */
       taskOwnerId: string | null;
       /** Set when this request created (and charged) the record just now. */
-      chargedNow: boolean;
+      chargedScope: NetworkScope | null;
       /**
        * The in-transaction stamp both persisted fences derive from. The
        * dispatch site compares it against the clock so a commit-to-dispatch
@@ -327,7 +339,7 @@ async function lockVerifiedTaskX402PaymentForReplay(
   snapshot: StoredTaskX402Payment,
 ): Promise<StoredTaskX402Payment> {
   await tx.$queryRaw`
-    SELECT 1 FROM "task_x402_payment" WHERE "id" = ${snapshot.id} FOR UPDATE
+    SELECT 1 FROM ${netTable("mainnet", "task_x402_payment")} WHERE "id" = ${snapshot.id} FOR UPDATE
   `;
   const locked = await tx.taskX402Payment.findUnique({
     where: { id: snapshot.id },
@@ -386,6 +398,7 @@ export async function resolveExistingPayment(
     // and reload before returning the bearer instrument.
     const verified = await lockVerifiedTaskX402PaymentForReplay(tx, existing);
     assertVerifiedReplayReferencesStoredDemand(verified, input);
+    await input.requireNetwork(verified.caip2Network, tx);
     if (
       verified.xPaymentHeader === null ||
       verified.validBefore === null ||
@@ -435,6 +448,7 @@ export async function resolveExistingPayment(
   // PENDING re-signing still uses current catalog state because it creates a
   // new node authorization. A terminal VERIFIED replay above does not.
   const verifiedReplay = await assertReplayMatchesStoredDemand(
+    input.catalogScope,
     existing,
     input,
     tx,
@@ -454,6 +468,8 @@ export async function resolveExistingPayment(
       "verification narrowed to a sibling of the stored demand",
     );
   }
+
+  await input.requireNetwork(existing.caip2Network, tx);
 
   // PENDING re-sign cap (L3): each replay re-runs the node sign and burns node
   // budget. Past the cap, stop calling the node and direct to support — the
@@ -534,7 +550,7 @@ export async function resolveExistingPayment(
     kind: "sign",
     paymentId: existing.id,
     taskOwnerId,
-    chargedNow: false,
+    chargedScope: null,
     signStartedAt,
     normalized: verifiedReplay.normalized,
     sourceRequirement: verifiedReplay.sourceRequirement,

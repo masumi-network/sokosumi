@@ -6,6 +6,7 @@ import {
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
+import { CONTACT_PRESETS } from "@/app/contacts/contacts-view";
 import { useSession } from "@/lib/auth/auth.client";
 import {
   type CompanyQuery,
@@ -22,6 +23,7 @@ export const CONTACT_BREAKDOWN_KEY = ["contact-breakdown"] as const;
 export const CONTACT_DUPLICATES_KEY = ["contact-duplicates"] as const;
 export const COMPANIES_KEY = ["contact-companies"] as const;
 export const COMPANY_LISTS_KEY = ["contact-company-lists"] as const;
+export const CONTACT_QUIET_KEY = ["contact-quiet"] as const;
 export const contactKey = (id: string) => ["contact", id] as const;
 
 const PAGE_SIZE = 50;
@@ -37,13 +39,21 @@ function useWorkspace(): string | null {
   return session.session.activeOrganizationId ?? session.user.id;
 }
 
-/** Keeps the previous result while loading, but never across workspaces. */
-function sameWorkspace<T>(
+/**
+ * Keeps the previous result while loading, but never across workspaces, nor
+ * between live and archived contacts: a live row must not offer Restore, an
+ * archived one must not reach the editable grid.
+ */
+function keepPrevious<T>(
   previous: T | undefined,
   query: { queryKey: readonly unknown[] } | undefined,
   workspace: string | null,
+  archived?: string,
 ): T | undefined {
-  return query?.queryKey[1] === workspace ? previous : undefined;
+  const filters = query?.queryKey[2] as { archived?: string } | undefined;
+  return query?.queryKey[1] === workspace && filters?.archived === archived
+    ? previous
+    : undefined;
 }
 
 type ContactPage = Awaited<ReturnType<typeof contactsService.list>>;
@@ -61,8 +71,25 @@ export function useContactRows(query: ContactQuery) {
       }),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
+    // Nor between Gone quiet and the rest: its rows offer a follow-up.
     placeholderData: (previous, last) =>
-      sameWorkspace(previous, last, workspace),
+      (last?.queryKey[2] as ContactQuery | undefined)?.hasFollowUp ===
+      query.hasFollowUp
+        ? keepPrevious(previous, last, workspace, query.archived)
+        : undefined,
+  });
+}
+
+/** How many people went quiet, for the count that opens Gone quiet. */
+export function useQuietCount() {
+  const workspace = useWorkspace();
+  return useQuery({
+    enabled: workspace !== null,
+    queryKey: [...CONTACT_QUIET_KEY, workspace],
+    queryFn: () =>
+      contactsService
+        .list({ ...CONTACT_PRESETS.quiet, limit: 1 })
+        .then((page) => page.total),
   });
 }
 
@@ -78,7 +105,7 @@ export function useContactMap(query: ContactQuery, enabled = true) {
     queryKey: [...CONTACT_MAP_KEY, workspace, filters],
     queryFn: () => contactsService.map(filters),
     placeholderData: (previous, last) =>
-      sameWorkspace(previous, last, workspace),
+      keepPrevious(previous, last, workspace, filters.archived),
     refetchInterval: ({ state }) =>
       (state.data?.pending ?? 0) > 0 && state.dataUpdateCount < MAP_POLLS
         ? 2_000
@@ -116,7 +143,7 @@ export function useCompanies(query: CompanyQuery, enabled: boolean) {
     queryKey: [...COMPANIES_KEY, workspace, query],
     queryFn: () => contactsService.companies(query),
     placeholderData: (previous, last) =>
-      sameWorkspace(previous, last, workspace),
+      keepPrevious(previous, last, workspace),
   });
 }
 
@@ -137,7 +164,7 @@ export function useContactOrganizations(search: string) {
     queryKey: [...CONTACT_ORGANIZATIONS_KEY, workspace, search],
     queryFn: () => contactsService.organizations(search || undefined),
     placeholderData: (previous, last) =>
-      sameWorkspace(previous, last, workspace),
+      keepPrevious(previous, last, workspace),
   });
 }
 
@@ -158,7 +185,7 @@ export function useContactBreakdown(query: ContactQuery, enabled: boolean) {
     queryKey: [...CONTACT_BREAKDOWN_KEY, workspace, filters],
     queryFn: () => contactsService.breakdown(filters, OVERVIEW),
     placeholderData: (previous, last) =>
-      sameWorkspace(previous, last, workspace),
+      keepPrevious(previous, last, workspace),
   });
 }
 
@@ -224,8 +251,8 @@ export function writeContact(cache: QueryClient, contact: Contact) {
         })),
       },
   );
-  cache.setQueryData<ContactDetail>(
-    contactKey(contact.id),
+  cache.setQueriesData<ContactDetail>(
+    { queryKey: contactKey(contact.id) },
     (detail) => detail && { ...detail, ...contact },
   );
 }
@@ -240,6 +267,7 @@ export async function refreshContacts(cache: QueryClient, contactId?: string) {
     cache.invalidateQueries({ queryKey: CONTACT_COMPANY_KEY }),
     cache.invalidateQueries({ queryKey: CONTACT_BREAKDOWN_KEY }),
     cache.invalidateQueries({ queryKey: CONTACT_DUPLICATES_KEY }),
+    cache.invalidateQueries({ queryKey: CONTACT_QUIET_KEY }),
     cache.invalidateQueries({ queryKey: COMPANIES_KEY }),
     cache.invalidateQueries({ queryKey: COMPANY_LISTS_KEY }),
     contactId

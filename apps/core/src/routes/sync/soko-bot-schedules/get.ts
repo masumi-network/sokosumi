@@ -1,11 +1,14 @@
 import { waitUntil } from "@vercel/functions";
 import type { Hono } from "hono";
-
-import { createCoreLogger } from "@/lib/evlog";
+import { createNetworkScope, type NetworkScope } from "@/lib/db/network-scope";
+import { emitCoreError, runAsBackgroundWork } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import { purgeSokoBotSchedules } from "@/services/soko-bot-schedule.service";
 import { sokoBotSchedulesSyncService } from "@/services/soko-bot-schedules-sync.service";
 
+import type { SyncRunContext } from "../handler.js";
 import { handleSyncRequest } from "../handler.js";
 
 const SOKO_BOT_SCHEDULES_SYNC_LOCK_KEY = "soko-bot-schedules-sync";
@@ -16,43 +19,72 @@ export default function mount(app: Hono) {
       c,
       SOKO_BOT_SCHEDULES_SYNC_LOCK_KEY,
       async (context) => {
-        const result = await sokoBotSchedulesSyncService.syncDueSchedules({
-          shouldContinue: context.shouldContinue,
-          enqueueReconciliation: ({ turnId, leaseToken }) => {
-            waitUntil(
-              sokoBotControlPlane
-                .reconcileTurn(turnId, context.abortSignal, leaseToken)
-                .catch((error) => {
-                  console.error(
-                    "Scheduled Soko Bot turn reconciliation failed",
-                    {
-                      turnId,
-                      error: error instanceof Error ? error.message : "unknown",
-                    },
-                  );
-                }),
-            );
+        // shortcut: the cron registers per Network in 30-5
+        const scope = createNetworkScope("mainnet");
+        const result = await sokoBotSchedulesSyncService.syncDueSchedules(
+          scope,
+          {
+            shouldContinue: context.shouldContinue,
+            enqueueReconciliation: ({ turnId, leaseToken }) => {
+              // Background work: it outlives the run, so its events are its own.
+              waitUntil(
+                runAsBackgroundWork(() =>
+                  sokoBotControlPlane
+                    .reconcileTurn(turnId, context.abortSignal, leaseToken)
+                    .catch((error) => {
+                      if (reportSokoBotReconciliationLeaseLoss(turnId, error))
+                        return;
+                      emitCoreError(
+                        {
+                          operation: "soko_bot_schedule_reconciliation",
+                          turn: { id: turnId },
+                        },
+                        {
+                          message:
+                            "Could not reconcile a scheduled Soko Bot turn",
+                          why: "Reconciling the turn right after its schedule started it failed",
+                          fix: "Nothing to do now: the next soko-bot-turns sync tries the turn again, and its deadline expires it if it never recovers.",
+                        },
+                        // Only safe fields: turn work can echo its prompt.
+                        { failure: messageSafeErrorFields(error) },
+                      );
+                    }),
+                ),
+              );
+            },
           },
+        );
+        context.log.set({ result });
+        // A claimed run that failed is not work done: five failed claims
+        // fail the run, never read as a healthy one.
+        context.reportWork({
+          done: result.completed + result.deferred,
+          failed: result.failed,
         });
-        console.info("[sync/soko-bot-schedules] Completed sync", result);
-        await purgeSchedules();
+        await purgeSchedules(context, scope);
       },
+      // About 85 built-in rhythm runs an hour across the fleet: an hour of
+      // minute runs that claim none means claiming broke.
+      { errorDetail: "safe-fields", idleRunsAlert: 60 },
     );
   });
 }
 
-/** One wide event per tick that removed anything; quiet ticks log nothing. */
-async function purgeSchedules() {
+/** What the purge removed goes on the run's event, next to its counts. */
+async function purgeSchedules({ log }: SyncRunContext, scope: NetworkScope) {
   try {
-    const purged = await purgeSokoBotSchedules();
-    if (Object.values(purged).some((count) => count > 0)) {
-      const log = createCoreLogger({ operation: "soko_bot_schedule_purge" });
-      log.set({ purged });
-      log.emit();
-    }
+    const purged = await purgeSokoBotSchedules(scope);
+    log.set({ result: { purged } });
   } catch (error) {
-    console.error("Soko Bot schedule purge failed", {
-      error: error instanceof Error ? error.message : "unknown",
-    });
+    emitCoreError(
+      { operation: "soko_bot_schedule_purge" },
+      {
+        message: "Could not purge spent Soko Bot schedules",
+        why: "The database delete of spent schedules failed",
+        fix: "Nothing to do now: the next soko-bot-schedules sync purges them; spent schedules only take space until then.",
+      },
+      // Only safe fields: a schedule carries its prompt.
+      { failure: messageSafeErrorFields(error) },
+    );
   }
 }

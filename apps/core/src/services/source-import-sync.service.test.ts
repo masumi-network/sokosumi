@@ -3,6 +3,8 @@ import type { SsrfSafeFetchInit } from "@sokosumi/net";
 import { FILE_UPLOAD_MAX_SIZE_BYTES } from "@sokosumi/utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
+
 const {
   blobFindManyMock,
   blobFindUniqueMock,
@@ -32,12 +34,14 @@ vi.mock("@/config/env", () => ({
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
-  default: {
+  networkPrisma: () => ({
     blob: {
       findMany: blobFindManyMock,
       findUnique: blobFindUniqueMock,
       update: blobUpdateMock,
     },
+  }),
+  default: {
     taskFile: {
       findMany: taskFileFindManyMock,
       findUnique: taskFileFindUniqueMock,
@@ -85,8 +89,11 @@ interface ImportPendingResultBlobsOptions {
 
 function createImportOptions(
   overrides: Partial<ImportPendingResultBlobsOptions> = {},
-): ImportPendingResultBlobsOptions {
+) {
+  const scope = createNetworkScope("mainnet");
   return {
+    scope,
+    write: <T>(work: (db: NetworkDb) => Promise<T>) => work(scope.networkDb),
     abortSignal: new AbortController().signal,
     deadlineMs: Date.now() + 60_000,
     shouldContinue: () => true,
@@ -217,6 +224,38 @@ describe("sourceImportSyncService.importPendingResultBlobs", () => {
     const processedCount = await runPromise;
     expect(processedCount).toBe(6);
   });
+
+  it.each(["mainnet", "preprod"] as const)(
+    "persists the returned %s object URL with its existing Job pathname",
+    async (network) => {
+      const service = await getSourceImportSyncService();
+      const blob = createPendingBlob(1);
+      blobFindManyMock.mockResolvedValue([blob]);
+      blobFindUniqueMock.mockResolvedValue(blob);
+      global.fetch = vi.fn(
+        async () =>
+          new Response("hello", { headers: { "content-type": "text/plain" } }),
+      );
+      const options = createImportOptions();
+      await service.importPendingResultBlobs({
+        ...options,
+        scope: { ...options.scope, network },
+      });
+      const pathname = `${network === "preprod" ? "preprod/" : ""}jobs/job-1/blob-1.txt`;
+      expect(blobPutMock).toHaveBeenCalledWith(
+        pathname,
+        expect.any(File),
+        expect.any(Object),
+      );
+      expect(blobUpdateMock).toHaveBeenCalledWith({
+        where: { id: blob.id },
+        data: expect.objectContaining({
+          fileUrl: `https://blob.example/${pathname}`,
+          status: BlobStatus.READY,
+        }),
+      });
+    },
+  );
 
   it("stores imported blobs under jobs/{jobId}/ pathname", async () => {
     const sourceImportSyncService = await getSourceImportSyncService();

@@ -2,6 +2,7 @@ import type { MarketingStrategy } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
+import { SocialAccountChoiceRequiredError } from "@/helpers/social-account-choice";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 
@@ -29,11 +30,13 @@ const m = vi.hoisted(() => ({
   getBrandBrain: vi.fn(),
   confirmBrandBrain: vi.fn(),
   answerBrandBrainQuestion: vi.fn(),
+  requestBrandBrainFix: vi.fn(),
   answerMarketingStrategyQuestion: vi.fn(),
   strategyFindFirst: vi.fn(),
   startCmoProductionForProject: vi.fn(),
   initiateProjectSocialConnection: vi.fn(),
   finalizeProjectSocialConnection: vi.fn(),
+  disconnectProjectSocialConnection: vi.fn(),
   scheduleSocialAccountRefresh: vi.fn(),
 }));
 
@@ -61,6 +64,7 @@ vi.mock("@/lib/db/prisma", () => {
       },
     },
     sokoBot: {
+      findUnique: async () => ({ versionId: "cmo-v5" }),
       findFirst: async () =>
         m.hasCuso
           ? {
@@ -91,6 +95,7 @@ vi.mock("@/services/brand-brain.service", async (importOriginal) => ({
   getBrandBrain: m.getBrandBrain,
   confirmBrandBrain: m.confirmBrandBrain,
   answerBrandBrainQuestion: m.answerBrandBrainQuestion,
+  requestBrandBrainFix: m.requestBrandBrainFix,
 }));
 // Approving stays real: its owner-or-admin check is what the tests prove.
 vi.mock("@/services/marketing-strategy.service", async (importOriginal) => ({
@@ -106,6 +111,7 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => ({
 vi.mock("@/services/project-social-connections.service", () => ({
   initiateProjectSocialConnection: m.initiateProjectSocialConnection,
   finalizeProjectSocialConnection: m.finalizeProjectSocialConnection,
+  disconnectProjectSocialConnection: m.disconnectProjectSocialConnection,
 }));
 vi.mock("@/services/social-account-sync", () => ({
   scheduleSocialAccountRefresh: m.scheduleSocialAccountRefresh,
@@ -199,6 +205,14 @@ const WRITES = [
     reaches: m.answerBrandBrainQuestion,
   },
   {
+    name: "Brand Brain section fix",
+    method: "POST",
+    path: `${BASE}/brand/fix`,
+    body: { section: "pricing", note: "From 19 dollars." },
+    status: 201,
+    reaches: m.requestBrandBrainFix,
+  },
+  {
     name: "strategy approve",
     method: "POST",
     path: `${BASE}/marketing-strategies/${STRATEGY_ID}/approve`,
@@ -229,6 +243,13 @@ const WRITES = [
     status: 201,
     reaches: m.finalizeProjectSocialConnection,
   },
+  {
+    name: "social connection disconnect",
+    method: "DELETE",
+    path: `${BASE}/social-connections/${CONNECTION_ID}`,
+    status: 200,
+    reaches: m.disconnectProjectSocialConnection,
+  },
 ] as const;
 
 function named(name: (typeof WRITES)[number]["name"]) {
@@ -255,7 +276,15 @@ beforeEach(() => {
   m.hasCuso = true;
   m.getBrandBrain.mockResolvedValue(null);
   m.confirmBrandBrain.mockResolvedValue(null);
-  m.strategyFindFirst.mockResolvedValue(strategyVersion());
+  // The answered question; a yes starts no fix.
+  m.answerBrandBrainQuestion.mockResolvedValue({
+    asked: {},
+    answered: { answer: "yes" },
+  });
+  m.strategyFindFirst.mockImplementation(
+    async (args?: { where?: { OR?: unknown } }) =>
+      args?.where?.OR ? null : strategyVersion(),
+  );
   m.answerMarketingStrategyQuestion.mockResolvedValue(strategyVersion());
   m.initiateProjectSocialConnection.mockResolvedValue({
     connectionId: "ca_123",
@@ -271,6 +300,21 @@ beforeEach(() => {
     status: "active",
     connectedAt: AT,
     disconnectedAt: null,
+  });
+  m.disconnectProjectSocialConnection.mockResolvedValue({
+    connection: {
+      id: CONNECTION_ID,
+      provider: "x",
+      externalHandle: "acme",
+      displayName: "Acme",
+      subscriptionType: null,
+      avatarUrl: null,
+      status: "disconnected",
+      connectedAt: AT,
+      disconnectedAt: AT,
+      personalProfile: false,
+    },
+    providerRevocation: "succeeded",
   });
   m.scheduleSocialAccountRefresh.mockResolvedValue(undefined);
 });
@@ -306,7 +350,49 @@ describe("CMO's own routes for its writes on the Cuso's Project", () => {
       userId: "user-1",
       action: "connect",
       provider: "x",
+      accountChoice: true,
     });
+
+    const disconnected = await send(named("social connection disconnect"));
+    expect(disconnected.status).toBe(200);
+    expect(m.disconnectProjectSocialConnection).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: "user-1",
+      socialConnectionId: CONNECTION_ID,
+    });
+    expect((await disconnected.json()).data).toMatchObject({
+      id: CONNECTION_ID,
+      status: "disconnected",
+      providerRevocation: "succeeded",
+    });
+  });
+
+  it("answers the accounts to pick from when a sign-in reaches several", async () => {
+    const choices = [
+      {
+        id: "choice-page",
+        name: "Acme",
+        handle: "acme",
+        kind: "page" as const,
+      },
+      {
+        id: "choice-profile",
+        name: "Alice Doe",
+        handle: null,
+        kind: "profile" as const,
+      },
+    ];
+    m.finalizeProjectSocialConnection.mockRejectedValueOnce(
+      new SocialAccountChoiceRequiredError(choices),
+    );
+    const response = await send(named("social connection finalize"));
+    expect(response.status).toBe(201);
+    expect((await response.json()).data).toEqual({ state: "choose", choices });
+    expect(m.finalizeProjectSocialConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ offerChoice: true }),
+    );
+    expect(m.scheduleSocialAccountRefresh).not.toHaveBeenCalled();
   });
 
   it("lets a plain member answer the strategy but not approve it (ADR 0061)", async () => {
@@ -339,11 +425,13 @@ describe("CMO's own routes for its writes on the Cuso's Project", () => {
     for (const write of [
       named("social connection initiate"),
       named("social connection finalize"),
+      named("social connection disconnect"),
     ]) {
       const response = await send(write, otherApp);
       expect(response.status, write.name).toBe(403);
     }
     expect(m.initiateProjectSocialConnection).not.toHaveBeenCalled();
+    expect(m.disconnectProjectSocialConnection).not.toHaveBeenCalled();
   });
 
   it("refuses a return address outside the first-party apps", async () => {

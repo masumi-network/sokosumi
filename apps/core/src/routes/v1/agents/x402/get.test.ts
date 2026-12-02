@@ -1,5 +1,9 @@
+// Enable the Preprod request scope without discarding the rest of the config —
+// modules loaded through the route's import graph (Stripe client via
+// lib/auth) read other env keys at module load.
+import "@/test-fixtures/preprod-env";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { expectConsole } from "@/test/console";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import {
   BASE_MAINNET,
   BASE_SEPOLIA,
@@ -14,6 +18,11 @@ import {
   UNPRICED_ADDRESS,
   USDC_ADDRESS,
 } from "./__tests__/fixtures/get.fixtures";
+
+/** The drop tally the listing put on its request's event, if any. */
+function x402ListingField() {
+  return coreLogEvents().find((event) => "x402Listing" in event)?.x402Listing;
+}
 
 /**
  * Who may list, which agents survive the fail-closed gates, and what the
@@ -35,29 +44,20 @@ const {
   syncMetadataFindUniqueMock: vi.fn(),
 }));
 
-// Pin the environment split without discarding the rest of the config —
-// modules loaded through the route's import graph (Stripe client via
-// lib/auth) read other env keys at module load.
-vi.mock("@/config/env", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/config/env")>();
-  return {
-    ...actual,
-    getEnv: () => ({
-      ...actual.getEnv(),
-      NETWORK: "Preprod" as const,
-    }),
-  };
-});
-
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
+vi.mock("@/lib/db/prisma", () => {
+  const network = {
     agent: { findMany: agentFindManyMock, count: agentCountMock },
     creditCost: { findMany: creditCostFindManyMock },
-    syncMetadata: { findUnique: syncMetadataFindUniqueMock },
     userAgentRating: { groupBy: () => Promise.resolve([]) },
     $transaction: prismaTransactionMock,
-  },
-}));
+  };
+  // The shared side holds no Network model: the list reads those through
+  // its scope's Network client.
+  return {
+    default: { syncMetadata: { findUnique: syncMetadataFindUniqueMock } },
+    networkPrisma: () => network,
+  };
+});
 
 function seedReadiness(pairs: ReadinessPairFixture[]) {
   syncMetadataFindUniqueMock.mockResolvedValue(createReadinessRow(pairs));
@@ -96,7 +96,7 @@ describe("GET /agents?kind=x402", () => {
       createAgentRow(),
     ]);
     agentCountMock.mockResolvedValue(2);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/");
     const body = (await response.json()) as {
@@ -112,7 +112,7 @@ describe("GET /agents?kind=x402", () => {
   });
 
   it("returns payable agents to an authenticated user actor", async () => {
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -133,7 +133,7 @@ describe("GET /agents?kind=x402", () => {
 
   it("labels OpenAPI x402 entries with their specification", async () => {
     agentFindManyMock.mockResolvedValue([createAgentRow({ type: "OPEN_API" })]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -156,14 +156,14 @@ describe("GET /agents?kind=x402", () => {
   ] as const)(
     "drops a %s entry whose discovery URL is not absolute HTTP(S)",
     async (type, urlOverrides) => {
-      const warn = expectConsole(
+      const warn = expectCoreLog(
         "warn",
-        "[agents] every x402 candidate agent was dropped as unpayable",
+        "Every x402 candidate agent was dropped as unpayable",
       );
       agentFindManyMock.mockResolvedValue([
         createAgentRow({ type, ...urlOverrides }),
       ]);
-      const app = createApp();
+      const app = createApp({ evlog: true });
 
       const response = await app.request("http://localhost/?kind=x402");
 
@@ -171,9 +171,9 @@ describe("GET /agents?kind=x402", () => {
       expect((await response.json()) as { data: unknown[] }).toMatchObject({
         data: [],
       });
-      expect(warn).toContainEqual([
-        '[agents] every x402 candidate agent was dropped as unpayable: {"invalid_discovery_url":1}',
-      ]);
+      expect(warn[0]?.event.x402Listing).toEqual({
+        dropsByReason: { invalid_discovery_url: 1 },
+      });
     },
   );
 
@@ -192,7 +192,7 @@ describe("GET /agents?kind=x402", () => {
         ],
       }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -238,7 +238,7 @@ describe("GET /agents?kind=x402", () => {
         ],
       }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -258,9 +258,9 @@ describe("GET /agents?kind=x402", () => {
   });
 
   it("reports the dynamic gate that rejects a malformed preview", async () => {
-    const warn = expectConsole(
+    const warn = expectCoreLog(
       "warn",
-      "[agents] every x402 candidate agent was dropped as unpayable",
+      "Every x402 candidate agent was dropped as unpayable",
     );
     agentFindManyMock.mockResolvedValue([
       createAgentRow({
@@ -276,7 +276,7 @@ describe("GET /agents?kind=x402", () => {
         ],
       }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -284,9 +284,9 @@ describe("GET /agents?kind=x402", () => {
     expect((await response.json()) as { data: unknown[] }).toMatchObject({
       data: [],
     });
-    expect(warn).toContainEqual([
-      '[agents] every x402 candidate agent was dropped as unpayable: {"malformed_pay_to":1}',
-    ]);
+    expect(warn[0]?.event.x402Listing).toEqual({
+      dropsByReason: { malformed_pay_to: 1 },
+    });
   });
 
   it("returns ready dynamic pricing as payable to a direct coworker", async () => {
@@ -304,7 +304,7 @@ describe("GET /agents?kind=x402", () => {
         ],
       }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -337,7 +337,7 @@ describe("GET /agents?kind=x402", () => {
         },
       }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -371,14 +371,14 @@ describe("GET /agents?kind=x402", () => {
   });
 
   it("drops an X402 entry whose discovery URL is not absolute HTTP(S)", async () => {
-    const warn = expectConsole(
+    const warn = expectCoreLog(
       "warn",
-      "[agents] every x402 candidate agent was dropped as unpayable",
+      "Every x402 candidate agent was dropped as unpayable",
     );
     agentFindManyMock.mockResolvedValue([
       createAgentRow({ x402ResourcesUrl: "javascript:alert(1)" }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -386,9 +386,9 @@ describe("GET /agents?kind=x402", () => {
     expect((await response.json()) as { data: unknown[] }).toMatchObject({
       data: [],
     });
-    expect(warn).toContainEqual([
-      '[agents] every x402 candidate agent was dropped as unpayable: {"invalid_discovery_url":1}',
-    ]);
+    expect(warn[0]?.event.x402Listing).toEqual({
+      dropsByReason: { invalid_discovery_url: 1 },
+    });
   });
 
   it("advertises the cached node decimals over the agent's registered scale", async () => {
@@ -411,7 +411,7 @@ describe("GET /agents?kind=x402", () => {
         ],
       }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -447,7 +447,7 @@ describe("GET /agents?kind=x402", () => {
         ],
       }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -474,7 +474,6 @@ describe("GET /agents?kind=x402", () => {
     // dropsByReason would otherwise never see it — and unlike the identical
     // operator error on a fixed agent (tallied as unpriced_asset), nothing
     // else names the missing row.
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
     seedReadiness([
       {
         caip2Network: BASE_SEPOLIA,
@@ -497,7 +496,7 @@ describe("GET /agents?kind=x402", () => {
         ],
       }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -506,9 +505,9 @@ describe("GET /agents?kind=x402", () => {
     expect(body.data).toMatchObject([
       { pricingType: "dynamic", isPayable: false },
     ]);
-    expect(debug).toHaveBeenCalledWith(
-      '[agents] non-payable x402 agents by reason: {"unpriced_dynamic_preview":1}',
-    );
+    expect(x402ListingField()).toEqual({
+      dropsByReason: { unpriced_dynamic_preview: 1 },
+    });
   });
 
   it("advertises one preview for a registry entry that repeats a dynamic source", async () => {
@@ -540,7 +539,7 @@ describe("GET /agents?kind=x402", () => {
         ],
       }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -555,9 +554,9 @@ describe("GET /agents?kind=x402", () => {
   });
 
   it("returns an empty listing (not 500) when the credit_cost table is empty", async () => {
-    expectConsole(
+    expectCoreLog(
       "warn",
-      "[agents] every x402 candidate agent was dropped as unpayable",
+      "Every x402 candidate agent was dropped as unpayable",
     );
     // Ready sources exist, but nothing is priced. The listing must fail closed
     // to an empty array — every agent drops out of the pricing gate — not 500
@@ -571,7 +570,7 @@ describe("GET /agents?kind=x402", () => {
     ]);
     creditCostFindManyMock.mockResolvedValue([]);
     agentFindManyMock.mockResolvedValue([createAgentRow()]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -587,11 +586,10 @@ describe("GET /agents?kind=x402", () => {
     // without ever exercising the CreditCost lookup. The credit_cost table
     // is non-empty (a row for another unit) to distinguish this from the
     // empty-table test above; the reason tally pins the exact gate.
-    const warn = expectConsole(
+    const warn = expectCoreLog(
       "warn",
-      "[agents] every x402 candidate agent was dropped as unpayable",
+      "Every x402 candidate agent was dropped as unpayable",
     );
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
     agentFindManyMock.mockResolvedValue([
       createAgentRow({
         id: "agent_x402_unpriced",
@@ -617,7 +615,7 @@ describe("GET /agents?kind=x402", () => {
     creditCostFindManyMock.mockResolvedValue([
       createCreditCostRow(`${BASE_SEPOLIA}/erc20:${UNPRICED_ADDRESS}`, 100n),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -626,16 +624,15 @@ describe("GET /agents?kind=x402", () => {
     expect(body.data).toEqual([]);
     // The sole candidate dropped on the unfiltered first page, so the tally
     // rides the warn line; the reason pins the pricing gate specifically.
-    expect(warn).toContainEqual([
-      '[agents] every x402 candidate agent was dropped as unpayable: {"unpriced_asset":1}',
-    ]);
-    debug.mockRestore();
+    expect(warn[0]?.event.x402Listing).toEqual({
+      dropsByReason: { unpriced_asset: 1 },
+    });
   });
 
   it("warns once with a per-reason tally when every candidate is dropped", async () => {
-    const warn = expectConsole(
+    const warn = expectCoreLog(
       "warn",
-      "[agents] every x402 candidate agent was dropped as unpayable",
+      "Every x402 candidate agent was dropped as unpayable",
     );
     agentFindManyMock.mockResolvedValue([
       createAgentRow({
@@ -678,7 +675,7 @@ describe("GET /agents?kind=x402", () => {
         evmWalletId: "wallet-1",
       },
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -687,13 +684,16 @@ describe("GET /agents?kind=x402", () => {
     expect(body.data).toEqual([]);
     // One line for the whole request, naming which gate hid what.
     expect(warn).toHaveLength(1);
-    expect(warn).toContainEqual([
-      '[agents] every x402 candidate agent was dropped as unpayable: {"not_buy_side_ready":1,"unsupported_scheme":1,"no_payment_source":1}',
-    ]);
+    expect(warn[0]?.event.x402Listing).toEqual({
+      dropsByReason: {
+        not_buy_side_ready: 1,
+        unsupported_scheme: 1,
+        no_payment_source: 1,
+      },
+    });
   });
 
   it("does not warn when every candidate on the first page drops but later pages remain", async () => {
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
     agentFindManyMock.mockResolvedValue(
       Array.from({ length: 21 }, (_, index) =>
         createAgentRow({
@@ -712,43 +712,45 @@ describe("GET /agents?kind=x402", () => {
       ),
     );
     agentCountMock.mockResolvedValue(21);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
     expect(response.status).toBe(200);
-    expect(debug).toHaveBeenCalledWith(
-      '[agents] non-payable x402 agents by reason: {"unsupported_scheme":20}',
-    );
+    expect(x402ListingField()).toEqual({
+      dropsByReason: { unsupported_scheme: 20 },
+    });
   });
 
   it("stays quiet when every candidate agent is payable", async () => {
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
     expect(response.status).toBe(200);
-    expect(debug).not.toHaveBeenCalled();
+    expect(x402ListingField()).toBeUndefined();
   });
 
   it("stays quiet when the page holds no candidate agents at all", async () => {
     // An empty page is not an anomaly — a coworker paging past the end, or a
     // deployment with no X402 entries yet, hits it on every poll. Warning here
     // would make client traffic drive warn volume, so nothing is logged.
-    const warn = vi.spyOn(console, "warn");
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const warn = expectCoreLog(
+      "warn",
+      "Every x402 candidate agent was dropped as unpayable",
+      0,
+    );
     agentFindManyMock.mockResolvedValue([]);
     agentCountMock.mockResolvedValue(0);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: unknown };
     expect(body.data).toEqual([]);
-    expect(warn).not.toHaveBeenCalled();
-    expect(debug).not.toHaveBeenCalled();
+    expect(warn).toHaveLength(0);
+    expect(x402ListingField()).toBeUndefined();
   });
 
   it("stays quiet on a cursored all-dropped page", async () => {
@@ -756,8 +758,11 @@ describe("GET /agents?kind=x402", () => {
     // unpayable agent and make `listedCount === 0` hold on a perfectly healthy
     // deployment — one warn per request, looped at will. Only the unfiltered
     // first page, whose contents no client chooses, may warn.
-    const warn = vi.spyOn(console, "warn");
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const warn = expectCoreLog(
+      "warn",
+      "Every x402 candidate agent was dropped as unpayable",
+      0,
+    );
     agentFindManyMock.mockResolvedValue([
       createAgentRow({
         id: "agent_x402_upto",
@@ -774,7 +779,7 @@ describe("GET /agents?kind=x402", () => {
       }),
     ]);
     agentCountMock.mockResolvedValue(9);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request(
       "http://localhost/?kind=x402&cursor=agent_x402_0",
@@ -783,12 +788,12 @@ describe("GET /agents?kind=x402", () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: unknown };
     expect(body.data).toEqual([]);
-    expect(warn).not.toHaveBeenCalled();
+    expect(warn).toHaveLength(0);
     // The per-reason tally survives the demotion — it is the only thing that
     // tells "nothing priced" apart from "everything failed the network gate".
-    expect(debug).toHaveBeenCalledWith(
-      '[agents] non-payable x402 agents by reason: {"unsupported_scheme":1}',
-    );
+    expect(x402ListingField()).toEqual({
+      dropsByReason: { unsupported_scheme: 1 },
+    });
   });
 
   it("still warns on an all-dropped page reached via an EMPTY cursor value", async () => {
@@ -796,9 +801,9 @@ describe("GET /agents?kind=x402", () => {
     // the client chose nothing, so the page is the same unfiltered first page
     // and must keep its warn. Guarding with `=== undefined` instead of
     // falsiness would silently demote exactly this request.
-    const warn = expectConsole(
+    const warn = expectCoreLog(
       "warn",
-      "[agents] every x402 candidate agent was dropped as unpayable",
+      "Every x402 candidate agent was dropped as unpayable",
     );
     agentFindManyMock.mockResolvedValue([
       createAgentRow({
@@ -816,24 +821,27 @@ describe("GET /agents?kind=x402", () => {
       }),
     ]);
     agentCountMock.mockResolvedValue(1);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402&cursor=");
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: unknown };
     expect(body.data).toEqual([]);
-    expect(warn).toContainEqual([
-      '[agents] every x402 candidate agent was dropped as unpayable: {"unsupported_scheme":1}',
-    ]);
+    expect(warn[0]?.event.x402Listing).toEqual({
+      dropsByReason: { unsupported_scheme: 1 },
+    });
   });
 
   it("stays quiet on a client-narrowed all-dropped page", async () => {
     // The second client-selectable input: `limit=1` slices the catalog down to
     // one agent, so any unpayable agent anywhere in the listing can be made
     // the whole page. Narrowing the page must not be a way to raise a warn.
-    const warn = vi.spyOn(console, "warn");
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const warn = expectCoreLog(
+      "warn",
+      "Every x402 candidate agent was dropped as unpayable",
+      0,
+    );
     agentFindManyMock.mockResolvedValue([
       createAgentRow({
         id: "agent_x402_upto",
@@ -851,21 +859,20 @@ describe("GET /agents?kind=x402", () => {
       createAgentRow({ id: "agent_x402_next" }),
     ]);
     agentCountMock.mockResolvedValue(9);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402&limit=1");
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: unknown };
     expect(body.data).toEqual([]);
-    expect(warn).not.toHaveBeenCalled();
-    expect(debug).toHaveBeenCalledWith(
-      '[agents] non-payable x402 agents by reason: {"unsupported_scheme":1}',
-    );
+    expect(warn).toHaveLength(0);
+    expect(x402ListingField()).toEqual({
+      dropsByReason: { unsupported_scheme: 1 },
+    });
   });
 
   it("does not warn when the first raw page drops but a later page remains", async () => {
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
     agentFindManyMock.mockResolvedValue(
       Array.from({ length: 21 }, (_, index) =>
         createAgentRow({
@@ -883,14 +890,14 @@ describe("GET /agents?kind=x402", () => {
         }),
       ),
     );
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
     expect(response.status).toBe(200);
-    expect(debug).toHaveBeenCalledWith(
-      '[agents] non-payable x402 agents by reason: {"unsupported_scheme":20}',
-    );
+    expect(x402ListingField()).toEqual({
+      dropsByReason: { unsupported_scheme: 20 },
+    });
   });
 
   it("drops an agent advertising a payment scheme other than exact", async () => {
@@ -912,7 +919,7 @@ describe("GET /agents?kind=x402", () => {
         ],
       }),
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -970,8 +977,7 @@ describe("GET /agents?kind=x402", () => {
         evmWalletId: "wallet-1",
       },
     ]);
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 
@@ -982,19 +988,19 @@ describe("GET /agents?kind=x402", () => {
     const body = (await response.json()) as { data: { id: string }[] };
     expect(body.data.map((agent) => agent.id)).toEqual(["agent_x402_1"]);
     // Assert WHICH gate dropped it, not merely that it is absent. Readiness
-    // re-filters the seeded mainnet pair away under NETWORK=Preprod, so
+    // re-filters the seeded mainnet pair away on the Preprod request scope, so
     // deleting the per-source network gate would still drop this agent — as
     // not_buy_side_ready. Only the reason tells the gate under test apart from
     // that independent second defence.
-    expect(debug).toHaveBeenCalledWith(
-      '[agents] non-payable x402 agents by reason: {"network_not_allowed":1}',
-    );
+    expect(x402ListingField()).toEqual({
+      dropsByReason: { network_not_allowed: 1 },
+    });
   });
 
   it("drops an agent whose (network, asset) pair is not buy-side ready", async () => {
-    expectConsole(
+    expectCoreLog(
       "warn",
-      "[agents] every x402 candidate agent was dropped as unpayable",
+      "Every x402 candidate agent was dropped as unpayable",
     );
     seedReadiness([
       {
@@ -1003,7 +1009,7 @@ describe("GET /agents?kind=x402", () => {
         evmWalletId: "wallet-1",
       },
     ]);
-    const app = createApp();
+    const app = createApp({ evlog: true });
 
     const response = await app.request("http://localhost/?kind=x402");
 

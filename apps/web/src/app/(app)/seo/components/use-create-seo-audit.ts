@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizeWebsiteUrl } from "@sokosumi/utils";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
@@ -23,24 +24,34 @@ export function useCreateSeoAudit(
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingRef = useRef(false);
+  // One key per input for the life of the form: a retry of input A replays A's first create, also after a try of
+  // input B in between (its response may have been lost after Core made the Audit). Other input gets a new key.
+  const keysRef = useRef(new Map<string, string>());
   async function submit(form: FormData) {
     if (pendingRef.current) return;
     pendingRef.current = true;
     setPending(true);
     setError(null);
     try {
-      const url = String(form.get("url") ?? "").trim();
+      const typed = String(form.get("url") ?? "").trim();
+      // "example.com" means https://example.com/; Core checks the rest.
+      const url = normalizeWebsiteUrl(typed) ?? typed;
+      const request = {
+        name: seoAuditName(String(form.get("name") ?? ""), url),
+        firstPage: { url },
+        ...(projectId ? { projectId } : {}),
+      };
+      const signature = JSON.stringify(request);
+      const key = keysRef.current.get(signature) ?? crypto.randomUUID();
+      keysRef.current.set(signature, key);
       const result = await createSeoAuditAction({
-        body: {
-          name: seoAuditName(String(form.get("name") ?? ""), url),
-          firstPage: { url },
-          ...(projectId ? { projectId } : {}),
-        },
+        body: { ...request, idempotencyKey: key },
       });
       if (!result.ok || !result.value.auditId) {
         setError(t("audits.createFailed"));
         return;
       }
+      keysRef.current.delete(signature);
       router.push(seoAuditHref(result.value.auditId, projectId));
       // Not `setOpen`: the address now belongs to the new Audit.
       setOpenState(false);

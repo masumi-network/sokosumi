@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import type { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 
 import { dateTimeSchema } from "./datetime.js";
 
@@ -242,6 +243,15 @@ export const serviceUnavailable = (
   return createHTTPException(503, message, metadata);
 };
 
+export function aiBudgetUnavailable(
+  error: AiGatewayBudgetError,
+): HTTPException {
+  return serviceUnavailable(error.message, {
+    kind: CORE_API_ERROR_KINDS.AI_BUDGET_EXCEEDED,
+    reportToSentry: false,
+  });
+}
+
 /** 503 for a `ComposioConfigError`: Web matches on the kind, not the message. */
 export const integrationNotConfigured = (): HTTPException =>
   serviceUnavailable("Integrations are not configured on this server.", {
@@ -299,6 +309,7 @@ export function getErrorName(status: ContentfulStatusCode): string {
     409: "Conflict",
     410: "Gone",
     413: "PayloadTooLarge",
+    416: "RangeNotSatisfiable",
     422: "UnprocessableEntity",
     426: "UpgradeRequired",
     429: "TooManyRequests",

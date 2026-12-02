@@ -102,31 +102,153 @@ async function render({
 }
 
 describe("CheckoutStep", () => {
-  it("shows the three monthly plans by name, price and monthly credits, cheapest first", async () => {
+  it("opens on Monthly with Growth pre-selected, and Yearly one tap away", async () => {
+    await render();
+    expect(button("Monthly").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Start Growth for $500 a month")).toBeTruthy();
+    await press("Yearly");
+    expect(button("Yearly").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Start Growth for $5,000 a year")).toBeTruthy();
+  });
+
+  it("opens on Yearly when there is no monthly plan", async () => {
+    await render({
+      plans: cmoPlans.filter((plan) => plan.interval === "year"),
+    });
+    expect(button("Yearly").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("shows the three monthly plans by name and price, cheapest first", async () => {
     await render();
     expect(cards()).toHaveLength(3);
     expect(cards()[0]).toContain("Starter");
     expect(cards()[0]).toContain("$200");
-    expect(cards()[0]).toContain("10,000 credits a month");
     expect(cards()[1]).toContain("$500");
-    expect(cards()[1]).toContain("25,000 credits a month");
     expect(cards()[2]).toContain("$1,000");
-    expect(cards()[2]).toContain("50,000 credits a month");
     expect(text()).not.toContain("(monthly)");
-    expect(text()).not.toContain("$2,000");
+    expect(text()).not.toContain("billed yearly");
   });
 
-  it("says what the approved month holds before the price", async () => {
-    await render({ plan: planAt("active") });
-    const gets = container.querySelector(".ob-gets")?.textContent ?? "";
-    expect(gets).toContain("5 pieces");
-    expect(gets).toContain("1 picture and 1 video");
+  it("says what each plan posts as the landing page does, without unbuilt team review claims", async () => {
+    await render();
+    expect(cards()[0]).toContain("About 360 posts a month on six networks");
+    expect(cards()[1]).toContain("About 530 posts a month on six networks");
+    expect(cards()[2]).toContain("About 900 posts a month on six networks");
+    expect(text()).not.toContain("Our team checks every post");
   });
 
-  it("picks and marks the plan that fits the pace", async () => {
+  it("shows the month's networks as their marks, without counts or ads", async () => {
+    const base = planAt("active");
+    await render({
+      plan: {
+        ...base,
+        calendar: [
+          ...base.calendar,
+          {
+            id: "ad-1",
+            date: "2026-10-09",
+            channel: "google_ads",
+            title: "Try it",
+            format: "search_ad",
+            status: "idea",
+          },
+        ],
+      },
+    });
+    const row = container.querySelector(".ob-networks-row");
+    expect(row?.getAttribute("aria-label")).toContain("X");
+    expect(row?.getAttribute("aria-label")).toContain("LinkedIn");
+    expect(row?.getAttribute("aria-label")).not.toContain("Google Ads");
+    expect(text()).not.toMatch(/\d+ (pictures|videos)/);
+  });
+
+  it("shows every network CMO posts on without a strategy", async () => {
+    await render();
+    expect(container.querySelectorAll(".ob-networks-row li")).toHaveLength(6);
+  });
+
+  it("says how many posts each plan makes a month, and marks the smallest that makes all of it", async () => {
+    // Six X posts a day for a week: Starter makes three a day, Growth four, Scale six.
+    const week: Strategy = {
+      ...strategy,
+      channels: [{ channel: "x", cadence: "6 a day", role: "main" }],
+      calendar: Array.from({ length: 7 }, (_, day) =>
+        ["a", "b", "c", "d", "e", "f"].map((slot, place) => ({
+          id: `x-${day}-${slot}`,
+          date: `2026-10-${String(5 + day).padStart(2, "0")}`,
+          channel: "x",
+          title: `Post ${day} ${slot}`,
+          format: place >= 4 ? "image" : "post",
+          status: "idea" as const,
+        })),
+      ).flat(),
+    };
+    await render({ plan: week });
+    expect(cards()[0]).toContain("About 20 posts a month");
+    expect(cards()[1]).toContain("About 30 posts a month");
+    expect(cards()[2]).toContain("All 42 posts a month");
+    expect(cards()[2]).toContain("Makes all of it");
+    expect(cards()[1]).not.toContain("Makes all of it");
+    // Still defaults to Monthly + Growth rather than $10,000/yr Scale sticker shock.
+    expect(button("Start Growth for $500 a month")).toBeTruthy();
+  });
+
+  // cmo-v22: the month is written after payment, so each plan says its floor.
+  it("promises each plan at least its networks' rates for a strategy with examples", async () => {
+    await render({
+      plan: {
+        ...strategy,
+        channels: [
+          { channel: "x", cadence: "6 a day", role: "main" },
+          { channel: "linkedin", cadence: "1 a day", role: "main" },
+        ],
+        calendar: strategy.calendar.slice(0, 3),
+        monthWriter: { state: "examples", attempts: 0 },
+      },
+    });
+    expect(cards()[0]).toContain("At least 104 posts a month");
+    expect(cards()[1]).toContain("At least 140 posts a month");
+    expect(cards()[2]).toContain("At least 196 posts a month");
+    expect(text()).not.toContain("About ");
+    // The plan's networks, not the examples' networks.
+    expect(
+      document
+        .querySelector('[aria-label^="Posts on"]')
+        ?.getAttribute("aria-label"),
+    ).toBe("Posts on X, LinkedIn");
+    // No month is written yet, so no plan "makes all of it".
+    expect(text()).not.toContain("Makes all of it");
+  });
+
+  it("marks the plan that already makes a smaller strategy whole", async () => {
+    await render({
+      plan: {
+        ...strategy,
+        channels: [{ channel: "x", cadence: "1 a day", role: "main" }],
+        calendar: [
+          {
+            id: "x-1",
+            date: "2026-10-05",
+            channel: "x",
+            title: "One post",
+            format: "post",
+            status: "idea",
+          },
+        ],
+      },
+    });
+    expect(cards()[0]).toContain("Makes all of it");
+    expect(button("Start Growth for $500 a month")).toBeTruthy();
+  });
+
+  it("checks out the plan the person picks, over the default", async () => {
     const onCheckout = vi.fn(async () => ({ url: null, error: null }));
     await render({ plan: planAt("all_in"), onCheckout });
-    expect(cards()[2]).toContain("Fits your All-in plan");
+    // A small month: Starter already makes all of it.
+    expect(cards()[0]).toContain("Makes all of it");
+    await act(async () =>
+      container.querySelectorAll<HTMLElement>(".ob-plan-option")[2]?.click(),
+    );
     expect(button("Start Scale for $1,000 a month")).toBeTruthy();
     await press("Start Scale");
     expect(onCheckout).toHaveBeenCalledWith("month", "scale");
@@ -134,12 +256,103 @@ describe("CheckoutStep", () => {
 
   it("shows the yearly saving and the yearly price per month", async () => {
     await render();
-    expect(button("Yearly").textContent).toBe("Yearly · save 17%");
+    expect(container.querySelector(".ob-save")?.textContent).toBe(
+      "2 months free",
+    );
     await press("Yearly");
     expect(button("Yearly").getAttribute("aria-pressed")).toBe("true");
+    expect(cards()[0]).toContain("$200");
     expect(cards()[0]).toContain("$167 a month");
-    expect(cards()[0]).toContain("$2,000 billed once a year");
-    expect(cards()[0]).toContain("10,000 credits a month");
+    expect(cards()[0]).toContain("$2,000 billed yearly");
+    expect(button("Start Growth for $5,000 a year")).toBeTruthy();
+  });
+
+  it("fills the same lines on both intervals, so switching never moves the cards", async () => {
+    await render();
+    const lines = () =>
+      [...container.querySelectorAll(".ob-plan-option")].map((card) => ({
+        groups: card.children.length,
+        priceLines: card.querySelector(".ob-plan-price")?.children.length ?? 0,
+        billingLines:
+          card.querySelector(".ob-plan-billing")?.children.length ?? 0,
+      }));
+    const monthly = lines();
+    expect(cards()[0]).toContain("Billed monthly");
+    await press("Yearly");
+    expect(lines()).toEqual(monthly);
+    expect(cards()[0]).toContain("$2,000 billed yearly");
+  });
+
+  it("says each plan's AI credits a month, on both intervals", async () => {
+    await render();
+    expect(cards()[0]).toContain("10,000 AI credits a month");
+    expect(cards()[1]).toContain("25,000 AI credits a month");
+    expect(cards()[2]).toContain("50,000 AI credits a month");
+    await press("Yearly");
+    expect(cards()[2]).toContain("50,000 AI credits a month");
+  });
+
+  it("frames Growth as the start and Scale as everything, keeping equal card styling", async () => {
+    await render();
+    await press("Starter");
+    expect(cards()[0]).not.toMatch(/Strong start|Everything included/);
+    expect(cards()[1]).toContain("Strong start");
+    expect(cards()[2]).toContain("Everything included");
+    const optionButtons = container.querySelectorAll(".ob-plan-option");
+    expect(optionButtons).toHaveLength(3);
+    for (const option of optionButtons) {
+      expect(option.classList.contains("ob-plan-top")).toBe(false);
+    }
+    const top = optionButtons[2];
+    expect(top?.querySelector(".ob-plan-frame-top")?.textContent).toBe(
+      "Everything included",
+    );
+    expect(top?.getAttribute("aria-pressed")).toBe("false");
+    expect(text()).not.toMatch(/most popular|most picked/i);
+  });
+
+  it("says each plan's yearly saving in dollars, from the real prices", async () => {
+    await render();
+    expect(cards()[2]).toContain("Yearly saves $2,000");
+    await press("Yearly");
+    expect(cards()[0]).toContain("You save $400 a year");
+    expect(cards()[1]).toContain("You save $1,000 a year");
+    expect(cards()[2]).toContain("You save $2,000 a year");
+  });
+
+  it("falls back to a percent when the yearly prices are not whole free months", async () => {
+    await render({
+      plans: cmoPlans.map((plan) =>
+        plan.interval === "year"
+          ? { ...plan, priceAmount: Math.round(plan.priceAmount * 1.05) }
+          : plan,
+      ),
+    });
+    expect(container.querySelector(".ob-save")?.textContent).toBe("Save 13%");
+  });
+
+  it("puts the quote, the guarantee and Cancel any time by the button, said once", async () => {
+    await render();
+    expect(container.querySelector(".ob-quote blockquote")?.textContent).toBe(
+      "“CMO.xyz complements and connects our established agency offerings. Agentic services enable interaction, and with it the thread that ties together all of our AI applications and services.”",
+    );
+    expect(
+      container.querySelector(".ob-quote figcaption")?.textContent,
+    ).toContain("Florian HallerCEO, Serviceplan Group");
+    const photo = container.querySelector<HTMLImageElement>(".ob-quote img");
+    expect(photo?.getAttribute("src")).toBe("/florian-haller.webp");
+    expect(photo?.getAttribute("alt")).toBe("Florian Haller");
+    const assure = container.querySelector(".ob-assure")?.textContent ?? "";
+    expect(assure).toContain("Cancel any time.");
+    expect(assure).toContain("Not happy in the first 14 days? Full refund.");
+    expect(text().split("Cancel any time").length - 1).toBe(1);
+  });
+
+  it("says what credits buy in prices, not a count of what a plan makes", async () => {
+    await render();
+    expect(container.querySelector(".ob-credits-buy")?.textContent).toBe(
+      "Credits pay for everything Cuso makes: a picture costs 1 to 4 credits, a short video about 10 to 15, a talking video about 150 to 250.",
+    );
   });
 
   it("sends the person to Polar with the interval and the plan they picked", async () => {
@@ -155,20 +368,31 @@ describe("CheckoutStep", () => {
     expect(assign).toHaveBeenCalledWith("https://polar.sh/checkout/c_1");
   });
 
-  it("opens on the cheapest plan without a pace", async () => {
+  it("opens on Growth monthly by default, falling back to cheapest when Growth is absent", async () => {
     const onCheckout = vi.fn(async () => ({ url: null, error: null }));
     await render({ onCheckout });
+    await press("Start Growth");
+    expect(onCheckout).toHaveBeenCalledWith("month", "growth");
+
+    onCheckout.mockClear();
+    await render({
+      plans: cmoPlans.filter((plan) => plan.tier !== "growth"),
+      onCheckout,
+    });
     await press("Start Starter");
     expect(onCheckout).toHaveBeenCalledWith("month", "starter");
   });
 
-  it("names only what is true about paying", async () => {
+  it("keeps the fine print to one line", async () => {
     await render();
-    expect(text()).toContain("Change or cancel any time in Settings");
-    expect(text()).toContain("Discount codes work at checkout");
-    expect(text()).toContain(
-      "Nothing goes out until you connect your accounts",
-    );
+    const legal = container.querySelector(".legal-notice");
+    expect(legal?.textContent).not.toContain("Cancel any time.");
+    expect(
+      [...(legal?.querySelectorAll("a") ?? [])].map((link) => link.textContent),
+    ).toEqual(["Terms", "Privacy", "DPA", "Imprint"]);
+    expect(text()).not.toContain("Discount codes");
+    expect(text()).not.toContain("Polar");
+    expect(text()).not.toContain("(testers)");
   });
 
   it("says why the checkout did not open and stays on the plans", async () => {
@@ -178,7 +402,7 @@ describe("CheckoutStep", () => {
         error: "This Cuso already has a CMO subscription",
       }),
     });
-    await press("Start Starter");
+    await press("Start Growth");
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       "This Cuso already has a CMO subscription",
     );
@@ -194,9 +418,48 @@ describe("CheckoutStep", () => {
     expect(text()).not.toContain("Start ");
   });
 
+  it("leads with a compact Cuso avatar, groups price and deliverables inside cards, and places the Start CTA ahead of the quote and credits note", async () => {
+    await render();
+    // Compact 72px avatar in choosing phase (no tall Iris portrait scene competing with picked card).
+    const avatar = container.querySelector<HTMLElement>(
+      ".ob-lead .cuso-avatar",
+    );
+    expect(avatar).toBeTruthy();
+    expect(avatar?.style.width).toBe("72px");
+    expect(avatar?.style.height).toBe("72px");
+    expect(container.querySelector(".ob-lead .ob-scene")).toBeNull();
+
+    // Each card groups billing and dollar saving in the price block, separate from deliverables.
+    const first = container.querySelector(".ob-plan-option");
+    const priceBlock =
+      first?.querySelector(".ob-plan-price")?.textContent ?? "";
+    const includesBlock =
+      first?.querySelector(".ob-plan-includes")?.textContent ?? "";
+    expect(priceBlock).toContain("Billed monthly");
+    expect(priceBlock).toContain("Yearly saves $400");
+    expect(priceBlock).not.toContain("AI credits");
+    expect(includesBlock).toContain("10,000 AI credits a month");
+    expect(includesBlock).not.toContain("Yearly saves");
+
+    // Vertical order: plan cards -> Start CTA -> guarantee & legal -> quote -> credits footnote.
+    const plansEl = container.querySelector(".ob-plan-options");
+    const startEl = container.querySelector(".ob-start");
+    const assureEl = container.querySelector(".ob-assure");
+    const legalEl = container.querySelector(".legal-notice");
+    const quoteEl = container.querySelector(".ob-quote");
+    const creditsEl = container.querySelector(".ob-credits-buy");
+    const ordered = [plansEl, startEl, assureEl, legalEl, quoteEl, creditsEl];
+    expect(ordered.every(Boolean)).toBe(true);
+    for (let i = 0; i < ordered.length - 1; i += 1) {
+      const relation = ordered[i]!.compareDocumentPosition(ordered[i + 1]!);
+      expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
   it("shows that the payment is being confirmed, with a way back to the plans", async () => {
     const onShowPlans = vi.fn();
     await render({ phase: "confirming", onShowPlans });
+    expect(container.querySelector(".ob-lead .ob-scene")).toBeTruthy();
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
       "Confirming your payment",
     );

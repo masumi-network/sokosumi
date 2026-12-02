@@ -1,26 +1,45 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { CircleAlert, Loader2, Play, Plus, RotateCw } from "lucide-react";
+import {
+  ChevronDown,
+  CircleAlert,
+  Clock,
+  Loader2,
+  Play,
+  Plus,
+  RotateCw,
+} from "lucide-react";
+import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
+import { taskHref } from "@/app/tasks/utils/task-href";
 import { StatusBadge } from "@/components/soko-bot/status-badge";
 import { Button } from "@/components/ui/button";
+import {
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { Progress } from "@/components/ui/progress";
+import { getEnvPublicConfig } from "@/config/env.public";
 import { cn } from "@/lib/utils";
 import { SeoGoogleConnection } from "./seo-google-connection";
+import { SeoSetupGoal } from "./seo-setup-goal";
 import {
   type SeoSetup,
   type SeoSetupState,
+  seoCheckAttentionNote,
   seoRunAction,
   seoRunningCheck,
   seoRunProgress,
+  seoSetupPages,
 } from "./seo-setup-model";
-import { SEO_GHOST_EDGE_CLASS } from "./seo-shared";
+import { SEO_GHOST_EDGE_CLASS, SeoPageLink } from "./seo-shared";
 import { SeoStep, SeoStepList, type SeoStepMark } from "./seo-steps";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const TITLE_ID = "seo-setup-title";
+const PAUSED_REASON_ID = "seo-setup-paused-reason";
 const MINUTE_MS = 60_000;
 const MARK: Record<SeoSetupState, SeoStepMark> = {
   done: "done",
@@ -45,19 +64,56 @@ export function SeoCheckRunning({
   const progress = seoRunProgress(workspace, now);
   if (!check || !progress) return null;
   const started = new Date(check.createdAt);
+  // The Task waits for its owner (credits, an input, an approval, a sign-in): the check goes on only from there.
+  if (check.needsAttention)
+    return (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {/* The words after it say the same for a screen reader. */}
+        <span aria-hidden>
+          <StatusBadge tone="warning">
+            {t("setup.checkAttentionBadge")}
+          </StatusBadge>
+        </span>
+        <span className="text-muted-foreground text-sm">
+          {now.getTime() - started.getTime() < MINUTE_MS
+            ? t("setup.checkRequestedNow")
+            : t("setup.checkRequested", {
+                when: format.relativeTime(started, now),
+              })}{" "}
+          {/* A rejected report leaves its Task open: only that Task's end frees the slot. */}
+          {t(seoCheckAttentionNote(check))}
+        </span>
+        {check.taskId ? (
+          <Link
+            href={taskHref({ id: check.taskId, identifier: null, name: "" })}
+            className="focus-visible:ring-ring hit-area rounded-sm text-sm underline underline-offset-4 outline-none focus-visible:ring-2"
+          >
+            {t("openTask")}
+          </Link>
+        ) : null}
+      </div>
+    );
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {/* The agent panel announces a running check; this badge is its picture. */}
       <span aria-hidden>
-        <StatusBadge tone="working" live>
-          {t("setup.checkRunningBadge")}
+        {/* A queued check has not started: a still grey dot, not the pulse of work. */}
+        <StatusBadge
+          tone={progress.queued ? "neutral" : "working"}
+          live={!progress.queued}
+        >
+          {progress.queued ? t("runs.queued") : t("setup.checkRunningBadge")}
         </StatusBadge>
       </span>
       <span className="text-muted-foreground text-sm">
         {/* Under a minute, and with a clock that runs behind Core's, the words say "just now". */}
         {now.getTime() - started.getTime() < MINUTE_MS
-          ? t("setup.checkStartedNow")
-          : t("setup.checkStarted", {
+          ? t(
+              progress.queued
+                ? "setup.checkRequestedNow"
+                : "setup.checkStartedNow",
+            )
+          : t(progress.queued ? "setup.checkRequested" : "setup.checkStarted", {
               when: format.relativeTime(started, now),
             })}
         {progress.minutesLeft
@@ -87,10 +143,21 @@ export function SeoSetupCard({
   setup: SeoSetup;
 }) {
   const t = useTranslations("App.Seo");
-  const pages = model.data.scope.pageIds.length;
+  const pages = seoSetupPages(model.data);
   // The widest check this workspace can run on these pages: the first result is the full one where it can be.
   const run = seoRunAction(model.data);
   const full = run?.kind === "audit_full";
+  const pausedReason =
+    setup.check === "next" && !model.data.availableActions.canRequestAnalysis
+      ? t(
+          getEnvPublicConfig().NEXT_PUBLIC_VERCEL_ENV === "preview"
+            ? "setup.pausedPreviewReason"
+            : "setup.pausedReason",
+        )
+      : null;
+  const goalPage = model.data.pages.find(
+    (page) => page.id === model.setupGoalPageId,
+  );
   return (
     <section
       aria-labelledby={TITLE_ID}
@@ -107,16 +174,51 @@ export function SeoSetupCard({
           heading="h4"
           mark={MARK[setup.page]}
           doneLabel={t("setup.done")}
-          title={t(setup.page === "done" ? "setup.pageDone" : "setup.page")}
+          expandable={setup.page === "done"}
+          title={
+            setup.page === "done" ? (
+              <CollapsibleTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className={cn(
+                    SEO_GHOST_EDGE_CLASS,
+                    "group -my-1 text-base font-medium",
+                  )}
+                >
+                  {t("setup.pageCount", { count: pages.length })}
+                  <ChevronDown
+                    aria-hidden
+                    className="size-3.5 group-data-[state=open]:rotate-180"
+                  />
+                </Button>
+              </CollapsibleTrigger>
+            ) : (
+              t("setup.page")
+            )
+          }
           body={
-            setup.page === "done"
-              ? t("setup.pageDoneBody", { count: pages })
-              : t("setup.pageBody")
+            setup.page === "done" ? (
+              <CollapsibleContent>
+                <ul className="space-y-1.5 py-1">
+                  {pages.map((page) => (
+                    <li key={page.id}>
+                      <SeoPageLink url={page.url} />
+                    </li>
+                  ))}
+                </ul>
+              </CollapsibleContent>
+            ) : (
+              t("setup.pageBody")
+            )
           }
         >
+          {/* The page is a means to the first check, which holds the card's one Iris fill: a bordered button is the
+              guide's secondary. */}
           <Button
             size="sm"
-            variant={setup.page === "done" ? "ghost" : "primary"}
+            variant={setup.page === "done" ? "ghost" : "default"}
             className={setup.page === "done" ? SEO_GHOST_EDGE_CLASS : undefined}
             onClick={() => model.setDialog("page")}
           >
@@ -128,23 +230,35 @@ export function SeoSetupCard({
           <SeoStep
             index={2}
             heading="h4"
-            mark={MARK[setup.connection]}
+            // One current step: a check that waits for its owner is it, and the optional Google step waits beside it.
+            mark={
+              run?.needsAttention && setup.connection === "next"
+                ? "todo"
+                : MARK[setup.connection]
+            }
             doneLabel={t("setup.done")}
-            title={t("audits.onboarding.connectTitle")}
+            title={t(
+              setup.connection === "done"
+                ? "statistics.title"
+                : "setup.googleTitle",
+            )}
             body={
-              setup.connection === "waiting" ? undefined : t("setup.googleBody")
+              setup.connection === "next" ? t("setup.googleBody") : undefined
             }
           >
             {setup.connection === "waiting" ? null : (
               <div className="space-y-2">
+                {/* Google is optional, so its button is outlined: the first check keeps the one Iris fill. */}
                 <SeoGoogleConnection
-                  variant={setup.connection === "next" ? "primary" : "outline"}
                   onSettings={() => model.openStatistics("search_console")}
                 />
                 {setup.connection === "next" ? (
+                  // The way past this step is a quiet action, and a link says it is one; a ghost button of the
+                  // same weight as the outlined one read as a second choice of equal weight.
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="link"
+                    className="-ml-3"
                     onClick={model.skipGoogleSetup}
                   >
                     {t("setup.skipGoogle")}
@@ -159,32 +273,48 @@ export function SeoSetupCard({
             index={3}
             heading="h4"
             last
-            mark={MARK[setup.check]}
+            // A queued check has not started: no spinner, and the step with an action stays the current one. A check
+            // that waits for its owner is the current step again: the owner moves it on.
+            mark={
+              run?.needsAttention
+                ? "active"
+                : run?.queued
+                  ? "todo"
+                  : MARK[setup.check]
+            }
             title={t(full ? "setup.audit" : "setup.check")}
             body={
-              !model.data.availableActions.canRequestAnalysis &&
-              setup.check !== "running" ? (
-                <span role="status">{t("dispatchPaused")}</span>
-              ) : setup.failed ? (
+              setup.failed ? (
                 // The failure sits on the step whose button runs the check again.
                 <span className="text-destructive flex items-start gap-1.5">
                   <CircleAlert className="mt-0.5 size-4 shrink-0" />
                   {t("setup.checkFailed")}
                 </span>
-              ) : (
+              ) : // The line under the button says the Task waits for its owner: the step says it once.
+              run?.needsAttention ? null : (
                 // A step that waits is a title only: the step before it has the action.
                 // Waiting steps are now hidden until the preceding step completes.
                 t(
-                  setup.check === "running"
-                    ? "setup.checkRunning"
-                    : full
-                      ? "setup.auditBody"
-                      : "setup.checkBody",
+                  run?.queued
+                    ? "setup.checkQueued"
+                    : setup.check === "running"
+                      ? "setup.checkRunning"
+                      : full
+                        ? "setup.auditBody"
+                        : "setup.checkBody",
                 )
               )
             }
           >
-            {!run ? null : (
+            {/* Core saves a page goal for a full audit or a page check only: the Light audit runs from the button. */}
+            {goalPage && run?.kind !== "audit_light" ? (
+              <SeoSetupGoal
+                key={`${model.setupScopeKey}:${run?.kind ?? "paused"}`}
+                model={model}
+                page={goalPage}
+                full={full}
+              />
+            ) : !run ? null : (
               <div className="flex flex-wrap items-center gap-2">
                 {/* The button stays while its check runs, so keyboard focus stays too. */}
                 <Button
@@ -198,24 +328,65 @@ export function SeoSetupCard({
                       model.openAnalysis(run.kind);
                   }}
                 >
-                  {setup.check === "running" ? (
+                  {run?.needsAttention ? (
+                    <CircleAlert />
+                  ) : run?.queued ? (
+                    <Clock />
+                  ) : setup.check === "running" ? (
                     <Loader2 className="animate-spin motion-reduce:animate-pulse" />
                   ) : setup.failed ? (
                     <RotateCw />
                   ) : (
                     <Play />
                   )}
+                  {/* The button names the check it opens: the run's own label, or the word for a check in flight. */}
                   {t(
-                    setup.check === "running"
-                      ? "setup.checkRunningBadge"
-                      : full
-                        ? "runFullAudit"
-                        : "runPageCheck",
+                    run?.needsAttention
+                      ? "setup.checkAttentionBadge"
+                      : run?.queued
+                        ? "runs.queued"
+                        : setup.check === "running"
+                          ? "setup.checkRunningBadge"
+                          : run.label,
                   )}
                 </Button>
                 <SeoCheckRunning workspace={model.data} />
               </div>
             )}
+            {/* The free first check failed: the full audit is the primary, and the free retry stays beside it. */}
+            {run?.ready && run.retriesFreeFirstCheck ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => model.openAnalysis("page_check")}
+              >
+                <RotateCw />
+                {t("retryPageCheck")}
+              </Button>
+            ) : null}
+            {pausedReason ? (
+              // The reason sits right above the button it blocks; its description is the same text.
+              <div className="space-y-2">
+                <p
+                  id={PAUSED_REASON_ID}
+                  role="status"
+                  className="text-muted-foreground max-w-prose text-sm"
+                >
+                  {pausedReason}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-disabled="true"
+                  aria-describedby={PAUSED_REASON_ID}
+                  className="bg-muted text-muted-foreground hover:bg-muted hover:text-muted-foreground cursor-not-allowed"
+                >
+                  <Play />
+                  {t("setup.pausedStart")}
+                </Button>
+              </div>
+            ) : null}
           </SeoStep>
         ) : null}
       </SeoStepList>

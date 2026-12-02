@@ -7,7 +7,8 @@ import type {
 import type { LucideIcon } from "lucide-react";
 import { Link2, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useState } from "react";
+import { useDebounce } from "use-debounce";
 import {
   CommandDialog,
   CommandEmpty,
@@ -16,7 +17,9 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { useSession } from "@/lib/auth/auth.client";
 import { coreClient } from "@/lib/clients/core.browser.client";
+import { useScopedInfiniteQuery } from "@/queries/scoped-queries";
 
 import {
   mapTaskListItemToTaskPickerTask,
@@ -24,185 +27,188 @@ import {
 } from "./task-detail-api-types";
 
 const TASK_PICKER_PAGE_SIZE = 20;
+const TASK_PICKER_SEARCH_DEBOUNCE_MS = 250;
 
-export interface TaskLinkActionOption {
+let nextOpeningId = 0;
+
+type TaskLinkPickerScope = readonly [
+  workspaceId: string,
+  viewerId: string | null,
+];
+
+/** What a picked Task is for: a link relation, or a sub-task move. */
+export interface TaskPickerOption {
   id: string;
   label: string;
-  relation: UserWritableTaskLinkRelation;
   icon: LucideIcon;
+  /** The picker's visible title, e.g. "Link as related". */
+  title: string;
+  /** One line under the title on what picking a Task does. */
+  description: string;
+  /** Also lists sub-tasks, which the plain Task list leaves out. */
+  includeSubtasks?: boolean;
 }
 
-interface TaskLinkTaskPickerDialogProps {
+export interface TaskLinkActionOption extends TaskPickerOption {
+  relation: UserWritableTaskLinkRelation;
+}
+
+interface TaskLinkTaskPickerDialogProps<TOption extends TaskPickerOption> {
   taskId: string;
+  workspaceId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  selectedOption: TaskLinkActionOption | null;
+  selectedOption: TOption | null;
   isLinkPending: boolean;
-  onSelectTask: (option: TaskLinkActionOption, task: TaskPickerTask) => void;
+  onSelectTask: (option: TOption, task: TaskPickerTask) => void;
+  /** Tasks the pick may not be, besides `taskId`. */
+  excludeTaskIds?: readonly string[];
+  /** Where focus goes on close; Radix's default is the opening element. */
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
-export function TaskLinkTaskPickerDialog({
-  taskId,
+type TaskPickerBodyProps<TOption extends TaskPickerOption> = Omit<
+  TaskLinkTaskPickerDialogProps<TOption>,
+  "open" | "onOpenChange" | "onCloseAutoFocus"
+>;
+
+export function TaskLinkTaskPickerDialog<TOption extends TaskPickerOption>({
   open,
   onOpenChange,
-  selectedOption,
-  isLinkPending,
-  onSelectTask,
-}: TaskLinkTaskPickerDialogProps) {
+  onCloseAutoFocus,
+  ...bodyProps
+}: TaskLinkTaskPickerDialogProps<TOption>) {
+  const { selectedOption } = bodyProps;
   const tDetailActions = useTranslations("App.Tasks.Detail.actions");
-  const [taskPickerQuery, setTaskPickerQuery] = useState("");
-  const [debouncedTaskPickerQuery, setDebouncedTaskPickerQuery] = useState("");
-  const [taskPickerResults, setTaskPickerResults] = useState<TaskPickerTask[]>(
-    [],
-  );
-  const [taskPickerNextCursor, setTaskPickerNextCursor] = useState<
-    string | null
-  >(null);
-  const [taskPickerError, setTaskPickerError] = useState<string | null>(null);
-  const [isTaskPickerLoading, setIsTaskPickerLoading] = useState(false);
-  const [isTaskPickerLoadingMore, setIsTaskPickerLoadingMore] = useState(false);
-  const taskPickerRequestIdRef = useRef(0);
-
-  const loadTaskPickerTasks = useEffectEvent(
-    async ({
-      query,
-      cursor,
-      append,
-    }: {
-      query: string;
-      cursor?: string | null;
-      append: boolean;
-    }) => {
-      const requestId = ++taskPickerRequestIdRef.current;
-
-      if (append) {
-        setIsTaskPickerLoadingMore(true);
-      } else {
-        setIsTaskPickerLoading(true);
-      }
-
-      setTaskPickerError(null);
-
-      try {
-        const response = (await coreClient.getTasks({
-          q: query || undefined,
-          cursor: cursor ?? undefined,
-          limit: TASK_PICKER_PAGE_SIZE,
-        })) as GetTasksResponse;
-
-        if (requestId !== taskPickerRequestIdRef.current) {
-          return;
-        }
-
-        const nextTasks = response.data
-          .map(mapTaskListItemToTaskPickerTask)
-          .filter((taskOption) => taskOption.id !== taskId);
-
-        setTaskPickerResults((currentResults) =>
-          append ? [...currentResults, ...nextTasks] : nextTasks,
-        );
-        setTaskPickerNextCursor(response.meta?.pagination?.nextCursor ?? null);
-      } catch (_error) {
-        if (requestId !== taskPickerRequestIdRef.current) {
-          return;
-        }
-
-        const message = append
-          ? tDetailActions("taskPickerLoadMoreError")
-          : tDetailActions("taskPickerError");
-
-        if (!append) {
-          setTaskPickerResults([]);
-          setTaskPickerNextCursor(null);
-        }
-
-        setTaskPickerError(message);
-      } finally {
-        if (requestId !== taskPickerRequestIdRef.current) {
-          return;
-        }
-
-        if (append) {
-          setIsTaskPickerLoadingMore(false);
-        } else {
-          setIsTaskPickerLoading(false);
-        }
-      }
-    },
-  );
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setDebouncedTaskPickerQuery(taskPickerQuery.trim());
-    }, 250);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [taskPickerQuery]);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    void loadTaskPickerTasks({
-      query: debouncedTaskPickerQuery,
-      append: false,
-    });
-  }, [debouncedTaskPickerQuery, open]);
-
-  function handleOpenChange(nextOpen: boolean) {
-    if (!nextOpen) {
-      setTaskPickerQuery("");
-      setDebouncedTaskPickerQuery("");
-      setTaskPickerResults([]);
-      setTaskPickerNextCursor(null);
-      setTaskPickerError(null);
-      setIsTaskPickerLoading(false);
-      setIsTaskPickerLoadingMore(false);
-      taskPickerRequestIdRef.current += 1;
-    }
-    onOpenChange(nextOpen);
-  }
-
-  function handleLoadMoreTaskOptions() {
-    if (
-      !taskPickerNextCursor ||
-      isTaskPickerLoadingMore ||
-      isTaskPickerLoading
-    ) {
-      return;
-    }
-
-    void loadTaskPickerTasks({
-      query: debouncedTaskPickerQuery,
-      cursor: taskPickerNextCursor,
-      append: true,
-    });
-  }
 
   return (
     <CommandDialog
       open={open}
-      onOpenChange={handleOpenChange}
-      title={tDetailActions("taskPickerTitle", {
-        relation: selectedOption?.label ?? "",
-      })}
-      description={tDetailActions("taskPickerDescription")}
-      commandProps={{ shouldFilter: false }}
+      onOpenChange={onOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus}
+      title={selectedOption?.title ?? ""}
+      description={selectedOption?.description ?? ""}
+      showHeader
+      commandProps={{
+        shouldFilter: false,
+        label: tDetailActions("taskPickerSearchPlaceholder"),
+      }}
     >
+      {/* Mounted only while open, so every opening starts with an empty search. */}
+      <TaskPickerBody {...bodyProps} />
+    </CommandDialog>
+  );
+}
+
+function TaskPickerBody<TOption extends TaskPickerOption>({
+  taskId,
+  workspaceId,
+  selectedOption,
+  isLinkPending,
+  onSelectTask,
+  excludeTaskIds = [],
+}: TaskPickerBodyProps<TOption>) {
+  const tDetailActions = useTranslations("App.Tasks.Detail.actions");
+  const { data: session } = useSession();
+  const viewerId = session?.user.id ?? null;
+  const [openingId] = useState(() => ++nextOpeningId);
+  const [taskPickerQuery, setTaskPickerQuery] = useState("");
+  const [debouncedTaskPickerQuery] = useDebounce(
+    taskPickerQuery.trim(),
+    TASK_PICKER_SEARCH_DEBOUNCE_MS,
+  );
+  const includeSubtasks = Boolean(selectedOption?.includeSubtasks);
+  const scope: TaskLinkPickerScope = [workspaceId, viewerId];
+
+  const {
+    data,
+    error,
+    hasNextPage,
+    isPending,
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+  } = useScopedInfiniteQuery({
+    scope,
+    queryKey: [
+      "task-link-picker",
+      openingId,
+      { q: debouncedTaskPickerQuery, includeSubtasks },
+    ],
+    enabled: Boolean(viewerId),
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam, signal, queryKey }) => {
+      signal.throwIfAborted();
+      const [[expectedWorkspaceId]] = queryKey;
+      const response = (await coreClient.getTasks({
+        q: debouncedTaskPickerQuery || undefined,
+        cursor: pageParam ?? undefined,
+        limit: TASK_PICKER_PAGE_SIZE,
+        ...(includeSubtasks ? { includeSubtasks: "true" as const } : {}),
+      })) as GetTasksResponse;
+      signal.throwIfAborted();
+      if (
+        response.data.some(
+          (task) =>
+            task.workspaceId && task.workspaceId !== expectedWorkspaceId,
+        )
+      ) {
+        throw new Error("Active workspace changed");
+      }
+
+      return {
+        tasks: response.data.map(mapTaskListItemToTaskPickerTask),
+        nextCursor: response.meta?.pagination?.nextCursor ?? null,
+      };
+    },
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    staleTime: 0,
+    gcTime: 0,
+  });
+
+  const taskPickerResults = (data?.pages ?? [])
+    .flatMap((page) => page.tasks)
+    .filter(
+      (taskOption) =>
+        taskOption.id !== taskId && !excludeTaskIds.includes(taskOption.id),
+    );
+  const isInitialLoading =
+    isPending ||
+    (Boolean(error) &&
+      isFetching &&
+      !isFetchingNextPage &&
+      taskPickerResults.length === 0);
+  const taskPickerError =
+    error && !isFetching
+      ? isFetchNextPageError
+        ? tDetailActions("taskPickerLoadMoreError")
+        : tDetailActions("taskPickerError")
+      : null;
+
+  function handleLoadMoreTaskOptions() {
+    if (!hasNextPage || isFetchingNextPage || isFetching) {
+      return;
+    }
+
+    void fetchNextPage();
+  }
+
+  return (
+    <>
       <CommandInput
         placeholder={tDetailActions("taskPickerSearchPlaceholder")}
         value={taskPickerQuery}
         onValueChange={setTaskPickerQuery}
       />
       <CommandList>
-        {isTaskPickerLoading && taskPickerResults.length === 0 ? (
+        {isInitialLoading && taskPickerResults.length === 0 ? (
           <div className="text-muted-foreground px-2 py-6 text-center text-sm">
             {tDetailActions("taskPickerLoading")}
           </div>
         ) : null}
 
-        {!isTaskPickerLoading &&
+        {!isInitialLoading &&
         taskPickerError &&
         taskPickerResults.length === 0 ? (
           <div className="text-muted-foreground px-2 py-6 text-center text-sm">
@@ -210,14 +216,14 @@ export function TaskLinkTaskPickerDialog({
           </div>
         ) : null}
 
-        {!isTaskPickerLoading &&
+        {!isInitialLoading &&
         !taskPickerError &&
         taskPickerResults.length === 0 ? (
           <CommandEmpty>{tDetailActions("taskPickerEmpty")}</CommandEmpty>
         ) : null}
 
         {taskPickerResults.length > 0 ? (
-          <CommandGroup heading={selectedOption?.label}>
+          <CommandGroup>
             {taskPickerResults.map((taskOption) => {
               const PickerIcon = selectedOption?.icon ?? Link2;
 
@@ -245,13 +251,13 @@ export function TaskLinkTaskPickerDialog({
           </div>
         ) : null}
 
-        {taskPickerNextCursor ? (
+        {hasNextPage ? (
           <CommandItem
             value="load-more"
-            disabled={isTaskPickerLoadingMore || isTaskPickerLoading}
+            disabled={isFetchingNextPage || isFetching}
             onSelect={handleLoadMoreTaskOptions}
           >
-            {isTaskPickerLoadingMore ? (
+            {isFetchingNextPage ? (
               <Loader2
                 className="size-4 animate-spin motion-reduce:animate-pulse"
                 aria-hidden
@@ -263,6 +269,6 @@ export function TaskLinkTaskPickerDialog({
           </CommandItem>
         ) : null}
       </CommandList>
-    </CommandDialog>
+    </>
   );
 }

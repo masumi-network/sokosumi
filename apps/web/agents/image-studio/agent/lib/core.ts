@@ -1,6 +1,13 @@
 import {
+  type DrawStudioAgentSvgRequest,
+  type DrawStudioAgentSvgResponses,
+  type ImageStudioRoute,
+  type ProjectImageJob,
+  type ProjectImageStudioCatalog,
   readStudioAgentAdHeadline,
+  readStudioAgentBrandContext,
   type SaveStudioAgentAdHeadline,
+  type StudioRouterArm,
   saveStudioAgentAdHeadline,
 } from "@sokosumi/core-client";
 
@@ -55,13 +62,19 @@ async function call<T>(
       authorization: `Bearer ${mintGrant(identity)}`,
       "content-type": "application/json",
     },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const body = (await response.json().catch(() => null)) as
-    | (T & { ok?: boolean; error?: string })
+    | (T & { ok?: boolean; error?: string; kind?: string; message?: string })
     | null;
   if (!response.ok || !body || body.ok === false) {
     // Surface the shape, never the credential or the raw upstream body.
+    if (
+      response.status === 400 &&
+      body?.kind === "unsafe_svg" &&
+      typeof body.message === "string"
+    )
+      throw new Error(body.message);
     const messages: Record<string, string> = {
       not_found: "That image version is not in this project.",
       product_not_found: "That product is no longer in this project's catalog.",
@@ -411,9 +424,12 @@ function readDeliveryFacts(value: unknown): DeliveryFacts | null {
   };
 }
 
-export async function listImageOptions(
-  identity: AgentIdentity,
-): Promise<{ catalog: unknown }> {
+export async function listImageOptions(identity: AgentIdentity): Promise<{
+  catalog: Pick<
+    ProjectImageStudioCatalog,
+    "defaultModelId" | "models" | "snapshotDate" | "refreshedAt"
+  >;
+}> {
   return await call(identity, "/image-studio-agent/options", { method: "GET" });
 }
 
@@ -426,20 +442,27 @@ export async function listStudioProducts(identity: AgentIdentity): Promise<{
   return data;
 }
 
-function headlineRequest(identity: AgentIdentity, assetId: string) {
+function agentRequest(identity: AgentIdentity) {
   return {
     baseUrl: `${baseUrl()}/v1`,
     headers: { authorization: `Bearer ${mintGrant(identity)}` },
-    path: { assetId },
     cache: "no-store" as const,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   };
 }
 
+export async function readBrandContext(identity: AgentIdentity) {
+  const { data } = await readStudioAgentBrandContext(agentRequest(identity));
+  if (!data?.data)
+    throw new Error("Sokosumi could not read the brand context.");
+  return data.data;
+}
+
 export async function readAdHeadline(identity: AgentIdentity, assetId: string) {
-  const { data, response } = await readStudioAgentAdHeadline(
-    headlineRequest(identity, assetId),
-  );
+  const { data, response } = await readStudioAgentAdHeadline({
+    ...agentRequest(identity),
+    path: { assetId },
+  });
   if (data?.data) return data.data;
   if (!response) throw new Error("Sokosumi could not read the ad headline.");
   throw new Error(
@@ -455,7 +478,8 @@ export async function saveAdHeadline(
   body: SaveStudioAgentAdHeadline,
 ) {
   const { data, error, response } = await saveStudioAgentAdHeadline({
-    ...headlineRequest(identity, assetId),
+    ...agentRequest(identity),
+    path: { assetId },
     body,
   });
   if (data?.data) return data.data;
@@ -510,10 +534,13 @@ export async function startGeneration(
     prompt: string;
     parentAssetId: string | null;
     referenceAssetIds: string[];
+    brandAssetIds?: string[];
     catalogProductId?: string;
     aspectRatio: string;
     resolution: string;
     modelId?: string;
+    route?: ImageStudioRoute;
+    experimentArm: StudioRouterArm;
     placementId?: string | null;
     outputFormat?: string;
     seed?: number | null;
@@ -534,6 +561,23 @@ export async function startGeneration(
   });
 }
 
+export async function drawSvg(
+  identity: AgentIdentity,
+  input: DrawStudioAgentSvgRequest,
+) {
+  const { data } = await call<DrawStudioAgentSvgResponses[200]>(
+    identity,
+    "/v1/image-studio-agent/draw-svg",
+    {
+      method: "POST",
+      // Core renders and performs two bounded private uploads before replying.
+      signal: AbortSignal.timeout(180_000),
+      body: JSON.stringify(input),
+    },
+  );
+  return data;
+}
+
 export async function readGeneration(
   identity: AgentIdentity,
   jobId: string,
@@ -544,6 +588,7 @@ export async function readGeneration(
     model: string;
     settings: unknown;
     error: string | null;
+    failureReason: ProjectImageJob["failureReason"];
     retryMayDuplicateCharge: boolean;
   };
   version: {

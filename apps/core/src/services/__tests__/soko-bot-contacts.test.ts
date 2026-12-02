@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { conflict } from "@/helpers/error";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 import type { AuthorizedSokoBotRuntime } from "../soko-bot-runtime.service";
 
 const mocks = vi.hoisted(() => ({
@@ -54,6 +55,8 @@ const contactId = randomUUID();
 const listId = randomUUID();
 const actor = { workspaceId, userId, sokoBotId };
 const authorized: AuthorizedSokoBotRuntime = {
+  provenance: { network: "mainnet" },
+  scope: testNetworkScope(),
   toolCallLimit: 64,
   turn: {
     id: turnId,
@@ -147,6 +150,7 @@ describe("Soko Bot contacts tools", () => {
         {
           id: contactId,
           name: "Nina Keller",
+          link: `/contacts?contact=${contactId}&workspace=${workspaceId}`,
           kind: "PERSON",
           organization: "Acme",
           role: null,
@@ -179,6 +183,14 @@ describe("Soko Bot contacts tools", () => {
     });
     expect(authority).not.toHaveBeenCalled();
     expect(mocks.receipt).not.toHaveBeenCalled();
+  });
+
+  it("returns the detail link for the contact the member read", async () => {
+    mocks.getContactDetail.mockResolvedValue(contact);
+    expect(await runtime().run("get_contact", { contactId })).toEqual({
+      ...contact,
+      link: `/contacts?contact=${contactId}&workspace=${workspaceId}`,
+    });
   });
 
   it("refuses a turn whose member lost the workspace", async () => {

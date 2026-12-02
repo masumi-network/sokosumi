@@ -73,26 +73,6 @@ export type SeoAuditGap = {
 };
 
 /**
- * The values of one gap's message. `list` joins names in the reader's language. A cut note names fewer
- * keywords than it counts, so `more` says how many it left out; `shown` 0 leaves the list out.
- */
-export function seoAuditGapValues(
-  gap: SeoAuditGap,
-  list: (names: string[]) => string,
-) {
-  const names = gap.names ?? [];
-  const count = gap.count ?? 0;
-  return {
-    note: gap.note ?? "",
-    count,
-    limit: count,
-    names: list(names),
-    shown: names.length,
-    more: Math.max(0, count - names.length),
-  };
-}
-
-/**
  * Whether a filter narrows the statistics Core returns: a sync counts only for its exact page group,
  * channel and search type, and Search Console stores "organic" only. A narrowed view can lack a connected
  * source's data. Web search is the default search type, so it does not narrow.
@@ -114,8 +94,23 @@ export function seoViewNarrowed(filters: {
 /** Which Google sources the saved statistics of these pages come from. */
 function connectedSources(data: ProjectSeoWorkspace) {
   const latest = latestSeoMeasurements(data.metrics);
+  const selectedIds = new Set(data.scope.pageIds);
+  const selectedUrls = new Set(
+    data.pages
+      .filter((page) => selectedIds.has(page.id))
+      .map((page) => page.url),
+  );
+  const auditTraffic = data.auditSearchConsole?.some(
+    (audit) =>
+      audit.pageUrls.length > 0 &&
+      audit.pageUrls.every((url) => selectedUrls.has(url)) &&
+      (audit.clicks !== null ||
+        audit.impressions !== null ||
+        audit.queries != null),
+  );
   return {
     search_console:
+      auditTraffic ||
       data.searchQueries !== null ||
       latest.some((metric) => metric.source === "search_console"),
     ga4: latest.some((metric) => metric.source === "ga4"),

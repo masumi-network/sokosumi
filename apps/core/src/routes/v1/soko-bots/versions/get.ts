@@ -1,5 +1,9 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { composeSystemPrompt, SOKO_BOT_SKILLS } from "@sokosumi/soko-bot";
+import {
+  applyLaunchVideoStorytellingSkill,
+  composeSystemPrompt,
+  SOKO_BOT_SKILLS,
+} from "@sokosumi/soko-bot";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import { type OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -25,8 +29,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(listVersionsRoute, async (c) => {
     const auth = requireUserAuthContext(c.var.authContext);
     // Authored drafts carry a console-internal system prompt and have not been
-    // promoted, so only platform admins — who run the lab — see the full list.
-    const versions = hasAdminRole(auth.role)
+    // promoted, so only platform admins — who run the lab — see the full list
+    // and the composed prompt (about 28 KB per version, too big for an agent).
+    const isAdmin = hasAdminRole(auth.role);
+    const versions = isAdmin
       ? await listSokoBotVersions()
       : await listSelectableSokoBotVersions(auth.userId);
     return ok(
@@ -40,9 +46,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         skills: version.skills.map((id) => {
           // An authored version may reference a skills.sh install, which has no
           // built-in definition; show the id rather than failing the listing.
-          const skill = SOKO_BOT_SKILLS.find(
+          const baseSkill = SOKO_BOT_SKILLS.find(
             (candidate) => candidate.id === id,
           );
+          const skill = baseSkill
+            ? applyLaunchVideoStorytellingSkill(baseSkill, version)
+            : undefined;
           return {
             id,
             name: skill?.name ?? id,
@@ -51,7 +60,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         }),
         capabilities: version.capabilities ? [...version.capabilities] : null,
         inferenceRegion: version.inferenceRegion ?? null,
-        systemPrompt: composeSystemPrompt(version),
+        ...(isAdmin && { systemPrompt: composeSystemPrompt(version) }),
       })),
     );
   });

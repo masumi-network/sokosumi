@@ -2,13 +2,26 @@ import type { Task, TaskEvent } from "@sokosumi/core-client";
 import type { ReactElement } from "react";
 import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TaskMetadataParticipantsField } from "@/app/tasks/components/task-metadata-participants-field";
+import { TaskMetadataParticipantsRow } from "@/app/tasks/components/task-metadata-participants-row";
 
 const taskActivitySectionMock = vi.fn();
+const taskMetadataMock = vi.fn();
 const taskDetailActionsMock = vi.fn();
+const taskSubtaskSectionMock = vi.fn();
+const listTaskAssigneeOptionsMock = vi.fn();
 const viewer = vi.hoisted(() => ({
   id: "user_admin",
   hasAssignedSeat: false,
 }));
+
+/** The component the sidebar's Participants row renders with. */
+function participantsRowType() {
+  const props = taskMetadataMock.mock.calls.at(-1)?.[0] as {
+    participants: ReactElement;
+  };
+  return props.participants.type;
+}
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
@@ -45,6 +58,19 @@ vi.mock("@/lib/services/organization-seat.service", () => ({
 vi.mock("@/lib/services/project.service", () => ({
   projectService: { getProjectById: async () => null },
 }));
+vi.mock("@/lib/clients/core.client", () => ({
+  coreClient: {
+    getMySokoBotActivity: async () => ({
+      data: {
+        id: "bot-1",
+        userId: "viewer-1",
+        avatarSeed: null,
+        avatarImageUrl: null,
+        avatarCode: null,
+      },
+    }),
+  },
+}));
 vi.mock("@/lib/services/user.service", () => ({
   userService: {
     getMyMembersWithOrganizations: async () => [],
@@ -55,7 +81,8 @@ vi.mock("@/app/tasks/utils/task-activity-plan", () => ({
   resolveTaskDetailViewerPlan: async () => null,
 }));
 vi.mock("@/app/tasks/utils/task-assignee-options", () => ({
-  listTaskAssigneeOptions: async () => [],
+  listTaskAssigneeOptions: (...args: unknown[]) =>
+    listTaskAssigneeOptionsMock(...args),
 }));
 vi.mock("@/app/tasks/utils/task-assignee-members", () => ({
   listTaskAssigneeMemberOptions: async () => [],
@@ -92,13 +119,22 @@ vi.mock("@/app/tasks/components/task-jobs", () => ({
   TaskJobs: () => null,
 }));
 vi.mock("@/app/tasks/components/task-metadata", () => ({
-  TaskMetadata: () => null,
+  TaskMetadata: (props: unknown) => {
+    taskMetadataMock(props);
+    return null;
+  },
 }));
 vi.mock("@/app/tasks/components/task-related-tasks", () => ({
   TaskRelatedTasks: () => null,
 }));
 vi.mock("@/app/tasks/components/task-status-realtime-listener", () => ({
   TaskStatusRealtimeListener: () => null,
+}));
+vi.mock("@/app/tasks/components/task-subtask-section", () => ({
+  TaskSubtaskSection: () => {
+    taskSubtaskSectionMock();
+    return null;
+  },
 }));
 vi.mock("@/app/tasks/components/task-tags", () => ({
   TaskTagSection: () => null,
@@ -155,6 +191,8 @@ function createTask(
     files: [],
     jobs: [],
     participants: [],
+    parentTaskId: null,
+    subtaskProgress: { completed: 0, total: 0 },
     events,
     tags: [],
     createdAt: new Date("2026-10-05T09:00:00Z"),
@@ -205,6 +243,13 @@ describe("TaskDetailView (forceReadOnly: admin and developer views)", () => {
         canComment: false,
       }),
     );
+    // No follow for the reader of an admin view.
+    const props = taskActivitySectionMock.mock.calls[0]?.[0] as {
+      headerAction: { props: { viewerId: string | null } };
+    };
+    expect(props.headerAction.props.viewerId).toBeNull();
+    // No join or leave either: the Participants row is read-only.
+    expect(participantsRowType()).toBe(TaskMetadataParticipantsRow);
   });
 
   it("renders the user-facing view from the task payload with the newest 5 comments", async () => {
@@ -225,6 +270,7 @@ describe("TaskDetailView (forceReadOnly: admin and developer views)", () => {
         latestCommentId: "evt_c6",
       }),
     );
+    expect(participantsRowType()).toBe(TaskMetadataParticipantsField);
   });
 });
 
@@ -256,6 +302,27 @@ describe("TaskDetailView (rights follow the Owner)", () => {
 
     expect(actions).toMatchObject({ isTaskOwner: true, canCancel: true });
     expect(activity.canComment).toBe(true);
+  });
+
+  it("starts a repeat of an SEO Task without its full-audit request line", async () => {
+    const { actions } = await renderFor(
+      createTask([], {
+        description:
+          'Full SEO audit of 2 selected pages:\n\nseo_audit: {"version":1}',
+      }),
+    );
+
+    expect(actions.taskBlueprint.description).toBe(
+      "Full SEO audit of 2 selected pages:",
+    );
+  });
+
+  it("keeps a focused check's request line in its repeat, so the repeated Task can start", async () => {
+    const description =
+      'Page check of example.com\n\nseo_job: {"kind":"page_check"}';
+    const { actions } = await renderFor(createTask([], { description }));
+
+    expect(actions.taskBlueprint.description).toBe(description);
   });
 
   it("gives another member of the organization workspace no 'mine' controls but still lets them comment and cancel", async () => {
@@ -300,5 +367,78 @@ describe("TaskDetailView (rights follow the Owner)", () => {
 
     expect(actions).toMatchObject({ isTaskOwner: false, canCancel: false });
     expect(activity.canComment).toBe(false);
+  });
+});
+
+describe("TaskDetailView (sub-task checklist)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewer.id = "user_owner";
+    viewer.hasAssignedSeat = true;
+  });
+
+  it("leaves the checklist out of a Task with no sub-tasks", async () => {
+    expect(
+      await renderErrors(<TaskDetailView task={createTask([])} />),
+    ).toEqual([]);
+
+    expect(taskSubtaskSectionMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the checklist once the Task has a sub-task", async () => {
+    const task = createTask([], {
+      subtaskProgress: { completed: 0, total: 1 },
+    });
+
+    expect(await renderErrors(<TaskDetailView task={task} />)).toEqual([]);
+
+    expect(taskSubtaskSectionMock).toHaveBeenCalled();
+  });
+});
+
+describe("TaskDetailView (assignee picker reads)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    viewer.id = "user_owner";
+    viewer.hasAssignedSeat = true;
+    listTaskAssigneeOptionsMock.mockResolvedValue([]);
+  });
+
+  // The Properties assignee field and the "Add sub-task" picker are the only
+  // readers, and a finished Task opens neither.
+  it.each(["COMPLETED", "FAILED", "CANCELED"])(
+    "loads no assignee options for a %s Task",
+    async (status) => {
+      const task = createTask([], {
+        status,
+        subtaskProgress: { completed: 0, total: 1 },
+      });
+
+      expect(await renderErrors(<TaskDetailView task={task} />)).toEqual([]);
+
+      expect(listTaskAssigneeOptionsMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["DRAFT", "QUEUED", "READY", "RUNNING"])(
+    "loads assignee options for a %s Task",
+    async (status) => {
+      const task = createTask([], { status });
+
+      expect(await renderErrors(<TaskDetailView task={task} />)).toEqual([]);
+
+      expect(listTaskAssigneeOptionsMock).toHaveBeenCalledOnce();
+      expect(listTaskAssigneeOptionsMock).toHaveBeenCalledWith("org_owner");
+    },
+  );
+
+  it("loads no assignee options for a read-only view", async () => {
+    const task = createTask([], { status: "READY" });
+
+    expect(
+      await renderErrors(<TaskDetailView task={task} forceReadOnly />),
+    ).toEqual([]);
+
+    expect(listTaskAssigneeOptionsMock).not.toHaveBeenCalled();
   });
 });

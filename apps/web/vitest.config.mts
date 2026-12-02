@@ -28,6 +28,7 @@ const DOM_TEST_TS = [
   "src/lib/utils/browser-notification.test.ts",
   "src/lib/utils/dom-context.test.ts",
   "src/lib/spreadsheet-file.test.ts",
+  "src/app/(app)/drive/tables/table-xlsx.test.ts",
   "src/lib/utils/dynamic-type.test.ts",
   "src/lib/utils/is-editable-keyboard-target.test.ts",
   "src/lib/utils/preference-storage.test.ts",
@@ -58,6 +59,7 @@ const DOM_TEST_TS = [
   "src/app/(app)/chat/utils/room-message-highlight.test.ts",
   "src/app/(app)/chat/utils/room-search-jump.test.ts",
   "src/app/__tests__/agent-fullbleed-activity-leak.harness.test.ts",
+  "src/test/happy-dom-zero-delay-timer.test.ts",
   "src/test/waapi-cancel-abort.test.ts",
 ] as const;
 
@@ -77,6 +79,10 @@ export default defineConfig({
       {
         find: /^@sokosumi\/masumi\/(.*)$/,
         replacement: resolvePath("../../packages/masumi/src/$1"),
+      },
+      {
+        find: /^@sokosumi\/utils\/test-console$/,
+        replacement: resolvePath("../../packages/utils/src/test-console.ts"),
       },
       {
         find: /^@sokosumi\/utils$/,
@@ -119,7 +125,11 @@ export default defineConfig({
           setupFiles: ["src/test/setup.ts"],
           // `agents/**` too: the studio agent's channel is this app's code and
           // carries its authorization policy, so it belongs in the same run.
-          include: ["src/**/*.test.ts", "agents/**/*.test.ts"],
+          include: [
+            "src/**/*.test.ts",
+            "agents/**/*.test.ts",
+            "e2e/base-url.test.ts",
+          ],
           // `*.webkit.test.ts` launches a browser; `vitest.webkit.config.mts`
           // runs those.
           exclude: [

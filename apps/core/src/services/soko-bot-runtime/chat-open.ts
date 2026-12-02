@@ -21,6 +21,7 @@ import {
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 import { actingMemberOf } from "./acting-scope";
+import { unknownPersonRefusal } from "./chat-message";
 import {
   MAX_COWORKER_QUESTIONS_PER_TURN,
   MAX_DIRECTS_OPENED_PER_TURN,
@@ -42,8 +43,15 @@ import { type RuntimeOperations } from "./operations";
 export async function openDirectChat(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,
-  input: { person: string; message: string; toolCallId: string },
+  input: {
+    person: string;
+    message: string;
+    toolCallId: string;
+    /** The tool the bot called, when send_message routed here. */
+    capability?: "send_message";
+  },
 ) {
+  const capability = input.capability ?? "open_direct_chat";
   // Approaching somebody is the owner's call. A turn nobody asked for can
   // still say "I would ask Nina about this" in the owner's own chat and let
   // them decide, which costs nothing and embarrasses no one.
@@ -98,8 +106,8 @@ export async function openDirectChat(
     take: 5,
   });
   if (members.length === 0) {
-    throw new SokoBotRuntimeAuthorizationError(
-      `No member of this organization matches "${needle}". Ask the owner who they mean.`,
+    throw new SokoBotRuntimeValidationError(
+      await unknownPersonRefusal(runtime, authorized, needle),
     );
   }
   if (members.length > 1) {
@@ -137,12 +145,7 @@ export async function openDirectChat(
     "@/routes/v1/chats/rooms/helpers"
   );
   return serializableTransaction(async (tx) => {
-    await runtime.requireMutationAuthority(
-      tx,
-      authorized,
-      false,
-      "open_direct_chat",
-    );
+    await runtime.requireMutationAuthority(tx, authorized, false, capability);
     const stillMember = await tx.member.findFirst({
       where: { organizationId, userId: member.user.id },
       select: { id: true },
@@ -168,7 +171,7 @@ export async function openDirectChat(
         content: input.message,
         toolCallId: input.toolCallId,
         via: {
-          capability: "open_direct_chat",
+          capability,
           result: {
             name: room.name,
             created,
@@ -182,33 +185,43 @@ export async function openDirectChat(
 }
 
 /**
- * Asks Coworkers something in a private channel of the owner, the bot and
+ * Asks Coworkers something in a channel of the person who asked, the bot and
  * them, before the bot commits work to them. The question is an ordinary
  * mention, so each Coworker answers in the room through the dispatch a
- * person's mention uses, and the bot reads the answer with `read_chat`.
+ * person's mention uses, and the bot waits for the answer with `wait_for`.
+ *
+ * A personal bot asks for its owner alone, in a private channel. A shared
+ * bot has no owner (ADR 0057): it asks for the member whose own chat request
+ * this turn is, in a public channel, as everything a shared bot does is the
+ * organization's to read.
  */
 export async function askCoworker(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,
-  input: { coworkerIds: string[]; question: string; toolCallId: string },
+  input: {
+    coworkerIds: string[];
+    question: string;
+    toolCallId: string;
+    /** The tool the bot called, when send_message routed here. */
+    capability?: "send_message";
+  },
 ) {
-  const ownerUserId = authorized.turn.actingUserId;
-  // The owner is in the room and reads the answer; a teammate or another
-  // assistant asking would put the owner's bot in a room they never see.
+  const capability = input.capability ?? "ask_coworker";
+  const memberUserId = authorized.turn.actingUserId;
+  const shared = Boolean(authorized.reader.sharedScope);
+  // The person is in the room and reads the answer. On a personal bot a
+  // teammate asking would put the owner's bot in a room they never see.
   if (
     authorized.turn.source !== "CHAT" ||
     authorized.turn.chainDepth > 0 ||
-    authorized.askedByKind === "TEAMMATE" ||
+    (!shared && authorized.askedByKind === "TEAMMATE") ||
     authorized.askedByKind === "ASSISTANT" ||
-    !ownerUserId
+    !memberUserId
   ) {
     throw new SokoBotRuntimeAuthorizationError(
-      "Asking a Coworker is for your owner's own requests. Tell them who you would ask and what.",
-    );
-  }
-  if (authorized.reader.sharedScope) {
-    throw new SokoBotRuntimeValidationError(
-      "A shared Soko Bot has no owner to ask Coworkers with. Create a DRAFT Task with the question instead.",
+      shared
+        ? "Asking a Coworker is for a member's own request in chat. Say who you would ask and what."
+        : "Asking a Coworker is for your owner's own requests. Tell them who you would ask and what.",
     );
   }
   const asked = await prisma.sokoBotToolCall.count({
@@ -234,12 +247,7 @@ export async function askCoworker(
     );
   }
   return serializableTransaction(async (tx) => {
-    await runtime.requireMutationAuthority(
-      tx,
-      authorized,
-      false,
-      "ask_coworker",
-    );
+    await runtime.requireMutationAuthority(tx, authorized, false, capability);
     let coworkerIds: string[];
     try {
       coworkerIds = await validateChatCoworkerIds(
@@ -263,9 +271,10 @@ export async function askCoworker(
     );
     const room = await createOrGetCoworkerQuestionRoom(tx, {
       organizationId,
-      ownerUserId,
+      memberUserId,
       sokoBotId: authorized.turn.sokoBotId,
       coworkers,
+      discoverability: shared ? "public" : "private",
     });
     return runtime.postChat(
       authorized,
@@ -282,7 +291,7 @@ export async function askCoworker(
         ),
         toolCallId: input.toolCallId,
         via: {
-          capability: "ask_coworker",
+          capability,
           result: { name: room.name, created: room.created, coworkers },
         },
       },

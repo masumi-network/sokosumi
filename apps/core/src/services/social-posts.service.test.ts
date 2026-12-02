@@ -12,10 +12,9 @@ import {
   it,
   vi,
 } from "vitest";
-
 import * as socialProviders from "@/config/social-providers";
 import prisma from "@/lib/db/prisma";
-import { expectConsole } from "@/test/console";
+import { expectCoreLogWhys } from "@/test/core-log";
 
 const {
   projectFindFirstMock,
@@ -109,6 +108,7 @@ const activeConnection = {
   id: SOCIAL_CONNECTION_ID,
   projectId: PROJECT_ID,
   provider: "x",
+  externalAccountId: "1384455565187891201",
   externalHandle: "sokosumi",
   subscriptionType: null,
   status: "active",
@@ -207,6 +207,7 @@ const scheduledPost = {
   socialConnection: {
     id: SOCIAL_CONNECTION_ID,
     provider: "x",
+    externalAccountId: "1384455565187891201",
     externalHandle: "sokosumi",
     status: "active",
   },
@@ -475,6 +476,23 @@ describe("social posts service", () => {
       },
     );
 
+    it.each(["DRAFT", "SCHEDULED", "FAILED", "MISSED"])(
+      "queues a Coworker's %s post as Needs approval",
+      async (status) => {
+        socialPostFindFirstMock.mockResolvedValue({ ...draftPost, status });
+        const { queueSocialPost } = await import("./social-queue.service");
+        await queueSocialPost({ ...queueInput, coworkerId: "cow_123" });
+        expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              status: "NEEDS_APPROVAL",
+              scheduledByCoworkerId: "cow_123",
+            }),
+          }),
+        );
+      },
+    );
+
     it.each(["disconnected", "needs_reconnect"])(
       "rejects an unhealthy %s connection",
       async (status) => {
@@ -598,7 +616,12 @@ describe("social posts service", () => {
           id: TARGET_ID,
           text: "Original",
           media: [IMAGE_REF],
-          account: target.socialConnection,
+          account: {
+            id: target.socialConnection.id,
+            externalHandle: target.socialConnection.externalHandle,
+            status: target.socialConnection.status,
+            personalProfile: false,
+          },
           scheduledAt: FUTURE,
         },
         canPublishNow: false,
@@ -708,6 +731,98 @@ describe("social posts service", () => {
         }),
       );
       expect(result.needsAttentionReason).toBeNull();
+    });
+
+    it("moves scheduledAt and timezone on a DRAFT post with no socialConnectionId without promoting to SCHEDULED", async () => {
+      const movedAt = new Date(NOW.getTime() + 4 * 86_400_000);
+      const unlinkedDraft = {
+        ...draftPost,
+        status: "DRAFT",
+        quotedPostId: null,
+        socialConnectionId: null,
+        socialConnection: null,
+        scheduledAt: FUTURE,
+        timezone: "UTC",
+      };
+      const movedDraft = {
+        ...unlinkedDraft,
+        scheduledAt: movedAt,
+        timezone: "Europe/Berlin",
+        revision: 1,
+      };
+      socialPostFindFirstMock
+        .mockResolvedValueOnce(unlinkedDraft)
+        .mockResolvedValueOnce(movedDraft);
+      socialPostFindManyMock.mockResolvedValueOnce([]);
+      const { updateSocialPost } = await loadService();
+
+      const result = await updateSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        organizationId: null,
+        postId: POST_ID,
+        revision: 0,
+        scheduledAt: movedAt,
+        timezone: "Europe/Berlin",
+      });
+
+      expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            scheduledAt: movedAt,
+            timezone: "Europe/Berlin",
+            revision: { increment: 1 },
+          }),
+        }),
+      );
+      const updateData = socialPostUpdateManyMock.mock.calls.at(-1)?.[0]
+        ?.data as Record<string, unknown>;
+      expect(updateData.status).toBeUndefined();
+      expect(result.status).toBe("DRAFT");
+      expect(result.socialConnection).toBeNull();
+      expect(result.scheduledAt).toEqual(movedAt);
+      expect(result.timezone).toBe("Europe/Berlin");
+      expect(socialConnectionFindFirstMock).not.toHaveBeenCalled();
+      expect(recordAdEventsMock).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "scheduled" }),
+      );
+    });
+
+    it("refuses moving a DRAFT post when allowedQuoteStatuses excludes a dependent SCHEDULED quote", async () => {
+      const movedAt = new Date(NOW.getTime() + 4 * 86_400_000);
+      const unlinkedDraft = {
+        ...draftPost,
+        status: "DRAFT",
+        quotedPostId: null,
+        socialConnectionId: null,
+        socialConnection: null,
+        scheduledAt: FUTURE,
+        timezone: "UTC",
+      };
+      socialPostFindFirstMock.mockResolvedValueOnce(unlinkedDraft);
+      socialPostFindManyMock.mockResolvedValueOnce([
+        {
+          id: "00000000-0000-4000-8000-000000000099",
+          status: "SCHEDULED",
+          scheduledAt: new Date(FUTURE.getTime() + 3_600_000),
+        },
+      ]);
+      const { updateSocialPost } = await loadService();
+
+      await expect(
+        updateSocialPost({
+          projectId: PROJECT_ID,
+          workspaceId: WORKSPACE_ID,
+          userId: USER_ID,
+          organizationId: null,
+          postId: POST_ID,
+          revision: 0,
+          scheduledAt: movedAt,
+          allowedQuoteStatuses: new Set(["DRAFT", "NEEDS_APPROVAL"]),
+        }),
+      ).rejects.toThrow(/schedule_social_post/);
+      expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
     });
 
     it.each(["cancel", "reject", "draft"])(
@@ -1699,7 +1814,13 @@ describe("social posts service", () => {
         id: true,
         closingAt: true,
         closedAt: true,
-        workspace: { select: { organization: { select: { slug: true } } } },
+        testCopyOfProjectId: true,
+        workspace: {
+          select: {
+            organization: { select: { slug: true } },
+            id: true,
+          },
+        },
       },
     });
     expect(socialPostFindManyMock).not.toHaveBeenCalled();
@@ -1719,6 +1840,15 @@ describe("social posts service", () => {
     };
     expect(socialPostFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({ where }),
+    );
+    expect(socialPostFindManyMock.mock.lastCall?.[0]?.where).toStrictEqual(
+      where,
+    );
+    expect(socialPostFindManyMock.mock.lastCall?.[0]).not.toHaveProperty(
+      "cursor",
+    );
+    expect(socialPostFindManyMock.mock.lastCall?.[0]).not.toHaveProperty(
+      "skip",
     );
     expect(socialPostCountMock).toHaveBeenCalledWith({ where });
     expect(projectFindFirstMock).not.toHaveBeenCalled();
@@ -2866,46 +2996,728 @@ describe("social posts service", () => {
     expect(socialPostCreateMock).not.toHaveBeenCalled();
   });
 
-  it("refuses a Soko Bot's post that says what another post of its month says", async () => {
-    socialPostFindFirstMock.mockResolvedValue({
-      ...draftPost,
-      marketingStrategyId: "version-1",
+  describe("ownMessageProblem", () => {
+    /** Fees and minting share a dimension: they are one message. */
+    const embed = async (values: readonly string[]) => ({
+      costUsd: 0.000_02,
+      embeddings: values.map((value) => [
+        /fee|minting|costs/i.test(value) ? 1 : 0,
+        /governance|vote/i.test(value) ? 1 : 0,
+        0.1,
+      ]),
     });
-    socialPostFindManyMock.mockResolvedValue([
-      {
-        id: "fee",
-        text: "The Studio account has no monthly fee. Minting costs 3% or at least 2 ADA per token, and network fees are separate.",
-        media: [],
-        planning: { title: "Fees" },
-      },
-      // An idea still showing its plan's title is not a written post.
-      {
-        id: "idea",
-        text: "No monthly fee on a Studio account",
-        media: [],
-        planning: { title: "No monthly fee on a Studio account" },
-      },
-    ]);
-    const { updateSocialPost } = await loadService();
 
-    await expect(
-      updateSocialPost({
+    beforeEach(() => {
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+      });
+      socialPostFindManyMock.mockResolvedValue([
+        {
+          text: "The Studio account has no monthly fee. Minting costs 3% or at least 2 ADA per token.",
+          planning: { title: "Fees" },
+        },
+        // An idea still showing its plan's title is not a written post.
+        {
+          text: "No monthly fee on a Studio account",
+          planning: { title: "No monthly fee on a Studio account" },
+        },
+        {
+          text: "Holders vote on governance proposals from the wallet.",
+          planning: { title: "Governance" },
+        },
+      ]);
+    });
+
+    it("names the month's post a Soko Bot's text says again", async () => {
+      const { ownMessageProblem } = await loadService();
+
+      const result = await ownMessageProblem(
+        {
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          text: "No monthly fee on a Studio account; each token costs 3%.",
+        },
+        embed,
+      );
+
+      expect(result).toEqual({
+        problem:
+          'Rewrite the post: it says nearly what the post "The Studio account has no monthly fee. Minting costs 3% or at least 2 ADA per..." says. Give it its own message from its pillar: another claim, number, customer or step.',
+        costUsd: 0.000_02,
+      });
+      expect(socialPostFindManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            marketingStrategyId: "version-1",
+            id: { not: POST_ID },
+            status: { not: "CANCELED" },
+          },
+        }),
+      );
+    });
+
+    // Codex round 4 (#8243): A took B's words while B waited for new text,
+    // then B's edit failed and kept them, so the month held them twice.
+    it("compares with a batch post's current words and only asks to wait for it", async () => {
+      const batchPost = "0190e0c9-0000-7000-8000-00000000b0b0";
+      socialPostFindManyMock.mockResolvedValue([
+        {
+          id: batchPost,
+          text: "The Studio account has no monthly fee. Minting costs 3% or at least 2 ADA per token.",
+          planning: { title: "Fees" },
+        },
+      ]);
+      const { ownMessageProblem, withSocialPostBatch } = await loadService();
+      const post = {
+        postId: POST_ID,
+        workspaceId: WORKSPACE_ID,
+        text: "No monthly fee on a Studio account; each token costs 3%.",
+      };
+
+      const waiting = await withSocialPostBatch(new Set([batchPost]), () =>
+        ownMessageProblem(post, embed),
+      );
+      expect(waiting).toMatchObject({
+        waitsForBatch: true,
+        problem: expect.stringContaining("Wait for another post of this batch"),
+      });
+
+      // Once that post is settled (its edit failed), the match is a refusal.
+      const settled = await withSocialPostBatch(new Set(), () =>
+        ownMessageProblem(post, embed),
+      );
+      expect(settled.waitsForBatch).toBeUndefined();
+      expect(settled.problem).toContain("Rewrite the post: it says nearly");
+    });
+
+    it("lets one talking video's posts on several networks say the same", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        planning: { id: "tv@youtube", videoOf: "tv" },
+      });
+      socialPostFindManyMock.mockResolvedValue([
+        {
+          text: "No monthly fee on a Studio account. Each token costs 3%.",
+          planning: { id: "tv", title: "Fees" },
+        },
+        {
+          text: "Studio has no monthly fee; minting costs 3% a token.",
+          planning: { id: "tv@facebook", videoOf: "tv", title: "Fees" },
+        },
+      ]);
+      const { ownMessageProblem } = await loadService();
+      const text = "No monthly fee on a Studio account; each token costs 3%.";
+
+      expect(
+        (
+          await ownMessageProblem(
+            { postId: POST_ID, workspaceId: WORKSPACE_ID, text },
+            embed,
+          )
+        ).problem,
+      ).toBeNull();
+
+      // Another entry's post saying it again is still refused.
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        planning: { id: "other" },
+      });
+      expect(
+        (
+          await ownMessageProblem(
+            { postId: POST_ID, workspaceId: WORKSPACE_ID, text },
+            embed,
+          )
+        ).problem,
+      ).toContain("Rewrite the post");
+    });
+
+    it("lets a post with its own message through", async () => {
+      const { ownMessageProblem } = await loadService();
+
+      const result = await ownMessageProblem(
+        {
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          text: "Stake from the wallet in two taps.",
+        },
+        embed,
+      );
+
+      expect(result.problem).toBeNull();
+    });
+
+    // cmo-v8's month review: words that argue another piece's claim rather
+    // than its own. On saves it refused 229 posts of NMKR's one-pillar month
+    // and the month never finished, so only the review asks it.
+    it("names a text that argues another piece's claim clearly more than its own", async () => {
+      const { otherClaimArgued } = await loadService();
+      const off = await otherClaimArgued(
+        "Every holder can vote on the next governance step.",
+        "Staking rewards arrive every epoch",
+        ["Holders vote on governance proposals"],
+        embed,
+      );
+      expect(off.problem).toContain(
+        'it argues another piece\'s claim ("Holders vote on governance proposals")',
+      );
+      const own = await otherClaimArgued(
+        "Rewards land in your wallet every epoch.",
+        "Staking rewards arrive every epoch",
+        ["Holders vote on governance proposals"],
+        embed,
+      );
+      expect(own.problem).toBeNull();
+    });
+
+    it("checks nothing for a post outside a marketing month", async () => {
+      socialPostFindFirstMock.mockResolvedValue({ marketingStrategyId: null });
+      const { ownMessageProblem } = await loadService();
+
+      const result = await ownMessageProblem(
+        { postId: POST_ID, workspaceId: WORKSPACE_ID, text: "Fees again" },
+        embed,
+      );
+
+      expect(result).toEqual({ problem: null, costUsd: 0 });
+      expect(socialPostFindManyMock).not.toHaveBeenCalled();
+    });
+  });
+
+  // cmo-v8: cal.com's LinkedIn posts (2026-11-20) opened on advice and
+  // failed Jev's hook rule on 2 of 2 runs.
+  describe("linkedInOpeningProblem", () => {
+    beforeEach(() => {
+      queryRawMock.mockResolvedValue([{ refused: 0 }]);
+      socialPostFindManyMock.mockResolvedValue([]);
+    });
+    const jev = (probability: number) =>
+      vi.fn(async () => ({
+        answers: new Map([["hook", { type: "boolean", probability }]]),
+        costUsd: 0.000_1,
+      }));
+
+    it("refuses a month's LinkedIn post that opens on advice", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        provider: "linkedin",
+      });
+      const { linkedInOpeningProblem } = await loadService();
+      const evaluate = jev(0.1);
+      const result = await linkedInOpeningProblem(
+        {
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          text: "A booking flow should start with the team.\n\nHere is why.\n\nMore text.",
+        },
+        evaluate as never,
+      );
+      expect(result.problem).toContain(
+        'Rewrite the post\'s first line: "A booking flow should start with the team." gives no reason to tap "see more".',
+      );
+      expect(result.costUsd).toBe(0.000_1);
+      expect(evaluate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          state: {
+            opening: "A booking flow should start with the team.",
+          },
+        }),
+      );
+    });
+
+    it("asks to wait when the opening echoes a batch post that may still change", async () => {
+      const batchPost = "0190e0c9-0000-7000-8000-00000000b0b1";
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        provider: "linkedin",
+      });
+      socialPostFindManyMock.mockResolvedValue([
+        {
+          id: batchPost,
+          text: "Deel cut its booking back-and-forth by 70% in a week.\n\nMore.",
+          planning: { title: "Deel" },
+        },
+      ]);
+      const { linkedInOpeningProblem, withSocialPostBatch } =
+        await loadService();
+      const evaluate = jev(0.9);
+      const post = {
+        postId: POST_ID,
+        workspaceId: WORKSPACE_ID,
+        text: "Deel cut its booking back-and-forth by 70% in a week.\n\nOther.",
+      };
+      const embed = async (values: readonly string[]) => ({
+        costUsd: 0,
+        embeddings: values.map(() => [1, 0, 0]),
+      });
+
+      const waiting = await withSocialPostBatch(new Set([batchPost]), () =>
+        linkedInOpeningProblem(post, evaluate as never, embed),
+      );
+      expect(waiting.waitsForBatch).toBe(true);
+
+      const settled = await linkedInOpeningProblem(
+        post,
+        evaluate as never,
+        embed,
+      );
+      expect(settled.waitsForBatch).toBeUndefined();
+      expect(settled.problem).toContain("it opens like another LinkedIn post");
+    });
+
+    it("lets a result through, and checks no other network", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        provider: "linkedin",
+      });
+      const { linkedInOpeningProblem } = await loadService();
+      const text = "Deel cut its booking back-and-forth by 70% in a week.";
+      expect(
+        (
+          await linkedInOpeningProblem(
+            { postId: POST_ID, workspaceId: WORKSPACE_ID, text },
+            jev(0.9) as never,
+          )
+        ).problem,
+      ).toBeNull();
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        provider: "x",
+      });
+      const evaluate = jev(0.1);
+      expect(
+        await linkedInOpeningProblem(
+          { postId: POST_ID, workspaceId: WORKSPACE_ID, text: "Tips." },
+          evaluate as never,
+        ),
+      ).toEqual({ problem: null, costUsd: 0 });
+      expect(evaluate).not.toHaveBeenCalled();
+    });
+
+    // NMKR's month opened on Book.io's 130,000 NFTs again and again.
+    it("refuses a first line another LinkedIn post of the month already opens with", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        provider: "linkedin",
+      });
+      socialPostFindManyMock.mockResolvedValue([
+        {
+          text: "Book.io sold 130,000 NFTs on NMKR.\n\nMore.",
+          planning: { title: "Book.io" },
+        },
+      ]);
+      const embed = async (values: readonly string[]) => ({
+        costUsd: 0.000_01,
+        embeddings: values.map((value) => [
+          /book\.io/i.test(value) ? 1 : 0,
+          value.length / 1000,
+        ]),
+      });
+      const { linkedInOpeningProblem } = await loadService();
+      const evaluate = jev(0.9);
+      const result = await linkedInOpeningProblem(
+        {
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          text: "Book.io reports 130,000 NFTs sold with NMKR.\n\nWhy it matters.",
+        },
+        evaluate as never,
+        embed,
+      );
+      expect(result.problem).toContain(
+        'it opens like another LinkedIn post of the month ("Book.io sold 130,000 NFTs on NMKR.")',
+      );
+      expect(evaluate).not.toHaveBeenCalled();
+    });
+
+    // NMKR's month stalled on the same posts refused again and again.
+    it("lets an opening through after it was refused twice", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        provider: "linkedin",
+      });
+      queryRawMock.mockResolvedValue([{ refused: 2 }]);
+      const { linkedInOpeningProblem } = await loadService();
+      const evaluate = jev(0.1);
+      expect(
+        await linkedInOpeningProblem(
+          { postId: POST_ID, workspaceId: WORKSPACE_ID, text: "Tips." },
+          evaluate as never,
+        ),
+      ).toEqual({ problem: null, costUsd: 0 });
+      expect(evaluate).not.toHaveBeenCalled();
+    });
+
+    it("never holds a post up when Jev does not answer", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        provider: "linkedin",
+      });
+      const { linkedInOpeningProblem } = await loadService();
+      const evaluate = vi.fn(async () => {
+        throw new Error("timeout");
+      });
+      expect(
+        await linkedInOpeningProblem(
+          { postId: POST_ID, workspaceId: WORKSPACE_ID, text: "Tips." },
+          evaluate as never,
+        ),
+      ).toEqual({ problem: null, costUsd: 0 });
+    });
+
+    it("skips Jev LINKEDIN_HOOK_RULE when skipHookRule is true while keeping duplicate-opening detection active", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        provider: "linkedin",
+      });
+      socialPostFindManyMock.mockResolvedValue([
+        {
+          id: "0190e0c9-0000-7000-8000-0000000000e1",
+          text: "Walkthrough of our new approval queue.\n\nSecond paragraph.",
+          planning: { id: "piece-a", title: "Original" },
+        },
+      ]);
+      const { linkedInOpeningProblem } = await loadService();
+      const evaluateMock = vi.fn(async () => ({
+        answers: new Map([
+          ["hook", { type: "boolean" as const, probability: 0.1 }],
+        ]),
+        costUsd: 0.000_1,
+      }));
+      const evaluate: NonNullable<
+        Parameters<typeof linkedInOpeningProblem>[1]
+      > = evaluateMock;
+      const embedDuplicate = vi.fn(async (texts: readonly string[]) => ({
+        embeddings: texts.map(() => [1, 0, 0]),
+        costUsd: 0.000_02,
+      }));
+      const duplicate = await linkedInOpeningProblem(
+        {
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          text: "Walkthrough of our new approval queue.\n\nDifferent body.",
+          skipHookRule: true,
+        },
+        evaluate,
+        embedDuplicate,
+      );
+      expect(duplicate.problem).toContain("opens like another LinkedIn post");
+      expect(evaluateMock).not.toHaveBeenCalled();
+
+      const embedDistinct = vi.fn(async (texts: readonly string[]) => ({
+        embeddings: texts.map(() => [0, 1, 0]),
+        costUsd: 0.000_02,
+      }));
+      const distinct = await linkedInOpeningProblem(
+        {
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          text: "Three teams moved their morning handoff into shared boards.\n\nStep one.",
+          skipHookRule: true,
+        },
+        evaluate,
+        embedDistinct,
+      );
+      expect(distinct).toEqual({ problem: null, costUsd: 0.000_02 });
+      expect(evaluateMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("botSocialPostUpdateProblems and month media uniqueness", () => {
+    const OTHER_POST_ID = "99999999-9999-4999-8999-999999999999";
+
+    it("returns formatting, stacked caveats, and reused-picture problems in one pass with holder id and recovery hint", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        ...draftPost,
+        provider: "linkedin",
+        marketingStrategyId: "version-1",
+        planning: { id: "piece-a" },
+        revision: 2,
+      });
+      socialPostFindManyMock.mockResolvedValue([
+        {
+          id: OTHER_POST_ID,
+          text: "First launch post\nSecond line",
+          media: [IMAGE_REF],
+          planning: { id: "piece-b" },
+        },
+      ]);
+      const { botSocialPostUpdateProblems } = await loadService();
+
+      const problems = await botSocialPostUpdateProblems({
         projectId: PROJECT_ID,
+        postId: POST_ID,
+        workspaceId: WORKSPACE_ID,
+        revision: 2,
+        text: "We launched — fees depend on the tier and may vary by region.",
+        media: [IMAGE_REF],
+      });
+
+      expect(problems).toHaveLength(3);
+      expect(problems[0]).toContain("em dash");
+      expect(problems[1]).toContain("stacks caveats");
+      expect(problems[2]).toContain("Use another picture:");
+      expect(problems[2]).toContain(OTHER_POST_ID);
+      expect(problems[2]).toContain("generate_image");
+      expect(problems[2]).toContain("list_files");
+    });
+
+    it("exempts talking-video siblings sharing the same videoOf group while still refusing null-planning reuse", async () => {
+      const { botSocialPostUpdateProblems } = await loadService();
+      socialPostFindFirstMock.mockResolvedValueOnce({
+        ...draftPost,
+        provider: "instagram",
+        marketingStrategyId: "version-1",
+        planning: { id: "piece-ig", videoOf: "piece-tiktok" },
+        revision: 1,
+      });
+      socialPostFindManyMock.mockResolvedValueOnce([
+        {
+          id: OTHER_POST_ID,
+          text: "Original TikTok video",
+          media: [VIDEO_REF],
+          planning: { id: "piece-tiktok" },
+        },
+      ]);
+
+      expect(
+        await botSocialPostUpdateProblems({
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          revision: 1,
+          text: "Clean Instagram caption without caveats.",
+          media: [VIDEO_REF],
+        }),
+      ).toEqual([]);
+
+      // Null planning never matches null planning as a videoOf sibling.
+      socialPostFindFirstMock.mockResolvedValueOnce({
+        ...draftPost,
+        provider: "x",
+        marketingStrategyId: "version-1",
+        planning: null,
+        revision: 1,
+      });
+      socialPostFindManyMock.mockResolvedValueOnce([
+        {
+          id: OTHER_POST_ID,
+          text: "Earlier post",
+          media: [IMAGE_REF],
+          planning: null,
+        },
+      ]);
+
+      const nullPlanningProblems = await botSocialPostUpdateProblems({
+        projectId: PROJECT_ID,
+        postId: POST_ID,
+        workspaceId: WORKSPACE_ID,
+        revision: 1,
+        text: "Clean post text.",
+        media: [IMAGE_REF],
+      });
+      expect(nullPlanningProblems).toHaveLength(1);
+      expect(nullPlanningProblems[0]).toContain("Use another picture:");
+      expect(nullPlanningProblems[0]).toContain(OTHER_POST_ID);
+    });
+
+    it("enforces videoOf exemption and actionable reuse hint inside updateSocialPost transaction too", async () => {
+      const { updateSocialPost } = await loadService();
+      const videoPost = {
+        ...draftPost,
+        provider: "instagram",
+        marketingStrategyId: "version-1",
+        planning: { id: "piece-ig", videoOf: "piece-tiktok" },
+        revision: 1,
+      };
+      socialPostFindUniqueMock.mockResolvedValue(videoPost);
+      socialPostFindFirstMock.mockResolvedValue(videoPost);
+      socialPostFindManyMock.mockResolvedValueOnce([
+        {
+          id: OTHER_POST_ID,
+          text: "Original TikTok video",
+          media: [VIDEO_REF],
+          planning: { id: "piece-tiktok" },
+        },
+      ]);
+      socialPostUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+
+      const updated = await updateSocialPost({
+        projectId: PROJECT_ID,
+        postId: POST_ID,
         workspaceId: WORKSPACE_ID,
         organizationId: null,
         userId: USER_ID,
         sokoBotId: "55555555-5555-4555-8555-555555555555",
-        postId: POST_ID,
-        revision: 0,
-        text: "No monthly fee on a Studio account. Each token costs 3% or a 2 ADA minimum; network fees are separate.",
-      }),
-    ).rejects.toMatchObject({
-      status: 400,
-      message: expect.stringContaining(
-        'it says nearly what the post "The Studio account has no monthly fee.',
-      ),
+        revision: 1,
+        media: [VIDEO_REF],
+      });
+      expect(updated.id).toBe(POST_ID);
+
+      // The sibling relationship shares the video only; an unrelated still image is still refused.
+      socialPostUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+      socialPostFindManyMock.mockResolvedValueOnce([
+        {
+          id: OTHER_POST_ID,
+          text: "Original video",
+          media: [JPEG_REF],
+          planning: { id: "piece-tiktok" },
+        },
+      ]);
+      await expect(
+        updateSocialPost({
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          organizationId: null,
+          userId: USER_ID,
+          sokoBotId: "55555555-5555-4555-8555-555555555555",
+          revision: 1,
+          media: [JPEG_REF],
+        }),
+      ).rejects.toThrow(/another picture/);
+
+      // Distinct month post still refused inside transaction with holder id + recovery hint.
+      const distinctPost = {
+        ...draftPost,
+        provider: "x",
+        marketingStrategyId: "version-1",
+        planning: { id: "piece-other" },
+        revision: 2,
+      };
+      socialPostFindUniqueMock.mockResolvedValue(distinctPost);
+      socialPostFindFirstMock.mockResolvedValue(distinctPost);
+      socialPostFindManyMock.mockResolvedValueOnce([
+        {
+          id: OTHER_POST_ID,
+          text: "First launch post",
+          media: [IMAGE_REF],
+          planning: { id: "piece-a" },
+        },
+      ]);
+      await expect(
+        updateSocialPost({
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          organizationId: null,
+          userId: USER_ID,
+          sokoBotId: "55555555-5555-4555-8555-555555555555",
+          revision: 2,
+          media: [IMAGE_REF],
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringContaining(OTHER_POST_ID),
+      });
     });
-    expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+
+    it("returns empty when revision is stale or post is published so authoritative 409 conflicts are never masked", async () => {
+      const { botSocialPostUpdateProblems } = await loadService();
+      socialPostFindFirstMock.mockResolvedValueOnce({
+        ...draftPost,
+        marketingStrategyId: "version-1",
+        revision: 3,
+      });
+      expect(
+        await botSocialPostUpdateProblems({
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          revision: 2,
+          text: "Bad **markdown** — em dash",
+        }),
+      ).toEqual([]);
+
+      socialPostFindFirstMock.mockResolvedValueOnce({
+        ...draftPost,
+        status: "PUBLISHED",
+        marketingStrategyId: "version-1",
+        revision: 2,
+      });
+      expect(
+        await botSocialPostUpdateProblems({
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          revision: 2,
+          text: "Bad **markdown** — em dash",
+        }),
+      ).toEqual([]);
+    });
+
+    it("downgrades month media reuse to a warning when allowMonthMediaReuse is true while keeping formatting errors blocking", async () => {
+      const { botSocialPostUpdateProblems, updateSocialPost } =
+        await loadService();
+      socialPostFindFirstMock.mockResolvedValue({
+        ...draftPost,
+        provider: "linkedin",
+        marketingStrategyId: "version-1",
+        planning: { id: "piece-a" },
+        revision: 2,
+      });
+      socialPostFindManyMock.mockResolvedValue([
+        {
+          id: OTHER_POST_ID,
+          text: "First launch post\nSecond line",
+          media: [IMAGE_REF],
+          planning: { id: "piece-b" },
+        },
+      ]);
+
+      const warnings: string[] = [];
+      const cleanProblems = await botSocialPostUpdateProblems({
+        projectId: PROJECT_ID,
+        postId: POST_ID,
+        workspaceId: WORKSPACE_ID,
+        revision: 2,
+        text: "Variant B opens on the direct launch walkthrough.",
+        media: [IMAGE_REF],
+        allowMonthMediaReuse: true,
+        onWarning: (warning) => warnings.push(warning),
+      });
+      expect(cleanProblems).toEqual([]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("Use another picture:");
+      expect(warnings[0]).toContain(OTHER_POST_ID);
+
+      // Deterministic formatting violations stay blocking even when media reuse is allowed.
+      const formatProblems = await botSocialPostUpdateProblems({
+        projectId: PROJECT_ID,
+        postId: POST_ID,
+        workspaceId: WORKSPACE_ID,
+        revision: 2,
+        text: "Variant B with **raw markdown**.",
+        media: [IMAGE_REF],
+        allowMonthMediaReuse: true,
+      });
+      expect(formatProblems).toHaveLength(1);
+      expect(formatProblems[0]).toContain("Markdown");
+
+      // updateSocialPost permits reused month media inside the tx when allowMonthMediaReuse is true.
+      const monthLinkedInPost = {
+        ...draftPost,
+        provider: "linkedin",
+        marketingStrategyId: "version-1",
+        planning: { id: "piece-a" },
+        revision: 2,
+      };
+      socialPostFindUniqueMock.mockResolvedValue(monthLinkedInPost);
+      socialPostFindFirstMock.mockResolvedValue(monthLinkedInPost);
+      socialPostUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+      const updated = await updateSocialPost({
+        projectId: PROJECT_ID,
+        postId: POST_ID,
+        workspaceId: WORKSPACE_ID,
+        organizationId: null,
+        userId: USER_ID,
+        sokoBotId: "55555555-5555-4555-8555-555555555555",
+        revision: 2,
+        media: [IMAGE_REF],
+        allowMonthMediaReuse: true,
+      });
+      expect(updated.id).toBe(POST_ID);
+    });
   });
 
   it("leaves a person's own formatting alone", async () => {
@@ -3070,6 +3882,31 @@ describe("social posts service", () => {
         text: "Hello world",
         socialConnectionId: SOCIAL_CONNECTION_ID,
         scheduledAt: FUTURE,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: "Social connection is not active",
+    });
+    expect(socialPostCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a reauthorization_required connection on a draft when requireActiveConnection is true", async () => {
+    socialConnectionFindFirstMock.mockResolvedValue({
+      ...activeConnection,
+      status: "reauthorization_required",
+    });
+    const { createSocialPost } = await loadService();
+
+    await expect(
+      createSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        organizationId: null,
+        userId: USER_ID,
+        sokoBotId: "bot-1",
+        text: "Hello world",
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        requireActiveConnection: true,
       }),
     ).rejects.toMatchObject({
       status: 409,
@@ -3257,7 +4094,8 @@ describe("social posts service", () => {
         }),
       ).rejects.toMatchObject({
         status: 400,
-        message: 'Media file "launch.png" is not a file type X accepts',
+        message:
+          'Media file "launch.png" is not a file type X accepts. It takes JPEG, PNG or WebP images, GIF animations, MP4 videos',
       });
       await expect(
         createSocialPost({
@@ -3270,7 +4108,8 @@ describe("social posts service", () => {
         }),
       ).rejects.toMatchObject({
         status: 400,
-        message: 'Media file "loop.gif" is not a file type X accepts',
+        message:
+          'Media file "loop.gif" is not a file type X accepts. It takes JPEG, PNG or WebP images, GIF animations, MP4 videos',
       });
     });
 
@@ -3367,9 +4206,10 @@ describe("social posts service", () => {
     });
 
     it("treats malformed stored media as none", async () => {
-      const warnCalls = expectConsole(
+      const warnings = expectCoreLogWhys(
         "warn",
-        "[social-post] Ignoring malformed media refs",
+        "A social post's media list was ignored",
+        ["The post's media column does not match the media list schema"],
       );
       socialPostFindManyMock.mockResolvedValue([
         { ...draftPost, media: [{ pathname: 1 }] },
@@ -3382,10 +4222,7 @@ describe("social posts service", () => {
       });
 
       expect(posts[0].media).toEqual([]);
-      expect(warnCalls).toContainEqual([
-        expect.stringContaining("media"),
-        { postId: POST_ID },
-      ]);
+      expect(warnings[0]?.event).toMatchObject({ postId: POST_ID });
     });
 
     it("enforces the media rules when scheduling", async () => {
@@ -3484,6 +4321,64 @@ describe("social posts service", () => {
       },
     });
     expect(post).toMatchObject({ text: "Edited", revision: 1 });
+  });
+
+  it("keeps provider linkedin and avoids 409 when updating an already-accountless LinkedIn draft with socialConnectionId: null and media: []", async () => {
+    const han141 = `${"汉".repeat(140)}尾`;
+    const accountlessLinkedInDraft = {
+      ...draftPost,
+      provider: "linkedin",
+      socialConnectionId: null,
+      socialConnection: null,
+      text: han141,
+      planning: {
+        id: "li-unassigned",
+        title: "Unassigned LinkedIn",
+        format: "post",
+        brief: han141,
+      },
+    };
+    socialPostFindUniqueMock.mockResolvedValueOnce({
+      id: POST_ID,
+      provider: "linkedin",
+      media: [],
+      socialConnectionId: null,
+    });
+    socialPostFindFirstMock
+      .mockResolvedValueOnce(accountlessLinkedInDraft)
+      .mockResolvedValueOnce(accountlessLinkedInDraft)
+      .mockResolvedValueOnce({ ...accountlessLinkedInDraft, revision: 1 });
+    const { updateSocialPost } = await loadService();
+
+    const post = await updateSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      organizationId: null,
+      postId: POST_ID,
+      socialConnectionId: null,
+      media: [],
+      revision: 0,
+    });
+
+    expect(post).toMatchObject({
+      provider: "linkedin",
+      text: han141,
+      revision: 1,
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: POST_ID, revision: 0 },
+      data: expect.objectContaining({
+        socialConnectionId: null,
+        text: han141,
+        media: [],
+        revision: { increment: 1 },
+      }),
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: POST_ID, revision: 0 },
+      data: expect.not.objectContaining({ provider: "x" }),
+    });
   });
 
   it("refuses a Soko Bot's edit that adds Markdown", async () => {
@@ -3859,6 +4754,8 @@ describe("social posts service", () => {
   it.each([
     ["Coworker", { coworkerId: "cow_123" }],
     ["Soko Bot", { sokoBotId: "55555555-5555-4555-8555-555555555555" }],
+    // ADR 0077: a person's API key, OAuth or MCP token.
+    ["user-credential agent", { agent: true }],
   ])("holds a %s draft for approval", async (_actor, creator) => {
     const { createSocialPost } = await loadService();
     await createSocialPost({
@@ -4012,7 +4909,13 @@ describe("social posts service", () => {
           id: true,
           closingAt: true,
           closedAt: true,
-          workspace: { select: { organization: { select: { slug: true } } } },
+          testCopyOfProjectId: true,
+          workspace: {
+            select: {
+              organization: { select: { slug: true } },
+              id: true,
+            },
+          },
         },
       });
       expect(projectFindFirstMock).not.toHaveBeenCalled();
@@ -4067,6 +4970,187 @@ describe("social posts service", () => {
         }),
       }),
     );
+  });
+
+  // ADR 0077: a Coworker's write never publishes on its own.
+  describe("a Coworker change waits for a person's approval", () => {
+    const scope = {
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      organizationId: null,
+      userId: USER_ID,
+      postId: POST_ID,
+    };
+    const writtenStatus = () =>
+      socialPostUpdateManyMock.mock.calls.at(-1)?.[0].data.status;
+
+    it.each(["DRAFT", "NEEDS_APPROVAL", "SCHEDULED", "FAILED", "MISSED"])(
+      "schedules a %s post as Needs approval",
+      async (status) => {
+        socialPostFindFirstMock.mockResolvedValue({ ...draftPost, status });
+        const { scheduleSocialPost } = await loadService();
+        await scheduleSocialPost({
+          ...scope,
+          coworkerId: "cow_123",
+          revision: draftPost.revision,
+          socialConnectionId: SOCIAL_CONNECTION_ID,
+          scheduledAt: FUTURE,
+        });
+        expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              status: "NEEDS_APPROVAL",
+              scheduledAt: FUTURE,
+              scheduledByUserId: USER_ID,
+              scheduledByCoworkerId: "cow_123",
+            }),
+          }),
+        );
+      },
+    );
+
+    it.each(["DRAFT", "SCHEDULED", "FAILED", "MISSED"])(
+      "edits a %s post into Needs approval",
+      async (status) => {
+        socialPostFindFirstMock.mockResolvedValue({ ...scheduledPost, status });
+        const { updateSocialPost } = await loadService();
+        await updateSocialPost({
+          ...scope,
+          coworkerId: "cow_123",
+          revision: scheduledPost.revision,
+          text: "Edited",
+        });
+        expect(writtenStatus()).toBe("NEEDS_APPROVAL");
+      },
+    );
+
+    it("sends a rescheduled post back to Needs approval", async () => {
+      socialPostFindFirstMock.mockResolvedValue(scheduledPost);
+      const { updateSocialPost } = await loadService();
+      const later = new Date(FUTURE.getTime() + 3_600_000);
+      await updateSocialPost({
+        ...scope,
+        coworkerId: "cow_123",
+        revision: scheduledPost.revision,
+        scheduledAt: later,
+      });
+      expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "NEEDS_APPROVAL",
+            scheduledAt: later,
+          }),
+        }),
+      );
+    });
+
+    it("keeps a person's schedule of a draft Scheduled", async () => {
+      const { scheduleSocialPost } = await loadService();
+      await scheduleSocialPost({
+        ...scope,
+        revision: draftPost.revision,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        scheduledAt: FUTURE,
+      });
+      expect(writtenStatus()).toBe("SCHEDULED");
+    });
+
+    it("keeps a person's edit of a Scheduled post Scheduled", async () => {
+      socialPostFindFirstMock.mockResolvedValue(scheduledPost);
+      const { updateSocialPost } = await loadService();
+      await updateSocialPost({
+        ...scope,
+        revision: scheduledPost.revision,
+        text: "Edited",
+      });
+      expect(writtenStatus()).toBeUndefined();
+    });
+
+    it("keeps a person's edit of a draft a draft", async () => {
+      const { updateSocialPost } = await loadService();
+      await updateSocialPost({
+        ...scope,
+        revision: draftPost.revision,
+        text: "Edited",
+      });
+      expect(writtenStatus()).toBeUndefined();
+    });
+  });
+
+  // ADR 0077: a person's API key, OAuth or MCP token is an agent.
+  describe("an agent on a person's credential", () => {
+    const scope = {
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      organizationId: null,
+      userId: USER_ID,
+      agent: true,
+    };
+    const writtenStatus = () =>
+      socialPostUpdateManyMock.mock.calls.at(-1)?.[0].data.status;
+
+    it("holds a scheduled post for approval and credits the person", async () => {
+      const { createSocialPost } = await loadService();
+      await createSocialPost({
+        ...scope,
+        text: "Hello",
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        scheduledAt: FUTURE,
+      });
+      expect(socialPostCreateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "NEEDS_APPROVAL",
+            creatorUserId: USER_ID,
+            creatorCoworkerId: null,
+            scheduledByUserId: USER_ID,
+            scheduledByCoworkerId: null,
+          }),
+        }),
+      );
+    });
+
+    it("holds a copy for approval", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        ...scheduledPost,
+        status: "PUBLISHED",
+        publishedAt: NOW,
+      });
+      const { duplicateSocialPost } = await loadService();
+      await duplicateSocialPost({ ...scope, postId: POST_ID });
+      expect(socialPostCreateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "NEEDS_APPROVAL",
+            creatorUserId: USER_ID,
+          }),
+        }),
+      );
+    });
+
+    it("schedules a person's draft as Needs approval", async () => {
+      const { scheduleSocialPost } = await loadService();
+      await scheduleSocialPost({
+        ...scope,
+        postId: POST_ID,
+        revision: draftPost.revision,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        scheduledAt: FUTURE,
+      });
+      expect(writtenStatus()).toBe("NEEDS_APPROVAL");
+    });
+
+    it("edits a Scheduled post into Needs approval", async () => {
+      socialPostFindFirstMock.mockResolvedValue(scheduledPost);
+      const { updateSocialPost } = await loadService();
+      await updateSocialPost({
+        ...scope,
+        postId: POST_ID,
+        revision: scheduledPost.revision,
+        text: "Edited",
+      });
+      expect(writtenStatus()).toBe("NEEDS_APPROVAL");
+    });
   });
 
   it("copies a published post into a new draft without the provider id", async () => {
@@ -4449,6 +5533,99 @@ describe("social posts service", () => {
           scheduledAt: NOW,
         }),
       }),
+    );
+  });
+
+  it("refuses to reset an overdue scheduled slot or move quotes when forbidOverdueScheduledReset is set and the clock crosses the deadline under lock", async () => {
+    const slot = new Date(NOW.getTime() + 1_000);
+    const quoteSlot = new Date(NOW.getTime() + 2_000);
+    const afterDeadline = new Date(NOW.getTime() + 10_000);
+    const quoteId = "55555555-5555-4555-8555-555555555555";
+    const duePost = {
+      ...scheduledPost,
+      scheduledAt: slot,
+      nextAttemptAt: null,
+    };
+    socialPostFindFirstMock.mockResolvedValue(duePost);
+    socialPostFindManyMock.mockImplementation(async ({ where }) =>
+      where.quotedPostId === POST_ID
+        ? [{ id: quoteId, scheduledAt: quoteSlot }]
+        : [],
+    );
+
+    const { OverdueScheduledPostResetError, updateSocialPost } =
+      await loadService();
+
+    // Advance the clock across the deadline while acquiring the Project lock.
+    queryRawMock.mockImplementationOnce(async () => {
+      vi.setSystemTime(afterDeadline);
+      return [{ id: PROJECT_ID }];
+    });
+
+    await expect(
+      updateSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        organizationId: null,
+        userId: USER_ID,
+        postId: POST_ID,
+        revision: scheduledPost.revision,
+        text: "Updated copy after web read",
+        forbidOverdueScheduledReset: true,
+      }),
+    ).rejects.toThrow(OverdueScheduledPostResetError);
+
+    // Neither the post nor its dependent quote may be updated or moved.
+    expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+
+    // Control: without forbidOverdueScheduledReset, the same clock crossing
+    // resets the post's scheduledAt to now and moves the dependent quote.
+    vi.setSystemTime(NOW);
+    queryRawMock.mockImplementationOnce(async () => {
+      vi.setSystemTime(afterDeadline);
+      return [{ id: PROJECT_ID }];
+    });
+    await updateSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      organizationId: null,
+      userId: USER_ID,
+      postId: POST_ID,
+      revision: scheduledPost.revision,
+      text: "Human edit past deadline",
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: quoteId },
+        data: expect.objectContaining({
+          scheduledAt: new Date(afterDeadline.getTime() + 1_000),
+        }),
+      }),
+    );
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          scheduledAt: afterDeadline,
+        }),
+      }),
+    );
+
+    // Still-future slot with forbidOverdueScheduledReset succeeds without resetting scheduledAt or moving quotes.
+    socialPostUpdateManyMock.mockClear();
+    vi.setSystemTime(NOW);
+    await updateSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      organizationId: null,
+      userId: USER_ID,
+      postId: POST_ID,
+      revision: scheduledPost.revision,
+      text: "Updated copy well before deadline",
+      forbidOverdueScheduledReset: true,
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledTimes(1);
+    expect(socialPostUpdateManyMock.mock.calls[0]?.[0].data).not.toHaveProperty(
+      "scheduledAt",
     );
   });
 

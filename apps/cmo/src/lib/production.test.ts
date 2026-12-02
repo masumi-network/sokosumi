@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import { productionShare, productionSteps } from "./production";
+import {
+  cmoOverview,
+  cmoStrategy,
+  cmoStrategyVersion,
+} from "../test-fixtures/cmo";
+import {
+  liveMonthGeneration,
+  monthGivenUp,
+  planningLine,
+  productionShare,
+  productionSteps,
+  retryWhen,
+  stoppedNote,
+  withoutPictureLine,
+} from "./production";
 
 const production = {
   state: "running" as const,
@@ -11,6 +25,12 @@ const production = {
   needPictures: 6,
   finishedAt: null,
   pillars: null,
+  level: "all_in" as const,
+  beyondPlan: [],
+  withoutPicture: [],
+  retryAt: null,
+  writerFailed: false,
+  floor: null,
 };
 
 describe("production progress", () => {
@@ -30,5 +50,303 @@ describe("production progress", () => {
     expect(productionSteps({ ...production, needPictures: 0 })).toBe(
       "Words 0 of 10",
     );
+  });
+
+  it("says when a stopped month is tried again, in the owner's time zone", () => {
+    const now = new Date("2026-11-23T02:00:00Z");
+    expect(retryWhen("2026-11-23T05:16:00Z", "Europe/Zurich", now)).toBe(
+      "at 06:16",
+    );
+    expect(retryWhen("2026-11-23T09:00:00Z", "America/Los_Angeles", now)).toBe(
+      "tomorrow at 01:00",
+    );
+    expect(retryWhen(null, "Europe/Zurich", now)).toBe("soon");
+  });
+
+  it("names the posts whose picture never fit the brand", () => {
+    expect(withoutPictureLine(production)).toBeNull();
+    expect(withoutPictureLine({ ...production, withoutPicture: ["a"] })).toBe(
+      "1 post has no picture: none he made fit your brand, so it stays a draft.",
+    );
+  });
+});
+
+describe("stoppedNote", () => {
+  const stuck = { ...production, state: "stuck" as const, written: 4 };
+  const at = new Date(Date.now() + 60_000).toISOString();
+
+  it("says a month Core gave up on is not tried again, and never 'soon'", () => {
+    const given = { ...stuck, writerFailed: true, retryAt: null };
+    expect(monthGivenUp(given)).toBe(true);
+    expect(stoppedNote(given, 10, "UTC")).toBe(
+      "He couldn't finish this month's posts. Our team has been told, and he won't try again on his own.",
+    );
+  });
+
+  it("keeps the retry time for a month that runs again", () => {
+    const ours = { ...stuck, writerFailed: true, retryAt: at };
+    expect(monthGivenUp(ours)).toBe(false);
+    expect(stoppedNote(ours, 10, "UTC")).toMatch(
+      /^Words 4 of 10 · Pictures 0 of 6\. Something on our side stopped him\. We're fixing it, and he tries again (tomorrow )?at \d\d:\d\d\.$/,
+    );
+    expect(stoppedNote({ ...stuck, retryAt: at }, 10, "UTC")).toMatch(
+      /His last try made nothing new, so he tries the rest again (tomorrow )?at \d\d:\d\d\.$/,
+    );
+  });
+
+  it("is only for a stopped month", () => {
+    expect(
+      monthGivenUp({ ...production, writerFailed: true, retryAt: null }),
+    ).toBe(false);
+  });
+});
+
+describe("planningLine", () => {
+  it("names the plan's minimum while Core plans the month, and nothing after", () => {
+    expect(
+      planningLine({
+        ...production,
+        state: "planning",
+        floor: { promised: 1204, made: 0 },
+      }),
+    ).toBe("At least 1,204 posts are being planned.");
+    expect(planningLine({ ...production, state: "planning" })).toBe(
+      "Your month is being planned.",
+    );
+    expect(planningLine(production)).toBeNull();
+  });
+});
+
+describe("liveMonthGeneration", () => {
+  const approved = cmoStrategyVersion(new Date("2026-11-01T09:00:00Z"));
+
+  it("reports planning stage with the real plan floor while calendar holds only examples", () => {
+    const overview = cmoOverview({
+      ...approved,
+      strategy: {
+        ...cmoStrategy,
+        channels: [
+          { channel: "x", cadence: "6 a day" },
+          { channel: "linkedin", cadence: "1 a day" },
+        ],
+        monthWriter: { state: "examples", attempts: 0 },
+      },
+      production: {
+        ...production,
+        state: "planning",
+        total: 6,
+        level: "all_in",
+      },
+    });
+    const live = liveMonthGeneration(overview);
+    expect(live).toMatchObject({
+      stage: "planning",
+      title: "Planning your month, topic by topic",
+      pill: "Planning your month",
+      percent: null,
+      hasVisuals: true,
+    });
+    expect(live?.countLabel).toBe("At least 196 posts");
+    expect(live?.detail).not.toMatch(/\b6 posts\b/);
+  });
+
+  it("keeps showing active production for the approved strategy even when a newer unapproved draft exists", () => {
+    const newerDraft = cmoStrategyVersion(null);
+    const overview = cmoOverview({
+      ...newerDraft,
+      strategy: { ...cmoStrategy, summary: "Unapproved draft edit" },
+      approvedStrategy: {
+        ...cmoStrategy,
+        channels: [
+          { channel: "x", cadence: "6 a day" },
+          { channel: "linkedin", cadence: "1 a day" },
+        ],
+        monthWriter: { state: "examples", attempts: 0 },
+      },
+      production: {
+        ...production,
+        state: "planning",
+        total: 6,
+        level: "all_in",
+      },
+    });
+    expect(liveMonthGeneration(overview)).toMatchObject({
+      stage: "planning",
+      countLabel: "At least 196 posts",
+    });
+  });
+
+  it("reports writing, visuals, and scheduling stages using Core's active production cohort", () => {
+    const writing = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 20,
+        written: 8,
+        pictured: 0,
+        needPictures: 10,
+        ready: 4,
+      },
+    });
+    expect(liveMonthGeneration(writing)).toMatchObject({
+      stage: "writing",
+      title: "Writing your posts",
+      pill: "Writing posts (8 of 20)",
+      countLabel: "4 of 20 ready",
+      hasVisuals: true,
+    });
+
+    const visuals = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 20,
+        written: 20,
+        pictured: 6,
+        needPictures: 10,
+        ready: 14,
+      },
+    });
+    expect(liveMonthGeneration(visuals)).toMatchObject({
+      stage: "media",
+      title: "Making visuals and videos",
+      pill: "Making visuals (6 of 10)",
+      countLabel: "14 of 20 ready",
+      hasVisuals: true,
+    });
+
+    // Connected text post written and awaiting scheduling: never claims "1 of 1 ready" or "Making visuals".
+    const awaitingSchedule = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 1,
+        written: 1,
+        pictured: 0,
+        needPictures: 0,
+        ready: 0,
+      },
+    });
+    expect(liveMonthGeneration(awaitingSchedule)).toMatchObject({
+      stage: "scheduling",
+      title: "Scheduling your posts",
+      pill: "Scheduling posts (0 of 1)",
+      countLabel: "0 of 1 ready",
+      percent: 50,
+      hasVisuals: false,
+    });
+
+    // Mixed case: one X image post exhausted visual retries (withoutPicture) and one LinkedIn text
+    // post awaits scheduling -> excludes terminal withoutPicture from visual stage and readyCount.
+    const exhaustedImagePlusScheduling = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 2,
+        written: 2,
+        pictured: 0,
+        needPictures: 1,
+        withoutPicture: ["x-image-1"],
+        ready: 0,
+      },
+    });
+    expect(liveMonthGeneration(exhaustedImagePlusScheduling)).toMatchObject({
+      stage: "scheduling",
+      title: "Scheduling your posts",
+      pill: "Scheduling posts (0 of 2)",
+      detail:
+        "0 of 2 ready · 1 without picture. Posts are being scheduled on your connected accounts.",
+      countLabel: "0 of 2 ready",
+      percent: 40,
+      hasVisuals: false,
+    });
+
+    // One abandoned image plus one still-pending image stays in media stage with matching pill + detail totals.
+    const oneAbandonedOnePendingImage = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 3,
+        written: 3,
+        pictured: 0,
+        needPictures: 2,
+        withoutPicture: ["x-image-1"],
+        ready: 0,
+      },
+    });
+    expect(liveMonthGeneration(oneAbandonedOnePendingImage)).toMatchObject({
+      stage: "media",
+      title: "Making visuals and videos",
+      pill: "Making visuals (0 of 1)",
+      detail:
+        "Words 3 of 3 · Pictures 0 of 1 · 1 without picture. Posts appear on Calendar as each visual finishes.",
+      countLabel: "0 of 3 ready",
+      hasVisuals: true,
+    });
+
+    // Writing stage when only picture piece was already abandoned hides Visuals and omits raw Pictures count.
+    const writingWithOnlyAbandonedImage = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 2,
+        written: 1,
+        pictured: 0,
+        needPictures: 1,
+        withoutPicture: ["x-image-1"],
+        ready: 0,
+      },
+    });
+    expect(liveMonthGeneration(writingWithOnlyAbandonedImage)).toMatchObject({
+      stage: "writing",
+      title: "Writing your posts",
+      pill: "Writing posts (1 of 2)",
+      detail:
+        "Words 1 of 2 · 1 without picture. Posts appear on Calendar as they are ready.",
+      countLabel: "0 of 2 ready",
+      hasVisuals: false,
+    });
+  });
+
+  it("returns null when ready, stuck, blocked, unapproved, paused, or out of credits", () => {
+    expect(
+      liveMonthGeneration(
+        cmoOverview({
+          ...approved,
+          production: { ...production, state: "ready" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      liveMonthGeneration(
+        cmoOverview({
+          ...approved,
+          production: { ...production, state: "stuck" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      liveMonthGeneration(
+        cmoOverview({
+          ...approved,
+          subscriptionActive: false,
+          production: { ...production, state: "running" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      liveMonthGeneration(
+        cmoOverview({
+          approvedStrategy: null,
+          production: { ...production, state: "running" },
+        }),
+      ),
+    ).toBeNull();
   });
 });

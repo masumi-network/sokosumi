@@ -76,15 +76,54 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
         plans={cmoPlans}
         actions={{
           loadState: async () => ({ overview, messages: [] }),
+          loadChatWork: async () => [],
+          loadChatWorkText: async () => null,
+          loadChatWorkTable: async () => null,
           sendMessage: async () => {},
           skipSubscription: async () => ({ error: null }),
+          loadSeo: async () => null,
+          searchKeywords: async () => ({ search: null, error: null }),
+          setSeoSuggestionStatus: async () => null,
+          markLandingPageLive: async () => ({ note: null, error: null }),
+          askCusoForArticles: async () => null,
           loadPieceText: async () => null,
           approveStrategy: same,
+          requestStrategy: result,
           setAdBudget: result,
           revertUpdate: same,
           saveBrandBrain: same,
           retryLearning: result,
           pauseEntry: same,
+          approveDraft: result,
+          readTikTokCreator: async () => ({ creator: null, error: null }),
+          declineDraft: result,
+          editDraft: result,
+          pictures: {
+            loadPictures: async () => ({
+              groups: [],
+              networks: [],
+              months: [],
+            }),
+          },
+          competitors: {
+            loadCompetitors: async () => null,
+            addCompetitor: async () => ({ competitors: null, error: null }),
+            updateCompetitor: async () => ({ competitors: null, error: null }),
+            removeCompetitor: async () => ({ competitors: null, error: null }),
+            addMoveToStrategy: async () => ({ competitors: null, error: null }),
+          },
+          trends: {
+            loadWatchlist: async () => ({ watchlist: null, error: null }),
+            addSource: async () => ({
+              source: null,
+              watchlist: null,
+              error: null,
+            }),
+            removeSource: async () => ({ removedId: null, error: null }),
+            loadBreakouts: async () => ({ data: null, error: null }),
+            loadPost: async () => ({ post: null, error: null }),
+            refresh: async () => ({ summary: null, error: null }),
+          },
           connectChannel: none,
           addMailingList: result,
           connectMeasurement: none,
@@ -93,6 +132,8 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
           setAdCampaignStatus: result,
           loadAdCampaigns: async () => [],
           startOver: async () => null,
+          setTimeZone: async () => null,
+          markUpgradeSeen: async () => undefined,
           startTopUp: none,
           subscribe: none,
           changePlan: async () => ({ change: null, error: null }),
@@ -127,7 +168,7 @@ it("shows the upgraded plan at once and its credits once Polar's order lands", a
   core = subscribed({ tier: "growth", availableCredits: 17_500 });
   await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
-  expect(text()).toContain("17500");
+  expect(text()).toContain("17,500");
 });
 
 it("shows a scheduled downgrade as soon as the change returns", async () => {

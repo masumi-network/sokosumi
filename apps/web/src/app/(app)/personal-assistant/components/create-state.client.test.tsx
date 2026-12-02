@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,39 +18,41 @@ vi.mock("@/lib/actions/soko-bot/action", () => ({
   createSokoBotAction: (...args: unknown[]) => createMock(...args),
 }));
 
-// Whether the mocked picker finishes its first set on mount.
-let pickerLoadsOnMount = true;
-const owl = { id: "owl-1", imageUrl: "https://blob.test/owl-1.png" };
+vi.mock("./avatar-studio.client", () => ({
+  AvatarStudio: ({
+    code,
+    onChange,
+    compact,
+    onMoreDetailsChange,
+  }: {
+    code: string | null;
+    onChange: (code: string) => void;
+    compact?: boolean;
+    onMoreDetailsChange?: (open: boolean) => void;
+  }) => (
+    <div
+      data-testid="avatar-studio"
+      data-compact={String(!!compact)}
+      data-code={code ?? ""}
+    >
+      <button type="button" onClick={() => onChange("v1-owl")}>
+        owl look
+      </button>
+      <button type="button" onClick={() => onMoreDetailsChange?.(true)}>
+        open details
+      </button>
+      <button type="button" onClick={() => onMoreDetailsChange?.(false)}>
+        close details
+      </button>
+    </div>
+  ),
+}));
 
-vi.mock("./avatar-picker.client", async () => {
-  const { useEffect } = await import("react");
-  return {
-    // Picks the first avatar on mount, as the real picker does for a new bot.
-    AvatarPicker: ({
-      onChange,
-      onLoadingChange,
-    }: {
-      onChange: (avatar: { id: string; imageUrl: string }) => void;
-      onLoadingChange?: (loading: boolean) => void;
-    }) => {
-      useEffect(() => {
-        if (!pickerLoadsOnMount) return;
-        onLoadingChange?.(false);
-        onChange(owl);
-      }, [onChange, onLoadingChange]);
-      return (
-        <div data-testid="avatar-picker">
-          <button type="button" onClick={() => onChange(owl)}>
-            owl
-          </button>
-          <button type="button" onClick={() => onLoadingChange?.(false)}>
-            set loaded
-          </button>
-        </div>
-      );
-    },
-  };
-});
+vi.mock("@/components/soko-bot/lazy-live-bot-avatar.client", () => ({
+  LiveBotAvatarLazy: ({ code }: { code: string }) => (
+    <span data-testid="mini-preview" data-code={code} />
+  ),
+}));
 
 vi.mock("@/components/aurora-orb", () => ({
   AuroraOrb: () => <div data-testid="orb" />,
@@ -70,7 +72,6 @@ function renderCreate() {
 
 describe("CreateState", () => {
   afterEach(() => {
-    pickerLoadsOnMount = true;
     pushMock.mockClear();
     vi.useRealTimers();
   });
@@ -90,22 +91,127 @@ describe("CreateState", () => {
       screen.getByRole("heading", { name: "Name your Soko Bot" }),
     ).toBeTruthy();
     expect(screen.getByRole("list", { name: "Step 1 of 3" })).toBeTruthy();
-    // The pictures already load behind the first step.
-    expect(screen.getByTestId("avatar-picker")).toBeTruthy();
+    // The studio already loads behind the first step.
+    expect(await screen.findByTestId("avatar-studio")).toBeTruthy();
     expect(
-      screen.queryByRole("heading", { name: "Pick a picture for Atlas" }),
+      screen.queryByRole("heading", { name: "Choose a look for Atlas" }),
     ).toBeNull();
 
     await user.type(screen.getByLabelText("Name"), "Atlas");
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(
-      screen.getByRole("heading", { name: "Pick a picture for Atlas" }),
+      screen.getByRole("heading", { name: "Choose a look for Atlas" }),
     ).toBeTruthy();
     expect(screen.getByRole("list", { name: "Step 2 of 3" })).toBeTruthy();
+    // Setup shows the short studio; the full one is in the Change-look dialog.
+    expect(screen.getByTestId("avatar-studio")).toHaveAttribute(
+      "data-compact",
+      "true",
+    );
 
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByLabelText("Name")).toHaveValue("Atlas");
+  });
+
+  it("says on the picture step that the bot, not the picture, spends credits", async () => {
+    const user = userEvent.setup();
+    renderCreate();
+
+    await user.type(screen.getByLabelText("Name"), "Atlas");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(
+      screen.getByText(
+        "Atlas uses your credits while it works. You can set a daily limit in Atlas's settings.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("keeps Back beside Create in the pinned bar on the picture step", async () => {
+    const user = userEvent.setup();
+    renderCreate();
+
+    await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
+
+    const back = screen.getByRole("button", { name: "Back" });
+    const create = screen.getByRole("button", { name: "Create Atlas" });
+    // One pinned row: Back stays on screen while the pictures scroll.
+    expect(back.parentElement).toBe(create.parentElement);
+    expect(back.parentElement?.className).toContain("sticky");
+  });
+
+  // With More details open the big preview is scrolled away; each pick shows here instead.
+  it("shows a live mini preview beside Back while More details is open", async () => {
+    const user = userEvent.setup();
+    renderCreate();
+    await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
+    expect(screen.queryByTestId("mini-preview")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "open details" }));
+    await user.click(screen.getByRole("button", { name: "owl look" }));
+    const mini = screen.getByTestId("mini-preview");
+    expect(mini).toHaveAttribute("data-code", "v1-owl");
+    // In the pinned bar, beside Back and Create.
+    expect(mini.closest(".sticky")).toBe(
+      screen.getByRole("button", { name: "Back" }).parentElement,
+    );
+
+    await user.click(screen.getByRole("button", { name: "close details" }));
+    expect(screen.queryByTestId("mini-preview")).toBeNull();
+  });
+
+  // The mini avatar takes room from Create; Back gives it back as an icon, so a
+  // long name fits as well as with More details closed.
+  it("shrinks Back to its icon while More details is open, keeping its name", async () => {
+    const user = userEvent.setup();
+    renderCreate();
+    await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
+    const back = screen.getByRole("button", { name: "Back" });
+    expect(within(back).getByText("Back")).not.toHaveClass("sr-only");
+
+    await user.click(screen.getByRole("button", { name: "open details" }));
+    expect(back).toHaveAccessibleName("Back");
+    expect(back).toHaveClass("size-10");
+    expect(within(back).getByText("Back")).toHaveClass("sr-only");
+
+    await user.click(screen.getByRole("button", { name: "close details" }));
+    expect(within(back).getByText("Back")).not.toHaveClass("sr-only");
+  });
+
+  it("says a name is needed in the page, not a browser bubble, when it is empty", async () => {
+    const user = userEvent.setup();
+    renderCreate();
+    const input = screen.getByLabelText("Name");
+
+    // Without `noValidate` the browser blocks the submit with its own bubble first.
+    expect(input).toBeRequired();
+    expect(input.closest("form")).toHaveAttribute("novalidate");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription("Enter a name.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a name.");
+    expect(input).toHaveFocus();
+  });
+
+  it("says a name is needed when it holds only spaces", async () => {
+    const user = userEvent.setup();
+    renderCreate();
+    const input = screen.getByLabelText("Name");
+
+    await user.type(input, "   ");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(
+      screen.getByRole("heading", { name: "Name your Soko Bot" }),
+    ).toBeTruthy();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription("Enter a name.");
+    expect(input).toHaveFocus();
+
+    await user.type(input, "Atlas");
+    expect(input).not.toHaveAttribute("aria-invalid");
   });
 
   it("moves focus into each step, since the old step hides the focused control", async () => {
@@ -114,7 +220,7 @@ describe("CreateState", () => {
 
     await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
     expect(
-      screen.getByRole("heading", { name: "Pick a picture for Atlas" }),
+      screen.getByRole("heading", { name: "Choose a look for Atlas" }),
     ).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "Back" }));
@@ -138,19 +244,21 @@ describe("CreateState", () => {
       expect(label).toHaveClass("truncate");
       expect(label.closest("button")).toHaveAccessibleName(`Create ${name}`);
       expect(
-        screen.getByRole("heading", { name: `Pick a picture for ${name}` }),
+        screen.getByRole("heading", { name: `Choose a look for ${name}` }),
       ).toHaveClass("wrap-anywhere");
     },
   );
 
-  it("locks the pictures while the bot is being created", async () => {
+  it("locks the studio while the bot is being created", async () => {
     const user = userEvent.setup();
     const created = Promise.withResolvers();
     createMock.mockReturnValue(created.promise);
     renderCreate();
 
     await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
-    const pictures = screen.getByTestId("avatar-picker").closest("fieldset");
+    const pictures = (await screen.findByTestId("avatar-studio")).closest(
+      "fieldset",
+    );
     expect(pictures).not.toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "Create Atlas" }));
@@ -181,93 +289,116 @@ describe("CreateState", () => {
     );
   });
 
-  it("offers no way to create without a picture", async () => {
+  it("picks an initial avatar code when entering the picture step", async () => {
     const user = userEvent.setup();
-    pickerLoadsOnMount = false;
     renderCreate();
 
-    await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
-    expect(
-      screen.queryByRole("button", { name: /without a picture/ }),
-    ).toBeNull();
-    // Loaded with nothing picked: Create waits for a picture.
-    await user.click(screen.getByRole("button", { name: "set loaded" }));
-    expect(screen.getByRole("button", { name: "Create Atlas" })).toBeDisabled();
-  });
-
-  it("holds Create while the pictures load", async () => {
-    const user = userEvent.setup();
-    pickerLoadsOnMount = false;
-    createMock.mockClear();
-    const created = Promise.withResolvers();
-    createMock.mockReturnValue(created.promise);
-    renderCreate();
-
-    await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
-    const createButton = screen.getByRole("button", { name: "Create Atlas" });
-    expect(createButton).toBeDisabled();
-    await user.click(createButton);
-    expect(createMock).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("button", { name: "set loaded" }));
-    await user.click(screen.getByRole("button", { name: "owl" }));
-    expect(createButton).not.toBeDisabled();
-    // A create left pending holds every later transition in this worker.
-    await act(async () =>
-      created.resolve({ ok: false, error: { message: "stopped" } }),
+    expect(await screen.findByTestId("avatar-studio")).toHaveAttribute(
+      "data-code",
+      "",
     );
+    await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
+    const studio = await screen.findByTestId("avatar-studio");
+    expect(studio.getAttribute("data-code")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create Atlas" })).toBeEnabled();
   });
 
-  it("creates the bot with the name from the first step, on the browser's clock", async () => {
+  it("creates the bot with the look picked in the studio", async () => {
     // The reveal holds the transition for 1.5s; run it out before the end.
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout"] });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     createMock.mockResolvedValue({
       ok: true,
-      value: { id: "bot-1", name: "Atlas" },
+      value: {
+        id: "bot-1",
+        name: "Atlas",
+        userId: "u1",
+        avatarSeed: null,
+        avatarCode: "v1-owl",
+        avatarImageUrl: "https://blob.test/o.png",
+      },
     });
     renderCreate();
 
     await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
+    await user.click(await screen.findByRole("button", { name: "owl look" }));
     await user.click(screen.getByRole("button", { name: "Create Atlas" }));
 
     expect(createMock).toHaveBeenCalledWith({
       input: {
         name: "Atlas",
-        avatarId: "owl-1",
+        avatarCode: "v1-owl",
+        // Its stand-up and wraps run on the browser's clock, not Core's default.
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
     });
     expect(await screen.findByText("Meet Atlas")).toBeTruthy();
     // Opened from Soko Bots, not setup: the bot still says hello in its room.
     expect(openNewSokoBotRoom).toHaveBeenCalledWith("bot-1");
-    await act(() => vi.advanceTimersByTimeAsync(1500));
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
     expect(pushMock).toHaveBeenCalled();
   });
 
-  it("creates the bot with the picked picture", async () => {
-    // The reveal holds the transition for 1.5s; run it out before the end.
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout"] });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    createMock.mockResolvedValue({
-      ok: true,
-      value: { id: "bot-1", name: "Atlas", userId: "u1", avatarSeed: null },
+  it("keeps Create disabled over the Avatar Studio loading placeholder until the preview mounts", async () => {
+    const user = userEvent.setup();
+    vi.resetModules();
+    const loadGate = Promise.withResolvers<void>();
+    vi.doMock("next/dynamic", async () => {
+      const React = await import("react");
+      return {
+        default: (
+          loader: () => Promise<{ default: React.ComponentType<unknown> }>,
+          options?: { loading?: () => React.ReactNode },
+        ) => {
+          return function DeferredDynamic(props: Record<string, unknown>) {
+            const [Loaded, setLoaded] = React.useState<{
+              Comp: React.ComponentType<Record<string, unknown>>;
+            } | null>(null);
+            React.useEffect(() => {
+              let cancelled = false;
+              void loadGate.promise
+                .then(() => loader())
+                .then((mod) => {
+                  if (!cancelled) {
+                    setLoaded({
+                      Comp: mod.default as React.ComponentType<
+                        Record<string, unknown>
+                      >,
+                    });
+                  }
+                });
+              return () => {
+                cancelled = true;
+              };
+            }, []);
+            if (!Loaded) {
+              return options?.loading ? options.loading() : null;
+            }
+            const Comp = Loaded.Comp;
+            return React.createElement(Comp, props);
+          };
+        },
+      };
     });
-    renderCreate();
+    const { CreateState: DeferredCreateState } = await import(
+      "./create-state.client"
+    );
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <DeferredCreateState paidByOrganization={false} />
+      </NextIntlClientProvider>,
+    );
 
     await user.type(screen.getByLabelText("Name"), "Atlas{Enter}");
-    await user.click(screen.getByRole("button", { name: "owl" }));
-    await user.click(screen.getByRole("button", { name: "Create Atlas" }));
+    expect(screen.queryByTestId("avatar-studio")).toBeNull();
+    expect(screen.getByRole("button", { name: "Create Atlas" })).toBeDisabled();
 
-    expect(createMock).toHaveBeenCalledWith({
-      input: {
-        name: "Atlas",
-        avatarId: "owl-1",
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      },
+    await act(async () => {
+      loadGate.resolve();
+      await Promise.resolve();
     });
-    expect(await screen.findByText("Meet Atlas")).toBeTruthy();
-    await act(() => vi.advanceTimersByTimeAsync(1500));
-    expect(pushMock).toHaveBeenCalled();
+    expect(await screen.findByTestId("avatar-studio")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create Atlas" })).toBeEnabled();
+    vi.doUnmock("next/dynamic");
   });
 });

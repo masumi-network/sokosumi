@@ -21,7 +21,7 @@ One fresh session carries one row of `apps/apple/PARITY.md` from `Todo` to merge
    - Without one: exactly one open row PR is this session's PR; go to step 5. More than one: stop and ask the user which row, or to start with a row id.
 
    Done when you know whether this session's row already has an open PR.
-3. **Pick the row.** With a row id: that row, when its status is exactly `Todo` and its dependencies are `Done` or `Merged`; otherwise stop and report why. Without one: the first Work order entry that qualifies and has no open row PR; `node apps/apple/scripts/parity-status.mjs` lists them, with open row PRs and merged rows still `In review`. Never take M6. No `Todo` left: open one docs PR marking the last row `Done`, then stop.
+3. **Pick the row.** With a row id: that row, when its status is exactly `Todo` and its dependencies are `Done` or `Merged`; otherwise stop and report why. Without one: the first Work order entry that qualifies and has no open row PR; `node apps/apple/scripts/parity-status.mjs` lists them, with open row PRs and merged rows still `In review`. Before recommending a row, also report, with a proposed fix each: `Todo` rows missing from the Work order (they are never picked), Work order entries that are not `Todo`, rows parked outside `Todo` that are Apple work, and row links to web or Core files that no longer exist. Never take M6. No `Todo` left: open one docs PR marking the last row `Done`, then stop.
 4. **Dispatch one subagent** (`general-purpose`, `isolation: worktree`, background) with the brief below, filled in for the row. When it reports, relay to the user: the PR link, the render, the deviations from web, and anything that needs their decision. Show the render with `SendUserFile`.
 5. **Shepherd the PR until the user merges it.** CI skips draft PRs, so mark the PR ready for review (`gh pr ready <PR>`) once the subagent reports, then watch CI with a Monitor. Notify the user when the PR is up and when CI is green. For each review:
    - verify every claim against the code;
@@ -48,7 +48,7 @@ Fill in every item. Name concrete files and SHAs, and keep claims about web beha
   - this row's Status cell set to ``In review — branch `claude/apple-parity-<row>-<slug>` ``, with corrected text; its status lives in that cell only, and step 6 writes the PR number once it has merged;
   - a slice section appended to `PARITY-LOG.md`, which holds the row's notes;
   - this row's id removed from the Work order;
-  - `node --test scripts/ci/__tests__/apple-parity.test.mjs` passing.
+  - `pnpm exec vitest run scripts/ci/__tests__/apple-parity.test.mjs` passing.
 
   A parallel session edits the same files. `PARITY-LOG.md` merges by union; resolve a `PARITY.md` conflict by keeping both sides' rows.
 - **Done**: the checks in VISION.md's "Iteration loop" pass, with exact commands and counts recorded. Re-run the known-flaky tests, which fail more often while another session builds; never disable them. Close any test host. Keep the worktree's derived data until the PR merges, so review fixes rebuild incrementally.

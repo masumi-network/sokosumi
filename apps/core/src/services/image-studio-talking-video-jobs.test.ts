@@ -1,0 +1,1629 @@
+import { convertCreditsToCents } from "@sokosumi/utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { expectCoreLog } from "@/test/core-log";
+
+/**
+ * A talking video rides the image job's row, lease, quote and webhook. What is
+ * new is that Core edits the presenter's clip before storing it, and that a
+ * clip without word timings is sent on for captions on the same row.
+ */
+
+const {
+  jobCreateMock,
+  jobFindUniqueMock,
+  jobFindUniqueOrThrowMock,
+  jobUpdateMock,
+  jobUpdateManyMock,
+  getEnvMock,
+  submitToQueueMock,
+  fetchQueueStatusMock,
+  uploadReferenceMock,
+  downloadMediaMock,
+  requireProjectAccessMock,
+  getBalanceMock,
+  speakVoiceoverMock,
+  writeHookLineMock,
+  writeBrollPromptMock,
+  timeSpokenWordsMock,
+  editTalkingVideoMock,
+  projectFindUniqueMock,
+  captureSitePageMock,
+  loadEndCardMock,
+  fetchQueueResultMock,
+  readAssetBytesMock,
+  putMock,
+  jobCreateManyMock,
+  assetCreateMock,
+  startCmoProductionMock,
+} = vi.hoisted(() => ({
+  startCmoProductionMock: vi.fn(),
+  jobCreateMock: vi.fn(),
+  jobFindUniqueMock: vi.fn(),
+  jobFindUniqueOrThrowMock: vi.fn(),
+  jobUpdateMock: vi.fn(),
+  jobUpdateManyMock: vi.fn(),
+  getEnvMock: vi.fn(),
+  submitToQueueMock: vi.fn(),
+  fetchQueueStatusMock: vi.fn(),
+  uploadReferenceMock: vi.fn(),
+  downloadMediaMock: vi.fn(),
+  requireProjectAccessMock: vi.fn(),
+  getBalanceMock: vi.fn(),
+  speakVoiceoverMock: vi.fn(),
+  writeHookLineMock: vi.fn(),
+  writeBrollPromptMock: vi.fn(),
+  timeSpokenWordsMock: vi.fn(),
+  projectFindUniqueMock: vi.fn(),
+  captureSitePageMock: vi.fn(),
+  loadEndCardMock: vi.fn(),
+  fetchQueueResultMock: vi.fn(),
+  readAssetBytesMock: vi.fn(),
+  editTalkingVideoMock: vi.fn(),
+  putMock: vi.fn(),
+  jobCreateManyMock: vi.fn(),
+  assetCreateMock: vi.fn(),
+}));
+
+vi.mock("@vercel/blob", () => ({ put: putMock }));
+vi.mock("@/services/cmo-cuso.service", () => ({
+  startCmoProductionForProject: startCmoProductionMock,
+}));
+vi.mock("@/helpers/task-credits", async () => ({
+  ...(await vi.importActual<typeof import("@/helpers/task-credits")>(
+    "@/helpers/task-credits",
+  )),
+  createTaskEventTransaction: vi.fn(async () => "transaction-1"),
+}));
+vi.mock("@/services/image-studio-drive.service", () => ({
+  publishStudioAssetToFiles: vi.fn(),
+}));
+vi.mock("@sokosumi/database/repositories", () => ({
+  creditBucketRepository: { getNetworkBalance: getBalanceMock },
+}));
+vi.mock("@/config/env", () => ({
+  getEnv: getEnvMock,
+  getBetterAuthPublicBaseUrl: () => "http://localhost:3001",
+}));
+vi.mock("@/lib/db/prisma", () => {
+  const client = {
+    projectImageJob: {
+      aggregate: vi.fn().mockResolvedValue({ _sum: { chargedCents: null } }),
+      count: vi.fn().mockResolvedValue(0),
+      create: jobCreateMock,
+      findUnique: jobFindUniqueMock,
+      findUniqueOrThrow: jobFindUniqueOrThrowMock,
+      update: jobUpdateMock,
+      updateMany: jobUpdateManyMock,
+      createMany: jobCreateManyMock,
+    },
+    project: { findUnique: projectFindUniqueMock },
+    projectImageAsset: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: assetCreateMock,
+    },
+  };
+  return { default: client };
+});
+vi.mock("@/lib/db/transaction", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/db/transaction")>(
+    "@/lib/db/transaction",
+  )),
+  serializableTransaction: async (run: (tx: unknown) => Promise<unknown>) =>
+    await run((await import("@/lib/db/prisma")).default),
+}));
+vi.mock("@/lib/image-studio/access", () => ({
+  requireProjectAccess: requireProjectAccessMock,
+  requireProjectAccessForUser: requireProjectAccessMock,
+}));
+vi.mock("@/lib/image-studio/fal-client", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/image-studio/fal-client")>(
+    "@/lib/image-studio/fal-client",
+  )),
+  submitToQueue: submitToQueueMock,
+  fetchQueueStatus: fetchQueueStatusMock,
+  uploadReference: uploadReferenceMock,
+  downloadMedia: downloadMediaMock,
+  fetchQueueResult: fetchQueueResultMock,
+}));
+vi.mock("@/lib/image-studio/talking-video-brand", () => ({
+  captureTalkingVideoSitePage: captureSitePageMock,
+  loadTalkingVideoEndCard: loadEndCardMock,
+}));
+vi.mock("@/lib/image-studio/reference-files", () => ({
+  requireStudioReferenceFiles: vi.fn(
+    async ({ resourceIds }: { resourceIds: string[] }) => resourceIds,
+  ),
+}));
+vi.mock("@/lib/soko-bot/voiceover", () => ({
+  speakVoiceover: speakVoiceoverMock,
+}));
+vi.mock("@/services/talking-video-scripts.service", () => ({
+  writeTalkingVideoHookLine: writeHookLineMock,
+  writeTalkingVideoBrollPrompt: writeBrollPromptMock,
+}));
+vi.mock("@/lib/image-studio/talking-video-words", () => ({
+  timeSpokenWords: timeSpokenWordsMock,
+}));
+vi.mock("@/lib/image-studio/talking-video-edit", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/image-studio/talking-video-edit")
+  >("@/lib/image-studio/talking-video-edit")),
+  editTalkingVideo: editTalkingVideoMock,
+}));
+vi.mock("@/services/image-studio-assets.service", () => ({
+  readAssetBytes: readAssetBytesMock,
+}));
+
+import type { MainnetScope } from "@/lib/db/network-scope";
+import { TALKING_VIDEO_PRESENTERS } from "@/lib/image-studio/talking-video";
+import {
+  createTalkingVideoJob,
+  failImageJob,
+  reconcileJob,
+  requestVideoShape,
+  settleWithMedia,
+} from "@/services/image-studio-jobs.service";
+
+/** The charge's Network, handed down as the entry point would. */
+const scope = { network: "mainnet" } as MainnetScope;
+
+/** 130 characters: quoted at 10 seconds. */
+const SCRIPT = `${"Stop scrolling. ".repeat(8)}ok`;
+const PRESENTER = TALKING_VIDEO_PRESENTERS[0]!;
+const WORDS = [
+  { text: "Stop", start: 0.1, end: 0.4 },
+  { text: "scrolling.", start: 0.45, end: 1 },
+];
+
+const BASE_INPUT = {
+  projectId: "project-1",
+  workspaceId: "workspace-1",
+  userId: "user-1",
+  script: SCRIPT,
+  voice: "Sarah",
+  languageCode: "en",
+  presenter: { kind: "stock" as const, id: PRESENTER.id },
+  idempotencyKey: "key-abcdefgh",
+};
+
+let stored: Record<string, unknown> = {};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  assetCreateMock.mockImplementation(async ({ data }) => ({
+    id: "asset-1",
+    ...data,
+  }));
+  jobCreateManyMock.mockResolvedValue({ count: 1 });
+  getEnvMock.mockReturnValue({
+    FAL_KEY: "k",
+    IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "studio-private-store-token",
+  });
+  requireProjectAccessMock.mockResolvedValue({
+    projectId: "project-1",
+    workspaceId: "workspace-1",
+    userId: "user-1",
+    organizationId: null,
+  });
+  getBalanceMock.mockResolvedValue(10_000_000_000_000n);
+  jobFindUniqueMock.mockResolvedValue(null);
+  jobCreateMock.mockImplementation(async ({ data }) => {
+    stored = {
+      id: "job-1",
+      status: "PENDING",
+      submitAttempts: 0,
+      pendingMediaUrl: null,
+      createdAt: new Date(),
+      ...data,
+    };
+    return stored;
+  });
+  jobFindUniqueOrThrowMock.mockImplementation(async () => stored);
+  jobUpdateMock.mockImplementation(async ({ data }) => ({
+    ...stored,
+    ...data,
+  }));
+  jobUpdateManyMock.mockResolvedValue({ count: 1 });
+  submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-1" });
+  speakVoiceoverMock.mockResolvedValue({
+    bytes: new Uint8Array([1, 2, 3]),
+    costUsd: 0.01,
+    durationSeconds: 8.4,
+    sentences: [],
+  });
+  timeSpokenWordsMock.mockResolvedValue(WORDS);
+  projectFindUniqueMock.mockResolvedValue({
+    id: "project-1",
+    name: "Roastery",
+    logo: null,
+    websiteUrl: null,
+  });
+  captureSitePageMock.mockResolvedValue(null);
+  loadEndCardMock.mockResolvedValue(null);
+  writeHookLineMock.mockResolvedValue("Stop the scroll");
+  putMock.mockResolvedValue({
+    pathname: "projects/project-1/image-studio/job-1-voice.mp3",
+  });
+  uploadReferenceMock.mockResolvedValue(
+    "https://v3b.fal.media/files/voice.mp3",
+  );
+});
+
+describe("starting a talking video that shows the site", () => {
+  beforeEach(() => {
+    projectFindUniqueMock.mockResolvedValue({
+      websiteUrl: "https://roastery.example",
+    });
+  });
+
+  it("quotes the cut-out and keeps the site's screenshot", async () => {
+    captureSitePageMock.mockResolvedValue(new Uint8Array([5]));
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+
+    await createTalkingVideoJob(BASE_INPUT);
+
+    expect(jobCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        settings: expect.objectContaining({ siteShots: true }),
+        // 10 s: the cut-out adds about 10 cents.
+        chargedCents: convertCreditsToCents(62),
+      }),
+    });
+    expect(captureSitePageMock).toHaveBeenCalledWith(
+      "https://roastery.example",
+      "phone",
+    );
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          settings: expect.objectContaining({
+            siteShots: true,
+            sitePagePathname: "projects/project-1/image-studio/job-1-site.jpg",
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("takes the cut-out off the charge when the site does not load", async () => {
+    await createTalkingVideoJob(BASE_INPUT);
+
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          settings: expect.objectContaining({
+            siteShots: false,
+            sitePagePathname: null,
+          }),
+          chargedCents: convertCreditsToCents(52),
+        }),
+      }),
+    );
+  });
+
+  it("leaves the site out when the caller turned it off", async () => {
+    await createTalkingVideoJob({ ...BASE_INPUT, siteShots: false });
+
+    expect(jobCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        settings: expect.objectContaining({ siteShots: false }),
+        chargedCents: convertCreditsToCents(52),
+      }),
+    });
+    expect(captureSitePageMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("starting a talking video with extras", () => {
+  /** A hook of four seconds: room for the presenter's first second and a clip. */
+  const LONG_HOOK = [
+    { text: "Your", start: 0.1, end: 0.6 },
+    { text: "inbox", start: 0.7, end: 1.6 },
+    { text: "is", start: 1.7, end: 2.4 },
+    { text: "full.", start: 2.5, end: 4 },
+    { text: "Stop.", start: 4.6, end: 5 },
+  ];
+
+  it("quotes them and starts the clip and the music beside the presenter", async () => {
+    timeSpokenWordsMock.mockResolvedValue(LONG_HOOK);
+    writeBrollPromptMock.mockResolvedValue("Hands on a laptop at a desk.");
+    submitToQueueMock.mockImplementation(
+      async ({ model }: { model: string }) => ({
+        kind: "queued",
+        requestId: model.includes("wan")
+          ? "fal-broll"
+          : model.includes("lyria")
+            ? "fal-music"
+            : "fal-1",
+      }),
+    );
+
+    await createTalkingVideoJob({ ...BASE_INPUT, broll: true, music: true });
+
+    expect(jobCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        // 52 for the video, 50 for the clip, 10 for the music.
+        chargedCents: convertCreditsToCents(112),
+      }),
+    });
+    expect(submitToQueueMock).toHaveBeenCalledWith({
+      model: "fal-ai/wan-25-preview/text-to-video",
+      input: expect.objectContaining({
+        prompt: "Hands on a laptop at a desk.",
+        aspect_ratio: "9:16",
+        resolution: "720p",
+        duration: "5",
+      }),
+      webhookUrl: null,
+    });
+    expect(submitToQueueMock).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "fal-ai/lyria2", webhookUrl: null }),
+    );
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          settings: expect.objectContaining({
+            brollRequestId: "fal-broll",
+            musicRequestId: "fal-music",
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("makes no clip for a hook too short to show one, and does not charge for it", async () => {
+    writeBrollPromptMock.mockResolvedValue("Hands on a laptop at a desk.");
+    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-1" });
+
+    await createTalkingVideoJob({ ...BASE_INPUT, broll: true });
+
+    expect(writeBrollPromptMock).not.toHaveBeenCalled();
+    expect(submitToQueueMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ model: "fal-ai/wan-25-preview/text-to-video" }),
+    );
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          settings: expect.objectContaining({ broll: false }),
+          chargedCents: convertCreditsToCents(52),
+        }),
+      }),
+    );
+  });
+
+  it("takes an extra that could not be started off the charge", async () => {
+    timeSpokenWordsMock.mockResolvedValue(LONG_HOOK);
+    writeBrollPromptMock.mockResolvedValue(null);
+    submitToQueueMock
+      .mockResolvedValueOnce({ kind: "rejected", status: 422 })
+      .mockResolvedValue({ kind: "queued", requestId: "fal-1" });
+
+    await createTalkingVideoJob({ ...BASE_INPUT, broll: true, music: true });
+
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          settings: expect.objectContaining({ broll: false, music: false }),
+          chargedCents: convertCreditsToCents(52),
+        }),
+      }),
+    );
+  });
+});
+
+describe("starting a talking video", () => {
+  it("quotes the script, keeps the voice and sends the photo with it", async () => {
+    await createTalkingVideoJob(BASE_INPUT);
+
+    expect(jobCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        kind: "TALKING_VIDEO",
+        model: "heygen/avatar-6/turbo/image-to-video",
+        prompt: SCRIPT,
+        settings: {
+          aspectRatio: "9:16",
+          durationSeconds: 10,
+          resolution: "1080p",
+          voice: "Sarah",
+          presenterId: PRESENTER.id,
+          languageCode: "en",
+          words: [],
+          hookLine: null,
+          siteShots: false,
+          sitePagePathname: null,
+          broll: false,
+          brollRequestId: null,
+          music: false,
+          musicRequestId: null,
+          format: null,
+          picturePathnames: [],
+          shape: "9:16",
+          shapes: [],
+          sourceJobId: null,
+          siteDesktopPagePathname: null,
+        },
+        // 10 s at $0.05, plus the voice and timing its words.
+        chargedCents: convertCreditsToCents(52),
+      }),
+    });
+    expect(speakVoiceoverMock).toHaveBeenCalledWith({
+      text: SCRIPT,
+      voice: "Sarah",
+      languageCode: "en",
+    });
+    expect(timeSpokenWordsMock).toHaveBeenCalledWith({
+      audioUrl: "https://v3b.fal.media/files/voice.mp3",
+      script: SCRIPT,
+      languageCode: "en",
+    });
+    // The spoken length replaces the quoted one; the quote stays as shown.
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          voiceBlobPathname: "projects/project-1/image-studio/job-1-voice.mp3",
+          settings: expect.objectContaining({
+            durationSeconds: 9,
+            words: WORDS,
+            hookLine: "Stop the scroll",
+          }),
+        },
+      }),
+    );
+    expect(submitToQueueMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "heygen/avatar-6/turbo/image-to-video",
+        input: {
+          image_url: PRESENTER.imageUrl,
+          audio_url: "https://v3b.fal.media/files/voice.mp3",
+          resolution: "1080p",
+        },
+      }),
+    );
+  });
+
+  it("records consent with a person's own photo", async () => {
+    const consentAt = new Date("2026-11-18T10:00:00Z");
+    jobFindUniqueOrThrowMock.mockRejectedValue(new Error("stop before send"));
+
+    await expect(
+      createTalkingVideoJob({
+        ...BASE_INPUT,
+        presenter: {
+          kind: "file",
+          fileId: "9b2f6c0e-6f0e-4b56-9d59-1d1c9c7a7b11",
+          actor: { kind: "soko_bot", userId: "user-1", organizationId: null },
+          consentAt,
+        },
+      }),
+    ).rejects.toThrow("stop before send");
+
+    expect(jobCreateMock.mock.calls[0]![0].data).toMatchObject({
+      referenceFileIds: ["9b2f6c0e-6f0e-4b56-9d59-1d1c9c7a7b11"],
+      presenterConsentAt: consentAt,
+      settings: expect.objectContaining({ presenterId: null }),
+    });
+  });
+
+  it("refuses a presenter that is not in the catalog before reserving", async () => {
+    await expect(
+      createTalkingVideoJob({
+        ...BASE_INPUT,
+        presenter: { kind: "stock", id: "nobody" },
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(jobCreateMock).not.toHaveBeenCalled();
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a script that speaks as a customer before reserving", async () => {
+    await expect(
+      createTalkingVideoJob({
+        ...BASE_INPUT,
+        script:
+          "I've been using this planner for a month and it changed my life.",
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(jobCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("fails the job without sending when the voice cannot be made", async () => {
+    speakVoiceoverMock.mockRejectedValue(new Error("voice service down"));
+    const logged = expectCoreLog(
+      "warn",
+      "An image generation failed before it was sent",
+    );
+
+    await createTalkingVideoJob(BASE_INPUT);
+
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    expect(jobUpdateMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "FAILED",
+          failureReason: "voice_unavailable",
+        }),
+      }),
+    );
+    expect(logged).toHaveLength(1);
+  });
+
+  it("reads the voice's length from the mp3 when it comes without timings", async () => {
+    speakVoiceoverMock.mockResolvedValue({
+      // 7.6 s of a 128 kbps mp3.
+      bytes: new Uint8Array(121_600),
+      costUsd: 0.01,
+      durationSeconds: null,
+      sentences: [],
+    });
+
+    await createTalkingVideoJob(BASE_INPUT);
+
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          settings: expect.objectContaining({ durationSeconds: 8 }),
+        }),
+      }),
+    );
+  });
+
+  it("refuses a voice that runs far longer than the quote", async () => {
+    speakVoiceoverMock.mockResolvedValue({
+      bytes: new Uint8Array([1]),
+      costUsd: 0.01,
+      durationSeconds: 21,
+      sentences: [],
+    });
+    expectCoreLog("warn", "An image generation failed before it was sent");
+
+    await createTalkingVideoJob(BASE_INPUT);
+
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("the presenter model's video arriving", () => {
+  const AVATAR_URL = "https://v3b.fal.media/files/avatar.mp4";
+  const waiting = {
+    kind: "TALKING_VIDEO",
+    falRequestId: "fal-1",
+    pendingMediaUrl: null,
+    settings: { languageCode: "de" },
+  };
+
+  it("sends it on for captions when the voice's words were not timed", async () => {
+    jobFindUniqueMock.mockResolvedValue(waiting);
+    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-2" });
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(submitToQueueMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "fal-ai/workflow-utilities/auto-subtitle",
+        input: expect.objectContaining({
+          video_url: AVATAR_URL,
+          language: "de",
+        }),
+      }),
+    );
+    // The lease is taken on the request the video answers.
+    expect(jobUpdateManyMock.mock.calls[0]![0].where).toMatchObject({
+      id: "job-1",
+      falRequestId: "fal-1",
+    });
+    expect(jobUpdateManyMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          falRequestId: "fal-2",
+          pendingMediaUrl: AVATAR_URL,
+        }),
+      }),
+    );
+    expect(downloadMediaMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores a second delivery of the same video once captions are running", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...waiting,
+      falRequestId: "fal-2",
+      pendingMediaUrl: AVATAR_URL,
+    });
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    expect(downloadMediaMock).not.toHaveBeenCalled();
+  });
+
+  it("sends no caption request when another settler holds the lease", async () => {
+    jobFindUniqueMock.mockResolvedValue(waiting);
+    jobUpdateManyMock.mockResolvedValue({ count: 0 });
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("the presenter model's video arriving with word timings", () => {
+  const AVATAR_URL = "https://v3b.fal.media/files/avatar.mp4";
+  const row = {
+    id: "job-1",
+    kind: "TALKING_VIDEO",
+    status: "RUNNING",
+    projectId: "project-1",
+    requestedByUserId: "user-1",
+    falRequestId: "fal-1",
+    idempotencyKey: "key-abcdefgh",
+    pendingMediaUrl: null,
+    settings: { durationSeconds: 9, words: WORDS, hookLine: "Stop the scroll" },
+    asset: null,
+  };
+  const SITE = "projects/project-1/image-studio/job-1-site.jpg";
+  const COLOUR_URL = "https://v3b.fal.media/files/cutout_color.mp4";
+  const ALPHA_URL = "https://v3b.fal.media/files/cutout_alpha.mp4";
+
+  beforeEach(() => {
+    jobFindUniqueMock.mockResolvedValue(row);
+    downloadMediaMock.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      contentType: "video/mp4",
+    });
+    // Stop at the upload: storing is the image job's own, tested path.
+    putMock.mockRejectedValue(new Error("stop at the upload"));
+    jobUpdateMock.mockResolvedValue({
+      statusUnreachableSince: null,
+      resultUnreachableSince: null,
+      authUnreachableSince: null,
+    });
+  });
+
+  it("edits the clip from its words and stores the edit, with no caption request", async () => {
+    const edited = new Uint8Array([7, 7, 7]);
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: edited,
+      durationSeconds: 7.2,
+    });
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+    expect(editTalkingVideoMock).toHaveBeenCalledWith({
+      shape: "9:16",
+      clip: new Uint8Array([9]),
+      words: WORDS,
+      clipSeconds: 9,
+      hookLine: "Stop the scroll",
+    });
+    expect(putMock).toHaveBeenCalledWith(
+      expect.any(String),
+      edited,
+      expect.objectContaining({ contentType: "video/mp4" }),
+    );
+  });
+
+  it("sends the clip on for a cut-out when the site's screenshot is stored", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      settings: { ...row.settings, siteShots: true, sitePagePathname: SITE },
+    });
+    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-2" });
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(submitToQueueMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "veed/video-background-removal/fast",
+        input: { video_url: AVATAR_URL, output_codec: "h264" },
+      }),
+    );
+    expect(jobUpdateManyMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          falRequestId: "fal-2",
+          pendingMediaUrl: AVATAR_URL,
+        }),
+      }),
+    );
+    expect(downloadMediaMock).not.toHaveBeenCalled();
+  });
+
+  it("edits the clip with its matte, the site and the end card once the cut-out is back", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      falRequestId: "fal-2",
+      pendingMediaUrl: AVATAR_URL,
+      settings: { ...row.settings, siteShots: true, sitePagePathname: SITE },
+    });
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "media",
+      media: [{ url: COLOUR_URL }, { url: ALPHA_URL }],
+    });
+    downloadMediaMock.mockImplementation(async (url: string) => ({
+      bytes: new Uint8Array([url === ALPHA_URL ? 2 : 9]),
+      contentType: "video/mp4",
+    }));
+    readAssetBytesMock.mockResolvedValue(new Uint8Array([3]));
+    const endCard = { logo: new Uint8Array([4]), dark: true, text: "x.com" };
+    loadEndCardMock.mockResolvedValue(endCard);
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 8.9,
+    });
+
+    await settleWithMedia(scope, "job-1", COLOUR_URL, undefined, "fal-2");
+
+    // The clip that is edited is the presenter's, not the cut-out's colour file.
+    expect(downloadMediaMock).toHaveBeenCalledWith(
+      AVATAR_URL,
+      expect.any(Number),
+      "video/mp4",
+    );
+    expect(editTalkingVideoMock).toHaveBeenCalledWith({
+      shape: "9:16",
+      clip: new Uint8Array([9]),
+      words: WORDS,
+      clipSeconds: 9,
+      hookLine: "Stop the scroll",
+      site: { alpha: new Uint8Array([2]), page: new Uint8Array([3]) },
+      endCard,
+    });
+    expect(readAssetBytesMock).toHaveBeenCalledWith(SITE);
+  });
+
+  it("lays the clip and the music in once they are made", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      model: "heygen/avatar-6/turbo/image-to-video",
+      prompt: SCRIPT,
+      chargedCents: convertCreditsToCents(112),
+      settings: {
+        ...row.settings,
+        broll: true,
+        brollRequestId: "fal-broll",
+        music: true,
+        musicRequestId: "fal-music",
+      },
+    });
+    fetchQueueResultMock.mockImplementation(
+      async ({ requestId }: { requestId: string }) => ({
+        kind: "media",
+        media: [{ url: `https://v3b.fal.media/files/${requestId}` }],
+      }),
+    );
+    downloadMediaMock.mockImplementation(async (url: string) => ({
+      bytes: new Uint8Array([
+        url.endsWith("broll") ? 5 : url.endsWith("music") ? 6 : 9,
+      ]),
+      contentType: "video/mp4",
+    }));
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7.2,
+    });
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        broll: new Uint8Array([5]),
+        music: new Uint8Array([6]),
+      }),
+    );
+    expect(jobUpdateMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ chargedCents: expect.anything() }),
+      }),
+    );
+  });
+
+  it("edits without an extra that failed and takes it off the charge", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      model: "heygen/avatar-6/turbo/image-to-video",
+      prompt: SCRIPT,
+      chargedCents: convertCreditsToCents(112),
+      settings: {
+        ...row.settings,
+        broll: true,
+        brollRequestId: "fal-broll",
+        music: true,
+        musicRequestId: "fal-music",
+      },
+    });
+    fetchQueueResultMock.mockImplementation(
+      async ({ requestId }: { requestId: string }) =>
+        requestId === "fal-broll"
+          ? { kind: "error", message: "runner crashed" }
+          : {
+              kind: "media",
+              media: [{ url: "https://v3b.fal.media/files/music" }],
+            },
+    );
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7.2,
+    });
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.not.objectContaining({ broll: expect.anything() }),
+    );
+    // 52 for the video and 10 for the music; the clip's 50 are gone.
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { chargedCents: convertCreditsToCents(62) },
+      }),
+    );
+  });
+
+  it("stores the clip as it came when the edit fails", async () => {
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
+    const logged = expectCoreLog(
+      "warn",
+      "Delivered a talking video without its edit",
+    );
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(putMock).toHaveBeenCalledWith(
+      expect.any(String),
+      new Uint8Array([9]),
+      expect.anything(),
+    );
+    expect(logged).toHaveLength(1);
+  });
+
+  it("fails another shape whose edit fails, instead of storing the vertical clip", async () => {
+    const shapeRow = {
+      ...row,
+      id: "job-2",
+      falRequestId: null,
+      idempotencyKey: "video-shape:job-1:16:9",
+      chargedCents: 0n,
+      // The presenter clip of a source that was cut out: failing must not
+      // deliver it as the uncaptioned video and run the edit again.
+      pendingMediaUrl: AVATAR_URL,
+      settings: {
+        ...row.settings,
+        shape: "16:9",
+        sourceJobId: "job-1",
+        music: true,
+        musicRequestId: "music-1",
+      },
+    };
+    jobFindUniqueMock.mockImplementation(
+      async ({ where }: { where: { id: string } }) =>
+        where.id === "job-1"
+          ? {
+              ...row,
+              status: "SUCCEEDED",
+              model: "heygen/avatar-6/turbo/image-to-video",
+            }
+          : shapeRow,
+    );
+    fetchQueueResultMock.mockImplementation(
+      async ({ requestId }: { requestId: string }) =>
+        requestId === "fal-1"
+          ? { kind: "media", media: [{ url: AVATAR_URL }] }
+          : { kind: "error", message: "gone" },
+    );
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
+    const logged = expectCoreLog("warn", "Could not cut a video in its shape");
+
+    await reconcileJob(scope, "job-2");
+
+    expect(editTalkingVideoMock).toHaveBeenCalledTimes(1);
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({ shape: "16:9" }),
+    );
+    expect(putMock).not.toHaveBeenCalled();
+    // A missing extra does not reprice a shape: it was never charged for one.
+    expect(jobUpdateMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ chargedCents: expect.anything() }),
+      }),
+    );
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "job-2" }),
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+    expect(logged).toHaveLength(1);
+  });
+
+  it("fails a 4:5 video whose edit fails, uncharged, instead of storing the vertical clip", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      chargedCents: 5_200_000_000_000n,
+      settings: { ...row.settings, shape: "4:5", shapes: ["16:9"] },
+    });
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
+    const logged = expectCoreLog("warn", "Could not cut a video in its shape");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(putMock).not.toHaveBeenCalled();
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "job-1" }),
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+    expect(logged).toHaveLength(1);
+  });
+
+  it("keeps the other shapes of a vertical video delivered as its clip after its edit failed", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      settings: { ...row.settings, shapes: ["16:9"] },
+    });
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+    expectCoreLog("warn", "Delivered a talking video without its edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(putMock).toHaveBeenCalledWith(
+      expect.any(String),
+      new Uint8Array([9]),
+      expect.anything(),
+    );
+    expect(jobCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ idempotencyKey: "video-shape:job-1:16:9" }),
+      ],
+      skipDuplicates: true,
+    });
+  });
+
+  it("cuts a shape from the presenter clip when its source's optional cut-out failed", async () => {
+    const shapeRow = {
+      ...row,
+      id: "job-2",
+      falRequestId: null,
+      idempotencyKey: "video-shape:job-1:16:9",
+      chargedCents: 0n,
+      pendingMediaUrl: AVATAR_URL,
+      settings: {
+        ...row.settings,
+        shape: "16:9",
+        sourceJobId: "job-1",
+        sitePagePathname: SITE,
+      },
+    };
+    jobFindUniqueMock.mockImplementation(
+      async ({ where }: { where: { id: string } }) =>
+        where.id === "job-1"
+          ? {
+              ...row,
+              status: "SUCCEEDED",
+              falRequestId: "cutout-1",
+              idempotencyKey: "cmo-media:month-1:v1",
+              pendingMediaUrl: AVATAR_URL,
+              model: "heygen/avatar-6/turbo/image-to-video",
+              settings: { ...row.settings, sitePagePathname: SITE },
+            }
+          : shapeRow,
+    );
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "error",
+      message: "cut-out failed",
+    });
+    startCmoProductionMock.mockClear();
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7,
+    });
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+
+    await reconcileJob(scope, "job-2");
+
+    expect(downloadMediaMock).toHaveBeenCalledWith(
+      AVATAR_URL,
+      expect.any(Number),
+      "video/mp4",
+    );
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.not.objectContaining({ site: expect.anything() }),
+    );
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({ shape: "16:9" }),
+    );
+    expect(jobUpdateManyMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+    // The month waiting on this cut moves on.
+    await vi.waitFor(() =>
+      expect(startCmoProductionMock).toHaveBeenCalledWith("project-1"),
+    );
+  });
+
+  it("edits a 4:5 video from its clip when its optional cut-out failed", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      falRequestId: "cutout-1",
+      pendingMediaUrl: AVATAR_URL,
+      settings: {
+        ...row.settings,
+        shape: "4:5",
+        shapes: ["16:9"],
+        sitePagePathname: SITE,
+      },
+    });
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7,
+    });
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+    expectCoreLog("warn", "Delivered a talking video without captions");
+
+    await failImageJob(scope, "job-1", "provider_error");
+
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({ shape: "4:5" }),
+    );
+    expect(putMock).toHaveBeenCalledWith(
+      expect.any(String),
+      new Uint8Array([7]),
+      expect.anything(),
+    );
+    expect(jobCreateManyMock).toHaveBeenCalled();
+  });
+
+  it("fails a 4:5 video whose words were never timed: only Core's edit is that shape", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      pendingMediaUrl: AVATAR_URL,
+      settings: { ...row.settings, words: [], shape: "4:5" },
+    });
+
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/captioned.mp4",
+      undefined,
+      "fal-1",
+    );
+
+    expect(editTalkingVideoMock).not.toHaveBeenCalled();
+    expect(putMock).not.toHaveBeenCalled();
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+  });
+});
+
+describe("the caption step failing", () => {
+  it("delivers the video without captions instead of failing the job", async () => {
+    const pendingMediaUrl = "https://v3b.fal.media/files/avatar.mp4";
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      projectId: "project-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-2",
+      idempotencyKey: "key-abcdefgh",
+      pendingMediaUrl,
+      settings: {},
+      asset: null,
+    });
+    // Stop at the download: storing is the image job's own, tested path.
+    downloadMediaMock.mockRejectedValue(new Error("stop at the download"));
+    jobUpdateMock.mockResolvedValue({
+      statusUnreachableSince: null,
+      resultUnreachableSince: null,
+      authUnreachableSince: null,
+    });
+    const logged = expectCoreLog(
+      "warn",
+      "Delivered a talking video without captions",
+    );
+
+    await failImageJob(scope, "job-1", "provider_error", "runner crashed");
+
+    expect(downloadMediaMock).toHaveBeenCalledWith(
+      pendingMediaUrl,
+      expect.any(Number),
+      "video/mp4",
+    );
+    expect(jobUpdateManyMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+    expect(logged).toHaveLength(1);
+  });
+});
+
+describe("the caption step being cancelled", () => {
+  it("delivers the video the presenter model already made", async () => {
+    const pendingMediaUrl = "https://v3b.fal.media/files/avatar.mp4";
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-2",
+      idempotencyKey: "key-abcdefgh",
+      cancelRequestedAt: new Date(),
+      pendingMediaUrl,
+      settings: {},
+      asset: null,
+    });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "not_found" });
+    // Stop at the download: storing is the image job's own, tested path.
+    downloadMediaMock.mockRejectedValue(new Error("stop at the download"));
+    jobUpdateMock.mockResolvedValue({
+      statusUnreachableSince: null,
+      resultUnreachableSince: null,
+      authUnreachableSince: null,
+    });
+    const logged = expectCoreLog(
+      "warn",
+      "Delivered a talking video without captions",
+    );
+
+    await reconcileJob(scope, "job-1");
+
+    expect(downloadMediaMock).toHaveBeenCalledWith(
+      pendingMediaUrl,
+      expect.any(Number),
+      "video/mp4",
+    );
+    expect(jobUpdateManyMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "CANCELED" }),
+      }),
+    );
+    expect(logged).toHaveLength(1);
+  });
+});
+
+describe("asking for another shape of a delivered video", () => {
+  const delivered = (settings: Record<string, unknown>) => ({
+    id: "job-1",
+    projectId: "project-1",
+    workspaceId: "workspace-1",
+    requestedByUserId: "user-1",
+    kind: "TALKING_VIDEO",
+    model: "heygen/avatar-6/turbo/image-to-video",
+    prompt: SCRIPT,
+    status: "SUCCEEDED",
+    settings: { durationSeconds: 9, words: WORDS, ...settings },
+    voiceBlobPathname: null,
+    pendingMediaUrl: null,
+    presenterConsentAt: null,
+    sessionId: "session-1",
+    productId: null,
+    productName: null,
+  });
+
+  it("does not reserve a widescreen cut without its site on transient capture failure, and retries cleanly", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      websiteUrl: "https://roastery.example",
+    });
+    captureSitePageMock
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(new Uint8Array([1, 2]));
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+    jobFindUniqueMock.mockResolvedValue(
+      delivered({
+        shape: "9:16",
+        siteShots: true,
+        sitePagePathname: "mobile.jpg",
+      }),
+    );
+
+    await expect(requestVideoShape("job-1", "16:9")).resolves.toBe(true);
+    const rows = jobCreateManyMock.mock.calls.flatMap(([args]) => args.data);
+    expect(
+      rows.filter(
+        (row) =>
+          row.status === "RUNNING" &&
+          row.settings.siteShots &&
+          !row.settings.siteDesktopPagePathname,
+      ),
+    ).toHaveLength(0);
+
+    await expect(requestVideoShape("job-1", "16:9")).resolves.toBe(true);
+    expect(
+      jobCreateManyMock.mock.calls.at(-1)?.[0].data[0].settings
+        .siteDesktopPagePathname,
+    ).toBeTruthy();
+  });
+
+  it("skips Playwright capture when the requested video shape job already exists", async () => {
+    const prisma = (await import("@/lib/db/prisma")).default;
+    vi.mocked(prisma.projectImageJob.count).mockResolvedValueOnce(1);
+    jobFindUniqueMock.mockResolvedValue(
+      delivered({
+        shape: "9:16",
+        siteShots: true,
+        sitePagePathname: "mobile.jpg",
+      }),
+    );
+
+    await expect(requestVideoShape("job-1", "16:9")).resolves.toBe(true);
+    expect(captureSitePageMock).not.toHaveBeenCalled();
+    expect(jobCreateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("bounds repeated unavailable desktop captures and falls back once attempts are exhausted", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      websiteUrl: "https://closed-shop.example",
+    });
+    captureSitePageMock.mockResolvedValue(null);
+    let current = delivered({
+      shape: "9:16",
+      siteShots: true,
+      sitePagePathname: "mobile.jpg",
+    });
+    jobFindUniqueMock.mockImplementation(async () => current);
+    jobUpdateMock.mockImplementation(
+      async ({ data }: { data: { settings: typeof current.settings } }) => {
+        current = { ...current, settings: data.settings };
+        return { id: current.id };
+      },
+    );
+
+    const outcomes: boolean[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      outcomes.push(await requestVideoShape("job-1", "16:9"));
+    }
+
+    expect(outcomes).toEqual([true, true, false, false, false]);
+    expect(captureSitePageMock).toHaveBeenCalledTimes(3);
+    expect(jobUpdateMock).toHaveBeenCalledTimes(3);
+    expect(jobCreateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("starts one free cut, keeping the video's session", async () => {
+    jobFindUniqueMock.mockResolvedValue(delivered({ shape: "9:16" }));
+
+    await expect(requestVideoShape("job-1", "4:5")).resolves.toBe(true);
+
+    expect(jobCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          idempotencyKey: "video-shape:job-1:4:5",
+          chargedCents: 0n,
+          sessionId: "session-1",
+        }),
+      ],
+      skipDuplicates: true,
+    });
+  });
+
+  it("starts nothing for a video already in that shape, so it is posted itself", async () => {
+    jobFindUniqueMock.mockResolvedValue(delivered({ shape: "4:5" }));
+
+    await expect(requestVideoShape("job-1", "4:5")).resolves.toBe(false);
+
+    expect(jobCreateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("captures and stores the desktop screenshot when a 9:16 video with siteShots is recut to 16:9", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      websiteUrl: "https://roastery.example",
+    });
+    captureSitePageMock.mockResolvedValue(new Uint8Array([9, 8]));
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+    jobFindUniqueMock.mockResolvedValue(
+      delivered({
+        shape: "9:16",
+        siteShots: true,
+        sitePagePathname: "projects/project-1/image-studio/job-1-site.jpg",
+        siteDesktopPagePathname: null,
+      }),
+    );
+
+    await expect(requestVideoShape("job-1", "16:9")).resolves.toBe(true);
+
+    expect(captureSitePageMock).toHaveBeenCalledWith(
+      "https://roastery.example",
+      "desktop",
+    );
+    const desktopPath =
+      "projects/project-1/image-studio/job-1-site-desktop.jpg";
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "job-1" },
+        data: {
+          settings: expect.objectContaining({
+            siteDesktopPagePathname: desktopPath,
+          }),
+        },
+      }),
+    );
+    expect(jobCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          idempotencyKey: "video-shape:job-1:16:9",
+          settings: expect.objectContaining({
+            shape: "16:9",
+            siteShots: true,
+            siteDesktopPagePathname: desktopPath,
+          }),
+        }),
+      ],
+      skipDuplicates: true,
+    });
+  });
+
+  it("pairs a male stock presenter with a matching male voice instead of Sarah", async () => {
+    await createTalkingVideoJob({
+      ...BASE_INPUT,
+      presenter: { kind: "stock", id: "jonas" },
+      voice: "Sarah",
+    });
+
+    expect(jobCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        settings: expect.objectContaining({
+          presenterId: "jonas",
+          voice: "Chris",
+        }),
+      }),
+    });
+  });
+
+  it("honors a bright DESIGN.md accent with a neutral primary when settling a talking video", async () => {
+    const design = await import("@/lib/design-md-blob");
+    const read = vi
+      .spyOn(design, "readDesignMdContent")
+      .mockResolvedValue(
+        "---\ncolors:\n  primary: '#ffffff'\n  background: '#111111'\n  accent: '#11f250'\n---",
+      );
+    projectFindUniqueMock.mockResolvedValue({
+      id: "project-1",
+      name: "Roastery",
+      logo: null,
+      websiteUrl: null,
+      designMdUrl: "local-design",
+      studioBrandLook: null,
+      contextMd: null,
+      brandBrain: null,
+    });
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-1",
+      idempotencyKey: "key-abcdefgh",
+      prompt: SCRIPT,
+      chargedCents: convertCreditsToCents(52),
+      pendingMediaUrl: null,
+      voiceBlobPathname: null,
+      presenterConsentAt: null,
+      sessionId: null,
+      productId: null,
+      productName: null,
+      settings: {
+        aspectRatio: "9:16",
+        durationSeconds: 9,
+        resolution: "1080p",
+        voice: "Sarah",
+        presenterId: PRESENTER.id,
+        languageCode: "en",
+        words: WORDS,
+        hookLine: "Stop the scroll",
+        siteShots: false,
+        sitePagePathname: null,
+        broll: false,
+        brollRequestId: null,
+        music: false,
+        musicRequestId: null,
+        format: null,
+        picturePathnames: [],
+        shape: "9:16",
+        shapes: [],
+        sourceJobId: null,
+        siteDesktopPagePathname: null,
+      },
+      asset: null,
+    });
+    downloadMediaMock.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      contentType: "video/mp4",
+    });
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7.2,
+    });
+
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/avatar.mp4",
+      undefined,
+      "fal-1",
+    );
+
+    read.mockRestore();
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accentColour: "&H0050F211",
+      }),
+    );
+  });
+
+  it("passes the brand's high-contrast caption accent into editTalkingVideo", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      id: "project-1",
+      name: "Roastery",
+      logo: null,
+      websiteUrl: null,
+      designMdUrl: null,
+      studioBrandLook: { colors: ["#11f250", "#09090b"], fonts: ["Inter"] },
+      contextMd: null,
+      brandBrain: null,
+    });
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-1",
+      idempotencyKey: "key-abcdefgh",
+      prompt: SCRIPT,
+      chargedCents: convertCreditsToCents(52),
+      pendingMediaUrl: null,
+      voiceBlobPathname: null,
+      presenterConsentAt: null,
+      sessionId: null,
+      productId: null,
+      productName: null,
+      settings: {
+        aspectRatio: "9:16",
+        durationSeconds: 9,
+        resolution: "1080p",
+        voice: "Sarah",
+        presenterId: PRESENTER.id,
+        languageCode: "en",
+        words: WORDS,
+        hookLine: "Stop the scroll",
+        siteShots: false,
+        sitePagePathname: null,
+        broll: false,
+        brollRequestId: null,
+        music: false,
+        musicRequestId: null,
+        format: null,
+        picturePathnames: [],
+        shape: "9:16",
+        shapes: [],
+        sourceJobId: null,
+        siteDesktopPagePathname: null,
+      },
+      asset: null,
+    });
+    downloadMediaMock.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      contentType: "video/mp4",
+    });
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7.2,
+    });
+
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/avatar.mp4",
+      undefined,
+      "fal-1",
+    );
+
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accentColour: "&H0050F211",
+      }),
+    );
+  });
+
+  it("falls back to DESIGN.md accent when Studio Brand Look saves fonts with empty colors", async () => {
+    const design = await import("@/lib/design-md-blob");
+    const read = vi
+      .spyOn(design, "readDesignMdContent")
+      .mockResolvedValue(
+        "---\ncolors:\n  primary: '#ffffff'\n  background: '#111111'\n  accent: '#11f250'\n---",
+      );
+    projectFindUniqueMock.mockResolvedValue({
+      id: "project-1",
+      name: "Roastery",
+      logo: null,
+      websiteUrl: null,
+      designMdUrl: "local-design",
+      studioBrandLook: { colors: [], fonts: ["Inter"] },
+      contextMd: null,
+      brandBrain: null,
+    });
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-1",
+      idempotencyKey: "key-abcdefgh",
+      prompt: SCRIPT,
+      chargedCents: convertCreditsToCents(52),
+      pendingMediaUrl: null,
+      voiceBlobPathname: null,
+      presenterConsentAt: null,
+      sessionId: null,
+      productId: null,
+      productName: null,
+      settings: {
+        aspectRatio: "9:16",
+        durationSeconds: 9,
+        resolution: "1080p",
+        voice: "Sarah",
+        presenterId: PRESENTER.id,
+        languageCode: "en",
+        words: WORDS,
+        hookLine: "Stop the scroll",
+        siteShots: false,
+        sitePagePathname: null,
+        broll: false,
+        brollRequestId: null,
+        music: false,
+        musicRequestId: null,
+        format: null,
+        picturePathnames: [],
+        shape: "9:16",
+        shapes: [],
+        sourceJobId: null,
+        siteDesktopPagePathname: null,
+      },
+      asset: null,
+    });
+    downloadMediaMock.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      contentType: "video/mp4",
+    });
+    editTalkingVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([7]),
+      durationSeconds: 7.2,
+    });
+
+    try {
+      await settleWithMedia(
+        scope,
+        "job-1",
+        "https://v3b.fal.media/files/avatar.mp4",
+        undefined,
+        "fal-1",
+      );
+    } finally {
+      read.mockRestore();
+    }
+
+    expect(editTalkingVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accentColour: "&H0050F211",
+      }),
+    );
+  });
+});

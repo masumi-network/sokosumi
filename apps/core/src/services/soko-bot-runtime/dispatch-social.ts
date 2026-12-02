@@ -1,28 +1,59 @@
 import {
-  renderWritingSkill,
+  cmoUsesGtmChannelWeighting,
+  cmoUsesLaunchVideoStorytelling,
+  cmoUsesMarketingCouncil,
+  cmoUsesTrendRadar,
+  cmoUsesWeeklyMetricsAdaptation,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
-  sanitizeSokoBotMemoryMarkdown,
-  WRITING_SKILLS,
+  type WritingSkillOptInOptions,
 } from "@sokosumi/soko-bot";
-import prisma from "@/lib/db/prisma";
 import { readSocialProfile } from "@/lib/social-profile";
 import {
   RuntimeEventLog,
   runtimeEvent,
   WEB_TAINT_EVENT,
 } from "@/lib/soko-bot/turn-loop";
+import { findCusoForBot } from "@/services/cmo-cuso.service";
+import { cmoMakesVariedMonth } from "@/services/cmo-media-maker.service";
 import {
   findStyleReferences,
+  infographicSuits,
+  monthStyleReferenceIds,
   referenceLibraryAvailable,
 } from "@/services/reference-library.service";
 import { collectNewSocialComments } from "@/services/social-comments.service";
+import { resolveSokoBotVersion } from "@/services/soko-bot-version.service";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
-import { hashMemory } from "./memory";
+import { readMemory } from "./memory";
 import { type RuntimeOperations } from "./operations";
+import { parseReadWritingSkillInput, readWritingSkill } from "./read-skill";
+
+export async function dispatchReadWritingSkill(
+  authorized: { turn: Pick<AuthorizedSokoBotRuntime["turn"], "versionId"> },
+  input: unknown,
+) {
+  const version = await resolveSokoBotVersion(authorized.turn.versionId);
+  const optIns: WritingSkillOptInOptions = {
+    gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
+    weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
+    trendRadar: cmoUsesTrendRadar(version),
+    launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
+    marketingCouncil: cmoUsesMarketingCouncil(version),
+  };
+  const { skill: id, advisors } = parseReadWritingSkillInput(input, optIns);
+  const skill = readWritingSkill(
+    id,
+    version.profile === "cmo" ? version.skills : undefined,
+    optIns,
+    advisors,
+  );
+  if (!skill) throw new SokoBotRuntimeValidationError("No such writing skill.");
+  return skill;
+}
 
 export async function dispatchSocialTools(
   runtime: RuntimeOperations,
@@ -49,6 +80,8 @@ export async function dispatchSocialTools(
     case "create_social_post":
 
     case "update_social_post":
+
+    case "update_social_posts":
 
     case "schedule_social_post":
 
@@ -77,17 +110,7 @@ export async function dispatchSocialTools(
       return runtime.executeAdsTool(input, authorized);
 
     case "read_memory":
-      return prisma.sokoBotMemoryRevision
-        .findFirst({
-          where: { sokoBotId: authorized.turn.sokoBotId },
-          orderBy: { version: "desc" },
-          select: { id: true, version: true, hash: true, markdown: true },
-        })
-        .then((revision) => {
-          if (!revision) return null;
-          const markdown = sanitizeSokoBotMemoryMarkdown(revision.markdown);
-          return { ...revision, markdown, hash: hashMemory(markdown) };
-        });
+      return readMemory(authorized.turn.sokoBotId);
 
     case "list_social_comments": {
       const { projectId } = await runtime.socialCommentScopeOf(authorized);
@@ -103,18 +126,8 @@ export async function dispatchSocialTools(
     case "handle_social_comment":
       return runtime.handleCmoComment(authorized, input);
 
-    case "read_writing_skill": {
-      const { skill: id } =
-        SOKO_BOT_TOOL_INPUT_SCHEMAS.read_writing_skill.parse(input.input);
-      const skill = WRITING_SKILLS.find((candidate) => candidate.id === id);
-      if (!skill)
-        throw new SokoBotRuntimeValidationError("No such writing skill.");
-      return {
-        skill: skill.id,
-        name: skill.name,
-        content: renderWritingSkill(skill),
-      };
-    }
+    case "read_writing_skill":
+      return dispatchReadWritingSkill(authorized, input.input);
 
     case "find_style_references": {
       const query = SOKO_BOT_TOOL_INPUT_SCHEMAS.find_style_references.parse(
@@ -126,7 +139,18 @@ export async function dispatchSocialTools(
           note: "The reference library is not set up here: make pictures from the brand's own pictures.",
         };
       }
-      return { references: await findStyleReferences(query) };
+      // A Cuso's month gives every piece its own reference: offer only free ones.
+      const cuso = await findCusoForBot(authorized.turn.sokoBotId);
+      const exclude = cuso ? await monthStyleReferenceIds(cuso.projectId) : [];
+      return {
+        references: await findStyleReferences({
+          ...query,
+          exclude,
+          infographics:
+            !cmoMakesVariedMonth(authorized.turn.versionId) ||
+            infographicSuits(query.purpose),
+        }),
+      };
     }
 
     case "read_social_profile": {

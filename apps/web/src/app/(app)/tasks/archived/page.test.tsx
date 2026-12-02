@@ -19,21 +19,27 @@ vi.mock("next-intl/server", () => ({
 vi.mock("@/app/tasks/components/back-to-tasks-button", () => ({
   BackToTasksButton: () => null,
 }));
+vi.mock("./archived-tasks-loading", () => ({
+  ArchivedTasksLoading: () => null,
+}));
 vi.mock("./archived-tasks-list", () => ({
-  ArchivedTasksList: ({ query }: { query?: string }) => (
-    <p data-testid="archived-list">{query ?? ""}</p>
+  ArchivedTasksList: ({ query, total }: { query?: string; total: number }) => (
+    <p data-testid="archived-list" data-total={total}>
+      {query ?? ""}
+    </p>
   ),
 }));
 vi.mock("@/lib/services/task.service", () => ({
   taskService: { listTasks: listTasksMock },
 }));
 
+/** Renders the page's content, which streams inside its Suspense boundary. */
 async function renderPage(q?: string) {
-  render(
-    await ArchivedTasksPage({
-      searchParams: Promise.resolve(q === undefined ? {} : { q }),
-    }),
-  );
+  const boundary = ArchivedTasksPage({
+    searchParams: Promise.resolve(q === undefined ? {} : { q }),
+  });
+  const content = boundary.props.children;
+  render(await content.type(content.props));
 }
 
 describe("ArchivedTasksPage search", () => {
@@ -69,5 +75,25 @@ describe("ArchivedTasksPage search", () => {
     await renderPage();
 
     expect(listTasksMock.mock.calls[0]?.[0]).not.toHaveProperty("q");
+  });
+});
+
+describe("ArchivedTasksPage result count", () => {
+  it("hands Core's match count to the list", async () => {
+    listTasksMock.mockResolvedValue({ tasks: [], pagination: { total: 240 } });
+    await renderPage("spring");
+    expect(screen.getByTestId("archived-list")).toHaveAttribute(
+      "data-total",
+      "240",
+    );
+  });
+
+  it("focuses the Archived heading so screen readers hear where they are", async () => {
+    await renderPage();
+
+    const heading = screen.getByRole("heading", { level: 1, name: "title" });
+    expect(heading).toHaveFocus();
+    // Its focus ring hugs the words, so the heading never reads as a field.
+    expect(heading).toHaveClass("w-fit");
   });
 });

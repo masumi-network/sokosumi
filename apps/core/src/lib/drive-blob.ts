@@ -6,18 +6,17 @@ import {
   get,
   type HeadBlobResult,
   head,
-  issueSignedToken,
   type ListBlobResultBlob,
   list,
   type PutBlobResult,
   type PutCommandOptions,
-  presignUrl,
   put,
   rename,
 } from "@vercel/blob";
 
 import { getEnv } from "@/config/env";
 import { serviceUnavailable } from "@/helpers/error";
+import { privateBlobReadUrl } from "@/lib/blob-read-url";
 import prisma from "@/lib/db/prisma";
 
 /**
@@ -228,25 +227,20 @@ const SIGNED_READ_VALID_MS = 10 * 60 * 1000;
 export async function driveReadUrl(
   pathname: string,
   validMs = SIGNED_READ_VALID_MS,
+  options?: { download?: boolean },
 ): Promise<string> {
   const meta = await driveHead(pathname);
   if (!meta) throw new BlobNotFoundError();
-  if (meta.access === "public") return meta.url;
+  if (meta.access === "public") {
+    if (!options?.download) return meta.url;
+    if (meta.downloadUrl) return meta.downloadUrl;
+    const url = new URL(meta.url);
+    url.searchParams.set("download", "1");
+    return url.toString();
+  }
   const store = requirePrivateStore();
-  const validUntil = Date.now() + validMs;
-  const signedToken = await issueSignedToken({
-    token: store.token,
-    pathname,
-    operations: ["get"],
-    validUntil,
-  });
-  const { presignedUrl } = await presignUrl(signedToken, {
-    operation: "get",
-    pathname,
-    access: "private",
-    validUntil,
-  });
-  return presignedUrl;
+  // Never append query params to a signed private URL; keep the signed payload intact.
+  return privateBlobReadUrl(meta.pathname ?? pathname, store.token, validMs);
 }
 
 export async function driveExists(pathname: string): Promise<boolean> {
@@ -282,6 +276,8 @@ export async function driveRead(
       if (error instanceof BlobNotFoundError) return null;
       throw error;
     });
+    // `@vercel/blob` `get` reports HTTP 206 partial responses with `statusCode: 200`
+    // and a `content-range` header; only 304 returns a non-200 statusCode.
     if (!result || result.statusCode !== 200) continue;
     return {
       stream: result.stream,

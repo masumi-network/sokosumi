@@ -2,6 +2,7 @@ import { FileSourceKind } from "@sokosumi/database";
 import {
   buildOrganizationDriveFolderPrefix,
   CHAT_ROOM_FILE_MAX_SIZE_BYTES,
+  isVercelBlobPublicHost,
   parseChatRoomFileUrl,
   resolveUserUploadContentType,
   socialPostMediaKindForMime,
@@ -9,6 +10,14 @@ import {
 import { head } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
 import { moveDriveFile } from "@/helpers/drive-file-move";
+import {
+  buildSokoBotReaderJobWhere,
+  buildSokoBotReaderTaskWhere,
+} from "@/helpers/task-visibility";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   driveDel,
@@ -19,17 +28,20 @@ import {
   publicDriveUrl,
 } from "@/lib/drive-blob";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
+import { OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   activateDriveUploadResource,
   reserveDriveUploadResource,
   tombstoneDriveUploadResource,
 } from "@/services/file-catalog.service";
+import { loadLiveResources } from "@/services/file-search.service";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRefusedUnsentError,
   SokoBotRuntimeValidationError,
-  unsafeSvgReason,
 } from "../soko-bot-runtime.service";
+import { unsafeSvgReason } from "../soko-bot-svg";
 import { driveFolderFor } from "./acting-scope";
 import {
   dataRoomRefusal,
@@ -37,6 +49,17 @@ import {
   SVG_MIME_TYPE,
 } from "./drive-reading";
 import { type RuntimeOperations } from "./operations";
+
+async function requiresTaintedCreateOnlyUpload(
+  authorized: AuthorizedSokoBotRuntime,
+): Promise<boolean> {
+  if (authorized.turn.source === "CHAT") return false;
+  const { isOwnerDirected, isTainted } = await import(
+    "@/lib/soko-bot/turn-loop"
+  );
+  if (!(await isTainted(authorized.turn.id))) return false;
+  return !(await isOwnerDirected(authorized.turn.id));
+}
 
 export async function newsletterImageFileUrl(
   runtime: RuntimeOperations,
@@ -113,7 +136,28 @@ export async function uploadFile(
   }
   // A reused name must not silently replace an owner's file: replacing one
   // takes an explicit `overwrite`, and only a text file can be replaced.
+  // A web-tainted unattended schedule turn is strictly create-only: it may
+  // never replace an existing file even with `overwrite: true`.
+  const createOnly = await requiresTaintedCreateOnlyUpload(authorized);
+  if (createOnly && input.overwrite) {
+    const { SokoBotTaintedActionError } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    throw new SokoBotTaintedActionError(
+      "upload_file",
+      OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL,
+    );
+  }
   const existing = await driveHead(pathname);
+  if (createOnly && existing) {
+    const { SokoBotTaintedActionError } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    throw new SokoBotTaintedActionError(
+      "upload_file",
+      OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL,
+    );
+  }
   if (existing && !input.overwrite) {
     throw new SokoBotRefusedUnsentError(
       `A file named "${input.filename}" already exists. To replace its content, call upload_file again with overwrite: true; to keep it, choose another name.`,
@@ -141,7 +185,7 @@ export async function uploadFile(
   await drivePut(pathname, input.content, {
     contentType,
     addRandomSuffix: false,
-    allowOverwrite: Boolean(existing),
+    allowOverwrite: createOnly ? false : Boolean(existing),
   });
   const activated = await activateDriveUploadResource({
     key,
@@ -196,7 +240,7 @@ export async function moveFile(
     });
   } catch (error) {
     if (error instanceof HTTPException && error.status < 500)
-      throw new SokoBotRefusedUnsentError(error.message);
+      throw new SokoBotRefusedUnsentError(error.message, { cause: error });
     throw error;
   }
   return runtime.commitReceipt(authorized, toolCallId, resource.id, {
@@ -259,10 +303,7 @@ export async function saveChatAttachment(
   },
 ) {
   const file = parseChatRoomFileUrl(input.url);
-  if (!file)
-    throw new SokoBotRefusedUnsentError(
-      "That link is not a file attached in a Sokosumi chat",
-    );
+  if (!file) return saveLinkedSokosumiFile(runtime, authorized, input);
   const room = await runtime.requireChatMembership(authorized, file.roomId);
   const posted = await prisma.chatRoomMessage.findFirst({
     where: {
@@ -287,6 +328,170 @@ export async function saveChatAttachment(
     throw new SokoBotRefusedUnsentError(
       "That attachment was not posted in a chat you and your owner are in",
     );
+  return copyBlobToDrive(runtime, authorized, input);
+}
+
+/** The id a status read in this turn was given, per read tool. */
+/**
+ * The Tasks or Jobs this turn actually read: a status call whose result is
+ * the record it asked for. A COMPLETED call with a null result means the
+ * record was not visible, so it proves nothing.
+ */
+async function workReadThisTurn(
+  turnId: string,
+  capability: "get_task_status" | "get_job_status",
+  key: "taskId" | "jobId",
+): Promise<string[]> {
+  const reads = await prisma.sokoBotToolCall.findMany({
+    where: { turnId, capability, status: "COMPLETED" },
+    select: { input: true, result: true },
+  });
+  return reads.flatMap((read) => {
+    const id = (read.input as Record<string, unknown> | null)?.[key];
+    const shown = (read.result as Record<string, unknown> | null)?.id;
+    return typeof id === "string" && shown === id ? [id] : [];
+  });
+}
+
+/**
+ * Whether `url` is exactly a ready file of a Task or Job this turn read
+ * with get_task_status or get_job_status, and the turn can still read that
+ * Task or Job now: the same workspace and reader rules as those reads, not
+ * a past receipt alone.
+ */
+async function isReadyFileOfReadWork(
+  authorized: AuthorizedSokoBotRuntime,
+  url: string,
+): Promise<boolean> {
+  const { workspaceId } = authorized.turn;
+  const networkScope: NetworkScope = authorized.scope;
+  const [taskIds, jobIds] = await Promise.all([
+    workReadThisTurn(authorized.turn.id, "get_task_status", "taskId"),
+    workReadThisTurn(authorized.turn.id, "get_job_status", "jobId"),
+  ]);
+  const [taskFile, jobFile] = await Promise.all([
+    taskIds.length
+      ? prisma.taskFile.findFirst({
+          where: {
+            status: "READY",
+            fileUrl: url,
+            task: {
+              AND: [
+                { id: { in: taskIds }, workspaceId },
+                // readTask's archive rule: only the owner reads an archived Task.
+                authorized.askedByKind === "OWNER" &&
+                authorized.turn.actingUserId !== null
+                  ? {
+                      OR: [
+                        { archivedAt: null },
+                        { ownerId: authorized.turn.actingUserId },
+                      ],
+                    }
+                  : { archivedAt: null },
+                buildSokoBotReaderTaskWhere(authorized.reader),
+              ],
+            },
+          },
+          select: { id: true },
+        })
+      : null,
+    jobIds.length === 0
+      ? null
+      : authorized.reader.sharedScope && !networkUsesSharedSchema()
+        ? networkScope.networkDb.$queryRaw<{ id: string }[]>`
+            SELECT b.id FROM ${networkScope.networkTable("blob")} b
+            JOIN ${networkScope.networkTable("jobEvent")} e ON e.id = b."eventId"
+            JOIN ${networkScope.networkTable("Job")} j ON j.id = e."jobId"
+            WHERE b.status = 'READY' AND b."fileUrl" = ${url}
+              AND j.id = ANY(${jobIds}::text[]) AND j."workspaceId" = ${workspaceId}::uuid
+              ${buildSokoBotReaderJobVisibilitySql(authorized.reader, networkScope.network)}
+            LIMIT 1
+          `.then(([file]) => file)
+        : networkScope.networkDb.blob.findFirst({
+            where: {
+              status: "READY",
+              fileUrl: url,
+              event: {
+                job: {
+                  AND: [
+                    { id: { in: jobIds }, workspaceId },
+                    buildSokoBotReaderJobWhere(authorized.reader),
+                  ],
+                },
+              },
+            },
+            select: { id: true },
+          }),
+  ]);
+  return Boolean(taskFile ?? jobFile);
+}
+
+/**
+ * A Sokosumi link that is not a chat attachment. A file already in Files
+ * needs no upload, so the bot gets its fileId. A Task's result file is
+ * copied only when Core itself gave this turn the link, through an
+ * authorized Task read: a link from a web page or an email never qualifies.
+ */
+async function saveLinkedSokosumiFile(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  input: { filename: string; url: string; overwrite?: boolean; folder: string },
+) {
+  const url = sokosumiBlobUrl(input.url);
+  if (url) {
+    const drive = await runtime.ownerDrive(authorized);
+    const indexed = await prisma.fileResource.findFirst({
+      where: {
+        workspaceId: drive.key.workspaceId,
+        sourceKind: FileSourceKind.DRIVE_UPLOAD,
+        sourceId: decodedPath(url),
+      },
+      select: { id: true },
+    });
+    const [inFiles] = indexed
+      ? await loadLiveResources({
+          workspaceId: drive.key.workspaceId,
+          actor: drive.actor,
+          resourceIds: [indexed.id],
+        })
+      : [];
+    if (inFiles)
+      throw new SokoBotRefusedUnsentError(
+        `"${inFiles.displayName}" is already in Files as fileId ${inFiles.id}. Use that fileId; it needs no upload.`,
+      );
+    if (await isReadyFileOfReadWork(authorized, input.url))
+      return copyBlobToDrive(runtime, authorized, input);
+  }
+  throw new SokoBotRefusedUnsentError(
+    "That link is not a file attached in a Sokosumi chat, in Files, or among the results of a Task you read with get_task_status in this turn. For a file in Files, use its fileId from list_files.",
+  );
+}
+
+function sokosumiBlobUrl(link: string): URL | null {
+  try {
+    const url = new URL(link);
+    return url.protocol === "https:" && isVercelBlobPublicHost(url.hostname)
+      ? url
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function decodedPath(url: URL): string {
+  const path = url.pathname.replace(/^\/+/, "");
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+async function copyBlobToDrive(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  input: { filename: string; url: string; overwrite?: boolean; folder: string },
+) {
   const meta = await head(input.url);
   if (meta.size > CHAT_ROOM_FILE_MAX_SIZE_BYTES)
     throw new SokoBotRefusedUnsentError("That attachment is too large");
@@ -328,7 +533,26 @@ export async function saveFileBytes(
     ? drive.pathnameIn(input.folder, input.filename)
     : drive.pathname(input.filename);
   const displayName = pathname.split("/").pop() ?? input.filename;
+  const createOnly = await requiresTaintedCreateOnlyUpload(authorized);
+  if (createOnly && input.overwrite) {
+    const { SokoBotTaintedActionError } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    throw new SokoBotTaintedActionError(
+      "upload_file",
+      OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL,
+    );
+  }
   const existing = await driveExists(pathname);
+  if (createOnly && existing) {
+    const { SokoBotTaintedActionError } = await import(
+      "@/lib/soko-bot/turn-loop"
+    );
+    throw new SokoBotTaintedActionError(
+      "upload_file",
+      OWNER_SCHEDULE_OVERWRITE_REFUSAL_DETAIL,
+    );
+  }
   if (existing && !input.overwrite)
     throw new SokoBotRefusedUnsentError(
       `A file named "${input.filename}" already exists. To replace it, call upload_file again with overwrite: true; to keep it, choose another name.`,
@@ -344,7 +568,7 @@ export async function saveFileBytes(
   await drivePut(pathname, bytes, {
     contentType,
     addRandomSuffix: false,
-    allowOverwrite: existing,
+    allowOverwrite: createOnly ? false : existing,
   });
   const activated = await activateDriveUploadResource({
     key,

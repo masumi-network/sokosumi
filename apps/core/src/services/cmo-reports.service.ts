@@ -5,6 +5,7 @@ import {
   type CmoReportUpdateInput,
   cmoReportUpdateInputSchema,
 } from "@sokosumi/soko-bot";
+import { z } from "zod";
 import { RESULT_SNAPSHOTS_KEY } from "@/helpers/chat-result-metadata";
 import {
   CMO_REPORT_KEY,
@@ -13,6 +14,7 @@ import {
   cmoReportCard,
   cmoReportMarkdown,
   cmoReportMessageWhere,
+  cmoReportTitle,
   readCmoReport,
 } from "@/helpers/cmo-report-card";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -22,7 +24,10 @@ import {
   chatResultAvailableSchema,
   chatResultSnapshotSchema,
 } from "@/schemas/chat-result-preview.schema";
+import { undoAppliedCmoChange } from "@/services/cmo-apply-changes.service";
+import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
 import {
+  CmoConflictError,
   CmoNotFoundError,
   type CusoTarget,
   requireCuso,
@@ -36,7 +41,16 @@ import {
 import { setProjectLatestUpdate } from "@/services/project-latest-update";
 
 /** A report as CMO reads it: its card's message id and when it was posted. */
-export type CmoUpdateRecord = CmoReport & { id: string; at: string };
+export type CmoUpdateRecord = CmoReport & {
+  id: string;
+  at: string;
+  /** The turn that filed it; null for a card from before turns were kept. */
+  turnId: string | null;
+};
+
+const reportTurnSchema = z.object({
+  soko_bot: z.object({ turn_id: z.string() }),
+});
 
 function toRecord(message: {
   id: string;
@@ -45,7 +59,14 @@ function toRecord(message: {
 }): CmoUpdateRecord | null {
   const report = readCmoReport(message.metadata);
   return report
-    ? { ...report, id: message.id, at: message.createdAt.toISOString() }
+    ? {
+        ...report,
+        id: message.id,
+        at: message.createdAt.toISOString(),
+        turnId:
+          reportTurnSchema.safeParse(message.metadata).data?.soko_bot.turn_id ??
+          null,
+      }
     : null;
 }
 
@@ -102,6 +123,15 @@ export async function reportCmoUpdate(
   const update: CmoReportUpdateInput = input.production
     ? { ...parsed, kind: "production" }
     : parsed;
+  // One card per turn and kind: a turn that reports again (a run nudged to
+  // check its work) rewrites its card instead of posting the news twice.
+  // A background run this turn started already carded the same work: the
+  // turn rewrites that card rather than relaying it as a second one.
+  const runs = await db.sokoBotTurn.findMany({
+    where: { parentTurnId: input.turnId },
+    select: { id: true },
+  });
+  const turnIds = [input.turnId, ...runs.map((run) => run.id)];
   const [wroteThisTurn, approved] =
     update.kind === "weekly" || update.kind === "monthly"
       ? await Promise.all([
@@ -112,13 +142,68 @@ export async function reportCmoUpdate(
           approvedMarketingStrategy(projectId, db),
         ])
       : [null, null];
+  // A chat change either waits for owner approval (pending -> awaitsApproval)
+  // or applied a mid-month change directly through the apply log (revertible).
+  const requestStrategy =
+    update.kind === "request"
+      ? await db.marketingStrategy.findFirst({
+          where: {
+            projectId,
+            authorTurnId: { in: turnIds },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true, approvedAt: true, plan: true },
+        })
+      : null;
+  const pending = requestStrategy && !requestStrategy.approvedAt;
+  const appliedRequestLog = requestStrategy?.approvedAt
+    ? cmoApplyLogOf(requestStrategy.plan)
+    : null;
+  const appliedRequestRevert =
+    requestStrategy &&
+    appliedRequestLog?.state === "applied" &&
+    appliedRequestLog.baseVersionId &&
+    appliedRequestLog.baseVersionId !== requestStrategy.id
+      ? {
+          previousVersionId: appliedRequestLog.baseVersionId,
+          versionId: requestStrategy.id,
+        }
+      : null;
   const report: CmoReport = {
     ...update,
     ...(wroteThisTurn && approved && approved.id !== wroteThisTurn.id
       ? { previousVersionId: approved.id, versionId: wroteThisTurn.id }
       : {}),
+    ...(appliedRequestRevert ?? {}),
+    ...(pending ? { awaitsApproval: true } : {}),
   };
-  const id = randomUUID();
+  const clientMessageId = `${CMO_REPORT_MESSAGE_PREFIX}${input.turnId}:${input.toolCallId}`;
+  const runPrefixes = runs.map(
+    (run) => `${CMO_REPORT_MESSAGE_PREFIX}${run.id}:`,
+  );
+  const earlier = (
+    await db.chatRoomMessage.findMany({
+      where: {
+        roomId,
+        deletedAt: null,
+        OR: [input.turnId, ...runs.map((run) => run.id)].map((turnId) => ({
+          clientMessageId: {
+            startsWith: `${CMO_REPORT_MESSAGE_PREFIX}${turnId}:`,
+          },
+        })),
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, clientMessageId: true, metadata: true },
+    })
+  ).find(
+    (message) =>
+      message.clientMessageId !== clientMessageId &&
+      (runPrefixes.some((prefix) =>
+        message.clientMessageId?.startsWith(prefix),
+      ) ||
+        readCmoReport(message.metadata)?.kind === update.kind),
+  );
+  const id = earlier?.id ?? randomUUID();
   const at = new Date();
   const snapshot = chatResultSnapshotSchema.parse({
     workspaceId: bot.workspaceId,
@@ -131,29 +216,34 @@ export async function reportCmoUpdate(
       ...cmoReportCard(report, projectId),
     }),
   });
-  const message = await db.chatRoomMessage.upsert({
-    where: {
-      roomId_clientMessageId: {
-        roomId,
-        clientMessageId: `${CMO_REPORT_MESSAGE_PREFIX}${input.turnId}:${input.toolCallId}`,
-      },
+  const written = {
+    content: cmoReportTitle(report),
+    metadata: {
+      [CMO_REPORT_KEY]: jsonInput(report),
+      [RESULT_SNAPSHOTS_KEY]: sanitizePersistedValue([snapshot]),
+      soko_bot: { turn_id: input.turnId },
     },
-    create: {
-      id,
-      roomId,
-      clientMessageId: `${CMO_REPORT_MESSAGE_PREFIX}${input.turnId}:${input.toolCallId}`,
-      senderSokoBotId: input.sokoBotId,
-      content: report.headline,
-      createdAt: at,
-      metadata: {
-        [CMO_REPORT_KEY]: jsonInput(report),
-        [RESULT_SNAPSHOTS_KEY]: sanitizePersistedValue([snapshot]),
-        soko_bot: { turn_id: input.turnId },
-      },
-    },
-    update: {},
-    select: { id: true, createdAt: true, metadata: true },
-  });
+  };
+  const select = { id: true, createdAt: true, metadata: true } as const;
+  const message = earlier
+    ? await db.chatRoomMessage.update({
+        where: { id: earlier.id },
+        data: written,
+        select,
+      })
+    : await db.chatRoomMessage.upsert({
+        where: { roomId_clientMessageId: { roomId, clientMessageId } },
+        create: {
+          id,
+          roomId,
+          clientMessageId,
+          senderSokoBotId: input.sokoBotId,
+          createdAt: at,
+          ...written,
+        },
+        update: {},
+        select,
+      });
   await db.chatRoom.update({
     where: { id: roomId },
     data: { updatedAt: at },
@@ -190,21 +280,46 @@ export async function revertCmoUpdate(
   if (target.revertedAt) return;
   const written = await prisma.marketingStrategy.findFirst({
     where: { id: target.versionId, projectId: cuso.projectId },
-    select: { approvedAt: true },
+    select: { approvedAt: true, plan: true },
   });
   if (!written) {
     throw new CmoNotFoundError("Nothing to revert for this update");
   }
+  const applyLog = cmoApplyLogOf(written.plan);
   if (written.approvedAt) {
-    await approveMarketingStrategy({
-      projectId: cuso.projectId,
-      workspaceId: cuso.workspaceId,
-      userId: input.userId,
-      strategyId: target.previousVersionId,
-    });
-    // Already paying: the month put back is made right away.
-    await startCmoProduction(cuso.sokoBotId);
-  } else {
+    if (
+      applyLog &&
+      (applyLog.state === "applied" || applyLog.state === "undoing") &&
+      applyLog.baseVersionId === target.previousVersionId
+    ) {
+      const undone = await undoAppliedCmoChange({
+        candidateId: target.versionId,
+        userId: input.userId,
+      });
+      if (!undone.undone) {
+        throw new CmoConflictError(undone.reason);
+      }
+    } else if (applyLog && applyLog.state !== "undone") {
+      throw new CmoConflictError(
+        "Another change is currently in progress for this strategy",
+      );
+    } else {
+      await approveMarketingStrategy({
+        projectId: cuso.projectId,
+        workspaceId: cuso.workspaceId,
+        userId: input.userId,
+        strategyId: target.previousVersionId,
+      });
+      // Already paying: the month put back is made right away.
+      await startCmoProduction(cuso.sokoBotId);
+    }
+  } else if (applyLog && applyLog.state !== "undone") {
+    throw new CmoConflictError(
+      applyLog.state === "applied"
+        ? "A newer strategy is already active; revert that change first"
+        : "This strategy change is currently in progress and cannot be discarded",
+    );
+  } else if (!applyLog) {
     await discardMarketingStrategy({
       projectId: cuso.projectId,
       workspaceId: cuso.workspaceId,

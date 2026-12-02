@@ -1,5 +1,4 @@
 import { createRoute, z } from "@hono/zod-openapi";
-
 import { createAgentJobForUser } from "@/helpers/job";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
@@ -46,6 +45,9 @@ const route = withOrganizationSlugHeaderParameter(
       409: jsonErrorResponse("Conflict"),
       422: jsonErrorResponse("Unprocessable Entity"),
       500: jsonErrorResponse("Internal Server Error"),
+      503: jsonErrorResponse(
+        "Service Unavailable - Preprod is paused or its state could not be read",
+      ),
     },
   }),
 );
@@ -65,6 +67,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
 
     const job = await createAgentJobForUser({
+      scope: c.var.networkScope,
       owner: {
         ownerId: userContext.userId,
         organizationId: userContext.organizationId,
@@ -81,6 +84,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
     });
 
-    return created(c, jobSummarySchema.parse(flattenJob(job)));
+    return created(
+      c,
+      jobSummarySchema.parse(
+        flattenJob({ ...job, network: c.var.networkScope.network }),
+      ),
+    );
   });
 }

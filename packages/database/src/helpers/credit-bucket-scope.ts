@@ -3,6 +3,7 @@ import {
   Prisma,
 } from "../generated/prisma/client.js";
 import { memberRepository } from "../repositories/member.repository.js";
+import type { SharedDb } from "../types/shared-db.js";
 import { resolveOrganizationBillingPlan } from "./organization-billing-plan.js";
 
 export interface PersonalCreditBucketScopeContext {
@@ -39,7 +40,7 @@ export type CreditBucketScopeContext =
 export async function resolveCreditBucketScopeContext(
   userId: string | null,
   organizationId: string | null,
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
   now: Date = new Date(),
 ): Promise<CreditBucketScopeContext> {
   if (!organizationId) {
@@ -108,7 +109,7 @@ function isConsumableEnterprisePlan(
  */
 export async function buildOrganizationPoolScopeSql(
   organizationId: string,
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
   now: Date = new Date(),
   { projectId }: CreditBucketProjectOption = {},
 ): Promise<Prisma.Sql> {
@@ -127,7 +128,7 @@ export async function buildOrganizationPoolScopeSql(
 export async function hasAssignedOrganizationSeat(
   userId: string,
   organizationId: string | null,
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
 ): Promise<boolean> {
   if (!organizationId) {
     return true;

@@ -6,7 +6,7 @@ import type {
 } from "@sokosumi/core-client";
 import { Download, X } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -18,9 +18,10 @@ import {
 import { ImageViewer } from "@/components/ui/image-viewer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { useTimeout } from "@/hooks/effects/use-timeout";
 import { cn } from "@/lib/utils";
 
-import { resolveModel, supportsVariation } from "./catalog";
+import { imageRepeatRoute, resolveModel } from "./catalog";
 import { StudioAdPreview } from "./studio-ad-preview";
 import type { StudioBatchDownloadReview } from "./studio-batch";
 import { StudioBatchCompareButton } from "./studio-batch-compare";
@@ -151,16 +152,18 @@ export function StudioLightbox({
   }>();
 
   const viewed = useRef(new Set<string>());
-  useEffect(() => {
-    const timer = setTimeout(() => {
+  const viewResetKey = useMemo(() => [assets, onViewed], [assets, onViewed]);
+  useTimeout(
+    () => {
       for (const asset of assets) {
         if (viewed.current.has(asset.id)) continue;
         viewed.current.add(asset.id);
         onViewed?.(asset);
       }
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [assets, onViewed]);
+    },
+    assets.length > 0 ? 500 : null,
+    viewResetKey,
+  );
 
   if (assets.length === 0) return null;
 
@@ -283,7 +286,9 @@ export function StudioLightbox({
               {onCompare && single.batchId && !isVideoAsset(single) ? (
                 <StudioBatchCompareButton
                   asset={single}
-                  key={single.id}
+                  // Siblings of the preview below: each keyed by the asset,
+                  // apart from each other.
+                  key={`compare:${single.id}`}
                   labels={labels}
                   onCompare={onCompare}
                 />
@@ -300,7 +305,7 @@ export function StudioLightbox({
                       ? (headline) => onHeadlineChange(single, headline)
                       : undefined
                   }
-                  key={single.id}
+                  key={`preview:${single.id}`}
                   labels={labels}
                   logoPosition={logoPosition}
                   onLogoPositionChange={changeLogoPosition}
@@ -344,7 +349,9 @@ export function StudioLightbox({
                   {labels.writeCaption}
                 </Button>
               ) : null}
-              {onRegenerate && supportsVariation(catalog, single.model) ? (
+              {onRegenerate &&
+              !isVideoAsset(single) &&
+              imageRepeatRoute(catalog, single, 1) ? (
                 <Button
                   onClick={() => onRegenerate(single)}
                   size="sm"

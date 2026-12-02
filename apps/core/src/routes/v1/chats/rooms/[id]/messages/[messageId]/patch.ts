@@ -11,6 +11,7 @@ import {
   isBridgeReplay,
 } from "@/lib/buzz/bridge-replay";
 import prisma from "@/lib/db/prisma";
+import { runAsBackgroundWork } from "@/lib/evlog";
 import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
@@ -167,8 +168,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         roomId: message.roomId,
         messageId: message.id,
       });
-      waitUntil(scheduleChatRoomMessageUnfurls(message.id));
-      waitUntil(requeueEditedChatMessageSignal(message.id));
+      waitUntil(
+        runAsBackgroundWork(() => scheduleChatRoomMessageUnfurls(message.id)),
+      );
+      waitUntil(
+        runAsBackgroundWork(() => requeueEditedChatMessageSignal(message.id)),
+      );
     }
 
     return ok(
