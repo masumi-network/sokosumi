@@ -49,6 +49,33 @@ describe("sibling pages of a focus page audit", () => {
       ),
     ).toThrow("Select fewer pages of one site for focus-page audits");
   });
+
+  it("sends no sibling pages to an audit that is full, so three full audits of one site start", () => {
+    const focus = Array.from({ length: 3 }, (_, index) => ({
+      id: randomUUID(),
+      url: `https://a.example.test/focus-${index}`,
+    }));
+    // Nine secondary pages for each focus page: each audit reads 10 pages and adds none.
+    const secondary = Array.from({ length: 27 }, (_, index) => ({
+      id: randomUUID(),
+      url: `https://a.example.test/page-${index}`,
+      relatedToPageId: focus[index % 3]!.id,
+    }));
+    const children = seoAnalysisBatchChildren(
+      request({
+        pageIds: undefined,
+        primaryPageIds: focus.map((page) => page.id),
+      }),
+      [...focus, ...secondary],
+    );
+    expect(
+      children.map((child) => [child.pages.length, child.excludePageUrls]),
+    ).toEqual([
+      [10, undefined],
+      [10, undefined],
+      [10, undefined],
+    ]);
+  });
 });
 
 describe("Search Console property of each focus page audit", () => {

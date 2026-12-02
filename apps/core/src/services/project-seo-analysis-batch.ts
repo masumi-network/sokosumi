@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
-import { seoAuditPlan } from "@sokosumi/utils";
+import { seoAuditPlan, seoFullAuditAutoPages } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import {
   badRequest,
@@ -104,11 +104,15 @@ export function seoAnalysisBatchChildren(
     )?.propertyId;
     const host = pages[0] && new URL(pages[0].url).host;
     // Every page a sibling audit of this host reads, its focus page and the pages it was given: that audit pays for them.
-    const excludePageUrls = scopePages
-      .filter(
-        (page) => !pageIds.includes(page.id) && new URL(page.url).host === host,
-      )
-      .map((page) => page.url);
+    // An audit that adds no pages gets no list, as its packet sends none.
+    const excludePageUrls = seoFullAuditAutoPages(pages.length)
+      ? scopePages
+          .filter(
+            (page) =>
+              !pageIds.includes(page.id) && new URL(page.url).host === host,
+          )
+          .map((page) => page.url)
+      : [];
     // The worker refuses a longer list, so the batch fails here before it writes a Task.
     if (excludePageUrls.length > SEO_MAX_PAGES)
       throw badRequest("Select fewer pages of one site for focus-page audits");
