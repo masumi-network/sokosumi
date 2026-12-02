@@ -303,23 +303,25 @@ for (const { name, ...viewport } of PROJECTS) {
       const message = page.getByRole("textbox", { name: `Message ${BOT}` });
       await message.waitFor();
       // Screen readers hear the bot as what it is, a Soko Bot, not an Agent.
-      await page
-        .getByRole("main")
-        .getByRole("button", { name: `${BOT} (Soko Bot)`, exact: true })
-        .first()
-        .waitFor();
-      // One sender control per message: the face beside the name is not a
-      // second button that says the bot's name again.
+      const botSender = page.getByRole("button", {
+        name: `${BOT} (Soko Bot)`,
+        exact: true,
+      });
       const welcome = page
         .getByRole("main")
         .getByRole("article")
-        .filter({
-          has: page.getByRole("button", {
-            name: `${BOT} (Soko Bot)`,
-            exact: true,
-          }),
-        })
+        .filter({ has: botSender })
         .first();
+      // Wait inside the welcome itself, so the count below can never pass
+      // on a missing article.
+      await welcome
+        .getByRole("button", {
+          name: `${BOT} (Soko Bot)`,
+          exact: true,
+        })
+        .waitFor();
+      // One sender control per message: the face beside the name is not a
+      // second button that says the bot's name again.
       assert.equal(
         await welcome.getByRole("button", { name: BOT, exact: true }).count(),
         0,
