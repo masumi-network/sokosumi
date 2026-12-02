@@ -4,7 +4,6 @@ import type { SeoAuditSummary } from "@sokosumi/core-client";
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth/auth.client";
 import { seoViewerHeaders } from "@/lib/seo/owner";
-import { collectCursorPages } from "@/lib/utils/collect-cursor-pages";
 import {
   SEO_AUDIT_LIST_PAGE_MAX,
   seoAuditListRefetchMs,
@@ -57,13 +56,16 @@ export function useSeoAuditList(
   const read = async (
     pageCursor: string | null,
     signal: AbortSignal,
-    limit?: number,
+    ids?: string[],
   ): Promise<SeoAuditListPage> => {
     const search = new URLSearchParams();
     if (projectId) search.set("projectId", projectId);
     if (archived) search.set("status", "archived");
     if (pageCursor) search.set("cursor", pageCursor);
-    if (limit) search.set("limit", String(limit));
+    if (ids) {
+      search.set("limit", String(ids.length));
+      search.set("ids", ids.join(","));
+    }
     const response = await fetch(`/api/seo/audits?${search}`, {
       signal,
       credentials: "same-origin",
@@ -95,18 +97,26 @@ export function useSeoAuditList(
     ],
     queryFn: async ({ signal }): Promise<SeoAuditListPage> => {
       if (!searching) return read(cursor, signal);
-      // The search ranked every Audit on the server: read them all in the largest pages, show the same rows in
-      // the same order. A row the read no longer returns (archived, deleted) leaves the list.
-      const first = await read(null, signal, SEO_AUDIT_LIST_PAGE_MAX);
-      const all = await collectCursorPages(
-        first.audits,
-        first.nextCursor,
-        async (pageCursor) => {
-          const page = await read(pageCursor, signal, SEO_AUDIT_LIST_PAGE_MAX);
-          return { items: page.audits, nextCursor: page.nextCursor };
-        },
+      // The search ranked the Audits on the server: read again only the rows it shows, in Core's largest pages,
+      // and keep their order. A row the read no longer returns (archived, deleted) leaves the list.
+      const ids = server.audits.map((audit) => audit.id);
+      const pages = await Promise.all(
+        Array.from(
+          { length: Math.ceil(ids.length / SEO_AUDIT_LIST_PAGE_MAX) },
+          (_, index) =>
+            read(
+              null,
+              signal,
+              ids.slice(
+                index * SEO_AUDIT_LIST_PAGE_MAX,
+                (index + 1) * SEO_AUDIT_LIST_PAGE_MAX,
+              ),
+            ),
+        ),
       );
-      const byId = new Map(all.map((audit) => [audit.id, audit]));
+      const byId = new Map(
+        pages.flatMap((page) => page.audits).map((audit) => [audit.id, audit]),
+      );
       return {
         audits: server.audits.flatMap((audit) => byId.get(audit.id) ?? []),
         nextCursor: server.nextCursor,

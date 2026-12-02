@@ -302,17 +302,14 @@ describe("SEO audit list", () => {
       ).toHaveAttribute("href", "/seo?cursor=after-added");
     });
 
-    it("refreshes the rows of a search in the search's order", async () => {
+    it("refreshes only the rows of a search, in the search's order", async () => {
       const other = { ...AUDIT, id: "other", name: "Battery other" };
-      const fetchMock = vi.fn(async (url: string) =>
-        Response.json(
-          url.includes("cursor=")
-            ? { audits: [other], pagination: null }
-            : {
-                audits: [{ ...AUDIT, lastCheck: check("completed") }],
-                pagination: { nextCursor: "page-2" },
-              },
-        ),
+      const fetchMock = vi.fn(async (_url: string) =>
+        Response.json({
+          // Core returns its own order; the list keeps the search's.
+          audits: [{ ...AUDIT, lastCheck: check("completed") }, other],
+          pagination: null,
+        }),
       );
       vi.stubGlobal("fetch", fetchMock);
       show([other, { ...AUDIT, lastCheck: check("running") }], false, {
@@ -329,11 +326,31 @@ describe("SEO audit list", () => {
         .map((link) => link.textContent);
       expect(names[0]).toContain(other.name);
       expect(names[1]).toContain(AUDIT.name);
-      // Pages of Core's largest size: 1,000 active audits take 10 reads per poll.
+      // One read of the shown rows, not every Audit of the Workspace page by page.
       expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-        "/api/seo/audits?limit=100",
-        "/api/seo/audits?cursor=page-2&limit=100",
+        `/api/seo/audits?limit=2&ids=other%2C${AUDIT.id}`,
       ]);
+    });
+
+    it("reads a search of more rows than Core's largest page in pages of that size", async () => {
+      const rows = Array.from({ length: 101 }, (_, index) => ({
+        ...AUDIT,
+        id: `audit-${index}`,
+        name: `Battery ${index}`,
+        lastCheck: index === 100 ? check("running") : null,
+      }));
+      const fetchMock = vi.fn(async (_url: string) =>
+        Response.json({ audits: [], pagination: null }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      show(rows, false, { searching: true });
+      await tick();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(
+        fetchMock.mock.calls.map(([url]) =>
+          new URL(url, "http://localhost").searchParams.get("ids")?.split(","),
+        ),
+      ).toEqual([rows.slice(0, 100).map((row) => row.id), [rows[100]!.id]]);
     });
 
     it("drops a search row that a successful read no longer returns", async () => {
