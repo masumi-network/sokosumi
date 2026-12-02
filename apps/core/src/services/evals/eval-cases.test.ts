@@ -1,6 +1,19 @@
-import { SAVES_FILE_TOOLS, SOKO_BOT_CAPABILITIES } from "@sokosumi/soko-bot";
+import {
+  CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+  CMO_MARKETING_COUNCIL_CASE_ID,
+  CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
+  CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
+  CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+  SAVES_FILE_TOOLS,
+  SOKO_BOT_CAPABILITIES,
+} from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
-import { EVAL_CASES, isJudgedEvalCase, selectEvalCases } from "./eval-cases";
+import {
+  EVAL_CASES,
+  isJudgedEvalCase,
+  OWNER_BENCH_CASE_IDS,
+  selectEvalCases,
+} from "./eval-cases";
 
 /** The tools a case checks the bot calls, or does not call. */
 function toolsCaseChecks(): Set<string> {
@@ -105,9 +118,6 @@ const NOT_YET_COVERED = new Set([
   "import_seo_audit",
   "request_seo_analysis",
   "sync_seo_statistics",
-  // Opt-in CMO Trend Radar reads (trendRadar: true) have isolated unit tests until a CMO version opts in.
-  "read_trend_breakouts",
-  "read_trend_post",
 ]);
 
 describe("eval cases", () => {
@@ -209,6 +219,73 @@ describe("CMO chat setup", () => {
     expect(prepared("cmo-ads-yes")).toBe("cmo-plan-ads");
     expect(prepared("cmo-comment-replies")).toBe("cmo-comments");
     expect(prepared("cmo-brand-fit")).toBe("cmo-brand");
+    expect(prepared(CMO_TREND_BREAKOUT_ADAPT_CASE_ID)).toBe("cmo-trends");
+    expect(prepared(CMO_TREND_POST_TRANSCRIPT_CASE_ID)).toBe("cmo-trends");
+    expect(prepared(CMO_MARKETING_COUNCIL_CASE_ID)).toBe("cmo-plan");
+    expect(prepared(CMO_AB_LINKEDIN_OPENINGS_CASE_ID)).toBe("cmo-ab-linkedin");
+    expect(prepared(CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID)).toBe("cmo-plan");
+  });
+
+  it("covers Trend Radar, Marketing Council, A/B openings, and scoped move without altering the 18 public OwnerBench DEV journeys", () => {
+    const trendAdapt = EVAL_CASES.find(
+      (entry) => entry.id === CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
+    );
+    const trendTranscript = EVAL_CASES.find(
+      (entry) => entry.id === CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+    );
+    const council = EVAL_CASES.find(
+      (entry) => entry.id === CMO_MARKETING_COUNCIL_CASE_ID,
+    );
+    const ab = EVAL_CASES.find(
+      (entry) => entry.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+    );
+    const quietMove = EVAL_CASES.find(
+      (entry) => entry.id === CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
+    );
+
+    expect(trendAdapt).toMatchObject({
+      kind: "scenario",
+      suite: "cmo",
+      area: "Trends",
+      prepare: "cmo-trends",
+    });
+    expect(trendTranscript).toMatchObject({
+      kind: "scenario",
+      suite: "cmo",
+      area: "Trends",
+      prepare: "cmo-trends",
+    });
+    expect(council).toMatchObject({
+      kind: "scenario",
+      suite: "cmo",
+      area: "Chat",
+      prepare: "cmo-plan",
+    });
+    expect(ab).toMatchObject({
+      kind: "scenario",
+      suite: "cmo",
+      area: "Chat",
+      prepare: "cmo-ab-linkedin",
+    });
+    expect(quietMove).toMatchObject({
+      kind: "scenario",
+      suite: "cmo",
+      area: "Chat",
+      prepare: "cmo-plan",
+    });
+
+    // Preserve the 18 public DEV journeys (11 Soko Bot + 7 CMO) for apples-to-apples comparisons.
+    const publicJourneys = EVAL_CASES.filter(
+      (entry) => entry.kind === "journey" && entry.area === "Owner bench",
+    );
+    expect(OWNER_BENCH_CASE_IDS).toHaveLength(18);
+    expect(publicJourneys).toHaveLength(18);
+    expect(
+      publicJourneys.filter((entry) => entry.suite === "soko-bot"),
+    ).toHaveLength(11);
+    expect(
+      publicJourneys.filter((entry) => entry.suite === "cmo"),
+    ).toHaveLength(7);
   });
 });
 
