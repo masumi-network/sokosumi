@@ -1,6 +1,7 @@
 import { fixtureChargeIds } from "@/test/charge-link";
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -270,6 +271,7 @@ function recorded(): Record<string, Record<string, unknown>> {
  * statements on `origin/main`, so nothing is rewritten before comparing.
  */
 function expectAsOnBase(key: string, observed: unknown) {
+  recordedCaseKeys(BASE_FILE, [key], [LAYOUT]);
   if (recording) {
     const all = recorded();
     writeRecordedBaseline(BASE_FILE, {
@@ -279,7 +281,6 @@ function expectAsOnBase(key: string, observed: unknown) {
     return;
   }
   const base = recorded()[LAYOUT]?.[key];
-  expect(base, `no base recorded for "${key}" on ${LAYOUT}`).toBeDefined();
   expectRecordedParity(observed, base, {
     caseName: key,
     business: (value) =>

@@ -1,7 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it, vi } from "vitest";
 import {
   baseFile,
   type Statement,
@@ -101,4 +102,42 @@ describe("withGrantMadeWithWorkspace", () => {
       }),
     ).toThrow();
   });
+});
+
+it("compares a new payer case without historical rewrites, then records it in the write pass", () => {
+  const directory = mkdtempSync(join(tmpdir(), "payer-new-case-"));
+  try {
+    const path = join(directory, "base.json");
+    const report = join(directory, "report.jsonl");
+    const cases = join(directory, "cases.jsonl");
+    writeFileSync(path, "{}\n");
+    vi.stubEnv("CI", undefined);
+    vi.stubEnv(
+      "PARITY_RECORD_RUN",
+      `${process.pid}:${relative(fileURLToPath(new URL("../..", import.meta.url)), expect.getState().testPath!)}`,
+    );
+    vi.stubEnv("PARITY_RECORD_PHASE", "check");
+    vi.stubEnv("PARITY_RECORD_REPORT", report);
+    vi.stubEnv("PARITY_RECORD_CASES", cases);
+    const observed = { statements: { transactions: [] }, rows: [1] };
+    const rewrite = vi.fn(() => {
+      throw new Error("historical only");
+    });
+    baseFile(path, false).expectAsOnBase("new payer", observed, rewrite);
+    expect(rewrite).not.toHaveBeenCalled();
+    expect(readFileSync(path, "utf8")).toBe("{}\n");
+    expect(JSON.parse(readFileSync(report, "utf8"))).toMatchObject({
+      caseName: "new payer",
+      paths: ["$: new case"],
+    });
+    vi.stubEnv("PARITY_RECORD_PHASE", "write");
+    baseFile(path, true).expectAsOnBase("new payer", observed, rewrite);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      __recordedOnHead: true,
+      "new payer": observed,
+    });
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(directory, { recursive: true });
+  }
 });

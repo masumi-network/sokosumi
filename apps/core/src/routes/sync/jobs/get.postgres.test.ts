@@ -34,6 +34,7 @@ import type { Network } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -376,6 +377,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
     >;
 
     beforeAll(async () => {
+      recordedCaseKeys(BASE_FILE, []);
       if (!url) throw new Error("Missing Jobs cron test database");
       database = await copyPostgresTestDatabase(url, "cron_test");
       delete (globalThis as { coreDatabase?: unknown }).coreDatabase;
@@ -1187,12 +1189,16 @@ function recorded(): Record<string, Observed> {
 
 /** The base case as `origin/main` recorded it; while recording, writes it. */
 function baseOf(key: string, observed: Observed): Observed {
+  recordedCaseKeys(BASE_FILE, [key]);
   if (recording) {
     writeRecordedBaseline(BASE_FILE, { ...recorded(), [key]: observed });
     return observed;
   }
   const base = recorded()[key];
-  if (base === undefined) throw new Error(`The base file has no case "${key}"`);
+  if (base === undefined) {
+    expectRecordedParity(observed, base, { caseName: key });
+    return observed;
+  }
   return base;
 }
 

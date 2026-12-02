@@ -36,6 +36,7 @@ import {
 } from "vitest";
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -413,6 +414,7 @@ function expectAsOnBase(
   now: (base: Observed) => Observed = (base) => base,
 ) {
   const key = `${layout}: ${name}`;
+  recordedCaseKeys(BASE_FILE, [key]);
   if (recording) {
     expect(onSplitLayout, "record on today's layout").toBe(false);
     writeRecordedBaseline(BASE_FILE, {
@@ -423,8 +425,10 @@ function expectAsOnBase(
     return;
   }
   const base = recorded()[key] as Observed | undefined;
-  expect(base, `no base recorded for "${key}"`).toBeDefined();
-  if (!base) return;
+  if (!base) {
+    expectRecordedParity(observed, base, { caseName: key });
+    return;
+  }
   expectRecordedParity(
     observed,
     recorded().__recordedOnHead

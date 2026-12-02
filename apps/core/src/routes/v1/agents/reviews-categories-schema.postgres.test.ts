@@ -1,5 +1,6 @@
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -1054,6 +1055,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         results: results.map((row) => JSON.parse(row)),
         calls,
       } as RecordedSnapshot;
+      recordedCaseKeys(path, Object.keys(result));
       if (recording) {
         expect(onSplitLayout).toBe(false);
         writeRecordedBaseline(path, result);

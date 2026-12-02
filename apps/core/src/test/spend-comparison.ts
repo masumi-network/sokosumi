@@ -26,6 +26,7 @@ import type { Pool, PoolClient } from "pg";
 import { expect } from "vitest";
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "./parity-baseline";
@@ -508,6 +509,7 @@ export function baseFile(
   recording: boolean,
   { debitMoved = true }: { debitMoved?: boolean } = {},
 ) {
+  recordedCaseKeys(path, []);
   const recorded = (): Record<string, unknown> =>
     existsSync(path)
       ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>)
@@ -529,6 +531,7 @@ export function baseFile(
       expectedNow: (transactions: Statement[][]) => Statement[][] = (same) =>
         same,
     ): void {
+      recordedCaseKeys(path, [key]);
       if (recording) {
         writeRecordedBaseline(path, {
           ...recorded(),
@@ -539,7 +542,10 @@ export function baseFile(
       }
       const cases = recorded();
       const base = cases[key] as Observed | undefined;
-      if (!base) throw new Error(`The base file has no case "${key}"`);
+      if (!base) {
+        expectRecordedParity(observed, base, { caseName: key });
+        return;
+      }
       const now = observed as Observed;
       const recordedOnHead = cases.__recordedOnHead === true;
       const actualTransactions = rewrite(now.statements.transactions);

@@ -19,6 +19,7 @@ import {
 import {
   baselineValue,
   expectRecordedParity,
+  recordedStatementContract,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
@@ -248,7 +249,12 @@ it
       phase: string;
       requests: typeof node.registryRequests;
       transactions: unknown[][];
-      queries: { sql: string; values: unknown[]; pending?: number[] }[];
+      queries: {
+        sql: string;
+        contract: ReturnType<typeof recordedStatementContract>;
+        values: unknown[];
+        pending?: number[];
+      }[];
       rows: Awaited<ReturnType<typeof snapshot>>;
     }[] = [];
     const registry = () =>
@@ -268,6 +274,7 @@ it
         ).transactions.map((tx) => tx.map((query) => query.values[0])),
         queries: log.map((q) => ({
           sql: statementDigest(q.text),
+          contract: recordedStatementContract(q.text),
           values: q.values,
           pending: q.pendingAtSend,
         })),

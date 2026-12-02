@@ -1,6 +1,7 @@
 import {
   baselineValue,
   expectRecordedParity,
+  recordedCaseKeys,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 /**
@@ -1453,11 +1454,22 @@ describe.skipIf(!enabled)(
             candidate.statements.sort((a, b) =>
               JSON.stringify(a).localeCompare(JSON.stringify(b), "en"),
             );
+          recordedCaseKeys(
+            new URL("./billing-mainnet-only.base.json", import.meta.url),
+            [name],
+            [onSplitLayout ? "split" : "today"],
+          );
           const expected = baselineValue(
             new URL("./billing-mainnet-only.base.json", import.meta.url),
             candidate,
             [onSplitLayout ? "split" : "today", name],
           ) as BaseOperationRecording;
+          if (!expected) {
+            expectRecordedParity(candidate, expected, {
+              caseName: `${modeLabel} ${name}`,
+            });
+            continue;
+          }
           const compared = {
             ...expected,
             statements: [...expected.statements],

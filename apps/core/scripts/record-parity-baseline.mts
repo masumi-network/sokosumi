@@ -14,6 +14,10 @@ import { Client } from "pg";
 import files from "../src/test/parity-baseline-files.json" with {
   type: "json",
 };
+import {
+  type CaseInventory,
+  recordedCaseChanges,
+} from "../src/test/parity-case-keys";
 import { parsePending } from "../src/test/split-layout-pending";
 
 if (process.env.CI !== undefined)
@@ -44,6 +48,7 @@ const beforeFixtures = new Map(
 );
 const scratch = mkdtempSync(join(tmpdir(), "parity-record-"));
 const report = join(scratch, "business-changes.jsonl");
+const casesReport = join(scratch, "case-keys.jsonl");
 let completed = false;
 const adminUrl = new URL(template);
 adminUrl.pathname = "/postgres";
@@ -85,6 +90,7 @@ try {
       PARITY_RECORD_RUN: `${process.pid}:${file}`,
       PARITY_RECORD_PHASE: "check",
       PARITY_RECORD_REPORT: report,
+      PARITY_RECORD_CASES: casesReport,
       RUN_DATABASE_INTEGRATION_TESTS: "true",
       POSTGRES_TEST_DATABASE_PER_WORKER: "true",
       DATABASE_URL: database.toString(),
@@ -142,7 +148,20 @@ try {
   const changes = existsSync(report)
     ? readFileSync(report, "utf8").trim().split("\n").filter(Boolean)
     : [];
-  if (changes.length) {
+  const caseChanges = recordedCaseChanges(
+    existsSync(casesReport)
+      ? readFileSync(casesReport, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line): CaseInventory => JSON.parse(line))
+      : [],
+    beforeFixtures,
+  );
+  const changedKeys = caseChanges.filter(
+    ({ added, removed }) => added.length || removed.length,
+  );
+  if (changes.length || changedKeys.length) {
     console.log(
       "Business / transaction grouping changes (case and paths only):",
     );
@@ -151,6 +170,17 @@ try {
       console.log(
         `${entry.file}: ${entry.caseName}: ${entry.paths.join(", ")} differs`,
       );
+    }
+    for (const { fixture, parent, added, removed } of changedKeys) {
+      const location = `${fixture}${parent.length ? ` (${parent.join(".")})` : ""}`;
+      for (const key of added)
+        console.log(`${location}: added case ${JSON.stringify(key)}`);
+      for (const key of removed)
+        console.log(`${location}: removed case ${JSON.stringify(key)}`);
+      if (added.length && removed.length)
+        console.log(
+          `${location}: renamed case keys (review removed -> added): ${JSON.stringify(removed)} -> ${JSON.stringify(added)}`,
+        );
     }
     if (!acceptBusiness)
       throw new Error(
@@ -176,6 +206,14 @@ try {
         env,
       );
     test({ ...env, PARITY_RECORD_PHASE: "write" });
+  }
+  for (const { fixture, parent, removed } of changedKeys) {
+    const path = resolve(core, fixture);
+    const value = JSON.parse(readFileSync(path, "utf8"));
+    let target = value;
+    for (const key of parent) target = target?.[key];
+    if (target) for (const key of removed) delete target[key];
+    writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
   }
   const written = globSync("src/**/*.json", { cwd: core }).filter(
     (path) =>

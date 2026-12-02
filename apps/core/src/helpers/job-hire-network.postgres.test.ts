@@ -1,5 +1,6 @@
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -781,6 +782,7 @@ function expectAsOnMain(
   /** What the split layout reports to Sentry where it differs from today's. */
   split?: { sentry: unknown },
 ) {
+  recordedCaseKeys(basePath, [name]);
   if (recording) {
     if (onSplitLayout) throw new Error("Record on today's layout only");
     // Reuse the comparison's allowed catalog order and dependency projection when recording.
@@ -806,7 +808,10 @@ function expectAsOnMain(
     return;
   }
   const base = recorded()[name];
-  if (!base) throw new Error(`The base file has no case "${name}"`);
+  if (!base) {
+    expectRecordedParity(observed, base, { caseName: name });
+    return;
+  }
   if (!onSplitLayout) {
     const [here, there] = inBaseOrder(
       observed.statements as Phase[],
@@ -1985,6 +1990,9 @@ describe.skipIf(!enabled)("the ids and times of 1,000 hires", () => {
       `are as on origin/main with a ${fixed ? "fixed" : "running"} clock`,
       async () => {
         const seen = await idsOfHires(fixed);
+        recordedCaseKeys(basePath, [
+          `ids, ${fixed ? "fixed" : "running"} clock`,
+        ]);
         if (recording) {
           if (onSplitLayout) throw new Error("Record on today's layout only");
           writeRecordedBaseline(basePath, {

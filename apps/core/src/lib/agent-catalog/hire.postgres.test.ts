@@ -1,5 +1,6 @@
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -756,6 +757,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
       "error",
       "A seller started a job that Sokosumi will not track",
     );
+    recordedCaseKeys(basePath, Object.keys(recorded));
     const base = existsBase();
     if (recording) {
       expect(onSplitLayout).toBe(false);
@@ -779,6 +781,10 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         statements: { transactions: unknown[] };
         outside: unknown[];
       };
+      if (!then) {
+        expectRecordedParity(observed, then, { caseName: key });
+        continue;
+      }
       expectRecordedParity(now.lookup, then.lookup, {
         caseName: key,
         part: "SQL list / bindings / order",

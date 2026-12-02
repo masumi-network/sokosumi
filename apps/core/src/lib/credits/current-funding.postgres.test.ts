@@ -7,6 +7,7 @@ import { cmoPaidFor, readCmoBilling } from "@/services/cmo-billing.service";
 import {
   baselineValue,
   expectRecordedParity,
+  recordedCaseKeys,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 import { observing, statementDigest } from "@/test/spend-comparison";
@@ -154,6 +155,11 @@ it.runIf(enabled)(
       );
       await capture("turnCharge", () => turnCharges(scope, projectId));
       await capture("refund", () => refundParts(scope, [projectId]));
+      recordedCaseKeys(
+        new URL("./current-funding.base.json", import.meta.url),
+        Object.keys(captures),
+        ["public"],
+      );
       expectRecordedParity(
         captures,
         baselineValue(

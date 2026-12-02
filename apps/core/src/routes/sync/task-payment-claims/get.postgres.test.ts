@@ -1,5 +1,6 @@
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -540,12 +541,16 @@ function expectAsRecorded(
       return {};
     }
   };
+  recordedCaseKeys(BASE_FILE, [key]);
   if (recording && seededRows === undefined) {
     writeRecordedBaseline(BASE_FILE, { ...recorded(), [key]: observed });
     return;
   }
   const base = recorded()[key];
-  if (base === undefined) throw new Error(`The base file has no case "${key}"`);
+  if (base === undefined) {
+    expectRecordedParity(observed, base, { caseName: key });
+    return;
+  }
   expectRecordedParity(
     observed,
     seededRows === undefined ? base : { ...(base as object), rows: seededRows },
@@ -558,6 +563,7 @@ function expectAsRecorded(
 
 beforeAll(async () => {
   if (!enabled) return;
+  recordedCaseKeys(BASE_FILE, []);
   database = await copyPostgresTestDatabase(
     process.env.POSTGRES_TEST_TEMPLATE_URL ?? url!,
     "cron_test",

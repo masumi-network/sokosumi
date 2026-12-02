@@ -1,5 +1,6 @@
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordedWriteSkeleton,
   recordingBaseline,
   withoutRecordedFields,
@@ -2056,7 +2057,10 @@ describe.runIf(enabled && !onSplitLayout)(
             if (!baseline) return;
 
             const expected = baseline[key];
-            expect(expected, `missing baseline ${key}`).toBeDefined();
+            if (!expected) {
+              expectRecordedParity(entry, expected, { caseName: key });
+              return;
+            }
             expectRecordedParity(
               entry,
               {
@@ -2138,7 +2142,7 @@ describe.runIf(enabled && !onSplitLayout)(
             const exp = baseline[`share_put_invalid_header:${suffix}`];
             expectRecordedParity(
               invalidEntry,
-              {
+              exp && {
                 ...exp,
                 writeSkeleton:
                   exp.writeSkeleton ??
@@ -2174,6 +2178,7 @@ describe.runIf(enabled && !onSplitLayout)(
         }
       }
 
+      recordedCaseKeys(basePath, Object.keys(nextBaseline));
       if (recording) {
         writeRecordedBaseline(basePath, {
           ...nextBaseline,

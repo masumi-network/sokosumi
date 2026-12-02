@@ -1,5 +1,6 @@
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -697,6 +698,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         "./admin-catalog-mainnet.base.json",
         import.meta.url,
       );
+      recordedCaseKeys(path, Object.keys(result));
       if (recording) {
         expect(onSplitLayout).toBe(false);
         writeRecordedBaseline(path, result);

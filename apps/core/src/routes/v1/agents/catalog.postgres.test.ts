@@ -1,5 +1,6 @@
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -354,6 +355,7 @@ it
         calls,
       };
       if (scopeNetwork === "preprod") return;
+      recordedCaseKeys(path, Object.keys(result));
       if (recording) {
         expect(onSplitLayout).toBe(false);
         writeRecordedBaseline(path, result);

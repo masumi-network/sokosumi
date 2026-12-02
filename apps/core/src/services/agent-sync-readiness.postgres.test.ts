@@ -190,11 +190,7 @@ it.skipIf(!enabled).each([
     }
     expectRecordedParity(JSON.parse(actual), base, {
       business: (value) =>
-        withoutRecordedFields(value, [
-          "sql",
-          "ticks.*.queries",
-          "ticks.*.transactions",
-        ]),
+        withoutRecordedFields(value, ["sql", "ticks.*.sequence"]),
     });
     // An old writer's exact strings in PostgreSQL, consumed by today's readers.
     const old = base.ticks[2];

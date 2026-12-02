@@ -4,7 +4,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { relative } from "node:path";
+import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { expect } from "vitest";
@@ -29,6 +29,29 @@ function recordingPhase(): string | undefined {
 
 export function recordingBaseline(): boolean {
   return recordingPhase() === "write";
+}
+
+/** Register complete case inventories, or individual keys of a case-at-a-time adapter. */
+export function recordedCaseKeys(
+  path: string | URL,
+  keys: readonly string[],
+  parent: readonly string[] = [],
+): void {
+  if (recordingPhase() !== "check") return;
+  const report = process.env.PARITY_RECORD_CASES;
+  if (!report) throw new Error("Missing parity case inventory report.");
+  const core = fileURLToPath(new URL("../..", import.meta.url));
+  appendFileSync(
+    report,
+    JSON.stringify({
+      fixture: relative(
+        core,
+        path instanceof URL ? fileURLToPath(path) : resolve(path),
+      ),
+      parent,
+      keys,
+    }) + "\n",
+  );
 }
 
 export function baselineCommand(
@@ -135,6 +158,17 @@ export function expectRecordedParity(
 ): void {
   const caseName =
     options.caseName ?? expect.getState().currentTestName ?? "recorded case";
+  if (expected === undefined) {
+    if (recordingPhase() === "check") {
+      reportParityChange(caseName, ["$: new case"]);
+      return;
+    }
+    expect(
+      expected,
+      `${caseName}: business result differs; new case; check the business result first.`,
+    ).toBeDefined();
+    return;
+  }
   const business = options.business;
   const sameBusiness = business
     ? isDeepStrictEqual(business(actual), business(expected))
@@ -149,20 +183,8 @@ export function expectRecordedParity(
       : changedPaths(actual, expected);
   const concurrencyDelta = changedPaths(concurrency, expectedConcurrency);
   if (recordingPhase() === "check") {
-    const report = process.env.PARITY_RECORD_REPORT;
-    if (!report) throw new Error("Missing parity comparison report.");
     if (businessDelta.length || concurrencyDelta.length)
-      appendFileSync(
-        report,
-        JSON.stringify({
-          file: relative(
-            fileURLToPath(new URL("../..", import.meta.url)),
-            expect.getState().testPath!,
-          ),
-          caseName,
-          paths: [...businessDelta, ...concurrencyDelta],
-        }) + "\n",
-      );
+      reportParityChange(caseName, [...businessDelta, ...concurrencyDelta]);
     return;
   }
   const checkFirst =
@@ -201,6 +223,45 @@ export function expectRecordedParity(
   ).toBe(true);
 }
 
+function reportParityChange(caseName: string, paths: string[]): void {
+  const report = process.env.PARITY_RECORD_REPORT;
+  if (!report) throw new Error("Missing parity comparison report.");
+  appendFileSync(
+    report,
+    JSON.stringify({
+      file: relative(
+        fileURLToPath(new URL("../..", import.meta.url)),
+        expect.getState().testPath!,
+      ),
+      caseName,
+      paths,
+    }) + "\n",
+  );
+}
+
+/** Non-SELECT commands remain conservative, including opaque CTE statements. */
+export function recordedStatementContract(
+  text: string,
+): "lock" | "write" | "boundary" | null {
+  const sql = text.trim().replace(/\s+/g, " ").toUpperCase();
+  if (
+    ["FOR UPDATE", "FOR NO KEY UPDATE", "FOR SHARE", "FOR KEY SHARE"].some(
+      (marker) => sql.includes(marker),
+    ) ||
+    sql.startsWith("LOCK ")
+  )
+    return "lock";
+  if (sql === "SELECT" || sql.startsWith("SELECT ")) return null;
+  if (
+    ["BEGIN", "COMMIT", "ROLLBACK"].some(
+      (marker) => sql === marker || sql.startsWith(`${marker} `),
+    )
+  )
+    return "boundary";
+  // shortcut: unknown commands (including WITH) may write; require acceptance until the driver records their command.
+  return "write";
+}
+
 /** Preserve transaction membership and write/lock order without read positions. */
 export function recordedWriteSkeleton<T extends { text: string }>(
   statements: readonly T[],
@@ -210,14 +271,7 @@ export function recordedWriteSkeleton<T extends { text: string }>(
   for (const statement of statements) {
     const text = statement.text.trim();
     if (text === "BEGIN" || text.startsWith("BEGIN ")) groups.push([]);
-    const locking = [
-      "FOR UPDATE",
-      "FOR NO KEY UPDATE",
-      "FOR SHARE",
-      "FOR KEY SHARE",
-    ].some((marker) => text.includes(marker));
-    if (!text.startsWith("SELECT ") || locking)
-      groups.at(-1)!.push(digest(statement));
+    if (recordedStatementContract(text)) groups.at(-1)!.push(digest(statement));
     if (["COMMIT", "ROLLBACK"].includes(text)) groups.push([]);
   }
   return groups;
@@ -228,16 +282,37 @@ function concurrencyProjection(value: unknown): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   // shortcut: WITH may read or write; keep it protected until recordings include the driver command.
   const isWrite = (text: string) =>
-    ["INSERT ", "UPDATE ", "DELETE ", "WITH "].some((prefix) =>
-      text.startsWith(prefix),
-    );
-  const isLock = (text: string) =>
-    ["FOR UPDATE", "FOR NO KEY UPDATE", "FOR SHARE", "FOR KEY SHARE"].some(
-      (marker) => text.includes(marker),
-    );
-  function visit(item: unknown, path: string, recorded = false): void {
+    [
+      "INSERT ",
+      "UPDATE ",
+      "DELETE ",
+      "WITH ",
+      "LOCK ",
+      "MERGE ",
+      "TRUNCATE ",
+      "ALTER ",
+      "CREATE ",
+      "DROP ",
+      "CALL ",
+      "DO ",
+      "COPY ",
+    ].some((prefix) => text.trim().toUpperCase().startsWith(prefix));
+  const isLock = (text: string) => recordedStatementContract(text) === "lock";
+  function visit(
+    item: unknown,
+    path: string,
+    recorded = false,
+    dictionary?: string[],
+  ): void {
     if (item === null || typeof item !== "object") return;
     if (Array.isArray(item)) {
+      recorded ||= item.some((entry) =>
+        typeof entry === "string"
+          ? isWrite(entry) || isLock(entry)
+          : entry &&
+            typeof entry === "object" &&
+            (typeof entry.sql === "string" || typeof entry.text === "string"),
+      );
       if (recorded) {
         const statements = item.flatMap((entry) => {
           if (typeof entry === "string")
@@ -254,39 +329,101 @@ function concurrencyProjection(value: unknown): Record<string, unknown> {
               ]
             : [];
         });
-        const contracts = statements.filter(
-          ({ text }) =>
-            ["BEGIN", "COMMIT", "ROLLBACK"].some(
-              (marker) => text === marker || text.startsWith(`${marker} `),
-            ) ||
-            text.startsWith("SET TRANSACTION ") ||
-            isWrite(text) ||
-            isLock(text),
+        const contracts = statements.filter(({ text }) =>
+          recordedStatementContract(text),
         );
         if (contracts.length)
           result[`${path}.grouping`] = contracts.map(
             ({ text, values, transaction }) => ({
               text,
               transaction,
-              ...(isLock(text) ? { values } : {}),
+              ...(recordedStatementContract(text) !== "boundary"
+                ? { values }
+                : {}),
             }),
           );
         if (statements.some(({ text }) => text === "ROLLBACK")) {
           let writeIndex = 0;
           for (const entry of statements)
-            if (isWrite(entry.text))
+            if (recordedStatementContract(entry.text) === "write")
               result[`${path}.rolledBack.${writeIndex++}.bindings`] =
                 entry.values;
         }
       }
       item.forEach((entry, index) =>
-        visit(entry, `${path}.${index}`, recorded),
+        visit(entry, `${path}.${index}`, recorded, dictionary),
       );
       return;
     }
+    const fields = item as Record<string, unknown>;
+    const indexedQueries =
+      Array.isArray(fields.queries) &&
+      Array.isArray(fields.transactions) &&
+      fields.transactions.every(
+        (tx) =>
+          Array.isArray(tx) && tx.every((index) => typeof index === "number"),
+      );
+    if (indexedQueries) {
+      const queries = fields.queries as {
+        sql: string;
+        contract?: string | null;
+        pending?: number[];
+        values?: unknown;
+      }[];
+      const ranks = new Map(
+        queries
+          .flatMap((query, index) => (query.contract !== null ? [index] : []))
+          .map((index, rank) => [index, rank]),
+      );
+      result[`${path}.writes`] = queries.flatMap((query, index) =>
+        ranks.has(index)
+          ? [
+              {
+                sql: query.sql,
+                ...(query.contract !== "boundary"
+                  ? { values: query.values }
+                  : {}),
+                pending: query.pending
+                  ?.filter((peer) => ranks.has(peer))
+                  .map((peer) => ranks.get(peer)),
+              },
+            ]
+          : [],
+      );
+      result[`${path}.transactions`] = (fields.transactions as number[][]).map(
+        (tx) =>
+          tx
+            .filter((index) => ranks.has(index))
+            .map((index) => ranks.get(index)),
+      );
+    }
+    const sqlDictionary =
+      Array.isArray(fields.sql) && Array.isArray(fields.ticks)
+        ? (fields.sql as string[])
+        : dictionary;
     for (const [key, child] of Object.entries(item)) {
       const next = path ? `${path}.${key}` : key;
-      if (key === "writeSkeleton") result[next] = child;
+      if (recorded && ["values", "bindings", "binds"].includes(key)) continue;
+      if (isWrite(key) || isLock(key)) result[next] = child;
+      if (indexedQueries && ["queries", "transactions"].includes(key)) continue;
+      if (key === "sql" && sqlDictionary === child) continue;
+      if (key === "sequence" && Array.isArray(child) && sqlDictionary) {
+        visit(
+          child.map((index) => sqlDictionary[index]),
+          next,
+          true,
+        );
+      } else if (key === "writeSkeleton") result[next] = child;
+      else if (key === "sha256") result[next] = fields;
+      else if (key === "statementDigests") result[next] = child;
+      else if (
+        ["ordered", "parallel", "statementsOrdered", "statements"].includes(
+          key,
+        ) &&
+        typeof child === "string" &&
+        !("writeSkeleton" in item)
+      )
+        result[next] = child;
       else if (key === "txBoundaries" && "writeSkeleton" in item) continue;
       else if (key === "txBoundaries" && Array.isArray(child)) {
         // shortcut: digest-only fixtures lack individual writes; keep relative boundaries conservative until they record write identities.
@@ -321,8 +458,8 @@ function concurrencyProjection(value: unknown): Record<string, unknown> {
         !Array.isArray(child)
       ) {
         result[next] = Object.fromEntries(
-          Object.entries(child).filter(
-            ([text]) => isWrite(text) || isLock(text),
+          Object.entries(child).filter(([text]) =>
+            recordedStatementContract(text),
           ),
         );
       } else if (["fanOut", "sentBeforeAnswered"].includes(key))
@@ -334,7 +471,9 @@ function concurrencyProjection(value: unknown): Record<string, unknown> {
         visit(
           child,
           next,
-          recorded || ["statements", "sql", "lookup", "outside"].includes(key),
+          recorded ||
+            ["statements", "sql", "queries", "lookup", "outside"].includes(key),
+          sqlDictionary,
         );
     }
   }
@@ -392,6 +531,13 @@ export function baselineValue(
   const base: Record<string, unknown> = existsSync(path)
     ? JSON.parse(readFileSync(path, "utf8"))
     : {};
+  if (
+    !keys.length &&
+    observed &&
+    typeof observed === "object" &&
+    !Array.isArray(observed)
+  )
+    recordedCaseKeys(path, Object.keys(observed));
   if (!recording)
     return keys.reduce<unknown>(
       (value, key) => (value as Record<string, unknown>)?.[key],
@@ -411,8 +557,11 @@ export function baselineValue(
 }
 
 export function baselineText(path: string | URL, observed: string): string {
+  const parsed = JSON.parse(observed);
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+    recordedCaseKeys(path, Object.keys(parsed));
   if (recordingBaseline()) {
-    writeRecordedBaseline(path, JSON.parse(observed));
+    writeRecordedBaseline(path, parsed);
     return observed;
   }
   return readFileSync(path, "utf8");

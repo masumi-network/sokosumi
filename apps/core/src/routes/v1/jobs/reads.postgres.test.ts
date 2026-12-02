@@ -1,6 +1,8 @@
 import {
   baselineValue,
   expectRecordedParity,
+  recordedCaseKeys,
+  recordedWriteSkeleton,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -688,9 +690,11 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
             parallel: digest(
               statements.map((statement) => JSON.stringify(statement)).sort(),
             ),
+            writeSkeleton: recordedWriteSkeleton(statements, digest),
           },
         ]),
       );
+      recordedCaseKeys(basePath, Object.keys(evidence));
       if (recording) {
         // The comparison already allows independent read order; store its stable multiset digest.
         const stable = Object.fromEntries(
@@ -710,12 +714,21 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
       });
       for (const [name, value] of Object.entries(evidence)) {
         const expected = baseline[name];
+        if (!expected) {
+          expectRecordedParity(value, expected, { caseName: name });
+          continue;
+        }
         if (value.ordered === expected.ordered) {
           expectRecordedParity(value, expected, {
             caseName: name,
             part: "SQL list / bindings / order",
             business: (value) =>
-              withoutRecordedFields(value, ["ordered", "parallel", "count"]),
+              withoutRecordedFields(value, [
+                "ordered",
+                "parallel",
+                "count",
+                "writeSkeleton",
+              ]),
           });
         } else {
           // Prisma sends independent relation queries in parallel. Their
@@ -727,7 +740,12 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
               caseName: name,
               part: "SQL list / bindings / order",
               business: (value) =>
-                withoutRecordedFields(value, ["ordered", "parallel", "count"]),
+                withoutRecordedFields(value, [
+                  "ordered",
+                  "parallel",
+                  "count",
+                  "writeSkeleton",
+                ]),
             },
           );
         }

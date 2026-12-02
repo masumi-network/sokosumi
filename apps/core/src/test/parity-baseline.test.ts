@@ -69,7 +69,7 @@ describe("recorded parity baseline", () => {
     ).toThrow("only the recorded statements changed; results are identical");
     const message = failure(() =>
       expectRecordedParity(
-        { statements: ["bound-secret"] },
+        { statements: ["SELECT bound-secret"] },
         { statements: [] },
         { business },
       ),
@@ -154,16 +154,22 @@ it("distinguishes statement order from changed bindings without printing values"
     withoutRecordedFields(value, ["statements"]);
   expect(() =>
     expectRecordedParity(
-      { result: 1, statements: [{ sql: "one" }, { sql: "two" }] },
-      { result: 1, statements: [{ sql: "two" }, { sql: "one" }] },
+      { result: 1, statements: [{ sql: "SELECT one" }, { sql: "SELECT two" }] },
+      { result: 1, statements: [{ sql: "SELECT two" }, { sql: "SELECT one" }] },
       { business },
     ),
   ).toThrow("order differs");
   for (const binding of ["values", "bindings", "binds"]) {
     expect(() =>
       expectRecordedParity(
-        { result: 1, statements: [{ sql: "one", [binding]: ["secret-a"] }] },
-        { result: 1, statements: [{ sql: "one", [binding]: ["secret-b"] }] },
+        {
+          result: 1,
+          statements: [{ sql: "SELECT one", [binding]: ["secret-a"] }],
+        },
+        {
+          result: 1,
+          statements: [{ sql: "SELECT one", [binding]: ["secret-b"] }],
+        },
         { business },
       ),
     ).toThrow("bindings differs");
@@ -536,3 +542,175 @@ it("write skeletons ignore reads while detecting swaps across unchanged transact
     expect(message).not.toContain("test:record-baseline");
   }
 });
+
+it("protects indexed writes and their pending peers while reads may move", () => {
+  const queries = [
+    { sql: "begin-digest", contract: "write", pending: [] as number[] },
+    { sql: "read-digest", contract: null, pending: [] as number[] },
+    { sql: "write-a-digest", contract: "write", pending: [] as number[] },
+    { sql: "write-b-digest", contract: "write", pending: [] as number[] },
+    { sql: "commit-digest", contract: "write", pending: [] as number[] },
+  ];
+  const expected = { queries, transactions: [[0, 1, 2, 3, 4]] };
+  const business = () => ({});
+  for (const actual of [
+    { queries, transactions: [[0, 1, 2, 4]] },
+    { queries, transactions: [[0, 1, 3, 2, 4]] },
+    {
+      ...expected,
+      queries: queries.map((query, i) =>
+        i === 3 ? { ...query, pending: [2] } : query,
+      ),
+    },
+    {
+      ...expected,
+      queries: [
+        ...queries,
+        { sql: "new-write", contract: "write", pending: [] },
+      ],
+    },
+  ]) {
+    expect(() => expectRecordedParity(actual, expected, { business })).toThrow(
+      "transaction grouping / concurrency / locking differs",
+    );
+  }
+  expect(() =>
+    expectRecordedParity(
+      { queries, transactions: [[0, 2, 3, 1, 4]] },
+      expected,
+      { business },
+    ),
+  ).toThrow("only the recorded statements changed");
+});
+
+it("protects dictionary SQL in execution order rather than dictionary order", () => {
+  const sql = ["BEGIN", "SELECT 1", "UPDATE a SET x = 1", "COMMIT"];
+  const expected = { sql, ticks: [{ sequence: [0, 1, 2, 3] }] };
+  expect(() =>
+    expectRecordedParity(
+      { sql, ticks: [{ sequence: [0, 2, 1, 3] }] },
+      expected,
+      { business: () => ({}) },
+    ),
+  ).toThrow("only the recorded statements changed");
+  expect(() =>
+    expectRecordedParity(
+      { sql, ticks: [{ sequence: [0, 1, 3, 2] }] },
+      expected,
+      { business: () => ({}) },
+    ),
+  ).toThrow("transaction grouping / concurrency / locking differs");
+});
+
+it.each(["ordered", "parallel", "statements", "statementsOrdered"])(
+  "conservatively protects opaque %s without a write skeleton",
+  (key) => {
+    expect(() =>
+      expectRecordedParity(
+        { [key]: "new-digest" },
+        { [key]: "old-digest" },
+        { business: () => ({}) },
+      ),
+    ).toThrow("transaction grouping / concurrency / locking differs");
+  },
+);
+
+it("does not mistake hash-shaped read bindings for statement digests", () => {
+  const read = {
+    sql: "SELECT price WHERE unit = $1",
+    values: ["a".repeat(64)],
+  };
+  expect(() =>
+    expectRecordedParity(
+      { lookup: [{ sql: "SELECT 1" }, read] },
+      { lookup: [read] },
+      { business: () => ({}) },
+    ),
+  ).toThrow("only the recorded statements changed");
+});
+
+it.each([
+  { raw: { statementDigests: ["changed"] } },
+  { statements: [{ sha256: "changed", bindings: [] }] },
+  { statements: [{ sql: "a".repeat(64), values: [] }] },
+])("protects opaque array statement identities %#", (actual) => {
+  expect(() =>
+    expectRecordedParity(actual, {}, { business: () => ({}) }),
+  ).toThrow("transaction grouping / concurrency / locking differs");
+});
+
+it.each(["queries", "log", "driver", "statements"])(
+  "finds writes on a %s read path without relying on the container name",
+  (key) => {
+    expect(() =>
+      expectRecordedParity(
+        { [key]: [{ text: "SELECT 1" }, { text: "UPDATE x SET y = 1" }] },
+        { [key]: [{ text: "SELECT 1" }] },
+        { business: () => ({}) },
+      ),
+    ).toThrow("transaction grouping / concurrency / locking differs");
+  },
+);
+
+it.each([
+  { statements: [{ sql: "UPDATE x SET y = $1", values: ["changed"] }] },
+  { statements: [{ sql: "a".repeat(64), bindings: ["changed"] }] },
+  { statements: [{ sha256: "opaque", bindings: ["changed"] }] },
+  {
+    queries: [
+      { sql: "opaque", contract: "write", values: ["changed"], pending: [] },
+    ],
+    transactions: [],
+  },
+])("protects changed write or opaque-statement bindings %#", (actual) => {
+  const expected = JSON.parse(
+    JSON.stringify(actual).replaceAll("changed", "original"),
+  );
+  const message = failure(() =>
+    expectRecordedParity(actual, expected, { business: () => ({}) }),
+  );
+  expect(message).toContain(
+    "transaction grouping / concurrency / locking differs",
+  );
+  expect(message).not.toContain("original");
+});
+
+it("reports a new case before calling a historical business adapter", () => {
+  enableRecording("check");
+  const directory = mkdtempSync(join(tmpdir(), "parity-new-case-"));
+  try {
+    const report = join(directory, "report.jsonl");
+    vi.stubEnv("PARITY_RECORD_REPORT", report);
+    const business = vi.fn(() => {
+      throw new Error("historical case only");
+    });
+    expectRecordedParity({ rows: [] }, undefined, {
+      caseName: "added",
+      business,
+    });
+    expect(business).not.toHaveBeenCalled();
+    expect(JSON.parse(readFileSync(report, "utf8"))).toMatchObject({
+      caseName: "added",
+      paths: ["$: new case"],
+    });
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+it.each([
+  "UPDATE x SET y = 1",
+  "LOCK TABLE x IN SHARE MODE",
+  "SELECT 1 FOR UPDATE",
+])(
+  "protects a new contract statement in a read-only queries path: %s",
+  (sql) => {
+    expect(() =>
+      expectRecordedParity(
+        { queries: [{ sql: "SELECT 1" }, { sql }] },
+        { queries: [{ sql: "SELECT 1" }] },
+        { business: () => ({}) },
+      ),
+    ).toThrow("transaction grouping / concurrency / locking differs");
+  },
+);

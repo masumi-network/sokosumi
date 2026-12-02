@@ -26,6 +26,7 @@ import type { RuntimeOperations } from "@/services/soko-bot-runtime/operations";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
 import {
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -400,6 +401,7 @@ it
             typeof value === "bigint" ? value.toString() : value,
           2,
         ).replaceAll(suffix, "<run>");
+        recordedCaseKeys(baseFile, Object.keys(JSON.parse(json)));
         if (recording && rail === "Mainnet" && !header && !onSplitLayout) {
           writeRecordedBaseline(baseFile, JSON.parse(json));
         } else if (header !== "preprod") {

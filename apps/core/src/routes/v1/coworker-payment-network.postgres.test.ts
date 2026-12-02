@@ -2,6 +2,7 @@ import { fixtureChargeIds } from "@/test/charge-link";
 import {
   baselineText,
   expectRecordedParity,
+  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -164,6 +165,7 @@ function expectAsOnBase(
   observed: unknown,
   now: (base: unknown) => unknown = (base) => base,
 ) {
+  recordedCaseKeys(BASE_FILE, [key]);
   if (recording) {
     writeRecordedBaseline(BASE_FILE, {
       ...recorded(),
@@ -174,7 +176,9 @@ function expectAsOnBase(
   }
   expectRecordedParity(
     observed,
-    recorded().__recordedOnHead ? recorded()[key] : now(recorded()[key]),
+    recorded().__recordedOnHead || recorded()[key] === undefined
+      ? recorded()[key]
+      : now(recorded()[key]),
     {
       caseName: key,
       business: (value) => withoutRecordedFields(value, ["statements"]),
