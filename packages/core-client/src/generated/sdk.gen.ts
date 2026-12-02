@@ -2867,10 +2867,9 @@ export const getDriveResourcesById = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
- * Stream one file's current bytes, authorized per request.
- * The stored object key never reaches a reader; the detail view renders
- * from this route so no storage URL is handed out. A missing file and a
- * denied one answer the same way.
+ * Stream one file's current bytes, authorized per request, honoring byte ranges.
+ * Files over 25 MB redirect to a short-lived signed address.
+ * A missing file and a denied one answer the same way.
  */
 export const getDriveResourcesByIdContent = <ThrowOnError extends boolean = false>(options: Options<GetDriveResourcesByIdContentData, ThrowOnError>): RequestResult<GetDriveResourcesByIdContentResponses, GetDriveResourcesByIdContentErrors, ThrowOnError> => (options.client ?? client).get<GetDriveResourcesByIdContentResponses, GetDriveResourcesByIdContentErrors, ThrowOnError>({ url: '/drive/resources/{id}/content', ...options });
 
@@ -6688,7 +6687,8 @@ export const getJobsByIdFiles = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
- * Stream a ready job output, checking job access on every read without exposing a storage URL.
+ * Stream a ready job output, checking job access on every read and honoring byte ranges.
+ * Outputs over 25 MB redirect to a short-lived signed address.
  */
 export const getJobsByIdFilesByFileIdContent = <ThrowOnError extends boolean = false>(options: Options<GetJobsByIdFilesByFileIdContentData, ThrowOnError>): RequestResult<GetJobsByIdFilesByFileIdContentResponses, GetJobsByIdFilesByFileIdContentErrors, ThrowOnError> => (options.client ?? client).get<GetJobsByIdFilesByFileIdContentResponses, GetJobsByIdFilesByFileIdContentErrors, ThrowOnError>({ url: '/jobs/{id}/files/{fileId}/content', ...options });
 
