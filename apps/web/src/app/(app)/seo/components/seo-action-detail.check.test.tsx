@@ -153,13 +153,82 @@ describe("SEO action detail check", () => {
     ];
     const current = model(checking);
     const { rerender } = render(view(fix(), current));
-    expect(checkButton()).toBeDisabled();
+    expect(checkButton()).toHaveAttribute("aria-disabled", "true");
     expect(checkButton()).toHaveAccessibleName("Checking this page");
     const other = workspace();
     other.analyses = [{ ...checking.analyses[0], kind: "rankings" }];
     rerender(view(fix(), model(other)));
-    expect(checkButton()).toBeDisabled();
+    expect(checkButton()).toHaveAttribute("aria-disabled", "true");
     expect(checkButton()).toHaveAccessibleName("A check is running");
+  });
+
+  it.each([
+    {
+      name: "a Task that waits for its owner",
+      status: "requested" as const,
+      taskId: "check-task",
+      note: "Your last check waits in its Task. Finish it to check this fix.",
+    },
+    {
+      name: "a rejected report",
+      status: "failed" as const,
+      taskId: "check-task",
+      note: "The last report was rejected. Its Task is still open: wait for it to finish, or cancel it to run another check.",
+    },
+    {
+      name: "a rejected report of a hidden Task",
+      status: "failed" as const,
+      taskId: null,
+      note: "The last report was rejected. Its Task is still open: a new check can start when it ends.",
+    },
+  ])(
+    "says why the check waits for $name, and links its Task when the reader sees it",
+    ({ status, taskId, note }) => {
+      const data = workspace();
+      data.activeCheck = {
+        analysisId: "check",
+        kind: "page_check",
+        status,
+        pageIds: [SEO_TEST_PAGE],
+        createdAt: new Date(),
+        taskId,
+        needsAttention: true,
+      };
+      render(view(fix(), model(data)));
+      const button = screen.getByRole("button", { name: "Check fix" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).not.toHaveAttribute("title");
+      expect(button).toHaveAccessibleDescription(note);
+      const link = screen.queryByRole("link", { name: "Open check task" });
+      if (taskId) expect(link).toHaveAttribute("href", `/tasks/${taskId}`);
+      else expect(link).toBeNull();
+    },
+  );
+
+  it("keeps the blocked check button in the tab order, with its note, and does not run a check on a click", async () => {
+    const user = userEvent.setup();
+    const data = workspace();
+    data.activeCheck = {
+      analysisId: "check",
+      kind: "page_check",
+      status: "requested",
+      pageIds: [SEO_TEST_PAGE],
+      createdAt: new Date(),
+      taskId: "check-task",
+      needsAttention: true,
+    };
+    const current = model(data);
+    render(view(fix(), current));
+    const button = screen.getByRole("button", { name: "Check fix" });
+    for (let step = 0; step < 20 && document.activeElement !== button; step++)
+      await user.tab();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(
+      "Your last check waits in its Task. Finish it to check this fix.",
+    );
+    await user.click(button);
+    expect(current.execute).not.toHaveBeenCalled();
   });
 
   it("shows what the later check read, and nothing while a check was only requested", () => {

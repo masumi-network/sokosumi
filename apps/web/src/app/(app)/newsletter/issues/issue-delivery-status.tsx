@@ -16,7 +16,7 @@ export function IssueStatusBadge({ issue }: { issue: NewsletterIssue }) {
       className={cn(
         "max-w-full whitespace-normal wrap-anywhere",
         partial &&
-          "border-transparent bg-semantic-warning-quaternary text-semantic-warning-label",
+          "border-transparent bg-semantic-warning text-semantic-warning-foreground",
       )}
     >
       {partial

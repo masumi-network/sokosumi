@@ -2978,7 +2978,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "soko_bots_set_my_team_standup",
     operation: "PUT /soko-bots/me/team-standup",
     description:
-      "Spends workspace credits. Turn the team stand-up on or off for your personal Soko Bot (`body.enabled`). While on, the bot starts paid turns on its own. Confirm with the person before turning it on.",
+      "Spends workspace credits. Turn the team stand-up on or off for your personal Soko Bot (`body.enabled`) or toggle sharing sanitized owner work calls and emails (`body.shareWorkContext`). While stand-up is on, the bot starts paid turns on its own. Confirm with the person before turning it on.",
     spendsCredits: true,
   },
   {
@@ -3186,7 +3186,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "soko_bots_set_team_standup",
     operation: "PUT /soko-bots/{sokoBotId}/team-standup",
     description:
-      "Spends workspace credits. Turn the team stand-up on or off for a Soko Bot (`body.enabled`). While on, the bot starts paid turns on its own. Confirm with the person before turning it on.",
+      "Spends workspace credits. Turn the team stand-up on or off for a Soko Bot (`body.enabled`) or toggle sharing sanitized owner work calls and emails (`body.shareWorkContext`). While stand-up is on, the bot starts paid turns on its own. Confirm with the person before turning it on.",
     spendsCredits: true,
   },
   // Company tab (docs/adr/0088-company-tab.md), in the `company` toolset, off

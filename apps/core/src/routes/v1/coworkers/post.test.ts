@@ -71,7 +71,7 @@ function request(actor: AuthenticationContext = user, fields: object = {}) {
   });
 }
 
-describe("private Coworker self-service creation", () => {
+describe("private Coworker creation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.network = "Preprod";
@@ -84,45 +84,38 @@ describe("private Coworker self-service creation", () => {
     }));
   });
 
-  it("allows an owning Vendor admin on Preprod and keeps the Coworker private", async () => {
-    const response = await request();
-    expect(response.status).toBe(201);
-    expect(mocks.member).toHaveBeenCalledWith({
-      where: { vendorId, userId: "participant", role: "admin" },
-      select: { id: true },
-    });
-    expect(mocks.lock).toHaveBeenCalledOnce();
-    expect(mocks.create.mock.calls[0][0].data).toMatchObject({
-      vendorId,
-      isWhitelisted: false,
-      priority: 0,
-    });
-  });
+  it.each(["Mainnet", "Preprod", undefined])(
+    "refuses Vendor admins before the Vendor lock with NETWORK=%s",
+    async (network) => {
+      vi.stubEnv("NETWORK", network);
+      mocks.network = network ?? "Preprod";
+      try {
+        const response = await request();
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({
+          error: "Forbidden",
+          message: "Coworker self-service creation is Preprod only",
+        });
+        expect(mocks.lock).not.toHaveBeenCalled();
+        expect(mocks.member).not.toHaveBeenCalled();
+        expect(mocks.create).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
-  it("rejects a non-admin on Mainnet before database writes", async () => {
-    mocks.network = "Mainnet";
-    expect((await request()).status).toBe(403);
-    expect(mocks.lock).not.toHaveBeenCalled();
-    expect(mocks.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects a non-admin when NETWORK is unset", async () => {
-    vi.stubEnv("NETWORK", undefined);
-    try {
-      expect((await request()).status).toBe(403);
-      expect(mocks.lock).not.toHaveBeenCalled();
-      expect(mocks.create).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("preserves platform-admin creation on Mainnet", async () => {
-    mocks.network = "Mainnet";
+  it("locks the Vendor and creates a private Coworker for a platform admin", async () => {
     expect(
       (await request({ ...user, role: "admin" }, { priority: 4 })).status,
     ).toBe(201);
+    expect(mocks.lock).toHaveBeenCalledOnce();
     expect(mocks.member).not.toHaveBeenCalled();
+    expect(mocks.create.mock.calls[0][0].data).toMatchObject({
+      vendorId,
+      isWhitelisted: false,
+      priority: 4,
+    });
   });
 
   it("rejects foreign Vendor users and developer memberships", async () => {
@@ -151,7 +144,7 @@ describe("private Coworker self-service creation", () => {
 
   it("preserves slug conflicts without creating a second Coworker", async () => {
     mocks.existing.mockResolvedValue({ id: "existing" });
-    expect((await request()).status).toBe(409);
+    expect((await request({ ...user, role: "admin" })).status).toBe(409);
     expect(mocks.create).not.toHaveBeenCalled();
   });
 });

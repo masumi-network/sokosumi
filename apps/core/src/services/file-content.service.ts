@@ -1,10 +1,11 @@
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { BlobNotFoundError } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
 
 import { notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
-import { driveRead } from "@/lib/drive-blob";
+import { driveRead, driveReadUrl } from "@/lib/drive-blob";
 import type { FileActor } from "@/lib/files/actor";
 import { buildAuthorizedResourceSql } from "@/lib/files/evidence-scope";
 
@@ -75,8 +76,9 @@ export const CONTENT_TAG_GENERATION = "-b";
  * token, and this route is the only way to their bytes.
  */
 
-/** Never stream a preview larger than this; the UI offers a download instead. */
-const FILE_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
+/** Never stream a file larger than this through Core; redirect to a short-lived signed address instead. */
+export const FILE_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
+const SIGNED_DOWNLOAD_VALID_MS = 5 * 60 * 1000;
 
 /**
  * Types the browser may render in place, on our own origin.
@@ -191,6 +193,7 @@ interface AuthorizedVersionRow {
 }
 
 export interface FileContentStream {
+  kind: "stream";
   stream: ReadableStream<Uint8Array>;
   contentType: string;
   size: number | null;
@@ -198,6 +201,48 @@ export interface FileContentStream {
   /** Stable per revision, so a browser can revalidate cheaply with a 304. */
   entityTag: string;
   inline: boolean;
+  /** Set when the store answered a byte range: the response is then a 206. */
+  contentRange: string | null;
+}
+
+export interface FileContentRedirect {
+  kind: "redirect";
+  location: string;
+}
+
+export type FileContentResult = FileContentStream | FileContentRedirect;
+
+/** Total object length from `Content-Range: bytes <start>-<end>/<total>`, or null. */
+function totalSizeFromContentRange(contentRange: string | null): number | null {
+  if (!contentRange) return null;
+  const match = /\/(\d+)$/.exec(contentRange.trim());
+  if (!match) return null;
+  const total = Number(match[1]);
+  return Number.isSafeInteger(total) ? total : null;
+}
+
+function isRangeNotSatisfiableBlobError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /Failed to fetch blob:\s*416\b/.test(error.message)
+  );
+}
+
+async function redirectLargeFile(
+  objectKey: string,
+  download?: boolean,
+): Promise<FileContentRedirect> {
+  const location = await driveReadUrl(objectKey, SIGNED_DOWNLOAD_VALID_MS, {
+    download,
+  }).catch((error: unknown) => {
+    // Distinct from 404: the entry is real, the store is simply not reachable
+    // from this deployment. A caller should retry, not conclude it is gone.
+    if (error instanceof HTTPException) throw error;
+    if (error instanceof BlobNotFoundError) return null;
+    throw error;
+  });
+  if (!location) throw notFound("File bytes are no longer available");
+  return { kind: "redirect", location };
 }
 
 /**
@@ -213,7 +258,9 @@ export async function openFileContentStream(input: {
   resourceId: string;
   /** Force a download even for a type that could render in place. */
   download?: boolean;
-}): Promise<FileContentStream> {
+  /** The browser's `Range` header, passed through for seeking and media playback. */
+  range?: string;
+}): Promise<FileContentResult> {
   const authorized = buildAuthorizedResourceSql({
     workspaceId: input.workspaceId,
     actor: input.actor,
@@ -243,6 +290,7 @@ export async function openFileContentStream(input: {
     sizeBytes: row.sizeBytes,
     entityTag: entityTagFor(row),
     download: input.download,
+    range: input.range,
   });
 }
 
@@ -254,35 +302,48 @@ export async function openStoredFileContentStream(input: {
   sizeBytes: number | null;
   entityTag: string;
   download?: boolean;
-}): Promise<FileContentStream> {
+  /** The browser's `Range` header, passed through for seeking and media playback. */
+  range?: string;
+}): Promise<FileContentResult> {
   if (input.sizeBytes !== null && input.sizeBytes > FILE_PREVIEW_MAX_BYTES) {
-    throw notFound("File is too large to serve inline");
+    return redirectLargeFile(input.objectKey, input.download);
   }
 
   // From whichever store holds it: a data room's files are in the private
   // one, and this route is the only way in to them.
-  const read = await driveRead(input.objectKey).catch((error: unknown) => {
-    // Distinct from 404: the entry is real, the store is simply not reachable
-    // from this deployment. A caller should retry, not conclude it is gone.
-    if (error instanceof HTTPException) throw error;
-    return null;
-  });
+  const read = await driveRead(input.objectKey, { range: input.range }).catch(
+    (error: unknown) => {
+      // Distinct from 404: the entry is real, the store is simply not reachable
+      // from this deployment. A caller should retry, not conclude it is gone.
+      if (error instanceof HTTPException) throw error;
+      if (input.range && isRangeNotSatisfiableBlobError(error)) {
+        throw new HTTPException(416, { message: "Range Not Satisfiable" });
+      }
+      return null;
+    },
+  );
   if (!read) throw notFound("File bytes are no longer available");
 
-  if (read.size > FILE_PREVIEW_MAX_BYTES) {
+  const totalSize = totalSizeFromContentRange(read.contentRange);
+  if (
+    read.size > FILE_PREVIEW_MAX_BYTES ||
+    (totalSize !== null && totalSize > FILE_PREVIEW_MAX_BYTES)
+  ) {
     await read.stream.cancel();
-    throw notFound("File is too large to serve inline");
+    return redirectLargeFile(input.objectKey, input.download);
   }
 
   const contentType =
     input.mimeType ?? read.contentType ?? "application/octet-stream";
 
   return {
+    kind: "stream",
     stream: read.stream,
     contentType,
     size: read.size,
     displayName: input.displayName,
     entityTag: input.entityTag,
     inline: !input.download && isInlineRenderable(contentType),
+    contentRange: read.contentRange,
   };
 }

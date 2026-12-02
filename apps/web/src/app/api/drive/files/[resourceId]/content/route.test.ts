@@ -184,4 +184,79 @@ describe("GET drive file content", () => {
 
     expect(response.status).toBe(401);
   });
+
+  it("forwards byte ranges and passes through 206 partial content headers", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(new Uint8Array([1, 2]), {
+        status: 206,
+        headers: {
+          "content-type": "video/mp4",
+          "content-length": "2",
+          "content-range": "bytes 0-1/1000",
+          "accept-ranges": "bytes",
+        },
+      }),
+    );
+
+    const response = await GET(
+      new NextRequest(
+        "https://app.test/api/drive/files/resource-1/content?scope=me",
+        { headers: { range: "bytes=0-1" } },
+      ),
+      { params },
+    );
+
+    const sent = fetchMock.mock.calls[0]?.[1] as { headers: Headers };
+    expect(sent.headers.get("range")).toBe("bytes=0-1");
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-type")).toBe("video/mp4");
+    expect(response.headers.get("content-length")).toBe("2");
+    expect(response.headers.get("content-range")).toBe("bytes 0-1/1000");
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("content-security-policy")).toBe(
+      "sandbox; default-src 'none'",
+    );
+  });
+
+  it("passes through 302 redirects for large files without caching the signed URL", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(null, {
+        status: 302,
+        headers: {
+          location: "https://blob.example/large-video.mp4",
+          "cache-control": "private, no-store",
+        },
+      }),
+    );
+
+    const response = await GET(request(), { params });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "https://blob.example/large-video.mp4",
+    );
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("passes through 416 range failures instead of collapsing them to 404", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(null, {
+        status: 416,
+        headers: { "content-range": "bytes */1000" },
+      }),
+    );
+
+    const response = await GET(
+      new NextRequest(
+        "https://app.test/api/drive/files/resource-1/content?scope=me",
+        { headers: { range: "bytes=2000-" } },
+      ),
+      { params },
+    );
+
+    expect(response.status).toBe(416);
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
+    expect(response.headers.get("content-range")).toBe("bytes */1000");
+  });
 });

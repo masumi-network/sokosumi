@@ -59,6 +59,7 @@ function makeBot(overrides: Partial<RetryBot> = {}): RetryBot {
     followWholeBoard: true,
     joinsTeamStandup: false,
     leftTeamStandupAt: null,
+    shareWorkContextInStandup: true,
     proactivePaused: false,
     proactiveDailyLimit: 20,
     mailAutoRead: false,

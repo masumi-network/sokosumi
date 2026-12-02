@@ -44,6 +44,7 @@ const state = vi.hoisted(() => {
     observations: [] as Array<Record<string, unknown>>,
     keywords: [] as Array<Record<string, unknown>>,
     reads: [] as Array<{ slug: string; args: Record<string, unknown> }>,
+    activeCheckReads: 0,
     answer: undefined as
       | ((slug: string, args: Record<string, unknown>) => unknown)
       | undefined,
@@ -322,7 +323,13 @@ vi.mock("@/lib/db/prisma", () => {
         return { count: 1 };
       },
     },
-    $queryRaw: async (_query: TemplateStringsArray, id: string) => [{ id }],
+    $queryRaw: async (query: TemplateStringsArray, id: string) => {
+      if (query.join("").includes('AS "taskId", a."pageIds"')) {
+        state.activeCheckReads++;
+        return [];
+      }
+      return [{ id }];
+    },
     $transaction: async (work: (tx: unknown) => unknown) => work(db),
   };
   return { default: db };
@@ -514,6 +521,7 @@ beforeEach(() => {
   state.observations.length = 0;
   state.keywords.length = 0;
   state.reads.length = 0;
+  state.activeCheckReads = 0;
   state.answer = answer;
   vi.stubGlobal(
     "fetch",
@@ -577,6 +585,12 @@ describe("Search Console site traffic with two connected properties", () => {
 });
 
 describe("native statistics collection boundary", () => {
+  it("reads the active check only for the statistics response", async () => {
+    const workspace = await syncProjectSeoStatistics(actor, input);
+    expect(workspace.activeCheck).toBeNull();
+    expect(state.activeCheckReads).toBe(1);
+  });
+
   it("reuses fresh automatic statistics without another Google request", async () => {
     await syncProjectSeoStatistics(actor, { ...input, automatic: true });
     const reads = state.reads.length;

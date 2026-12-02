@@ -187,6 +187,7 @@ export {
 export { withoutSokosumiLinks } from "./cmo-links.js";
 export {
   CMO_PIECE_CREDITS,
+  CMO_PLAN_CREDITS,
   cmoMonthPieceBudget,
   cmoPieceCredits,
 } from "./cmo-month-credits.js";

@@ -192,6 +192,7 @@ export async function sendSeoChat(
   await requireSeoOwner(actor);
   const requestHash = sha256(JSON.stringify(input));
   const workspace = await getProjectSeoWorkspace(actor, input.scope ?? {}, {
+    includeActiveCheck: false,
     includePrivateIndexing: actor.organizationId === null,
     includeTaskPlans:
       input.plan?.audience === "task" &&
