@@ -3,7 +3,6 @@ import { afterAll, expect } from "vitest";
 import tables from "../../../../packages/database/prisma/network-tables.json" with {
   type: "json",
 };
-import type { recordStatements } from "./record-statements";
 import { testSchemaNames } from "./split-layout";
 import { planOf } from "./statement-log";
 
@@ -19,11 +18,15 @@ const controls = new Set([
   "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
   "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
   "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+  // withFixtureSchemas sets this only inside the mocked seller fixture transaction.
+  'SET LOCAL SEARCH_PATH TO "PUBLIC"',
+  'SET LOCAL SEARCH_PATH TO "SHARED", "MAINNET"',
 ]);
-type Recording = Pick<
-  ReturnType<typeof recordStatements>,
-  "texts" | "statements" | "clients"
->;
+interface Recording {
+  texts: readonly string[];
+  statements: readonly (readonly unknown[])[];
+  clients: readonly unknown[];
+}
 
 /**
  * Plan each distinct SQL text once, in this file's own database, without executing it.

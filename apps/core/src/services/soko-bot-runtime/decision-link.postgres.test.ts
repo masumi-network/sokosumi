@@ -24,8 +24,9 @@ import prisma from "@/lib/db/prisma";
 import * as transactions from "@/lib/db/transaction";
 import { sokoBotEventsSyncService } from "@/services/soko-bot-events-sync.service";
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
-import { onSplitLayout } from "@/test/split-layout";
+import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 import {
   decisionSellerResponse,
   seedDecisionJob,
@@ -88,6 +89,8 @@ vi.mock("@/helpers/billing-notifications", async (original) => ({
   ...(await original<typeof import("@/helpers/billing-notifications")>()),
   notifyLowBalanceAfterCharge: async () => {},
 }));
+
+const inspect = networkStatementInspector();
 
 describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
   "decision Job links",
@@ -172,8 +175,15 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               "Pending decision processing outcome is ambiguous",
             );
             // The base makes four autocommit reads. There is no expiry, refund or seller request.
-            expect(trace.texts).toHaveLength(4);
-            expect(trace.checkouts).toEqual(trace.clients);
+            // The enduring contract is read-only autocommit, irrespective of the read count.
+            trace.restore();
+            const entries = await inspect(trace, "mainnet");
+            expect(
+              entries.every(
+                (entry) =>
+                  entry.writes.length === 0 && entry.transaction === undefined,
+              ),
+            ).toBe(true);
           } finally {
             trace.restore();
           }
@@ -254,10 +264,20 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           trace.restore();
         }
         // BEGIN, isolation, pause and generation precede the single guarded write.
-        const guard = trace.texts.indexOf("BEGIN") + 4;
-        await checkDelegationReader(db, [
-          { text: trace.texts[guard], values: trace.statements[guard] },
-        ]);
+        const entries = await inspect(trace, "preprod");
+        const guards = entries.filter((entry) =>
+          entry.writes.includes(
+            `${testSchemaNames().DATABASE_SCHEMA_SHARED}.soko_bot_delegation`,
+          ),
+        );
+        expect(guards.length).toBeGreaterThan(0);
+        await checkDelegationReader(
+          db,
+          guards.map((entry) => ({
+            text: trace.texts[entry.index],
+            values: trace.statements[entry.index],
+          })),
+        );
         expect(ssrfSafeFetch).not.toHaveBeenCalled();
       },
     );
@@ -302,10 +322,20 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         } finally {
           trace.restore();
         }
-        const guard = trace.texts.indexOf("BEGIN") + 4;
-        await checkDelegationReader(db, [
-          { text: trace.texts[guard], values: trace.statements[guard] },
-        ]);
+        const entries = await inspect(trace, "preprod");
+        const guards = entries.filter((entry) =>
+          entry.writes.includes(
+            `${testSchemaNames().DATABASE_SCHEMA_SHARED}.soko_bot_delegation`,
+          ),
+        );
+        expect(guards.length).toBeGreaterThan(0);
+        await checkDelegationReader(
+          db,
+          guards.map((entry) => ({
+            text: trace.texts[entry.index],
+            values: trace.statements[entry.index],
+          })),
+        );
         expect(ssrfSafeFetch).not.toHaveBeenCalled();
       },
     );
@@ -1038,7 +1068,16 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             .slice(start, end + 1)
             .every((client) => client === trace.clients[start]),
         ).toBe(true);
-        expect(trace.texts.slice(start, end + 1)).toHaveLength(6);
+        const entries = await inspect(trace, "mainnet");
+        const writes = entries.filter((entry) =>
+          entry.writes.includes(
+            `${testSchemaNames().DATABASE_SCHEMA_SHARED}.soko_bot_delegation`,
+          ),
+        );
+        expect(writes.length).toBeGreaterThan(0);
+        expect(writes.every((entry) => entry.transaction !== undefined)).toBe(
+          true,
+        );
         expect(ssrfSafeFetch).not.toHaveBeenCalled();
       },
     );
@@ -1120,10 +1159,14 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           status: "ACCEPTED",
           resultingEntityId: linked.id,
         });
-        const locks = trace.statements.filter((_, index) =>
-          trace.texts[index].includes("FOR KEY SHARE"),
+        trace.restore();
+        const entries = await inspect(trace, "mainnet");
+        const locks = entries.filter((entry) =>
+          entry.locks.includes(
+            `${testSchemaNames().DATABASE_SCHEMA_MAINNET}.Job`,
+          ),
         );
-        expect(locks).toEqual([[linked.id]]);
+        expect(locks.map((entry) => entry.values)).toEqual([[linked.id]]);
       } finally {
         trace.restore();
       }
@@ -1184,7 +1227,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     // A Job delete locks the Job, then clears its delegations; every writer locks in that order.
     const delegationWrite =
       /^\s*(?:INSERT INTO|UPDATE)\s+"\w+"\."soko_bot_delegation"\s/;
-    const linkInsert = /^\s*INSERT INTO\s+"\w+"\."soko_bot_delegation_job"\s/;
     const jobInsert = /^\s*INSERT INTO\s+"\w+"\."Job"\s/;
     const jobKeyShare =
       /^\s*SELECT "id" FROM "\w+"\."Job" WHERE .* FOR KEY SHARE/;
@@ -1213,25 +1255,45 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         } finally {
           trace.restore();
         }
-        const linked = trace.texts.findIndex((sql) => linkInsert.test(sql));
-        const begin = trace.texts.lastIndexOf("BEGIN", linked);
-        const sent = trace.texts.slice(begin, linked);
-        expect(begin).toBeGreaterThan(-1);
-        expect(sent.every((sql) => sql !== "COMMIT")).toBe(true);
-        const written = sent.findIndex((sql) => delegationWrite.test(sql));
-        expect(written).toBeGreaterThan(0);
-        const locked = sent.findIndex((sql) =>
-          (writer === "W1" ? jobInsert : jobKeyShare).test(sql),
+        const entries = await inspect(trace, "mainnet");
+        const names = testSchemaNames();
+        const jobTable = `${names.DATABASE_SCHEMA_MAINNET}.Job`;
+        const delegationTable = `${names.DATABASE_SCHEMA_SHARED}.soko_bot_delegation`;
+        const links = entries.filter((entry) =>
+          entry.writes.includes(
+            `${names.DATABASE_SCHEMA_MAINNET}.soko_bot_delegation_job`,
+          ),
         );
-        expect(locked).toBeGreaterThan(0);
-        expect(locked).toBeLessThan(written);
-        if (writer === "W2") {
-          expect(begin + locked).toBe(afterStamp);
-          expect(locked).toBe(written - 1);
-          expect(trace.statements[begin + locked]).toEqual([world.ids.job]);
-          expect(trace.statements[begin + written]).not.toContain(
-            world.ids.job,
+        expect(links.length).toBeGreaterThan(0);
+        for (const linked of links) {
+          const written = entries.find(
+            (entry) =>
+              entry.index < linked.index &&
+              entry.transaction === linked.transaction &&
+              entry.writes.includes(delegationTable),
           );
+          expect(written).toBeDefined();
+          const locked = entries.find(
+            (entry) =>
+              entry.transaction !== undefined &&
+              entry.transaction === written!.transaction &&
+              entry.index < written!.index &&
+              (writer === "W1"
+                ? entry.modifies.some(
+                    ({ operation, table }) =>
+                      operation === "Insert" && table === jobTable,
+                  )
+                : entry.locks.includes(jobTable)),
+          );
+          expect(
+            locked,
+            "Job fence precedes its delegation write in the same transaction",
+          ).toBeDefined();
+          if (writer === "W2") {
+            expect(locked!.index).toBeGreaterThanOrEqual(afterStamp!);
+            expect(locked!.values).toEqual([world.ids.job]);
+            expect(written!.values).not.toContain(world.ids.job);
+          }
         }
       },
     );

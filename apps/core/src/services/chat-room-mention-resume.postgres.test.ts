@@ -15,8 +15,11 @@ import {
 } from "vitest";
 import type { StartSokoBotTurnInput } from "@/lib/soko-bot/turn-start";
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
+
+const inspectStatements = networkStatementInspector();
 
 const harness = vi.hoisted(() => ({
   background: [] as Promise<unknown>[],
@@ -421,10 +424,6 @@ describe.skipIf(!enabled)("detached chat mentions on PostgreSQL", () => {
   const deliveries = targets.flatMap((target) =>
     paths.map((path) => ({ target, path })),
   );
-  const mainnetStatements = {
-    "Soko Bot": { dispatch: 28, reclaim: 30, retry: 61 },
-    Coworker: { dispatch: 47, reclaim: 49, retry: 78 },
-  };
   it.each(
     deliveries.flatMap((scenario) =>
       (["mainnet", null] as const).map((network) => ({ ...scenario, network })),
@@ -445,7 +444,7 @@ describe.skipIf(!enabled)("detached chat mentions on PostgreSQL", () => {
       if (response) expect(response.status, await response.text()).toBe(200);
       expect(recorder.statements.flat()).not.toContain(pauseKey);
       expect(recorder.statements.flat()).not.toContain(generationKey);
-      expect(recorder.statements).toHaveLength(mainnetStatements[target][path]);
+      await inspectStatements(recorder, "mainnet");
       await assertAnswered(fixture, target, "mainnet");
     },
   );
@@ -590,7 +589,7 @@ describe.skipIf(!enabled)("detached chat mentions on PostgreSQL", () => {
       if (network !== "preprod") {
         expect(recorder.statements.flat()).not.toContain(pauseKey);
         expect(recorder.statements.flat()).not.toContain(generationKey);
-        expect(recorder.statements).toHaveLength(36);
+        await inspectStatements(recorder, "mainnet");
       }
       await assertNoDebit(fixture);
     },

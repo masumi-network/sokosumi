@@ -14,6 +14,8 @@ const DIRECTORIES = [
 // the others. Production SQL never touches it; it names schemas instead.
 // A file that must mention it goes here, with its reason.
 const ALLOWED: Record<string, string> = {
+  "apps/core/src/test/network-statement-invariants.ts":
+    "test helper only: recognizes exact transaction-local fixture controls without executing them",
   "apps/core/src/test/statement-log.ts":
     "test helper only: private planning connection, never a pooled or production connection",
   "apps/core/src/test/split-layout.ts":
