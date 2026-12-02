@@ -91,8 +91,8 @@ async function renderWorkspace(
 }
 
 /** The setup card alone, for a state change the page gets from a new read. */
-function setupCard(workspace: ProjectSeoWorkspace) {
-  const setup = seoSetup(workspace, undefined, true);
+function setupCard(workspace: ProjectSeoWorkspace, googleReady = true) {
+  const setup = seoSetup(workspace, undefined, googleReady);
   if (!setup) throw new Error("This workspace has no setup");
   const model = { data: workspace, setDialog: vi.fn() };
   return (
@@ -571,6 +571,28 @@ describe("SEO audit first run", () => {
     expect(
       within(current[0]).getByRole("button", { name: "Connect Google" }),
     ).toBeVisible();
+  });
+
+  it("marks only the check as the current step while it waits for its owner and Google is not set up", () => {
+    const workspace = seoTestWorkspace();
+    workspace.activeCheck = {
+      analysisId: "a1",
+      kind: "audit_full",
+      status: "requested",
+      pageIds: workspace.scope.pageIds,
+      createdAt: new Date(),
+      taskId: "task-1",
+      needsAttention: true,
+    };
+    network(workspace);
+    render(page(setupCard(workspace, false)));
+    const steps = within(screen.getByTestId("seo-setup")).getAllByRole(
+      "listitem",
+    );
+    const current = steps.filter(
+      (step) => step.getAttribute("aria-current") === "step",
+    );
+    expect(current).toEqual([steps[2]]);
   });
 
   it("has three steps, and a connected account unlocks the first audit", async () => {

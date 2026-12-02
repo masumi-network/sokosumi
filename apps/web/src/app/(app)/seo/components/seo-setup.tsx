@@ -225,7 +225,12 @@ export function SeoSetupCard({
           <SeoStep
             index={2}
             heading="h4"
-            mark={MARK[setup.connection]}
+            // One current step: a check that waits for its owner is it, and the optional Google step waits beside it.
+            mark={
+              run?.needsAttention && setup.connection === "next"
+                ? "todo"
+                : MARK[setup.connection]
+            }
             doneLabel={t("setup.done")}
             title={t(
               setup.connection === "done"
