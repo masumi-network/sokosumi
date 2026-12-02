@@ -852,8 +852,10 @@ src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection/connect|quer
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection/connect|query-client|setQueryData|1
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection/disconnect|query-client|invalidateQueries|1
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection/disconnect|query-client|resetQueries|1
+src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection/resume|query-client|cancelQueries|1
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection/resume|query-client|invalidateQueries|1
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection/resume|query-client|setQueryData|1
+src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection/resume|query-client|setQueryData|2
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnectionStatus/queryFn|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnectionStatus|query|useQuery|1
 src/app/(app)/seo/components/use-seo-connection.ts#useSeoConnection|query-wrapper|useSeoConnectionStatus|1
