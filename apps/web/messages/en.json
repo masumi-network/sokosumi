@@ -5306,6 +5306,8 @@
         "emptyTitle": "Connect an ad account to see campaigns",
         "emptyBody": "Campaigns from Google Ads and Meta Ads appear here once an account is connected.",
         "emptyAction": "Go to accounts",
+        "emptyReadOnlyTitle": "No ad accounts connected yet",
+        "emptyReadOnlyBody": "CMO connects this Project's ad accounts. Their campaigns appear here once it does.",
         "noCampaignsTitle": "No campaigns in this account yet",
         "noCampaignsBody": "Create one with New campaign. It starts paused.",
         "account": "Ad account",
@@ -5747,6 +5749,8 @@
         "setupBody": "Add the keywords your customers search for and where. Then you see what is trending and which ads your search competitors are running.",
         "edit": "Edit market",
         "editBody": "Trending keywords and ads follow these keywords, country and language.",
+        "readOnlyEmptyTitle": "No market set up yet",
+        "readOnlyEmptyBody": "CMO sets this Project's keywords, country and language. Trending keywords and competitor ads appear here once it does.",
         "form": {
           "keywords": "Keywords",
           "keywordsHint": "Press Enter or comma to add one. Up to {max}.",
@@ -5825,6 +5829,7 @@
       "accounts": {
         "emptyTitle": "No ad accounts connected yet",
         "emptyBody": "Connect Google Ads or Meta Ads to manage this project's campaigns.",
+        "emptyReadOnlyBody": "CMO connects this Project's ad accounts. They appear here once it does.",
         "connect": "Connect {provider}",
         "comingSoon": "Coming soon",
         "unavailable": "{provider} isn't available yet",

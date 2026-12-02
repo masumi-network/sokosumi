@@ -102,13 +102,20 @@ function finalization(
   };
 }
 
-function renderAccounts(accounts: ProjectAdAccount[] = []) {
+function renderAccounts(
+  accounts: ProjectAdAccount[] = [],
+  { readOnly = false }: { readOnly?: boolean } = {},
+) {
   return render(
     <NextIntlClientProvider
       locale="en"
       messages={{ App: { Ads: messages.App.Ads } }}
     >
-      <AdsAccounts accounts={accounts} projectId={PROJECT_ID} />
+      <AdsAccounts
+        accounts={accounts}
+        projectId={PROJECT_ID}
+        readOnly={readOnly}
+      />
     </NextIntlClientProvider>,
   );
 }
@@ -163,6 +170,18 @@ describe("AdsAccounts", () => {
       expect(meta).toBeDisabled();
       expect(meta).toHaveAccessibleDescription("Coming soon");
       expect(meta).toHaveTextContent("Connect Meta AdsComing soon");
+    });
+
+    it("tells a CMO Project's reader that CMO connects the accounts", () => {
+      renderAccounts([], { readOnly: true });
+
+      expect(screen.getByText("No ad accounts connected yet")).toBeVisible();
+      expect(
+        screen.getByText(
+          "CMO connects this Project's ad accounts. They appear here once it does.",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole("button")).toBeNull();
     });
   });
 
