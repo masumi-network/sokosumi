@@ -23,6 +23,20 @@ const adminSeoAlertsSchemaResponseTransformer = (data: any) => {
     });
     data.items = data.items.map((item: any) => {
         item.at = new Date(item.at);
+        item.runs = item.runs.map((item: any) => {
+            item.at = new Date(item.at);
+            return item;
+        });
+        if (item.handled) {
+            item.handled.at = new Date(item.handled.at);
+        }
+        if (item.reopened) {
+            item.reopened.at = new Date(item.reopened.at);
+        }
+        item.startedAt = new Date(item.startedAt);
+        if (item.searchConsole) {
+            item.searchConsole.since = new Date(item.searchConsole.since);
+        }
         return item;
     });
     return data;

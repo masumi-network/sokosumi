@@ -24,6 +24,7 @@ process.env.PGOPTIONS ??= "-c TimeZone=UTC";
  * exclude; the filter then narrows the run. Directory filters do not.
  */
 const optInPostgresFiles = [
+  "src/services/admin-seo-alert-handled.postgres.test.ts",
   "src/services/admin-seo-alerts.postgres.test.ts",
   "src/services/project-seo.postgres.test.ts",
   "src/services/project-seo-page-changes.postgres.test.ts",

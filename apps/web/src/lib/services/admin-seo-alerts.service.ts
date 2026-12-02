@@ -5,6 +5,9 @@ import {
   type ListAdminSeoAlertsData,
   listAdminSeoActionImpact,
   listAdminSeoAlerts,
+  type MarkAdminSeoAlertHandledData,
+  markAdminSeoAlertHandled,
+  reopenAdminSeoAlert,
 } from "@sokosumi/core-client";
 import { createCoreGeneratedClient } from "@/lib/clients/core.client";
 import { executeCoreOperation } from "@/lib/clients/core.request";
@@ -29,4 +32,30 @@ export async function readAdminSeoActionImpact(
     "Failed to load the impact of SEO actions",
   );
   return result.data;
+}
+
+export type SeoAlertHandledBody = NonNullable<
+  MarkAdminSeoAlertHandledData["body"]
+>;
+
+/** Marks the runs and reasons the admin saw as handled. A newer run or reason opens the alert again. */
+export async function markSeoAlertHandled(
+  id: string,
+  body: SeoAlertHandledBody,
+) {
+  await executeCoreOperation(
+    createCoreGeneratedClient,
+    (client) => markAdminSeoAlertHandled({ client, path: { id }, body }),
+    "Failed to mark the SEO audit alert as handled",
+  );
+}
+
+/** Deletes only the handling the admin saw (`seenAt`); Core answers 409 when it changed. */
+export async function reopenSeoAlert(id: string, seenAt: Date) {
+  await executeCoreOperation(
+    createCoreGeneratedClient,
+    (client) =>
+      reopenAdminSeoAlert({ client, path: { id }, query: { seenAt } }),
+    "Failed to reopen the SEO audit alert",
+  );
 }
