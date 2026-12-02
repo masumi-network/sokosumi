@@ -152,7 +152,7 @@ describe("SeoRunBatchSummary", () => {
         ),
       ).toBeVisible();
       const link = row.getByRole("link", {
-        name: (name) => name.includes("a.example.com"),
+        name: /a\.example\.com/,
       });
       expect(link).toHaveAttribute("href", "/tasks/task-full-a");
       expect(link.getAttribute("aria-label")).toContain(
