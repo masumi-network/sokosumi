@@ -51672,6 +51672,21 @@ export type GetDriveResourcesByIdContentErrors = {
         };
     };
     /**
+     * Range Not Satisfiable
+     */
+    416: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Service Unavailable - file storage unavailable
      */
     503: {
@@ -51695,6 +51710,10 @@ export type GetDriveResourcesByIdContentResponses = {
      * File bytes
      */
     200: Blob | File;
+    /**
+     * Requested byte range of the file
+     */
+    206: Blob | File;
 };
 
 export type GetDriveResourcesByIdContentResponse = GetDriveResourcesByIdContentResponses[keyof GetDriveResourcesByIdContentResponses];
@@ -95796,6 +95815,21 @@ export type GetJobsByIdFilesByFileIdContentErrors = {
         };
     };
     /**
+     * Range Not Satisfiable
+     */
+    416: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Storage unavailable
      */
     503: {
@@ -95819,6 +95853,10 @@ export type GetJobsByIdFilesByFileIdContentResponses = {
      * Output bytes
      */
     200: Blob | File;
+    /**
+     * Requested byte range of the output
+     */
+    206: Blob | File;
 };
 
 export type GetJobsByIdFilesByFileIdContentResponse = GetJobsByIdFilesByFileIdContentResponses[keyof GetJobsByIdFilesByFileIdContentResponses];
