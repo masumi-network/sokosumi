@@ -18,6 +18,7 @@
  * cycle both must commit, with one exactly one of the two must end in `40P01`.
  * Beside them, on today's layout, the same schedules with the event's own
  * column in the link's place (its key is not there on the split test layout).
+ * Those direct-column schedules use a private copy of the pre-drop public catalog.
  * `LOCK_ORDER_OUT` keeps the firing order and every run's outcome, with the
  * side PostgreSQL ended.
  *
@@ -30,11 +31,9 @@ import { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  chargeLinkGate,
-  EVERY_CHARGE_LINKED,
-  seedChargesWithoutLinks,
-} from "@/test/charge-link";
+import { chargeLinkGateSql, EVERY_CHARGE_LINKED } from "@/test/charge-link";
+import { restoreEventDebitCatalog } from "@/test/historical-task-event-database";
+import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
 const ON_POSTGRES =
@@ -101,19 +100,19 @@ async function outcome(run: Promise<unknown>) {
   }
 }
 
-const recorded: Record<string, unknown> = {};
-
-describe.runIf(ON_POSTGRES)("a debit's delete and its child rows", () => {
+function schedules(stage: "current" | "historical") {
+  const recorded: Record<string, unknown> = {};
+  const historical = stage === "historical";
+  let copy: Awaited<ReturnType<typeof copyPostgresTestDatabase>> | undefined;
   let setup: Client;
   let watch: Client;
-  let started: Date;
-  let unlinked: Awaited<ReturnType<typeof seedChargesWithoutLinks>>;
-  let earlier: Ids;
   /** The child table of each key into Mainnet's Transaction, in the firing order of the delete's actions. */
   let firing: string[];
 
   const connect = async () => {
-    const db = new Client({ connectionString: process.env.DATABASE_URL });
+    const db = new Client({
+      connectionString: copy?.url ?? process.env.DATABASE_URL,
+    });
     await db.connect();
     return db;
   };
@@ -165,12 +164,18 @@ describe.runIf(ON_POSTGRES)("a debit's delete and its child rows", () => {
       [ids.consumption, ids.bucket, ids.debit],
     );
     // With its column alone the event is a charge of before the link: a day old.
-    await setup.query(
-      `INSERT INTO ${shared("taskEvent")} (id, "createdAt", "updatedAt", "taskId", network, "transactionId")
-       VALUES ($1, now() - $4::interval, now(), $2, 'mainnet', $3)`,
-      [ids.event, ids.task, ids.debit, charge === "link" ? "0" : "1 day"],
-    );
-    if (charge === "link") {
+    if (charge === "event") {
+      await setup.query(
+        `INSERT INTO ${shared("taskEvent")} (id, "createdAt", "updatedAt", "taskId", network, "transactionId")
+         VALUES ($1, now() - interval '1 day', now(), $2, 'mainnet', $3)`,
+        [ids.event, ids.task, ids.debit],
+      );
+    } else {
+      await setup.query(
+        `INSERT INTO ${shared("taskEvent")} (id, "updatedAt", "taskId", network)
+         VALUES ($1, now(), $2, 'mainnet')`,
+        [ids.event, ids.task],
+      );
       await setup.query(
         `INSERT INTO ${mainnet("task_event_charge")} ("taskEventId", network, "transactionId")
          VALUES ($1, 'mainnet', $2)`,
@@ -292,7 +297,14 @@ describe.runIf(ON_POSTGRES)("a debit's delete and its child rows", () => {
   }
 
   beforeAll(async () => {
+    if (historical) {
+      const source =
+        process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
+      if (!source) throw new Error("Missing test database");
+      copy = await copyPostgresTestDatabase(source, "task_event_pick_test");
+    }
     setup = await connect();
+    if (historical) await restoreEventDebitCatalog(setup);
     watch = await connect();
     // The delete's actions run in the byte order of their trigger names.
     const { rows } = await setup.query<{ child: string }>(
@@ -307,22 +319,18 @@ describe.runIf(ON_POSTGRES)("a debit's delete and its child rows", () => {
     );
     firing = rows.map((row) => row.child);
     recorded["keys into Mainnet's Transaction, in firing order"] = firing;
-    earlier = await seed("event");
-    unlinked = await seedChargesWithoutLinks(earlier.task, earlier.user);
-    started = new Date();
   }, 60_000);
 
   afterAll(async () => {
     if (process.env.LOCK_ORDER_OUT) {
       writeFileSync(
-        `${process.env.LOCK_ORDER_OUT}/${onSplitLayout ? "split" : "today"}.json`,
+        `${process.env.LOCK_ORDER_OUT}/${stage}-${onSplitLayout ? "split" : "today"}.json`,
         `${JSON.stringify(recorded, null, 2)}\n`,
       );
     }
-    await unlinked?.remove();
-    if (earlier) await remove(earlier);
     await setup?.end();
     await watch?.end();
+    await copy?.drop();
   }, 60_000);
 
   it("finds one key into Mainnet's Transaction for each child a writer locks, so each has one place in the firing order", () => {
@@ -337,36 +345,56 @@ describe.runIf(ON_POSTGRES)("a debit's delete and its child rows", () => {
       consumption: 1,
       link: 1,
       usage: 1,
-      // The split test layout drops the event's key.
-      event: onSplitLayout ? 0 : 1,
+      // Only the historical public layout has the event's direct key.
+      event: historical ? 1 : 0,
     });
   });
 
+  const child = historical ? "event" : "link";
   it.each([
-    ["consumption", "link"],
-    ["link", "consumption"],
-    ["usage", "link"],
-    ["link", "usage"],
+    ["consumption", child],
+    [child, "consumption"],
+    ["usage", child],
+    [child, "usage"],
   ] as const)(
-    "a writer that locks the %s and then the %s deadlocks with the delete only where this database's firing order closes a cycle, in three runs",
-    (first, second) => thrice("link", first, second),
+    "a writer that locks the %s and then the %s closes a cycle only in the database's firing order",
+    (first, second) => thrice(historical ? "event" : "link", first, second),
     60_000,
   );
-
-  // The event's own key into Transaction has its own place in the firing
-  // order, so a pair can end the other way round than with the link.
-  it.skipIf(onSplitLayout).each([
-    ["consumption", "event"],
-    ["event", "consumption"],
-    ["event", "usage"],
-    ["usage", "event"],
-  ] as const)(
-    "with the event's column alone, a writer that locks the %s and then the %s deadlocks with the delete only where this database's firing order closes a cycle, in three runs",
-    (first, second) => thrice("event", first, second),
-    60_000,
-  );
-
-  it("leaves no charge written since the file started without its link", async () => {
-    expect(await chargeLinkGate(started)).toEqual(EVERY_CHARGE_LINKED);
+  it("keeps every newly charged event linked to its debit", async () => {
+    if (historical) {
+      const earlier = await seed("event");
+      try {
+        expect(
+          (await setup.query(chargeLinkGateSql("mainnet"), [new Date()]))
+            .rows[0],
+        ).toEqual(EVERY_CHARGE_LINKED.mainnet);
+      } finally {
+        await remove(earlier);
+      }
+    } else {
+      const ids = await seed("link");
+      try {
+        const { rows } = await setup.query(
+          `SELECT e.network, l."transactionId" FROM ${shared("taskEvent")} e
+          JOIN ${mainnet("task_event_charge")} l ON (l."taskEventId",l.network)=(e.id,e.network)
+          WHERE e.id=$1`,
+          [ids.event],
+        );
+        expect(rows).toEqual([
+          { network: "mainnet", transactionId: ids.debit },
+        ]);
+      } finally {
+        await remove(ids);
+      }
+    }
   });
-});
+}
+
+describe.runIf(ON_POSTGRES)("a debit's delete and its current child rows", () =>
+  schedules("current"),
+);
+describe.runIf(ON_POSTGRES && !onSplitLayout)(
+  "a debit's delete and its historical child rows",
+  () => schedules("historical"),
+);

@@ -246,6 +246,11 @@ export function projectSeoProjection(
         )
         .map((item) => seoIssueKey({ observationId: row.id, ...item })),
     ).size;
+    // A Task the reader cannot open stays hidden: its id names it.
+    const sourceTaskId =
+      row.sourceTaskId && taskStatuses.has(row.sourceTaskId)
+        ? row.sourceTaskId
+        : null;
     const request = row.sourceTaskId
       ? input.analyses.find((item) => item.taskId === row.sourceTaskId)
       : undefined;
@@ -276,7 +281,7 @@ export function projectSeoProjection(
       at: row.createdAt.toISOString(),
       pageIds: row.pageIds,
       observationId: row.id,
-      taskId: row.sourceTaskId,
+      taskId: sourceTaskId,
       status:
         coverage.failed || coverage.modules?.failed ? "partial" : "completed",
       detail:
@@ -308,7 +313,7 @@ export function projectSeoProjection(
       observedAt: row.observedAt.toISOString(),
       pageIds: row.pageIds,
       scopeVersion: row.scopeVersion,
-      sourceTaskId: row.sourceTaskId,
+      sourceTaskId,
       countryCode: data.countryCode || null,
       languageCode: data.languageCode || null,
       devices,

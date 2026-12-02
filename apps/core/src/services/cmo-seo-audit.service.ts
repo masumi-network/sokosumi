@@ -128,11 +128,9 @@ export async function cmoSeoHomePage(
     select: { id: true, url: true },
   });
   if (existing) return existing;
-  await addProjectSeoPage(actor, { url, relationship: "primary" });
-  return prisma.projectSeoPage.findFirstOrThrow({
-    where: { projectId: cuso.projectId, url },
-    select: { id: true, url: true },
-  });
+  // The page may be a saved twin in the other scheme, so read the page the add returns.
+  const page = await addProjectSeoPage(actor, { url, relationship: "primary" });
+  return { id: page.id, url: page.url };
 }
 
 function isRefusal(error: unknown): boolean {
