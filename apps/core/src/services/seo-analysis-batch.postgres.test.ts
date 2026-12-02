@@ -1629,6 +1629,26 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     ).toBe(1);
   });
 
+  it("re-adds a saved URL as that page, not as an older twin", async () => {
+    const twin = await prisma.projectSeoPage.create({
+      data: {
+        auditId,
+        url: "http://b.example.test/",
+        relationship: "primary",
+        createdAt: new Date("2000-01-01T00:00:00.000Z"),
+      },
+    });
+    try {
+      const page = await addProjectSeoPage(actor, {
+        url: pages.bHome,
+        relationship: "primary",
+      });
+      expect(page.id).toBe(ids.bHome);
+    } finally {
+      await prisma.projectSeoPage.delete({ where: { id: twin.id } });
+    }
+  });
+
   it("refuses a page goal outside the selected pages", async () => {
     const response = await request(
       fullAudit({

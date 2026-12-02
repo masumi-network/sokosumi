@@ -2,7 +2,6 @@ import type { z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
-import { reportObject } from "@/helpers/project-seo-public-report";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { findSeoAnalysisExecutor } from "@/lib/seo/analysis-dispatch";
@@ -85,17 +84,19 @@ export async function addProjectSeoPage(
     // The stored URL keeps its scheme, as some sites serve only http.
     const key = seoPageIdentityKey(url);
     const { hostname } = new URL(url);
-    const twin = (
-      await tx.projectSeoPage.findMany({
-        where: {
-          ...seoOwnerWhere(actor),
-          OR: ["http", "https"].map((scheme) => ({
-            url: { startsWith: `${scheme}://${hostname}` },
-          })),
-        },
-        orderBy: { createdAt: "asc" },
-      })
-    ).find((page) => seoPageIdentityKey(page.url) === key);
+    const saved = await tx.projectSeoPage.findMany({
+      where: {
+        ...seoOwnerWhere(actor),
+        OR: ["http", "https"].map((scheme) => ({
+          url: { startsWith: `${scheme}://${hostname}` },
+        })),
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    // The exact page first: re-adding a saved URL returns that page, not an older twin.
+    const twin =
+      saved.find((page) => page.url === url) ??
+      saved.find((page) => seoPageIdentityKey(page.url) === key);
     if (twin) return commitSeoMutation(tx, twin, hooks);
     const result = await tx.projectSeoPage.upsert({
       where: seoOwnerUnique(actor, "url", { url }),
@@ -514,20 +515,6 @@ export async function getProjectSeoWorkspace(
       ...observations.flatMap((row) =>
         row.sourceTaskId ? [row.sourceTaskId] : [],
       ),
-      ...observations.flatMap((row) => {
-        const payload = reportObject(row.payload);
-        const strategy = reportObject(payload?.strategy);
-        return row.kind === "audit_full" &&
-          row.source === "seo_coworker" &&
-          row.sourceTaskId &&
-          row.sourceFileId &&
-          (payload?.pageSpeed === undefined ||
-            (strategy &&
-              strategy.markets == null &&
-              strategy.marketNote == null))
-          ? [row.sourceTaskId]
-          : [];
-      }),
       ...actionTasks.map((item) => item.taskId),
     ],
     observations,

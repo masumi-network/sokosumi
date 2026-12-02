@@ -40,13 +40,6 @@ describe("related-page trust boundary", () => {
         [],
       ),
     ).toThrow("distinct");
-    // The worker reads http as https, so a related page in the other scheme is the seed.
-    expect(
-      selectSeoRelatedPages(
-        ["https://example.test/page"],
-        ["http://example.test/page", "http://example.test/other"],
-      ),
-    ).toEqual(["https://example.test/page", "http://example.test/other"]);
   });
   it("keeps seeds first, strips fragments, deduplicates and retains ten pages at most", () => {
     const related = Array.from(

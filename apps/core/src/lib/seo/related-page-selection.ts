@@ -100,14 +100,12 @@ export function selectSeoRelatedPages(
         "Related pages cannot be private, utility, query or file URLs",
       );
   }
-  // A related page never repeats a seed or another related page, also in the other scheme.
-  const keys = new Set(seeds.map(seoPageIdentityKey));
-  const pageUrls = [...seeds];
-  for (const url of related) {
-    const key = seoPageIdentityKey(url);
-    if (!keys.has(key)) pageUrls.push(url);
-    keys.add(key);
+  const unique = new Map<string, string>();
+  for (const url of [...seeds, ...related]) {
+    const key = seoPageComparisonKey(url);
+    if (!unique.has(key)) unique.set(key, url);
   }
+  const pageUrls = [...unique.values()];
   if (pageUrls.length > SEO_MAX_PAGES)
     throw badRequest("An indexing check can include at most ten pages");
   return pageUrls;
