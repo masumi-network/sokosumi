@@ -20,7 +20,10 @@ import {
   lastVendorAdminBlockerWhere,
   USER_DELETION_MESSAGES,
 } from "@/helpers/deletion-evaluate";
-import { isPrismaTransactionConflict } from "@/helpers/prisma";
+import {
+  isPrismaForeignKeyViolation,
+  isPrismaTransactionConflict,
+} from "@/helpers/prisma";
 import {
   applyJobRules,
   applyRulesAfterDelete,
@@ -41,10 +44,32 @@ import {
   lockX402PaymentsOfUser,
 } from "@/helpers/user-deletion-network";
 import { prepareVendorsForMemberDeletion } from "@/helpers/vendor-membership";
-import { networksThatAreOn } from "@/lib/network";
+import {
+  isPreprodOn,
+  networksThatAreOn,
+  networkUsesSharedSchema,
+} from "@/lib/network";
 import { stopPlannedTaskScheduleRuns } from "@/services/task-schedule-runs.service";
 
 type PrismaClient = ReturnType<typeof createPrismaClient>;
+
+function isUserClaimDebitRefusal(error: unknown): boolean {
+  if (!isPrismaForeignKeyViolation(error)) return false;
+  const { meta } = error as {
+    meta?: {
+      modelName?: unknown;
+      driverAdapterError?: {
+        cause?: { kind?: unknown; constraint?: { index?: unknown } };
+      };
+    };
+  };
+  return (
+    meta?.modelName === "User" &&
+    meta.driverAdapterError?.cause?.kind === "ForeignKeyConstraintViolation" &&
+    meta.driverAdapterError.cause.constraint?.index ===
+      "task_payment_claim_transactionId_fkey"
+  );
+}
 
 function throwPendingX402PaymentDeletionBlocker(
   userId: string,
@@ -556,6 +581,19 @@ export async function prepareTasksForUserDeletion(
       { maxWait: 5_000, timeout: 30_000 },
     );
   } catch (error) {
+    // The adapter does not report the schema: this can also be a late Mainnet
+    // claim. Name only the surviving dependency, after the transaction rolls back.
+    if (
+      !isPreprodOn() &&
+      !networkUsesSharedSchema() &&
+      isUserClaimDebitRefusal(error)
+    ) {
+      throw new APIError("BAD_REQUEST", {
+        code: "ACCOUNT_DELETION_TASK_PAYMENT_CLAIM",
+        message:
+          "A task payment still depends on this account, so it was not deleted. Try again later or contact support.",
+      });
+    }
     // Workspace payment checks run before the account-wide guards.
     // Preserve the account deletion error contract for their blockers.
     if (error instanceof CalendarErasureBlockedError) {
