@@ -10,7 +10,9 @@ import {
   Plus,
   RotateCw,
 } from "lucide-react";
+import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
+import { taskHref } from "@/app/tasks/utils/task-href";
 import { StatusBadge } from "@/components/soko-bot/status-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +28,7 @@ import { SeoSetupGoal } from "./seo-setup-goal";
 import {
   type SeoSetup,
   type SeoSetupState,
+  seoCheckAttentionNote,
   seoRunAction,
   seoRunningCheck,
   seoRunProgress,
@@ -61,6 +64,35 @@ export function SeoCheckRunning({
   const progress = seoRunProgress(workspace, now);
   if (!check || !progress) return null;
   const started = new Date(check.createdAt);
+  // The Task waits for its owner (credits, an input, an approval, a sign-in): the check goes on only from there.
+  if (check.needsAttention)
+    return (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {/* The words after it say the same for a screen reader. */}
+        <span aria-hidden>
+          <StatusBadge tone="warning">
+            {t("setup.checkAttentionBadge")}
+          </StatusBadge>
+        </span>
+        <span className="text-muted-foreground text-sm">
+          {now.getTime() - started.getTime() < MINUTE_MS
+            ? t("setup.checkRequestedNow")
+            : t("setup.checkRequested", {
+                when: format.relativeTime(started, now),
+              })}{" "}
+          {/* A rejected report leaves its Task open: only that Task's end frees the slot. */}
+          {t(seoCheckAttentionNote(check))}
+        </span>
+        {check.taskId ? (
+          <Link
+            href={taskHref({ id: check.taskId, identifier: null, name: "" })}
+            className="focus-visible:ring-ring hit-area rounded-sm text-sm underline underline-offset-4 outline-none focus-visible:ring-2"
+          >
+            {t("openTask")}
+          </Link>
+        ) : null}
+      </div>
+    );
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {/* The agent panel announces a running check; this badge is its picture. */}
@@ -198,7 +230,12 @@ export function SeoSetupCard({
           <SeoStep
             index={2}
             heading="h4"
-            mark={MARK[setup.connection]}
+            // One current step: a check that waits for its owner is it, and the optional Google step waits beside it.
+            mark={
+              run?.needsAttention && setup.connection === "next"
+                ? "todo"
+                : MARK[setup.connection]
+            }
             doneLabel={t("setup.done")}
             title={t(
               setup.connection === "done"
@@ -236,8 +273,15 @@ export function SeoSetupCard({
             index={3}
             heading="h4"
             last
-            // A queued check has not started: no spinner, and the step with an action stays the current one.
-            mark={run?.queued ? "todo" : MARK[setup.check]}
+            // A queued check has not started: no spinner, and the step with an action stays the current one. A check
+            // that waits for its owner is the current step again: the owner moves it on.
+            mark={
+              run?.needsAttention
+                ? "active"
+                : run?.queued
+                  ? "todo"
+                  : MARK[setup.check]
+            }
             title={t(full ? "setup.audit" : "setup.check")}
             body={
               setup.failed ? (
@@ -246,7 +290,8 @@ export function SeoSetupCard({
                   <CircleAlert className="mt-0.5 size-4 shrink-0" />
                   {t("setup.checkFailed")}
                 </span>
-              ) : (
+              ) : // The line under the button says the Task waits for its owner: the step says it once.
+              run?.needsAttention ? null : (
                 // A step that waits is a title only: the step before it has the action.
                 // Waiting steps are now hidden until the preceding step completes.
                 t(
@@ -283,7 +328,9 @@ export function SeoSetupCard({
                       model.openAnalysis(run.kind);
                   }}
                 >
-                  {run?.queued ? (
+                  {run?.needsAttention ? (
+                    <CircleAlert />
+                  ) : run?.queued ? (
                     <Clock />
                   ) : setup.check === "running" ? (
                     <Loader2 className="animate-spin motion-reduce:animate-pulse" />
@@ -294,11 +341,13 @@ export function SeoSetupCard({
                   )}
                   {/* The button names the check it opens: the run's own label, or the word for a check in flight. */}
                   {t(
-                    run?.queued
-                      ? "runs.queued"
-                      : setup.check === "running"
-                        ? "setup.checkRunningBadge"
-                        : run.label,
+                    run?.needsAttention
+                      ? "setup.checkAttentionBadge"
+                      : run?.queued
+                        ? "runs.queued"
+                        : setup.check === "running"
+                          ? "setup.checkRunningBadge"
+                          : run.label,
                   )}
                 </Button>
                 <SeoCheckRunning workspace={model.data} />

@@ -235,6 +235,29 @@ describe.skipIf(!enabled)("Workspace-owned SEO Audits", () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
+  it("lists only the named Audits of the active Workspace, at most one page of them", async () => {
+    const named = await createSeoAudit(actor, { name: "Named", firstPage });
+    await createSeoAudit(actor, { name: "Not named", firstPage });
+    const foreign = await createSeoAudit(foreignActor, {
+      name: "Foreign named",
+      firstPage,
+    });
+    const read = (ids: string) =>
+      routeApp().request(`http://localhost/seo/audits?ids=${ids}`);
+
+    const response = await read(`${named.auditId},${foreign.auditId}`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data.map((audit: { id: string }) => audit.id)).toEqual([
+      named.auditId,
+    ]);
+    expect(body.meta.pagination).toMatchObject({ total: 1, nextCursor: null });
+    const page = Array.from({ length: 101 }, () => randomUUID());
+    expect((await read(page.join(","))).status).toBe(422);
+    expect((await read(page.slice(0, 100).join(","))).status).toBe(200);
+    expect((await read("not-an-id")).status).toBe(422);
+  });
+
   it("lists each Audit's newest check, failed when its Task ended without a result", async () => {
     const created = await createSeoAudit(actor, {
       name: "Last check collection",

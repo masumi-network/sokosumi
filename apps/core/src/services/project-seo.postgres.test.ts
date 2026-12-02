@@ -61,6 +61,7 @@ import {
   recordNativeSeoMetrics,
   updateProjectSeoScope,
 } from "./project-seo.service";
+import { seoCheckSummary } from "./project-seo-check-summary";
 import {
   importProjectSeoAudit,
   reconcileProjectSeoTaskFile,
@@ -2277,6 +2278,17 @@ describe.skipIf(!enabled)(
           ),
         ).toHaveLength(1);
         expect(reads).toBe(1);
+        // The import stores the runs row facts of the check's own page next to the payload.
+        const imported = await prisma.projectSeoObservation.findFirstOrThrow({
+          where: { sourceTaskId: analysis.taskId },
+        });
+        expect(imported.checkSummary).toMatchObject({
+          scopeUrls: [page.url],
+          skipped: false,
+        });
+        expect(imported.checkSummary).toEqual(
+          seoCheckSummary(imported.payload, new Set([page.url])),
+        );
       } finally {
         vi.unstubAllGlobals();
       }

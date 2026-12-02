@@ -160,6 +160,7 @@ export async function checkAuditSearchConsole(
       "Choose a Search Console property that you can read and that covers every audit page.",
       {
         kind: CORE_API_ERROR_KINDS.SEO_GSC_PROPERTY,
+        extensions: { searchConsolePropertyIds: matching.map(({ id }) => id) },
       },
     );
 

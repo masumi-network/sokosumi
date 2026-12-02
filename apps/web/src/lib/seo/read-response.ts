@@ -92,11 +92,19 @@ export function readSeoWorkspaceResponse(request: Request, owner: SeoOwner) {
   });
 }
 
+/** A UUID and its comma. */
+const SEO_AUDIT_ID_LIST_ITEM_LENGTH = 37;
+
 const auditListQuerySchema = z.object({
   projectId: z.uuid().optional(),
   status: z.enum(["active", "archived"]).optional(),
   cursor: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(SEO_AUDIT_LIST_PAGE_MAX).optional(),
+  // Core checks each id and the count; this bounds what the proxy forwards.
+  ids: z
+    .string()
+    .max(SEO_AUDIT_LIST_PAGE_MAX * SEO_AUDIT_ID_LIST_ITEM_LENGTH)
+    .optional(),
 });
 
 export function readSeoAuditListResponse(request: Request) {

@@ -8005,6 +8005,8 @@ model ProjectSeoObservation {
   scopeVersion Int       @default(0)
   artifactHash String
   payload      Json
+  /// The compact facts of a check result for the runs rows, written at import. Null before it: read the payload.
+  checkSummary Json?
   observedAt   DateTime
   createdAt    DateTime  @default(now())
   needsAuditRecheck Boolean @default(false)

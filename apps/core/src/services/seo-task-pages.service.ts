@@ -122,6 +122,7 @@ export function freezeSeoTaskRelatedIndexing(
         fullAuditBillingContext: z.json().optional(),
         fullAuditCost: z.json().optional(),
         pendingFullAuditCost: z.json().optional(),
+        batch: z.json().optional(),
       })
       .parse(analysis.request);
     if (
@@ -209,6 +210,7 @@ export function freezeSeoTaskRelatedIndexing(
           ...(stored.searchConsoleAccess !== undefined && {
             searchConsoleAccess: stored.searchConsoleAccess,
           }),
+          ...(stored.batch !== undefined && { batch: stored.batch }),
           relatedIndexingSelection: {
             version: 1,
             seedPageUrls: pageUrls,

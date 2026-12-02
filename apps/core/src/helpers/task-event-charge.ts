@@ -3,6 +3,7 @@ import { TaskStatus } from "@sokosumi/database";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
 import {
   requireSeoTaskReactivation,
+  reviveSeoAnalysisOfReopenedTask,
   SEO_INACTIVE_TASK_STATUSES,
 } from "@/services/project-seo-analysis-concurrency";
 
@@ -48,11 +49,10 @@ export async function applyGuardedTaskStatusUpdate(params: {
   expectedStatus: TaskStatus;
   eventStatus: TaskStatus;
 }): Promise<void> {
-  if (
+  const reopens =
     SEO_INACTIVE_TASK_STATUSES.includes(params.expectedStatus) &&
-    !SEO_INACTIVE_TASK_STATUSES.includes(params.eventStatus)
-  )
-    await requireSeoTaskReactivation(params.tx, params.taskId);
+    !SEO_INACTIVE_TASK_STATUSES.includes(params.eventStatus);
+  if (reopens) await requireSeoTaskReactivation(params.tx, params.taskId);
   const updateResult = await params.tx.task.updateMany({
     where: { id: params.taskId, status: params.expectedStatus },
     data: {
@@ -67,6 +67,8 @@ export async function applyGuardedTaskStatusUpdate(params: {
   if (updateResult.count !== 1) {
     throw conflict("Task status was changed by another request");
   }
+  // After the Task write: the ended-Task sweep locks the Task row, so a check it failed before this reopen is seen.
+  if (reopens) await reviveSeoAnalysisOfReopenedTask(params.tx, params.taskId);
 }
 
 /**

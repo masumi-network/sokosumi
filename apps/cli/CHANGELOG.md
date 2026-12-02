@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.2.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.1.0...cli-v2.2.0) (2026-12-02)
+
+
+### Features
+
+* **calendar:** one calendar with layers, a Team view and connected Google and Outlook calendars ([#8795](https://github.com/masumi-network/sokosumi/issues/8795)) ([33c00e6](https://github.com/masumi-network/sokosumi/commit/33c00e686133b93b826d03b6d8fee7872285813a))
+* **cli:** sokosumi status opens the status screen, or prints it for agents (SOKD-574) ([#8865](https://github.com/masumi-network/sokosumi/issues/8865)) ([2c10ceb](https://github.com/masumi-network/sokosumi/commit/2c10ceb70add8ee13ea63a53e1ca6777764e0319))
+
 ## [2.1.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.0.0...cli-v2.1.0) (2026-12-01)
 
 
