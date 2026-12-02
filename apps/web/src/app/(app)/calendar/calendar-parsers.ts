@@ -1,9 +1,6 @@
 import {
-  type ProjectSocialProvider as ProjectSocialProviderValue,
   SocialPostStatus,
   type SocialPostStatus as SocialPostStatusValue,
-  TaskStatus,
-  type TaskStatus as TaskStatusValue,
 } from "@sokosumi/core-client";
 import {
   parseAsArrayOf,
@@ -12,35 +9,38 @@ import {
   parseAsStringEnum,
   parseAsStringLiteral,
 } from "nuqs";
-import { CALENDAR_TYPES } from "@/app/calendar/calendar-types";
-import { SOCIAL_POST_PROVIDERS } from "@/components/social-platform-filter";
+import {
+  CALENDAR_PRESETS,
+  CALENDAR_TYPES,
+  CALENDAR_VIEWS,
+  FOLDABLE_TYPES,
+} from "@/app/calendar/calendar-types";
 
-export const CALENDAR_VIEWS = ["month", "week", "agenda"] as const;
-export type CalendarView = (typeof CALENDAR_VIEWS)[number];
-// Social lists its drafts and failures in tabs of its own, and the month grid
-// already shows what is coming up, so its calendar has no agenda list.
-export const SOCIAL_CALENDAR_VIEWS = ["month", "week"] as const;
-export const CALENDAR_STATUSES = Object.values(TaskStatus);
 export const SOCIAL_POST_STATUSES = Object.values(SocialPostStatus).filter(
   (status) => status !== SocialPostStatus.DRAFT,
 );
 
 export const calendarParsers = {
-  showCanceled: parseAsBoolean.withDefault(false),
-  assigneeId: parseAsString,
-  assigneeUserId: parseAsString,
   date: parseAsString,
   projectId: parseAsString,
-  scope: parseAsStringLiteral(["owned", "workspace"]).withDefault("workspace"),
+  /** The layers shown; absent means every one the workspace offers. */
   types: parseAsArrayOf(parseAsStringLiteral(CALENDAR_TYPES)),
-  status: parseAsStringEnum<TaskStatusValue>(CALENDAR_STATUSES),
+  /** The people shown; absent means everyone. */
+  people: parseAsArrayOf(parseAsString),
+  /** Owner or admin reading the Calendar as this member sees it. */
+  viewAs: parseAsString,
   postStatus:
     parseAsStringEnum<Exclude<SocialPostStatusValue, "DRAFT">>(
       SOCIAL_POST_STATUSES,
     ),
-  provider: parseAsStringEnum<ProjectSocialProviderValue>(
-    SOCIAL_POST_PROVIDERS,
-  ),
   timezone: parseAsString,
   view: parseAsStringLiteral(CALENDAR_VIEWS),
+  /** Mine, Team or Everything; absent means Mine. */
+  preset: parseAsStringLiteral(CALENDAR_PRESETS),
+  /** The foldable layers folded; absent means the preset's own. */
+  fold: parseAsArrayOf(parseAsStringLiteral(FOLDABLE_TYPES)),
+  /** Automation on the calendar; absent means off in Mine, on elsewhere. */
+  auto: parseAsBoolean,
+  /** Connected calendars (ids) switched off in the sidebar. */
+  hideCal: parseAsArrayOf(parseAsString),
 };

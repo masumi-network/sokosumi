@@ -3364,6 +3364,63 @@ describe("social posts service", () => {
         ),
       ).toEqual({ problem: null, costUsd: 0 });
     });
+
+    it("skips Jev LINKEDIN_HOOK_RULE when skipHookRule is true while keeping duplicate-opening detection active", async () => {
+      socialPostFindFirstMock.mockResolvedValue({
+        marketingStrategyId: "version-1",
+        provider: "linkedin",
+      });
+      socialPostFindManyMock.mockResolvedValue([
+        {
+          id: "0190e0c9-0000-7000-8000-0000000000e1",
+          text: "Walkthrough of our new approval queue.\n\nSecond paragraph.",
+          planning: { id: "piece-a", title: "Original" },
+        },
+      ]);
+      const { linkedInOpeningProblem } = await loadService();
+      const evaluateMock = vi.fn(async () => ({
+        answers: new Map([
+          ["hook", { type: "boolean" as const, probability: 0.1 }],
+        ]),
+        costUsd: 0.000_1,
+      }));
+      const evaluate: NonNullable<
+        Parameters<typeof linkedInOpeningProblem>[1]
+      > = evaluateMock;
+      const embedDuplicate = vi.fn(async (texts: readonly string[]) => ({
+        embeddings: texts.map(() => [1, 0, 0]),
+        costUsd: 0.000_02,
+      }));
+      const duplicate = await linkedInOpeningProblem(
+        {
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          text: "Walkthrough of our new approval queue.\n\nDifferent body.",
+          skipHookRule: true,
+        },
+        evaluate,
+        embedDuplicate,
+      );
+      expect(duplicate.problem).toContain("opens like another LinkedIn post");
+      expect(evaluateMock).not.toHaveBeenCalled();
+
+      const embedDistinct = vi.fn(async (texts: readonly string[]) => ({
+        embeddings: texts.map(() => [0, 1, 0]),
+        costUsd: 0.000_02,
+      }));
+      const distinct = await linkedInOpeningProblem(
+        {
+          postId: POST_ID,
+          workspaceId: WORKSPACE_ID,
+          text: "Three teams moved their morning handoff into shared boards.\n\nStep one.",
+          skipHookRule: true,
+        },
+        evaluate,
+        embedDistinct,
+      );
+      expect(distinct).toEqual({ problem: null, costUsd: 0.000_02 });
+      expect(evaluateMock).not.toHaveBeenCalled();
+    });
   });
 
   describe("botSocialPostUpdateProblems and month media uniqueness", () => {
@@ -3587,6 +3644,79 @@ describe("social posts service", () => {
           text: "Bad **markdown** — em dash",
         }),
       ).toEqual([]);
+    });
+
+    it("downgrades month media reuse to a warning when allowMonthMediaReuse is true while keeping formatting errors blocking", async () => {
+      const { botSocialPostUpdateProblems, updateSocialPost } =
+        await loadService();
+      socialPostFindFirstMock.mockResolvedValue({
+        ...draftPost,
+        provider: "linkedin",
+        marketingStrategyId: "version-1",
+        planning: { id: "piece-a" },
+        revision: 2,
+      });
+      socialPostFindManyMock.mockResolvedValue([
+        {
+          id: OTHER_POST_ID,
+          text: "First launch post\nSecond line",
+          media: [IMAGE_REF],
+          planning: { id: "piece-b" },
+        },
+      ]);
+
+      const warnings: string[] = [];
+      const cleanProblems = await botSocialPostUpdateProblems({
+        projectId: PROJECT_ID,
+        postId: POST_ID,
+        workspaceId: WORKSPACE_ID,
+        revision: 2,
+        text: "Variant B opens on the direct launch walkthrough.",
+        media: [IMAGE_REF],
+        allowMonthMediaReuse: true,
+        onWarning: (warning) => warnings.push(warning),
+      });
+      expect(cleanProblems).toEqual([]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("Use another picture:");
+      expect(warnings[0]).toContain(OTHER_POST_ID);
+
+      // Deterministic formatting violations stay blocking even when media reuse is allowed.
+      const formatProblems = await botSocialPostUpdateProblems({
+        projectId: PROJECT_ID,
+        postId: POST_ID,
+        workspaceId: WORKSPACE_ID,
+        revision: 2,
+        text: "Variant B with **raw markdown**.",
+        media: [IMAGE_REF],
+        allowMonthMediaReuse: true,
+      });
+      expect(formatProblems).toHaveLength(1);
+      expect(formatProblems[0]).toContain("Markdown");
+
+      // updateSocialPost permits reused month media inside the tx when allowMonthMediaReuse is true.
+      const monthLinkedInPost = {
+        ...draftPost,
+        provider: "linkedin",
+        marketingStrategyId: "version-1",
+        planning: { id: "piece-a" },
+        revision: 2,
+      };
+      socialPostFindUniqueMock.mockResolvedValue(monthLinkedInPost);
+      socialPostFindFirstMock.mockResolvedValue(monthLinkedInPost);
+      socialPostUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+      const updated = await updateSocialPost({
+        projectId: PROJECT_ID,
+        postId: POST_ID,
+        workspaceId: WORKSPACE_ID,
+        organizationId: null,
+        userId: USER_ID,
+        sokoBotId: "55555555-5555-4555-8555-555555555555",
+        revision: 2,
+        media: [IMAGE_REF],
+        allowMonthMediaReuse: true,
+      });
+      expect(updated.id).toBe(POST_ID);
     });
   });
 

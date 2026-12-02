@@ -10,6 +10,7 @@ import {
   type CalendarEntry,
   type CalendarReader,
   calendarEntrySource,
+  calendarPerson,
   pageInMemory,
 } from "./read-shared.js";
 
@@ -36,7 +37,11 @@ export const readLeave: CalendarReader = async (ctx) => {
     },
     include: {
       person: {
-        select: { name: true, userId: true, user: { select: { name: true } } },
+        select: {
+          name: true,
+          userId: true,
+          user: { select: { id: true, name: true, image: true } },
+        },
       },
     },
   });
@@ -71,6 +76,7 @@ export const readLeave: CalendarReader = async (ctx) => {
           to,
           allDay: true,
           ...calendarEntrySource({ workspaceId, projectId: null }),
+          person: calendarPerson(row.person.user),
         }),
       );
     }

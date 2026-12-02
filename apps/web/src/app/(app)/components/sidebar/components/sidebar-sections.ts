@@ -6,12 +6,14 @@ import {
   Building2,
   CalendarDays,
   CalendarOff,
+  CalendarRange,
   Clapperboard,
   FolderArchive,
   HardDrive,
   ImagePlus,
   Landmark,
   LayoutDashboard,
+  Link2,
   ListTodo,
   LockKeyhole,
   Mail,
@@ -21,6 +23,7 @@ import {
   ScrollText,
   SearchCheck,
   Share2,
+  Table2,
   Users,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
@@ -45,6 +48,7 @@ interface MenuItemConfig {
 /** The headings the nav's destinations sit under, in the order they show. */
 export const NAV_GROUPS = [
   { id: "work", Icon: Briefcase },
+  { id: "calendar", Icon: CalendarDays },
   { id: "records", Icon: FolderArchive },
   { id: "company", Icon: Building2 },
   { id: "marketing", Icon: PanelsTopLeft },
@@ -62,6 +66,10 @@ interface NavDestination extends MenuItemConfig {
   requiresNewsletter?: true;
   /** For the organization's owner and admins; a member has no business there. */
   requiresCompanyManage?: true;
+  /** A query the row adds to `href`; current only when the page's own matches. */
+  query?: Readonly<Record<string, string>>;
+  /** The row that is current on `href` without a query. */
+  defaultForHref?: true;
 }
 
 export const AGENTS_ROUTE = "/agents";
@@ -94,14 +102,24 @@ export const NAV_DESTINATIONS = [
     group: "work",
     prefetchContent: true,
   },
-  // Every dated feature is a filter on this one page.
+  // One calendar with layers (docs/adr/0089-one-calendar-with-layers.md):
+  // the views are a switch in its toolbar, its filters sit under this row.
   {
     key: "calendar",
     href: "/calendar",
-    labelKey: "calendar",
-    Icon: CalendarDays,
-    group: "work",
+    labelKey: "calendarPage",
+    Icon: CalendarRange,
+    group: "calendar",
+    exact: true,
     prefetchContent: true,
+  },
+  {
+    key: "calendar-connections",
+    href: "/calendar/connections",
+    labelKey: "calendarConnections",
+    Icon: Link2,
+    group: "calendar",
+    exact: true,
   },
   // Workspace-wide like Files, so it is not scoped to the reader's project.
   {
@@ -109,6 +127,14 @@ export const NAV_DESTINATIONS = [
     href: "/contacts",
     labelKey: "contacts",
     Icon: Users,
+    group: "records",
+  },
+  // Workspace-wide like Files and Contacts; opened from here, not from Files.
+  {
+    key: "tables",
+    href: "/tables",
+    labelKey: "tables",
+    Icon: Table2,
     group: "records",
   },
   // Scoped by `?projectId=` like the rows above it, so `hrefFor` carries the

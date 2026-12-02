@@ -164,7 +164,7 @@ it.each(["write_table_rows", "create_table", "update_table_columns"] as const)(
       capability === "create_table"
         ? {
             table: result,
-            url: `/drive/tables/${tableId}`,
+            url: `/tables/${tableId}`,
             instruction:
               "Table created. Present this link now; enrich in bounded batches. Reuse this table ID for follow-ups.",
           }

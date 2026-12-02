@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ForesightManager } from "js.foresight";
 import {
+  type ComponentProps,
   cloneElement,
   createContext,
   isValidElement,
@@ -51,28 +52,20 @@ vi.mock("next/link", () => ({
   default: ({
     children,
     href,
-    className,
     ref,
-    tabIndex,
-    title,
-    "aria-current": ariaCurrent,
-  }: {
+    replace: _replace,
+    prefetch: _prefetch,
+    scroll: _scroll,
+    ...props
+  }: ComponentProps<"a"> & {
     children: ReactNode;
     href: string;
-    className?: string;
     ref?: Ref<HTMLAnchorElement>;
-    tabIndex?: number;
-    title?: string;
-    "aria-current"?: "page";
+    replace?: boolean;
+    prefetch?: boolean;
+    scroll?: boolean;
   }) => (
-    <a
-      href={href}
-      className={className}
-      ref={ref}
-      tabIndex={tabIndex}
-      title={title}
-      aria-current={ariaCurrent}
-    >
+    <a href={href} ref={ref} {...props}>
       {children}
     </a>
   ),
@@ -113,6 +106,7 @@ vi.mock("next-intl", () => ({
         unpin: "Unpin",
         mute: "Mute",
         unmute: "Unmute",
+        settings: "Settings",
         roomMenu: `Chat actions for ${values?.name ?? ""}`,
         actionFailed: "Could not update this chat. Try again.",
       };
@@ -254,11 +248,31 @@ vi.mock("@/components/ui/dropdown-menu", () => {
     children,
     onSelect,
     disabled,
+    asChild,
   }: {
     children: ReactNode;
     onSelect?: () => void;
     disabled?: boolean;
+    asChild?: boolean;
   }) {
+    if (asChild && isValidElement(children)) {
+      return cloneElement(
+        children as ReactElement<{
+          role?: string;
+          "aria-disabled"?: boolean;
+          onClick?: () => void;
+        }>,
+        {
+          role: "menuitem",
+          "aria-disabled": disabled || undefined,
+          onClick: () => {
+            if (disabled) return;
+            onSelect?.();
+          },
+        },
+      );
+    }
+
     return (
       <button
         type="button"
@@ -2226,6 +2240,188 @@ describe("ChatRoomSidebarRow while a click heads for another page", () => {
       expect(isMarked()).toBe(true);
     } finally {
       await arrive();
+    }
+  });
+});
+
+describe("ChatRoomSidebarRow Soko Bot settings menu", () => {
+  const ownBot = {
+    id: "bot-own",
+    name: "Joseph",
+    caption: null,
+    image: null,
+    avatarSeed: null,
+    ownerUserId: "me",
+    scope: "personal" as const,
+    sharedRoomId: null,
+    presence: "online" as const,
+  };
+
+  const sharedBot = {
+    ...ownBot,
+    id: "bot-shared",
+    name: "Team Bot",
+    ownerUserId: null,
+    scope: "workspace" as const,
+  };
+
+  it("links caller's own personal Soko Bot DM to /personal-assistant", async () => {
+    const room = makeRoom({
+      id: "dm-joseph",
+      kind: "direct",
+      userMembers: [makeUser("me")],
+      sokoBotMembers: [ownBot],
+    });
+    render(
+      <ChatRoomSidebarRow
+        room={room}
+        href="/chat/rooms/dm-joseph"
+        label="Joseph"
+        isActive={false}
+        leading={<span>J</span>}
+        onRoomUpdated={vi.fn()}
+      />,
+    );
+
+    await openRoomMenu("Joseph");
+
+    const settingsItem = screen.getByRole("menuitem", { name: "Settings" });
+    expect(settingsItem).toHaveAttribute("href", "/personal-assistant");
+    expect(
+      document.querySelector('[data-slot="dropdown-menu-separator"]'),
+    ).toBeInTheDocument();
+  });
+
+  it("links authorized shared Soko Bot DM to /soko-bots/[id]", async () => {
+    const room = makeRoom({
+      id: "dm-shared",
+      kind: "direct",
+      organizationId: "org-1",
+      myAccess: "member",
+      userMembers: [makeUser("me")],
+      sokoBotMembers: [sharedBot],
+    });
+    render(
+      <ChatRoomSidebarRow
+        room={room}
+        href="/chat/rooms/dm-shared"
+        label="Team Bot"
+        isActive={false}
+        leading={<span>T</span>}
+        onRoomUpdated={vi.fn()}
+      />,
+    );
+
+    await openRoomMenu("Team Bot");
+
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveAttribute(
+      "href",
+      "/soko-bots/bot-shared",
+    );
+  });
+
+  it("omits Settings for teammate personal bots, guests, humans, coworkers, groups, and other workspaces", async () => {
+    const cases = [
+      {
+        label: "Ava",
+        room: makeRoom({
+          id: "dm-ava",
+          kind: "direct",
+          userMembers: [makeUser("me")],
+          sokoBotMembers: [{ ...ownBot, id: "bot-ava", ownerUserId: "other" }],
+        }),
+      },
+      {
+        label: "Guest Team Bot",
+        room: makeRoom({
+          id: "dm-guest-shared",
+          kind: "direct",
+          organizationId: "org-1",
+          myAccess: "guest",
+          userMembers: [makeUser("me", "guest")],
+          sokoBotMembers: [sharedBot],
+        }),
+      },
+      {
+        label: "Alice",
+        room: makeRoom({
+          id: "dm-alice",
+          kind: "direct",
+          userMembers: [makeUser("me"), makeUser("alice")],
+        }),
+      },
+      {
+        label: "Copywriter",
+        room: makeRoom({
+          id: "dm-coworker",
+          kind: "direct",
+          userMembers: [makeUser("me")],
+          coworkerMembers: [
+            {
+              id: "cw-1",
+              slug: "copywriter",
+              name: "Copywriter",
+              caption: null,
+              image: null,
+              presence: "online",
+            },
+          ],
+        }),
+      },
+      {
+        label: "Joseph, Alice",
+        room: makeRoom({
+          id: "dm-group",
+          kind: "direct",
+          isGroupDirect: true,
+          userMembers: [makeUser("me"), makeUser("alice")],
+          sokoBotMembers: [ownBot],
+        }),
+      },
+      {
+        label: "Elsewhere Joseph",
+        elsewhere: true,
+        room: makeRoom({
+          id: "dm-elsewhere",
+          kind: "direct",
+          organizationId: "org-2",
+          userMembers: [makeUser("me")],
+          sokoBotMembers: [ownBot],
+        }),
+      },
+      {
+        label: "Pinned Elsewhere Joseph",
+        workspaceName: "Other Org",
+        room: makeRoom({
+          id: "dm-pin-elsewhere",
+          kind: "direct",
+          organizationId: "org-2",
+          starredAt: new Date("2026-01-01T00:00:00.000Z"),
+          userMembers: [makeUser("me")],
+          sokoBotMembers: [ownBot],
+        }),
+      },
+    ];
+
+    for (const testCase of cases) {
+      const view = render(
+        <ChatRoomSidebarRow
+          room={testCase.room}
+          href={`/chat/rooms/${testCase.room.id}`}
+          label={testCase.label}
+          isActive={false}
+          leading={<span>?</span>}
+          onRoomUpdated={vi.fn()}
+          elsewhere={testCase.elsewhere}
+          workspaceName={testCase.workspaceName}
+        />,
+      );
+
+      await openRoomMenu(testCase.label);
+      expect(
+        screen.queryByRole("menuitem", { name: "Settings" }),
+      ).not.toBeInTheDocument();
+      view.unmount();
     }
   });
 });

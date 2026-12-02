@@ -112,7 +112,7 @@ const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
   { pattern: /—/, problem: "has an em dash" },
   {
     pattern:
-      /\b(check|read|compare|see)\b[^.!?\n]{0,50}\b(product page|details|product details|product information)\b/i,
+      /\b(check|read|compare|see)\b[^.!?\n]{0,50}\b(?:product page|(?:the|for|full|more|product)\s+details|product information)\b/i,
     problem:
       "tells people to check the details instead of giving one: name the product, its price or a real detail of the business",
   },

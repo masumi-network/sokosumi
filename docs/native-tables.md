@@ -1,6 +1,6 @@
 # Native tables in Files
 
-Tables are live workspace resources at `/drive/tables/:id`, accessible from the Tables filter in Files. Blank creation, CSV import and Excel (`.xlsx`) import are supported; there are no templates or new top-level navigation entries. Project association is optional. Table links in chat and task descriptions keep the same resource ID during enrichment and follow-ups.
+Tables are live workspace resources at `/tables/:id`, accessible from the Tables filter in Files. Blank creation, CSV import and Excel (`.xlsx`) import are supported; there are no templates or new top-level navigation entries. Project association is optional. Table links in chat and task descriptions keep the same resource ID during enrichment and follow-ups.
 
 ## Storage and migration
 

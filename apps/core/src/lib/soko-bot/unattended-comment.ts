@@ -25,10 +25,14 @@ export async function unattendedChaseRefusal(input: {
   /** A shared bot answers to the team in its room, not an owner. */
   shared: boolean;
   /**
-   * E13 (`declineOptions`): the reason the Task's Coworker gave when it set
-   * the Task FAILED, or null; queried only after a comment is held back.
+   * E13 (`declineOptions` / `declineOptionsV2`): the reason the Task's Coworker
+   * gave when it set the Task FAILED, or null; queried only after a comment is
+   * held back.
    */
-  coworkerFailure?: () => Promise<{ reason: string } | null>;
+  coworkerFailure?: () => Promise<{
+    reason: string;
+    deferScheduleToOwner?: boolean;
+  } | null>;
 }): Promise<string | null> {
   if (input.turn.source === "CHAT" && input.turn.chainDepth === 0) return null;
   let probability: number | undefined;
@@ -63,7 +67,10 @@ export async function unattendedChaseRefusal(input: {
       .replaceAll('"', "'")
       .trim()
       .slice(0, 200);
-    return `Not posted: this Task's Coworker set it FAILED${reason ? `, saying: "${reason}"` : ""}. A comment asking them to take it up again is not the next step. If their reason is something information you hold would fix, reply with that information. If they declined or are busy, tell ${audience} what they said and offer options: another Coworker (find_coworkers), doing it yourself, or waiting until the date they gave with a check set for it (create_schedule with runAt).`;
+    const waitOption = failure.deferScheduleToOwner
+      ? "or waiting until the date they gave (wait for their choice before calling create_schedule, and on an event wake pass only read-only capabilities)."
+      : "or waiting until the date they gave with a check set for it (create_schedule with runAt).";
+    return `Not posted: this Task's Coworker set it FAILED${reason ? `, saying: "${reason}"` : ""}. A comment asking them to take it up again is not the next step. If their reason is something information you hold would fix, reply with that information. If they declined or are busy, tell ${audience} what they said and offer options: another Coworker (find_coworkers), doing it yourself, ${waitOption}`;
   }
   return `Not posted: this comment chases people for a status update, and nobody asked you to. Read the Task with get_task_status and tell ${audience} what changed instead; drop the follow-up from memory once it is answered.`;
 }

@@ -1,7 +1,9 @@
-import type { JobSummary } from "@sokosumi/core-client";
+import type { JobSummary, SokosumiNetwork } from "@sokosumi/core-client";
 import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+import { NETWORK_QUERY_CHANGED_DIGEST } from "@/lib/network/network-query-key";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 
 const PAGE_SIZE = 20;
 
@@ -15,7 +17,16 @@ export interface OwnedAgentJobsPage {
 export async function getOwnedAgentJobsPage(
   agentId: string,
   cursor?: string | null,
+  expectedNetwork?: SokosumiNetwork,
 ): Promise<OwnedAgentJobsPage> {
+  if (
+    expectedNetwork !== undefined &&
+    (await getRequestNetwork()).network !== expectedNetwork
+  ) {
+    throw Object.assign(new Error("Job Network changed"), {
+      digest: NETWORK_QUERY_CHANGED_DIGEST,
+    });
+  }
   const response = await coreClient.getAgentJobs(agentId, {
     ...(cursor ? { cursor } : {}),
     limit: PAGE_SIZE,

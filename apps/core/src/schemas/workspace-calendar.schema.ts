@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import {
   CalendarSourceType,
+  CalendarVisibility,
   NewsletterIssueStatus,
   SocialPostStatus,
   TaskScheduleRunState,
@@ -27,6 +28,7 @@ export const CALENDAR_TYPES = [
   "marketing",
   "sokoBot",
   "leave",
+  "meetings",
 ] as const;
 export type CalendarType = (typeof CALENDAR_TYPES)[number];
 
@@ -105,6 +107,22 @@ const workspaceCalendarQueryObjectSchema = z.object({
       "Only items whose Task has this status. Planned Runs have no Task yet, so they drop out; RUN_AT Tasks are QUEUED.",
     example: TaskStatus.READY,
   }),
+  collapse: z
+    .enum(["day"])
+    .optional()
+    .openapi({
+      param: { name: "collapse", in: "query" },
+      description:
+        "`day`: the runs of one Task Schedule or Soko Bot schedule on one day (in `timeZone`) become one entry at the first run's time with `count`. For Month, Team and Agenda views.",
+    }),
+  viewAs: z
+    .string()
+    .optional()
+    .openapi({
+      param: { name: "viewAs", in: "query" },
+      description:
+        "Owner or admin only: read connected-calendar meetings as this organization member sees them. Shows less, never more.",
+    }),
   cursor: z
     .string()
     .max(512)
@@ -149,6 +167,45 @@ export const workspaceCalendarSourcesQuerySchema =
         }),
     })
     .openapi("WorkspaceCalendarSourcesQuery");
+
+/** Who an entry is about: who scheduled, owns or runs it, or whose day away it is. */
+export const calendarPersonSchema = z
+  .object({
+    id: z.string().openapi({
+      description:
+        "The member's user id, or `person:<id>` for a Company team row without an account",
+    }),
+    name: z.string(),
+    image: z.string().nullable(),
+  })
+  .openapi("CalendarPerson");
+
+/** A team row with the address the Calendar invites them at, for guest chips on a new event. */
+export const calendarTeamPersonSchema = calendarPersonSchema
+  .extend({
+    email: z.string().nullable().openapi({
+      description:
+        "The member's e-mail, for inviting them to an event; null for a team row without an account",
+    }),
+  })
+  .openapi("CalendarTeamPerson");
+
+// A union, not `.nullable()`, which would mark the registered component itself nullable.
+const personField = z.union([calendarPersonSchema, z.null()]).openapi({
+  description: "The person behind the entry; null when nobody is",
+});
+
+/** How many runs of the same schedule on the same day this entry stands for, with `collapse=day`. */
+const countField = z.number().int().min(1).optional().openapi({
+  description:
+    "Runs of this schedule on this day folded into this entry; present with `collapse=day`",
+});
+
+/** True for work a schedule, a Soko Bot or a post feed fires on its own; a plan a person made leaves it out. */
+const automationField = z.boolean().optional().openapi({
+  description:
+    "Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person",
+});
 
 export const workspaceCalendarItemSchema = z
   .object({
@@ -226,6 +283,9 @@ export const workspaceCalendarItemSchema = z
     sourceProjectId: z.string().uuid().nullable().openapi({
       description: "Project captured as the Calendar source, when applicable",
     }),
+    person: personField,
+    count: countField,
+    automation: automationField,
   })
   .openapi("WorkspaceCalendarItem");
 
@@ -266,6 +326,14 @@ export const workspaceCalendarSourcesResponseSchema = z
     features: z.array(calendarTypeSchema).openapi({
       description:
         "Calendar features this viewer may show. Web offers only these in the Show filter.",
+    }),
+    people: z.array(calendarTeamPersonSchema).openapi({
+      description:
+        "The team: the organization's members and the Company team rows without an account. Present for an interactive session in an organization workspace.",
+    }),
+    canViewAs: z.boolean().openapi({
+      description:
+        "The caller owns or administers the organization and may read the Calendar as another member sees it",
     }),
   })
   .openapi("WorkspaceCalendarSourcesResponse");
@@ -332,6 +400,8 @@ export const socialPostCalendarItemSchema = z
     sourceProjectId: z.uuid(),
     sourceWorkspaceId: z.uuid(),
     sourceType: z.literal("PROJECT"),
+    person: personField,
+    automation: automationField,
   })
   .openapi("SocialPostCalendarItem");
 
@@ -348,6 +418,7 @@ export const newsletterIssueCalendarItemSchema = z
     sourceProjectId: z.uuid(),
     sourceWorkspaceId: z.uuid(),
     sourceType: z.literal("PROJECT"),
+    person: personField,
   })
   .openapi("NewsletterIssueCalendarItem");
 
@@ -367,6 +438,7 @@ export const contactFollowUpCalendarItemSchema = z
     sourceProjectId: z.null(),
     sourceWorkspaceId: z.uuid(),
     sourceType: z.literal("WORKSPACE"),
+    person: personField,
   })
   .openapi("ContactFollowUpCalendarItem");
 
@@ -389,6 +461,7 @@ export const marketingPieceCalendarItemSchema = z
     sourceProjectId: z.uuid(),
     sourceWorkspaceId: z.uuid(),
     sourceType: z.literal("PROJECT"),
+    person: personField,
   })
   .openapi("MarketingPieceCalendarItem");
 
@@ -424,6 +497,9 @@ export const sokoBotRunCalendarItemSchema = z
     sourceProjectId: z.uuid().nullable(),
     sourceWorkspaceId: z.uuid(),
     sourceType: z.enum(["WORKSPACE", "PROJECT"]),
+    person: personField,
+    count: countField,
+    automation: automationField,
   })
   .openapi("SokoBotRunCalendarItem");
 
@@ -450,8 +526,148 @@ export const companyLeaveCalendarItemSchema = z
     sourceProjectId: z.null(),
     sourceWorkspaceId: z.uuid(),
     sourceType: z.literal("WORKSPACE"),
+    person: personField,
   })
   .openapi("CompanyLeaveCalendarItem");
+
+export const calendarVisibilitySchema = z.enum(CalendarVisibility).openapi({
+  description:
+    "What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too",
+  example: "BUSY",
+});
+
+export const calendarProviderSchema = z.enum(["googlecalendar", "outlook"]);
+
+/**
+ * An event from a member's connected Google or Outlook calendar, as the
+ * caller may see it. Core applies the owner's visibility before the
+ * response leaves: a teammate gets a busy block (`busy`, no title) or the
+ * title too; guests, notes, location and link reach the owner only.
+ */
+export const meetingCalendarItemSchema = z
+  .object({
+    kind: z.literal("meeting"),
+    id: z.string(),
+    scheduledAt: dateTimeSchema,
+    endsAt: dateTimeSchema.nullable(),
+    allDay: z.boolean(),
+    connectionId: z.uuid().openapi({
+      description: "The connected calendar the event comes from",
+    }),
+    provider: calendarProviderSchema,
+    eventId: z.string(),
+    busy: z.boolean().openapi({
+      description: "A busy block: the owner shares the time, not the title",
+    }),
+    eventType: z.enum(["meeting", "workingLocation", "outOfOffice"]).openapi({
+      description:
+        "A plain meeting, Google's working-location marker (a chip beside the day), or out of office (an away strip)",
+    }),
+    workingLocation: z.string().nullable().openapi({
+      description:
+        "`home`, `office` or a custom label when `eventType` is `workingLocation`",
+    }),
+    title: z.string().nullable(),
+    own: z.boolean().openapi({
+      description: "The caller's own calendar; the fields below are filled",
+    }),
+    visibility: calendarVisibilitySchema.nullable().openapi({
+      description: "The calendar's setting; the owner sees it, others null",
+    }),
+    location: z.string().nullable(),
+    guests: z.array(z.string()),
+    description: z.string().nullable(),
+    link: z.string().nullable(),
+    joinUrl: z.string().nullable().openapi({
+      description: "The Meet or Teams link, for the owner only",
+    }),
+    person: personField,
+    sourceId: z.string(),
+    sourceProjectId: z.null(),
+    sourceWorkspaceId: z.uuid(),
+    sourceType: z.literal("WORKSPACE"),
+  })
+  .openapi("MeetingCalendarItem");
+
+/** One of the caller's connected Google or Outlook calendars and its visibility. */
+export const calendarConnectionSchema = z
+  .object({
+    id: z.uuid(),
+    provider: calendarProviderSchema,
+    name: z.string().openapi({ example: "Google Calendar" }),
+    calendarVisibility: calendarVisibilitySchema,
+    hiddenEventCount: z.number().int().min(0),
+    status: z.enum(["CONNECTED", "NEEDS_RECONNECT"]).openapi({
+      description:
+        "CONNECTED reads and writes; NEEDS_RECONNECT lost access and shows no events until the owner signs in again",
+    }),
+    connectedAt: dateTimeSchema.nullable().openapi({
+      description: "When the account was last connected",
+    }),
+  })
+  .openapi("CalendarConnection");
+
+export const updateCalendarConnectionRequestSchema = z
+  .object({
+    calendarVisibility: calendarVisibilitySchema.optional(),
+    /** Shows a hidden event again. */
+    unhideEventId: z.string().min(1).max(512).optional(),
+  })
+  .strict()
+  .openapi("UpdateCalendarConnectionRequest");
+
+export const hideCalendarEventRequestSchema = z
+  .object({
+    eventId: z.string().min(1).max(512),
+  })
+  .strict()
+  .openapi("HideCalendarEventRequest");
+
+const eventFields = {
+  title: z.string().trim().min(1).max(300),
+  startsAt: dateTimeSchema.openapi({ description: "Instant the event starts" }),
+  endsAt: dateTimeSchema.openapi({
+    description: "Instant the event ends; after startsAt",
+  }),
+  timeZone: z
+    .string()
+    .refine((value) => isValidTimezone(value), "timeZone must be an IANA name")
+    .openapi({ description: "The zone the times are read in by the provider" }),
+  guests: z.array(z.string().email()).max(50).default([]),
+  location: z.string().max(500).nullable().default(null),
+  description: z.string().max(5000).nullable().default(null),
+  /** Adds a Meet or Teams link when the provider can. */
+  conference: z.boolean().default(true),
+};
+
+export const createCalendarEventRequestSchema = z
+  .object({
+    connectionId: z
+      .uuid()
+      .openapi({ description: "One of the caller's own connected calendars" }),
+    ...eventFields,
+  })
+  .strict()
+  .openapi("CreateCalendarEventRequest");
+
+export const updateCalendarEventRequestSchema = z
+  .object({
+    connectionId: z.uuid(),
+    ...eventFields,
+    conference: eventFields.conference.optional(),
+  })
+  .strict()
+  .openapi("UpdateCalendarEventRequest");
+
+export const calendarEventWriteResultSchema = z
+  .object({
+    eventId: z.string(),
+    link: z
+      .string()
+      .nullable()
+      .openapi({ description: "Where the provider shows the event" }),
+  })
+  .openapi("CalendarEventWriteResult");
 
 // Keep dates outside the union so the generated client transforms every entry type.
 export const workspaceCalendarEntrySchema = z
@@ -460,6 +676,8 @@ export const workspaceCalendarEntrySchema = z
     originalScheduledAt: dateTimeSchema.nullable().optional(),
     // Soko Bot runs' `originalAt`, repeated here so the client revives it.
     originalAt: dateTimeSchema.optional(),
+    // Meetings' `endsAt`, for the same reason.
+    endsAt: dateTimeSchema.nullable().optional(),
   })
   .and(
     z.union([
@@ -470,6 +688,7 @@ export const workspaceCalendarEntrySchema = z
       marketingPieceCalendarItemSchema,
       sokoBotRunCalendarItemSchema,
       companyLeaveCalendarItemSchema,
+      meetingCalendarItemSchema,
     ]),
   )
   .openapi("WorkspaceCalendarEntry");

@@ -73,6 +73,8 @@ import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
   DECLINE_OPTIONS_RULE,
+  DECLINE_OPTIONS_V2_RULE,
+  LEAN_CLOSEOUT_AND_GROUNDING_RULE,
   OWNER_CLOSEOUT_HYGIENE_RULE,
 } from "./handoff-rules.js";
 import {
@@ -125,8 +127,10 @@ import { v36 } from "./v36.js";
 import { v37 } from "./v37.js";
 import { v38 } from "./v38.js";
 import { v39 } from "./v39.js";
+import { applyLeanCloseoutSkill } from "./v39-skills.js";
 import { v40 } from "./v40.js";
 import { v41 } from "./v41.js";
+import { v42 } from "./v42.js";
 
 /** Newest last. To iterate, add `vN.ts` and append it here. */
 export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
@@ -171,8 +175,9 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v39,
   v40,
   v41,
+  v42,
 ];
-export const DEFAULT_SOKO_BOT_VERSION_ID = "v40";
+export const DEFAULT_SOKO_BOT_VERSION_ID = "v42";
 
 /**
  * Versions of other products built on Soko Bots (CMO's Cuso). Kept out of
@@ -249,6 +254,7 @@ export type { SokoBotSkill, SokoBotVersion };
 export {
   applyAutoResultCardsSkill,
   applyLaunchVideoStorytellingSkill,
+  applyLeanCloseoutSkill,
   getSokoBotSkill,
   SOKO_BOT_SKILLS,
 };
@@ -259,10 +265,14 @@ export function getSokoBotSkillForVersion(
   version: Pick<
     SokoBotVersion,
     "autoResultCards" | "messaging" | "profile" | "launchVideoStorytelling"
-  >,
+  > &
+    Partial<Pick<SokoBotVersion, "leanCloseoutAndGrounding">>,
 ): SokoBotSkill {
-  return applyLaunchVideoStorytellingSkill(
-    applyAutoResultCardsSkill(getSokoBotSkill(id), version),
+  return applyLeanCloseoutSkill(
+    applyLaunchVideoStorytellingSkill(
+      applyAutoResultCardsSkill(getSokoBotSkill(id), version),
+      version,
+    ),
     version,
   );
 }
@@ -337,7 +347,11 @@ export function sokoBotToolDescription(
     Partial<
       Pick<
         SokoBotVersion,
-        "skills" | "cmoChatGuidance" | "profile" | "marketingCouncil"
+        | "skills"
+        | "cmoChatGuidance"
+        | "profile"
+        | "marketingCouncil"
+        | "leanCloseoutAndGrounding"
       >
     >,
 ): string {
@@ -377,6 +391,13 @@ export function sokoBotToolDescription(
     cmoUsesMarketingCouncil(version)
   ) {
     rewritten = `${rewritten} When reading marketing-council, pass advisors (1 to 12 advisor ids) to load only the seated advisors' dossiers.`;
+  }
+  if (
+    capability === "create_newsletter_issue" &&
+    version.leanCloseoutAndGrounding === true &&
+    version.texts !== "cmo"
+  ) {
+    rewritten = `${rewritten} Tell the owner where to review and approve the draft, state plainly that sending requires their approval, and keep all claims and examples strictly grounded in the provided sources.`;
   }
   return applyAutoResultCardsToolDescription(capability, rewritten, version);
 }
@@ -467,6 +488,8 @@ export function cmoSelfContainedChatReply(
 export {
   BUILD_ON_RESULT_RULE,
   DECLINE_OPTIONS_RULE,
+  DECLINE_OPTIONS_V2_RULE,
+  LEAN_CLOSEOUT_AND_GROUNDING_RULE,
   OWNER_CLOSEOUT_HYGIENE_RULE,
 };
 
@@ -504,8 +527,12 @@ export function composeSystemPrompt(
       ? [CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE]
       : []),
     ...(version.declineOptions ? [DECLINE_OPTIONS_RULE] : []),
+    ...(version.declineOptionsV2 ? [DECLINE_OPTIONS_V2_RULE] : []),
     ...(version.buildOnResult ? [BUILD_ON_RESULT_RULE] : []),
     ...(version.ownerCloseoutHygiene ? [OWNER_CLOSEOUT_HYGIENE_RULE] : []),
+    ...(version.leanCloseoutAndGrounding
+      ? [LEAN_CLOSEOUT_AND_GROUNDING_RULE]
+      : []),
     ...systemSkillsPrompt(version, turn),
     ...perBot.slice(1),
   ].join("\n\n");

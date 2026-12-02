@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { changeSokoBotScheduleRunAction } from "@/lib/actions/soko-bot/action";
-import type { ChangeableBotRun } from "./feature-calendar-event";
+import type { ChangeableBotRun } from "./changeable-bot-run";
 import { useReportRunChangeFailure } from "./run-change";
 
 type BotRunChange =

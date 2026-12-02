@@ -1520,7 +1520,7 @@ describe("DrivePage recents view", () => {
     renderDrive();
 
     const link = await screen.findByRole("link", { name: /Leads/ });
-    expect(link).toHaveAttribute("href", "/drive/tables/table_1");
+    expect(link).toHaveAttribute("href", "/tables/table_1");
     expect(within(link).getAllByText("tableKind").length).toBeGreaterThan(0);
   });
 
@@ -2135,32 +2135,6 @@ describe("DrivePage files sort", () => {
     useSessionMock.mockReturnValue(sessionFor("org_a"));
   });
 
-  it("replaces rather than pushes when the archived filter changes", async () => {
-    searchParams = new URLSearchParams("view=tables");
-    const user = userEvent.setup();
-    renderDriveWithUrlSpy();
-
-    await waitFor(() => {
-      expect(listDataTablesMock).toHaveBeenCalled();
-    });
-
-    await user.click(screen.getByTestId("tables-archived-filter"));
-
-    await waitFor(() => {
-      expect(onUrlUpdate).toHaveBeenCalled();
-    });
-    const lastUpdate = onUrlUpdate.mock.calls.at(-1)?.[0] as {
-      searchParams: URLSearchParams;
-      options: { history?: string };
-    };
-    expect(lastUpdate.searchParams.get("archived")).toBe("true");
-    // A filter is not a navigation step. The sort control beside it and the
-    // tasks filter this one copies both replace, and the toggle it replaced
-    // added no history at all — pushing makes Back undo the filter instead of
-    // leaving the page.
-    expect(lastUpdate.options.history).toBe("replace");
-  });
-
   it("Tasks omit default shows Date; an explicit choice stays in URL and fetch", async () => {
     const user = userEvent.setup();
     /**
@@ -2433,25 +2407,6 @@ describe("DrivePage workspace tab and breadcrumb root", () => {
     assertHeaderRowHeightContract(headerRowControls());
   });
 
-  it("keeps every Tables header-row control at the tab strip's height", async () => {
-    searchParams = new URLSearchParams("view=tables");
-    renderDrive();
-    await waitFor(() => {
-      expect(listDataTablesMock).toHaveBeenCalled();
-    });
-
-    const controls = headerRowControls();
-    assertHeaderRowHeightContract(controls);
-    // `New table` renders at every width — unlike every other tab's controls,
-    // which are `hidden @2xl:*` — so it is the control that would keep the
-    // Tables row taller than the others between @xl and @2xl.
-    const createTable = controls.find((c) =>
-      (c.textContent || "").includes("newTable"),
-    );
-    expect(createTable).toBeDefined();
-    expect(createTable?.className).toContain("@xl:h-8");
-  });
-
   it("keeps the tasks-view breadcrumb root crumb at every depth", async () => {
     searchParams = new URLSearchParams("view=tasks");
     renderDrive();
@@ -2495,38 +2450,6 @@ describe("DrivePage workspace tab and breadcrumb root", () => {
     expect(pushed).toContain("view=workspace");
     expect(pushed).not.toContain("archived");
   });
-
-  it("puts the archived filter in the page filter row and drives the list", async () => {
-    searchParams = new URLSearchParams("view=tables");
-    const user = userEvent.setup();
-    renderDrive();
-
-    await waitFor(() => {
-      expect(listDataTablesMock).toHaveBeenCalled();
-    });
-
-    // In the page header row that holds the tabs and the other filters, not
-    // inside the list panel.
-    const header = screen.getByTestId("files-desktop-header");
-    const filter = within(header).getByTestId("tables-archived-filter");
-    expect(filter).toHaveAttribute("data-archived", "false");
-    expect(listDataTablesMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ archived: "false" }),
-    );
-
-    await user.click(filter);
-
-    await waitFor(() => {
-      expect(listDataTablesMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ archived: "true" }),
-      );
-    });
-    expect(
-      within(screen.getByTestId("files-desktop-header")).getByTestId(
-        "tables-archived-filter",
-      ),
-    ).toHaveAttribute("data-archived", "true");
-  });
 });
 
 describe("one catalog, not two", () => {
@@ -2559,7 +2482,7 @@ describe("one catalog, not two", () => {
     useSessionMock.mockReturnValue(sessionFor("org_a"));
   });
 
-  it("offers three tabs, and no All files tab", async () => {
+  it("offers two tabs: Recents and Workspace, and no Tables or All files tab", async () => {
     listDriveItemsMock.mockResolvedValue([]);
     renderDrive();
 
@@ -2569,9 +2492,9 @@ describe("one catalog, not two", () => {
 
     // Two tabs listing the same files was the defect. Workspace is the
     // catalog now, so there is nothing for a fourth tab to hold.
-    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
     expect(screen.getByRole("tab", { name: "workspaceTab" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "tablesTab" })).toBeVisible();
+    expect(screen.queryByRole("tab", { name: "tablesTab" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "allFilesTab" })).toBeNull();
   });
 

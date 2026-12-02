@@ -61,6 +61,11 @@ export interface CompletionRefusalSummary {
   errorDetail: string | null;
 }
 
+export interface CompletionReadyWaitSummary {
+  outcome: string | null;
+  note: string | null;
+}
+
 export interface CompletionDeciderContext {
   request: string;
   rootRequest: string | null;
@@ -73,6 +78,7 @@ export interface CompletionDeciderContext {
   readCalls: readonly CompletionReadSummary[];
   pendingDecisionCount: number;
   unresolvedRefusals: readonly CompletionRefusalSummary[];
+  readyWaits?: readonly CompletionReadyWaitSummary[];
   waitingOnOthers: boolean;
   availableWriteTools: readonly string[];
   availableReadToolCount: number;
@@ -176,7 +182,7 @@ const DECISION_CRITERIA: Record<CompletionDecisionOption, string> = {
   finish:
     "The reply can go to the owner now: every requested deliverable or change is backed by Core receipts (even if the plan was not updated yet), OR the request was a read-only question, greeting, status lookup, explanation, text-only plan/outline/script/copy written directly in draftReply (when no saved post, email draft, file, or workspace change was requested), refusal, deferral, or discussion requiring no writes (including when read tools already answered the question), OR the remaining work is waiting on an active delegation, watch, background run, or saved proposal pending owner approval, OR a requested account or resource is unavailable and the reply explains that clearly.",
   continue:
-    "The owner (or a completed delegation follow-up) asked for concrete work or workspace reads that are still clearly undone or unverified: Core's receipts do not show the requested change or deliverable yet, OR the draft is silent/empty even though the owner asked for an answer or work, OR the assistant asked a generic question without first calling available read tools to check workspace state, OR a change tool failed, returned unconfirmed, or left a media job running without waiting on it, OR any independent clear part of a multi-part request can still be completed now without waiting on the owner's answer to another part.",
+    "The owner (or a completed delegation follow-up) asked for concrete work or workspace reads that are still clearly undone or unverified: Core's receipts do not show the requested change or deliverable yet, OR the draft is silent/empty even though the owner asked for an answer or work, OR the assistant asked a generic question without first calling available read tools to check workspace state, OR a change tool failed, returned unconfirmed, or left a media job running without waiting on it, OR a wait_for call returned waiting: false (already done, not waiting) yet the draft still claims to be waiting instead of finishing the requested next step now, OR any independent clear part of a multi-part request can still be completed now without waiting on the owner's answer to another part.",
   ask_owner:
     "EVERY remaining uncompleted part is genuinely blocked on an owner decision, approval, missing account, or choice that workspace tools cannot settle (such as picking among multiple matching destinations or an unstated strategic direction), with NO independent clear step left that could be completed first. Pick this when the draft already asks that concrete question, or when an unresolved Core refusal or pending decision requires the owner's input before acting.",
   abstain:
@@ -195,7 +201,7 @@ const GAP_CRITERIA: Record<`gap:${CompletionContinueGap}`, string> = {
   "gap:incomplete_work":
     "The owner or follow-up requested a concrete saved artifact or workspace change (such as saving a post, schedule, task, file, table, or edit) that Core's receipts do not show was completed yet, or left part of a requested text answer unwritten.",
   "gap:unsettled_receipt":
-    "A change tool call failed, was rejected, returned unconfirmed, or left an unfinished async or media job that the assistant did not resolve or verify.",
+    "A change tool call failed, was rejected, returned unconfirmed, left an unfinished async or media job that the assistant did not resolve or verify, or wait_for returned waiting: false (already done) without the assistant completing the ready next step.",
 };
 
 export function completionDeciderTimeoutMs(
@@ -451,6 +457,19 @@ export function buildCompletionState(ctx: CompletionDeciderContext): JevState {
       failedCount: read.failedCount,
     })),
     waitingOnActiveDelegationWatchOrRun: ctx.waitingOnOthers,
+    ...(ctx.readyWaits?.length
+      ? {
+          readyWaitForResults: ctx.readyWaits.slice(0, 5).map((item) => ({
+            waiting: false,
+            ...(item.outcome
+              ? { outcome: item.outcome.slice(0, MAX_ERROR_DETAIL_CHARS) }
+              : {}),
+            ...(item.note
+              ? { note: item.note.slice(0, MAX_ERROR_DETAIL_CHARS) }
+              : {}),
+          })),
+        }
+      : {}),
     pendingOwnerDecisions: ctx.pendingDecisionCount,
     unresolvedCoreRefusals: ctx.unresolvedRefusals
       .slice(0, 5)
@@ -1098,7 +1117,7 @@ const GAP_GUIDANCE: Record<CompletionContinueGap, string> = {
   incomplete_work:
     "Part of the requested work is not backed by Core's receipts yet. Complete the remaining deliverable or change now using your tools, or if a real blocker stops you, say plainly what blocked it.",
   unsettled_receipt:
-    "A change tool did not settle cleanly. Put it right if you can, read back before retrying anything Core could not confirm, wait_for any running Studio job, or explain plainly what did not happen.",
+    "A change tool did not settle cleanly, or wait_for returned waiting: false because the watched image or job is already done. Put it right if you can, call get_image and finish the requested next step now when an asset is already ready, read back before retrying anything Core could not confirm, wait_for any still-running Studio job, or explain plainly what did not happen.",
 };
 
 const RECEIPT_OUTCOME_WORDS: Record<CompletionReceiptOutcome, string> = {
@@ -1184,10 +1203,19 @@ export function buildCompletionBouncePrompt(input: {
   const receiptsBlock = unconfirmedReceiptsBlock
     ? `${savedNoteText}${unconfirmedReceiptsBlock}`
     : savedNoteText || compactReceiptsNote(ctx.receipts);
+  const readyWaitsBlock = ctx.readyWaits?.length
+    ? `Ready wait_for results (waiting: false, already done in this turn):\n${ctx.readyWaits
+        .slice(0, 5)
+        .map((item) => {
+          const detail = [item.outcome, item.note].filter(Boolean).join(" ");
+          return `- ${detail || "Already done: continue the next step now."}`;
+        })
+        .join("\n")}\n`
+    : "";
   const planSuffix = ctx.plan
     ? ` If a step cannot be completed, call update_plan (revision ${ctx.plan.revision}) to mark it blocked with the reason.`
     : "";
-  return `Before you finish: ${GAP_GUIDANCE[gap]}\n${receiptsBlock}Complete the remaining clear work now, then reply clearly with what was done and anything still blocked.${planSuffix}\n${UNSENT_DRAFT_REPLY_REMINDER}`;
+  return `Before you finish: ${GAP_GUIDANCE[gap]}\n${receiptsBlock}${readyWaitsBlock}Complete the remaining clear work now, then reply clearly with what was done and anything still blocked.${planSuffix}\n${UNSENT_DRAFT_REPLY_REMINDER}`;
 }
 
 /** Converts a decision receipt into the RuntimeEventLog JSON payload (no unsafe casts). */

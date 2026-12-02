@@ -3,7 +3,6 @@ import type { Prisma } from "@sokosumi/database";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireAdminAuthContext } from "@/middleware/auth";
 import {
@@ -81,15 +80,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ...(query.caip2Network ? { caip2Network: query.caip2Network } : {}),
     };
 
+    const { networkDb } = c.var.networkScope;
     const [statusGroups, actionGroups] = await Promise.all([
-      prisma.taskX402Payment.groupBy({
+      networkDb.taskX402Payment.groupBy({
         by: ["agentId", "status"],
         where,
         _count: { _all: true },
       }),
       durableActions.length === 0
         ? Promise.resolve([])
-        : prisma.taskX402PaymentAction.groupBy({
+        : networkDb.taskX402PaymentAction.groupBy({
             by: ["agentId", "action"],
             where: actionWhere,
             _count: { _all: true },

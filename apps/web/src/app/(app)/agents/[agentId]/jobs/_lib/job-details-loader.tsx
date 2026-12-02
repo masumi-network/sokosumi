@@ -3,6 +3,7 @@ import { HydrationBoundary } from "@tanstack/react-query";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { AutoContextSwitch } from "@/app/components/auto-context-switch";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { userService } from "@/lib/services/user.service";
 import { resolveAccountName } from "@/lib/utils/account-name";
 
@@ -53,22 +54,24 @@ export async function JobDetailsLoader({
     personalWorkspaceLabel ?? tOrganizationSwitcher("personalAccount");
 
   return (
-    <HydrationBoundary state={dehydratedState}>
-      <AutoContextSwitch
-        activeOrganizationId={activeOrganizationId}
-        targetOrganizationId={targetOrganizationId}
-        successMessage={tJobs("switchedWorkspace", {
-          account: targetAccountName,
+    <CoreNetworkProvider key={jobDetails.network} network={jobDetails.network}>
+      <HydrationBoundary state={dehydratedState}>
+        <AutoContextSwitch
+          activeOrganizationId={activeOrganizationId}
+          targetOrganizationId={targetOrganizationId}
+          successMessage={tJobs("switchedWorkspace", {
+            account: targetAccountName,
+          })}
+        />
+        {children({
+          job,
+          organizations: members,
+          hasPersonalWorkspace,
+          personalWorkspaceLabel: personalWorkspaceMoveLabel,
+          projectName,
+          readOnly,
         })}
-      />
-      {children({
-        job,
-        organizations: members,
-        hasPersonalWorkspace,
-        personalWorkspaceLabel: personalWorkspaceMoveLabel,
-        projectName,
-        readOnly,
-      })}
-    </HydrationBoundary>
+      </HydrationBoundary>
+    </CoreNetworkProvider>
   );
 }

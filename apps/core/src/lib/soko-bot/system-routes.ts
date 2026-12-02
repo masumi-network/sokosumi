@@ -193,9 +193,12 @@ export const SYSTEM_TURN_ROUTES = {
 export function systemScheduleRoute(
   systemKey: string | null,
 ): PresetRoute | undefined {
-  return systemKey && Object.hasOwn(SYSTEM_TURN_ROUTES, systemKey)
-    ? SYSTEM_TURN_ROUTES[systemKey as keyof typeof SYSTEM_TURN_ROUTES]
-    : undefined;
+  if (!systemKey || !Object.hasOwn(SYSTEM_TURN_ROUTES, systemKey)) {
+    return undefined;
+  }
+  const route =
+    SYSTEM_TURN_ROUTES[systemKey as keyof typeof SYSTEM_TURN_ROUTES];
+  return "systemKey" in route ? route : { ...route, systemKey };
 }
 
 const SYSTEM_TURN_ROUTE_VALUES: ReadonlySet<PresetRoute> = new Set(
@@ -219,9 +222,42 @@ export function isSystemTurnRoute(preset: PresetRoute | undefined): boolean {
 }
 
 interface StoredSystemRoute {
-  source: string;
-  classifierVersion: string | null;
-  classification: unknown;
+  source?: string;
+  classifierVersion?: string | null;
+  classification?: unknown;
+}
+
+/**
+ * Whether a classification object came from one of Core's built-in system
+ * routes (`SYSTEM_TURN_ROUTES`), via its persisted `systemKey` or fixed
+ * preset `rationaleSummary`.
+ */
+export function isSystemTurnClassification(classification: unknown): boolean {
+  if (!classification || typeof classification !== "object") return false;
+  if (
+    "systemKey" in classification &&
+    typeof classification.systemKey === "string" &&
+    classification.systemKey.length > 0
+  ) {
+    return true;
+  }
+  return (
+    "rationaleSummary" in classification &&
+    typeof classification.rationaleSummary === "string" &&
+    SYSTEM_TURN_ROUTE_REASONS.has(classification.rationaleSummary)
+  );
+}
+
+/**
+ * Whether a persisted turn ran on one of Core's built-in system routes
+ * (built-in rhythms, ingest briefings, or system presets) rather than a
+ * custom user/bot schedule or chat classification.
+ */
+export function isStoredSystemTurnRoute(turn: StoredSystemRoute): boolean {
+  return (
+    turn.classifierVersion === PRESET_VERSION &&
+    isSystemTurnClassification(turn.classification)
+  );
 }
 
 export function storedMeetingPrepKind(
@@ -280,6 +316,21 @@ export function matchesReservedTurnMessage(
   return turn.userMessage === message;
 }
 
+function storedSystemKey(turn: StoredSystemRoute): string | undefined {
+  if (!isStoredSystemTurnRoute(turn)) return undefined;
+  const record = turn.classification;
+  if (
+    record &&
+    typeof record === "object" &&
+    "systemKey" in record &&
+    typeof record.systemKey === "string" &&
+    record.systemKey.length > 0
+  ) {
+    return record.systemKey;
+  }
+  return undefined;
+}
+
 export function failedTurnRoute(
   failed: StoredSystemRoute & {
     route: PresetRoute["route"] | null;
@@ -288,8 +339,10 @@ export function failedTurnRoute(
 ): PresetRoute | undefined {
   if (isStoredMeetingPrep(failed)) return SYSTEM_TURN_ROUTES["meeting-prep"];
   if (!failed.route) return undefined;
+  const systemKey = storedSystemKey(failed);
   // Replays on the route the failed turn had, never a wider one.
   return {
+    ...(systemKey ? { systemKey } : {}),
     route: failed.route,
     writeScope: storedWriteScope(failed.classification),
     reason: "Operator retry on the failed turn's route.",

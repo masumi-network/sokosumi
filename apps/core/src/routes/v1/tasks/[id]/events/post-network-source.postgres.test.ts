@@ -11,9 +11,9 @@
  * price with no credits taken, and a Cardano one is bought on Preprod's node;
  * a payload that names Preprod is never charged on Mainnet.
  *
- * Today's layout keeps `origin/main`'s check against `NETWORK`, with Preprod
- * off (Core refuses to start there with it on): its 27 slots assert the
- * answers, rows and node calls `origin/main`'s code gives.
+ * Today's layout keeps the Mainnet validation and tag, with Preprod
+ * off (Core refuses to start there with it on): its matrix asserts the
+ * answers, rows and node calls of a Mainnet deployment for all legacy values.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… [DATABASE_SCHEMA_*=… SPLIT_LAYOUT_RUN=must-pass] pnpm --filter core test src/routes/v1/tasks/[id]/events/post-network-source.postgres.test.ts
  */
 // First: schemas built before this module loads have no `.openapi`, and the
@@ -27,9 +27,11 @@ import { ok } from "neverthrow";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { expectCoreLog } from "@/test/core-log";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
 const outside = vi.hoisted(() => ({
+  reviewNextPurchase: false,
   pools: [] as Pool[],
   background: [] as Promise<unknown>[],
   /** The Network of each payment client a purchase reached. */
@@ -57,7 +59,19 @@ vi.mock("@/clients/masumi", async (importOriginal) => ({
     payment: {
       createPurchaseFromMasumiTaskPayment: async () => {
         outside.node.push(network);
+        if (outside.reviewNextPurchase) {
+          outside.reviewNextPurchase = false;
+          throw new Error("Fixture purchase interrupted");
+        }
         return ok({ id: `purchase-${network}-${randomUUID()}` });
+      },
+      resolveMasumiTaskPaymentPurchase: async () => {
+        outside.node.push(`${network} lookup`);
+        return ok({
+          id: "fixture-purchase",
+          onChainState: "Withdrawn",
+          CurrentTransaction: { txHash: "fixture-settlement" },
+        });
       },
     },
   }),
@@ -210,34 +224,20 @@ function expected(
 
 /**
  * `origin/main`'s answer on today's layout, Preprod off: a source is checked
- * against the deployment's `NETWORK`, and a charge is Mainnet's, its claim
- * tagged with that `NETWORK`.
+ * against Mainnet, and a charge is Mainnet's, its claim tagged Mainnet.
  */
 function expectedToday(
-  deployment: "Mainnet" | "Preprod",
   payload: Payload,
   header?: Net,
 ): { status: number; message?: string } {
-  const named =
-    payload === "V1 Preprod" || payload === "V2 Preprod"
-      ? "Preprod"
-      : payload === "V1 Mainnet" || payload === "V2"
-        ? "Mainnet"
-        : undefined;
-  if (header === "preprod")
-    return { status: 422, message: "Preprod is switched off" };
-  if (named && named !== deployment)
-    return {
-      status: 422,
-      message: `Key: masumiPayment.PaymentSource.network - PaymentSource.network must match server network (${deployment})`,
-    };
-  // Only Mainnet's V2 source is purchase-ready in this fixture.
-  if (payload === "V2 Preprod")
+  if (payload === "V1 Preprod" || payload === "V2 Preprod")
     return {
       status: 422,
       message:
-        "The selected Cardano V2 payment source is not purchase-ready on this deployment",
+        "Key: masumiPayment.PaymentSource.network - PaymentSource.network must match server network (Mainnet)",
     };
+  if (header === "preprod")
+    return { status: 422, message: "Preprod is switched off" };
   return { status: 201 };
 }
 
@@ -379,7 +379,7 @@ describe.runIf(enabled).each(
       userIds.push(user.id);
       await prisma.user.update({
         where: { id: user.id },
-        data: { preprodEnabled: true },
+        data: { preprodEnabled: preprod === "on" },
       });
       const workspace = await loaded.createPersonalWorkspace(user.id);
       const cents = convertCreditsToCents(10);
@@ -409,7 +409,7 @@ describe.runIf(enabled).each(
         },
       });
       taskIds.push(created.id);
-      return { userId: user.id, taskId: created.id };
+      return { userId: user.id, taskId: created.id, workspaceId: workspace.id };
     }
 
     function masumiPayment(payload: Exclude<Payload, "credits">) {
@@ -448,9 +448,19 @@ describe.runIf(enabled).each(
       };
     }
 
-    async function pay(taskId: string, payload: Payload, header?: Net) {
+    async function pay(
+      taskId: string,
+      payload: Payload,
+      header?: Net,
+      expectedContext?: {
+        ownerId: string;
+        workspaceId: string;
+        organizationId: null;
+      },
+      payment = payload === "credits" ? undefined : masumiPayment(payload),
+    ) {
       const response = await loaded.app.request(
-        `${loaded.fixture.ORIGIN}/v1/tasks/${taskId}/events`,
+        `${loaded.fixture.ORIGIN}/v1/tasks/${taskId}/events${expectedContext ? "/context-v1" : ""}`,
         {
           method: "POST",
           headers: {
@@ -459,11 +469,12 @@ describe.runIf(enabled).each(
             authorization: `Bearer ${coworker.token}`,
             ...(header && { "x-sokosumi-network": header }),
           },
-          body: JSON.stringify(
-            payload === "credits"
+          body: JSON.stringify({
+            ...(payload === "credits"
               ? { credits: 1 }
-              : { masumiPayment: masumiPayment(payload) },
-          ),
+              : { masumiPayment: payment }),
+            expectedContext,
+          }),
         },
       );
       const body = (await response.json()) as {
@@ -523,6 +534,148 @@ describe.runIf(enabled).each(
       };
     }
 
+    it.each(["policyId", "smartContractAddress"] as const)(
+      "checks V2 %s on a context event before charging",
+      async (field) => {
+        const { userId, workspaceId, taskId } = await payerTask();
+        const payment = masumiPayment("V2");
+        if (!payment.PaymentSource) throw new Error("Expected a V2 source");
+        if (field === "policyId") payment.PaymentSource.policyId = V1_POLICY_ID;
+        else payment.PaymentSource.smartContractAddress = CONTRACT.Preprod;
+        const before = await rows(userId, taskId);
+        outside.node.length = 0;
+        const answer = await pay(
+          taskId,
+          "V2",
+          undefined,
+          { ownerId: userId, workspaceId, organizationId: null },
+          payment,
+        );
+        expect(answer.status).toBe(422);
+        expect(answer.body.message).toContain(
+          field === "policyId"
+            ? "PaymentSource.policyId must match the agentIdentifier's policy prefix"
+            : "PaymentSource.smartContractAddress must be a Mainnet bech32 address",
+        );
+        expect(await rows(userId, taskId)).toEqual(before);
+        expect(outside.node).toEqual([]);
+      },
+      CASE_TIMEOUT,
+    );
+
+    it.runIf(onSplitLayout && preprod === "on")(
+      "buys the same identifier independently on each admitted Network",
+      async () => {
+        const { userId, taskId } = await payerTask();
+        const payment = masumiPayment("V1 none");
+        outside.node.length = 0;
+        for (const network of NETWORKS) {
+          expect(
+            (await pay(taskId, "V1 none", network, undefined, payment)).status,
+          ).toBe(201);
+          const claim = await networkDb(
+            network,
+          ).taskPaymentClaim.findFirstOrThrow({
+            where: { blockchainIdentifier: payment.blockchainIdentifier },
+          });
+          expect(claim).toMatchObject({
+            network: TAG[network],
+            status: "PURCHASED",
+          });
+        }
+        const before = await rows(userId, taskId);
+        for (const network of NETWORKS) {
+          expect(
+            (await pay(taskId, "V1 none", network, undefined, payment)).status,
+          ).toBe(409);
+          expect(await rows(userId, taskId)).toEqual(before);
+        }
+        expect(outside.node).toEqual(["mainnet", "preprod"]);
+      },
+      CASE_TIMEOUT,
+    );
+
+    it.runIf(!onSplitLayout)(
+      "lists, retries and settles the admitted context payment on Mainnet",
+      async () => {
+        const { userId, workspaceId, taskId } = await payerTask();
+        const { fixture, prisma, app } = loaded;
+        const operator = await fixture.createPasswordUser(
+          "Claim operator",
+          "admin",
+        );
+        userIds.push(operator.id);
+        const oauth = await fixture.createOAuthToken(operator.id);
+        removals.push(() =>
+          prisma.oauthClient.delete({ where: { clientId: oauth.clientId } }),
+        );
+        const headers = {
+          authorization: `Bearer ${oauth.token}`,
+          "content-type": "application/json",
+        };
+        outside.node.length = 0;
+        expectCoreLog(
+          "error",
+          "A Masumi task purchase failed before it finished",
+        );
+        outside.reviewNextPurchase = true;
+        const answer = await pay(taskId, "V2", undefined, {
+          ownerId: userId,
+          workspaceId,
+          organizationId: null,
+        });
+        expect(answer.status).toBe(201);
+        const claim = await prisma.taskPaymentClaim.findFirstOrThrow({
+          where: { taskEvent: { taskId } },
+        });
+        expect(claim).toMatchObject({
+          network: "Mainnet",
+          status: "PENDING",
+          reviewRequiredAt: expect.any(Date),
+        });
+        const list = `${fixture.ORIGIN}/v1/admin/task-payment-claims`;
+        const page = await app.request(list, { headers });
+        expect(page.status).toBe(200);
+        expect((await page.json()).data).toContainEqual(
+          expect.objectContaining({ id: claim.id, network: "Mainnet" }),
+        );
+        const retry = await app.request(`${list}/${claim.id}/retry`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ reason: "Review complete" }),
+        });
+        expect(retry.status).toBe(200);
+        const { syncPendingTaskPaymentClaims } = await import(
+          "@/services/task-payment-claim.service"
+        );
+        expect(
+          await syncPendingTaskPaymentClaims(
+            loaded.createNetworkScope("mainnet"),
+          ),
+        ).toEqual({ processed: 1, eligible: 1, reviewRequired: 0 });
+        const receipt = await app.request(
+          `${fixture.ORIGIN}/v1/tasks/${taskId}/receipt`,
+          { headers: { authorization: `Bearer ${coworker.token}` } },
+        );
+        expect(receipt.status).toBe(200);
+        expect((await receipt.json()).data).toMatchObject({
+          blockchainIdentifier: claim.blockchainIdentifier,
+          claimStatus: "PURCHASED",
+          settled: true,
+          txHash: "fixture-settlement",
+        });
+        expect(outside.node).toEqual([
+          "mainnet",
+          "mainnet lookup",
+          "mainnet lookup",
+        ]);
+        expect((await rows(userId, taskId)).mainnet.debits).toEqual([
+          convertCreditsToCents(-1),
+        ]);
+      },
+      CASE_TIMEOUT,
+    );
+
     const cases: [Payload, Net | undefined][] = [
       ["V2", undefined],
       ["V1 Mainnet", undefined],
@@ -532,6 +685,8 @@ describe.runIf(enabled).each(
       ["V2 Preprod", undefined],
       // The reviewer's second reproduction: a Preprod source sent as Mainnet.
       ["V1 Preprod", "mainnet"],
+      ["V1 Preprod", "preprod"],
+      ["V2", "mainnet"],
       ["V1 none", "preprod"],
       ["credits", "preprod"],
     ];
@@ -557,8 +712,7 @@ describe.runIf(enabled).each(
         const none = { debits: [], claims: [] };
         const cardano = payload !== "credits";
         if (!onSplitLayout) {
-          const deployment = deploymentNetwork ?? "Preprod";
-          const want = expectedToday(deployment, payload, header);
+          const want = expectedToday(payload, header);
           expect({
             status: answer.status,
             kind,
@@ -569,7 +723,7 @@ describe.runIf(enabled).each(
             mainnet: paid
               ? {
                   debits: [charged],
-                  claims: [{ network: deployment, status: "PURCHASED" }],
+                  claims: [{ network: "Mainnet", status: "PURCHASED" }],
                 }
               : none,
             events: paid ? ["mainnet"] : [],

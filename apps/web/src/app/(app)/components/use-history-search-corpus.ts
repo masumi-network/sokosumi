@@ -1,5 +1,6 @@
 "use client";
 
+import type { SokosumiNetwork } from "@sokosumi/core-client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
@@ -7,7 +8,10 @@ import {
   getHistorySearchScope,
   HISTORY_SEARCH_KINDS,
 } from "@/app/components/history-search-corpus-filters";
-import { coreClient } from "@/lib/clients/core.browser.client";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { getNetworkCoreClient } from "@/lib/clients/core.browser.client";
+import { MAINNET } from "@/lib/network/network-choice";
+import { networkQueryKey } from "@/lib/network/network-query-key";
 
 export const HISTORY_SEARCH_PAGE_SIZE = 50;
 export const HISTORY_SEARCH_DEBOUNCE_MS = 250;
@@ -21,14 +25,15 @@ interface UseHistorySearchCorpusOptions {
 export function historySearchCorpusQueryKey(
   activeOrganizationId: string | null,
   searchQuery: string,
+  network: SokosumiNetwork = MAINNET,
 ) {
   const scope = getHistorySearchScope(activeOrganizationId);
-  return [
+  return networkQueryKey(network, [
     "history-search-corpus",
     activeOrganizationId,
     scope,
     searchQuery,
-  ] as const;
+  ] as const);
 }
 
 export function useHistorySearchCorpus({
@@ -36,28 +41,63 @@ export function useHistorySearchCorpus({
   activeOrganizationId,
   errorLabel,
 }: UseHistorySearchCorpusOptions) {
-  const [query, setQueryState] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const network = useCoreNetwork();
+  const scope = JSON.stringify([network, activeOrganizationId]);
+  const [state, setState] = useState({
+    scope,
+    version: 0,
+    query: "",
+    debouncedQuery: "",
+  });
+  if (state.scope !== scope) {
+    setState({
+      scope,
+      version: state.version + 1,
+      query: "",
+      debouncedQuery: "",
+    });
+  }
+  const { query, debouncedQuery } =
+    state.scope === scope ? state : { query: "", debouncedQuery: "" };
 
-  const debouncedSetQuery = useDebouncedCallback((value: string) => {
-    setDebouncedQuery(value.trim());
-  }, HISTORY_SEARCH_DEBOUNCE_MS);
+  const debouncedSetQuery = useDebouncedCallback(
+    (value: string, owner: string, version: number) => {
+      setState((current) =>
+        current.scope === owner && current.version === version
+          ? { ...current, debouncedQuery: value.trim() }
+          : current,
+      );
+    },
+    HISTORY_SEARCH_DEBOUNCE_MS,
+  );
 
   function setQuery(value: string) {
-    setQueryState(value);
-    debouncedSetQuery(value);
+    setState((current) =>
+      current.scope === scope && current.version === state.version
+        ? { ...current, query: value }
+        : current,
+    );
+    debouncedSetQuery(value, scope, state.version);
   }
 
   function reset() {
     debouncedSetQuery.cancel();
-    setQueryState("");
-    setDebouncedQuery("");
+    setState((current) => ({
+      scope,
+      version: current.version + 1,
+      query: "",
+      debouncedQuery: "",
+    }));
   }
 
   const { data, isError, isFetching, isPending } = useQuery({
-    queryKey: historySearchCorpusQueryKey(activeOrganizationId, debouncedQuery),
-    queryFn: async () => {
-      const response = await coreClient.getHistory({
+    queryKey: historySearchCorpusQueryKey(
+      activeOrganizationId,
+      debouncedQuery,
+      network,
+    ),
+    queryFn: async (context) => {
+      const response = await getNetworkCoreClient(network, context).getHistory({
         q: debouncedQuery || undefined,
         limit: HISTORY_SEARCH_PAGE_SIZE,
         scope: getHistorySearchScope(activeOrganizationId),

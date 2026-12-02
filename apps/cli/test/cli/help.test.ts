@@ -250,7 +250,49 @@ test("a one-command group doesn't ask for a COMMAND", async () => {
   assert.match(await run(["help", "jobs"]), /sokosumi help jobs COMMAND/);
 });
 
-test("a one-command group doesn't ask for a COMMAND", async () => {
-  assert.doesNotMatch(await run(["help", "version"]), /COMMAND/);
-  assert.match(await run(["help", "jobs"]), /sokosumi help jobs COMMAND/);
+const signedOut = {
+  getApiKeyCredentials: () => null,
+  getAuthTokenAsync: async () => null,
+  getAuthMethod: () => null,
+  getCredentials: () => null,
+} as unknown as CliDependencies["authManager"];
+
+test("sokosumi status opens the status screen in a terminal", async () => {
+  let launched = false;
+  await run(["status"], {
+    interactive: true,
+    authManager: signedOut,
+    tuiFn: async () => {
+      launched = true;
+      return { tui: true };
+    },
+  });
+  assert.equal(launched, true);
+});
+
+test("sokosumi status prints the status without a terminal, for agents", async () => {
+  const text = await run(["status"], {
+    interactive: false,
+    authManager: signedOut,
+  });
+  assert.match(text, /^Sokosumi CLI \d+\.\d+\.\d+\n/);
+  assert.match(text, /^Authenticated: no$/m);
+  assert.match(text, /^API URL: https:\/\/api\.example\.test/m);
+  assert.match(text, /^Sign in with sokosumi auth login\.$/m);
+
+  // --json never opens the screen, even in a terminal.
+  const parsed = JSON.parse(
+    await run(["status", "--json"], {
+      interactive: true,
+      authManager: signedOut,
+    }),
+  ) as Record<string, unknown>;
+  assert.match(String(parsed.version), /^\d+\.\d+\.\d+/);
+  assert.equal(parsed.authenticated, false);
+  assert.equal(parsed.apiUrl, "https://api.example.test");
+});
+
+test("sokosumi status takes no arguments", async () => {
+  const { message } = await fail(["status", "now"]);
+  assert.match(message, /Unexpected argument: now/);
 });

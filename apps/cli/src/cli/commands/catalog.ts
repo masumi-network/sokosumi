@@ -27,6 +27,7 @@ export const CLI_COMMAND_CATALOG = [
     command: "skills install",
     usage: "[--agent NAME] [--skill NAME|all] [--global|--project] [--yes]",
   },
+  { command: "status", usage: "" },
   { command: "version", usage: "" },
   { command: "update", usage: "[--check] [--version X]" },
   { command: "config set", usage: "auto-update on|off" },
@@ -628,6 +629,41 @@ export const CLI_COMMAND_CATALOG = [
     command: "workspaces calendar-sources",
     usage: "[--organization-slug WORKSPACE_SLUG]",
     operation: "GET /workspaces/calendar/sources",
+  },
+  {
+    command: "workspaces calendar-connections",
+    usage: "[--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /workspaces/calendar/connections",
+  },
+  {
+    command: "workspaces set-calendar-visibility",
+    usage:
+      'CONNECTION_ID --input-json \'{"calendarVisibility":"SHARED"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "PATCH /workspaces/calendar/connections/{id}",
+  },
+  {
+    command: "workspaces hide-calendar-event",
+    usage:
+      'CONNECTION_ID --input-json \'{"eventId":"EVENT_ID"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "POST /workspaces/calendar/connections/{id}/hide",
+  },
+  {
+    command: "workspaces create-calendar-event",
+    usage:
+      '--input-json \'{"connectionId":"CONNECTION_ID","title":"Standup","startsAt":"ISO","endsAt":"ISO","timeZone":"Europe/Zurich"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "POST /workspaces/calendar/events",
+  },
+  {
+    command: "workspaces update-calendar-event",
+    usage:
+      'EVENT_ID --input-json \'{"connectionId":"CONNECTION_ID","title":"Standup","startsAt":"ISO","endsAt":"ISO","timeZone":"Europe/Zurich"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "PATCH /workspaces/calendar/events/{id}",
+  },
+  {
+    command: "workspaces delete-calendar-event",
+    usage:
+      "EVENT_ID --query connectionId=CONNECTION_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "DELETE /workspaces/calendar/events/{id}",
   },
   {
     command: "workspaces social-posts",

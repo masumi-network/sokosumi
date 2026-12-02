@@ -158,7 +158,7 @@ describe("versions", () => {
       "social-posting-account",
       version,
     ).content;
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v40");
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
     expect(skill).toMatch(/Instagram/);
     expect(skill).toMatch(/TikTok/);
     expect(skill).toContain("enabledProviders");
@@ -218,7 +218,7 @@ describe("versions", () => {
   it("lets v33 read and follow a Project's posting instructions before drafting", () => {
     const v32 = getSokoBotVersion("v32");
     const v33 = getSokoBotVersion("v33");
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v40");
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
     expect(v33.model).toBe(v32.model);
     expect(v33.systemPrompt).toBe(v32.systemPrompt);
     expect(v33.skills).toEqual(

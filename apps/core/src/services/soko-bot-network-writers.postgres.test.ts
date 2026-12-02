@@ -477,19 +477,6 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       targetId: jobId,
     });
 
-    if (onSplitLayout) {
-      // These Job models in the decision service still use the legacy client.
-      const findInput = vi
-        .spyOn(prisma.jobInput, "findUnique")
-        .mockImplementation((args) => networkDb.jobInput.findUnique(args));
-      const findEvent = vi
-        .spyOn(prisma.jobEvent, "findFirst")
-        .mockImplementation((args) => networkDb.jobEvent.findFirst(args));
-      onTestFinished(() => {
-        findInput.mockRestore();
-        findEvent.mockRestore();
-      });
-    }
     const eventId = randomUUID();
     await withFixtureSchemas(
       (tx) => tx.$executeRaw`

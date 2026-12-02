@@ -25,7 +25,7 @@ function row(userId: string | null) {
     person: {
       name: "Anna Record",
       userId,
-      user: userId ? { name: "Anna" } : null,
+      user: userId ? { id: userId, name: "Anna", image: null } : null,
     },
   };
 }

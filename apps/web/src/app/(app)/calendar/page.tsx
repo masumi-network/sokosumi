@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { CalendarCreateTaskModal } from "@/app/calendar/components/calendar-create-task-modal";
 import { WorkspaceCalendar } from "@/app/calendar/components/workspace-calendar";
 import { SocialCalendarPreviewProvider } from "@/app/social/components/social-calendar-preview";
 import { CreateTaskModalProvider } from "@/app/tasks/components/create-task-modal";
-import { PageQuerySearchField } from "@/components/page-query-search-field";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
-import { rankPageItems } from "@/lib/utils/page-search";
-import { calendarSearchFields } from "./calendar-search";
+import { CALENDAR_PREFS_COOKIE, parseCalendarPrefs } from "./calendar-prefs";
 import { calendarUrl } from "./calendar-url";
 import {
   type CalendarPageSearchParams,
@@ -20,9 +19,7 @@ export const instant = false;
 
 interface CalendarPageProps {
   // `socialOnly` is the retired "Social posts only" switch, still in old links.
-  searchParams: Promise<
-    CalendarPageSearchParams & { socialOnly?: string; q?: string }
-  >;
+  searchParams: Promise<CalendarPageSearchParams & { socialOnly?: string }>;
 }
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -35,52 +32,44 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * Everything with a date, one feature per filter. It reads its project from
- * `?projectId=`, the scope the sidebar's project switcher sets.
+ * One calendar with layers (docs/adr/0089-one-calendar-with-layers.md): every
+ * dated thing in the workspace, the team and their connected calendars. It
+ * reads its project from `?projectId=`, the scope the sidebar's switcher sets.
  */
 export default async function CalendarPage({
   searchParams,
 }: CalendarPageProps) {
-  const { q, ...params } = await searchParams;
-  const term = typeof q === "string" ? q.trim() : "";
+  const params = await searchParams;
   if (params.socialOnly !== undefined) redirect(calendarUrl(params));
 
   const page = await loadWorkspaceCalendarPage({
-    complete: Boolean(term),
     searchParams: Promise.resolve(params),
   });
 
-  const items = rankPageItems(page.items, term, (entry) =>
-    calendarSearchFields(entry, page),
+  const prefs = parseCalendarPrefs(
+    (await cookies()).get(CALENDAR_PREFS_COOKIE)?.value,
   );
-  const empty = Boolean(term) && !items.length;
-  const tSearch = await getTranslations("App.PageSearch");
 
   return (
     <CreateTaskModalProvider>
       <RefreshPrefetchedPage />
-      {empty ? (
-        <p role="status" className="text-muted-foreground mb-3 text-sm">
-          {tSearch("noMatches")}
-        </p>
-      ) : null}
       <SocialCalendarPreviewProvider>
         <WorkspaceCalendar
-          searchField={
-            <PageQuerySearchField inHeader placeholder={tSearch("calendar")} />
-          }
           activeOrganizationId={page.activeOrganizationId}
-          coworkers={page.coworkerOptions}
+          calendarKey={page.calendarKey}
+          canViewAs={page.canViewAs}
+          connections={page.connections}
           currentUserId={page.currentUserId}
           initialDate={page.initialDate}
-          items={items}
-          calendarKey={page.calendarKey}
+          items={page.items}
           latestDate={page.latestDate}
+          loadedView={page.view}
           newsletterEnabled={page.newsletterEnabled}
-          pagination={page.pagination}
-          range={page.range}
+          people={page.people}
+          prefs={prefs}
           renderedTimezone={page.renderedTimezone}
           sources={page.sources}
+          todayKey={page.todayKey}
           workspaceId={page.workspaceId}
         />
       </SocialCalendarPreviewProvider>

@@ -15,7 +15,9 @@ import {
 import { COLUMN_TASK_STATUSES } from "@/app/tasks/utils/task-column";
 import { taskHref } from "@/app/tasks/utils/task-href";
 import { getDefaultTasksScope } from "@/app/tasks/utils/tasks-filters";
-import { coreClient } from "@/lib/clients/core.browser.client";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { getNetworkCoreClient } from "@/lib/clients/core.browser.client";
+import { networkQueryKey } from "@/lib/network/network-query-key";
 import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
 
 const OPEN_TASK_STATUSES = [
@@ -41,13 +43,19 @@ export function SimilarTasksHint({
 }) {
   const t = useTranslations("App.Tasks.SimilarTasks");
   const tStatus = useTranslations("App.Tasks.Filters.statusOptions");
+  const network = useCoreNetwork();
   const titleId = useId();
   const [debouncedBrief] = useDebounce(brief, DEBOUNCE_MS);
   const terms = similarTaskSearchTerms(debouncedBrief);
 
   const { data: matches = [] } = useQuery({
-    queryKey: ["similar-tasks", activeOrganizationId, terms],
-    queryFn: async () => {
+    queryKey: networkQueryKey(network, [
+      "similar-tasks",
+      activeOrganizationId,
+      terms,
+    ]),
+    queryFn: async (context) => {
+      const coreClient = getNetworkCoreClient(network, context);
       const scope = getDefaultTasksScope(activeOrganizationId);
       const pages = await Promise.all(
         terms.map((q) =>
@@ -66,7 +74,9 @@ export function SimilarTasksHint({
     // Keep the last matches while a longer brief loads, but never carry one
     // workspace's Tasks into another's.
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === activeOrganizationId
+      networkQueryKey(network, ["similar-tasks", activeOrganizationId]).every(
+        (part, index) => previousQuery?.queryKey[index] === part,
+      )
         ? previous
         : undefined,
   });

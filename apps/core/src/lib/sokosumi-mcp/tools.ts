@@ -851,13 +851,38 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "workspaces_calendar",
     operation: "GET /workspaces/calendar",
     description:
-      "List the workspace Calendar between `from` and `to`: scheduled and queued Tasks, plus the `types` asked for (social, newsletter, contacts, marketing, sokoBot).",
+      "List the workspace Calendar between `from` and `to`: scheduled and queued Tasks, plus the `types` asked for (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`.",
   },
   {
     name: "workspaces_calendar_sources",
     operation: "GET /workspaces/calendar/sources",
     description:
-      "List the workspace's Calendar sources (the workspace and each Project) and the `types` this caller may ask the Calendar for.",
+      "List the workspace's Calendar sources (the workspace and each Project), the `types` this caller may ask the Calendar for, and the team (`people`).",
+  },
+  {
+    name: "workspaces_calendar_connections",
+    operation: "GET /workspaces/calendar/connections",
+    description:
+      "The caller's connected Google and Outlook calendars in the workspace and what teammates see of each: PRIVATE, BUSY or SHARED. Changing it is the person's own step in the Web app or CLI.",
+  },
+  {
+    name: "workspaces_create_calendar_event",
+    operation: "POST /workspaces/calendar/events",
+    description:
+      "Create an event in one of the caller's own connected calendars: `body.connectionId` (from workspaces_calendar_connections), `title`, `startsAt`, `endsAt`, `timeZone`, optional `guests` (e-mails), `location`, `description`; `conference` (default true) adds a Meet or Teams link. 403 `calendar_write_scope` means the person must reconnect the calendar.",
+  },
+  {
+    name: "workspaces_update_calendar_event",
+    operation: "PATCH /workspaces/calendar/events/{id}",
+    description:
+      "Change the title, times, guests, place or notes of an event (`id` is the entry's `eventId`) in the caller's own connected calendar named by `body.connectionId`.",
+  },
+  {
+    name: "workspaces_delete_calendar_event",
+    operation: "DELETE /workspaces/calendar/events/{id}",
+    description:
+      "Delete an event (`id` is the entry's `eventId`) from the caller's own connected calendar `connectionId`. Guests are told. Confirm with the person first.",
+    destructive: true,
   },
   {
     name: "workspaces_social_posts",

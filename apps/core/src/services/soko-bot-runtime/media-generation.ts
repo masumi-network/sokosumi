@@ -229,7 +229,9 @@ export async function generateImage(
     note:
       job.status === "SUBMISSION_UNCERTAIN"
         ? uncertain
-        : "Started. An image takes about a minute; check it with get_image.",
+        : job.status === "SUCCEEDED"
+          ? "Ready now: call get_image in this turn for its fileId and link (do not call wait_for)."
+          : "Started. An image takes about a minute; check it with get_image.",
   };
 }
 

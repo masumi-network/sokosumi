@@ -627,7 +627,24 @@ export async function runCli(
   });
 
   try {
-    if (positionals.length === 0) {
+    // `sokosumi status`: the status screen in a terminal, plain status otherwise.
+    const status = positionals[0] === "status";
+    if (status && positionals.length > 1)
+      throw new Error(
+        `Unexpected argument: ${positionals[1]}. Usage: sokosumi status`,
+      );
+    if (status && (!interactive || options.json)) {
+      return await runAuthStatus({
+        env,
+        config,
+        authManager,
+        stdout,
+        json: options.json,
+        targetExplicit,
+        cliVersion: CLI_VERSION,
+      });
+    }
+    if (positionals.length === 0 || status) {
       const tuiFn = dependencies.tuiFn || renderStatusApp;
       return await tuiFn({
         authManager,
