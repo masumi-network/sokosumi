@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
+import { taskHref } from "@/app/tasks/utils/task-href";
 import {
   Table,
   TableBody,
@@ -13,6 +15,24 @@ import {
 import { SeoReportFiles } from "./seo-report-files";
 import type { SeoRunBatch, SeoRunBatchCheck } from "./seo-runs-model";
 import type { SeoReportFileProps } from "./use-seo-report-files";
+
+/** A Task link inside a line that scrolls sideways: the line clips a hit-area outside the link, so the link itself is the target. */
+export const SEO_TASK_LINK_CLASS =
+  "focus-visible:ring-ring inline-flex min-h-10 items-center rounded-sm px-1 underline underline-offset-4 outline-none focus-visible:ring-2 md:min-h-8";
+
+/** The link to the Task of a check that waits for its owner. Nothing where the reader cannot see that Task. */
+function SeoBatchTaskLink({ check }: { check: SeoRunBatchCheck }) {
+  const seo = useTranslations("App.Seo");
+  if (!check.needsAttention || !check.taskId) return null;
+  return (
+    <Link
+      href={taskHref({ id: check.taskId, identifier: null, name: "" })}
+      className={SEO_TASK_LINK_CLASS}
+    >
+      {seo("openTask")}
+    </Link>
+  );
+}
 
 /**
  * The checks one request started together: a row per full audit with its site, status, issues and report, then the
@@ -34,12 +54,15 @@ export function SeoRunBatchSummary({
       : check.status === "requested" || check.status === "running"
         ? t("noResultYet")
         : t("noResult");
-  // Core still waits for a late check: it keeps its status and the card says it takes long.
+  // Core still waits for a late check: it keeps its status and the card says it takes long. A check whose Task waits
+  // for its owner says so instead: the owner moves it on.
   const statusOf = (check: SeoRunBatchCheck) =>
-    [
-      t(`checkStatus.${check.status}`),
-      ...(check.late ? [setup("checkLate")] : []),
-    ].join(" · ");
+    check.needsAttention
+      ? setup("checkAttentionBadge")
+      : [
+          t(`checkStatus.${check.status}`),
+          ...(check.late ? [setup("checkLate")] : []),
+        ].join(" · ");
   const { audits, pageCheck } = batch;
   return (
     <section
@@ -77,7 +100,9 @@ export function SeoRunBatchSummary({
                   <TableCell className="max-w-48 truncate" title={site}>
                     {site}
                   </TableCell>
-                  <TableCell>{statusOf(audit)}</TableCell>
+                  <TableCell>
+                    {statusOf(audit)} <SeoBatchTaskLink check={audit} />
+                  </TableCell>
                   <TableCell>{issuesOf(audit)}</TableCell>
                   <TableCell className="text-end">
                     <SeoReportFiles
@@ -98,7 +123,8 @@ export function SeoRunBatchSummary({
           <caption className="text-muted-foreground px-2 pb-1 text-start text-xs">
             {[t("pageCheck"), statusOf(pageCheck), issuesOf(pageCheck)].join(
               " · ",
-            )}
+            )}{" "}
+            <SeoBatchTaskLink check={pageCheck} />
           </caption>
           <TableHeader>
             <TableRow>

@@ -239,6 +239,8 @@ export interface SeoRunBatchCheck {
   analysisId: string;
   taskId: string | null;
   status: SeoAnalysisBatchCheck["status"];
+  /** The check's Task waits for its owner: the owner moves it on, so it is not late. */
+  needsAttention: boolean;
   /** Still open past the time the longest check takes: Core still waits for it, the card says it takes long. */
   late: boolean;
   /** The name of a full audit's row: the host of its focus page, with the page's path where two audits share it. */
@@ -301,7 +303,9 @@ export function seoRunBatches(
           analysisId: check.analysisId,
           taskId: check.taskId,
           status: check.status,
+          needsAttention: check.needsAttention,
           late:
+            !check.needsAttention &&
             (check.status === "requested" || check.status === "running") &&
             now.getTime() - started >= SEO_CHECK_STALE_MS,
           site: focusUrl

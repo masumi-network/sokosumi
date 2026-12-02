@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
@@ -39,6 +39,7 @@ describe("SeoRunBatchSummary", () => {
               taskId: "task-full-b",
               pageIds: ["b"],
               focusPageId: "b",
+              needsAttention: false,
               savedAt: new Date("2026-11-21T00:10:00Z"),
               issues: 3,
             },
@@ -49,6 +50,7 @@ describe("SeoRunBatchSummary", () => {
               taskId: "task-full-a",
               pageIds: ["a"],
               focusPageId: "a",
+              needsAttention: false,
               savedAt: null,
               issues: null,
             },
@@ -83,4 +85,74 @@ describe("SeoRunBatchSummary", () => {
       }
     },
   );
+
+  it("says a check waits for its owner, links to its Task, and does not call it late", () => {
+    const workspace = seoTestWorkspace();
+    const [home] = workspace.pages;
+    workspace.pages = [
+      { ...home, id: "a", url: "https://a.example.com/" },
+      { ...home, id: "c", url: "https://c.example.com/" },
+    ];
+    const open = {
+      status: "requested" as const,
+      needsAttention: true,
+      savedAt: null,
+      issues: null,
+    };
+    workspace.analysisBatches = [
+      {
+        id: "batch-1",
+        state: "running",
+        startedAt: new Date("2026-11-20T20:00:00Z"),
+        checks: [
+          {
+            ...open,
+            analysisId: "full-a",
+            kind: "audit_full",
+            taskId: "task-full-a",
+            pageIds: ["a"],
+            focusPageId: "a",
+          },
+          {
+            ...open,
+            analysisId: "check-c",
+            kind: "page_check",
+            taskId: "task-check-c",
+            pageIds: ["c"],
+            focusPageId: null,
+          },
+        ],
+      },
+    ];
+    // Five hours after the start: past the time the longest check takes.
+    const [batch] = seoRunBatches(workspace, new Date("2026-11-21T01:00:00Z"));
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        messages={en}
+        formats={createFormats()}
+      >
+        <SeoRunBatchSummary
+          batch={batch}
+          model={{ data: workspace, pending: false, execute: vi.fn() }}
+        />
+      </NextIntlClientProvider>,
+    );
+    const row = within(screen.getByRole("row", { name: /a\.example\.com/ }));
+    expect(row.getByText(en.App.Seo.setup.checkAttentionBadge)).toBeVisible();
+    expect(
+      row.getByRole("link", { name: en.App.Seo.openTask }),
+    ).toHaveAttribute("href", "/tasks/task-full-a");
+    const caption = screen.getByText(/Free page check · Needs attention/);
+    expect(
+      within(caption).getByRole("link", { name: en.App.Seo.openTask }),
+    ).toHaveAttribute("href", "/tasks/task-check-c");
+    expect(
+      screen.queryByText(new RegExp(en.App.Seo.setup.checkLate)),
+    ).toBeNull();
+    expect(
+      screen.queryByText(en.App.Seo.runs.batch.checkStatus.requested),
+    ).toBeNull();
+  });
 });
