@@ -393,7 +393,11 @@ export async function saveFileText(input: {
   }
   // ponytail: check-then-write, so two saves in the same few ms can both pass.
   // A row lock on the resource fixes it if that ever shows up.
-  if (input.ifMatch.replace(/^"|"$/g, "") !== entityTagFor(row)) {
+  // A proxy may have weakened the tag it passed on (`W/"…"`).
+  if (
+    input.ifMatch.replace(/^W\//, "").replace(/^"|"$/g, "") !==
+    entityTagFor(row)
+  ) {
     throw conflict("The file changed since you opened it");
   }
   const sizeBytes = Buffer.byteLength(input.text, "utf8");
