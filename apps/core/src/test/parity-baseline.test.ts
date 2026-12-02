@@ -8,6 +8,7 @@ import {
   baselineCommand,
   baselineValue,
   expectRecordedParity,
+  recordedWriteSkeleton,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -470,4 +471,68 @@ it.each([
       { business: () => ({}) },
     ),
   ).toThrow("transaction grouping / concurrency / locking differs");
+});
+
+it("write skeletons ignore reads while detecting swaps across unchanged transaction boundaries", () => {
+  const begin = { text: "BEGIN" },
+    commit = { text: "COMMIT" };
+  const a = { text: "UPDATE a SET amount = $1", values: ["1"] };
+  const b = { text: "UPDATE b SET amount = $1", values: ["2"] };
+  const lock = { text: "SELECT id FROM a FOR UPDATE" };
+  const raw = [begin, lock, a, commit, begin, b, commit];
+  const digest = (statement: { text: string }) => JSON.stringify(statement);
+  const expected = {
+    txBoundaries: [0, 3, 4, 6],
+    writeSkeleton: recordedWriteSkeleton(raw, digest),
+    statementsOrdered: "base",
+  };
+  const business = (value: unknown) =>
+    withoutRecordedFields(value, [
+      "txBoundaries",
+      "writeSkeleton",
+      "statementsOrdered",
+    ]);
+  const withRead = [
+    begin,
+    { text: "SELECT 1" },
+    lock,
+    a,
+    commit,
+    begin,
+    b,
+    commit,
+  ];
+  expect(() =>
+    expectRecordedParity(
+      {
+        ...expected,
+        txBoundaries: [0, 4, 5, 7],
+        writeSkeleton: recordedWriteSkeleton(withRead, digest),
+        statementsOrdered: "read added",
+      },
+      expected,
+      { business },
+    ),
+  ).toThrow("only the recorded statements changed");
+  for (const mutation of [
+    [begin, lock, b, commit, begin, a, commit],
+    [begin, lock, { text: "DELETE FROM a" }, commit, begin, b, commit],
+    [begin, a, lock, commit, begin, b, commit],
+  ]) {
+    const message = failure(() =>
+      expectRecordedParity(
+        {
+          ...expected,
+          writeSkeleton: recordedWriteSkeleton(mutation, digest),
+          statementsOrdered: "changed",
+        },
+        expected,
+        { business },
+      ),
+    );
+    expect(message).toContain(
+      "transaction grouping / concurrency / locking differs",
+    );
+    expect(message).not.toContain("test:record-baseline");
+  }
 });

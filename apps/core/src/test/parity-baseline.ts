@@ -201,6 +201,28 @@ export function expectRecordedParity(
   ).toBe(true);
 }
 
+/** Preserve transaction membership and write/lock order without read positions. */
+export function recordedWriteSkeleton<T extends { text: string }>(
+  statements: readonly T[],
+  digest: (statement: T) => string,
+): string[][] {
+  const groups: string[][] = [[]];
+  for (const statement of statements) {
+    const text = statement.text.trim();
+    if (text === "BEGIN" || text.startsWith("BEGIN ")) groups.push([]);
+    const locking = [
+      "FOR UPDATE",
+      "FOR NO KEY UPDATE",
+      "FOR SHARE",
+      "FOR KEY SHARE",
+    ].some((marker) => text.includes(marker));
+    if (!text.startsWith("SELECT ") || locking)
+      groups.at(-1)!.push(digest(statement));
+    if (["COMMIT", "ROLLBACK"].includes(text)) groups.push([]);
+  }
+  return groups;
+}
+
 /** Fixed recorded contract paths and literal driver markers, not a SQL parser. */
 function concurrencyProjection(value: unknown): Record<string, unknown> {
   const result: Record<string, unknown> = {};
@@ -264,7 +286,9 @@ function concurrencyProjection(value: unknown): Record<string, unknown> {
     }
     for (const [key, child] of Object.entries(item)) {
       const next = path ? `${path}.${key}` : key;
-      if (key === "txBoundaries" && Array.isArray(child)) {
+      if (key === "writeSkeleton") result[next] = child;
+      else if (key === "txBoundaries" && "writeSkeleton" in item) continue;
+      else if (key === "txBoundaries" && Array.isArray(child)) {
         // shortcut: digest-only fixtures lack individual writes; keep relative boundaries conservative until they record write identities.
         const first = child[0]?.index ?? 0;
         result[next] = child.map((entry) => ({

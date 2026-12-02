@@ -1,5 +1,6 @@
 import {
   expectRecordedParity,
+  recordedWriteSkeleton,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -1891,6 +1892,7 @@ describe.runIf(enabled && !onSplitLayout)(
         statementCount: number;
         statementsOrdered: string;
         txBoundaries: { index: number; text: string }[];
+        writeSkeleton?: string[][];
       };
       const baseline = recording
         ? null
@@ -2045,6 +2047,9 @@ describe.runIf(enabled && !onSplitLayout)(
                 mapGeneratedIdentities(stmts, generatedIdentities),
               ),
               txBoundaries: extractTxBoundaries(stmts),
+              writeSkeleton: recordedWriteSkeleton(stmts, (statement) =>
+                sha256(mapGeneratedIdentities(statement, generatedIdentities)),
+              ),
             };
             recorded[key] = res;
             nextBaseline[key] = entry;
@@ -2052,16 +2057,28 @@ describe.runIf(enabled && !onSplitLayout)(
 
             const expected = baseline[key];
             expect(expected, `missing baseline ${key}`).toBeDefined();
-            expectRecordedParity(entry, expected, {
-              caseName: key,
-              part: "SQL list / bindings / order",
-              business: (value) =>
-                withoutRecordedFields(value, [
-                  "statementCount",
-                  "statementsOrdered",
-                  "txBoundaries",
-                ]),
-            });
+            expectRecordedParity(
+              entry,
+              {
+                ...expected,
+                writeSkeleton:
+                  expected.writeSkeleton ??
+                  (entry.statementsOrdered === expected.statementsOrdered
+                    ? entry.writeSkeleton
+                    : null),
+              },
+              {
+                caseName: key,
+                part: "SQL list / bindings / order",
+                business: (value) =>
+                  withoutRecordedFields(value, [
+                    "statementCount",
+                    "statementsOrdered",
+                    "txBoundaries",
+                    "writeSkeleton",
+                  ]),
+              },
+            );
           };
 
           for (const [
@@ -2112,19 +2129,34 @@ describe.runIf(enabled && !onSplitLayout)(
               mapGeneratedIdentities(invalidStmts, generatedIdentities),
             ),
             txBoundaries: extractTxBoundaries(invalidStmts),
+            writeSkeleton: recordedWriteSkeleton(invalidStmts, (statement) =>
+              sha256(mapGeneratedIdentities(statement, generatedIdentities)),
+            ),
           };
           nextBaseline[`share_put_invalid_header:${suffix}`] = invalidEntry;
           if (baseline) {
             const exp = baseline[`share_put_invalid_header:${suffix}`];
-            expectRecordedParity(invalidEntry, exp, {
-              caseName: `share_put_invalid_header:${suffix}`,
-              business: (value) =>
-                withoutRecordedFields(value, [
-                  "statementCount",
-                  "statementsOrdered",
-                  "txBoundaries",
-                ]),
-            });
+            expectRecordedParity(
+              invalidEntry,
+              {
+                ...exp,
+                writeSkeleton:
+                  exp.writeSkeleton ??
+                  (invalidEntry.statementsOrdered === exp.statementsOrdered
+                    ? invalidEntry.writeSkeleton
+                    : null),
+              },
+              {
+                caseName: `share_put_invalid_header:${suffix}`,
+                business: (value) =>
+                  withoutRecordedFields(value, [
+                    "statementCount",
+                    "statementsOrdered",
+                    "txBoundaries",
+                    "writeSkeleton",
+                  ]),
+              },
+            );
           }
           recorded[`share_put_invalid_header:${suffix}`] = invalidHdr;
 
