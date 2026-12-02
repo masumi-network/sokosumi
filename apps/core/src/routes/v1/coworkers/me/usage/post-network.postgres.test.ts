@@ -78,7 +78,10 @@ import {
   creditBucketRepository,
   workspaceRepository,
 } from "@sokosumi/database/repositories";
-import { convertCreditsToCents } from "@sokosumi/utils";
+import {
+  BILLING_LOW_BALANCE_MESSAGE_KEY,
+  convertCreditsToCents,
+} from "@sokosumi/utils";
 
 import { errorHandler } from "@/helpers/error-handler";
 import { createPersonalWorkspace } from "@/helpers/personal-workspace";
@@ -425,6 +428,37 @@ describe.runIf(enabled)(
         expect(await billingNotices(payer)).toBe(0);
         expect(outside.email).not.toHaveBeenCalled();
 
+        // Positive control on the same low-balance payer: a real Mainnet debit
+        // triggers the BILLING row and email, proving the threshold is live.
+        const lowMainnet = await postUsage("mainnet", payer, {
+          idempotencyKey: key(),
+          credits: 0.5,
+        });
+        expect(lowMainnet.status).toBe(201);
+        expect(
+          await prisma.notification.findMany({
+            where: {
+              userId: { in: payer.recipients },
+              kind: NotificationKind.BILLING,
+            },
+            select: { userId: true, referenceId: true, messageKey: true },
+          }),
+        ).toEqual([
+          {
+            userId: payer.userId,
+            referenceId: payer.userId,
+            messageKey: BILLING_LOW_BALANCE_MESSAGE_KEY,
+          },
+        ]);
+        expect(outside.email).toHaveBeenCalledTimes(1);
+        expect(outside.email).toHaveBeenCalledWith(
+          expect.objectContaining({
+            userId: payer.userId,
+            messageKey: BILLING_LOW_BALANCE_MESSAGE_KEY,
+          }),
+        );
+        outside.email.mockClear();
+
         // The same call on Mainnet, by a funded payer: charged, as before.
         const funded = await person(200, { preprodEnabled: true });
         const mainnet = await postUsage(undefined, funded, {
@@ -457,6 +491,8 @@ describe.runIf(enabled)(
       "refuses a member without a Seat in a paid Organization on Preprod with Mainnet's 403, and writes nothing",
       async () => {
         const payer = await unseatedMember();
+        const mainnetBefore = await rows("mainnet", payer);
+        const preprodBefore = await rows("preprod", payer);
         const spent = vi.spyOn(creditBucketRepository, "recordSpend");
         const answers: Answer[] = [];
         for (const network of ["preprod", "mainnet"] as const) {
@@ -478,11 +514,35 @@ describe.runIf(enabled)(
         });
         expect(preprod).toEqual(mainnet);
         expect(spent).not.toHaveBeenCalled();
-        for (const network of NETWORKS) {
-          const left = await rows(network, payer);
-          expect(left.usage).toEqual([]);
-          expect(left.consumptions).toEqual([]);
-        }
+        expect(await rows("mainnet", payer)).toEqual(mainnetBefore);
+        expect(await rows("preprod", payer)).toEqual(preprodBefore);
+        expect(await billingNotices(payer)).toBe(0);
+        expect(outside.email).not.toHaveBeenCalled();
+
+        // Seated retry reaches the Preprod charge without consuming Mainnet
+        // credits or emitting a low-balance warning for the org's 50-credit pool.
+        await prisma.member.updateMany({
+          where: {
+            organizationId: payer.organizationId!,
+            userId: payer.userId,
+          },
+          data: { seatAssignedAt: new Date() },
+        });
+        const seated = await postUsage("preprod", payer, {
+          idempotencyKey: key(),
+          credits: CREDITS,
+        });
+        expect(seated.status, JSON.stringify(seated.body)).toBe(201);
+        const preprodAfter = await rows("preprod", payer);
+        expect(preprodAfter.transactions).toEqual([
+          { id: seated.body.data?.transactionId, amount: -CENTS },
+        ]);
+        expect(preprodAfter.usage).toHaveLength(1);
+        expect(preprodAfter.buckets).toEqual([]);
+        expect(preprodAfter.consumptions).toEqual([]);
+        expect(await rows("mainnet", payer)).toEqual(mainnetBefore);
+        expect(await billingNotices(payer)).toBe(0);
+        expect(outside.email).not.toHaveBeenCalled();
       },
       CASE_TIMEOUT,
     );

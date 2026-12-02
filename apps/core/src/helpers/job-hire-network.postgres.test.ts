@@ -1829,6 +1829,164 @@ describe.runIf(enabled && onSplitLayout)(
         CASE_TIMEOUT,
       );
     }
+
+    const setMemberSeat = (membershipId: string, assigned: boolean) =>
+      direct(async (client) => {
+        await client.query(
+          `UPDATE "${sharedSchema}"."member" SET "seatAssignedAt" = $1 WHERE id = $2`,
+          [assigned ? clock : null, membershipId],
+        );
+      });
+
+    for (const kind of ["paid", "free"] as const) {
+      it(
+        `refuses a ${kind} Preprod hire for a paid Organization's member without a Seat before the seller, and succeeds once seated`,
+        async () => {
+          await setMemberSeat("hire-seatless-membership", false);
+          try {
+            const mainnetControl = await observe(() =>
+              hire(ids[kind], {
+                ...bearer(ids.seatless),
+                ...organization,
+              }),
+            );
+            const before = await bothNetworks();
+            const observed = await observe(() =>
+              hire(ids[kind], {
+                ...onPreprod(ids.seatless),
+                ...organization,
+              }),
+            );
+            expect(observed.status).toBe(403);
+            expect(JSON.parse(observed.body as string)).toEqual(
+              expect.objectContaining({
+                error: "Forbidden",
+                kind: "organization_seat_required",
+                message:
+                  "An assigned seat is required to use this organization",
+              }),
+            );
+            expect({
+              status: observed.status,
+              body: JSON.parse(observed.body as string),
+            }).toEqual({
+              status: mainnetControl.status,
+              body: JSON.parse(mainnetControl.body as string),
+            });
+            expect({
+              outside: observed.outside,
+              node: observed.node,
+              sentry: observed.sentry,
+              catalog: catalogReadOn(observed),
+            }).toEqual({ outside: [], node: [], sentry: [], catalog: [] });
+            expect(await bothNetworks()).toEqual(before);
+
+            // Seated with zero wallet: Preprod access and open controls are
+            // active, and the missing Seat was the sole reason for the refusal.
+            await setMemberSeat("hire-seatless-membership", true);
+            const seatedBefore = await bothNetworks();
+            const seatedObserved = await observe(() =>
+              hire(ids[kind], {
+                ...onPreprod(ids.seatless),
+                ...organization,
+              }),
+            );
+            const seatedAfter = await bothNetworks();
+            if (kind === "paid") {
+              expectOwnPurchase(seatedObserved, "preprod", {
+                lovelace: PRICE.preprod,
+                charged: false,
+              });
+              expect(seatedObserved.outside).toEqual([
+                {
+                  call: "startPaidAgentJob",
+                  with: expect.objectContaining({ apiBaseUrl: PREPROD_AGENT }),
+                },
+              ]);
+              expect(seatedAfter.mainnet).toEqual(seatedBefore.mainnet);
+              expect(seatedAfter.preprod.buckets).toEqual([]);
+              expect(seatedAfter.preprod.consumptions).toEqual([]);
+            } else {
+              expectOwnPurchase(seatedObserved, "preprod");
+              expect(seatedObserved.outside).toEqual([
+                {
+                  call: "startFreeAgentJob",
+                  with: {
+                    apiBaseUrl: PREPROD_AGENT,
+                    inputData: { prompt: "hello" },
+                  },
+                },
+              ]);
+              expect(seatedAfter.mainnet).toEqual(seatedBefore.mainnet);
+              expect(seatedAfter.preprod.transactions).toEqual(
+                seatedBefore.preprod.transactions,
+              );
+            }
+          } finally {
+            await setMemberSeat("hire-seatless-membership", false);
+          }
+        },
+        CASE_TIMEOUT,
+      );
+
+      it(
+        `refuses a ${kind} Preprod hire whose Seat is revoked during the seller's call, at commit`,
+        async () => {
+          await setMemberSeat("hire-seated-membership", true);
+          const before = await bothNetworks();
+          let enteredBarrier = false;
+          outside.seller.during = async () => {
+            enteredBarrier = true;
+            await setMemberSeat("hire-seated-membership", false);
+          };
+          try {
+            const observed = await observe(() =>
+              hire(ids[kind], {
+                ...onPreprod(ids.seated),
+                ...organization,
+              }),
+            );
+            expect(enteredBarrier, "seller barrier was entered").toBe(true);
+            const mainnetBase = recorded()[
+              "Seat revoked during the seller's call"
+            ] as Observed;
+            const mainnetBody = JSON.parse(
+              mainnetBase.body as string,
+            ) as Record<string, unknown>;
+            const observedBody = JSON.parse(observed.body as string) as Record<
+              string,
+              unknown
+            >;
+            expect(observed.status).toBe(mainnetBase.status);
+            expect({
+              error: observedBody.error,
+              kind: observedBody.kind,
+              message: observedBody.message,
+            }).toEqual({
+              error: mainnetBody.error,
+              kind: mainnetBody.kind,
+              message: mainnetBody.message,
+            });
+            // The external seller start happened before revocation; no local
+            // Job, debit, consumption, notice, or payment purchase committed.
+            expect(observed.outside).toEqual([
+              {
+                call:
+                  kind === "paid" ? "startPaidAgentJob" : "startFreeAgentJob",
+                with: expect.objectContaining({ apiBaseUrl: PREPROD_AGENT }),
+              },
+            ]);
+            expect(observed.node).toEqual([]);
+            expect(observed.sentry).toEqual([]);
+            expect(await bothNetworks()).toEqual(before);
+          } finally {
+            outside.seller.during = undefined;
+            await setMemberSeat("hire-seated-membership", false);
+          }
+        },
+        CASE_TIMEOUT,
+      );
+    }
   },
 );
 

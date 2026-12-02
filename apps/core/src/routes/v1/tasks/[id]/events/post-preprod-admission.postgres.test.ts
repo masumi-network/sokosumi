@@ -62,6 +62,7 @@ const outside = vi.hoisted(() => ({
   },
   /** Each `networkStamp` call of a payment: whether it threw a conflict. */
   stamps: [] as string[],
+  email: vi.fn(async () => undefined),
 }));
 vi.mock("@vercel/functions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/functions")>()),
@@ -136,7 +137,7 @@ vi.mock(
   },
 );
 vi.mock("@/helpers/billing-notification-email", () => ({
-  sendBillingNotificationEmail: vi.fn(async () => undefined),
+  sendBillingNotificationEmail: outside.email,
 }));
 vi.mock("@/helpers/notification-publish-queue", async (importOriginal) => ({
   ...(await importOriginal<
@@ -165,6 +166,7 @@ vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
 }));
 
 import { NotificationKind } from "@sokosumi/database";
+import { BILLING_LOW_BALANCE_MESSAGE_KEY } from "@sokosumi/utils";
 
 import {
   PREPROD_GENERATION_KEY,
@@ -237,6 +239,7 @@ beforeEach(() => {
   outside.charge = null;
   outside.operator = null;
   outside.stamps.length = 0;
+  outside.email.mockClear();
 });
 
 describe.runIf(enabled && onSplitLayout)(
@@ -284,6 +287,49 @@ describe.runIf(enabled && onSplitLayout)(
             where: { userId: payer.id, kind: NotificationKind.BILLING },
           }),
         ).toBe(0);
+        expect(outside.email).not.toHaveBeenCalled();
+
+        // Funded below the warning threshold on Mainnet and empty on Preprod:
+        // Preprod sends no notice, while a real Mainnet charge fires both row
+        // and email so a wrong Mainnet warning would be observable.
+        const lowMainnet = await owner(record, 5);
+        const lowTask = await task(record, lowMainnet, coworker.id);
+        const lowMainnetBefore = await world(lowMainnet.id, lowTask);
+        const preprodLow = await post(lowTask, { credits: 2 }, "preprod");
+        expect(preprodLow.status).toBe(201);
+        const afterPreprodLow = await world(lowMainnet.id, lowTask);
+        expect(afterPreprodLow.mainnet).toEqual(lowMainnetBefore.mainnet);
+        expect(
+          afterPreprodLow.preprod.transactions.map((row) => row.amount),
+        ).toEqual([-credits(2)]);
+        expect(
+          await prisma.notification.count({
+            where: { userId: lowMainnet.id, kind: NotificationKind.BILLING },
+          }),
+        ).toBe(0);
+        expect(outside.email).not.toHaveBeenCalled();
+
+        const mainnetLow = await post(lowTask, { credits: 1 }, "mainnet");
+        expect(mainnetLow.status).toBe(201);
+        expect(
+          await prisma.notification.findMany({
+            where: { userId: lowMainnet.id, kind: NotificationKind.BILLING },
+            select: { userId: true, referenceId: true, messageKey: true },
+          }),
+        ).toEqual([
+          {
+            userId: lowMainnet.id,
+            referenceId: lowMainnet.id,
+            messageKey: BILLING_LOW_BALANCE_MESSAGE_KEY,
+          },
+        ]);
+        expect(outside.email).toHaveBeenCalledTimes(1);
+        expect(outside.email).toHaveBeenCalledWith(
+          expect.objectContaining({
+            userId: lowMainnet.id,
+            messageKey: BILLING_LOW_BALANCE_MESSAGE_KEY,
+          }),
+        );
 
         // The same charge on Mainnet with no credits pauses the Task, as before.
         const short = await owner(record, 0);
