@@ -610,6 +610,44 @@ afterEach(() => {
 });
 
 describe.runIf(enabled)("the Task payment claim cron", () => {
+  it("reports one Mainnet refusal for a pending batch when only CI excludes production", async () => {
+    const policy = await import("@/config/masumi-payment-writes");
+    const actual = await vi.importActual<typeof policy>(
+      "@/config/masumi-payment-writes",
+    );
+    const runtime = vi
+      .spyOn(policy, "isProductionPaymentRuntime")
+      .mockImplementation(actual.isProductionPaymentRuntime);
+    const previous = {
+      node: process.env.NODE_ENV,
+      platform: process.env.VERCEL_ENV,
+      ci: process.env.CI,
+    };
+    try {
+      await seedPayer();
+      await seedClaim({ n: 1 });
+      await seedClaim({ n: 2, attemptCount: 1 });
+      const before = await rowsOf("mainnet");
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("VERCEL_ENV", "production");
+      vi.stubEnv("CI", "1");
+      const errors = expectCoreLog(
+        "error",
+        "Mainnet payment writes require production",
+        1,
+      );
+      expect((await tick()).status).toBe(200);
+      expect(errors).toHaveLength(1);
+      expect(node.calls).toEqual([]);
+      expect(await rowsOf("mainnet")).toEqual(before);
+    } finally {
+      vi.stubEnv("NODE_ENV", previous.node);
+      vi.stubEnv("VERCEL_ENV", previous.platform);
+      vi.stubEnv("CI", previous.ci);
+      runtime.mockRestore();
+    }
+  });
+
   /** The switch states each layout runs Mainnet's tick under. */
   const variants: { deployment: Deployment; on: boolean }[] = onSplitLayout
     ? [

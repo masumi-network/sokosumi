@@ -5,6 +5,7 @@ import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
 import { LIMITS } from "@/config/constants";
 import { calculateCentsFromMasumiAmountStrings } from "@/helpers/agent-cost";
 import { unprocessableEntity } from "@/helpers/error";
+import { requireMasumiPaymentWrites } from "@/helpers/mainnet-masumi-payment";
 import { isV2MasumiTaskPayment } from "@/helpers/masumi-task-payment";
 import { chargeTaskCreditsOrMarkOutOfCredits } from "@/helpers/task-event-charge";
 import {
@@ -101,6 +102,7 @@ export async function settleTaskEventCharge({
         `Credit amount is below the minimum chargeable value (${LIMITS.MIN_CHARGEABLE_CREDITS})`,
       );
     }
+    requireMasumiPaymentWrites(scope);
     const charge = await chargeTaskCreditsOrMarkOutOfCredits({
       userId: task.ownerId,
       organizationId: task.organizationId,
