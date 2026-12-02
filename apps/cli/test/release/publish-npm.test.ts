@@ -1,5 +1,6 @@
 // Tests for scripts/publish-npm.sh, which the CLI publish workflow runs after
-// scripts/attach-release.sh. `gh` and `npm` are stubs on PATH that log their
+// scripts/attach-release.sh. It stages the release on npm; a maintainer then
+// approves it with 2FA. `gh` and `npm` are stubs on PATH that log their
 // calls, so nothing here touches GitHub or the npm registry.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -74,7 +75,8 @@ esac`,
 case "$1" in
   view)
     ${sandbox.viewFails ? "echo 'npm error network' >&2; exit 1" : sandbox.onNpm ? `echo "${version}"` : "echo 'npm error code E404' >&2; exit 1"} ;;
-  publish) ${sandbox.publishFails ? "exit 1" : "exit 0"} ;;
+  stage) [ "$2" = publish ] || exit 1; ${sandbox.publishFails ? "echo 'npm error code E409' >&2; exit 1" : "exit 0"} ;;
+  publish) exit 1 ;;
   *) exit 1 ;;
 esac`,
   );
@@ -91,17 +93,19 @@ esac`,
   return { ...result, calls };
 }
 
-test("it publishes the release's own tarball with provenance", () => {
+test("it stages the release's own tarball with provenance, for a maintainer to approve", () => {
   const r = run(`cli-v${VERSION}`);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.calls, /gh release download cli-v2\.0\.0 /);
   assert.match(
     r.calls,
     new RegExp(
-      `npm publish \\S+/${TGZ} --provenance --access public --tag latest`,
+      `npm stage publish \\S+/${TGZ} --provenance --access public --tag latest`,
     ),
   );
+  assert.doesNotMatch(r.calls, /^npm publish/m);
   assert.doesNotMatch(r.calls, /npm pack/);
+  assert.match(r.stdout, /npm stage approve/);
 });
 
 test("a release tarball that doesn't match SHA256SUMS stops before npm", () => {
@@ -109,32 +113,33 @@ test("a release tarball that doesn't match SHA256SUMS stops before npm", () => {
     releaseAssets: { ...RELEASED, [TGZ]: "tampered" },
   });
   assert.notEqual(r.status, 0);
-  assert.doesNotMatch(r.calls, /npm publish/);
+  assert.doesNotMatch(r.calls, /npm (stage )?publish/);
 });
 
 test("a release without its assets stops before npm", () => {
   const r = run(`cli-v${VERSION}`, { releaseAssets: {} });
   assert.notEqual(r.status, 0);
-  assert.doesNotMatch(r.calls, /npm publish/);
+  assert.doesNotMatch(r.calls, /npm (stage )?publish/);
 });
 
 test("a version already on npm is never published again", () => {
   const r = run(`cli-v${VERSION}`, { onNpm: true });
   assert.equal(r.status, 0, r.stderr);
-  assert.doesNotMatch(r.calls, /npm publish/);
+  assert.doesNotMatch(r.calls, /npm (stage )?publish/);
   assert.match(r.stdout, /already on npm/);
 });
 
-test("a registry that can't answer leaves the decision to npm publish", () => {
-  // npm itself refuses to publish over an existing version.
+test("a registry that can't answer leaves the decision to npm", () => {
+  // npm itself refuses to stage or publish over an existing version.
   const r = run(`cli-v${VERSION}`, { viewFails: true });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.calls, /npm publish/);
+  assert.match(r.calls, /npm stage publish/);
 });
 
-test("a failed publish fails the run", () => {
+test("a failed stage fails the run and says how to find a version staged before", () => {
   const r = run(`cli-v${VERSION}`, { publishFails: true });
   assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /npm stage list @masumi_network\/sokosumi/);
 });
 
 test("a prerelease publishes under the next dist-tag, never latest", () => {
